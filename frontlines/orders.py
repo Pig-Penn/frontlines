@@ -40,6 +40,7 @@ COMMENTARY_LIMIT = 500
 _ECHO_STRING = 120
 _ECHO_ITEMS = 20
 _ECHO_DEPTH = 4
+_ECHO_INT_BITS = 512     # larger ints are described, not printed (154 digits at most)
 _SHOW_LIMIT = 40
 
 _PLAIN = re.compile(r"[A-Za-z0-9_.:-]+")
@@ -144,7 +145,13 @@ def _echo(value: object, depth: int = 0) -> object:
     if value is None or isinstance(value, bool):
         return value
     if isinstance(value, int):
-        return value if value.bit_length() < 64 else str(value)[:_ECHO_STRING]
+        if value.bit_length() < 64:
+            return value
+        # str() of an int raises past 4300 digits, so never call it on one
+        # that could be that long.
+        if value.bit_length() >= _ECHO_INT_BITS:
+            return "a huge number"
+        return str(value)[:_ECHO_STRING]
     if isinstance(value, float):
         return value if math.isfinite(value) else repr(value)
     if isinstance(value, str):

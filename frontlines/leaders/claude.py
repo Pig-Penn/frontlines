@@ -19,7 +19,9 @@ The call is non-streaming, with SDK retries off and an HTTP timeout whose
 phases add up to a little less than ``deadline_s``. Every model-side problem
 becomes ``LeaderResult(missed_deadline=True, miss_reason=...)``; nothing here
 raises once the leader is built. Usage, latency and cost are reported on every
-call, including refused, truncated and unparseable ones.
+call, including refused, truncated and unparseable ones. ``max_tokens``
+defaults to 16000: thinking counts against it on a non-streaming call. A model
+with no entry in the price table is refused when the leader is built.
 
 This module is the only one in the project that imports ``anthropic``.
 """
@@ -43,6 +45,7 @@ log = logging.getLogger(__name__)
 
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 PRICES_PATH = Path(__file__).resolve().parent.parent / "data" / "prices.json"
+PRICES_FILE = "frontlines/data/prices.json"     # how messages name that file
 
 SETUP_HINT = "run `ant auth login`, or set ANTHROPIC_API_KEY in your user environment"
 NO_CREDENTIALS_MESSAGE = ("No Anthropic credentials found for the Claude leader: "
@@ -83,7 +86,8 @@ def _default_prices() -> dict:
 def cost_usd(model: str, usage: dict, prices: dict | None = None) -> float:
     """Dollar cost of one call. ``input_tokens``, ``cache_read_input_tokens``
     and ``cache_creation_input_tokens`` are disjoint parts of the prompt, so
-    each is charged at its own rate. An unknown model costs 0.0."""
+    each is charged at its own rate. An unknown model costs 0.0 (a
+    ``ClaudeLeader`` cannot be built for one, so that never reaches a game)."""
     table = (prices if prices is not None else _default_prices()).get("models", {})
     rates = table.get(model)
     if not isinstance(rates, dict):
@@ -129,7 +133,7 @@ class ClaudeLeader:
     kind = "claude"
 
     def __init__(self, model: str, nation_id: str, *, effort: str = "medium",
-                 max_tokens: int = 8000, client=None):
+                 max_tokens: int = 16000, client=None):
         if not isinstance(model, str) or not model:
             raise ValueError("a claude leader needs a model id")
         if effort not in EFFORT_LEVELS:
@@ -140,7 +144,13 @@ class ClaudeLeader:
         self.nation_id = nation_id
         self.effort = effort
         self.max_tokens = max_tokens
-        _default_prices()   # a broken price file fails at game start, not after a paid call
+        # A broken price file, or a model with no prices, fails at game start
+        # and not after a paid call: an unpriced model would cost 0.0 on
+        # paper, and the run's cost limit would never stop it.
+        if not isinstance(_default_prices().get("models", {}).get(model), dict):
+            raise ValueError(
+                f"no prices for model {model!r}, so its cost could not be tracked or "
+                f"capped: add it to {PRICES_FILE} and start the game again")
         if client is None:
             client = _default_client()
         # One call per turn: SDK retries would be extra calls and could run

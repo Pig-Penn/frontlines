@@ -26,6 +26,7 @@ A, B = "ardenia", "valmark"
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "sample_run"
 ZERO_USAGE = {"input_tokens": 0, "output_tokens": 0,
               "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+ZERO_ROW = {"cost_usd": 0.0, **ZERO_USAGE}        # one nation's entry in manifest totals
 
 
 # ---------------------------------------------------------------------------
@@ -124,9 +125,8 @@ def test_create_run_writes_manifest_map_catalog_and_turn_zero(tmp_path):
             {"id": B, "name": "Valmark", "color": game_map.nation(B).color, "leader": specs[B]},
         ],
         "status": "running", "latest_turn": 0, "outcome": None,
-        "totals": {"cost_usd": 0.0, "by_nation": {
-            A: {"cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0},
-            B: {"cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0}}},
+        "abort_reason": None, "max_cost_usd": None,
+        "totals": {"cost_usd": 0.0, "by_nation": {A: ZERO_ROW, B: ZERO_ROW}},
     }
     assert read_json(run_dir.map_path) == game_map.to_dict()
     assert read_json(run_dir.catalog_path) == catalog.to_dict()
@@ -141,10 +141,12 @@ def test_manifest_and_turn_file_have_the_fixtures_shape(tmp_path):
     run_dir = new_run(tmp_path, turns=3)
     manifest = run_game(run_dir, scripted_leaders(run_dir))
     wanted = read_json(FIXTURE / "run.json")
-    assert set(manifest) == set(wanted)
+    # Everything the fixture has, plus the fields added since it was made.
+    assert set(manifest) == set(wanted) | {"abort_reason", "max_cost_usd"}
     assert set(manifest["settings"]) == set(wanted["settings"])
     assert set(manifest["totals"]) == set(wanted["totals"])
-    assert set(manifest["totals"]["by_nation"][A]) == set(wanted["totals"]["by_nation"][A])
+    assert set(manifest["totals"]["by_nation"][A]) == set(wanted["totals"]["by_nation"][A]) | {
+        "cache_read_input_tokens", "cache_creation_input_tokens"}
     assert set(manifest["nations"][0]) == set(wanted["nations"][0])
     assert set(manifest["outcome"]) == set(wanted["outcome"])
 
@@ -161,10 +163,44 @@ def test_manifest_and_turn_file_have_the_fixtures_shape(tmp_path):
 
 def test_create_run_refuses_an_existing_run(tmp_path):
     run_dir = new_run(tmp_path, "twice")
-    before = run_dir.manifest_path.read_bytes()
+    before = {path: path.read_bytes() for path in
+              (run_dir.manifest_path, run_dir.map_path, run_dir.turn_path(0))}
     with pytest.raises(FileExistsError):
-        new_run(tmp_path, "twice", seed=6)
-    assert run_dir.manifest_path.read_bytes() == before
+        new_run(tmp_path, "twice", seed=6)            # another map, another turn 0
+    assert before == {path: path.read_bytes() for path in before}
+
+
+def test_turn_zero_is_on_disk_before_the_manifest(tmp_path, monkeypatch):
+    """The viewer finds runs by their manifest: it must never find one whose
+    first turn file is not there yet."""
+    seen = []
+    real = RunDir.write_manifest
+
+    def checked(self, manifest):
+        seen.append(self.turn_path(0).is_file() and self.read_turn(0)["turn"] == 0)
+        real(self, manifest)
+
+    monkeypatch.setattr(RunDir, "write_manifest", checked)
+    new_run(tmp_path)
+    assert seen == [True]
+
+
+@pytest.mark.parametrize("bad", ["", ".", "..", "a/b", "a\\b", "c:x", None, 7])
+def test_create_run_refuses_unusable_ids_and_writes_nothing(tmp_path, bad):
+    with pytest.raises(ValueError, match="not a usable run id"):
+        new_run(tmp_path, bad)
+    assert list(tmp_path.iterdir()) == []
+    assert not list(tmp_path.parent.glob("turns"))     # nothing strayed outside either
+
+
+def test_create_run_cleans_up_when_the_run_cannot_be_written(tmp_path, monkeypatch):
+    def fail(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(RunDir, "create", classmethod(fail))
+    with pytest.raises(OSError, match="disk full"):
+        new_run(tmp_path / "runs", "half")
+    assert not (tmp_path / "runs" / "half").exists()
 
 
 def test_create_run_leaves_nothing_behind_when_the_game_cannot_start(tmp_path):
@@ -198,9 +234,8 @@ def test_a_scripted_game_runs_to_the_end(tmp_path):
     assert final["state"]["status"] == "finished"
     assert manifest["outcome"] == final["state"]["outcome"]
     assert manifest["outcome"]["turn"] == last
-    assert manifest["totals"] == {"cost_usd": 0.0, "by_nation": {
-        A: {"cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0},
-        B: {"cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0}}}
+    assert manifest["totals"] == {"cost_usd": 0.0, "by_nation": {A: ZERO_ROW, B: ZERO_ROW}}
+    assert manifest["abort_reason"] is None and manifest["max_cost_usd"] is None
 
     # on_turn got every new turn file, in order, exactly as it is on disk.
     assert [turn["turn"] for turn in seen] == list(range(1, last + 1))
@@ -331,9 +366,19 @@ def test_a_leader_past_the_deadline_times_out_and_its_late_result_is_ignored(tmp
     assert manifest["status"] == "finished" and manifest["latest_turn"] == 6
     for path in turn_files(run_dir):
         assert "LATE-MARKER" not in path.read_text(encoding="utf-8")
-    assert manifest["totals"]["cost_usd"] == 0.0
     assert all(item["nation"] != A for turn in all_turns(run_dir)
                for item in turn["state"]["build_queue"])
+    # Its orders were thrown away, but what it cost was really spent: the 5.00
+    # shows up once, on a later record (which one depends on timing).
+    late = [(turn["turn"], turn["record"]["leaders"][A]) for turn in all_turns(run_dir)[1:]
+            if "late_cost_usd" in turn["record"]["leaders"][A]]
+    assert len(late) == 1
+    late_turn, entry = late[0]
+    assert late_turn >= 2 and entry["late_cost_usd"] == 5.0 and entry["cost_usd"] == 5.0
+    assert manifest["totals"]["cost_usd"] == 5.0
+    assert manifest["totals"]["by_nation"][A]["cost_usd"] == 5.0
+    assert all("late_cost_usd" not in turn["record"]["leaders"][B]
+               for turn in all_turns(run_dir)[1:])
     # Once the slow call was over the leader was heard again.
     assert leader_record(run_dir, 6, A)["missed_deadline"] is False
     assert leader_record(run_dir, 6, A)["commentary"] == "on time"
@@ -403,7 +448,8 @@ def test_a_leaders_own_miss_keeps_its_reason_and_its_cost(tmp_path):
     assert first["record"]["orders"][A] is None
     assert not [e for e in first["record"]["events"] if e["type"] == "build_started"]
     assert manifest["totals"]["by_nation"][A] == {
-        "cost_usd": 0.5, "input_tokens": 1800, "output_tokens": 6}
+        "cost_usd": 0.5, "input_tokens": 1800, "output_tokens": 6,
+        "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
 
 
 def test_junk_from_a_leader_is_recorded_and_never_crashes_the_game(tmp_path):
@@ -547,10 +593,12 @@ def test_manifest_totals_add_up(tmp_path):
                         on_turn=note)
     assert manifest["latest_turn"] == 5
     totals = manifest["totals"]
-    assert totals["by_nation"][A] == {"cost_usd": pytest.approx(0.0625),
-                                      "input_tokens": 500, "output_tokens": 50}
-    assert totals["by_nation"][B] == {"cost_usd": pytest.approx(0.1),
-                                      "input_tokens": 1000, "output_tokens": 100}
+    assert totals["by_nation"][A] == {
+        "cost_usd": pytest.approx(0.0625), "input_tokens": 500, "output_tokens": 50,
+        "cache_read_input_tokens": 250, "cache_creation_input_tokens": 25}
+    assert totals["by_nation"][B] == {
+        "cost_usd": pytest.approx(0.1), "input_tokens": 1000, "output_tokens": 100,
+        "cache_read_input_tokens": 250, "cache_creation_input_tokens": 25}
     assert totals["cost_usd"] == pytest.approx(0.1625)
     assert after_each == [(n, pytest.approx(0.0325 * n)) for n in range(1, 6)]
 
@@ -559,9 +607,8 @@ def test_manifest_totals_add_up(tmp_path):
     for nation_id in (A, B):
         row = totals["by_nation"][nation_id]
         assert row["cost_usd"] == pytest.approx(sum(r[nation_id]["cost_usd"] for r in records))
-        assert row["input_tokens"] == sum(r[nation_id]["usage"]["input_tokens"] for r in records)
-        assert row["output_tokens"] == sum(r[nation_id]["usage"]["output_tokens"]
-                                           for r in records)
+        for key in ZERO_USAGE:
+            assert row[key] == sum(r[nation_id]["usage"][key] for r in records)
     assert records[0][A] == {
         "kind": "fake", "model": "fake-1", "commentary": "holding",
         "missed_deadline": False, "miss_reason": None, "latency_s": 1.5,
@@ -695,3 +742,359 @@ def test_a_manifest_that_missed_the_last_turn_is_put_right(tmp_path):
     run_dir.write_manifest(stale)
     repaired = run_game(run_dir, {})
     assert repaired == finished == run_dir.read_manifest()
+
+
+# ---------------------------------------------------------------------------
+# What a timed-out call cost is still counted
+# ---------------------------------------------------------------------------
+
+LATE_USAGE = {"input_tokens": 4000, "output_tokens": 300,
+              "cache_read_input_tokens": 9000, "cache_creation_input_tokens": 70}
+
+
+class Stalled(FakeLeader):
+    """Stalls on the turns in ``stall_on`` until ``release`` is set, then
+    returns a result that cost 5.00; ``returned`` is set as it comes back.
+    On other turns it answers at once for 0.01."""
+
+    def __init__(self, stall_on=(1,)):
+        self.release = threading.Event()
+        self.returned = threading.Event()
+        self.stall_on = set(stall_on)
+        super().__init__(self.answer)
+
+    def answer(self, briefing, deadline_s):
+        if briefing.turn in self.stall_on:
+            self.release.wait(30)
+            self.returned.set()
+            return hold("LATE-MARKER", cost_usd=5.0, usage=dict(LATE_USAGE), latency_s=9.0)
+        return hold("in time", cost_usd=0.01,
+                    usage={"input_tokens": 10, "output_tokens": 1,
+                           "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0})
+
+    def come_back(self) -> None:
+        """Let the stalled call return, and give the runner a moment to take it."""
+        self.release.set()
+        assert self.returned.wait(10)
+        time.sleep(0.15)
+
+
+def test_late_spend_lands_on_the_next_record_and_in_the_totals(tmp_path):
+    run_dir = new_run(tmp_path, turns=4, deadline=0.3)
+    stalled = Stalled()
+    try:
+        def on_turn(turn):
+            if turn["turn"] == 2:
+                stalled.come_back()          # the call returns while turn 3 is still ahead
+
+        manifest = run_game(run_dir, {A: stalled, B: FakeLeader()}, on_turn=on_turn)
+    finally:
+        stalled.release.set()
+    assert manifest["status"] == "finished" and manifest["latest_turn"] == 4
+
+    records = {turn["turn"]: turn["record"]["leaders"][A] for turn in all_turns(run_dir)[1:]}
+    # Turns 1 and 2: timed out (the stalled call was still running), nothing known yet.
+    for turn in (1, 2):
+        assert records[turn]["miss_reason"] == "timeout"
+        assert records[turn]["cost_usd"] == 0.0 and "late_cost_usd" not in records[turn]
+        assert records[turn]["usage"] == ZERO_USAGE
+    # Turn 3: its own call (0.01, 10 in, 1 out) plus what the late one cost.
+    assert records[3]["missed_deadline"] is False and records[3]["commentary"] == "in time"
+    assert records[3]["late_cost_usd"] == 5.0
+    assert records[3]["cost_usd"] == pytest.approx(5.01)
+    assert records[3]["usage"] == {"input_tokens": 4010, "output_tokens": 301,
+                                   "cache_read_input_tokens": 9000,
+                                   "cache_creation_input_tokens": 70}
+    assert "late_cost_usd" not in records[4] and records[4]["cost_usd"] == 0.01
+    assert set(records[3]) - set(records[4]) == {"late_cost_usd"}
+
+    # Counted once, and the manifest is the sum of the turn files.
+    row = manifest["totals"]["by_nation"][A]
+    assert row["cost_usd"] == pytest.approx(5.02)
+    assert row == {"cost_usd": row["cost_usd"], "input_tokens": 4020, "output_tokens": 302,
+                   "cache_read_input_tokens": 9000, "cache_creation_input_tokens": 70}
+    assert manifest["totals"]["cost_usd"] == pytest.approx(5.02)
+    # The late orders themselves never surfaced.
+    for path in turn_files(run_dir):
+        assert "LATE-MARKER" not in path.read_text(encoding="utf-8")
+    assert stalled.most_active == 1
+
+
+def test_late_spend_counts_against_the_cost_limit(tmp_path):
+    run_dir = new_run(tmp_path, turns=8, deadline=0.3)
+    stalled = Stalled()
+    try:
+        def on_turn(turn):
+            if turn["turn"] == 1:
+                stalled.come_back()
+
+        manifest = run_game(run_dir, {A: stalled, B: FakeLeader()}, on_turn=on_turn,
+                            max_cost_usd=1.0)
+    finally:
+        stalled.release.set()
+    # The 5.00 arrived after turn 1 and was recorded with turn 2; that put the
+    # run over its 1.00 limit, so turn 3 was never played.
+    assert manifest["status"] == "aborted" and manifest["latest_turn"] == 2
+    assert manifest["totals"]["cost_usd"] == pytest.approx(5.01)
+    assert manifest["abort_reason"] == "total cost $5.0100 is over the limit of $1.0000"
+    assert leader_record(run_dir, 2, A)["late_cost_usd"] == 5.0
+
+
+def test_late_spend_with_no_turn_left_goes_into_the_manifest_totals(tmp_path, monkeypatch):
+    """The last turn times out and the call returns before the manifest is
+    written: no turn file will hold it, the totals do."""
+    run_dir = new_run(tmp_path, turns=1, deadline=0.3)
+    stalled = Stalled()
+    real = RunDir.write_turn
+
+    def write_turn(self, state, record):
+        real(self, state, record)
+        stalled.come_back()          # after the record is fixed, before the manifest
+
+    monkeypatch.setattr(RunDir, "write_turn", write_turn)
+    try:
+        manifest = run_game(run_dir, {A: stalled, B: FakeLeader()})
+    finally:
+        stalled.release.set()
+    assert manifest["status"] == "finished" and manifest["latest_turn"] == 1
+    entry = leader_record(run_dir, 1, A)
+    assert entry["miss_reason"] == "timeout" and entry["cost_usd"] == 0.0
+    assert "late_cost_usd" not in entry
+    assert manifest["totals"]["by_nation"][A] == {"cost_usd": 5.0, **LATE_USAGE}
+    assert manifest["totals"]["cost_usd"] == 5.0
+    assert manifest == run_dir.read_manifest()
+
+
+def test_late_spend_is_kept_when_the_game_is_interrupted(tmp_path):
+    run_dir = new_run(tmp_path, turns=5, deadline=0.3)
+    stalled = Stalled()
+
+    def on_turn(turn):
+        stalled.come_back()
+        raise KeyboardInterrupt
+
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            run_game(run_dir, {A: stalled, B: FakeLeader()}, on_turn=on_turn)
+    finally:
+        stalled.release.set()
+    manifest = run_dir.read_manifest()
+    assert manifest["status"] == "aborted" and manifest["latest_turn"] == 1
+    assert manifest["abort_reason"] == "interrupted after turn 1"
+    assert manifest["totals"]["by_nation"][A]["cost_usd"] == 5.0
+    assert manifest["totals"]["by_nation"][A]["cache_read_input_tokens"] == 9000
+
+    # Resumed: the totals carry on from the manifest, the late 5.00 included.
+    final = run_game(run_dir, {A: FakeLeader(), B: FakeLeader()})
+    assert final["status"] == "finished" and final["abort_reason"] is None
+    assert final["totals"]["cost_usd"] == 5.0
+
+
+def test_an_answer_in_hand_when_the_wait_is_interrupted_is_still_paid_for(tmp_path,
+                                                                           monkeypatch):
+    """Ctrl+C while one leader is still thinking: the other leader's answer
+    for that turn is never recorded, but its cost is kept."""
+    import frontlines.runner as runner_module
+
+    run_dir = new_run(tmp_path, turns=5, deadline=5.0)
+    slow = Stalled()
+    quick = paying(0.75, 100, 10)
+    real_monotonic = time.monotonic
+    state = {"polls": 0}
+
+    def interrupting_monotonic():
+        # The runner reads the clock each time it wakes; after the quick
+        # leader has answered, the third wake-up is a Ctrl+C.
+        if quick.turns and threading.current_thread() is threading.main_thread():
+            state["polls"] += 1
+            if state["polls"] == 3:
+                raise KeyboardInterrupt
+        return real_monotonic()
+
+    monkeypatch.setattr(runner_module.time, "monotonic", interrupting_monotonic)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            run_game(run_dir, {A: slow, B: quick})
+    finally:
+        slow.release.set()
+    manifest = run_dir.read_manifest()
+    assert manifest["status"] == "aborted" and manifest["latest_turn"] == 0
+    assert manifest["abort_reason"] == "interrupted after turn 0"
+    assert len(turn_files(run_dir)) == 1
+    assert manifest["totals"]["by_nation"][B]["cost_usd"] == 0.75
+    assert manifest["totals"]["by_nation"][B]["input_tokens"] == 100
+    assert manifest["totals"]["by_nation"][A] == ZERO_ROW
+
+
+# ---------------------------------------------------------------------------
+# A game that cannot work is stopped, and says why
+# ---------------------------------------------------------------------------
+
+def failing(turns_that_fail, reason=None):
+    def take(briefing, deadline_s):
+        if briefing.turn in turns_that_fail:
+            if reason is None:
+                raise ConnectionError("no route to the model")
+            return LeaderResult(orders=None, missed_deadline=True, miss_reason=reason)
+        return hold()
+    return FakeLeader(take)
+
+
+def test_three_error_misses_in_a_row_stop_the_run(tmp_path):
+    run_dir = new_run(tmp_path, turns=10)
+    broken = failing(range(1, 100))
+    seen = []
+    manifest = run_game(run_dir, {A: FakeLeader(), B: broken},
+                        on_turn=lambda turn: seen.append(run_dir.read_manifest()["status"]))
+    assert manifest["status"] == "aborted" and manifest["latest_turn"] == 3
+    assert manifest["outcome"] is None
+    assert manifest["abort_reason"] == (
+        "valmark's leader failed 3 turns in a row; the last reason was: "
+        "error: ConnectionError: no route to the model")
+    assert manifest == run_dir.read_manifest()
+    assert len(turn_files(run_dir)) == 4 and broken.turns == [1, 2, 3]
+    assert seen == ["running", "running", "aborted"]
+
+    # Resuming clears the reason and gives the leader three fresh tries.
+    reasons = []
+    again = run_game(run_dir, {A: FakeLeader(), B: broken},
+                     on_turn=lambda turn: reasons.append(
+                         (run_dir.read_manifest()["status"],
+                          run_dir.read_manifest()["abort_reason"])))
+    assert reasons[:2] == [("running", None), ("running", None)]
+    assert again["status"] == "aborted" and again["latest_turn"] == 6
+    assert "valmark's leader failed 3 turns in a row" in again["abort_reason"]
+
+    # Fixed, it plays to the end and the reason is gone.
+    final = run_game(run_dir, {A: FakeLeader(), B: FakeLeader()})
+    assert final["status"] == "finished" and final["latest_turn"] == 10
+    assert final["abort_reason"] is None
+
+
+def test_a_leaders_own_error_misses_count_too(tmp_path):
+    run_dir = new_run(tmp_path, turns=10)
+    manifest = run_game(run_dir, {
+        A: failing(range(1, 100), "error: authentication failed (401); run `ant auth login`"),
+        B: FakeLeader()})
+    assert manifest["status"] == "aborted" and manifest["latest_turn"] == 3
+    assert manifest["abort_reason"] == (
+        "ardenia's leader failed 3 turns in a row; the last reason was: "
+        "error: authentication failed (401); run `ant auth login`")
+
+
+@pytest.mark.parametrize("leader", [
+    failing({1, 2, 4, 5, 7, 8}),                        # never three in a row
+    failing(range(1, 100), "refusal"),                  # misses, but not errors
+    failing(range(1, 100), "timeout"),
+    failing({1, 2}) ,
+], ids=["two-at-a-time", "refusals", "timeouts", "recovers"])
+def test_other_misses_do_not_stop_the_run(tmp_path, leader):
+    run_dir = new_run(tmp_path, turns=9)
+    manifest = run_game(run_dir, {A: leader, B: FakeLeader()})
+    assert manifest["status"] == "finished" and manifest["latest_turn"] == 9
+    assert manifest["abort_reason"] is None
+
+
+def test_a_game_that_ends_on_the_third_error_is_finished(tmp_path):
+    run_dir = new_run(tmp_path, turns=3)
+    manifest = run_game(run_dir, {A: failing(range(1, 100)), B: FakeLeader()})
+    assert manifest["status"] == "finished" and manifest["abort_reason"] is None
+
+
+def test_every_abort_says_why(tmp_path):
+    cost = new_run(tmp_path, "cost", turns=10)
+    manifest = run_game(cost, {A: paying(0.01, 1, 1), B: paying(0.01, 1, 1)},
+                        max_cost_usd=0.05)
+    assert manifest["abort_reason"] == "total cost $0.0600 is over the limit of $0.0500"
+
+    def stop_at_two(error):
+        def on_turn(turn):
+            if turn["turn"] == 2:
+                raise error
+        return on_turn
+
+    interrupted = new_run(tmp_path, "interrupted", turns=10)
+    with pytest.raises(KeyboardInterrupt):
+        run_game(interrupted, {A: FakeLeader(), B: FakeLeader()},
+                 on_turn=stop_at_two(KeyboardInterrupt()))
+    assert interrupted.read_manifest()["abort_reason"] == "interrupted after turn 2"
+
+    crashed = new_run(tmp_path, "crashed", turns=10)
+    with pytest.raises(RuntimeError):
+        run_game(crashed, {A: FakeLeader(), B: FakeLeader()},
+                 on_turn=stop_at_two(RuntimeError("hook\nbroke")))
+    assert crashed.read_manifest()["abort_reason"] == (
+        "stopped by an error after turn 2: RuntimeError: hook broke")
+
+    # A run that is running or finished has no reason.
+    fine = new_run(tmp_path, "fine", turns=2)
+    assert fine.read_manifest()["abort_reason"] is None
+    assert run_game(fine, {A: FakeLeader(), B: FakeLeader()})["abort_reason"] is None
+
+
+# ---------------------------------------------------------------------------
+# The cost limit is remembered
+# ---------------------------------------------------------------------------
+
+def test_the_cost_limit_is_stored_in_the_manifest(tmp_path):
+    run_dir = new_run(tmp_path, turns=6)
+    assert run_dir.read_manifest()["max_cost_usd"] is None
+    seen = []
+    manifest = run_game(run_dir, {A: paying(0.01, 1, 1), B: paying(0.01, 1, 1)},
+                        on_turn=lambda turn: seen.append(run_dir.read_manifest()["max_cost_usd"]),
+                        max_cost_usd=0.03)
+    assert seen == [0.03, 0.03] and manifest["max_cost_usd"] == 0.03
+    assert manifest["status"] == "aborted" and manifest["latest_turn"] == 2
+    assert run_dir.read_manifest()["max_cost_usd"] == 0.03
+
+    # The limit in force is the one given to this call: a whole number is
+    # stored as a float, and none means none.
+    raised = run_game(run_dir, {A: paying(0.01, 1, 1), B: paying(0.01, 1, 1)}, max_cost_usd=1)
+    assert raised["status"] == "finished" and raised["max_cost_usd"] == 1.0
+    assert isinstance(raised["max_cost_usd"], float)
+
+    other = new_run(tmp_path, "other", turns=3)
+
+    def interrupt(turn):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_game(other, {A: FakeLeader(), B: FakeLeader()}, max_cost_usd=2.0,
+                 on_turn=interrupt)
+    assert other.read_manifest()["max_cost_usd"] == 2.0
+    lifted = run_game(other, {A: FakeLeader(), B: FakeLeader()})
+    assert lifted["status"] == "finished" and lifted["max_cost_usd"] is None
+
+
+@pytest.mark.parametrize("bad", [-0.01, float("nan"), float("inf"), "1.00", True])
+def test_a_cost_limit_must_be_a_real_amount(tmp_path, bad):
+    run_dir = new_run(tmp_path)
+    before = run_dir.manifest_path.read_bytes()
+    with pytest.raises(ValueError, match="max_cost_usd"):
+        run_game(run_dir, {A: FakeLeader(), B: FakeLeader()}, max_cost_usd=bad)
+    assert run_dir.manifest_path.read_bytes() == before
+
+
+def test_a_manifest_from_before_these_fields_still_resumes(tmp_path):
+    run_dir = new_run(tmp_path, turns=6)
+
+    def stop(turn):
+        if turn["turn"] == 2:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_game(run_dir, {A: paying(0.01, 100, 10), B: paying(0.01, 100, 10)}, on_turn=stop)
+    old = run_dir.read_manifest()
+    for key in ("abort_reason", "max_cost_usd"):
+        del old[key]
+    for row in old["totals"]["by_nation"].values():
+        del row["cache_read_input_tokens"], row["cache_creation_input_tokens"]
+    run_dir.write_manifest(old)
+
+    manifest = run_game(run_dir, {A: paying(0.01, 100, 10), B: paying(0.01, 100, 10)})
+    assert manifest["status"] == "finished" and manifest["latest_turn"] == 6
+    assert manifest["abort_reason"] is None and manifest["max_cost_usd"] is None
+    assert manifest["totals"]["by_nation"][A] == {
+        "cost_usd": pytest.approx(0.06), "input_tokens": 600, "output_tokens": 60,
+        # the cache counts of the turns played before the fields existed are not known
+        "cache_read_input_tokens": 200, "cache_creation_input_tokens": 20}

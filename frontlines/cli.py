@@ -5,16 +5,25 @@
     mapgen  write a generated map to a file
     view    serve the browser viewer
 
+Leader specs are ``scripted:<strategy>``, ``claude:<model id>`` or
+``claude:<model id>@<effort>``.
+
 Everything printed is plain ASCII, so a console that cannot encode a
 character never stops a game. Mistakes in the arguments (an unknown strategy,
 a missing or invalid map, a run id already in use) give a one-line error on
 stderr and exit code 1; argparse's own usage errors exit with 2; Ctrl+C
-during a game marks the run aborted and exits with 130.
+during a game marks the run aborted and exits with 130. A game stopped by its
+cost limit exits with 0; one stopped because a leader kept failing exits
+with 1. Either way the reason is printed.
+
+The cost limit of a run is kept in its manifest: ``resume`` uses it unless
+``--max-cost`` gives another.
 """
 
 from __future__ import annotations
 
 import argparse
+import math
 import re
 import sys
 import time
@@ -55,22 +64,39 @@ def _quote(text: object) -> str:
     return f'"{text}"' if re.search(r"\s", text) else text
 
 
+def _count(number: object, word: str) -> str:
+    """"1 region", "2 regions"."""
+    return f"{number} {word}" if number == 1 else f"{number} {word}s"
+
+
 # ---------------------------------------------------------------------------
 # Leaders, maps and run ids
 # ---------------------------------------------------------------------------
 
 def parse_leader_spec(text: str) -> dict:
-    """``scripted:<strategy>`` or ``claude:<model id>`` as the manifest's
-    ``leader`` object."""
+    """``scripted:<strategy>``, ``claude:<model id>`` or
+    ``claude:<model id>@<effort>`` as the manifest's ``leader`` object. Only
+    the first colon and the last ``@`` separate; ``effort`` is left out of
+    the object when the spec gives none (the leader's default then applies)."""
     kind, colon, rest = text.partition(":")
     kind, rest = kind.strip(), rest.strip()
     if colon and rest:
         if kind == "scripted":
             return {"kind": "scripted", "strategy": rest}
         if kind == "claude":
-            return {"kind": "claude", "model": rest}
-    raise CliError(f"not a leader spec: {text!r} "
-                   f"(use scripted:<strategy> or claude:<model id>)")
+            model, at, effort = rest.rpartition("@")
+            if not at:
+                return {"kind": "claude", "model": rest}
+            model, effort = model.strip(), effort.strip()
+            if model and effort:
+                return {"kind": "claude", "model": model, "effort": effort}
+    raise CliError(f"not a leader spec: {text!r} (use scripted:<strategy>, "
+                   f"claude:<model id> or claude:<model id>@<effort>)")
+
+
+def _effort(spec: object) -> str | None:
+    effort = spec.get("effort") if isinstance(spec, dict) else None
+    return effort if isinstance(effort, str) and effort else None
 
 
 def _spec_text(spec: object) -> str:
@@ -78,7 +104,8 @@ def _spec_text(spec: object) -> str:
         if spec.get("kind") == "scripted":
             return f"scripted:{spec.get('strategy')}"
         if spec.get("kind") == "claude":
-            return f"claude:{spec.get('model')}"
+            effort = _effort(spec)
+            return f"claude:{spec.get('model')}" + (f"@{effort}" if effort else "")
     return "unknown"
 
 
@@ -115,6 +142,8 @@ def _load_map(path: Path) -> GameMap:
 
 def _label(spec: dict) -> str:
     raw = spec.get("strategy") if spec.get("kind") == "scripted" else spec.get("model")
+    if _effort(spec):
+        raw = f"{raw}-{_effort(spec)}"
     return re.sub(r"[^A-Za-z0-9._-]+", "-", str(raw)).strip("-.") or str(spec.get("kind"))
 
 
@@ -127,6 +156,11 @@ def _default_run_ids(seed: int, spec_a: dict, spec_b: dict):
         number += 1
 
 
+def _check_max_cost(max_cost: float | None) -> None:
+    if max_cost is not None and not (math.isfinite(max_cost) and max_cost >= 0):
+        raise CliError("--max-cost must be an amount in dollars, 0 or more")
+
+
 def _check_run_id(run_id: str) -> None:
     if not _RUN_ID.fullmatch(run_id):
         raise CliError(f"not a usable run id: {run_id!r} (letters, digits, '.', '_' and "
@@ -137,7 +171,11 @@ def _check_run_id(run_id: str) -> None:
 # Playing and reporting
 # ---------------------------------------------------------------------------
 
-def _turn_line(turn_file: dict, nation_ids: list[str], cost_so_far: float) -> str:
+def _turn_line(turn_file: dict, nation_ids: list[str], cost_so_far: float,
+               efforts: dict[str, str] | None = None) -> str:
+    """One compact line for a turn. A nation whose leader runs at a set
+    effort is shown as ``<nation id>@<effort>``."""
+    efforts = efforts or {}
     state = turn_file.get("state", {})
     record = turn_file.get("record", {})
     regions = {nation_id: 0 for nation_id in nation_ids}
@@ -152,7 +190,9 @@ def _turn_line(turn_file: dict, nation_ids: list[str], cost_so_far: float) -> st
     captures = sum(1 for event in events if event.get("type") == "capture")
     parts = [f"turn {turn_file.get('turn'):>3}  {turn_file.get('date')}"]
     for nation_id in nation_ids:
-        parts.append(f"{nation_id} {regions[nation_id]:>2} regions {units[nation_id]:>2} units")
+        name = f"{nation_id}@{efforts[nation_id]}" if efforts.get(nation_id) else nation_id
+        parts.append(f"{name} {_count(regions[nation_id], 'region'):>10} "
+                     f"{_count(units[nation_id], 'unit'):>8}")
     parts.append(f"battles {battles:>2} captures {captures:>2}")
     parts.append(f"cost {_money(cost_so_far)}")
     missed = [
@@ -185,6 +225,14 @@ def _outcome_text(manifest: dict, names: dict[str, str], date: str) -> str:
     return f"{status} after turn {turn} ({date}), no result"
 
 
+def _over_limit(manifest: dict) -> bool:
+    """True when the run's total cost is past its stored cost limit."""
+    cap = manifest.get("max_cost_usd")
+    total = (manifest.get("totals") or {}).get("cost_usd") or 0
+    return (isinstance(cap, (int, float)) and not isinstance(cap, bool)
+            and isinstance(total, (int, float)) and total > cap)
+
+
 def _summary(run_dir: RunDir, runs_dir: Path, manifest: dict, elapsed_s: float | None) -> None:
     nations = [n for n in manifest.get("nations", []) if isinstance(n, dict)]
     names = {n.get("id"): n.get("name") for n in nations}
@@ -197,8 +245,14 @@ def _summary(run_dir: RunDir, runs_dir: Path, manifest: dict, elapsed_s: float |
     outcome = manifest.get("outcome") if isinstance(manifest.get("outcome"), dict) else {}
     strength = outcome.get("strength") or {}
 
+    cap = manifest.get("max_cost_usd")
+    cap = cap if isinstance(cap, (int, float)) and not isinstance(cap, bool) else None
+    aborted = manifest.get("status") == "aborted"
+
     _say("")
     _say(f"Outcome: {_outcome_text(manifest, names, date)}")
+    if aborted and manifest.get("abort_reason"):
+        _say(f"Reason: {manifest.get('abort_reason')}")
     played = f"Turns played: {manifest.get('latest_turn')}"
     if elapsed_s is not None:
         played += f" (this session: {elapsed_s:.1f}s)"
@@ -210,29 +264,49 @@ def _summary(run_dir: RunDir, runs_dir: Path, manifest: dict, elapsed_s: float |
         line = (f"  {str(nation_id):<{width}}  {_spec_text(nation.get('leader'))}"
                 f"  cost {_money(row.get('cost_usd'))}"
                 f"  tokens in {row.get('input_tokens', 0)} out {row.get('output_tokens', 0)}")
+        # "in" is uncached input; cache reads and writes are counted apart.
+        if row.get("cache_read_input_tokens"):
+            line += f" cache-read {row.get('cache_read_input_tokens')}"
+        if row.get("cache_creation_input_tokens"):
+            line += f" cache-write {row.get('cache_creation_input_tokens')}"
         held = strength.get(nation_id)
         if isinstance(held, dict):
-            line += (f"  final: {held.get('regions')} regions, {held.get('units')} units, "
+            line += (f"  final: {_count(held.get('regions'), 'region')}, "
+                     f"{_count(held.get('units'), 'unit')}, "
                      f"strength {held.get('total_strength')}")
         _say(line)
-    _say(f"Total cost: {_money(totals.get('cost_usd'))}")
+    total = totals.get("cost_usd") or 0
+    _say(f"Total cost: {_money(total)}" + (f" (limit {_money(cap)})" if cap is not None else ""))
     _say(f"Run: {run_dir.path}")
     _say(f"View: {_PROG} view --runs-dir {_quote(runs_dir)}")
-    if manifest.get("status") == "aborted":
-        _say(f"Resume: {_PROG} resume {manifest.get('run_id')} --runs-dir {_quote(runs_dir)}")
+    if aborted:
+        resume = f"{_PROG} resume {manifest.get('run_id')} --runs-dir {_quote(runs_dir)}"
+        if _over_limit(manifest):
+            # The stored limit is already passed: resuming needs a higher one.
+            # The example allows as much again as the old limit did.
+            example = math.ceil((total + max(cap, 0.01)) * 100) / 100
+            _say(f"Resume with a higher cost limit, for example: "
+                 f"{resume} --max-cost {example:.2f}")
+        elif cap is not None:
+            _say(f"Resume (keeps the cost limit of {_money(cap)}): {resume}")
+        else:
+            _say(f"Resume: {resume}")
 
 
 def _play(run_dir: RunDir, runs_dir: Path, leaders: dict[str, Leader],
           max_cost: float | None, quiet: bool) -> int:
     manifest = run_dir.read_manifest()
-    nation_ids = [n.get("id") for n in manifest.get("nations", []) if isinstance(n, dict)]
+    nations = [n for n in manifest.get("nations", []) if isinstance(n, dict)]
+    nation_ids = [n.get("id") for n in nations]
+    efforts = {n.get("id"): _effort(n.get("leader")) for n in nations
+               if _effort(n.get("leader"))}
     spent = {"usd": float((manifest.get("totals") or {}).get("cost_usd") or 0.0)}
 
     def on_turn(turn_file: dict) -> None:
         for entry in turn_file.get("record", {}).get("leaders", {}).values():
             spent["usd"] += float(entry.get("cost_usd") or 0.0)
         if not quiet:
-            _say(_turn_line(turn_file, nation_ids, spent["usd"]))
+            _say(_turn_line(turn_file, nation_ids, spent["usd"], efforts))
 
     started = time.monotonic()
     try:
@@ -242,10 +316,11 @@ def _play(run_dir: RunDir, runs_dir: Path, leaders: dict[str, Leader],
         _complain("Interrupted: the run is marked aborted.")
         _summary(run_dir, runs_dir, run_dir.read_manifest(), time.monotonic() - started)
         return 130
-    if manifest.get("status") == "aborted" and max_cost is not None:
-        _say(f"Stopped: total cost {_money((manifest.get('totals') or {}).get('cost_usd'))} "
-             f"is over the limit of {_money(max_cost)}.")
     _summary(run_dir, runs_dir, manifest, time.monotonic() - started)
+    # Stopped by the cost limit: the run did what it was told. Stopped
+    # because a leader kept failing: the game could not work.
+    if manifest.get("status") == "aborted" and not _over_limit(manifest):
+        return 1
     return 0
 
 
@@ -260,8 +335,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         raise CliError("--deadline must be above 0 seconds")
     if args.unit_cap < 0:
         raise CliError("--unit-cap must not be negative")
-    if args.max_cost is not None and not args.max_cost >= 0:
-        raise CliError("--max-cost must not be negative")
+    _check_max_cost(args.max_cost)
     spec_a = parse_leader_spec(args.a)
     spec_b = parse_leader_spec(args.b)
     if args.run_id is not None:
@@ -305,14 +379,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
     if not args.quiet:
         _say(f"Run {run_dir.path.name}: {first.name} ({_spec_text(spec_a)}) vs "
              f"{second.name} ({_spec_text(spec_b)}), map {game_map.name!r} with "
-             f"{len(game_map.regions)} regions, up to {args.turns} turns")
+             f"{len(game_map.regions)} regions, up to {args.turns} turns"
+             + (f", cost limit {_money(args.max_cost)}" if args.max_cost is not None else ""))
     return _play(run_dir, runs_dir, leaders, args.max_cost, args.quiet)
 
 
 def _cmd_resume(args: argparse.Namespace) -> int:
     _check_run_id(args.run_id)
-    if args.max_cost is not None and not args.max_cost >= 0:
-        raise CliError("--max-cost must not be negative")
+    _check_max_cost(args.max_cost)
     runs_dir = Path(args.runs_dir)
     run_dir = RunDir(runs_dir / args.run_id)
     if not run_dir.manifest_path.is_file():
@@ -332,11 +406,22 @@ def _cmd_resume(args: argparse.Namespace) -> int:
         _say(f"Run {args.run_id} is already finished.")
         _summary(run_dir, runs_dir, manifest, None)
         return 0
+    # The run's own cost limit stays in force unless another is given.
+    max_cost = args.max_cost
+    kept = False
+    if max_cost is None:
+        stored = manifest.get("max_cost_usd")
+        if (isinstance(stored, (int, float)) and not isinstance(stored, bool)
+                and math.isfinite(stored) and stored >= 0):
+            max_cost, kept = float(stored), True
     leaders = _make_leaders(specs, settings.seed)
     if not args.quiet:
+        limit = ""
+        if max_cost is not None:
+            limit = f", cost limit {_money(max_cost)}" + (" kept from before" if kept else "")
         _say(f"Resuming run {args.run_id} after turn {latest} "
-             f"(up to {settings.max_turns} turns)")
-    return _play(run_dir, runs_dir, leaders, args.max_cost, args.quiet)
+             f"(up to {settings.max_turns} turns{limit})")
+    return _play(run_dir, runs_dir, leaders, max_cost, args.quiet)
 
 
 def _cmd_mapgen(args: argparse.Namespace) -> int:
@@ -377,7 +462,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--seed", type=int, required=True, help="seed for the map and the battles")
     run.add_argument("--a", required=True, metavar="SPEC",
                      help="leader of the map's first nation: scripted:<strategy> "
-                          "(aggressor, balanced, turtle) or claude:<model id>")
+                          "(aggressor, balanced, turtle), claude:<model id> or "
+                          "claude:<model id>@<effort> (low, medium, high, xhigh, max)")
     run.add_argument("--b", required=True, metavar="SPEC",
                      help="leader of the map's second nation")
     run.add_argument("--turns", type=int, default=60, help="last turn of the game (default 60)")
@@ -391,14 +477,16 @@ def build_parser() -> argparse.ArgumentParser:
                      help="time each leader has per turn (default 120)")
     run.add_argument("--unit-cap", type=int, default=40, help="most units per nation (default 40)")
     run.add_argument("--max-cost", type=float, metavar="USD",
-                     help="stop the run once its total cost is above this")
+                     help="stop the run once its total cost is above this "
+                          "(kept with the run and used again by resume)")
     run.add_argument("--quiet", action="store_true", help="do not print a line per turn")
     run.set_defaults(handler=_cmd_run)
 
     resume = commands.add_parser("resume", help="continue a part-played or aborted game")
     resume.add_argument("run_id", metavar="RUN_ID")
     resume.add_argument("--runs-dir", default="runs", metavar="DIR")
-    resume.add_argument("--max-cost", type=float, metavar="USD")
+    resume.add_argument("--max-cost", type=float, metavar="USD",
+                        help="a new cost limit (default: the one the run already has)")
     resume.add_argument("--quiet", action="store_true")
     resume.set_defaults(handler=_cmd_resume)
 

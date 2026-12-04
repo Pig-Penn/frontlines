@@ -70,6 +70,11 @@ def _safe_segments(raw_path: str) -> list[str] | None:
     return segments
 
 
+def _no_constants(name: str):
+    """NaN and Infinity are not JSON: a browser could not parse the listing."""
+    raise ValueError(f"{name} is not valid JSON")
+
+
 def list_runs(runs_root: Path) -> list[dict]:
     """Summaries of every run directory with a readable run.json, newest first."""
     found: list[dict] = []
@@ -81,7 +86,8 @@ def list_runs(runs_root: Path) -> list[dict]:
         try:
             if not entry.is_dir() or not _RUN_ID.match(entry.name):
                 continue
-            manifest = json.loads((entry / "run.json").read_text(encoding="utf-8"))
+            manifest = json.loads((entry / "run.json").read_text(encoding="utf-8"),
+                                  parse_constant=_no_constants)
             if not isinstance(manifest, dict):
                 continue
             nations = [
@@ -94,19 +100,22 @@ def list_runs(runs_root: Path) -> list[dict]:
                 for n in manifest.get("nations", [])
                 if isinstance(n, dict)
             ]
-            found.append(
-                {
-                    "run_id": entry.name,
-                    "status": manifest.get("status"),
-                    "latest_turn": manifest.get("latest_turn"),
-                    "max_turns": (manifest.get("settings") or {}).get("max_turns"),
-                    "created": manifest.get("created") or "",
-                    "nations": nations,
-                    "outcome": manifest.get("outcome"),
-                }
-            )
-        except (OSError, ValueError, AttributeError, TypeError):
-            continue  # unreadable or broken run: skip it
+            summary = {
+                "run_id": entry.name,
+                "status": manifest.get("status"),
+                "latest_turn": manifest.get("latest_turn"),
+                "max_turns": (manifest.get("settings") or {}).get("max_turns"),
+                "created": manifest.get("created") or "",
+                "nations": nations,
+                "outcome": manifest.get("outcome"),
+            }
+            json.dumps(summary, allow_nan=False)   # must survive the trip to the browser
+            found.append(summary)
+        except Exception:
+            # Unreadable, not JSON, the wrong shape, or nested so deeply that
+            # the parser gives up (RecursionError): skip that run. One bad
+            # run must never break the listing.
+            continue
     found.sort(key=lambda r: str(r["created"]), reverse=True)
     return found
 

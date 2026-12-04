@@ -261,6 +261,28 @@ def test_huge_count(run):
     json.dumps(rejections, allow_nan=False)
 
 
+def test_a_count_too_long_to_print_is_described_not_printed(run):
+    """str() of an int raises past 4300 digits; validation must not."""
+    for count in (10 ** 5000, 2 ** 20000):
+        valid, rejections = check(run, {"builds": [build("infantry", "r05", count)]})
+        assert len(valid.builds) == 2                     # what the points allow
+        assert rejections[0]["order"] == build("infantry", "r05", "a huge number")
+        assert "not enough production points" in rejections[0]["reason"]
+        json.dumps(rejections, allow_nan=False)
+    # Wherever a leader can put a number, a giant one is survivable.
+    giant = -(10 ** 5000)
+    valid, rejections = check(run, {
+        "unit_orders": [{"unit_ids": [giant], "action": giant, "target": giant}, giant],
+        "builds": [build("infantry", "r05", giant), build(giant, giant, 1), giant],
+        "commentary": giant, giant: giant})
+    assert valid.builds == [] and valid.unit_orders == {}
+    assert len(rejections) == 6
+    assert len(json.dumps(rejections, allow_nan=False)) < 2000
+    # Long but printable ints are still echoed as text.
+    _, rejections = check(run, {"builds": [build("infantry", "r05", 10 ** 100)]})
+    assert rejections[0]["order"]["count"] == str(10 ** 100 - 2)
+
+
 def test_unit_cap(run):
     game_map, catalog, settings, _, states = run
     state = states[0].copy()
@@ -344,8 +366,13 @@ def test_fixture_orders_agree_with_records(run):
 # Never raises
 # ---------------------------------------------------------------------------
 
+# Ints too long for str(): more than 4300 digits. Built once; they are slow to make.
+GIANT, MINUS_GIANT = 10 ** 5000, -(10 ** 6000)
+
+
 def _junk(rng, depth=0):
-    choices = [None, True, False, 0, -1, 10 ** 40, 2.5, float("nan"), float("inf"),
+    choices = [None, True, False, 0, -1, 10 ** 40, GIANT, MINUS_GIANT, 2.5,
+               float("nan"), float("inf"),
                "", "u1", "u3", "u9", "u99", "r05", "r07", "r99", "move", "hold",
                "infantry", "tank", "x" * 1000, "\x00\n\"", 3, 1]
     if depth < 4 and rng.random() < 0.5:
@@ -371,7 +398,7 @@ def _shaped_junk(rng):
     builds = [
         {"unit_type": rng.choice(["infantry", "tank", "cavalry", pick()]),
          "region": rng.choice(["r05", "r10", "r08", "r06", pick()]),
-         "count": rng.choice([1, 2, 0, -1, 10 ** 12, 1.0, pick()])}
+         "count": rng.choice([1, 2, 0, -1, 10 ** 12, GIANT, 1.0, pick()])}
         for _ in range(rng.randint(0, 4))
     ]
     raw = {"unit_orders": unit_orders, "builds": builds, "commentary": pick()}

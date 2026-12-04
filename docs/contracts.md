@@ -94,8 +94,9 @@ back to a computed layout when they are missing.
 - `capacity` is the most units **one nation** may have in the region.
 - A capital is always a city. Units can be built only in owned cities.
 - A valid map has symmetric neighbor lists, is connected, has exactly two
-  nations, and each capital is owned by its nation. `GameMap.validate()` raises
-  `ValueError` with a clear message otherwise.
+  nations, and each capital is owned by its nation. A nation's `color` is
+  `#rgb` or `#rrggbb` hex. `GameMap.validate()` raises `ValueError` with a
+  clear message otherwise.
 
 ### 3.2 Catalog file
 
@@ -168,18 +169,26 @@ mountains 1.75 (rough). `defense_mult` multiplies the defender's power.
   "status": "running",
   "latest_turn": 7,
   "outcome": null,
+  "abort_reason": null,
+  "max_cost_usd": null,
   "totals": {
     "cost_usd": 0.0421,
     "by_nation": {
-      "ardenia": {"cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0},
-      "valmark": {"cost_usd": 0.0421, "input_tokens": 151200, "output_tokens": 9800}
+      "ardenia": {"cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0,
+                  "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0},
+      "valmark": {"cost_usd": 0.0421, "input_tokens": 21400, "output_tokens": 9800,
+                  "cache_read_input_tokens": 17100, "cache_creation_input_tokens": 2850}
     }
   }
 }
 ```
 
-`status` is `running`, `finished` or `aborted`. The manifest is the only file
-that may differ between two identical runs (`created`).
+`status` is `running`, `finished` or `aborted`. `abort_reason` is a sentence
+when the run was stopped early and `null` otherwise. `max_cost_usd` is the
+cost cap in force, or `null`. In the totals, `input_tokens` is uncached input
+only; the two cache counts are separate. A `claude` leader object may also
+carry `effort` and `max_tokens`. The manifest is the only file that may differ
+between two identical runs (`created`).
 
 ### 3.4 Turn file
 
@@ -768,8 +777,12 @@ Runner behaviour:
 
 - Both leaders are asked at the same time, each in its own thread. A leader
   that has not returned by `deadline_s` is a miss with reason `timeout`
-  (latency recorded as `deadline_s`, zero cost); a leader that raises is a
-  miss with reason `error: <type>: <message>`. A late result is discarded.
+  (latency recorded as `deadline_s`); a leader that raises is a miss with
+  reason `error: <type>: <message>`. A late result never becomes orders, but
+  what it cost is counted: its usage and cost are added to that nation's
+  record in the next turn file, which also gets a `late_cost_usd` field with
+  the amount carried in. If no further turn is written, late spend goes into
+  the manifest totals only.
 - Calls to one leader never overlap: if its previous call is still running,
   the next turn waits for it inside its own deadline.
 - `record.orders[x]` is the raw object the leader sent, made JSON-safe
@@ -777,9 +790,12 @@ Runner behaviour:
   become strings). It is `null` for any miss.
 - `commentary` in `record.leaders[x]` comes from the validated orders.
 - The turn file is written before the manifest.
-- `max_cost_usd`: checked between turns; when the total so far exceeds it the
-  run stops with manifest `status` `aborted`. Any exception while a game is
-  running also marks it `aborted`.
+- A run stops early, with manifest `status` `aborted` and an `abort_reason`,
+  when: the total cost so far (late spend included) exceeds `max_cost_usd`,
+  checked between turns; one leader misses three turns in a row with a reason
+  starting `error:`; or anything raises, Ctrl+C included. The cap is stored
+  in the manifest, and the command line's `resume` keeps it unless
+  `--max-cost` is given.
 - Calling `run_game` on a part-played or aborted run resumes it.
 - The era ends when the new turn number is at or past `max_turns`.
 
@@ -790,22 +806,24 @@ Command line (`python -m frontlines ...`):
 - `mapgen --seed 42 --regions 30 --out map.json`
 - `view [--port 8765] [--runs-dir runs]` serves the viewer and the runs on `127.0.0.1`
 
-Leader specs: `scripted:<strategy>` or `claude:<model id>`. `--a` is the first
-nation in the map, `--b` the second. In a manifest, a `claude` leader object
-may also carry `effort` (`low` to `max`, default `medium`) and `max_tokens`.
+Leader specs: `scripted:<strategy>`, `claude:<model id>` or
+`claude:<model id>@<effort>` (`low` to `max`, default `medium`). `--a` is the
+first nation in the map, `--b` the second.
 
 ### 6.9.1 Claude leader
 
-`leaders.claude.ClaudeLeader(model, nation_id, *, effort="medium", max_tokens=8000, client=None)`
+`leaders.claude.ClaudeLeader(model, nation_id, *, effort="medium", max_tokens=16000, client=None)`
 makes one non-streaming `messages.create` call per turn: the system prompt is
 `briefing.static_text()` marked for prompt caching, the user message is
 `briefing.situation_text()`, and the reply is constrained to
 `ORDERS_JSON_SCHEMA` with structured outputs. Effort is always sent. SDK
 retries are off and the HTTP timeout fits inside the deadline. Server-side
 model fallbacks are not used: a refusal is a missed turn. Cost is computed
-from `frontlines/data/prices.json`; an unknown model costs 0.0. With no
-credentials on the machine, building the leader raises
-`MissingCredentialsError` (a `ValueError`) with a one-line message.
+from `frontlines/data/prices.json`. Building a leader for a model with no
+entry in that file raises `ValueError`, so a game can never run unpriced.
+With no credentials on the machine, building the leader raises
+`MissingCredentialsError` (a `ValueError`) with a one-line message. A call
+that times out inside the SDK reports no usage, so its cost cannot be counted.
 
 ### 6.10 Viewer server (`server.py`)
 

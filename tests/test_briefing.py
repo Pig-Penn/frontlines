@@ -316,3 +316,126 @@ def test_thirty_region_size():
     assert len(static) < 12_000
     assert len(situation) < 8_000
     assert len(static) + len(situation) < 18_000
+
+
+# ---------------------------------------------------------------------------
+# Blocked moves: a full region of your own, or an attack already at capacity
+# ---------------------------------------------------------------------------
+
+def _blocked_scene():
+    """r02 (Ardenia) borders r03 (Valmark, capacity 1). r05 is a one-unit
+    Ardenian region next to r01, r02 and Valmark's r06."""
+    from frontlines.model import NationState, Unit
+
+    def region(rid, owner, terrain, capacity, neighbors, city=False):
+        return Region(id=rid, name=rid.upper(), terrain=terrain, neighbors=neighbors,
+                      resources={"production": 1}, capacity=capacity, owner=owner, city=city)
+
+    regions = {
+        "r01": region("r01", "ardenia", "urban", 4, ["r02", "r05"], city=True),
+        "r02": region("r02", "ardenia", "plains", 4, ["r01", "r03", "r05"]),
+        "r03": region("r03", "valmark", "plains", 1, ["r02", "r04"]),
+        "r04": region("r04", "valmark", "urban", 4, ["r03", "r06"], city=True),
+        "r05": region("r05", "ardenia", "plains", 1, ["r01", "r02", "r06"]),
+        "r06": region("r06", "valmark", "plains", 4, ["r04", "r05"]),
+    }
+    game_map = GameMap(name="Blocked", seed=None, width=100, height=100,
+                       nations=[NationDef("ardenia", "Ardenia", "#b5483a", "r01"),
+                                NationDef("valmark", "Valmark", "#3a6ea5", "r04")],
+                       regions=regions, starting_units=None)
+    game_map.validate()
+    catalog = load_default_catalog()
+    catalog.rules["random_spread"] = 0.0
+
+    def state_with(units):
+        made = {}
+        for uid, nation, unit_type, where, target, strength in units:
+            order = UnitOrder("move", target) if target else UnitOrder("hold")
+            made[uid] = Unit(uid, nation, unit_type, where,
+                             float(strength or catalog.units[unit_type].max_strength), order)
+        return GameState(turn=0, date="1918-01", status="running", outcome=None,
+                         nations={n: NationState(0) for n in NATIONS},
+                         owners={rid: r.owner for rid, r in regions.items()},
+                         units=made, build_queue=[], next_unit_seq=len(made) + 1)
+
+    return game_map, catalog, state_with
+
+
+def _digest(game_map, catalog, state, nation):
+    from frontlines.engine.resolve import resolve_turn
+    settings = Settings(seed=1)
+    result = resolve_turn(state, game_map, catalog, settings, {})
+    record = {"events": result.events, "orders": {}, "rejections": {}, "leaders": {}}
+    before = build_briefing(state, game_map, catalog, settings, nation, None)
+    after = build_briefing(result.state, game_map, catalog, settings, nation, record)
+    assert after.static_text() == before.static_text()      # the cached part never moves
+    return result.events, after.situation_text()
+
+
+JOIN = ("could not join the attack on r03: the attacking force was already at the "
+        "region's capacity. It stayed in r02.")
+
+
+@pytest.mark.parametrize("defender, outcome", [
+    (("u9", "valmark", "infantry", "r03", None, 1.0), "attacker_won"),     # defended and taken
+    (None, None),                                                            # walked in
+    (("u9", "valmark", "infantry", "r03", None, None), "defender_held"),   # attack failed
+])
+def test_a_unit_cut_from_a_full_attack_is_told_so(defender, outcome):
+    game_map, catalog, state_with = _blocked_scene()
+    units = [("u1", "ardenia", "infantry", "r02", "r03", None),
+             ("u2", "ardenia", "tank", "r02", "r03", None),
+             ("u3", "ardenia", "cavalry", "r02", "r03", None),
+             ("u8", "valmark", "infantry", "r04", None, None)]
+    if defender:
+        units.append(defender)
+    events, text = _digest(game_map, catalog, state_with(units), "ardenia")
+
+    blocked = [e for e in events if e["type"] == "move_blocked"]
+    assert [(e["unit"], e["to"], e["reason"]) for e in blocked] == [
+        ("u2", "r03", "capacity"), ("u3", "r03", "capacity")]
+    battles = [e for e in events if e["type"] == "battle"]
+    assert [b["result"] for b in battles] == ([outcome] if outcome else [])
+    assert f"Your u2 {JOIN}" in text and f"Your u3 {JOIN}" in text
+    assert "could not enter" not in text and "(full)" not in text
+
+
+def test_a_move_into_a_full_region_of_your_own_keeps_its_wording():
+    game_map, catalog, state_with = _blocked_scene()
+    state = state_with([
+        ("u1", "ardenia", "infantry", "r05", None, None),          # fills r05
+        ("u2", "ardenia", "infantry", "r01", "r05", None),         # cannot enter it
+        ("u3", "ardenia", "infantry", "r02", "r03", None),         # attacks r03 ...
+        ("u4", "ardenia", "infantry", "r02", "r03", None),         # ... and is cut from it
+        ("u8", "valmark", "infantry", "r04", None, None),
+    ])
+    events, text = _digest(game_map, catalog, state, "ardenia")
+    assert len([e for e in events if e["type"] == "move_blocked"]) == 2
+    assert "Your u2 could not enter r05 (full) and stayed in r01." in text
+    assert f"Your u4 {JOIN}" in text
+    assert "u2 could not join" not in text and "u4 could not enter" not in text
+
+
+def test_a_region_the_enemy_takes_in_the_same_step_was_still_full_not_attacked():
+    """Ardenia's u2 is kept out of its own full r05 in the step Valmark takes
+    r05: for Ardenia that was a full region; for Valmark's extra tanks it was
+    an attack at capacity."""
+    game_map, catalog, state_with = _blocked_scene()
+    state = state_with([
+        ("u1", "ardenia", "infantry", "r05", None, 0.5),
+        ("u2", "ardenia", "infantry", "r02", "r05", None),
+        ("u3", "ardenia", "infantry", "r01", None, None),
+        ("u5", "valmark", "tank", "r06", "r05", None),
+        ("u6", "valmark", "tank", "r06", "r05", None),
+        ("u7", "valmark", "infantry", "r04", None, None),
+    ])
+    events, ours = _digest(game_map, catalog, state, "ardenia")
+    assert [(e["region"], e["to_owner"]) for e in events if e["type"] == "capture"] == [
+        ("r05", "valmark")]
+    assert "Your u2 could not enter r05 (full) and stayed in r02." in ours
+    assert "could not join" not in ours
+
+    _, theirs = _digest(game_map, catalog, state, "valmark")
+    assert ("Your u6 could not join the attack on r05: the attacking force was already at "
+            "the region's capacity. It stayed in r06.") in theirs
+    assert "could not enter" not in theirs

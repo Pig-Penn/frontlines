@@ -148,6 +148,32 @@ def test_parse_leader_spec():
             parse_leader_spec(bad)
 
 
+def test_parse_leader_spec_with_effort():
+    assert parse_leader_spec("claude:claude-haiku-5-5@low") == {
+        "kind": "claude", "model": "claude-haiku-5-5", "effort": "low"}
+    assert parse_leader_spec(" claude : claude-opus-5-5 @ xhigh ") == {
+        "kind": "claude", "model": "claude-opus-5-5", "effort": "xhigh"}
+    # The last @ separates; no effort means no "effort" key at all, because
+    # make_leader passes on any key that is there.
+    assert parse_leader_spec("claude:vendor@model@max") == {
+        "kind": "claude", "model": "vendor@model", "effort": "max"}
+    assert "effort" not in parse_leader_spec("claude:claude-haiku-5-5")
+    for bad in ("claude:claude-haiku-5-5@", "claude:@low", "claude:@", "claude: @ "):
+        with pytest.raises(cli.CliError, match="not a leader spec"):
+            parse_leader_spec(bad)
+    # A scripted strategy has no effort: the @ stays in the name and is refused later.
+    assert parse_leader_spec("scripted:turtle@low") == {
+        "kind": "scripted", "strategy": "turtle@low"}
+
+    low = {"kind": "claude", "model": "claude-haiku-5-5", "effort": "low"}
+    assert cli._spec_text(low) == "claude:claude-haiku-5-5@low"
+    assert cli._spec_text({"kind": "claude", "model": "claude-haiku-5-5"}) == \
+        "claude:claude-haiku-5-5"
+    assert cli._spec_text(parse_leader_spec(cli._spec_text(low))) == cli._spec_text(low)
+    assert next(cli._default_run_ids(7, low, {"kind": "scripted", "strategy": "turtle"})) == \
+        "seed7-claude-haiku-5-5-low-vs-turtle"
+
+
 def test_default_run_ids_are_names_the_viewer_lists():
     ids = cli._default_run_ids(42, {"kind": "claude", "model": "vendor/model:v2 beta"},
                                {"kind": "scripted", "strategy": "turtle"})
@@ -170,6 +196,8 @@ def test_default_run_ids_are_names_the_viewer_lists():
     (["--deadline", "nan"], "--deadline"),
     (["--unit-cap", "-1"], "--unit-cap"),
     (["--max-cost", "-0.5"], "--max-cost"),
+    (["--max-cost", "inf"], "--max-cost"),
+    (["--max-cost", "nan"], "--max-cost"),
     (["--regions", "3"], "regions"),
     (["--run-id", "../escape"], "run id"),
     (["--run-id", "has space"], "run id"),
@@ -298,6 +326,10 @@ def test_resume_mistakes(tmp_path, capsys):
     assert main(["resume", "..", "--runs-dir", str(tmp_path)]) == 1
     assert "run id" in one_line_error(capsys)
 
+    for bad in ("inf", "nan", "-1"):
+        assert main(["resume", "ghost", "--runs-dir", str(tmp_path), "--max-cost", bad]) == 1
+        assert "--max-cost" in one_line_error(capsys)
+
     run_dir = interrupted_run(tmp_path, "damaged")
     run_dir.turn_path(2).unlink()
     assert main(["resume", "damaged", "--runs-dir", str(tmp_path)]) == 1
@@ -400,3 +432,235 @@ def test_python_dash_m_frontlines(tmp_path):
     assert bad.returncode == 1
     err = bad.stderr.decode("ascii").strip()
     assert err.startswith("error: ") and "Traceback" not in err and len(err.splitlines()) == 1
+
+
+# ---------------------------------------------------------------------------
+# Claude specs, cost limits and stops (with stand-in leaders: no network)
+# ---------------------------------------------------------------------------
+
+class Paid:
+    """Holds every turn and reports made-up spend, like a model would."""
+
+    kind = "claude"
+
+    def __init__(self, spec, cost=0.01, fail=False):
+        self.model = spec.get("model")
+        self.cost = cost
+        self.fail = fail
+
+    def take_turn(self, briefing, deadline_s):
+        from frontlines.leaders.base import LeaderResult
+        if self.fail:
+            raise ConnectionError("no route to the model")
+        return LeaderResult(
+            orders={"unit_orders": [], "builds": [], "commentary": "holding"},
+            cost_usd=self.cost, latency_s=1.0,
+            usage={"input_tokens": 100, "output_tokens": 10,
+                   "cache_read_input_tokens": 2000, "cache_creation_input_tokens": 30})
+
+
+def stand_ins(monkeypatch, **options):
+    """Claude specs build ``Paid`` leaders; scripted ones are built as usual."""
+    built = []
+
+    def fake(spec, nation_id, seed):
+        if spec.get("kind") != "claude":
+            return make_leader(spec, nation_id, seed)
+        built.append((nation_id, dict(spec)))
+        return Paid(spec, **options)
+
+    monkeypatch.setattr(cli, "make_leader", fake)
+    return built
+
+
+def claude_args(runs: Path, *extra: str, a="claude:claude-haiku-5-5@low",
+                b="claude:claude-haiku-5-5", turns="8") -> list[str]:
+    return ["run", "--seed", "3", "--a", a, "--b", b, "--regions", "10", "--turns", turns,
+            "--runs-dir", str(runs), *extra]
+
+
+def test_effort_goes_into_the_manifest_and_is_shown(tmp_path, capsys, monkeypatch):
+    built = stand_ins(monkeypatch)
+    assert main(claude_args(tmp_path, turns="3")) == 0
+    out, err = capsys.readouterr()
+    assert err == "" and out.isascii()
+
+    run_dir = RunDir(tmp_path / "seed3-claude-haiku-5-5-low-vs-claude-haiku-5-5")
+    manifest = run_dir.read_manifest()
+    assert [n["leader"] for n in manifest["nations"]] == [
+        {"kind": "claude", "model": "claude-haiku-5-5", "effort": "low"},
+        {"kind": "claude", "model": "claude-haiku-5-5"}]
+    assert built == [(A, manifest["nations"][0]["leader"]), (B, manifest["nations"][1]["leader"])]
+
+    lines = out.splitlines()
+    assert "Ardenia (claude:claude-haiku-5-5@low) vs Valmark (claude:claude-haiku-5-5)" in lines[0]
+    turn_lines = [line for line in lines if line.startswith("turn ")]
+    assert len(turn_lines) == 3
+    for line in turn_lines:
+        assert f"| {A}@low " in line          # the effort, where one was set
+        assert f"| {B} " in line and f"{B}@" not in line
+    assert "cost $0.0200" in turn_lines[0] and "cost $0.0600" in turn_lines[2]
+    summary = "\n".join(lines[len(turn_lines) + 1:])
+    assert f"{A}  claude:claude-haiku-5-5@low  cost $0.0300" in summary
+    assert f"{B}  claude:claude-haiku-5-5  cost $0.0300" in summary
+    # Uncached input, output, then the cache counts (shown because they are not zero).
+    assert "tokens in 300 out 30 cache-read 6000 cache-write 90" in summary
+    assert manifest["totals"]["by_nation"][A] == {
+        "cost_usd": pytest.approx(0.03), "input_tokens": 300, "output_tokens": 30,
+        "cache_read_input_tokens": 6000, "cache_creation_input_tokens": 90}
+
+    # Resuming rebuilds the leaders from the manifest, effort included.
+    built.clear()
+    assert main(["resume", run_dir.path.name, "--runs-dir", str(tmp_path)]) == 0
+    assert "already finished" in capsys.readouterr()[0]
+
+
+def test_scripted_summary_has_no_cache_counts(tmp_path, capsys):
+    assert main(run_args(tmp_path, "--quiet")) == 0
+    out, _ = capsys.readouterr()
+    assert "tokens in 0 out 0  final:" in out and "cache-" not in out and "@" not in out
+
+
+def test_claude_spec_mistakes_are_one_line_errors(tmp_path, capsys):
+    pytest.importorskip("anthropic")
+    runs = tmp_path / "runs"
+    assert main(claude_args(runs, a="claude:claude-haiku-5-5@extreme")) == 1
+    assert "unknown effort 'extreme'" in one_line_error(capsys)
+    # A model with no prices cannot be capped, so it cannot play.
+    assert main(claude_args(runs, a="claude:claude-unpriced-1@low")) == 1
+    error = one_line_error(capsys)
+    assert "claude-unpriced-1" in error and "frontlines/data/prices.json" in error
+    assert main(claude_args(runs, a="claude:claude-haiku-5-5@")) == 1
+    assert "not a leader spec" in one_line_error(capsys)
+    assert not runs.exists()
+
+
+def test_the_cost_limit_stops_the_run_and_is_remembered(tmp_path, capsys, monkeypatch):
+    stand_ins(monkeypatch)                           # 0.02 a turn in all
+    assert main(claude_args(tmp_path, "--run-id", "capped", "--max-cost", "0.05")) == 0
+    out, _ = capsys.readouterr()
+    run_dir = RunDir(tmp_path / "capped")
+    manifest = run_dir.read_manifest()
+    assert manifest["status"] == "aborted" and manifest["latest_turn"] == 3
+    assert manifest["max_cost_usd"] == 0.05
+    assert "cost limit $0.0500" in out.splitlines()[0]
+    assert "Outcome: aborted after turn 3" in out
+    assert "Reason: total cost $0.0600 is over the limit of $0.0500" in out
+    assert "Total cost: $0.0600 (limit $0.0500)" in out
+    resume = f"python -m frontlines resume capped --runs-dir {tmp_path}"
+    assert f"Resume with a higher cost limit, for example: {resume} --max-cost 0.11" in out
+
+    # Resumed with no --max-cost: the stored limit still holds, so nothing is played.
+    assert main(["resume", "capped", "--runs-dir", str(tmp_path)]) == 0
+    out, _ = capsys.readouterr()
+    assert "cost limit $0.0500 kept from before" in out
+    assert not [line for line in out.splitlines() if line.startswith("turn ")]
+    assert "Reason: total cost $0.0600 is over the limit of $0.0500" in out
+    assert run_dir.read_manifest()["latest_turn"] == 3
+
+    # The printed example works: a new limit, kept in the manifest in its turn.
+    assert main(["resume", "capped", "--runs-dir", str(tmp_path), "--max-cost", "0.11"]) == 0
+    out, _ = capsys.readouterr()
+    manifest = run_dir.read_manifest()
+    assert manifest["status"] == "aborted" and manifest["latest_turn"] == 6
+    assert manifest["max_cost_usd"] == 0.11
+    assert "cost limit $0.1100)" in out and "kept from before" not in out
+    assert "Reason: total cost $0.1200 is over the limit of $0.1100" in out
+
+    assert main(["resume", "capped", "--runs-dir", str(tmp_path), "--max-cost", "5"]) == 0
+    capsys.readouterr()
+    manifest = run_dir.read_manifest()
+    assert manifest["status"] == "finished" and manifest["max_cost_usd"] == 5.0
+    assert manifest["abort_reason"] is None
+
+
+def test_an_interrupted_run_keeps_its_cost_limit(tmp_path, capsys, monkeypatch):
+    stand_ins(monkeypatch)
+    real = cli.run_game
+
+    def interrupted(run_dir, leaders, on_turn=None, max_cost_usd=None):
+        def stop(turn):
+            on_turn(turn)
+            if turn["turn"] == 2:
+                raise KeyboardInterrupt
+        return real(run_dir, leaders, on_turn=stop, max_cost_usd=max_cost_usd)
+
+    monkeypatch.setattr(cli, "run_game", interrupted)
+    assert main(claude_args(tmp_path, "--run-id", "paused", "--max-cost", "1.5")) == 130
+    out, _ = capsys.readouterr()
+    assert "Reason: interrupted after turn 2" in out
+    assert (f"Resume (keeps the cost limit of $1.5000): python -m frontlines resume paused "
+            f"--runs-dir {tmp_path}") in out
+
+    monkeypatch.setattr(cli, "run_game", real)
+    limits = []
+
+    def spy(run_dir, leaders, on_turn=None, max_cost_usd=None):
+        limits.append(max_cost_usd)
+        return real(run_dir, leaders, on_turn=on_turn, max_cost_usd=max_cost_usd)
+
+    monkeypatch.setattr(cli, "run_game", spy)
+    assert main(["resume", "paused", "--runs-dir", str(tmp_path), "--quiet"]) == 0
+    assert limits == [1.5]
+    manifest = RunDir(tmp_path / "paused").read_manifest()
+    assert manifest["status"] == "finished" and manifest["max_cost_usd"] == 1.5
+    capsys.readouterr()
+
+
+def test_a_run_with_no_limit_resumes_with_none(tmp_path, capsys, monkeypatch):
+    interrupted_run(tmp_path)
+    limits = []
+    real = cli.run_game
+    monkeypatch.setattr(cli, "run_game", lambda run_dir, leaders, on_turn=None,
+                        max_cost_usd=None: (limits.append(max_cost_usd),
+                                            real(run_dir, leaders, on_turn, max_cost_usd))[1])
+    assert main(["resume", "paused", "--runs-dir", str(tmp_path)]) == 0
+    assert limits == [None]
+    out, _ = capsys.readouterr()
+    assert "cost limit" not in out
+
+
+def test_a_leader_that_keeps_failing_stops_the_run_with_the_reason(tmp_path, capsys,
+                                                                    monkeypatch):
+    stand_ins(monkeypatch, fail=True)
+    assert main(claude_args(tmp_path, "--run-id", "broken", b="scripted:turtle")) == 1
+    out, err = capsys.readouterr()
+    assert "Traceback" not in out + err
+    manifest = RunDir(tmp_path / "broken").read_manifest()
+    assert manifest["status"] == "aborted" and manifest["latest_turn"] == 3
+    turn_lines = [line for line in out.splitlines() if line.startswith("turn ")]
+    assert len(turn_lines) == 3
+    assert "missed: ardenia (error: ConnectionError: no route to the model)" in turn_lines[0]
+    assert "Outcome: aborted after turn 3" in out
+    assert ("Reason: ardenia's leader failed 3 turns in a row; the last reason was: "
+            "error: ConnectionError: no route to the model") in out
+    assert f"Resume: python -m frontlines resume broken --runs-dir {tmp_path}" in out
+
+
+# ---------------------------------------------------------------------------
+# Small things
+# ---------------------------------------------------------------------------
+
+def test_one_region_is_not_regions(tmp_path, capsys):
+    assert cli._count(1, "region") == "1 region" and cli._count(0, "unit") == "0 units"
+    assert cli._count(12, "region") == "12 regions"
+
+    turn = {"turn": 7, "date": "1918-08",
+            "state": {"regions": {"r01": {"owner": A}, "r02": {"owner": B}, "r03": {"owner": B}},
+                      "units": [{"nation": A}, {"nation": B}, {"nation": B}]},
+            "record": {"events": [], "leaders": {}}}
+    line = cli._turn_line(turn, [A, B], 0.0)
+    assert f"{A}   1 region   1 unit |" in line and f"{B}  2 regions  2 units |" in line
+    assert "1 regions" not in line and "1 units" not in line
+
+    assert main(run_args(tmp_path, "--quiet", "--run-id", "plural")) == 0
+    capsys.readouterr()
+    run_dir = RunDir(tmp_path / "plural")
+    manifest = run_dir.read_manifest()
+    for nation_id, regions, units in ((A, 1, 1), (B, 29, 40)):
+        manifest["outcome"]["strength"][nation_id].update(regions=regions, units=units)
+    cli._summary(run_dir, tmp_path, manifest, None)
+    out, _ = capsys.readouterr()
+    assert "final: 1 region, 1 unit, strength" in out
+    assert "final: 29 regions, 40 units, strength" in out
+    assert "1 regions" not in out and "1 units" not in out

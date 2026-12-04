@@ -55,7 +55,11 @@ state at all)::
                  "commentary": str or None, "missed_deadline": bool,
                  "miss_reason": str or None}; events are last turn's battles,
                  captures, destructions, retreats and new units, plus this
-                 nation's blocked moves and delayed or lost builds
+                 nation's blocked moves and delayed or lost builds. The text
+                 tells a move blocked by a full region of this nation's apart
+                 from a unit cut from an attack that was already at the target
+                 region's capacity (the events hold an assault battle or a
+                 capture by this nation on that region in the same tick)
 """
 
 from __future__ import annotations
@@ -666,8 +670,9 @@ def _render_situation(static: dict, sit: dict) -> str:
     if len(rejections) > _TEXT_REJECTIONS:
         add(f"- ... and {len(rejections) - _TEXT_REJECTIONS} more")
     event_lines = []
+    attacks = _attacks_made(last["events"])
     for event in last["events"]:
-        line = _event_line(event, side, name_of)
+        line = _event_line(event, side, name_of, attacks)
         if line:
             event_lines.append(line)
     add("Events:" if event_lines else "Events: no fighting, captures or new units")
@@ -678,7 +683,28 @@ def _render_situation(static: dict, sit: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _event_line(event: dict, side, name_of) -> str | None:
+def _attacks_made(events: list) -> set[tuple]:
+    """``(nation, region, tick)`` for every attack made last turn: one that
+    was fought (an assault battle) or one that walked into an undefended
+    region (a capture). A unit blocked on its way into such a region in that
+    tick was cut from the attacking force, not kept out of a full region of
+    its own."""
+    made: set[tuple] = set()
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        if event.get("type") == "battle" and event.get("kind") == "assault":
+            key = (event.get("attacker"), event.get("region"), event.get("tick"))
+        elif event.get("type") == "capture":
+            key = (event.get("to_owner"), event.get("region"), event.get("tick"))
+        else:
+            continue
+        if all(isinstance(part, (str, int)) for part in key):
+            made.add(key)
+    return made
+
+
+def _event_line(event: dict, side, name_of, attacks: frozenset | set = frozenset()) -> str | None:
     kind = event.get("type")
     if kind == "battle":
         return _battle_line(event, side, name_of)
@@ -702,6 +728,11 @@ def _event_line(event: dict, side, name_of) -> str | None:
         return (f"{owner} new {event.get('unit_type')} {event.get('unit')} appeared in "
                 f"{name_of(event.get('region'))}.")
     if kind == "move_blocked":
+        key = (event.get("nation"), event.get("to"), event.get("tick"))
+        if all(isinstance(part, (str, int)) for part in key) and key in attacks:
+            return (f"Your {event.get('unit')} could not join the attack on "
+                    f"{event.get('to')}: the attacking force was already at the region's "
+                    f"capacity. It stayed in {event.get('from')}.")
         return (f"Your {event.get('unit')} could not enter {event.get('to')} (full) and "
                 f"stayed in {event.get('from')}.")
     if kind == "build_delayed":

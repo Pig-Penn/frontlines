@@ -137,7 +137,7 @@ def test_request_shape(briefing):
     body = server.body
     assert request.method == "POST" and request.url.path == "/v1/messages"
     assert body["model"] == MODEL
-    assert body["max_tokens"] == 8000
+    assert body["max_tokens"] == 16000
     assert body["system"] == [{"type": "text", "text": briefing.static_text(),
                                "cache_control": {"type": "ephemeral"}}]
     assert body["messages"] == [{"role": "user", "content": briefing.situation_text()}]
@@ -420,7 +420,7 @@ def test_env_credentials_build_without_a_network_call(no_credentials, monkeypatc
     leader = make_leader({"kind": "claude", "model": MODEL}, "valmark", 42)
     assert isinstance(leader, ClaudeLeader)
     assert leader.model == MODEL and leader.nation_id == "valmark"
-    assert leader.effort == "medium" and leader.max_tokens == 8000
+    assert leader.effort == "medium" and leader.max_tokens == 16000
     assert leader._client.max_retries == 0
     assert leader._client.api_key == "test-key-not-real"   # the retry-free copy keeps the credential
 
@@ -486,7 +486,29 @@ def test_unknown_model_costs_nothing(briefing):
              "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
     assert cost_usd("claude-unknown-9", usage) == 0.0
     assert cost_usd(MODEL, {}) == 0.0
-    server = Server(ok(message(model="claude-unknown-9")))
-    result = leader_for(server, model="claude-unknown-9").take_turn(briefing, 120.0)
-    assert result.orders == ORDERS and result.cost_usd == 0.0
-    assert result.usage == USAGE
+
+
+def test_a_model_without_prices_cannot_be_built(no_credentials):
+    """An unpriced model would report 0.0 a turn and the cost cap would never
+    stop it, so the leader refuses to start. Checked before credentials."""
+    client = Server(ok(message(model="claude-unknown-9"))).client()
+    for build in (lambda: ClaudeLeader("claude-unknown-9", "ardenia", client=client),
+                  lambda: ClaudeLeader("claude-unknown-9", "ardenia"),
+                  lambda: make_leader({"kind": "claude", "model": "claude-unknown-9"},
+                                      "ardenia", 42)):
+        with pytest.raises(ValueError) as info:
+            build()
+        text = str(info.value)
+        assert not isinstance(info.value, MissingCredentialsError)
+        assert "\n" not in text
+        assert "claude-unknown-9" in text and "frontlines/data/prices.json" in text
+    # Every model in the table can be built.
+    for model in load_prices()["models"]:
+        assert ClaudeLeader(model, "ardenia", client=client).model == model
+
+
+def test_a_price_entry_that_is_not_a_rate_card_does_not_count(monkeypatch):
+    broken = dict(load_prices(), models={"claude-odd-1": "free"})
+    monkeypatch.setattr(claude_module, "_default_prices", lambda: broken)
+    with pytest.raises(ValueError, match="no prices for model 'claude-odd-1'"):
+        ClaudeLeader("claude-odd-1", "ardenia", client=Server(ok(message())).client())

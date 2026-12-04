@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from frontlines.server import make_server
+from frontlines.server import list_runs, make_server
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sample_run"
 
@@ -139,3 +139,35 @@ def test_default_viewer_root_points_at_viewer_dir(tmp_path):
         assert srv.viewer_root.name == "viewer"
     finally:
         srv.server_close()
+
+
+def test_api_runs_survives_any_bad_run(env):
+    """One bad run.json must never break the listing (or the browser's parse)."""
+    srv, runs, _ = env
+
+    def bad(name: str, text: str) -> None:
+        (runs / name).mkdir()
+        (runs / name / "run.json").write_text(text, encoding="utf-8")
+
+    bad("too-deep", "[" * 200000 + "]" * 200000)                 # RecursionError in the parser
+    bad("deep-object", '{"a":' * 200000 + "1" + "}" * 200000)
+    bad("not-a-number", '{"run_id": "x", "created": "2030-01-01", "latest_turn": NaN}')
+    bad("infinite", '{"created": "2030-01-01", "outcome": {"turn": -Infinity}}')
+    bad("huge-int", '{"created": "2030-01-01", "latest_turn": ' + "9" * 5000 + "}")
+    bad("a-list", "[1, 2, 3]")
+    bad("odd-shapes", '{"created": "2030-01-01", "settings": [1], "nations": 7}')
+    bad("empty-file", "")
+    (runs / "a-directory").mkdir()
+    (runs / "a-directory" / "run.json").mkdir()
+    bad("fine-but-odd", '{"created": 2031, "nations": [1, {"id": "a"}], "settings": null}')
+
+    s, _, body = get(srv, "/api/runs")
+    assert s == 200
+
+    def refuse(name):
+        raise AssertionError(f"{name} in the run list")
+
+    data = json.loads(body, parse_constant=refuse)
+    assert [r["run_id"] for r in data] == ["fine-but-odd", "sample_run"]
+    assert data[0]["nations"] == [{"id": "a", "name": None, "color": None, "leader": None}]
+    assert list_runs(runs) == data

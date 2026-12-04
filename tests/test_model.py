@@ -514,3 +514,36 @@ def test_add_months():
     for bad in ("1918", "1918-00", "1918-13", "18-03", "1918-3", "1918/03"):
         with pytest.raises(ValueError):
             add_months(bad, 1)
+
+
+@pytest.mark.parametrize("color", ["#b5483a", "#B5483A", "#abc", "#000", "#FfF"])
+def test_validate_accepts_hex_nation_colors(color):
+    data = map_dict()
+    data["nations"][1]["color"] = color
+    GameMap.from_dict(data).validate()
+
+
+@pytest.mark.parametrize("color", [
+    "red", "b5483a", "#b5483", "#b5483a80", "#ab", "#abcd", "#ggg", "#b5483g", " #b5483a",
+    "#b5483a ", "rgb(1, 2, 3)", "#",
+])
+def test_validate_rejects_nation_colors_the_viewer_cannot_draw(color):
+    data = map_dict()
+    data["nations"][1]["color"] = color
+    game_map = GameMap.from_dict(data)
+    with pytest.raises(ValueError) as info:
+        game_map.validate()
+    text = str(info.value)
+    assert "nation 'valmark'" in text and repr(color) in text
+    assert "#rgb or #rrggbb" in text
+
+
+def test_shipped_maps_have_valid_nation_colors():
+    import json as _json
+    from pathlib import Path as _Path
+
+    from frontlines.mapgen import DEFAULT_NATIONS, generate_map
+    fixture = _Path(__file__).resolve().parent / "fixtures" / "sample_run" / "map.json"
+    GameMap.from_dict(_json.loads(fixture.read_text(encoding="utf-8"))).validate()
+    generate_map(42, 30).validate()
+    assert all(len(nation["color"]) == 7 for nation in DEFAULT_NATIONS)

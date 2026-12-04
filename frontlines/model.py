@@ -40,6 +40,7 @@ RULE_KEYS = (
 
 _UNIT_ID = re.compile(r"u([0-9]+)")
 _DATE = re.compile(r"([0-9]{4})-([0-9]{2})")
+_HEX_COLOR = re.compile(r"#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})")
 
 
 # ---------------------------------------------------------------------------
@@ -252,6 +253,11 @@ class GameMap:
         nation_ids = [nation.id for nation in self.nations]
         if nation_ids[0] == nation_ids[1]:
             raise ValueError(f"both nations have the id '{nation_ids[0]}'")
+        for nation in self.nations:
+            if not isinstance(nation.color, str) or not _HEX_COLOR.fullmatch(nation.color):
+                raise ValueError(
+                    f"nation '{nation.id}' has the color {nation.color!r}; it must be a "
+                    f"hex color written #rgb or #rrggbb, such as '#b5483a'")
         if not self.regions:
             raise ValueError("a map needs at least one region")
 
