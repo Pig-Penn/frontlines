@@ -137,12 +137,23 @@ Each phase adds one layer to a game that already runs.
 6. **Command:** generals and planners, command points, and local models behind the provider-neutral interface.
 7. **Endings and invention:** collapse, structured peace, and later leader-designed units.
 
-**Geography step, between phases 3 and 4** (added 2026-12-04; the phase numbers above stay as they are): rivers, impassable terrain and chokepoints.
+Two steps were added on 2026-12-04. The phase numbers above stay as they are.
 
-- The map generator and the map file format gain rivers along region borders and impassable areas such as high mountains or lakes, so maps have natural defensive lines and narrow passages.
+**Geography step, between phases 3 and 4:** coastlines, rivers, impassable terrain and chokepoints.
+
+- The map stops being a filled rectangle. The generator and the map file format gain seas that shape the land into coasts, bays and peninsulas. In this step the sea is impassable water: nothing moves on it.
+- They also gain rivers along region borders and impassable land such as high mountains or lakes, so maps have natural defensive lines and narrow passages.
 - Movement and combat gain rules for them: attacking across a river is harder, and impassable areas cannot be entered.
-- The viewer draws them.
-- Out of scope for this step: seas, coastlines, islands and navies, and more than two nations.
+- The viewer draws all of it.
+- Still out of scope: more than two nations.
+
+**Naval step, between phases 5 and 6:** navies, islands and landings. It comes after the economy and technology because ports, supply by sea and naval technology build on them.
+
+- Sea zones become a second kind of space, with their own adjacency and control.
+- New catalog entries: warships and transports, built in ports.
+- Naval combat, shore bombardment, and amphibious landings on a coast.
+- Islands become reachable, so maps can include them.
+- Blockade and supply by sea tie into the supply lines from phase 4.
 
 ## Cost Notes
 
