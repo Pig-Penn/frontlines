@@ -56,5 +56,7 @@ def make_leader(spec: dict, nation_id: str, seed: int) -> Leader:
         if not isinstance(model, str) or not model:
             raise ValueError("a claude leader spec needs a \"model\" id")
         from .claude import ClaudeLeader   # imported here so scripted games never load anthropic
-        return ClaudeLeader(model, nation_id)
+        # Optional spec keys: "effort" (low to max) and "max_tokens".
+        options = {key: spec[key] for key in ("effort", "max_tokens") if key in spec}
+        return ClaudeLeader(model, nation_id, **options)
     raise ValueError(f"unknown leader kind {kind!r}; expected \"scripted\" or \"claude\"")

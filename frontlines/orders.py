@@ -251,6 +251,8 @@ def _check_unit_order(state: GameState, game_map: GameMap, nation_id: str,
         return
     unit_ids = item.get("unit_ids")
     action = item.get("action")
+    if isinstance(action, str):
+        action = action.strip().lower()   # models sometimes write "Move"
     target = item.get("target")
 
     def narrowed(ids: object) -> dict:
