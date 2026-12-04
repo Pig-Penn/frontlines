@@ -1,0 +1,71 @@
+{
+ "created": "2026-12-04T18:30:00Z",
+ "format": "frontlines.run",
+ "latest_turn": 5,
+ "nations": [
+  {
+   "color": "#b5483a",
+   "id": "ardenia",
+   "leader": {
+    "kind": "scripted",
+    "strategy": "aggressor"
+   },
+   "name": "Ardenia"
+  },
+  {
+   "color": "#3a6ea5",
+   "id": "valmark",
+   "leader": {
+    "kind": "claude",
+    "model": "claude-haiku-5-5"
+   },
+   "name": "Valmark"
+  }
+ ],
+ "outcome": {
+  "strength": {
+   "ardenia": {
+    "production_points": 25,
+    "regions": 2,
+    "total_strength": 21.5,
+    "units": 6
+   },
+   "valmark": {
+    "production_points": 42,
+    "regions": 10,
+    "total_strength": 75.8,
+    "units": 12
+   }
+  },
+  "turn": 5,
+  "type": "capital_capture",
+  "winner": "valmark"
+ },
+ "run_id": "sample_run",
+ "settings": {
+  "deadline_s": 120.0,
+  "max_turns": 60,
+  "months_per_turn": 1,
+  "seed": 42,
+  "start_date": "1918-01",
+  "starting_points": 20,
+  "unit_cap": 40
+ },
+ "status": "finished",
+ "totals": {
+  "by_nation": {
+   "ardenia": {
+    "cost_usd": 0.0,
+    "input_tokens": 0,
+    "output_tokens": 0
+   },
+   "valmark": {
+    "cost_usd": 0.006,
+    "input_tokens": 20865,
+    "output_tokens": 2556
+   }
+  },
+  "cost_usd": 0.006
+ },
+ "version": 1
+}

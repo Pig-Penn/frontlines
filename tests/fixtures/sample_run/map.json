@@ -1,0 +1,560 @@
+{
+ "format": "frontlines.map",
+ "height": 700,
+ "name": "Sample map",
+ "nations": [
+  {
+   "capital": "r05",
+   "color": "#b5483a",
+   "id": "ardenia",
+   "name": "Ardenia"
+  },
+  {
+   "capital": "r08",
+   "color": "#3a6ea5",
+   "id": "valmark",
+   "name": "Valmark"
+  }
+ ],
+ "regions": [
+  {
+   "capacity": 3,
+   "center": [
+    126.2,
+    118.8
+   ],
+   "city": false,
+   "id": "r01",
+   "name": "Norhaven",
+   "neighbors": [
+    "r02",
+    "r05"
+   ],
+   "owner": "ardenia",
+   "polygon": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     240.0,
+     0.0
+    ],
+    [
+     265.0,
+     250.0
+    ],
+    [
+     0.0,
+     225.0
+    ]
+   ],
+   "resources": {
+    "production": 2
+   },
+   "terrain": "forest"
+  },
+  {
+   "capacity": 3,
+   "center": [
+    378.8,
+    116.2
+   ],
+   "city": false,
+   "id": "r02",
+   "name": "Greywatch",
+   "neighbors": [
+    "r01",
+    "r03",
+    "r06"
+   ],
+   "owner": "ardenia",
+   "polygon": [
+    [
+     240.0,
+     0.0
+    ],
+    [
+     520.0,
+     0.0
+    ],
+    [
+     490.0,
+     215.0
+    ],
+    [
+     265.0,
+     250.0
+    ]
+   ],
+   "resources": {
+    "production": 2
+   },
+   "terrain": "hills"
+  },
+  {
+   "capacity": 2,
+   "center": [
+    626.2,
+    115.0
+   ],
+   "city": false,
+   "id": "r03",
+   "name": "Stonereach",
+   "neighbors": [
+    "r02",
+    "r04",
+    "r07"
+   ],
+   "owner": "valmark",
+   "polygon": [
+    [
+     520.0,
+     0.0
+    ],
+    [
+     760.0,
+     0.0
+    ],
+    [
+     735.0,
+     245.0
+    ],
+    [
+     490.0,
+     215.0
+    ]
+   ],
+   "resources": {
+    "production": 1
+   },
+   "terrain": "mountains"
+  },
+  {
+   "capacity": 3,
+   "center": [
+    873.8,
+    118.8
+   ],
+   "city": false,
+   "id": "r04",
+   "name": "Eastmere",
+   "neighbors": [
+    "r03",
+    "r08"
+   ],
+   "owner": "valmark",
+   "polygon": [
+    [
+     760.0,
+     0.0
+    ],
+    [
+     1000.0,
+     0.0
+    ],
+    [
+     1000.0,
+     230.0
+    ],
+    [
+     735.0,
+     245.0
+    ]
+   ],
+   "resources": {
+    "production": 2
+   },
+   "terrain": "forest"
+  },
+  {
+   "capacity": 6,
+   "center": [
+    125.0,
+    350.0
+   ],
+   "city": true,
+   "id": "r05",
+   "name": "Halden",
+   "neighbors": [
+    "r01",
+    "r06",
+    "r09"
+   ],
+   "owner": "ardenia",
+   "polygon": [
+    [
+     0.0,
+     225.0
+    ],
+    [
+     265.0,
+     250.0
+    ],
+    [
+     235.0,
+     455.0
+    ],
+    [
+     0.0,
+     470.0
+    ]
+   ],
+   "resources": {
+    "production": 6
+   },
+   "terrain": "urban"
+  },
+  {
+   "capacity": 4,
+   "center": [
+    376.2,
+    350.0
+   ],
+   "city": false,
+   "id": "r06",
+   "name": "Midvale",
+   "neighbors": [
+    "r02",
+    "r05",
+    "r07",
+    "r10"
+   ],
+   "owner": "ardenia",
+   "polygon": [
+    [
+     265.0,
+     250.0
+    ],
+    [
+     490.0,
+     215.0
+    ],
+    [
+     515.0,
+     480.0
+    ],
+    [
+     235.0,
+     455.0
+    ]
+   ],
+   "resources": {
+    "production": 3
+   },
+   "terrain": "plains"
+  },
+  {
+   "capacity": 4,
+   "center": [
+    627.5,
+    347.5
+   ],
+   "city": false,
+   "id": "r07",
+   "name": "Kessel",
+   "neighbors": [
+    "r03",
+    "r06",
+    "r08",
+    "r11"
+   ],
+   "owner": "valmark",
+   "polygon": [
+    [
+     490.0,
+     215.0
+    ],
+    [
+     735.0,
+     245.0
+    ],
+    [
+     770.0,
+     450.0
+    ],
+    [
+     515.0,
+     480.0
+    ]
+   ],
+   "resources": {
+    "production": 3
+   },
+   "terrain": "hills"
+  },
+  {
+   "capacity": 6,
+   "center": [
+    876.2,
+    350.0
+   ],
+   "city": true,
+   "id": "r08",
+   "name": "Valgrad",
+   "neighbors": [
+    "r04",
+    "r07",
+    "r12"
+   ],
+   "owner": "valmark",
+   "polygon": [
+    [
+     735.0,
+     245.0
+    ],
+    [
+     1000.0,
+     230.0
+    ],
+    [
+     1000.0,
+     475.0
+    ],
+    [
+     770.0,
+     450.0
+    ]
+   ],
+   "resources": {
+    "production": 6
+   },
+   "terrain": "urban"
+  },
+  {
+   "capacity": 3,
+   "center": [
+    122.5,
+    581.2
+   ],
+   "city": false,
+   "id": "r09",
+   "name": "Southmoor",
+   "neighbors": [
+    "r05",
+    "r10"
+   ],
+   "owner": "ardenia",
+   "polygon": [
+    [
+     0.0,
+     470.0
+    ],
+    [
+     235.0,
+     455.0
+    ],
+    [
+     255.0,
+     700.0
+    ],
+    [
+     0.0,
+     700.0
+    ]
+   ],
+   "resources": {
+    "production": 2
+   },
+   "terrain": "plains"
+  },
+  {
+   "capacity": 4,
+   "center": [
+    372.5,
+    583.8
+   ],
+   "city": true,
+   "id": "r10",
+   "name": "Brackford",
+   "neighbors": [
+    "r06",
+    "r09",
+    "r11"
+   ],
+   "owner": "ardenia",
+   "polygon": [
+    [
+     235.0,
+     455.0
+    ],
+    [
+     515.0,
+     480.0
+    ],
+    [
+     485.0,
+     700.0
+    ],
+    [
+     255.0,
+     700.0
+    ]
+   ],
+   "resources": {
+    "production": 4
+   },
+   "terrain": "plains"
+  },
+  {
+   "capacity": 4,
+   "center": [
+    628.8,
+    582.5
+   ],
+   "city": false,
+   "id": "r11",
+   "name": "Dunmere",
+   "neighbors": [
+    "r07",
+    "r10",
+    "r12"
+   ],
+   "owner": "valmark",
+   "polygon": [
+    [
+     515.0,
+     480.0
+    ],
+    [
+     770.0,
+     450.0
+    ],
+    [
+     745.0,
+     700.0
+    ],
+    [
+     485.0,
+     700.0
+    ]
+   ],
+   "resources": {
+    "production": 2
+   },
+   "terrain": "hills"
+  },
+  {
+   "capacity": 2,
+   "center": [
+    878.8,
+    581.2
+   ],
+   "city": true,
+   "id": "r12",
+   "name": "Tarn",
+   "neighbors": [
+    "r08",
+    "r11"
+   ],
+   "owner": "valmark",
+   "polygon": [
+    [
+     770.0,
+     450.0
+    ],
+    [
+     1000.0,
+     475.0
+    ],
+    [
+     1000.0,
+     700.0
+    ],
+    [
+     745.0,
+     700.0
+    ]
+   ],
+   "resources": {
+    "production": 4
+   },
+   "terrain": "plains"
+  }
+ ],
+ "seed": null,
+ "starting_units": [
+  {
+   "nation": "ardenia",
+   "region": "r05",
+   "type": "infantry"
+  },
+  {
+   "nation": "ardenia",
+   "region": "r05",
+   "type": "artillery"
+  },
+  {
+   "nation": "ardenia",
+   "region": "r06",
+   "type": "infantry"
+  },
+  {
+   "nation": "ardenia",
+   "region": "r06",
+   "type": "infantry"
+  },
+  {
+   "nation": "ardenia",
+   "region": "r10",
+   "type": "cavalry"
+  },
+  {
+   "nation": "ardenia",
+   "region": "r02",
+   "type": "infantry"
+  },
+  {
+   "nation": "ardenia",
+   "region": "r10",
+   "type": "infantry"
+  },
+  {
+   "nation": "ardenia",
+   "region": "r05",
+   "type": "tank"
+  },
+  {
+   "nation": "valmark",
+   "region": "r08",
+   "type": "infantry"
+  },
+  {
+   "nation": "valmark",
+   "region": "r08",
+   "type": "artillery"
+  },
+  {
+   "nation": "valmark",
+   "region": "r07",
+   "type": "infantry"
+  },
+  {
+   "nation": "valmark",
+   "region": "r07",
+   "type": "infantry"
+  },
+  {
+   "nation": "valmark",
+   "region": "r11",
+   "type": "cavalry"
+  },
+  {
+   "nation": "valmark",
+   "region": "r11",
+   "type": "infantry"
+  },
+  {
+   "nation": "valmark",
+   "region": "r03",
+   "type": "infantry"
+  },
+  {
+   "nation": "valmark",
+   "region": "r12",
+   "type": "tank"
+  }
+ ],
+ "version": 1,
+ "width": 1000
+}

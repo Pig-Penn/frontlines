@@ -1,0 +1,723 @@
+{
+ "beliefs": {},
+ "date": "1918-06",
+ "format": "frontlines.turn",
+ "record": {
+  "events": [
+   {
+    "nation": "ardenia",
+    "order": {
+     "type": "hold"
+    },
+    "type": "order_set",
+    "units": [
+     "u17"
+    ]
+   },
+   {
+    "cost": 10,
+    "nation": "ardenia",
+    "region": "r05",
+    "type": "build_started",
+    "unit_type": "infantry"
+   },
+   {
+    "nation": "valmark",
+    "order": {
+     "target": "r05",
+     "type": "move"
+    },
+    "type": "order_set",
+    "units": [
+     "u14",
+     "u16",
+     "u18"
+    ]
+   },
+   {
+    "nation": "valmark",
+    "order": {
+     "target": "r06",
+     "type": "move"
+    },
+    "type": "order_set",
+    "units": [
+     "u19"
+    ]
+   },
+   {
+    "nation": "valmark",
+    "order": {
+     "target": "r07",
+     "type": "move"
+    },
+    "type": "order_set",
+    "units": [
+     "u15",
+     "u20"
+    ]
+   },
+   {
+    "cost": 30,
+    "nation": "valmark",
+    "region": "r08",
+    "type": "build_started",
+    "unit_type": "tank"
+   },
+   {
+    "attacker": "valmark",
+    "attacker_units": [
+     "u14",
+     "u16",
+     "u18"
+    ],
+    "defender": "ardenia",
+    "defender_units": [
+     "u1",
+     "u2",
+     "u5"
+    ],
+    "kind": "assault",
+    "losses": {
+     "ardenia": {
+      "destroyed": [],
+      "strength_lost": 11.3
+     },
+     "valmark": {
+      "destroyed": [],
+      "strength_lost": 11.8
+     }
+    },
+    "origins": [
+     "r09"
+    ],
+    "region": "r05",
+    "result": "attacker_won",
+    "rounds": 4,
+    "tick": 1,
+    "type": "battle"
+   },
+   {
+    "attacker": "valmark",
+    "attacker_units": [
+     "u19"
+    ],
+    "defender": "ardenia",
+    "defender_units": [
+     "u3",
+     "u4"
+    ],
+    "kind": "assault",
+    "losses": {
+     "ardenia": {
+      "destroyed": [],
+      "strength_lost": 2.0
+     },
+     "valmark": {
+      "destroyed": [],
+      "strength_lost": 1.1
+     }
+    },
+    "origins": [
+     "r10"
+    ],
+    "region": "r06",
+    "result": "attacker_won",
+    "rounds": 2,
+    "tick": 1,
+    "type": "battle"
+   },
+   {
+    "attacker": "valmark",
+    "attacker_units": [
+     "u15",
+     "u20"
+    ],
+    "defender": "ardenia",
+    "defender_units": [
+     "u17"
+    ],
+    "kind": "assault",
+    "losses": {
+     "ardenia": {
+      "destroyed": [],
+      "strength_lost": 5.4
+     },
+     "valmark": {
+      "destroyed": [],
+      "strength_lost": 2.8
+     }
+    },
+    "origins": [
+     "r03",
+     "r11"
+    ],
+    "region": "r07",
+    "result": "attacker_won",
+    "rounds": 2,
+    "tick": 1,
+    "type": "battle"
+   },
+   {
+    "attacker": "ardenia",
+    "attacker_units": [
+     "u8"
+    ],
+    "defender": "valmark",
+    "defender_units": [
+     "u9",
+     "u10",
+     "u11",
+     "u12",
+     "u21"
+    ],
+    "kind": "assault",
+    "losses": {
+     "ardenia": {
+      "destroyed": [],
+      "strength_lost": 4.7
+     },
+     "valmark": {
+      "destroyed": [],
+      "strength_lost": 0.9
+     }
+    },
+    "origins": [
+     "r07"
+    ],
+    "region": "r08",
+    "result": "defender_held",
+    "rounds": 1,
+    "tick": 1,
+    "type": "battle"
+   },
+   {
+    "from": "r09",
+    "nation": "valmark",
+    "tick": 1,
+    "to": "r05",
+    "type": "move",
+    "unit": "u14"
+   },
+   {
+    "from": "r09",
+    "nation": "valmark",
+    "tick": 1,
+    "to": "r05",
+    "type": "move",
+    "unit": "u16"
+   },
+   {
+    "from": "r09",
+    "nation": "valmark",
+    "tick": 1,
+    "to": "r05",
+    "type": "move",
+    "unit": "u18"
+   },
+   {
+    "from_owner": "ardenia",
+    "region": "r05",
+    "tick": 1,
+    "to_owner": "valmark",
+    "type": "capture"
+   },
+   {
+    "from": "r10",
+    "nation": "valmark",
+    "tick": 1,
+    "to": "r06",
+    "type": "move",
+    "unit": "u19"
+   },
+   {
+    "from_owner": "ardenia",
+    "region": "r06",
+    "tick": 1,
+    "to_owner": "valmark",
+    "type": "capture"
+   },
+   {
+    "from": "r03",
+    "nation": "valmark",
+    "tick": 1,
+    "to": "r07",
+    "type": "move",
+    "unit": "u15"
+   },
+   {
+    "from": "r11",
+    "nation": "valmark",
+    "tick": 1,
+    "to": "r07",
+    "type": "move",
+    "unit": "u20"
+   },
+   {
+    "from_owner": "ardenia",
+    "region": "r07",
+    "tick": 1,
+    "to_owner": "valmark",
+    "type": "capture"
+   },
+   {
+    "from": "r05",
+    "nation": "ardenia",
+    "tick": 1,
+    "to": "r01",
+    "type": "retreat",
+    "unit": "u1"
+   },
+   {
+    "from": "r05",
+    "nation": "ardenia",
+    "tick": 1,
+    "to": "r01",
+    "type": "retreat",
+    "unit": "u2"
+   },
+   {
+    "from": "r06",
+    "nation": "ardenia",
+    "tick": 1,
+    "to": "r02",
+    "type": "retreat",
+    "unit": "u3"
+   },
+   {
+    "from": "r06",
+    "nation": "ardenia",
+    "tick": 1,
+    "to": "r02",
+    "type": "retreat",
+    "unit": "u4"
+   },
+   {
+    "from": "r05",
+    "nation": "ardenia",
+    "tick": 1,
+    "to": "r01",
+    "type": "retreat",
+    "unit": "u5"
+   },
+   {
+    "cause": "no_retreat",
+    "nation": "ardenia",
+    "region": "r07",
+    "type": "unit_destroyed",
+    "unit": "u8",
+    "unit_type": "tank"
+   },
+   {
+    "cause": "no_retreat",
+    "nation": "ardenia",
+    "region": "r07",
+    "type": "unit_destroyed",
+    "unit": "u17",
+    "unit_type": "infantry"
+   },
+   {
+    "nation": "ardenia",
+    "region": "r05",
+    "type": "build_lost",
+    "unit_type": "tank"
+   },
+   {
+    "nation": "ardenia",
+    "region": "r05",
+    "type": "build_lost",
+    "unit_type": "infantry"
+   },
+   {
+    "amount": 4,
+    "nation": "ardenia",
+    "type": "income"
+   },
+   {
+    "amount": 33,
+    "nation": "valmark",
+    "type": "income"
+   },
+   {
+    "outcome": {
+     "strength": {
+      "ardenia": {
+       "production_points": 25,
+       "regions": 2,
+       "total_strength": 21.5,
+       "units": 6
+      },
+      "valmark": {
+       "production_points": 42,
+       "regions": 10,
+       "total_strength": 75.8,
+       "units": 12
+      }
+     },
+     "turn": 5,
+     "type": "capital_capture",
+     "winner": "valmark"
+    },
+    "type": "game_over"
+   }
+  ],
+  "leaders": {
+   "ardenia": {
+    "commentary": "The tank presses on to Valgrad.",
+    "cost_usd": 0.0,
+    "kind": "scripted",
+    "latency_s": 0.0,
+    "miss_reason": null,
+    "missed_deadline": false,
+    "model": null,
+    "usage": {
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "input_tokens": 0,
+     "output_tokens": 0
+    }
+   },
+   "valmark": {
+    "commentary": "Halden is exposed. Assaulting it now, and closing the pocket around their spearhead at Kessel.",
+    "cost_usd": 0.0011,
+    "kind": "claude",
+    "latency_s": 6.1,
+    "miss_reason": null,
+    "missed_deadline": false,
+    "model": "claude-haiku-5-5",
+    "usage": {
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 6200,
+     "input_tokens": 3240,
+     "output_tokens": 531
+    }
+   }
+  },
+  "orders": {
+   "ardenia": {
+    "builds": [
+     {
+      "count": 1,
+      "region": "r05",
+      "unit_type": "infantry"
+     }
+    ],
+    "commentary": "The tank presses on to Valgrad.",
+    "unit_orders": [
+     {
+      "action": "hold",
+      "target": null,
+      "unit_ids": [
+       "u17"
+      ]
+     }
+    ]
+   },
+   "valmark": {
+    "builds": [
+     {
+      "count": 1,
+      "region": "r08",
+      "unit_type": "tank"
+     }
+    ],
+    "commentary": "Halden is exposed. Assaulting it now, and closing the pocket around their spearhead at Kessel.",
+    "unit_orders": [
+     {
+      "action": "move",
+      "target": "r05",
+      "unit_ids": [
+       "u14",
+       "u16",
+       "u18"
+      ]
+     },
+     {
+      "action": "move",
+      "target": "r06",
+      "unit_ids": [
+       "u19"
+      ]
+     },
+     {
+      "action": "move",
+      "target": "r07",
+      "unit_ids": [
+       "u15",
+       "u20"
+      ]
+     }
+    ]
+   }
+  },
+  "rejections": {
+   "ardenia": [],
+   "valmark": []
+  }
+ },
+ "state": {
+  "build_queue": [
+   {
+    "nation": "valmark",
+    "region": "r08",
+    "turns_left": 2,
+    "unit_type": "tank"
+   }
+  ],
+  "date": "1918-06",
+  "nations": {
+   "ardenia": {
+    "income": 4,
+    "production_points": 25
+   },
+   "valmark": {
+    "income": 33,
+    "production_points": 42
+   }
+  },
+  "next_unit_seq": 23,
+  "outcome": {
+   "strength": {
+    "ardenia": {
+     "production_points": 25,
+     "regions": 2,
+     "total_strength": 21.5,
+     "units": 6
+    },
+    "valmark": {
+     "production_points": 42,
+     "regions": 10,
+     "total_strength": 75.8,
+     "units": 12
+    }
+   },
+   "turn": 5,
+   "type": "capital_capture",
+   "winner": "valmark"
+  },
+  "regions": {
+   "r01": {
+    "owner": "ardenia"
+   },
+   "r02": {
+    "owner": "ardenia"
+   },
+   "r03": {
+    "owner": "valmark"
+   },
+   "r04": {
+    "owner": "valmark"
+   },
+   "r05": {
+    "owner": "valmark"
+   },
+   "r06": {
+    "owner": "valmark"
+   },
+   "r07": {
+    "owner": "valmark"
+   },
+   "r08": {
+    "owner": "valmark"
+   },
+   "r09": {
+    "owner": "valmark"
+   },
+   "r10": {
+    "owner": "valmark"
+   },
+   "r11": {
+    "owner": "valmark"
+   },
+   "r12": {
+    "owner": "valmark"
+   }
+  },
+  "status": "finished",
+  "turn": 5,
+  "units": [
+   {
+    "id": "u1",
+    "nation": "ardenia",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r01",
+    "strength": 6.2,
+    "type": "infantry"
+   },
+   {
+    "id": "u2",
+    "nation": "ardenia",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r01",
+    "strength": 2.3,
+    "type": "artillery"
+   },
+   {
+    "id": "u3",
+    "nation": "ardenia",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r02",
+    "strength": 0.9,
+    "type": "infantry"
+   },
+   {
+    "id": "u4",
+    "nation": "ardenia",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r02",
+    "strength": 0.9,
+    "type": "infantry"
+   },
+   {
+    "id": "u5",
+    "nation": "ardenia",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r01",
+    "strength": 1.2,
+    "type": "cavalry"
+   },
+   {
+    "id": "u6",
+    "nation": "ardenia",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r02",
+    "strength": 10.0,
+    "type": "infantry"
+   },
+   {
+    "id": "u9",
+    "nation": "valmark",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r08",
+    "strength": 9.8,
+    "type": "infantry"
+   },
+   {
+    "id": "u10",
+    "nation": "valmark",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r08",
+    "strength": 5.8,
+    "type": "artillery"
+   },
+   {
+    "id": "u11",
+    "nation": "valmark",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r08",
+    "strength": 1.6,
+    "type": "infantry"
+   },
+   {
+    "id": "u12",
+    "nation": "valmark",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r08",
+    "strength": 1.7,
+    "type": "infantry"
+   },
+   {
+    "id": "u14",
+    "nation": "valmark",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r05",
+    "strength": 3.4,
+    "type": "infantry"
+   },
+   {
+    "id": "u15",
+    "nation": "valmark",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r07",
+    "strength": 8.6,
+    "type": "infantry"
+   },
+   {
+    "id": "u16",
+    "nation": "valmark",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r05",
+    "strength": 7.8,
+    "type": "tank"
+   },
+   {
+    "id": "u18",
+    "nation": "valmark",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r05",
+    "strength": 5.7,
+    "type": "infantry"
+   },
+   {
+    "id": "u19",
+    "nation": "valmark",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r06",
+    "strength": 8.9,
+    "type": "infantry"
+   },
+   {
+    "id": "u20",
+    "nation": "valmark",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r07",
+    "strength": 6.6,
+    "type": "cavalry"
+   },
+   {
+    "id": "u21",
+    "nation": "valmark",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r08",
+    "strength": 5.9,
+    "type": "artillery"
+   },
+   {
+    "id": "u22",
+    "nation": "valmark",
+    "order": {
+     "type": "hold"
+    },
+    "region": "r12",
+    "strength": 10.0,
+    "type": "infantry"
+   }
+  ]
+ },
+ "turn": 5,
+ "version": 1
+}

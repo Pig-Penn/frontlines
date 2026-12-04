@@ -282,11 +282,29 @@ A `battle` event:
 }
 ```
 
-`kind` is `assault` or `clash`. `result` is `attacker_won` or `defender_held`.
-For a clash, `attacker` is the nation whose id sorts first, `region` is the
+`kind` is `assault` or `clash`. For an assault, `result` is `attacker_won` or
+`defender_held`. For a clash, `result` is `attacker_won`, `defender_won` or
+`draw`. For a clash, `attacker` is the nation whose id sorts first, `region` is the
 region that nation was heading for, `origins` is the two regions on either
 side of the border, and an extra field `winner` holds the winning nation id
 or `null`.
+
+Event conventions (the fixture in `tests/fixtures/sample_run/` shows each):
+
+- `order_set`: one event per nation per distinct new order, with `units`
+  sorted by id and `order` in the standing-order shape (`{"type": "hold"}` or
+  `{"type": "move", "target": "r09"}`). Events are ordered by nation, then by
+  their first unit id.
+- `build_started`: one event per unit, so a build with `count` 2 gives two.
+- Within a tick the order is: clash battles; friendly `move` and
+  `move_blocked`; assault battles in region-id order, each followed by its
+  `unit_destroyed` events; the winners' `move` events, each region's followed
+  by its `capture`; then `retreat` and `no_retreat` destructions by unit id.
+- `unit_destroyed.region` is where the unit physically was, not the region it
+  was attacking.
+- A scripted leader's record has `model: null`. Turn 0 has `leaders: {}`.
+- A rejection's `order` holds the rejected item narrowed to what was wrong:
+  for a bad unit id, the order with `unit_ids` cut down to that one id.
 
 ## 4. Orders
 
@@ -383,8 +401,9 @@ input state; it returns a new one.
 4. **Production.** Each queue item counts down, including items queued in
    step 1 of this same turn. At zero the unit appears in its city with full
    strength and a `hold` order (`unit_built`). If the city is at capacity the
-   item waits (`build_delayed`). If the city is no longer owned, the item is
-   lost (`build_lost`, no refund). Example: infantry (`build_turns` 1)
+   item waits at `turns_left` 0 (`build_delayed`) and is tried again each
+   turn. Any item whose city is no longer owned by its nation is lost at this
+   step, whatever its countdown (`build_lost`, no refund). Example: infantry (`build_turns` 1)
    ordered for turn 3 is on the map in state 3 and can be given orders for
    turn 4. A tank (`build_turns` 3) ordered for turn 3 is on the map in
    state 5.
@@ -395,7 +414,8 @@ input state; it returns a new one.
    if the new turn number equals `max_turns`, `era_end`. On any of these,
    `status` becomes `finished` and a `game_over` event is added.
 7. **Advance.** `turn` goes up by one and `date` moves on by
-   `months_per_turn`.
+   `months_per_turn`. This happens on the final turn too: the turn that ends
+   the game still runs every step, and `outcome.turn` is the new turn number.
 
 ### 5.1 Pathing
 
@@ -538,10 +558,19 @@ def load_default_catalog() -> Catalog: ...        # reads frontlines/data/catalo
 def initial_state(game_map: GameMap, catalog: Catalog, settings: Settings) -> GameState: ...
 ```
 
-Uses `game_map.starting_units` if present. Otherwise deploys the same default
-force for each nation, deterministically: a garrison in the capital and
-infantry along the border, about 12 to 16 units a side on a 30-region map,
-scaled to map size and never above region capacity or `unit_cap`.
+Uses `game_map.starting_units` if present (an empty list means no units).
+Otherwise deploys the same default force for each nation, deterministically:
+14 units a side on a 30-region map, in proportion on other sizes, never above
+region capacity or `unit_cap`. One unit in six is infantry garrisoning the
+capital. The rest are dealt along the border regions in region-id order and
+cycle through infantry, infantry, artillery, infantry, cavalry, infantry,
+tank.
+
+Behaviour other code relies on: `unit_sort_key` raises `ValueError` on a
+malformed id (so `validate_orders` must check ids before sorting them);
+`GameMap.nation` and `enemy_of` raise `KeyError` on an unknown nation;
+`GameState.new_unit` checks neither capacity nor ownership; `RunDir.create`
+raises `FileExistsError` if the run exists.
 
 ### 6.3 `storage.py`
 

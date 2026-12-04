@@ -1,0 +1,87 @@
+{
+ "format": "frontlines.catalog",
+ "rules": {
+  "battle_rounds": 4,
+  "break_threshold": 0.5,
+  "damage_scale": 0.35,
+  "enemy_region_path_cost": 3,
+  "flank_bonus": 0.15,
+  "own_region_path_cost": 1,
+  "random_spread": 0.15,
+  "recovery_per_turn": 1.0
+ },
+ "terrain": {
+  "forest": {
+   "defense_mult": 1.25,
+   "rough": true
+  },
+  "hills": {
+   "defense_mult": 1.4,
+   "rough": true
+  },
+  "mountains": {
+   "defense_mult": 1.75,
+   "rough": true
+  },
+  "plains": {
+   "defense_mult": 1.0,
+   "rough": false
+  },
+  "urban": {
+   "defense_mult": 1.5,
+   "rough": false
+  }
+ },
+ "units": {
+  "artillery": {
+   "attack": 7,
+   "build_turns": 2,
+   "cost": 18,
+   "defense": 1,
+   "max_strength": 6,
+   "name": "Artillery",
+   "speed": 1,
+   "terrain_attack": {}
+  },
+  "cavalry": {
+   "attack": 4,
+   "build_turns": 1,
+   "cost": 12,
+   "defense": 2,
+   "max_strength": 8,
+   "name": "Cavalry",
+   "speed": 2,
+   "terrain_attack": {
+    "forest": 0.8,
+    "mountains": 0.6,
+    "urban": 0.7
+   }
+  },
+  "infantry": {
+   "attack": 3,
+   "build_turns": 1,
+   "cost": 10,
+   "defense": 5,
+   "max_strength": 10,
+   "name": "Infantry",
+   "speed": 1,
+   "terrain_attack": {}
+  },
+  "tank": {
+   "attack": 8,
+   "build_turns": 3,
+   "cost": 30,
+   "defense": 5,
+   "max_strength": 12,
+   "name": "Tank",
+   "speed": 2,
+   "terrain_attack": {
+    "forest": 0.7,
+    "hills": 0.7,
+    "mountains": 0.4,
+    "urban": 0.6
+   }
+  }
+ },
+ "version": 1
+}

@@ -1,0 +1,843 @@
+"""Shared data model: the map, the catalog, the settings and the game state.
+
+Everything here follows docs/contracts.md section 6.1, and the JSON shapes in
+sections 3.1 (map), 3.2 (catalog), 3.3 (settings) and 3.4 (state).
+
+Number policy: a unit's ``strength`` is always a float (``10.0``). Every other
+number is kept exactly as it was read, so a file written from a loaded object
+has the same numbers as the file it came from.
+"""
+
+from __future__ import annotations
+
+import copy as _copy
+import json
+import math
+import random
+import re
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+MAP_FORMAT = "frontlines.map"
+CATALOG_FORMAT = "frontlines.catalog"
+RUN_FORMAT = "frontlines.run"
+TURN_FORMAT = "frontlines.turn"
+FORMAT_VERSION = 1
+
+ORDER_TYPES = ("hold", "move")
+
+# Every rule the engine reads. A catalog must define all of them.
+RULE_KEYS = (
+    "battle_rounds",
+    "break_threshold",
+    "damage_scale",
+    "random_spread",
+    "flank_bonus",
+    "recovery_per_turn",
+    "own_region_path_cost",
+    "enemy_region_path_cost",
+)
+
+_UNIT_ID = re.compile(r"u([0-9]+)")
+_DATE = re.compile(r"([0-9]{4})-([0-9]{2})")
+
+
+# ---------------------------------------------------------------------------
+# Checks used by the from_dict functions. They all raise ValueError, with a
+# message a person editing a file by hand can act on.
+# ---------------------------------------------------------------------------
+
+def _kind(value: object) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "a boolean"
+    if isinstance(value, (int, float)):
+        return "a number"
+    if isinstance(value, str):
+        return "a string"
+    if isinstance(value, list):
+        return "a list"
+    if isinstance(value, dict):
+        return "an object"
+    return type(value).__name__
+
+
+def _obj(value: object, what: str) -> dict:
+    if not isinstance(value, dict):
+        raise ValueError(f"{what} must be an object, got {_kind(value)}")
+    return value
+
+
+def _get(data: dict, key: str, what: str) -> object:
+    if key not in data:
+        raise ValueError(f"{what} is missing required field '{key}'")
+    return data[key]
+
+
+def _str(value: object, what: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"{what} must be a string, got {_kind(value)}")
+    if not value:
+        raise ValueError(f"{what} must not be empty")
+    return value
+
+
+def _int(value: object, what: str, minimum: int | None = None) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{what} must be a whole number, got {_kind(value)}")
+    if minimum is not None and value < minimum:
+        raise ValueError(f"{what} must be at least {minimum}, got {value}")
+    return value
+
+
+def _num(value: object, what: str, minimum: float | None = None) -> float:
+    """A finite number. Returned as it came (an int stays an int)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{what} must be a number, got {_kind(value)}")
+    if not math.isfinite(value):
+        raise ValueError(f"{what} must be a finite number, got {value}")
+    if minimum is not None and value < minimum:
+        raise ValueError(f"{what} must be at least {minimum}, got {value}")
+    return value
+
+
+def _bool(value: object, what: str) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError(f"{what} must be true or false, got {_kind(value)}")
+    return value
+
+
+def _list(value: object, what: str) -> list:
+    if not isinstance(value, list):
+        raise ValueError(f"{what} must be a list, got {_kind(value)}")
+    return value
+
+
+def _point(value: object, what: str) -> tuple[float, float]:
+    pair = _list(value, what)
+    if len(pair) != 2:
+        raise ValueError(f"{what} must be [x, y], got {len(pair)} values")
+    return (_num(pair[0], f"{what} x"), _num(pair[1], f"{what} y"))
+
+
+def check_format(data: object, expected: str, what: str = "file") -> None:
+    """Raise ValueError unless ``data`` is an object with the expected
+    ``format`` and a ``version`` this code reads."""
+    data = _obj(data, what)
+    found = data.get("format")
+    if found != expected:
+        raise ValueError(
+            f"{what}: expected \"format\": \"{expected}\", found {found!r}")
+    version = data.get("version")
+    if isinstance(version, bool) or version != FORMAT_VERSION:
+        raise ValueError(
+            f"{what}: unsupported \"version\" {version!r} "
+            f"(this code reads version {FORMAT_VERSION})")
+
+
+# ---------------------------------------------------------------------------
+# Map
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Region:
+    id: str
+    name: str
+    terrain: str
+    neighbors: list[str]
+    resources: dict[str, int]
+    capacity: int
+    owner: str
+    city: bool
+    center: tuple[float, float] | None = None
+    polygon: list[tuple[float, float]] | None = None
+
+    def to_dict(self) -> dict:
+        data = {
+            "id": self.id,
+            "name": self.name,
+            "terrain": self.terrain,
+            "neighbors": list(self.neighbors),
+            "resources": dict(self.resources),
+            "capacity": self.capacity,
+            "owner": self.owner,
+            "city": self.city,
+        }
+        # center and polygon are optional in the file: left out when unknown.
+        if self.center is not None:
+            data["center"] = list(self.center)
+        if self.polygon is not None:
+            data["polygon"] = [list(point) for point in self.polygon]
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Region":
+        data = _obj(data, "region")
+        region_id = _str(_get(data, "id", "region"), "region id")
+        what = f"region '{region_id}'"
+        neighbors = [
+            _str(item, f"{what} neighbor")
+            for item in _list(_get(data, "neighbors", what), f"{what} neighbors")
+        ]
+        raw_resources = _obj(_get(data, "resources", what), f"{what} resources")
+        resources = {
+            _str(key, f"{what} resource name"): _int(value, f"{what} resources.{key}", 0)
+            for key, value in raw_resources.items()
+        }
+        if "production" not in resources:
+            raise ValueError(f"{what} resources is missing required field 'production'")
+        center = data.get("center")
+        if center is not None:
+            center = _point(center, f"{what} center")
+        polygon = data.get("polygon")
+        if polygon is not None:
+            points = _list(polygon, f"{what} polygon")
+            if len(points) < 3:
+                raise ValueError(f"{what} polygon needs at least 3 points, got {len(points)}")
+            polygon = [_point(point, f"{what} polygon point") for point in points]
+        return cls(
+            id=region_id,
+            name=_str(_get(data, "name", what), f"{what} name"),
+            terrain=_str(_get(data, "terrain", what), f"{what} terrain"),
+            neighbors=neighbors,
+            resources=resources,
+            capacity=_int(_get(data, "capacity", what), f"{what} capacity"),
+            owner=_str(_get(data, "owner", what), f"{what} owner"),
+            city=_bool(_get(data, "city", what), f"{what} city"),
+            center=center,
+            polygon=polygon,
+        )
+
+
+@dataclass
+class NationDef:
+    id: str
+    name: str
+    color: str
+    capital: str
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "name": self.name, "color": self.color,
+                "capital": self.capital}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "NationDef":
+        data = _obj(data, "nation")
+        nation_id = _str(_get(data, "id", "nation"), "nation id")
+        what = f"nation '{nation_id}'"
+        return cls(
+            id=nation_id,
+            name=_str(_get(data, "name", what), f"{what} name"),
+            color=_str(_get(data, "color", what), f"{what} color"),
+            capital=_str(_get(data, "capital", what), f"{what} capital"),
+        )
+
+
+@dataclass
+class GameMap:
+    name: str
+    seed: int | None
+    width: float
+    height: float
+    nations: list[NationDef]          # exactly two
+    regions: dict[str, Region]        # keyed by id
+    starting_units: list[dict] | None = None
+
+    def validate(self) -> None:
+        """Raise ValueError unless this is a playable map (contracts 3.1)."""
+        if len(self.nations) != 2:
+            raise ValueError(
+                f"a map needs exactly two nations, this one has {len(self.nations)}")
+        nation_ids = [nation.id for nation in self.nations]
+        if nation_ids[0] == nation_ids[1]:
+            raise ValueError(f"both nations have the id '{nation_ids[0]}'")
+        if not self.regions:
+            raise ValueError("a map needs at least one region")
+
+        for region_id, region in self.regions.items():
+            if region.id != region_id:
+                raise ValueError(
+                    f"region stored under '{region_id}' has the id '{region.id}'")
+            if region.owner not in nation_ids:
+                raise ValueError(
+                    f"region '{region_id}' is owned by '{region.owner}', "
+                    f"which is not one of the map's nations")
+            if region.capacity < 1:
+                raise ValueError(
+                    f"region '{region_id}' has capacity {region.capacity}; "
+                    f"it must be at least 1")
+            seen: set[str] = set()
+            for neighbor in region.neighbors:
+                if neighbor == region_id:
+                    raise ValueError(f"region '{region_id}' lists itself as a neighbor")
+                if neighbor not in self.regions:
+                    raise ValueError(
+                        f"region '{region_id}' lists unknown neighbor '{neighbor}'")
+                if neighbor in seen:
+                    raise ValueError(
+                        f"region '{region_id}' lists neighbor '{neighbor}' twice")
+                seen.add(neighbor)
+
+        for region_id in sorted(self.regions):
+            for neighbor in self.regions[region_id].neighbors:
+                if region_id not in self.regions[neighbor].neighbors:
+                    raise ValueError(
+                        f"neighbor lists are not symmetric: '{region_id}' lists "
+                        f"'{neighbor}' but '{neighbor}' does not list '{region_id}'")
+
+        start = min(self.regions)
+        reached = {start}
+        frontier = [start]
+        while frontier:
+            current = frontier.pop()
+            for neighbor in self.regions[current].neighbors:
+                if neighbor not in reached:
+                    reached.add(neighbor)
+                    frontier.append(neighbor)
+        if len(reached) != len(self.regions):
+            cut_off = sorted(set(self.regions) - reached)
+            raise ValueError(
+                f"the map is not connected: {len(cut_off)} region(s) cannot be "
+                f"reached from '{start}' (for example '{cut_off[0]}')")
+
+        for nation in self.nations:
+            capital = self.regions.get(nation.capital)
+            if capital is None:
+                raise ValueError(
+                    f"capital '{nation.capital}' of nation '{nation.id}' "
+                    f"is not a region on the map")
+            if capital.owner != nation.id:
+                raise ValueError(
+                    f"capital '{nation.capital}' of nation '{nation.id}' "
+                    f"is owned by '{capital.owner}'")
+            if not capital.city:
+                raise ValueError(
+                    f"capital '{nation.capital}' of nation '{nation.id}' "
+                    f"must be a city")
+
+        if self.starting_units is not None:
+            placed: dict[str, int] = {}
+            for index, entry in enumerate(self.starting_units):
+                what = f"starting_units[{index}]"
+                for key in ("nation", "type", "region"):
+                    if not isinstance(entry, dict) or not isinstance(entry.get(key), str):
+                        raise ValueError(f"{what} needs a string '{key}'")
+                if entry["nation"] not in nation_ids:
+                    raise ValueError(f"{what} names unknown nation '{entry['nation']}'")
+                region = self.regions.get(entry["region"])
+                if region is None:
+                    raise ValueError(f"{what} names unknown region '{entry['region']}'")
+                if region.owner != entry["nation"]:
+                    raise ValueError(
+                        f"{what} puts a unit of '{entry['nation']}' in region "
+                        f"'{region.id}', which '{region.owner}' owns")
+                placed[region.id] = placed.get(region.id, 0) + 1
+                if placed[region.id] > region.capacity:
+                    raise ValueError(
+                        f"starting_units puts more than {region.capacity} units "
+                        f"in region '{region.id}' (its capacity)")
+
+    def nation(self, nation_id: str) -> NationDef:
+        for nation in self.nations:
+            if nation.id == nation_id:
+                return nation
+        raise KeyError(f"unknown nation '{nation_id}'")
+
+    def enemy_of(self, nation_id: str) -> str:
+        self.nation(nation_id)
+        for nation in self.nations:
+            if nation.id != nation_id:
+                return nation.id
+        raise KeyError(f"nation '{nation_id}' has no enemy on this map")
+
+    def to_dict(self) -> dict:
+        data = {
+            "format": MAP_FORMAT,
+            "version": FORMAT_VERSION,
+            "name": self.name,
+            "seed": self.seed,
+            "width": self.width,
+            "height": self.height,
+            "nations": [nation.to_dict() for nation in self.nations],
+            "regions": [region.to_dict() for region in self.regions.values()],
+        }
+        # starting_units is optional in the file: left out when there is none.
+        if self.starting_units is not None:
+            data["starting_units"] = [dict(entry) for entry in self.starting_units]
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "GameMap":
+        check_format(data, MAP_FORMAT, "map")
+        seed = data.get("seed")
+        if seed is not None:
+            seed = _int(seed, "map seed")
+        nations = [
+            NationDef.from_dict(item)
+            for item in _list(_get(data, "nations", "map"), "map nations")
+        ]
+        regions: dict[str, Region] = {}
+        for item in _list(_get(data, "regions", "map"), "map regions"):
+            region = Region.from_dict(item)
+            if region.id in regions:
+                raise ValueError(f"the map has two regions with the id '{region.id}'")
+            regions[region.id] = region
+        starting_units = data.get("starting_units")
+        if starting_units is not None:
+            entries = []
+            for index, item in enumerate(_list(starting_units, "map starting_units")):
+                what = f"starting_units[{index}]"
+                item = _obj(item, what)
+                entries.append({
+                    key: _str(_get(item, key, what), f"{what} {key}")
+                    for key in ("nation", "type", "region")
+                })
+            starting_units = entries
+        return cls(
+            name=_str(_get(data, "name", "map"), "map name"),
+            seed=seed,
+            width=_num(_get(data, "width", "map"), "map width"),
+            height=_num(_get(data, "height", "map"), "map height"),
+            nations=nations,
+            regions=regions,
+            starting_units=starting_units,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Catalog
+# ---------------------------------------------------------------------------
+
+@dataclass
+class UnitType:
+    id: str
+    name: str
+    cost: int
+    build_turns: int
+    attack: float
+    defense: float
+    speed: int
+    max_strength: float
+    terrain_attack: dict[str, float]
+
+    def to_dict(self) -> dict:
+        """The catalog record. The id is the key it is stored under."""
+        return {
+            "name": self.name,
+            "cost": self.cost,
+            "build_turns": self.build_turns,
+            "attack": self.attack,
+            "defense": self.defense,
+            "speed": self.speed,
+            "max_strength": self.max_strength,
+            "terrain_attack": dict(self.terrain_attack),
+        }
+
+    @classmethod
+    def from_dict(cls, unit_id: str, data: dict) -> "UnitType":
+        what = f"unit type '{unit_id}'"
+        data = _obj(data, what)
+        raw = _obj(_get(data, "terrain_attack", what), f"{what} terrain_attack")
+        terrain_attack = {
+            _str(key, f"{what} terrain_attack key"):
+                _num(value, f"{what} terrain_attack.{key}", 0)
+            for key, value in raw.items()
+        }
+        max_strength = _num(_get(data, "max_strength", what), f"{what} max_strength")
+        if max_strength <= 0:
+            raise ValueError(f"{what} max_strength must be above 0, got {max_strength}")
+        return cls(
+            id=unit_id,
+            name=_str(_get(data, "name", what), f"{what} name"),
+            cost=_int(_get(data, "cost", what), f"{what} cost", 0),
+            build_turns=_int(_get(data, "build_turns", what), f"{what} build_turns", 1),
+            attack=_num(_get(data, "attack", what), f"{what} attack", 0),
+            defense=_num(_get(data, "defense", what), f"{what} defense", 0),
+            speed=_int(_get(data, "speed", what), f"{what} speed", 1),
+            max_strength=max_strength,
+            terrain_attack=terrain_attack,
+        )
+
+
+@dataclass
+class TerrainType:
+    id: str
+    defense_mult: float
+    rough: bool
+
+    def to_dict(self) -> dict:
+        """The catalog record. The id is the key it is stored under."""
+        return {"defense_mult": self.defense_mult, "rough": self.rough}
+
+    @classmethod
+    def from_dict(cls, terrain_id: str, data: dict) -> "TerrainType":
+        what = f"terrain '{terrain_id}'"
+        data = _obj(data, what)
+        return cls(
+            id=terrain_id,
+            defense_mult=_num(_get(data, "defense_mult", what), f"{what} defense_mult", 0),
+            rough=_bool(_get(data, "rough", what), f"{what} rough"),
+        )
+
+
+@dataclass
+class Catalog:
+    units: dict[str, UnitType]
+    terrain: dict[str, TerrainType]
+    rules: dict[str, float]
+
+    def to_dict(self) -> dict:
+        return {
+            "format": CATALOG_FORMAT,
+            "version": FORMAT_VERSION,
+            "units": {unit_id: unit.to_dict() for unit_id, unit in self.units.items()},
+            "terrain": {tid: terrain.to_dict() for tid, terrain in self.terrain.items()},
+            "rules": dict(self.rules),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Catalog":
+        check_format(data, CATALOG_FORMAT, "catalog")
+        raw_units = _obj(_get(data, "units", "catalog"), "catalog units")
+        raw_terrain = _obj(_get(data, "terrain", "catalog"), "catalog terrain")
+        raw_rules = _obj(_get(data, "rules", "catalog"), "catalog rules")
+        if not raw_units:
+            raise ValueError("catalog units must define at least one unit type")
+        if not raw_terrain:
+            raise ValueError("catalog terrain must define at least one terrain")
+        units = {
+            _str(unit_id, "unit type id"): UnitType.from_dict(unit_id, record)
+            for unit_id, record in raw_units.items()
+        }
+        terrain = {
+            _str(tid, "terrain id"): TerrainType.from_dict(tid, record)
+            for tid, record in raw_terrain.items()
+        }
+        for unit in units.values():
+            for tid in unit.terrain_attack:
+                if tid not in terrain:
+                    raise ValueError(
+                        f"unit type '{unit.id}' terrain_attack names unknown "
+                        f"terrain '{tid}'")
+        rules = {
+            _str(key, "rule name"): _num(value, f"rule '{key}'")
+            for key, value in raw_rules.items()
+        }
+        for key in RULE_KEYS:
+            if key not in rules:
+                raise ValueError(f"catalog rules is missing required field '{key}'")
+        return cls(units=units, terrain=terrain, rules=rules)
+
+
+# ---------------------------------------------------------------------------
+# Settings
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Settings:
+    seed: int
+    max_turns: int = 60
+    start_date: str = "1918-01"
+    months_per_turn: int = 1
+    unit_cap: int = 40
+    starting_points: int = 20
+    deadline_s: float = 120.0
+
+    def to_dict(self) -> dict:
+        return {
+            "seed": self.seed,
+            "max_turns": self.max_turns,
+            "start_date": self.start_date,
+            "months_per_turn": self.months_per_turn,
+            "unit_cap": self.unit_cap,
+            "starting_points": self.starting_points,
+            "deadline_s": self.deadline_s,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Settings":
+        """Read the manifest's ``settings`` object. Only ``seed`` is required;
+        the rest fall back to the defaults. Unknown keys are ignored."""
+        data = _obj(data, "settings")
+        settings = cls(seed=_int(_get(data, "seed", "settings"), "settings seed"))
+        if "max_turns" in data:
+            settings.max_turns = _int(data["max_turns"], "settings max_turns", 1)
+        if "start_date" in data:
+            settings.start_date = _str(data["start_date"], "settings start_date")
+            _split_date(settings.start_date)
+        if "months_per_turn" in data:
+            settings.months_per_turn = _int(
+                data["months_per_turn"], "settings months_per_turn", 1)
+        if "unit_cap" in data:
+            settings.unit_cap = _int(data["unit_cap"], "settings unit_cap", 0)
+        if "starting_points" in data:
+            settings.starting_points = _int(
+                data["starting_points"], "settings starting_points", 0)
+        if "deadline_s" in data:
+            settings.deadline_s = _num(data["deadline_s"], "settings deadline_s", 0)
+        return settings
+
+
+# ---------------------------------------------------------------------------
+# Game state
+# ---------------------------------------------------------------------------
+
+@dataclass
+class UnitOrder:
+    type: str                 # "hold" | "move"
+    target: str | None = None
+
+    def to_dict(self) -> dict:
+        if self.type == "move":
+            return {"type": "move", "target": self.target}
+        return {"type": self.type}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "UnitOrder":
+        data = _obj(data, "unit order")
+        order_type = _get(data, "type", "unit order")
+        if order_type not in ORDER_TYPES:
+            raise ValueError(
+                f"unit order type must be 'hold' or 'move', got {order_type!r}")
+        if order_type == "move":
+            return cls("move", _str(_get(data, "target", "move order"), "move order target"))
+        return cls("hold", None)
+
+
+@dataclass
+class Unit:
+    id: str
+    nation: str
+    type: str
+    region: str
+    strength: float
+    order: UnitOrder
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "nation": self.nation,
+            "type": self.type,
+            "region": self.region,
+            "strength": float(self.strength),
+            "order": self.order.to_dict(),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Unit":
+        data = _obj(data, "unit")
+        unit_id = _str(_get(data, "id", "unit"), "unit id")
+        unit_sort_key(unit_id)
+        what = f"unit '{unit_id}'"
+        return cls(
+            id=unit_id,
+            nation=_str(_get(data, "nation", what), f"{what} nation"),
+            type=_str(_get(data, "type", what), f"{what} type"),
+            region=_str(_get(data, "region", what), f"{what} region"),
+            strength=float(_num(_get(data, "strength", what), f"{what} strength", 0)),
+            order=UnitOrder.from_dict(_get(data, "order", what)),
+        )
+
+
+@dataclass
+class BuildItem:
+    nation: str
+    unit_type: str
+    region: str
+    turns_left: int
+
+    def to_dict(self) -> dict:
+        return {"nation": self.nation, "unit_type": self.unit_type,
+                "region": self.region, "turns_left": self.turns_left}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "BuildItem":
+        what = "build queue item"
+        data = _obj(data, what)
+        return cls(
+            nation=_str(_get(data, "nation", what), f"{what} nation"),
+            unit_type=_str(_get(data, "unit_type", what), f"{what} unit_type"),
+            region=_str(_get(data, "region", what), f"{what} region"),
+            turns_left=_int(_get(data, "turns_left", what), f"{what} turns_left", 0),
+        )
+
+
+@dataclass
+class NationState:
+    production_points: int
+    income: int = 0
+
+    def to_dict(self) -> dict:
+        return {"production_points": self.production_points, "income": self.income}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "NationState":
+        what = "nation state"
+        data = _obj(data, what)
+        return cls(
+            production_points=_int(
+                _get(data, "production_points", what), f"{what} production_points"),
+            income=_int(data.get("income", 0), f"{what} income"),
+        )
+
+
+@dataclass
+class GameState:
+    turn: int
+    date: str
+    status: str
+    outcome: dict | None
+    nations: dict[str, NationState]
+    owners: dict[str, str]            # region id -> nation id ("regions" in JSON)
+    units: dict[str, Unit]            # keyed by id (a sorted list in JSON)
+    build_queue: list[BuildItem]
+    next_unit_seq: int
+
+    def copy(self) -> "GameState":
+        """A deep copy: nothing in the result is shared with this state."""
+        return GameState(
+            turn=self.turn,
+            date=self.date,
+            status=self.status,
+            outcome=_copy.deepcopy(self.outcome),
+            nations={nid: replace(nation) for nid, nation in self.nations.items()},
+            owners=dict(self.owners),
+            units={
+                uid: replace(unit, order=replace(unit.order))
+                for uid, unit in self.units.items()
+            },
+            build_queue=[replace(item) for item in self.build_queue],
+            next_unit_seq=self.next_unit_seq,
+        )
+
+    def units_in(self, region_id: str, nation_id: str | None = None) -> list[Unit]:
+        """Units in a region, optionally one nation's only, sorted by id."""
+        found = [
+            unit for unit in self.units.values()
+            if unit.region == region_id
+            and (nation_id is None or unit.nation == nation_id)
+        ]
+        found.sort(key=lambda unit: unit_sort_key(unit.id))
+        return found
+
+    def units_of(self, nation_id: str) -> list[Unit]:
+        """All of a nation's units, sorted by id."""
+        found = [unit for unit in self.units.values() if unit.nation == nation_id]
+        found.sort(key=lambda unit: unit_sort_key(unit.id))
+        return found
+
+    def new_unit(self, nation_id: str, unit_type: str, region_id: str,
+                 catalog: Catalog) -> Unit:
+        """Create a unit at full strength with a hold order, give it the next
+        unit id and add it to ``units``. Capacity and ownership are the
+        caller's business."""
+        if unit_type not in catalog.units:
+            raise ValueError(f"unknown unit type '{unit_type}'")
+        unit = Unit(
+            id=f"u{self.next_unit_seq}",
+            nation=nation_id,
+            type=unit_type,
+            region=region_id,
+            strength=round(float(catalog.units[unit_type].max_strength), 1),
+            order=UnitOrder("hold"),
+        )
+        self.next_unit_seq += 1
+        self.units[unit.id] = unit
+        return unit
+
+    def to_dict(self) -> dict:
+        ordered = sorted(self.units.values(), key=lambda unit: unit_sort_key(unit.id))
+        return {
+            "turn": self.turn,
+            "date": self.date,
+            "status": self.status,
+            "outcome": _copy.deepcopy(self.outcome),
+            "nations": {nid: nation.to_dict() for nid, nation in self.nations.items()},
+            "regions": {rid: {"owner": owner} for rid, owner in self.owners.items()},
+            "units": [unit.to_dict() for unit in ordered],
+            "build_queue": [item.to_dict() for item in self.build_queue],
+            "next_unit_seq": self.next_unit_seq,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "GameState":
+        """Read the ``state`` object of a turn file (not the whole file)."""
+        what = "state"
+        data = _obj(data, what)
+        date = _str(_get(data, "date", what), "state date")
+        _split_date(date)
+        outcome = _get(data, "outcome", what)
+        if outcome is not None:
+            outcome = _copy.deepcopy(_obj(outcome, "state outcome"))
+        raw_nations = _obj(_get(data, "nations", what), "state nations")
+        raw_regions = _obj(_get(data, "regions", what), "state regions")
+        owners = {}
+        for region_id, record in raw_regions.items():
+            record = _obj(record, f"state region '{region_id}'")
+            owners[region_id] = _str(
+                _get(record, "owner", f"state region '{region_id}'"),
+                f"state region '{region_id}' owner")
+        units: dict[str, Unit] = {}
+        loaded = [Unit.from_dict(item)
+                  for item in _list(_get(data, "units", what), "state units")]
+        for unit in sorted(loaded, key=lambda unit: unit_sort_key(unit.id)):
+            if unit.id in units:
+                raise ValueError(f"the state has two units with the id '{unit.id}'")
+            units[unit.id] = unit
+        return cls(
+            turn=_int(_get(data, "turn", what), "state turn", 0),
+            date=date,
+            status=_str(_get(data, "status", what), "state status"),
+            outcome=outcome,
+            nations={nid: NationState.from_dict(record)
+                     for nid, record in raw_nations.items()},
+            owners=owners,
+            units=units,
+            build_queue=[
+                BuildItem.from_dict(item)
+                for item in _list(_get(data, "build_queue", what), "state build_queue")
+            ],
+            next_unit_seq=_int(_get(data, "next_unit_seq", what), "state next_unit_seq", 1),
+        )
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def unit_sort_key(unit_id: str) -> int:
+    """The number in a unit id: "u43" -> 43. Sorting by this puts u9 before u10."""
+    match = _UNIT_ID.fullmatch(unit_id) if isinstance(unit_id, str) else None
+    if match is None:
+        raise ValueError(f"not a unit id: {unit_id!r} (expected 'u' and a number)")
+    return int(match.group(1))
+
+
+def rng_for(seed: int, turn: int, stream: str) -> random.Random:
+    """The only source of randomness in the engine: one generator per
+    (seed, turn, stream), seeded from the string "seed:turn:stream"."""
+    return random.Random(f"{seed}:{turn}:{stream}")
+
+
+def _split_date(date: str) -> tuple[int, int]:
+    match = _DATE.fullmatch(date) if isinstance(date, str) else None
+    if match is None or not 1 <= int(match.group(2)) <= 12:
+        raise ValueError(f"not a date: {date!r} (expected YYYY-MM)")
+    return int(match.group(1)), int(match.group(2))
+
+
+def add_months(date: str, months: int) -> str:
+    """Move a YYYY-MM date on by a number of months."""
+    year, month = _split_date(date)
+    total = year * 12 + (month - 1) + months
+    if not 0 <= total < 10000 * 12:
+        raise ValueError(f"{date} plus {months} months is outside years 0000 to 9999")
+    return f"{total // 12:04d}-{total % 12 + 1:02d}"
+
+
+def load_default_catalog() -> Catalog:
+    """The catalog that ships with the game (frontlines/data/catalog.json)."""
+    path = Path(__file__).resolve().parent / "data" / "catalog.json"
+    with open(path, encoding="utf-8") as handle:
+        return Catalog.from_dict(json.load(handle))
