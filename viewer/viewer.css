@@ -68,6 +68,7 @@ body {
 .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #ff5a3c; animation: livepulse 1.2s infinite; }
 @keyframes livepulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.7); } }
 
+.notice { margin: 12px 20px 0; padding: 8px 14px; background: var(--paper-2); border: 2px solid var(--ink-3); border-left-width: 8px; font-family: var(--mono); font-size: 13px; color: var(--ink); }
 .error {
   margin: 12px 20px; padding: 10px 14px; background: #f3d2c8; border: 2px solid var(--stamp); color: #5c130b; font-family: var(--mono); font-size: 13px;
 }
@@ -346,3 +347,8 @@ details.ev-battle summary { cursor: pointer; }
   * { animation: none !important; transition: none !important; }
   .draw { stroke-dashoffset: 0; }
 }
+
+.stats dd.late { color: var(--stamp); }
+.late-note { margin-top: 4px; font-size: 12px; font-style: italic; color: var(--ink-2); }
+.whole { margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--ink-3); }
+.ghost { pointer-events: none; }

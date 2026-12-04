@@ -22,10 +22,18 @@ function showError(msg) {
 // Run picker
 // ---------------------------------------------------------------------------
 
+const str = (x, fallback = '') => (typeof x === 'string' || typeof x === 'number' ? String(x) : fallback);
+
+function leaderText(l) {
+  if (!l || typeof l !== 'object') return '';
+  if (l.kind === 'scripted') return `scripted ${str(l.strategy)}`.trim();
+  return `${str(l.kind)} ${str(l.model)}${l.effort ? ' (effort ' + str(l.effort) + ')' : ''}`.trim();
+}
+
 function outcomeText(run) {
-  const o = run.outcome;
+  const o = run.outcome && typeof run.outcome === 'object' ? run.outcome : null;
   if (!o) return run.status === 'running' ? 'In progress' : run.status === 'aborted' ? 'Aborted' : 'No result';
-  const names = new Map((run.nations || []).map((n) => [n.id, n.name || n.id]));
+  const names = new Map((Array.isArray(run.nations) ? run.nations : []).map((n) => [n && n.id, str(n && n.name) || str(n && n.id)]));
   if (o.winner) return `${names.get(o.winner) || o.winner} won on turn ${o.turn}`;
   return `Draw on turn ${o.turn}`;
 }
@@ -37,21 +45,21 @@ function renderPicker(runs) {
     return;
   }
   for (const run of runs) {
-    const nations = run.nations || [];
+    const nations = (Array.isArray(run.nations) ? run.nations : []).filter((n) => n && typeof n === 'object');
     const card = h('a', { class: 'runcard', href: `?run=${encodeURIComponent(run.run_id)}` },
       h('div', { class: 'rc-top' },
-        h('span', { class: `status ${run.status || ''}` }, (run.status || '?').toUpperCase()),
-        h('span', { class: 'rc-id' }, run.run_id)),
+        h('span', { class: `status ${str(run.status).replace(/[^a-z]/g, '')}` }, str(run.status, '?').toUpperCase()),
+        h('span', { class: 'rc-id' }, str(run.run_id))),
       h('div', { class: 'rc-sides' }, nations.map((n, i) => [
         i ? h('span', { class: 'vs' }, 'versus') : null,
         h('span', { class: 'side', style: { '--nc': safeColor(n.color) } },
-          h('span', { class: 'sw' }), n.name || n.id,
-          h('small', null, n.leader ? (n.leader.kind === 'scripted' ? `scripted ${n.leader.strategy || ''}` : `${n.leader.kind || ''} ${n.leader.model || ''}`) : '')),
+          h('span', { class: 'sw' }), str(n.name) || str(n.id),
+          h('small', null, leaderText(n.leader))),
       ])),
       h('div', { class: 'rc-meta' },
-        h('span', null, `${run.latest_turn ?? '?'}${run.max_turns ? ' / ' + run.max_turns : ''} turns`),
+        h('span', null, `${str(run.latest_turn, '?')}${run.max_turns ? ' / ' + str(run.max_turns) : ''} turns`),
         h('span', null, outcomeText(run)),
-        h('span', null, run.created ? run.created.replace('T', ' ').replace('Z', ' UTC') : '')));
+        h('span', null, typeof run.created === 'string' ? run.created.replace('T', ' ').replace('Z', ' UTC') : '')));
     list.appendChild(card);
   }
 }
@@ -83,6 +91,8 @@ class Game {
     this.metric = 'strength';
     this.showAll = false;
     this.pollTimer = null;
+    this.following = false; // only the user's own navigation changes this
+    this.loadFailed = false;
   }
 
   async start() {
@@ -108,6 +118,7 @@ class Game {
     const wanted = params.has('turn') ? clamp(parseInt(params.get('turn'), 10) || 0, 0, latest) : null;
     const startTurn = wanted !== null ? wanted : running ? latest : 0;
     this.setSliderMax();
+    this.following = running && startTurn >= latest;
     await this.showTurn(startTurn);
     store.prefetch();
     if (params.get('autoplay') === '1') this.play();
@@ -163,12 +174,15 @@ class Game {
   async goto(n) {
     this.pause();
     n = clamp(n, 0, this.store.latest);
+    this.following = n >= this.store.latest;
     await this.showTurn(n);
   }
 
   async step(d) {
     this.pause();
-    await this.showTurn(clamp(this.cur + d, 0, this.store.latest));
+    const n = clamp(this.cur + d, 0, this.store.latest);
+    this.following = n >= this.store.latest;
+    await this.showTurn(n);
   }
 
   togglePlay() { this.playing ? this.pause() : this.play(); }
@@ -179,13 +193,25 @@ class Game {
     this.updatePlayButton();
     const store = this.store;
     if (this.cur >= store.latest && store.manifest.status !== 'running') await this.showTurn(0);
+    let failures = 0;
     while (this.playing) {
       if (this.cur < store.latest) {
         const next = this.cur + 1;
         if (next + 1 <= store.latest) store.getTurn(next + 1).catch(() => {}); // warm the next one
         const ok = await this.showTurn(next, true);
         if (!this.playing) break;
-        if (ok) await sleep(900 / this.speed);
+        if (ok) {
+          failures = 0;
+          this.following = this.cur >= store.latest;
+          await sleep(900 / this.speed);
+        } else if (this.loadFailed) {
+          failures += 1;
+          if (failures >= 3) {
+            showError(`Playback stopped: turn ${next} failed to load ${failures} times. Press play to try again.`);
+            break;
+          }
+          await sleep(Math.min(8000, 700 * 2 ** failures)); // back off: 1.4 s, 2.8 s
+        }
       } else if (store.manifest.status === 'running') {
         await sleep(400);
       } else {
@@ -215,13 +241,14 @@ class Game {
     const my = ++this.token;
     this.finishReveal();
     let turn, prev = null;
+    this.loadFailed = false;
     try {
       [turn, prev] = await Promise.all([
         this.store.getTurn(n),
         n > 0 ? this.store.getTurn(n - 1).catch(() => null) : null,
       ]);
     } catch (e) {
-      if (my === this.token) showError(`Could not load turn ${n}: ${e.message}`);
+      if (my === this.token) { this.loadFailed = true; showError(`Could not load turn ${n}: ${e.message}`); }
       return false;
     }
     if (my !== this.token) return false;
@@ -288,9 +315,14 @@ class Game {
     const m = this.store.manifest;
     const chips = clear($('chips'));
     const status = m.status || 'unknown';
-    chips.appendChild(h('span', { class: `chip status-${status}` },
+    chips.appendChild(h('span', { class: `chip status-${str(status).replace(/[^a-z]/g, '')}` },
       status === 'running' ? h('span', { class: 'live-dot' }) : null,
-      status === 'running' ? 'LIVE' : status.toUpperCase()));
+      status === 'running' ? 'LIVE' : str(status).toUpperCase()));
+    const note = $('notice');
+    const reason = status === 'aborted' ? str(m.abort_reason) : '';
+    note.hidden = status !== 'aborted';
+    note.textContent = status === 'aborted'
+      ? `This run was aborted${reason ? ': ' + reason : '.'} It may be resumed; this page keeps checking for new turns.` : '';
     if (m.outcome) {
       const names = new Map(this.model.nationIds.map((id) => [id, this.model.nationName(id)]));
       chips.appendChild(h('span', { class: 'chip outcome-chip' },
@@ -333,6 +365,8 @@ class Game {
     for (const q of seqs) {
       if (my !== this.token || !this.revealing) return;
       for (const e of els) if (+e.dataset.seq === q) e.classList.remove('pending');
+      const it = this.view.items[q];
+      if (it && it.kind === 'move') this.mapView.slideMove(it, this.view, Math.max(500, step * 2.2));
       if (mapSeqs.has(q)) await sleep(step);
     }
     this.finishReveal();
@@ -360,23 +394,31 @@ class Game {
 
   async poll() {
     const store = this.store;
-    if (store.manifest.status !== 'running') {
+    if (this._polling) return;
+    // Finished runs are done. Running and aborted ones keep being polled
+    // (an aborted run can be resumed from another terminal).
+    if (store.manifest.status === 'finished') {
       clearInterval(this.pollTimer); this.pollTimer = null;
       return;
     }
+    this._polling = true;
     try {
-      const wasLatest = store.latest;
-      const follow = this.cur >= wasLatest;
       const changed = await store.refreshManifest();
-      if (!changed) return;
-      this.setSliderMax();
-      store.prefetch();
-      this.updateChips();
-      if (store.latest > wasLatest && follow && !this.playing) await this.showTurn(store.latest, true);
-      else if (this.view) { this.updateHeader(); this.renderStrip(); }
-      showError('');
+      if (changed) {
+        this.setSliderMax();
+        store.prefetch();
+        this.updateChips();
+        if (this.view) { this.updateHeader(); this.renderStrip(); }
+      }
+      const st = store.manifest.status;
+      if (st === 'running' && !this.following && this.view && this.cur >= store.latest) this.following = true;
+      if (this.following && !this.playing && this.cur !== store.latest && !this.revealing) {
+        await this.showTurn(store.latest, this.cur >= 0 && store.latest - this.cur <= 3); // a failed load is retried next tick
+      }
     } catch (e) {
       // The manifest may be mid-write or the server briefly gone; try again next tick.
+    } finally {
+      this._polling = false;
     }
   }
 }

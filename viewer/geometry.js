@@ -131,8 +131,17 @@ export function buildGeometry(map) {
       let segs = [];
       if (mode === 'polygon') segs = sharedSegments(polygons[r.id], polygons[nb], tol);
       if (!segs.length && centers[r.id] && centers[nb]) {
-        // Polygons that touch only at a corner (or a graph map): link the centres.
-        if (mode === 'graph') segs = [[...centers[r.id], ...centers[nb]]];
+        const [ax, ay] = centers[r.id], [bx, by] = centers[nb];
+        if (mode === 'graph') {
+          segs = [[ax, ay, bx, by]]; // link the centres
+        } else {
+          // Hand-drawn borders that do not coincide: a short bar across the
+          // midpoint between the centres, perpendicular to the line joining them.
+          const dx = bx - ax, dy = by - ay, d = Math.hypot(dx, dy) || 1;
+          const half = Math.min(30 * Math.sqrt((width * height) / 700000), d * 0.3);
+          const mx = (ax + bx) / 2, my = (ay + by) / 2, nx = -dy / d, ny = dx / d;
+          segs = [[mx - nx * half, my - ny * half, mx + nx * half, my + ny * half]];
+        }
       }
       edges.set(`${r.id}|${nb}`, { a: r.id, b: nb, segs });
     }

@@ -14,7 +14,8 @@ function leaderLine(leader, rec) {
     return `Scripted leader${strat ? ` (${strat})` : ''}`;
   }
   const model = (rec && rec.model) || (leader && leader.model);
-  return `${titleCase(kind)} leader${model ? ` - ${model}` : ''}`;
+  const effort = (leader && leader.effort) || (rec && rec.effort);
+  return `${titleCase(kind)} leader${model ? ` - ${model}` : ''}${effort ? ` (effort: ${effort})` : ''}`;
 }
 
 function describeOrder(model, o) {
@@ -85,9 +86,14 @@ export function renderNationPanel(host, ctx) {
       stat('Tokens in', hasRec ? int(u.input_tokens) : '-'),
       stat('Tokens out', hasRec ? int(u.output_tokens) : '-'),
       stat('Cache read', hasRec ? int(u.cache_read_input_tokens) : '-'),
+      stat('Cache write', hasRec ? int(u.cache_creation_input_tokens) : '-'),
       stat('Cost', hasRec ? money(rec.cost_usd) : '-'),
+      hasRec && Number(rec.late_cost_usd) > 0 ? stat('Late cost', `+${money(Number(rec.late_cost_usd))}`, 'late') : null,
       stat('Latency', hasRec && typeof rec.latency_s === 'number' ? `${num(rec.latency_s)} s${deadline ? ` of ${num(deadline, 0)}` : ''}` : '-'),
-      stat('Game total', totalText))));
+      stat('Game total', totalText)),
+    hasRec && Number(rec.late_cost_usd) > 0
+      ? h('div', { class: 'late-note' }, 'Late cost: an earlier call that finished after its deadline, charged to this turn.') : null,
+    wholeGame(store, nid)));
 
   // Rejections
   const rej = (view.record.rejections || {})[nid] || [];
@@ -98,6 +104,18 @@ export function renderNationPanel(host, ctx) {
         h('span', { class: 'rej-order' }, describeOrder(model, r && r.order)),
         h('span', { class: 'rej-why' }, (r && r.reason) ? String(r.reason) : 'no reason given'))))));
   }
+}
+
+function wholeGame(store, nid) {
+  const t = store.manifest.totals && store.manifest.totals.by_nation && store.manifest.totals.by_nation[nid];
+  if (!t || typeof t !== 'object') return null;
+  return h('div', { class: 'whole' },
+    h('div', { class: 'usage-h' }, 'Whole game so far'),
+    h('dl', { class: 'stats small' },
+      stat('Tokens in / out', `${int(t.input_tokens)} / ${int(t.output_tokens)}`),
+      t.cache_read_input_tokens !== undefined || t.cache_creation_input_tokens !== undefined
+        ? stat('Cache read / write', `${int(t.cache_read_input_tokens || 0)} / ${int(t.cache_creation_input_tokens || 0)}`) : null,
+      stat('Cost', money(t.cost_usd))));
 }
 
 // ---- event log ----------------------------------------------------------------

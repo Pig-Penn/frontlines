@@ -237,7 +237,9 @@ export class MapView {
 
   _bindInteraction() {
     const svg = this.svg;
+    // Plain wheel scrolls the page; Ctrl/Cmd+wheel (and trackpad pinch) zooms the map.
     svg.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const p = this._toSvg(e.clientX, e.clientY);
       this.zoomBy(Math.exp(e.deltaY * 0.0015), p.x, p.y);
@@ -408,6 +410,30 @@ export class MapView {
     }
   }
 
+  /** Slide a ghost counter from origin to destination (playback only). */
+  slideMove(it, view, ms) {
+    const a = this.geom.centers[it.from], b = this.geom.centers[it.to];
+    if (!a || !b || typeof SVGElement.prototype.animate !== 'function') return;
+    const k = this.k;
+    const info = view.unitIndex.get(it.units[0]);
+    const col = counterColors(this.model.nationColor(it.nation));
+    const cw = 26 * k, ch = 17 * k;
+    const inner = s('g', { transform: `translate(${b[0] - cw / 2} ${b[1] - 4 * k})` },
+      s('rect', { class: 'counter', width: cw, height: ch, rx: 1.5 * k, fill: col.fill, 'stroke-width': 1 * k }),
+      unitGlyph(info ? info.type : 'infantry', cw, ch, col.fg, k),
+      s('circle', { class: 'badge', cx: cw, cy: 1 * k, r: 6.4 * k, 'stroke-width': 0.9 * k }),
+      s('text', { class: 'badge-n', x: cw, y: 4.2 * k, 'font-size': 9.5 * k, 'text-anchor': 'middle' }, String(it.units.length)));
+    const g = s('g', { class: 'ghost' }, inner);
+    this.gMarks.appendChild(g);
+    const from = `translate(${a[0] - b[0]}px, ${a[1] - b[1]}px)`;
+    const anim = g.animate([
+      { transform: from, opacity: 1 },
+      { transform: 'translate(0px, 0px)', opacity: 1, offset: 0.8 },
+      { transform: 'translate(0px, 0px)', opacity: 0 },
+    ], { duration: ms, easing: 'ease-in-out' });
+    anim.onfinish = () => g.remove();
+  }
+
   _renderAction(view) {
     const k = this.k, model = this.model;
     const C = (rid) => this.geom.centers[rid];
@@ -489,7 +515,7 @@ export class MapView {
       } else if (pos) {
         const idx = battlesAt.get(ev.region) || 0;
         battlesAt.set(ev.region, idx + 1);
-        pos = [pos[0] + 56 * k + idx * 28 * k, pos[1] - 32 * k];
+        pos = [pos[0] + 54 * k, pos[1] + 12 * k + (idx % 2 ? -1 : 1) * Math.ceil(idx / 2) * 26 * k];
       }
       if (!pos) continue;
       const grp = s('g', { class: 'battle', 'data-seq': it.seq, 'data-battle': it.seq, transform: `translate(${pos[0]} ${pos[1]})` });
@@ -514,7 +540,7 @@ export class MapView {
     for (const [rid, e] of destroyedAt) {
       const c = C(rid);
       if (!c) continue;
-      const grp = s('g', { class: 'destroyed', 'data-seq': e.seq, transform: `translate(${c[0] - 46 * k} ${c[1] + 8 * k})` });
+      const grp = s('g', { class: 'destroyed', 'data-seq': e.seq, transform: `translate(${c[0] - 52 * k} ${c[1] + 10 * k})` });
       grp.appendChild(s('path', { class: 'grave', d: `M0 ${-10 * k}V${10 * k}M${-5.5 * k} ${-4.5 * k}H${5.5 * k}`, 'stroke-width': 2.6 * k }));
       if (e.list.length > 1) {
         grp.appendChild(s('text', { class: 'grave-n', x: 8 * k, y: 10 * k, 'font-size': 10 * k }, String(e.list.length)));
