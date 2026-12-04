@@ -753,8 +753,9 @@ def make_leader(spec: dict, nation_id: str, seed: int) -> Leader: ...
     # {"kind": "claude", "model": "claude-haiku-5-5"}
 ```
 
-`make_leader` builds `leaders.scripted.ScriptedLeader(strategy, nation_id, seed)`
-or `leaders.claude.ClaudeLeader(model, nation_id)`. It imports
+`make_leader` builds `leaders.scripted.ScriptedLeader(strategy, nation_id, seed)`,
+`leaders.claude.ClaudeLeader(model, nation_id)` or
+`leaders.local.OllamaLeader(model, nation_id)` (§6.9.2). It imports
 `leaders.claude` only inside the `claude` branch, so scripted games never
 import `anthropic`. Scripted strategies in phase 1: `aggressor`, `balanced`,
 `turtle`.
@@ -811,8 +812,12 @@ Command line (`python -m frontlines ...`):
 - `view [--port 8765] [--runs-dir runs]` serves the viewer and the runs on `127.0.0.1`
 
 Leader specs: `scripted:<strategy>`, `claude:<model id>` or
-`claude:<model id>@<effort>` (`low` to `max`, default `medium`). `--a` is the
-first nation in the map, `--b` the second.
+`claude:<model id>@<effort>` (`low` to `max`, default `medium`), and
+`ollama:<model>` or `ollama:<model>@<think>` (`off`, `on`, `low`, `medium`,
+`high`, `max`; default `off`). The kind is split off at the first colon,
+because Ollama model names contain colons (`ollama:qwen3.5:9b`). `--a` is the
+first nation in the map, `--b` the second. When `--deadline` is not given and
+a leader is `ollama`, the deadline defaults to 300 seconds.
 
 ### 6.9.1 Claude leader
 
@@ -828,6 +833,37 @@ entry in that file raises `ValueError`, so a game can never run unpriced.
 With no credentials on the machine, building the leader raises
 `MissingCredentialsError` (a `ValueError`) with a one-line message. A call
 that times out inside the SDK reports no usage, so its cost cannot be counted.
+
+### 6.9.2 Ollama leader (local models)
+
+`leaders.local.OllamaLeader(model, nation_id, *, host="http://127.0.0.1:11434", think=False, num_ctx=None, temperature=0.7, max_output_tokens=None, keep_alive="10m")`
+has `kind` `"ollama"`. A manifest leader object
+`{"kind": "ollama", "model": "qwen3.5:9b"}` may also carry `think`,
+`num_ctx`, `temperature`, `host` and `max_output_tokens`. Standard library
+only.
+
+- **Request:** one non-streaming `POST /api/chat` per turn: a `system`
+  message holding `briefing.static_text()`, a `user` message holding
+  `briefing.situation_text()`, `format` set to `ORDERS_JSON_SCHEMA`, `think`,
+  `keep_alive`, and `options` with `num_ctx`, `num_predict`
+  (`max_output_tokens`) and `temperature`.
+- **Reply allowance:** `max_output_tokens` defaults to 2048 with thinking off
+  and 4096 with it on.
+- **Context size:** when `num_ctx` is not given, the leader takes the smallest
+  of 8192, 16384 and 32768 that holds an estimate of the prompt (characters
+  / 2.5, plus 64) plus the reply allowance. The size only grows during a
+  game and is shared by leaders using the same model and server, so the
+  model is not reloaded between nations. A prompt that did not fit gives the
+  miss `error: prompt did not fit the model's context` and moves later calls
+  to the next size.
+- **Misses:** `done_reason` `length` is `truncated`; content that is not a
+  JSON object is `invalid_output`; an unreachable server, an HTTP error or a
+  missing model is `error: ...`. The connection is closed at the deadline,
+  which stops Ollama generating.
+- **Usage:** `input_tokens` is `prompt_eval_count`, `output_tokens` is
+  `eval_count`, cache counts are 0 and cost is 0.0.
+- **Building the leader** makes one `GET /api/tags` and raises `ValueError`
+  if Ollama is not running or the model is not installed.
 
 ### 6.10 Viewer server (`server.py`)
 

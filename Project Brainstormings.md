@@ -116,6 +116,8 @@ Decided on 2026-12-04 when planning phase 1. The exact file formats, resolution 
 - **Missed turns:** a model refusal, a cut-off or unreadable reply, a timeout or an API error all count as a missed deadline. There is no automatic fallback to another model, because each side's model is a game setting.
 - **Run safety:** a run can carry a cost cap and stops when it is passed. A run stops if one leader fails three turns in a row with an API error. A Claude model with no entry in the price table cannot be used. A call that finishes after its deadline is still counted in the cost.
 
+- **Local models, early:** a simple local-model leader was pulled forward from phase 6 on 2026-12-04, so games can be played before Claude credentials are set up. It talks to Ollama, makes one call per turn like the Claude leader, and costs nothing. Subordinates on local models and command points remain phase 6 work.
+
 ### Phase 1 findings from scripted games
 
 Scripted leaders (aggressor, balanced, turtle) are test tools, so these are observations to check against AI games before changing any rule.
