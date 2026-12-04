@@ -1,0 +1,162 @@
+"""Battle math (docs/contracts.md section 5.2).
+
+``resolve_battle`` fights one battle between two lists of units. It changes
+the units' strengths and nothing else: moving units, removing destroyed ones
+from the state and writing events is the caller's business.
+"""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass
+
+from frontlines.model import Catalog, Region, Unit, unit_sort_key
+
+# Totals are sums of 1-decimal floats, so they can carry float noise like
+# 4.999999999. Comparisons round both sides to this many places first.
+_COMPARE_PLACES = 6
+
+
+@dataclass
+class BattleResult:
+    kind: str                        # "assault" | "clash"
+    rounds: int
+    attacker_won: bool
+    defender_won: bool               # clash only; always False for an assault
+    strength_lost: dict[str, float]  # nation id -> strength lost
+    destroyed: dict[str, list[str]]  # nation id -> destroyed unit ids
+
+
+def _living(units: list[Unit]) -> list[Unit]:
+    return [unit for unit in units if unit.strength > 0]
+
+
+def _total(units: list[Unit]) -> float:
+    return round(sum(unit.strength for unit in units if unit.strength > 0), _COMPARE_PLACES)
+
+
+def _power(units: list[Unit], catalog: Catalog, region: Region, kind: str,
+           attacking: bool, origin_count: int) -> float:
+    rules = catalog.rules
+    power = 0.0
+    for unit in _living(units):
+        unit_type = catalog.units[unit.type]
+        frac = unit.strength / unit_type.max_strength
+        if kind == "clash":
+            power += unit_type.attack * frac
+        elif attacking:
+            power += unit_type.attack * frac * unit_type.terrain_attack.get(region.terrain, 1.0)
+        else:
+            power += unit_type.defense * frac
+    if kind == "assault":
+        if attacking:
+            power *= 1 + rules["flank_bonus"] * (origin_count - 1)
+        else:
+            power *= catalog.terrain[region.terrain].defense_mult
+    return power
+
+
+def _tenths(value: float) -> int:
+    return int(round(round(value, 1) * 10))
+
+
+def _apply_damage(units: list[Unit], damage: float) -> None:
+    """Apply ``damage`` to a side in whole tenths (section 5.2), so the side's
+    total strength falls by exactly the rounded damage, or to zero.
+
+    The damage is rounded to 1 decimal, capped at the side's total and
+    counted in tenths. Each living unit (unit-id order) takes an equal whole
+    share; the leftover tenths go one each to the first units. Damage beyond
+    a unit's strength spills over to the following living units, wrapping
+    round, until it is used up."""
+    living = _living(units)
+    if not living or damage <= 0:
+        return
+    strength = [_tenths(unit.strength) for unit in living]
+    total = min(_tenths(damage), sum(strength))
+    if total <= 0:
+        return
+    share, extra = divmod(total, len(living))
+    carry = 0
+    for index in range(len(living)):
+        hit = share + (1 if index < extra else 0) + carry
+        taken = min(hit, strength[index])
+        strength[index] -= taken
+        carry = hit - taken
+    # Whatever is left wraps round to the survivors; the cap means one more
+    # pass always uses it up.
+    for index in range(len(living)):
+        if carry <= 0:
+            break
+        taken = min(carry, strength[index])
+        strength[index] -= taken
+        carry -= taken
+    for unit, tenths in zip(living, strength):
+        unit.strength = round(tenths / 10, 1)
+
+
+def _broken(units: list[Unit], start_total: float, threshold: float) -> bool:
+    if not _living(units):
+        return True
+    return _total(units) <= round(threshold * start_total, _COMPARE_PLACES)
+
+
+def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
+                   catalog: Catalog, rng: random.Random, kind: str,
+                   origin_count: int) -> BattleResult:
+    """Fight one battle (section 5.2). Mutates unit strengths only.
+
+    For a clash, ``attackers`` is the side whose nation id sorts first and
+    ``origin_count`` is 1; ``region`` only matters for an assault.
+    """
+    if kind not in ("assault", "clash"):
+        raise ValueError(f"battle kind must be 'assault' or 'clash', got {kind!r}")
+    rules = catalog.rules
+    attackers = sorted(attackers, key=lambda unit: unit_sort_key(unit.id))
+    defenders = sorted(defenders, key=lambda unit: unit_sort_key(unit.id))
+    threshold = rules["break_threshold"]
+    spread = rules["random_spread"]
+    scale = rules["damage_scale"]
+
+    start = {unit.id: unit.strength for unit in attackers + defenders}
+    attacker_start = _total(attackers)
+    defender_start = _total(defenders)
+
+    rounds = 0
+    attacker_broken = _broken(attackers, attacker_start, threshold)
+    defender_broken = _broken(defenders, defender_start, threshold)
+    while not attacker_broken and not defender_broken and rounds < rules["battle_rounds"]:
+        rounds += 1
+        attacker_power = _power(attackers, catalog, region, kind, True, origin_count)
+        defender_power = _power(defenders, catalog, region, kind, False, origin_count)
+        attacker_factor = rng.uniform(1 - spread, 1 + spread)
+        defender_factor = rng.uniform(1 - spread, 1 + spread)
+        _apply_damage(defenders, attacker_power * scale * attacker_factor)
+        _apply_damage(attackers, defender_power * scale * defender_factor)
+        attacker_broken = _broken(attackers, attacker_start, threshold)
+        defender_broken = _broken(defenders, defender_start, threshold)
+
+    attacker_won = defender_broken and not attacker_broken
+    defender_won = kind == "clash" and attacker_broken and not defender_broken
+
+    strength_lost: dict[str, float] = {}
+    destroyed: dict[str, list[str]] = {}
+    for side in (attackers, defenders):
+        for unit in side:
+            lost = start[unit.id] - unit.strength
+            strength_lost[unit.nation] = strength_lost.get(unit.nation, 0.0) + lost
+            destroyed.setdefault(unit.nation, [])
+            if unit.strength <= 0 < start[unit.id]:
+                destroyed[unit.nation].append(unit.id)
+    strength_lost = {nation: round(lost, 1) for nation, lost in strength_lost.items()}
+    for ids in destroyed.values():
+        ids.sort(key=unit_sort_key)
+
+    return BattleResult(
+        kind=kind,
+        rounds=rounds,
+        attacker_won=attacker_won,
+        defender_won=defender_won,
+        strength_lost=strength_lost,
+        destroyed=destroyed,
+    )

@@ -364,12 +364,18 @@ input state; it returns a new one.
       no effect on either side. The loser's units stay where they are
       and stop for the turn. The winner's units continue into step 4 as
       attackers. If neither side breaks, both stay and stop.
-   3. *Friendly moves.* Units entering a region their nation owns move in, in
-      unit-id order, up to capacity. A slot is free only if it was free at
-      the start of the tick: units leaving a region this tick do not free
-      their slots until the tick ends, so a unit that fails to leave always
-      has its place. Blocked units emit `move_blocked`, keep their order and
-      stop for the turn.
+   3. *Friendly moves.* Units entering a region their nation owns move in up
+      to capacity. A slot is free if it was free at the start of the tick, or
+      if the unit that held it has already been accepted into a friendly move
+      this tick. Units leaving to attack (assault or clash) never free their
+      slot within the tick, so a unit that fails an attack always has its
+      place. Friendly moves are resolved in passes: each pass takes the
+      still-waiting movers in unit-id order and accepts those with a free
+      slot, and passes repeat until one accepts nothing. So a column can move
+      up through full regions when its head moves into free space, but two
+      full regions cannot swap units in one tick. Units still waiting are
+      blocked: they emit `move_blocked`, keep their order and stop for the
+      turn.
    4. *Assaults.* For each enemy-owned region entered this tick, all units
       entering it (from any number of origin regions) form one attacking
       force, limited to the region's capacity in unit-id order (the rest are
@@ -396,6 +402,21 @@ input state; it returns a new one.
       `hold`.
    At the end of every tick, no region holds units of both nations, and a
    region's owner is the nation whose units last captured it.
+
+   Details:
+   - A retreat or a fall-back does not count against a unit's `speed`.
+   - Every unit crossing a border in a clash fights it. The capacity limit on
+     the follow-on assault is applied afterwards, so a clash winner can still
+     be blocked from the assault.
+   - Units cut from an assault by capacity emit `move_blocked` alongside the
+     friendly moves of that tick, merged by unit id.
+   - "Free capacity" for a retreat counts the units actually in the region
+     at that moment. "Nearest its own capital" is the fewest region steps
+     across the whole map, ignoring ownership.
+   - A move order whose target is the unit's own region becomes `hold` with
+     no event. A move order with no route leaves the unit in place.
+   - Clashes are resolved in order of the event's `region`, then `origins`
+     (sorted). A unit destroyed in a battle still counts as having fought.
 3. **Recovery.** Each unit that did not fight this turn and is in a region its
    nation owns regains `recovery_per_turn` strength, up to its maximum.
 4. **Production.** Each queue item counts down, including items queued in
@@ -441,9 +462,15 @@ For one battle, with `frac(u) = u.strength / max_strength`:
 - Each round, each side deals `power * damage_scale * rng.uniform(1 - random_spread, 1 + random_spread)`
   damage, computed for both sides from strengths at the start of the round.
   The attacker's random factor is drawn first.
-- Damage to a side is split evenly across its living units, in unit-id order;
-  any damage beyond a unit's strength spills over to the next units. A unit at
-  0 strength is destroyed.
+- Damage is applied in whole tenths so none is lost to rounding. The damage
+  to a side is rounded to 1 decimal and capped at the side's total strength,
+  then counted as a number of tenths. Each living unit takes an equal whole
+  share of tenths; the tenths left over go one each to the units in unit-id
+  order. Damage beyond a unit's strength spills over to the following living
+  units in unit-id order, wrapping round, until it is used up. A unit at 0
+  strength is destroyed.
+- A side with no living units breaks before round 1 and no random numbers
+  are drawn.
 - A side breaks when its total strength is at or below `break_threshold`
   times its total at the start of the battle, or when it has no units left.
 - The battle ends when a side breaks or after `battle_rounds` rounds. The

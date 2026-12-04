@@ -1,0 +1,751 @@
+"""What a leader is told each turn (docs/contracts.md section 6.7).
+
+Every leader, scripted or AI, sees the world only through a ``Briefing``.
+``build_briefing`` works in two stages: first it computes what this nation can
+see (``_nation_view``; in phase 1 that is everything, in phase 2 fog of war
+filters there and only there), then it turns that view into two plain,
+JSON-serialisable dicts. The two texts are rendered from those dicts alone, so
+the dicts and the texts always hold the same information.
+
+``Briefing.static`` (the same every turn of a run; it does not depend on the
+state at all)::
+
+    nation      {"id", "name", "capital"}           this leader's nation
+    enemy       {"id", "name", "capital"}
+    settings    {"max_turns", "start_date", "months_per_turn", "unit_cap"}
+    rules       the catalog's combat and pathing rules, e.g. "flank_bonus"
+    unit_types  {type id: {"name", "cost", "build_turns", "attack", "defense",
+                 "speed", "max_strength", "terrain_attack": {terrain: mult}}},
+                ordered by cost then id
+    terrain     {terrain id: {"defense_mult", "rough"}}, ordered by
+                defense_mult then id
+    regions     {region id: {"name", "terrain", "production", "capacity",
+                 "city", "capital_of": nation id or None,
+                 "neighbors": [region ids]}}, ordered by id
+
+``Briefing.situation`` (this turn's view)::
+
+    turn         the turn about to be played (state.turn + 1)
+    date         the current date, "YYYY-MM"
+    max_turns    the last turn of the game
+    turns_left   turns still to play, including this one
+    status       "running" or "finished"
+    outcome      the state's outcome dict, or None
+    nations      {nation id: {"production_points", "income", "regions",
+                  "units", "strength"}}; income is what the regions held now
+                 yield per turn; strength is the sum of unit strengths
+    owners       {region id: nation id}, every region
+    lost         region ids this nation started with that the enemy holds
+    gained       region ids the enemy started with that this nation holds
+    my_units     [{"id", "type", "region", "strength", "max_strength",
+                   "order": {"type": "hold"} | {"type": "move", "target"}}],
+                 sorted by unit id
+    enemy_units  the same shape for the enemy's visible units; "order" is
+                 None where the enemy's orders are hidden
+    build_queue  [{"unit_type", "region", "turns_left", "ready_turn"}]: this
+                 nation's queue; ready_turn is the turn at whose end the unit
+                 is due (it waits there if the city is full)
+    unit_cap     {"cap", "units", "queued", "room"}; room is what may still be
+                 ordered (negative if over the cap)
+    front        [{"region", "units": [my ids], "strength",
+                   "faces": [{"region", "units": [enemy ids], "strength"}]}]:
+                 every region of mine that borders an enemy region
+    last_turn    None before turn 1 is played, otherwise {"turn",
+                 "rejections": [{"order", "reason"}], "events": [event dicts],
+                 "commentary": str or None, "missed_deadline": bool,
+                 "miss_reason": str or None}; events are last turn's battles,
+                 captures, destructions, retreats and new units, plus this
+                 nation's blocked moves and delayed or lost builds
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from dataclasses import dataclass
+
+from .model import Catalog, GameMap, GameState, Settings, unit_sort_key
+
+# Phase 1 has no fog, so enemy units are visible, but their standing orders
+# are not: leaders decide without seeing the other side's orders.
+SHOW_ENEMY_ORDERS = False
+
+# Events from the previous turn that go into the digest. The first set is
+# shown whoever it concerns; the second only when it concerns this nation.
+DIGEST_EVENTS = ("battle", "capture", "unit_destroyed", "retreat", "unit_built",
+                 "game_over")
+OWN_DIGEST_EVENTS = ("move_blocked", "build_delayed", "build_lost")
+
+# Caps on how much of last turn is printed (the dicts keep everything).
+_TEXT_REJECTIONS = 30
+_TEXT_EVENTS = 80
+
+
+@dataclass
+class Briefing:
+    nation_id: str
+    turn: int                 # the turn about to be played (state.turn + 1)
+    static: dict              # map, catalog, rules: the same every turn
+    situation: dict           # this turn's view of the world
+
+    def static_text(self) -> str:
+        """Rules, catalog, map and orders format. Byte-identical every turn."""
+        return _render_static(self.static)
+
+    def situation_text(self) -> str:
+        """This turn's situation."""
+        return _render_situation(self.static, self.situation)
+
+
+def build_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
+                   settings: Settings, nation_id: str,
+                   last_record: dict | None) -> Briefing:
+    view = _nation_view(state, game_map, nation_id, last_record)
+    static = _static_dict(game_map, catalog, settings, nation_id)
+    situation = _situation_dict(view, state, game_map, catalog, settings, nation_id)
+    return Briefing(nation_id=nation_id, turn=state.turn + 1,
+                    static=static, situation=situation)
+
+
+# ---------------------------------------------------------------------------
+# Stage 1: what this nation can see
+# ---------------------------------------------------------------------------
+
+def _nation_view(state: GameState, game_map: GameMap, nation_id: str,
+                 last_record: dict | None) -> dict:
+    """This nation's picture of the world. Phase 1: the complete state.
+    Phase 2's fog of war belongs here and nowhere else."""
+    enemy_id = game_map.enemy_of(nation_id)
+    record = last_record if isinstance(last_record, dict) else {}
+    events = record.get("events")
+    rejections = record.get("rejections")
+    leaders = record.get("leaders")
+    own_rejections = rejections.get(nation_id) if isinstance(rejections, dict) else None
+    leader = leaders.get(nation_id) if isinstance(leaders, dict) else None
+    return {
+        "owners": dict(state.owners),
+        "units": sorted(state.units.values(), key=lambda unit: unit_sort_key(unit.id)),
+        "orders_visible": {nation_id: True, enemy_id: SHOW_ENEMY_ORDERS},
+        "nations": {nid: state.nations[nid] for nid in sorted(state.nations)},
+        "build_queue": [item for item in state.build_queue if item.nation == nation_id],
+        "events": [e for e in events if isinstance(e, dict)] if isinstance(events, list) else [],
+        "rejections": [r for r in own_rejections if isinstance(r, dict)]
+        if isinstance(own_rejections, list) else [],
+        "leader": leader if isinstance(leader, dict) else None,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Stage 2: the dicts
+# ---------------------------------------------------------------------------
+
+def _region_key(region_id: str) -> tuple[int, str]:
+    """Display order for region ids: r9 before r10 if a map ever mixes widths."""
+    return (len(region_id), region_id)
+
+
+def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
+                 nation_id: str) -> dict:
+    """Everything that stays the same for the whole run. Takes no state."""
+    enemy_id = game_map.enemy_of(nation_id)
+    capitals = {nation.capital: nation.id for nation in game_map.nations}
+
+    def nation_info(nid: str) -> dict:
+        nation = game_map.nation(nid)
+        return {"id": nation.id, "name": nation.name, "capital": nation.capital}
+
+    unit_types = {}
+    for unit in sorted(catalog.units.values(), key=lambda u: (u.cost, u.id)):
+        unit_types[unit.id] = {
+            "name": unit.name, "cost": unit.cost, "build_turns": unit.build_turns,
+            "attack": unit.attack, "defense": unit.defense, "speed": unit.speed,
+            "max_strength": unit.max_strength,
+            "terrain_attack": {t: unit.terrain_attack[t] for t in sorted(unit.terrain_attack)},
+        }
+    terrain = {
+        t.id: {"defense_mult": t.defense_mult, "rough": t.rough}
+        for t in sorted(catalog.terrain.values(), key=lambda t: (t.defense_mult, t.id))
+    }
+    regions = {}
+    for region_id in sorted(game_map.regions, key=_region_key):
+        region = game_map.regions[region_id]
+        regions[region_id] = {
+            "name": region.name,
+            "terrain": region.terrain,
+            "production": region.resources.get("production", 0),
+            "capacity": region.capacity,
+            "city": region.city,
+            "capital_of": capitals.get(region_id),
+            "neighbors": sorted(region.neighbors, key=_region_key),
+        }
+    return {
+        "nation": nation_info(nation_id),
+        "enemy": nation_info(enemy_id),
+        "settings": {
+            "max_turns": settings.max_turns,
+            "start_date": settings.start_date,
+            "months_per_turn": settings.months_per_turn,
+            "unit_cap": settings.unit_cap,
+        },
+        "rules": {key: catalog.rules[key] for key in sorted(catalog.rules)},
+        "unit_types": unit_types,
+        "terrain": terrain,
+        "regions": regions,
+    }
+
+
+def _situation_dict(view: dict, state: GameState, game_map: GameMap, catalog: Catalog,
+                    settings: Settings, nation_id: str) -> dict:
+    enemy_id = game_map.enemy_of(nation_id)
+    owners = view["owners"]
+    turn = state.turn + 1
+
+    def max_strength(unit_type: str):
+        known = catalog.units.get(unit_type)
+        return known.max_strength if known is not None else None
+
+    def unit_entry(unit) -> dict:
+        visible = view["orders_visible"].get(unit.nation, False)
+        return {
+            "id": unit.id, "type": unit.type, "region": unit.region,
+            "strength": unit.strength, "max_strength": max_strength(unit.type),
+            "order": unit.order.to_dict() if visible else None,
+        }
+
+    my_units = [unit_entry(u) for u in view["units"] if u.nation == nation_id]
+    enemy_units = [unit_entry(u) for u in view["units"] if u.nation == enemy_id]
+
+    nations = {}
+    for nid, nation in view["nations"].items():
+        held = [rid for rid in owners if owners[rid] == nid]
+        units = [u for u in view["units"] if u.nation == nid]
+        nations[nid] = {
+            "production_points": nation.production_points,
+            "income": sum(game_map.regions[rid].resources.get("production", 0)
+                          for rid in held if rid in game_map.regions),
+            "regions": len(held),
+            "units": len(units),
+            "strength": round(sum(u.strength for u in units), 1),
+        }
+
+    region_ids = sorted(owners, key=_region_key)
+    lost = [rid for rid in region_ids if rid in game_map.regions
+            and game_map.regions[rid].owner == nation_id and owners[rid] != nation_id]
+    gained = [rid for rid in region_ids if rid in game_map.regions
+              and game_map.regions[rid].owner != nation_id and owners[rid] == nation_id]
+
+    queue = [
+        {"unit_type": item.unit_type, "region": item.region, "turns_left": item.turns_left,
+         "ready_turn": turn + max(0, item.turns_left - 1)}
+        for item in view["build_queue"]
+    ]
+    queued = len(queue)
+    cap = {"cap": settings.unit_cap, "units": len(my_units), "queued": queued,
+           "room": settings.unit_cap - len(my_units) - queued}
+
+    by_region: dict[str, list] = {}
+    for unit in view["units"]:
+        by_region.setdefault(unit.region, []).append(unit)
+    front = []
+    for rid in region_ids:
+        if owners[rid] != nation_id or rid not in game_map.regions:
+            continue
+        enemy_neighbors = sorted(
+            (n for n in game_map.regions[rid].neighbors if owners.get(n) == enemy_id),
+            key=_region_key)
+        if not enemy_neighbors:
+            continue
+        mine = [u for u in by_region.get(rid, []) if u.nation == nation_id]
+        faces = []
+        for n in enemy_neighbors:
+            theirs = [u for u in by_region.get(n, []) if u.nation == enemy_id]
+            faces.append({"region": n, "units": [u.id for u in theirs],
+                          "strength": round(sum(u.strength for u in theirs), 1)})
+        front.append({"region": rid, "units": [u.id for u in mine],
+                      "strength": round(sum(u.strength for u in mine), 1),
+                      "faces": faces})
+
+    last_turn = None
+    if state.turn > 0:
+        events = []
+        for event in view["events"]:
+            kind = event.get("type")
+            if kind in DIGEST_EVENTS or (kind in OWN_DIGEST_EVENTS
+                                         and event.get("nation") == nation_id):
+                events.append(copy.deepcopy(event))
+        leader = view["leader"] or {}
+        commentary = leader.get("commentary")
+        last_turn = {
+            "turn": state.turn,
+            "rejections": copy.deepcopy(view["rejections"]),
+            "events": events,
+            "commentary": commentary if isinstance(commentary, str) and commentary else None,
+            "missed_deadline": bool(leader.get("missed_deadline", False)),
+            "miss_reason": leader.get("miss_reason") if isinstance(
+                leader.get("miss_reason"), str) else None,
+        }
+
+    return {
+        "turn": turn,
+        "date": state.date,
+        "max_turns": settings.max_turns,
+        "turns_left": max(0, settings.max_turns - state.turn),
+        "status": state.status,
+        "outcome": copy.deepcopy(state.outcome),
+        "nations": nations,
+        "owners": {rid: owners[rid] for rid in region_ids},
+        "lost": lost,
+        "gained": gained,
+        "my_units": my_units,
+        "enemy_units": enemy_units,
+        "build_queue": queue,
+        "unit_cap": cap,
+        "front": front,
+        "last_turn": last_turn,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Rendering helpers
+# ---------------------------------------------------------------------------
+
+def _n(value) -> str:
+    """A rule or stat number: 3 -> "3", 1.25 -> "1.25", 1.0 -> "1.0"."""
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return repr(round(value, 4))
+    return str(value)
+
+
+def _s(value) -> str:
+    """A strength: always one decimal place."""
+    try:
+        return f"{float(value):.1f}"
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def _pct(value) -> str:
+    text = f"{float(value) * 100:.1f}".rstrip("0").rstrip(".")
+    return text
+
+
+def _table(rows: list[list[str]]) -> list[str]:
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
+    return ["  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)).rstrip()
+            for row in rows]
+
+
+def _plural(count: int, word: str) -> str:
+    return f"{count} {word}" if count == 1 else f"{count} {word}s"
+
+
+# ---------------------------------------------------------------------------
+# Static text
+# ---------------------------------------------------------------------------
+
+def _render_static(static: dict) -> str:
+    me = static["nation"]
+    enemy = static["enemy"]
+    settings = static["settings"]
+    rules = static["rules"]
+    units = static["unit_types"]
+    terrain = static["terrain"]
+    regions = static["regions"]
+
+    def name_of(rid: str) -> str:
+        return regions[rid]["name"] if rid in regions else rid
+
+    rough = [t for t, info in terrain.items() if info["rough"]]
+    rough_text = ", ".join(rough) if rough else "none on this map"
+    months = settings["months_per_turn"]
+    spread = rules.get("random_spread", 0)
+    lines: list[str] = []
+    add = lines.append
+
+    add(f"FRONTLINES: STANDING BRIEFING FOR {me['name'].upper()}")
+    add("")
+    add(f"You lead {me['name']} (nation id {me['id']}) and decide all of its orders each "
+        f"turn. The enemy is {enemy['name']} (nation id {enemy['id']}). There are no other "
+        "nations and no neutral land.")
+    add("")
+    add("GOAL")
+    add(f"Capture the enemy capital, {enemy['capital']} {name_of(enemy['capital'])}, and do "
+        f"not lose your own, {me['capital']} {name_of(me['capital'])}. A nation that holds "
+        "the other's capital at the end of a turn wins. If both capitals fall in the same "
+        "turn, the game is a draw. If neither has fallen by the end of turn "
+        f"{settings['max_turns']}, the game is a draw.")
+    add(f"Each turn is {_plural(months, 'month')}; turn 1 begins in {settings['start_date']}.")
+    add("")
+    add("HOW A TURN IS RESOLVED")
+    add("Both leaders send orders at the same time without seeing each other's. Then, in "
+        "this order: 1. orders are applied (new unit orders replace old ones; builds are "
+        "paid for and queued); 2. movement and combat; 3. recovery; 4. production; "
+        "5. income; 6. victory check.")
+    add("")
+    add("ORDERS ARE STANDING")
+    add("- A unit keeps its order from turn to turn until you replace it. A unit that "
+        "reaches its move target switches to hold.")
+    add("- Units you do not mention keep their current order. List only units whose order "
+        "should change.")
+    add("- A unit whose attack is thrown back keeps its move order, so it attacks again "
+        "next turn unless you change it.")
+    add("- If you send no orders, or send them too late, every unit keeps its order and "
+        "nothing is built.")
+    add("")
+    add("MOVEMENT")
+    add("- Movement runs in steps. In each step every moving unit with movement left "
+        "enters one region; a unit's speed is how many regions it can enter per turn.")
+    add("- A move target can be any region. The unit follows the cheapest route, "
+        "recomputed every step from current ownership: entering a region you own costs "
+        f"{_n(rules.get('own_region_path_cost'))}, entering an enemy region costs "
+        f"{_n(rules.get('enemy_region_path_cost'))}; ties go to the route whose list of "
+        "region ids sorts first. Every enemy region on the route is attacked when the unit "
+        "tries to enter it. For exact control, order a unit to an adjacent region.")
+    add(f"- Entering rough terrain ({rough_text}) ends a unit's movement for the turn. "
+        "So does fighting or being blocked.")
+    add("- Capacity: a region holds at most its capacity of each nation's units. A unit "
+        "moving into a full region of yours is blocked: it stays where it is and keeps "
+        "its order. A slot is freed within the step by a unit moving on into "
+        "another region of yours, but not by a unit leaving to attack, so two full "
+        "regions cannot swap units in one step.")
+    add("")
+    add("COMBAT")
+    add("- Clash: when units of both nations cross the same border in opposite directions "
+        "in the same step, they fight in the open: both sides use attack, with no terrain "
+        "effects and no flanking. The loser's units stay where they were and stop. The "
+        "winner's units go on to assault the region they were entering. If neither side "
+        "breaks, both stay and stop.")
+    add("- Assault: all your units entering the same enemy region in one step attack "
+        "together, from any number of your regions, up to the region's capacity (extra "
+        "units are blocked, in unit id order). The defenders are all enemy units in the "
+        "region, including any that arrived this step, except units that are themselves "
+        "attacking out of it this step. An enemy region with no defenders is captured "
+        "without a fight.")
+    add("- Attack power: the sum over attackers of attack x (strength / max strength) x the "
+        "unit type's attack multiplier for the region's terrain, then x (1 + "
+        f"{_n(rules.get('flank_bonus'))} x (number of different regions the attackers came "
+        "from - 1)). That last factor is the flanking bonus.")
+    add("- Defense power: the sum over defenders of defense x (strength / max strength), "
+        "then x the terrain's defense multiplier.")
+    add(f"- A battle lasts up to {_n(rules.get('battle_rounds'))} rounds. Each round both "
+        f"sides deal damage at once: power x {_n(rules.get('damage_scale'))} x a random "
+        f"factor from {_n(round(1 - spread, 4))} to {_n(round(1 + spread, 4))}, with power "
+        "recomputed from current strength. Damage is spread evenly over the other side's "
+        "units, and a unit at 0 strength is destroyed.")
+    add(f"- A side breaks when its total strength falls to {_pct(rules.get('break_threshold', 0))}% "
+        "or less of what it had when the battle began, or it has no units left. The "
+        "attacker wins only if the defender breaks and the attacker does not; otherwise "
+        "the defender holds.")
+    add("- Attacker wins: the attackers move in and capture the region; surviving defenders "
+        "retreat. Defender holds: the attackers fall back to the regions they came from, "
+        "stop, and keep their order (if a region they came from was captured in the same "
+        "step, they retreat instead).")
+    add("- Retreat: a retreating unit moves to an adjacent region its nation owns that has "
+        "room, the one closest to its own capital. If there is none, the unit is "
+        "destroyed, so beaten units that are cut off or hemmed in by full regions are "
+        "lost. A unit that retreats switches to hold.")
+    add("- After every step no region holds units of both nations. A region belongs to "
+        "whoever captured it last.")
+    add("")
+    add("RECOVERY")
+    add(f"A unit that did not fight this turn and is in a region its nation owns regains "
+        f"{_n(rules.get('recovery_per_turn'))} strength, up to its max strength.")
+    add("")
+    add("BUILDING AND INCOME")
+    add("- Builds are one-shot, only in cities you own. The full cost is paid when the "
+        "order is accepted; unspent points carry over.")
+    add("- A unit ordered on turn T appears in its city at the end of turn "
+        "T + build_turns - 1, at full strength with a hold order, and can take orders "
+        "from turn T + build_turns." + _build_example(units))
+    add("- If the city is full when the unit is due, it waits and tries again each turn. "
+        "If the city is lost before the unit appears, the build is lost with no refund.")
+    add(f"- Your living units plus queued builds can never exceed the unit cap of "
+        f"{settings['unit_cap']}.")
+    add("- Income: at the end of each turn you gain the production of every region you "
+        "hold.")
+    add("")
+    add("BAD ORDERS")
+    add("Each order is checked on its own. An invalid one (an unknown or enemy unit, an "
+        "unknown region, a build you cannot afford, outside a city you own, or over the "
+        "unit cap) is dropped and the rest are carried out. The reasons appear in your "
+        "next briefing.")
+    add("")
+
+    add("UNIT TYPES (strength scales a unit's power; max is full strength)")
+    rows = [["type", "cost", "build turns", "attack", "defense", "speed", "max",
+             "attack multiplier by terrain"]]
+    for type_id, info in units.items():
+        mults = ", ".join(f"{t} {_n(m)}" for t, m in info["terrain_attack"].items())
+        rows.append([type_id, _n(info["cost"]), _n(info["build_turns"]), _n(info["attack"]),
+                     _n(info["defense"]), _n(info["speed"]), _n(info["max_strength"]),
+                     mults or "none"])
+    lines.extend(_table(rows))
+    add("")
+    add("TERRAIN")
+    rows = [["terrain", "defense multiplier", "rough"]]
+    for terrain_id, info in terrain.items():
+        rows.append([terrain_id, _n(info["defense_mult"]), "yes" if info["rough"] else "no"])
+    lines.extend(_table(rows))
+    add("")
+
+    add(f"MAP: {len(regions)} regions. id name: terrain, production, capacity, city or "
+        "capital; borders (neighboring regions)")
+    for rid, info in regions.items():
+        parts = [info["terrain"], f"prod {_n(info['production'])}", f"cap {_n(info['capacity'])}"]
+        if info["capital_of"] == me["id"]:
+            parts.append("city, YOUR CAPITAL")
+        elif info["capital_of"] == enemy["id"]:
+            parts.append("city, ENEMY CAPITAL")
+        elif info["city"]:
+            parts.append("city")
+        add(f"{rid} {info['name']}: {', '.join(parts)}; borders {' '.join(info['neighbors'])}")
+    add("")
+
+    move_target = regions[me["capital"]]["neighbors"][0] if regions.get(me["capital"], {}).get(
+        "neighbors") else me["capital"]
+    cheapest = next(iter(units), "infantry")
+    add("ORDERS FORMAT")
+    add("Reply with one JSON object with exactly these three keys (the ids here are only "
+        "an example):")
+    add('{"unit_orders": [{"unit_ids": ["u1", "u4"], "action": "move", "target": "'
+        + move_target + '"},')
+    add('                 {"unit_ids": ["u7"], "action": "hold", "target": null}],')
+    add(' "builds": [{"unit_type": "' + cheapest + '", "region": "' + me["capital"]
+        + '", "count": 2}],')
+    add(' "commentary": "One or two sentences on what you are doing and why."}')
+    add('- unit_orders: "move" needs a target region id; "hold" takes target null. Use the '
+        "ids of your own units exactly as listed. If a unit is listed more than once, the "
+        "last order counts. [] changes nothing.")
+    add("- builds: unit_type from the table, region a city you own, count how many. Builds "
+        "are checked in the order given, each spending points. [] builds nothing.")
+    add("- commentary: a short note for the war diary, up to 500 characters.")
+    return "\n".join(lines) + "\n"
+
+
+def _build_example(units: dict) -> str:
+    if not units:
+        return ""
+    by_time = sorted(units.items(), key=lambda kv: (kv[1]["build_turns"], kv[1]["cost"], kv[0]))
+    fast_id, fast = by_time[0]
+    slow_id, slow = by_time[-1]
+    text = (f" Example: {fast_id} (build turns {fast['build_turns']}) ordered on turn 3 "
+            f"can take orders on turn {3 + fast['build_turns']}")
+    if slow["build_turns"] != fast["build_turns"]:
+        text += (f"; {slow_id} (build turns {slow['build_turns']}) ordered on turn 3, on "
+                 f"turn {3 + slow['build_turns']}")
+    return text + "."
+
+
+# ---------------------------------------------------------------------------
+# Situation text
+# ---------------------------------------------------------------------------
+
+def _render_situation(static: dict, sit: dict) -> str:
+    me = static["nation"]["id"]
+    enemy = static["enemy"]["id"]
+    regions = static["regions"]
+    lines: list[str] = []
+    add = lines.append
+
+    def name_of(rid) -> str:
+        if isinstance(rid, str) and rid in regions:
+            return f"{rid} {regions[rid]['name']}"
+        return str(rid)
+
+    def side(nid) -> str:
+        return "you" if nid == me else "enemy" if nid == enemy else str(nid)
+
+    def ids(values) -> str:
+        return " ".join(str(v) for v in values) if values else "none"
+
+    add(f"TURN {sit['turn']} OF {sit['max_turns']} ({sit['date']}). "
+        f"{_plural(sit['turns_left'], 'turn')} left including this one.")
+    if sit["status"] != "running":
+        outcome = sit.get("outcome") or {}
+        add(f"The game is over: {outcome.get('type')}, winner {outcome.get('winner')}.")
+    add("")
+
+    add("NATIONS")
+    for nid in (me, enemy):
+        info = sit["nations"].get(nid)
+        if info is None:
+            continue
+        label = "you" if nid == me else "enemy"
+        add(f"{nid} ({label}): {info['production_points']} production points, income "
+            f"{info['income']} per turn, {_plural(info['regions'], 'region')}, "
+            f"{_plural(info['units'], 'unit')}, total strength {_s(info['strength'])}")
+    cap = sit["unit_cap"]
+    if cap["room"] >= 0:
+        add(f"Unit cap {cap['cap']}: you have {cap['units']} units and {cap['queued']} "
+            f"queued; you may order {cap['room']} more.")
+    else:
+        add(f"Unit cap {cap['cap']}: you have {cap['units']} units and {cap['queued']} "
+            f"queued, {-cap['room']} over the cap; you cannot build.")
+    add("")
+
+    add("YOUR BUILD QUEUE")
+    if not sit["build_queue"]:
+        add("empty")
+    for item in sit["build_queue"]:
+        if item["turns_left"] <= 0:
+            add(f"- {item['unit_type']} in {name_of(item['region'])}: due, waiting for room "
+                "(tries again at the end of this turn)")
+        else:
+            add(f"- {item['unit_type']} in {name_of(item['region'])}: appears at the end of "
+                f"turn {item['ready_turn']}")
+    add("")
+
+    owners = sit["owners"]
+    add("REGIONS")
+    for nid in (me, enemy):
+        held = [rid for rid, owner in owners.items() if owner == nid]
+        label = "Yours" if nid == me else "Enemy"
+        add(f"{label} ({len(held)}): {ids(held)}")
+    if sit["lost"]:
+        add(f"Yours at the start, now enemy: {ids(sit['lost'])}")
+    if sit["gained"]:
+        add(f"Enemy at the start, now yours: {ids(sit['gained'])}")
+    add("")
+
+    add("FRONT (each of your regions that borders the enemy: your units there, then the "
+        "enemy units in each enemy region next to it; strength totals in brackets)")
+    if not sit["front"]:
+        add("none")
+    for entry in sit["front"]:
+        faces = "; ".join(
+            f"{name_of(f['region'])}: {ids(f['units'])} [{_s(f['strength'])}]"
+            for f in entry["faces"])
+        add(f"{name_of(entry['region'])}: {ids(entry['units'])} [{_s(entry['strength'])}] "
+            f"| faces {faces}")
+    add("")
+
+    def unit_line(unit: dict) -> str:
+        line = (f"{unit['id']} {unit['type']} {unit['region']} "
+                f"{_s(unit['strength'])}/{_n(unit['max_strength'])}")
+        order = unit.get("order")
+        if order is None:
+            return line
+        if order.get("type") == "move":
+            return f"{line} move {order.get('target')}"
+        return f"{line} {order.get('type')}"
+
+    add("YOUR UNITS (id type region strength/max order)")
+    if not sit["my_units"]:
+        add("none")
+    for unit in sit["my_units"]:
+        add(unit_line(unit))
+    add("")
+    hidden = any(u.get("order") is None for u in sit["enemy_units"])
+    add("ENEMY UNITS (id type region strength/max" + ("" if hidden else " order") + ")")
+    if not sit["enemy_units"]:
+        add("none")
+    for unit in sit["enemy_units"]:
+        add(unit_line(unit))
+    add("")
+
+    last = sit["last_turn"]
+    if last is None:
+        add("LAST TURN: none, this is the first turn.")
+        return "\n".join(lines) + "\n"
+    add(f"LAST TURN (turn {last['turn']})")
+    if last["missed_deadline"]:
+        reason = f" ({last['miss_reason']})" if last["miss_reason"] else ""
+        add(f"You sent no usable orders{reason}: your units kept their orders and nothing "
+            "was built.")
+    if last["commentary"]:
+        add(f"Your note: {json.dumps(last['commentary'], ensure_ascii=False)}")
+    rejections = last["rejections"]
+    add("Your rejected orders:" if rejections else "Your rejected orders: none")
+    for rejection in rejections[:_TEXT_REJECTIONS]:
+        order = json.dumps(rejection.get("order"), ensure_ascii=False)
+        add(f"- {order}: {rejection.get('reason')}")
+    if len(rejections) > _TEXT_REJECTIONS:
+        add(f"- ... and {len(rejections) - _TEXT_REJECTIONS} more")
+    event_lines = []
+    for event in last["events"]:
+        line = _event_line(event, side, name_of)
+        if line:
+            event_lines.append(line)
+    add("Events:" if event_lines else "Events: no fighting, captures or new units")
+    for line in event_lines[:_TEXT_EVENTS]:
+        add(f"- {line}")
+    if len(event_lines) > _TEXT_EVENTS:
+        add(f"- ... and {len(event_lines) - _TEXT_EVENTS} more")
+    return "\n".join(lines) + "\n"
+
+
+def _event_line(event: dict, side, name_of) -> str | None:
+    kind = event.get("type")
+    if kind == "battle":
+        return _battle_line(event, side, name_of)
+    if kind == "capture":
+        taker = side(event.get("to_owner"))
+        if taker == "you":
+            return f"You captured {name_of(event.get('region'))}."
+        return f"The {taker} captured {name_of(event.get('region'))}."
+    if kind == "unit_destroyed":
+        if event.get("cause") == "combat":
+            return None   # listed with its battle
+        return (f"{side(event.get('nation')).capitalize()} lost {event.get('unit')} "
+                f"{event.get('unit_type')} in {event.get('region')}: it had to retreat and "
+                "had nowhere to go.")
+    if kind == "retreat":
+        return (f"{side(event.get('nation')).capitalize()}: {event.get('unit')} retreated "
+                f"from {event.get('from')} to {event.get('to')}.")
+    if kind == "unit_built":
+        who = side(event.get("nation"))
+        owner = "Your" if who == "you" else "Enemy"
+        return (f"{owner} new {event.get('unit_type')} {event.get('unit')} appeared in "
+                f"{name_of(event.get('region'))}.")
+    if kind == "move_blocked":
+        return (f"Your {event.get('unit')} could not enter {event.get('to')} (full) and "
+                f"stayed in {event.get('from')}.")
+    if kind == "build_delayed":
+        return (f"Your {event.get('unit_type')} in {name_of(event.get('region'))} is due "
+                "but the city is full; it waits.")
+    if kind == "build_lost":
+        return (f"Your {event.get('unit_type')} build in {name_of(event.get('region'))} was "
+                "lost: the city is no longer yours.")
+    if kind == "game_over":
+        outcome = event.get("outcome") or {}
+        return f"Game over: {outcome.get('type')}, winner {outcome.get('winner')}."
+    return None
+
+
+def _battle_line(event: dict, side, name_of) -> str:
+    attacker = side(event.get("attacker"))
+    defender = side(event.get("defender"))
+    att_units = " ".join(str(u) for u in event.get("attacker_units") or []) or "none"
+    def_units = " ".join(str(u) for u in event.get("defender_units") or []) or "none"
+    rounds = event.get("rounds")
+    rounds_text = f"{_plural(rounds, 'round')}" if isinstance(rounds, int) else "?"
+    losses = event.get("losses") or {}
+    loss_parts = []
+    destroyed = []
+    nations = sorted((event.get("attacker"), event.get("defender")),
+                     key=lambda nid: side(nid) != "you")
+    for nid in nations:
+        info = losses.get(nid) if isinstance(losses, dict) else None
+        info = info if isinstance(info, dict) else {}
+        loss_parts.append(f"{side(nid)} {_s(info.get('strength_lost', 0))}")
+        destroyed.extend(str(uid) for uid in info.get("destroyed") or [])
+    tail = f" Strength lost: {', '.join(loss_parts)}."
+    if destroyed:
+        tail += f" Destroyed: {' '.join(destroyed)}."
+    if event.get("kind") == "clash":
+        border = " and ".join(str(o) for o in event.get("origins") or [])
+        winner = event.get("winner")
+        result = f"{side(winner)} won" if winner else "neither side broke"
+        return (f"Clash on the border between {border}: {attacker} ({att_units}) against "
+                f"{defender} ({def_units}); {result} after {rounds_text}.{tail}")
+    origins = " ".join(str(o) for o in event.get("origins") or [])
+    result = {"attacker_won": f"attacker won after {rounds_text} and took the region",
+              "defender_held": f"defender held after {rounds_text}"}.get(
+        event.get("result"), f"{event.get('result')} after {rounds_text}")
+    subject = "You" if attacker == "you" else "The enemy"
+    return (f"{name_of(event.get('region'))}: {subject} assaulted from {origins} with "
+            f"{att_units} against {def_units}; {result}.{tail}")

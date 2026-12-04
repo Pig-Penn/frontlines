@@ -1,0 +1,571 @@
+"""Deterministic rule-based leaders, used to test the engine without a model.
+
+A scripted leader reads only its ``Briefing`` dicts (never engine state) and
+returns a raw orders object, exactly as a model would, so its orders go
+through the same validation. It keeps no memory between turns: the same
+briefing and seed always give the same orders. Its only randomness comes from
+``model.rng_for(seed, briefing.turn, f"leader:{nation_id}")``.
+
+Strategies:
+
+- ``aggressor``: keeps a small capital garrison, attacks adjacent enemy
+  regions where it has local superiority (nearest the enemy capital first),
+  masses everything else on the border toward the enemy capital, and builds
+  an attack-heavy mix.
+- ``balanced``: keeps a garrison and one unit in each threatened border
+  region, attacks weakly held adjacent regions (drawing attackers from
+  several regions for the flanking bonus), reinforces the most threatened
+  border regions, builds a mixed force, and pushes toward the enemy capital
+  when clearly stronger.
+- ``turtle``: holds every border region and its capital, moves reserves to
+  the most threatened regions, builds mostly infantry, and attacks only to
+  retake regions it started with.
+
+Every turn each unit gets a desired order; only units whose standing order
+differs from it are listed, so a unit thrown back from an attack does not
+keep attacking unless the plan still wants it to.
+"""
+
+from __future__ import annotations
+
+import heapq
+from collections import deque
+from dataclasses import dataclass
+
+from ..briefing import Briefing
+from ..model import rng_for, unit_sort_key
+from .base import LeaderResult
+
+STRATEGIES = ("aggressor", "balanced", "turtle")
+
+
+@dataclass(frozen=True)
+class _Style:
+    garrison: int              # units kept in the capital
+    garrison_threatened: int   # ... when enemy units are next to it
+    border_hold: int           # units kept in each threatened border region (-1: all)
+    leave_behind: int          # units an attack must leave in each region it starts from
+    attack_ratio: float        # estimated odds needed to attack
+    jammed_ratio: float        # odds accepted when the front is full and cannot grow
+    min_attack_frac: float     # weaker units (strength / max) stay out of attacks
+    retake_only: bool          # attack only regions this nation started with
+    reserves: str              # "stage", "reinforce" or "auto"
+    build_weights: tuple       # (unit type, weight); unlisted types weigh 1
+    advantage: float           # strength ratio at which "auto" switches to staging
+    probe_ratio: float = 0.0   # with a jammed front and no other attack, odds accepted ...
+    probe_chance: float = 0.0  # ... this often, so a deadlocked front still sees fighting
+
+
+STYLES = {
+    "aggressor": _Style(garrison=1, garrison_threatened=2, border_hold=0, leave_behind=0,
+                        attack_ratio=1.1, jammed_ratio=0.8, min_attack_frac=0.35,
+                        retake_only=False, reserves="stage",
+                        build_weights=(("tank", 3), ("artillery", 3), ("cavalry", 2),
+                                       ("infantry", 2)),
+                        advantage=0.0, probe_ratio=0.5, probe_chance=0.35),
+    "balanced": _Style(garrison=1, garrison_threatened=2, border_hold=1, leave_behind=0,
+                       attack_ratio=1.3, jammed_ratio=1.1, min_attack_frac=0.45,
+                       retake_only=False, reserves="auto",
+                       build_weights=(("infantry", 4), ("artillery", 2), ("cavalry", 2),
+                                      ("tank", 2)),
+                       advantage=1.4, probe_ratio=0.6, probe_chance=0.15),
+    "turtle": _Style(garrison=2, garrison_threatened=3, border_hold=-1, leave_behind=1,
+                     attack_ratio=1.3, jammed_ratio=1.3, min_attack_frac=0.5,
+                     retake_only=True, reserves="reinforce",
+                     build_weights=(("infantry", 8), ("artillery", 2), ("cavalry", 0),
+                                    ("tank", 1)),
+                     advantage=float("inf")),
+}
+
+
+class ScriptedLeader:
+    kind = "scripted"
+    model = None
+
+    def __init__(self, strategy: str, nation_id: str, seed: int):
+        if strategy not in STRATEGIES:
+            raise ValueError(f"unknown scripted strategy {strategy!r}; "
+                             f"choose one of {', '.join(STRATEGIES)}")
+        self.strategy = strategy
+        self.nation_id = nation_id
+        self.seed = seed
+
+    def take_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
+        rng = rng_for(self.seed, briefing.turn, f"leader:{self.nation_id}")
+        orders = _Planner(briefing, STYLES[self.strategy], self.strategy, rng).plan()
+        return LeaderResult(orders=orders)
+
+
+# ---------------------------------------------------------------------------
+# The planner
+# ---------------------------------------------------------------------------
+
+class _Planner:
+    def __init__(self, briefing: Briefing, style: _Style, strategy: str, rng):
+        self.b = briefing
+        self.style = style
+        self.strategy = strategy
+        self.rng = rng
+        static, sit = briefing.static, briefing.situation
+        self.me = static["nation"]["id"]
+        self.enemy = static["enemy"]["id"]
+        self.my_capital = static["nation"]["capital"]
+        self.enemy_capital = static["enemy"]["capital"]
+        self.regions = static["regions"]
+        self.types = static["unit_types"]
+        self.terrain = static["terrain"]
+        self.rules = static["rules"]
+        self.owners = sit["owners"]
+        self.units = {u["id"]: u for u in sit["my_units"]}
+        self.enemy_units = sit["enemy_units"]
+
+        self.mine_in: dict[str, list[str]] = {}
+        for u in sit["my_units"]:
+            self.mine_in.setdefault(u["region"], []).append(u["id"])
+        self.enemy_in: dict[str, list[dict]] = {}
+        for u in self.enemy_units:
+            self.enemy_in.setdefault(u["region"], []).append(u)
+
+        self.my_regions = [r for r in self.regions if self.owners.get(r) == self.me]
+        self.enemy_regions = {r for r in self.regions if self.owners.get(r) == self.enemy}
+        self.dist_enemy_capital = self._hops(self.enemy_capital)
+        self.dist_my_capital = self._hops(self.my_capital)
+        self.border = [r for r in self.my_regions
+                       if any(n in self.enemy_regions for n in self.regions[r]["neighbors"])]
+
+        self.desired: dict[str, dict] = {}      # unit id -> {"type", "target"?}
+        self.occupancy = {r: 0 for r in self.regions}  # planned own units per region
+        for r, ids in self.mine_in.items():
+            self.occupancy[r] = len(ids)
+        self.attacks: list[tuple[str, list[str]]] = []
+        self.moved: list[str] = []
+
+    # -- geometry -----------------------------------------------------------
+
+    def _hops(self, start: str) -> dict[str, int]:
+        dist = {start: 0}
+        queue = deque([start])
+        while queue:
+            current = queue.popleft()
+            for n in self.regions[current]["neighbors"]:
+                if n not in dist:
+                    dist[n] = dist[current] + 1
+                    queue.append(n)
+        return dist
+
+    def _own_path(self, start: str, goal: str) -> list[str] | None:
+        """Shortest path through this nation's regions (excluding start)."""
+        if start == goal:
+            return []
+        previous = {start: None}
+        queue = deque([start])
+        while queue:
+            current = queue.popleft()
+            for n in self.regions[current]["neighbors"]:
+                if n in previous or self.owners.get(n) != self.me:
+                    continue
+                previous[n] = current
+                if n == goal:
+                    path = [n]
+                    while previous[path[-1]] != start:
+                        path.append(previous[path[-1]])
+                    return path[::-1]
+                queue.append(n)
+        return None
+
+    def _engine_route(self, start: str, goal: str) -> list[str] | None:
+        """The route the engine will take (contracts 5.1): cheapest by path
+        cost, ties to the lexicographically smallest list of region ids."""
+        own_cost = self.rules.get("own_region_path_cost", 1)
+        enemy_cost = self.rules.get("enemy_region_path_cost", 3)
+        heap = [(0, [], start)]
+        done = set()
+        while heap:
+            cost, path, current = heapq.heappop(heap)
+            if current == goal:
+                return path
+            if current in done:
+                continue
+            done.add(current)
+            for n in self.regions[current]["neighbors"]:
+                if n in done:
+                    continue
+                step = own_cost if self.owners.get(n) == self.me else enemy_cost
+                heapq.heappush(heap, (cost + step, path + [n], n))
+        return None
+
+    def _move_toward(self, unit_id: str, goal: str) -> bool:
+        """Order a unit toward an own region without straying into enemy
+        land. Returns False if there is no route through own regions."""
+        unit = self.units[unit_id]
+        own = self._own_path(unit["region"], goal)
+        if not own:
+            return False
+        route = self._engine_route(unit["region"], goal)
+        if route is not None and all(self.owners.get(r) == self.me for r in route):
+            target = goal
+        else:
+            target = own[0]
+        self.desired[unit_id] = {"type": "move", "target": target}
+        self.occupancy[unit["region"]] -= 1
+        self.occupancy[goal] += 1
+        self.moved.append(unit_id)
+        return True
+
+    def _room(self, region_id: str) -> int:
+        return self.regions[region_id]["capacity"] - self.occupancy[region_id]
+
+    # -- unit values --------------------------------------------------------
+
+    def _frac(self, unit: dict) -> float:
+        most = unit.get("max_strength") or self.types.get(unit["type"], {}).get("max_strength") or 1
+        return max(0.0, unit["strength"] / most)
+
+    def _attack_value(self, unit: dict, region_id: str) -> float:
+        info = self.types.get(unit["type"], {})
+        mult = info.get("terrain_attack", {}).get(self.regions[region_id]["terrain"], 1.0)
+        return info.get("attack", 0) * self._frac(unit) * mult
+
+    def _defense_value(self, unit: dict, region_id: str) -> float:
+        info = self.types.get(unit["type"], {})
+        mult = self.terrain.get(self.regions[region_id]["terrain"], {}).get("defense_mult", 1.0)
+        return info.get("defense", 0) * self._frac(unit) * mult
+
+    def _enemy_threat(self, region_id: str) -> float:
+        """Attack power of enemy units next to one of my regions."""
+        total = 0.0
+        for n in self.regions[region_id]["neighbors"]:
+            for u in self.enemy_in.get(n, []):
+                total += self._attack_value(u, region_id)
+        return total
+
+    def _odds(self, attackers: list[dict], target: str) -> float:
+        """Above 1 when the attackers should break the defenders first and
+        within the battle's rounds (a constant-power estimate of 5.2)."""
+        defenders = self.enemy_in.get(target, [])
+        if not defenders:
+            return float("inf")
+        if not attackers:
+            return 0.0
+        origins = len({u["region"] for u in attackers})
+        flank = 1 + self.rules.get("flank_bonus", 0) * (origins - 1)
+        p_att = sum(self._attack_value(u, target) for u in attackers) * flank
+        p_def = sum(self._defense_value(u, target) for u in defenders)
+        s_att = sum(u["strength"] for u in attackers)
+        s_def = sum(u["strength"] for u in defenders)
+        scale = self.rules.get("damage_scale", 0.35)
+        lose = 1 - self.rules.get("break_threshold", 0.5)
+        if p_att <= 0:
+            return 0.0
+        t_def = lose * s_def / (p_att * scale)
+        t_att = lose * s_att / (p_def * scale) if p_def > 0 else float("inf")
+        rounds = self.rules.get("battle_rounds", 4) * 0.9
+        return min(t_att, rounds) / t_def if t_def > 0 else float("inf")
+
+    # -- plan ---------------------------------------------------------------
+
+    def plan(self) -> dict:
+        free = set(self.units)
+        free -= self._garrison()
+        if self.style.border_hold >= 0:
+            free -= self._hold_border(free)
+        self._attack(free)
+        free -= {uid for _, ids in self.attacks for uid in ids}
+        if self.style.border_hold < 0:
+            # Holding everything on the border: attacks (retakes) chose first.
+            free -= self._hold_border(free)
+        self._fill_garrison(free)
+        free -= set(self.desired)
+        self._reserves(free)
+        for uid in self.units:
+            self.desired.setdefault(uid, {"type": "hold"})
+        builds = self._builds()
+        return {
+            "unit_orders": self._unit_orders(),
+            "builds": builds,
+            "commentary": self._commentary(builds),
+        }
+
+    def _capital_threatened(self) -> bool:
+        return any(self.enemy_in.get(n) for n in self.regions[self.my_capital]["neighbors"])
+
+    def _garrison_size(self) -> int:
+        if self.owners.get(self.my_capital) != self.me:
+            return 0
+        size = self.style.garrison_threatened if self._capital_threatened() else self.style.garrison
+        return min(size, self.regions[self.my_capital]["capacity"])
+
+    def _by_defense(self, ids: list[str], region_id: str) -> list[str]:
+        return sorted(ids, key=lambda uid: (-self._defense_value(self.units[uid], region_id),
+                                            unit_sort_key(uid)))
+
+    def _garrison(self) -> set[str]:
+        here = self.mine_in.get(self.my_capital, [])
+        keep = self._by_defense(here, self.my_capital)[:self._garrison_size()]
+        for uid in keep:
+            self.desired[uid] = {"type": "hold"}
+        return set(keep)
+
+    def _hold_border(self, free: set[str]) -> set[str]:
+        held = set()
+        if self.style.border_hold == 0:
+            return held
+        for r in self.border:
+            if self.style.border_hold > 0 and self._enemy_threat(r) <= 0:
+                continue
+            here = [uid for uid in self.mine_in.get(r, []) if uid in free]
+            count = len(here) if self.style.border_hold < 0 else self.style.border_hold
+            for uid in self._by_defense(here, r)[:count]:
+                self.desired[uid] = {"type": "hold"}
+                held.add(uid)
+        return held
+
+    def _advantage(self) -> bool:
+        nations = self.b.situation["nations"]
+        mine = nations.get(self.me, {}).get("strength", 0)
+        theirs = nations.get(self.enemy, {}).get("strength", 0)
+        return mine >= self.style.advantage * max(theirs, 0.1)
+
+    def _attack(self, free: set[str]) -> None:
+        targets = sorted({n for r in self.border for n in self.regions[r]["neighbors"]
+                          if n in self.enemy_regions})
+        if self.style.retake_only:
+            lost = set(self.b.situation.get("lost", []))
+            targets = [t for t in targets if t in lost]
+        toward_capital = self.strategy == "aggressor" or (
+            self.style.reserves == "auto" and self._advantage())
+
+        def weakness(t: str) -> float:
+            return sum(self._defense_value(u, t) for u in self.enemy_in.get(t, []))
+
+        if toward_capital:
+            targets.sort(key=lambda t: (self.dist_enemy_capital.get(t, 99), weakness(t), t))
+        else:
+            targets.sort(key=lambda t: (weakness(t), self.dist_enemy_capital.get(t, 99), t))
+
+        best = None   # (odds, target, force) of the best jammed attack not made
+        for target in targets:
+            origins = [n for n in self.regions[target]["neighbors"]
+                       if self.owners.get(n) == self.me]
+            candidates = []
+            for o in origins:
+                here = [uid for uid in self.mine_in.get(o, [])
+                        if uid in free and uid not in self.desired]
+                allowed = len(here) - self.style.leave_behind
+                fit = [uid for uid in here
+                       if self._frac(self.units[uid]) >= self.style.min_attack_frac]
+                fit.sort(key=lambda uid: (-self._attack_value(self.units[uid], target),
+                                          unit_sort_key(uid)))
+                candidates.extend(fit[:max(0, allowed)])
+            if not candidates:
+                continue
+            capacity = self.regions[target]["capacity"]
+            if not self.enemy_in.get(target):
+                # Empty: one fast, light unit takes it.
+                pick = min(candidates, key=lambda uid: (
+                    -self.types.get(self.units[uid]["type"], {}).get("speed", 1),
+                    self._defense_value(self.units[uid], target), unit_sort_key(uid)))
+                self._commit_attack(target, [pick])
+                continue
+            ordered = self._flank_order(candidates, target)
+            jammed = all(self._room(o) <= 0 for o in origins)
+            needed = self.style.jammed_ratio if jammed else self.style.attack_ratio
+            force: list[str] = []
+            for uid in ordered:
+                if len(force) >= capacity:
+                    break
+                force.append(uid)
+                if self._odds([self.units[u] for u in force], target) >= needed * 1.25:
+                    break
+            odds = self._odds([self.units[u] for u in force], target)
+            if odds >= needed:
+                self._commit_attack(target, force)
+            elif jammed and (best is None or odds > best[0]):
+                best = (odds, target, force)
+        if (not self.attacks and best is not None and self.style.probe_chance > 0
+                and best[0] >= self.style.probe_ratio
+                and self.rng.random() < self.style.probe_chance):
+            self._commit_attack(best[1], best[2])
+
+    def _flank_order(self, candidates: list[str], target: str) -> list[str]:
+        """Best unit of each origin region first (for the flanking bonus),
+        then the rest, strongest first."""
+        def value(uid: str):
+            return (-self._attack_value(self.units[uid], target), unit_sort_key(uid))
+        ranked = sorted(candidates, key=value)
+        first, rest, seen = [], [], set()
+        for uid in ranked:
+            region = self.units[uid]["region"]
+            (rest if region in seen else first).append(uid)
+            seen.add(region)
+        return first + rest
+
+    def _commit_attack(self, target: str, force: list[str]) -> None:
+        for uid in force:
+            self.desired[uid] = {"type": "move", "target": target}
+        self.attacks.append((target, force))
+
+    def _fill_garrison(self, free: set[str]) -> None:
+        if self.owners.get(self.my_capital) != self.me:
+            return
+        missing = self._garrison_size() - self.occupancy[self.my_capital]
+        if missing <= 0:
+            return
+        options = sorted(
+            (uid for uid in free if uid not in self.desired
+             and self.units[uid]["region"] != self.my_capital),
+            key=lambda uid: (self.dist_my_capital.get(self.units[uid]["region"], 99),
+                             unit_sort_key(uid)))
+        for uid in options:
+            if missing <= 0 or self._room(self.my_capital) <= 0:
+                break
+            if self._move_toward(uid, self.my_capital):
+                missing -= 1
+
+    def _reserves(self, free: set[str]) -> None:
+        mode = self.style.reserves
+        if mode == "auto":
+            mode = "stage" if self._advantage() else "reinforce"
+        ids = sorted(free, key=unit_sort_key)
+        if mode == "stage":
+            self._stage(ids)
+        else:
+            self._reinforce(ids)
+
+    def _stage(self, ids: list[str]) -> None:
+        """Move reserves as close to the enemy capital as own land allows."""
+        far = 99
+        ids = sorted(ids, key=lambda uid: (self.dist_enemy_capital.get(self.units[uid]["region"], far),
+                                           unit_sort_key(uid)))
+        spots = sorted(self.my_regions, key=lambda r: (self.dist_enemy_capital.get(r, far), r))
+        for uid in ids:
+            here = self.units[uid]["region"]
+            here_dist = self.dist_enemy_capital.get(here, far)
+            for r in spots:
+                if self.dist_enemy_capital.get(r, far) >= here_dist:
+                    break
+                if self._room(r) > 0 and self._move_toward(uid, r):
+                    break
+
+    def _reinforce(self, ids: list[str]) -> None:
+        """Move reserves to the threatened region whose defence is weakest
+        against what faces it. Units already there stay."""
+        threatened = [r for r in self.border if self._enemy_threat(r) > 0]
+        if self._capital_threatened() and self.my_capital not in threatened:
+            threatened.append(self.my_capital)
+        if not threatened:
+            threatened = list(self.border)
+        if not threatened:
+            return
+        defense = {r: sum(self._defense_value(self.units[uid], r)
+                          for uid in self.mine_in.get(r, []))
+                   for r in threatened}
+        threat = {r: self._enemy_threat(r) for r in threatened}
+        for uid in ids:
+            here = self.units[uid]["region"]
+
+            def need(r: str) -> tuple:
+                return (-(threat[r] + 1) / (defense[r] + 1),
+                        self.dist_my_capital.get(r, 99), r)
+
+            options = sorted((r for r in threatened if r == here or self._room(r) > 0), key=need)
+            for r in options:
+                if r == here:
+                    break
+                if self._move_toward(uid, r):
+                    defense[r] += self._defense_value(self.units[uid], r)
+                    break
+
+    # -- builds -------------------------------------------------------------
+
+    def _builds(self) -> list[dict]:
+        sit = self.b.situation
+        points = sit["nations"].get(self.me, {}).get("production_points", 0)
+        income = sit["nations"].get(self.me, {}).get("income", 0)
+        room = sit["unit_cap"]["room"]
+        queued_in: dict[str, int] = {}
+        for item in sit["build_queue"]:
+            queued_in[item["region"]] = queued_in.get(item["region"], 0) + 1
+        enemy_dist = {}
+        for r in self.enemy_regions:
+            for region_id, d in self._hops(r).items():
+                enemy_dist[region_id] = min(d, enemy_dist.get(region_id, 99))
+        cities = sorted((r for r in self.my_regions if self.regions[r]["city"]),
+                        key=lambda r: (enemy_dist.get(r, 99), r))
+        space = {r: self.regions[r]["capacity"] - self.occupancy[r] - queued_in.get(r, 0)
+                 for r in cities}
+        weights = dict(self.style.build_weights)
+        pool = [(t, weights.get(t, 1)) for t in self.types if weights.get(t, 1) > 0]
+        bought: list[tuple[str, str]] = []
+        while room > 0 and pool:
+            city = next((r for r in cities if space[r] > 0), None)
+            if city is None:
+                break
+            choice = self._weighted(pool)
+            cost = self.types[choice]["cost"]
+            if cost > points:
+                if cost <= points + income:
+                    break   # save up for it
+                affordable = [(t, w) for t, w in pool if self.types[t]["cost"] <= points]
+                if not affordable:
+                    break
+                choice = self._weighted(affordable)
+                cost = self.types[choice]["cost"]
+            points -= cost
+            room -= 1
+            space[city] -= 1
+            bought.append((choice, city))
+        merged: list[dict] = []
+        for unit_type, city in bought:
+            if merged and merged[-1]["unit_type"] == unit_type and merged[-1]["region"] == city:
+                merged[-1]["count"] += 1
+            else:
+                merged.append({"unit_type": unit_type, "region": city, "count": 1})
+        return merged
+
+    def _weighted(self, pool: list[tuple[str, int]]) -> str:
+        total = sum(w for _, w in pool)
+        pick = self.rng.random() * total
+        for unit_type, weight in pool:
+            pick -= weight
+            if pick < 0:
+                return unit_type
+        return pool[-1][0]
+
+    # -- output -------------------------------------------------------------
+
+    def _unit_orders(self) -> list[dict]:
+        groups: dict[tuple, list[str]] = {}
+        for uid in sorted(self.units, key=unit_sort_key):
+            want = self.desired[uid]
+            have = self.units[uid].get("order") or {}
+            if want.get("type") == have.get("type") and want.get("target") == have.get("target"):
+                continue
+            key = (want["type"], want.get("target"))
+            groups.setdefault(key, []).append(uid)
+        items = [{"unit_ids": ids, "action": action, "target": target}
+                 for (action, target), ids in groups.items()]
+        items.sort(key=lambda item: unit_sort_key(item["unit_ids"][0]))
+        return items
+
+    def _commentary(self, builds: list[dict]) -> str:
+        name = self.b.static["nation"]["name"]
+        parts = []
+        if self.attacks:
+            parts.append("attacking " + ", ".join(t for t, _ in self.attacks))
+        if self.moved:
+            word = "unit" if len(self.moved) == 1 else "units"
+            purpose = {"aggressor": "toward the front", "turtle": "to threatened regions",
+                       "balanced": "to the front line"}[self.strategy]
+            parts.append(f"moving {len(self.moved)} {word} {purpose}")
+        if builds:
+            counts: dict[str, int] = {}
+            for item in builds:
+                counts[item["unit_type"]] = counts.get(item["unit_type"], 0) + item["count"]
+            parts.append("building " + ", ".join(f"{n} {t}" for t, n in counts.items()))
+        if not parts:
+            parts.append("holding positions")
+        stance = {"aggressor": "pressing toward the enemy capital",
+                  "balanced": "holding the line and striking weak points",
+                  "turtle": "holding the border"}[self.strategy]
+        return f"{name} is {stance}: " + "; ".join(parts) + "."

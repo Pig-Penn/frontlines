@@ -1,0 +1,374 @@
+"""Movement and combat phase (docs/contracts.md section 5 step 2, 5.1).
+
+``run_movement_phase`` plays the phase in ticks. Each tick runs, in order:
+intents, clashes, friendly moves, assaults (computed together, then applied
+together), retreats, and the after-moving rules. Events are emitted in the
+order given by the "Event conventions" in section 3.5:
+
+    clash battles (each followed by its unit_destroyed events);
+    friendly move / move_blocked, by unit id (assault overflow included);
+    assault battles by region id, each followed by its unit_destroyed events;
+    winners' moves by region id, each region's followed by its capture;
+    retreats and no_retreat destructions, by unit id.
+
+Everything that could depend on iteration order iterates sorted ids.
+"""
+
+from __future__ import annotations
+
+import heapq
+import random
+from collections import deque
+
+from frontlines.engine.combat import BattleResult, resolve_battle
+from frontlines.model import Catalog, GameMap, GameState, Unit, UnitOrder, unit_sort_key
+
+
+def _by_id(unit_ids) -> list[str]:
+    return sorted(unit_ids, key=unit_sort_key)
+
+
+# ---------------------------------------------------------------------------
+# Pathing (section 5.1)
+# ---------------------------------------------------------------------------
+
+def find_path(game_map: GameMap, owners: dict[str, str], catalog: Catalog,
+              nation_id: str, start: str, goal: str) -> list[str] | None:
+    """The cheapest route from ``start`` to ``goal`` as a list of region ids,
+    excluding ``start``. Entering a region ``nation_id`` owns costs
+    ``own_region_path_cost``, any other region ``enemy_region_path_cost``.
+    Ties go to the lexicographically smallest list of ids. ``[]`` when start
+    is the goal, ``None`` when there is no route (or either end is unknown)."""
+    regions = game_map.regions
+    if start not in regions or goal not in regions:
+        return None
+    if start == goal:
+        return []
+    own_cost = catalog.rules["own_region_path_cost"]
+    enemy_cost = catalog.rules["enemy_region_path_cost"]
+    # Heap entries compare by (cost, path): the first time a region is popped
+    # it carries its cheapest, then lexicographically smallest, route. With
+    # positive costs every prefix of the best route is the best route to its
+    # end, so settling each region once is enough.
+    heap: list[tuple[float, list[str], str]] = [(0, [], start)]
+    settled: set[str] = set()
+    while heap:
+        cost, path, region_id = heapq.heappop(heap)
+        if region_id in settled:
+            continue
+        settled.add(region_id)
+        if region_id == goal:
+            return path
+        for neighbor in regions[region_id].neighbors:
+            if neighbor in settled:
+                continue
+            owner = owners.get(neighbor, regions[neighbor].owner)
+            step = own_cost if owner == nation_id else enemy_cost
+            heapq.heappush(heap, (cost + step, path + [neighbor], neighbor))
+    return None
+
+
+def _hops_from(game_map: GameMap, origin: str) -> dict[str, int]:
+    """Breadth-first hop counts from ``origin`` over the whole map."""
+    hops = {origin: 0}
+    queue = deque([origin])
+    while queue:
+        current = queue.popleft()
+        for neighbor in sorted(game_map.regions[current].neighbors):
+            if neighbor not in hops:
+                hops[neighbor] = hops[current] + 1
+                queue.append(neighbor)
+    return hops
+
+
+# ---------------------------------------------------------------------------
+# The phase
+# ---------------------------------------------------------------------------
+
+class _Phase:
+    """Bookkeeping for one movement phase."""
+
+    def __init__(self, state: GameState, game_map: GameMap, catalog: Catalog,
+                 rng: random.Random):
+        self.state = state
+        self.map = game_map
+        self.catalog = catalog
+        self.rng = rng
+        self.events: list[dict] = []
+        self.fought: set[str] = set()
+        self.moves_left = {
+            uid: catalog.units[unit.type].speed for uid, unit in state.units.items()
+        }
+        self.stopped: set[str] = set()
+        self._capital_hops: dict[str, dict[str, int]] = {}
+
+    # -- small helpers -----------------------------------------------------
+
+    def _unit_ids(self) -> list[str]:
+        return _by_id(self.state.units)
+
+    def _count(self, region_id: str, nation_id: str) -> int:
+        return sum(1 for unit in self.state.units.values()
+                   if unit.region == region_id and unit.nation == nation_id)
+
+    def _rough(self, region_id: str) -> bool:
+        return self.catalog.terrain[self.map.regions[region_id].terrain].rough
+
+    def _capital_distance(self, nation_id: str, region_id: str) -> int:
+        if nation_id not in self._capital_hops:
+            capital = self.map.nation(nation_id).capital
+            self._capital_hops[nation_id] = _hops_from(self.map, capital)
+        return self._capital_hops[nation_id].get(region_id, len(self.map.regions))
+
+    def _move(self, unit: Unit, to: str, tick: int) -> None:
+        """A voluntary move (friendly move or a winner moving in): one region
+        of movement, then the after-moving rules (step 6)."""
+        self.events.append({"type": "move", "unit": unit.id, "nation": unit.nation,
+                            "from": unit.region, "to": to, "tick": tick})
+        unit.region = to
+        self.moves_left[unit.id] -= 1
+        if self._rough(to):
+            self.stopped.add(unit.id)
+        if unit.order.type == "move" and unit.order.target == to:
+            unit.order = UnitOrder("hold")
+
+    def _destroy(self, unit: Unit, cause: str) -> None:
+        self.events.append({"type": "unit_destroyed", "unit": unit.id,
+                            "nation": unit.nation, "unit_type": unit.type,
+                            "region": unit.region, "cause": cause})
+        del self.state.units[unit.id]
+
+    def _battle(self, tick: int, kind: str, region_id: str, attackers: list[Unit],
+                defenders: list[Unit], origins: list[str]) -> BattleResult:
+        """Fight, emit the battle event and its unit_destroyed events, and
+        remove the destroyed units from the state."""
+        attacker_nation = attackers[0].nation
+        defender_nation = defenders[0].nation
+        attacker_ids = [unit.id for unit in attackers]
+        defender_ids = [unit.id for unit in defenders]
+        result = resolve_battle(attackers, defenders, self.map.regions[region_id],
+                                self.catalog, self.rng, kind,
+                                1 if kind == "clash" else len(origins))
+        if kind == "clash":
+            if result.attacker_won:
+                outcome, winner = "attacker_won", attacker_nation
+            elif result.defender_won:
+                outcome, winner = "defender_won", defender_nation
+            else:
+                outcome, winner = "draw", None
+        else:
+            outcome = "attacker_won" if result.attacker_won else "defender_held"
+        event = {
+            "type": "battle", "tick": tick, "kind": kind, "region": region_id,
+            "attacker": attacker_nation, "defender": defender_nation,
+            "attacker_units": attacker_ids, "defender_units": defender_ids,
+            "origins": list(origins), "rounds": result.rounds, "result": outcome,
+            "losses": {
+                nation: {"strength_lost": result.strength_lost.get(nation, 0.0),
+                         "destroyed": list(result.destroyed.get(nation, []))}
+                for nation in (attacker_nation, defender_nation)
+            },
+        }
+        if kind == "clash":
+            event["winner"] = winner
+        self.events.append(event)
+        self.fought.update(attacker_ids)
+        self.fought.update(defender_ids)
+        self.stopped.update(attacker_ids)
+        self.stopped.update(defender_ids)
+        dead = [unit for unit in attackers + defenders if unit.strength <= 0]
+        for unit in sorted(dead, key=lambda unit: unit_sort_key(unit.id)):
+            self._destroy(unit, "combat")
+        return result
+
+    # -- one tick ------------------------------------------------------------
+
+    def run_tick(self, tick: int) -> None:
+        state = self.state
+        units = state.units
+
+        # 1. Intents. Ownership is read now, so routes can change between ticks.
+        intents: dict[str, str] = {}
+        path_cache: dict[tuple[str, str, str], list[str] | None] = {}
+        for uid in self._unit_ids():
+            unit = units[uid]
+            if unit.order.type != "move" or uid in self.stopped or self.moves_left[uid] <= 0:
+                continue
+            target = unit.order.target
+            if target == unit.region:
+                unit.order = UnitOrder("hold")
+                continue
+            key = (unit.nation, unit.region, target)
+            if key not in path_cache:
+                path_cache[key] = find_path(self.map, state.owners, self.catalog,
+                                            unit.nation, unit.region, target)
+            path = path_cache[key]
+            if path:
+                intents[uid] = path[0]
+
+        owners_start = dict(state.owners)
+        counts_start: dict[tuple[str, str], int] = {}
+        for unit in units.values():
+            key = (unit.region, unit.nation)
+            counts_start[key] = counts_start.get(key, 0) + 1
+
+        # 2. Clashes: units of both nations crossing one border both ways.
+        crossing: dict[tuple[str, str], list[str]] = {}
+        for uid in _by_id(intents):
+            crossing.setdefault((units[uid].region, intents[uid]), []).append(uid)
+        clashes = []
+        for (a, b), a_ids in crossing.items():
+            b_ids = crossing.get((b, a))
+            if a < b and b_ids and units[a_ids[0]].nation != units[b_ids[0]].nation:
+                if units[a_ids[0]].nation < units[b_ids[0]].nation:
+                    first_ids, first_to, second_ids = a_ids, b, b_ids
+                else:
+                    first_ids, first_to, second_ids = b_ids, a, a_ids
+                clashes.append((first_to, sorted((a, b)), first_ids, second_ids))
+        clashes.sort(key=lambda clash: (clash[0], clash[1]))
+        for region_id, origins, first_ids, second_ids in clashes:
+            first = [units[uid] for uid in first_ids]
+            second = [units[uid] for uid in second_ids]
+            result = self._battle(tick, "clash", region_id, first, second, origins)
+            if result.attacker_won:
+                losers = second_ids
+            elif result.defender_won:
+                losers = first_ids
+            else:
+                losers = first_ids + second_ids
+            for uid in losers:
+                intents.pop(uid, None)
+            for uid in first_ids + second_ids:
+                if uid not in units:
+                    intents.pop(uid, None)
+
+        # Split the remaining intents into friendly moves and assaults, and cut
+        # each attacking force down to the region's capacity.
+        friendly: list[str] = []
+        forces: dict[str, list[str]] = {}
+        for uid in _by_id(intents):
+            to = intents[uid]
+            if owners_start[to] == units[uid].nation:
+                friendly.append(uid)
+            else:
+                forces.setdefault(to, []).append(uid)
+        blocked: list[str] = []
+        for region_id in sorted(forces):
+            capacity = self.map.regions[region_id].capacity
+            blocked.extend(forces[region_id][capacity:])
+            forces[region_id] = forces[region_id][:capacity]
+
+        # 3. Friendly moves, resolved in passes. A slot is free if it was free
+        # at tick start or its holder has been accepted into a friendly move
+        # (units leaving to attack never free theirs). Each pass takes the
+        # still-waiting movers in unit-id order; passes repeat until one
+        # accepts nothing. Events are then emitted in unit-id order, with the
+        # assault overflow merged in.
+        free: dict[tuple[str, str], int] = {}
+
+        def free_slots(key: tuple[str, str]) -> int:
+            if key not in free:
+                free[key] = self.map.regions[key[0]].capacity - counts_start.get(key, 0)
+            return free[key]
+
+        accepted: set[str] = set()
+        waiting = list(friendly)
+        progress = True
+        while waiting and progress:
+            progress = False
+            still_waiting = []
+            for uid in waiting:
+                unit = units[uid]
+                key = (intents[uid], unit.nation)
+                if free_slots(key) > 0:
+                    free[key] -= 1
+                    home = (unit.region, unit.nation)
+                    free[home] = free_slots(home) + 1
+                    accepted.add(uid)
+                    progress = True
+                else:
+                    still_waiting.append(uid)
+            waiting = still_waiting
+        for uid in _by_id(friendly + blocked):
+            unit = units[uid]
+            to = intents[uid]
+            if uid in accepted:
+                self._move(unit, to, tick)
+            else:
+                self.events.append({"type": "move_blocked", "unit": uid,
+                                    "nation": unit.nation, "from": unit.region,
+                                    "to": to, "tick": tick, "reason": "capacity"})
+                self.stopped.add(uid)
+
+        # 4. Assaults, all computed from the picture after steps 2 and 3.
+        attacking = {uid for force in forces.values() for uid in force}
+        plans = []
+        for region_id in sorted(forces):
+            force = [units[uid] for uid in forces[region_id]]
+            defenders = [unit for unit in state.units_in(region_id, owners_start[region_id])
+                         if unit.id not in attacking]
+            origins = sorted({unit.region for unit in force})
+            plans.append((region_id, force, defenders, origins))
+        outcomes = []
+        for region_id, force, defenders, origins in plans:
+            if defenders:
+                won = self._battle(tick, "assault", region_id, force, defenders,
+                                   origins).attacker_won
+            else:
+                won = True
+            outcomes.append((region_id, force, defenders, won))
+
+        retreating: list[str] = []
+        held: list[str] = []
+        for region_id, force, defenders, won in outcomes:
+            survivors = [unit for unit in force if unit.id in units]
+            if not won:
+                held.extend(unit.id for unit in survivors)
+                continue
+            for unit in survivors:
+                self._move(unit, region_id, tick)
+            nation = survivors[0].nation
+            self.events.append({"type": "capture", "region": region_id,
+                                "from_owner": state.owners[region_id],
+                                "to_owner": nation, "tick": tick})
+            state.owners[region_id] = nation
+            retreating.extend(unit.id for unit in defenders if unit.id in units)
+        # Attackers that were held fall back to (stay in) their origin; if the
+        # origin was captured this tick they retreat instead.
+        for uid in held:
+            unit = units[uid]
+            if state.owners[unit.region] != unit.nation:
+                retreating.append(uid)
+
+        # 5. Retreats, one unit at a time in unit-id order.
+        for uid in _by_id(retreating):
+            unit = units[uid]
+            choices = [
+                neighbor for neighbor in self.map.regions[unit.region].neighbors
+                if state.owners[neighbor] == unit.nation
+                and self._count(neighbor, unit.nation) < self.map.regions[neighbor].capacity
+            ]
+            if not choices:
+                self._destroy(unit, "no_retreat")
+                continue
+            to = min(choices, key=lambda rid: (self._capital_distance(unit.nation, rid), rid))
+            self.events.append({"type": "retreat", "unit": uid, "nation": unit.nation,
+                                "from": unit.region, "to": to, "tick": tick})
+            unit.region = to
+            unit.order = UnitOrder("hold")
+            self.stopped.add(uid)
+
+
+def run_movement_phase(state: GameState, game_map: GameMap, catalog: Catalog,
+                       rng: random.Random) -> tuple[list[dict], set[str]]:
+    """Play the movement and combat phase (section 5 step 2). Mutates
+    ``state``: unit positions, strengths, orders, ``owners``, and removes
+    destroyed units. Returns (events, ids of units that fought this turn,
+    including units destroyed in battle)."""
+    if not state.units:
+        return [], set()
+    phase = _Phase(state, game_map, catalog, rng)
+    ticks = max(catalog.units[unit.type].speed for unit in state.units.values())
+    for tick in range(1, ticks + 1):
+        phase.run_tick(tick)
+    return phase.events, phase.fought
