@@ -6,7 +6,7 @@ import { fetchRuns, RunStore } from './data.js';
 import { RunModel, buildTurnView } from './model.js';
 import { buildGeometry } from './geometry.js';
 import { MapView, buildLegend } from './mapview.js';
-import { renderNationPanel, renderEventLog, renderDossier, renderOutcome, renderStrip } from './panels.js';
+import { renderNationPanel, renderEventLog, renderDossier, renderOutcome, renderStrip, thinkSetting } from './panels.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -27,6 +27,10 @@ const str = (x, fallback = '') => (typeof x === 'string' || typeof x === 'number
 function leaderText(l) {
   if (!l || typeof l !== 'object') return '';
   if (l.kind === 'scripted') return `scripted ${str(l.strategy)}`.trim();
+  if (l.kind === 'ollama') {
+    const think = thinkSetting(l);
+    return `local model ${str(l.model)}${think ? ' (thinking ' + str(think) + ')' : ''}`.trim();
+  }
   return `${str(l.kind)} ${str(l.model)}${l.effort ? ' (effort ' + str(l.effort) + ')' : ''}`.trim();
 }
 

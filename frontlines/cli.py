@@ -5,8 +5,11 @@
     mapgen  write a generated map to a file
     view    serve the browser viewer
 
-Leader specs are ``scripted:<strategy>``, ``claude:<model id>`` or
-``claude:<model id>@<effort>``.
+Leader specs are ``scripted:<strategy>``, ``claude:<model id>``,
+``claude:<model id>@<effort>``, ``ollama:<model>`` or ``ollama:<model>@<think>``
+(``<think>`` is off, on, low, medium, high or max). When ``--deadline`` is not
+given, a game with an ``ollama`` leader gets 300 seconds a turn instead of 120:
+local models are slower, and two of them may queue behind each other.
 
 Everything printed is plain ASCII, so a console that cannot encode a
 character never stops a game. Mistakes in the arguments (an unknown strategy,
@@ -37,6 +40,12 @@ from .storage import RunDir, atomic_write_json, read_json
 # The viewer's server lists only run directories named like this.
 _RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _PROG = "python -m frontlines"
+
+DEFAULT_DEADLINE_S = 120.0
+LOCAL_DEADLINE_S = 300.0         # the default when a leader runs on a local model
+# The <think> part of an ollama spec, as the manifest's "think" value.
+THINK_SETTINGS = {"off": False, "on": True, "low": "low", "medium": "medium",
+                  "high": "high", "max": "max"}
 
 
 class CliError(Exception):
@@ -74,24 +83,31 @@ def _count(number: object, word: str) -> str:
 # ---------------------------------------------------------------------------
 
 def parse_leader_spec(text: str) -> dict:
-    """``scripted:<strategy>``, ``claude:<model id>`` or
-    ``claude:<model id>@<effort>`` as the manifest's ``leader`` object. Only
-    the first colon and the last ``@`` separate; ``effort`` is left out of
-    the object when the spec gives none (the leader's default then applies)."""
+    """``scripted:<strategy>``, ``claude:<model id>``,
+    ``claude:<model id>@<effort>``, ``ollama:<model>`` or
+    ``ollama:<model>@<think>`` as the manifest's ``leader`` object. Only the
+    first colon and the last ``@`` separate, so model names may hold colons
+    (``ollama:qwen3.5:9b``). ``effort`` and ``think`` are left out of the
+    object when the spec gives none (the leader's default then applies)."""
     kind, colon, rest = text.partition(":")
     kind, rest = kind.strip(), rest.strip()
     if colon and rest:
         if kind == "scripted":
             return {"kind": "scripted", "strategy": rest}
-        if kind == "claude":
-            model, at, effort = rest.rpartition("@")
+        if kind in ("claude", "ollama"):
+            model, at, option = rest.rpartition("@")
             if not at:
-                return {"kind": "claude", "model": rest}
-            model, effort = model.strip(), effort.strip()
-            if model and effort:
-                return {"kind": "claude", "model": model, "effort": effort}
+                return {"kind": kind, "model": rest}
+            model, option = model.strip(), option.strip()
+            if model and option:
+                if kind == "claude":
+                    return {"kind": "claude", "model": model, "effort": option}
+                if option not in THINK_SETTINGS:
+                    raise CliError(f"unknown think setting {option!r} in {text!r}; choose one "
+                                   f"of {', '.join(THINK_SETTINGS)}")
+                return {"kind": "ollama", "model": model, "think": THINK_SETTINGS[option]}
     raise CliError(f"not a leader spec: {text!r} (use scripted:<strategy>, "
-                   f"claude:<model id> or claude:<model id>@<effort>)")
+                   f"claude:<model id>[@<effort>] or ollama:<model>[@<think>])")
 
 
 def _effort(spec: object) -> str | None:
@@ -99,14 +115,36 @@ def _effort(spec: object) -> str | None:
     return effort if isinstance(effort, str) and effort else None
 
 
+def _think(spec: object) -> str | None:
+    """The ``<think>`` word of an ollama spec that sets one (off, on, low...)."""
+    if not isinstance(spec, dict) or spec.get("kind") != "ollama" or "think" not in spec:
+        return None
+    think = spec.get("think")
+    if think is True:
+        return "on"
+    if think is False:
+        return "off"
+    return think if isinstance(think, str) and think else None
+
+
+def _variant(spec: object) -> str | None:
+    """What follows the ``@`` in a spec: a Claude effort or an ollama think setting."""
+    return _think(spec) if isinstance(spec, dict) and spec.get("kind") == "ollama" \
+        else _effort(spec)
+
+
 def _spec_text(spec: object) -> str:
     if isinstance(spec, dict):
         if spec.get("kind") == "scripted":
             return f"scripted:{spec.get('strategy')}"
-        if spec.get("kind") == "claude":
-            effort = _effort(spec)
-            return f"claude:{spec.get('model')}" + (f"@{effort}" if effort else "")
+        if spec.get("kind") in ("claude", "ollama"):
+            variant = _variant(spec)
+            return f"{spec.get('kind')}:{spec.get('model')}" + (f"@{variant}" if variant else "")
     return "unknown"
+
+
+def _is_local(spec: object) -> bool:
+    return isinstance(spec, dict) and spec.get("kind") == "ollama"
 
 
 def _make_leaders(specs: dict[str, dict], seed: int) -> dict[str, Leader]:
@@ -141,10 +179,14 @@ def _load_map(path: Path) -> GameMap:
 
 
 def _label(spec: dict) -> str:
+    """A spec as part of a run id: ``qwen3.5:9b`` becomes ``qwen3.5-9b``."""
     raw = spec.get("strategy") if spec.get("kind") == "scripted" else spec.get("model")
-    if _effort(spec):
+    if _think(spec):
+        raw = f"{raw}-think-{_think(spec)}"
+    elif _effort(spec):
         raw = f"{raw}-{_effort(spec)}"
-    return re.sub(r"[^A-Za-z0-9._-]+", "-", str(raw)).strip("-.") or str(spec.get("kind"))
+    label = re.sub(r"[^A-Za-z0-9._-]+", "-", str(raw)).strip("-.")
+    return label or re.sub(r"[^A-Za-z0-9._-]+", "-", str(spec.get("kind"))).strip("-.") or "leader"
 
 
 def _default_run_ids(seed: int, spec_a: dict, spec_b: dict):
@@ -172,9 +214,12 @@ def _check_run_id(run_id: str) -> None:
 # ---------------------------------------------------------------------------
 
 def _turn_line(turn_file: dict, nation_ids: list[str], cost_so_far: float,
-               efforts: dict[str, str] | None = None) -> str:
+               efforts: dict[str, str] | None = None,
+               timed: list[str] | None = None) -> str:
     """One compact line for a turn. A nation whose leader runs at a set
-    effort is shown as ``<nation id>@<effort>``."""
+    effort (or think setting) is shown as ``<nation id>@<effort>``. For the
+    nations in ``timed`` (local models, which cost nothing but time) the
+    leader's latency this turn is added."""
     efforts = efforts or {}
     state = turn_file.get("state", {})
     record = turn_file.get("record", {})
@@ -195,6 +240,11 @@ def _turn_line(turn_file: dict, nation_ids: list[str], cost_so_far: float,
                      f"{_count(units[nation_id], 'unit'):>8}")
     parts.append(f"battles {battles:>2} captures {captures:>2}")
     parts.append(f"cost {_money(cost_so_far)}")
+    leaders = record.get("leaders", {})
+    times = [f"{nation_id} {float(leaders[nation_id].get('latency_s') or 0):.1f}s"
+             for nation_id in (timed or []) if isinstance(leaders.get(nation_id), dict)]
+    if times:
+        parts.append("time " + " ".join(times))
     missed = [
         f"{nation_id} ({record['leaders'][nation_id].get('miss_reason')})"
         for nation_id in nation_ids
@@ -298,15 +348,16 @@ def _play(run_dir: RunDir, runs_dir: Path, leaders: dict[str, Leader],
     manifest = run_dir.read_manifest()
     nations = [n for n in manifest.get("nations", []) if isinstance(n, dict)]
     nation_ids = [n.get("id") for n in nations]
-    efforts = {n.get("id"): _effort(n.get("leader")) for n in nations
-               if _effort(n.get("leader"))}
+    efforts = {n.get("id"): _variant(n.get("leader")) for n in nations
+               if _variant(n.get("leader"))}
+    timed = [n.get("id") for n in nations if _is_local(n.get("leader"))]
     spent = {"usd": float((manifest.get("totals") or {}).get("cost_usd") or 0.0)}
 
     def on_turn(turn_file: dict) -> None:
         for entry in turn_file.get("record", {}).get("leaders", {}).values():
             spent["usd"] += float(entry.get("cost_usd") or 0.0)
         if not quiet:
-            _say(_turn_line(turn_file, nation_ids, spent["usd"], efforts))
+            _say(_turn_line(turn_file, nation_ids, spent["usd"], efforts, timed))
 
     started = time.monotonic()
     try:
@@ -331,13 +382,17 @@ def _play(run_dir: RunDir, runs_dir: Path, leaders: dict[str, Leader],
 def _cmd_run(args: argparse.Namespace) -> int:
     if args.turns < 1:
         raise CliError("--turns must be at least 1")
-    if not args.deadline > 0:
+    if args.deadline is not None and not args.deadline > 0:
         raise CliError("--deadline must be above 0 seconds")
     if args.unit_cap < 0:
         raise CliError("--unit-cap must not be negative")
     _check_max_cost(args.max_cost)
     spec_a = parse_leader_spec(args.a)
     spec_b = parse_leader_spec(args.b)
+    local = _is_local(spec_a) or _is_local(spec_b)
+    deadline = args.deadline
+    if deadline is None:
+        deadline = LOCAL_DEADLINE_S if local else DEFAULT_DEADLINE_S
     if args.run_id is not None:
         _check_run_id(args.run_id)
 
@@ -351,7 +406,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         except ValueError as exc:
             raise CliError(f"cannot generate a map: {exc}") from None
     settings = Settings(seed=args.seed, max_turns=args.turns, unit_cap=args.unit_cap,
-                        deadline_s=float(args.deadline))
+                        deadline_s=float(deadline))
     first, second = game_map.nations[0], game_map.nations[1]
     specs = {first.id: spec_a, second.id: spec_b}
     leaders = _make_leaders(specs, args.seed)
@@ -380,7 +435,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
         _say(f"Run {run_dir.path.name}: {first.name} ({_spec_text(spec_a)}) vs "
              f"{second.name} ({_spec_text(spec_b)}), map {game_map.name!r} with "
              f"{len(game_map.regions)} regions, up to {args.turns} turns"
-             + (f", cost limit {_money(args.max_cost)}" if args.max_cost is not None else ""))
+             + (f", cost limit {_money(args.max_cost)}" if args.max_cost is not None else "")
+             + (f", deadline {deadline:g}s a turn (the default with a local model)"
+                if local and args.deadline is None else ""))
     return _play(run_dir, runs_dir, leaders, args.max_cost, args.quiet)
 
 
@@ -462,8 +519,10 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--seed", type=int, required=True, help="seed for the map and the battles")
     run.add_argument("--a", required=True, metavar="SPEC",
                      help="leader of the map's first nation: scripted:<strategy> "
-                          "(aggressor, balanced, turtle), claude:<model id> or "
-                          "claude:<model id>@<effort> (low, medium, high, xhigh, max)")
+                          "(aggressor, balanced, turtle), claude:<model id>, "
+                          "claude:<model id>@<effort> (low, medium, high, xhigh, max), "
+                          "ollama:<model> or ollama:<model>@<think> (off, on, low, medium, "
+                          "high, max), e.g. ollama:qwen3.5:9b")
     run.add_argument("--b", required=True, metavar="SPEC",
                      help="leader of the map's second nation")
     run.add_argument("--turns", type=int, default=60, help="last turn of the game (default 60)")
@@ -473,8 +532,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--run-id", metavar="NAME", help="name of the run directory")
     run.add_argument("--runs-dir", default="runs", metavar="DIR",
                      help="where runs are kept (default runs)")
-    run.add_argument("--deadline", type=float, default=120.0, metavar="SECONDS",
-                     help="time each leader has per turn (default 120)")
+    run.add_argument("--deadline", type=float, default=None, metavar="SECONDS",
+                     help="time each leader has per turn (default 120, or 300 when a "
+                          "leader is an ollama model)")
     run.add_argument("--unit-cap", type=int, default=40, help="most units per nation (default 40)")
     run.add_argument("--max-cost", type=float, metavar="USD",
                      help="stop the run once its total cost is above this "

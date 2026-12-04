@@ -7,13 +7,27 @@ import { describe, orderText, outcomeSentence, CATEGORY_TITLES, countByType } fr
 
 // ---- nation panels ----------------------------------------------------------
 
+/** "on", "off" or a level for an ollama leader that sets one, else null. */
+export function thinkSetting(leader) {
+  if (!leader || typeof leader !== 'object' || !('think' in leader)) return null;
+  if (leader.think === true) return 'on';
+  if (leader.think === false) return 'off';
+  return typeof leader.think === 'string' && leader.think ? leader.think : null;
+}
+
 function leaderLine(leader, rec) {
-  const kind = (rec && rec.kind) || (leader && leader.kind) || 'unknown';
+  const raw = (rec && rec.kind) || (leader && leader.kind) || 'unknown';
+  const kind = typeof raw === 'string' ? raw : 'unknown';
   if (kind === 'scripted') {
     const strat = leader && leader.strategy;
     return `Scripted leader${strat ? ` (${strat})` : ''}`;
   }
-  const model = (rec && rec.model) || (leader && leader.model);
+  const m = (rec && rec.model) || (leader && leader.model);
+  const model = typeof m === 'string' || typeof m === 'number' ? String(m) : '';
+  if (kind === 'ollama') {
+    const think = thinkSetting(leader);
+    return `Local model${model ? ` (${model})` : ''}${think ? ` - thinking ${think}` : ''}`;
+  }
   const effort = (leader && leader.effort) || (rec && rec.effort);
   return `${titleCase(kind)} leader${model ? ` - ${model}` : ''}${effort ? ` (effort: ${effort})` : ''}`;
 }

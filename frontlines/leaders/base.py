@@ -30,7 +30,7 @@ class LeaderResult:
 
 
 class Leader(Protocol):
-    kind: str                      # "scripted" | "claude" | ...
+    kind: str                      # "scripted" | "claude" | "ollama" | ...
     model: str | None
 
     def take_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult: ...
@@ -39,8 +39,10 @@ class Leader(Protocol):
 def make_leader(spec: dict, nation_id: str, seed: int) -> Leader:
     """Build a leader from the manifest's ``leader`` object, e.g.
     ``{"kind": "scripted", "strategy": "aggressor"}`` or
-    ``{"kind": "claude", "model": "claude-haiku-5-5"}``. Raises ValueError
-    for an unknown kind, strategy or a missing model."""
+    ``{"kind": "claude", "model": "claude-haiku-5-5"}`` or
+    ``{"kind": "ollama", "model": "qwen3.5:9b"}``. Raises ValueError for an
+    unknown kind, strategy or a missing model, and (ollama) when the server
+    is not running or the model is not installed."""
     if not isinstance(spec, dict):
         raise ValueError(f"a leader spec must be an object, got {type(spec).__name__}")
     kind = spec.get("kind")
@@ -59,4 +61,16 @@ def make_leader(spec: dict, nation_id: str, seed: int) -> Leader:
         # Optional spec keys: "effort" (low to max) and "max_tokens".
         options = {key: spec[key] for key in ("effort", "max_tokens") if key in spec}
         return ClaudeLeader(model, nation_id, **options)
-    raise ValueError(f"unknown leader kind {kind!r}; expected \"scripted\" or \"claude\"")
+    if kind == "ollama":
+        model = spec.get("model")
+        if not isinstance(model, str) or not model:
+            raise ValueError("an ollama leader spec needs a \"model\" name")
+        from .local import OllamaLeader    # imported here, like the claude branch
+        # Optional spec keys: "think", "num_ctx", "temperature", "host" and
+        # "max_output_tokens".
+        options = {key: spec[key] for key in
+                   ("think", "num_ctx", "temperature", "host", "max_output_tokens")
+                   if key in spec}
+        return OllamaLeader(model, nation_id, **options)
+    raise ValueError(f"unknown leader kind {kind!r}; expected \"scripted\", \"claude\" "
+                     f"or \"ollama\"")

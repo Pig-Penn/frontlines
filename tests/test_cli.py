@@ -174,6 +174,46 @@ def test_parse_leader_spec_with_effort():
         "seed7-claude-haiku-5-5-low-vs-turtle"
 
 
+def test_parse_leader_spec_for_local_models():
+    # Model names hold colons: only the first one separates the kind.
+    assert parse_leader_spec("ollama:qwen3.5:9b") == {"kind": "ollama", "model": "qwen3.5:9b"}
+    assert parse_leader_spec("ollama:gemma4") == {"kind": "ollama", "model": "gemma4"}
+    assert parse_leader_spec(" ollama : qwen3.8:27b @ high ") == {
+        "kind": "ollama", "model": "qwen3.8:27b", "think": "high"}
+    for word, think in (("off", False), ("on", True), ("low", "low"), ("medium", "medium"),
+                        ("high", "high"), ("max", "max")):
+        spec = parse_leader_spec(f"ollama:qwen3.5:9b@{word}")
+        assert spec == {"kind": "ollama", "model": "qwen3.5:9b", "think": think}
+        assert cli._spec_text(spec) == f"ollama:qwen3.5:9b@{word}"
+        assert parse_leader_spec(cli._spec_text(spec)) == spec
+    assert "think" not in parse_leader_spec("ollama:qwen3.5:9b")
+    assert cli._spec_text({"kind": "ollama", "model": "qwen3.5:9b"}) == "ollama:qwen3.5:9b"
+    for bad in ("ollama:", "ollama:@low", "ollama:qwen3.5:9b@", "ollama: @ "):
+        with pytest.raises(cli.CliError, match="not a leader spec"):
+            parse_leader_spec(bad)
+    with pytest.raises(cli.CliError, match="unknown think setting 'xhigh'"):
+        parse_leader_spec("ollama:qwen3.5:9b@xhigh")
+    # The Claude forms are unchanged, colons and all.
+    assert parse_leader_spec("claude:vendor:model:v2@high") == {
+        "kind": "claude", "model": "vendor:model:v2", "effort": "high"}
+    assert parse_leader_spec("scripted:balanced") == {"kind": "scripted", "strategy": "balanced"}
+
+
+def test_default_run_ids_for_local_models():
+    balanced = {"kind": "scripted", "strategy": "balanced"}
+    ids = cli._default_run_ids(42, {"kind": "ollama", "model": "qwen3.5:9b"}, balanced)
+    assert next(ids) == "seed42-qwen3.5-9b-vs-balanced"
+    assert next(ids) == "seed42-qwen3.5-9b-vs-balanced-2"
+    think = parse_leader_spec("ollama:qwen3.8:27b@low")
+    both = next(cli._default_run_ids(1, think, {"kind": "ollama", "model": "gemma4:e4b"}))
+    assert both == "seed1-qwen3.8-27b-think-low-vs-gemma4-e4b"
+    off = next(cli._default_run_ids(1, parse_leader_spec("ollama:gemma4:12b@off"), balanced))
+    assert off == "seed1-gemma4-12b-think-off-vs-balanced"
+    for run_id in ("seed42-qwen3.5-9b-vs-balanced", both, off):
+        cli._check_run_id(run_id)
+        assert ":" not in run_id
+
+
 def test_default_run_ids_are_names_the_viewer_lists():
     ids = cli._default_run_ids(42, {"kind": "claude", "model": "vendor/model:v2 beta"},
                                {"kind": "scripted", "strategy": "turtle"})
@@ -635,6 +675,105 @@ def test_a_leader_that_keeps_failing_stops_the_run_with_the_reason(tmp_path, cap
     assert ("Reason: ardenia's leader failed 3 turns in a row; the last reason was: "
             "error: ConnectionError: no route to the model") in out
     assert f"Resume: python -m frontlines resume broken --runs-dir {tmp_path}" in out
+
+
+# ---------------------------------------------------------------------------
+# Local (ollama) leaders, with stand-ins: no Ollama needed
+# ---------------------------------------------------------------------------
+
+class Local:
+    """Holds every turn after a while, like a local model; costs nothing."""
+
+    kind = "ollama"
+
+    def __init__(self, spec):
+        self.model = spec.get("model")
+
+    def take_turn(self, briefing, deadline_s):
+        from frontlines.leaders.base import LeaderResult
+        return LeaderResult(orders={"unit_orders": [], "builds": [], "commentary": "waiting"},
+                            latency_s=21.25, usage={"input_tokens": 3900, "output_tokens": 200})
+
+
+def local_stand_ins(monkeypatch):
+    built = []
+
+    def fake(spec, nation_id, seed):
+        if spec.get("kind") != "ollama":
+            return make_leader(spec, nation_id, seed)
+        built.append((nation_id, dict(spec)))
+        return Local(spec)
+
+    monkeypatch.setattr(cli, "make_leader", fake)
+    return built
+
+
+def test_a_local_leader_gets_a_longer_default_deadline(tmp_path, capsys, monkeypatch):
+    built = local_stand_ins(monkeypatch)
+    assert main(claude_args(tmp_path, a="ollama:qwen3.5:9b@low", b="scripted:turtle",
+                            turns="3")) == 0
+    out, err = capsys.readouterr()
+    assert err == "" and out.isascii()
+    run_dir = RunDir(tmp_path / "seed3-qwen3.5-9b-think-low-vs-turtle")
+    manifest = run_dir.read_manifest()
+    assert manifest["settings"]["deadline_s"] == 300.0
+    assert manifest["nations"][0]["leader"] == {"kind": "ollama", "model": "qwen3.5:9b",
+                                                "think": "low"}
+    assert built == [(A, manifest["nations"][0]["leader"])]
+
+    lines = out.splitlines()
+    assert lines[0].startswith("Run seed3-qwen3.5-9b-think-low-vs-turtle: Ardenia "
+                               "(ollama:qwen3.5:9b@low) vs Valmark (scripted:turtle)")
+    assert lines[0].endswith(", deadline 300s a turn (the default with a local model)")
+    turn_lines = [line for line in lines if line.startswith("turn ")]
+    assert len(turn_lines) == 3
+    for line in turn_lines:
+        assert f"| {A}@low " in line and "| time ardenia 21.2s" in line and "valmark 0" not in line
+        assert "cost $0.0000" in line
+    assert f"{A}  ollama:qwen3.5:9b@low  cost $0.0000  tokens in 11700 out 600" in out
+
+
+def test_a_given_deadline_wins_and_scripted_games_keep_120(tmp_path, capsys, monkeypatch):
+    local_stand_ins(monkeypatch)
+    assert main(claude_args(tmp_path, "--deadline", "45", "--run-id", "given", "--quiet",
+                            a="ollama:qwen3.5:9b", b="ollama:gemma4:e4b", turns="1")) == 0
+    assert RunDir(tmp_path / "given").read_manifest()["settings"]["deadline_s"] == 45.0
+    assert main(claude_args(tmp_path, "--deadline", "45", "--run-id", "given2",
+                            a="ollama:qwen3.5:9b", b="ollama:gemma4:e4b", turns="1")) == 0
+    out, _ = capsys.readouterr()
+    assert "deadline" not in out.splitlines()[0]   # only the default is announced
+    assert main(run_args(tmp_path, "--run-id", "plain")) == 0
+    assert RunDir(tmp_path / "plain").read_manifest()["settings"]["deadline_s"] == 120.0
+    assert "deadline" not in capsys.readouterr()[0].splitlines()[0]
+    for bad in ("0", "nan", "-5"):
+        assert main(claude_args(tmp_path / "x", "--deadline", bad,
+                                a="ollama:qwen3.5:9b", b="scripted:turtle")) == 1
+        assert "--deadline" in one_line_error(capsys)
+
+
+def test_ollama_spec_mistakes_are_one_line_errors(tmp_path, capsys):
+    runs = tmp_path / "runs"
+    assert main(claude_args(runs, a="ollama:qwen3.5:9b@ultra", b="scripted:turtle")) == 1
+    assert "unknown think setting 'ultra'" in one_line_error(capsys)
+    assert main(claude_args(runs, a="ollama:", b="scripted:turtle")) == 1
+    assert "not a leader spec" in one_line_error(capsys)
+    assert not runs.exists()
+
+
+def test_ollama_not_running_is_a_one_line_error(tmp_path, capsys, monkeypatch):
+    import socket as socket_module
+    with socket_module.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    real = make_leader
+    monkeypatch.setattr(cli, "make_leader", lambda spec, nation_id, seed: real(
+        dict(spec, host=f"http://127.0.0.1:{port}"), nation_id, seed))
+    runs = tmp_path / "runs"
+    assert main(claude_args(runs, a="ollama:qwen3.5:9b", b="scripted:turtle")) == 1
+    error = one_line_error(capsys)
+    assert "cannot make the leader ollama:qwen3.5:9b for ardenia" in error
+    assert "Ollama is not running" in error and "ollama serve" in error
+    assert not runs.exists()
 
 
 # ---------------------------------------------------------------------------

@@ -439,6 +439,8 @@ def test_make_leader_scripted():
     {},
     {"kind": "claude"},
     {"kind": "claude", "model": ""},
+    {"kind": "ollama"},
+    {"kind": "ollama", "model": ""},
     "scripted:aggressor",
     None,
 ])
