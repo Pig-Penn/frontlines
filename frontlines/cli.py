@@ -1,0 +1,433 @@
+"""The command line: ``python -m frontlines <command>`` (docs/contracts.md 6.9).
+
+    run     play a new game
+    resume  continue a part-played or aborted game
+    mapgen  write a generated map to a file
+    view    serve the browser viewer
+
+Everything printed is plain ASCII, so a console that cannot encode a
+character never stops a game. Mistakes in the arguments (an unknown strategy,
+a missing or invalid map, a run id already in use) give a one-line error on
+stderr and exit code 1; argparse's own usage errors exit with 2; Ctrl+C
+during a game marks the run aborted and exits with 130.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+import time
+from pathlib import Path
+
+from .leaders.base import Leader, make_leader
+from .model import GameMap, GameState, Settings, load_default_catalog
+from .runner import create_run, run_game
+from .storage import RunDir, atomic_write_json, read_json
+
+# The viewer's server lists only run directories named like this.
+_RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_PROG = "python -m frontlines"
+
+
+class CliError(Exception):
+    """A mistake the user can fix; shown as one line, without a traceback."""
+
+
+def _ascii(text: object) -> str:
+    return str(text).encode("ascii", "backslashreplace").decode("ascii")
+
+
+def _say(text: object = "") -> None:
+    print(_ascii(text), file=sys.stdout, flush=True)
+
+
+def _complain(text: object) -> None:
+    print(_ascii(text), file=sys.stderr, flush=True)
+
+
+def _money(amount: object) -> str:
+    return f"${float(amount or 0):.4f}"
+
+
+def _quote(text: object) -> str:
+    text = str(text)
+    return f'"{text}"' if re.search(r"\s", text) else text
+
+
+# ---------------------------------------------------------------------------
+# Leaders, maps and run ids
+# ---------------------------------------------------------------------------
+
+def parse_leader_spec(text: str) -> dict:
+    """``scripted:<strategy>`` or ``claude:<model id>`` as the manifest's
+    ``leader`` object."""
+    kind, colon, rest = text.partition(":")
+    kind, rest = kind.strip(), rest.strip()
+    if colon and rest:
+        if kind == "scripted":
+            return {"kind": "scripted", "strategy": rest}
+        if kind == "claude":
+            return {"kind": "claude", "model": rest}
+    raise CliError(f"not a leader spec: {text!r} "
+                   f"(use scripted:<strategy> or claude:<model id>)")
+
+
+def _spec_text(spec: object) -> str:
+    if isinstance(spec, dict):
+        if spec.get("kind") == "scripted":
+            return f"scripted:{spec.get('strategy')}"
+        if spec.get("kind") == "claude":
+            return f"claude:{spec.get('model')}"
+    return "unknown"
+
+
+def _make_leaders(specs: dict[str, dict], seed: int) -> dict[str, Leader]:
+    leaders = {}
+    for nation_id in sorted(specs):
+        try:
+            leaders[nation_id] = make_leader(specs[nation_id], nation_id, seed)
+        except ImportError as exc:
+            raise CliError(f"cannot load the leader {_spec_text(specs[nation_id])} "
+                           f"for {nation_id}: {exc}") from None
+        except Exception as exc:
+            raise CliError(f"cannot make the leader {_spec_text(specs[nation_id])} "
+                           f"for {nation_id}: {exc}") from None
+    return leaders
+
+
+def _load_map(path: Path) -> GameMap:
+    try:
+        data = read_json(path)
+    except FileNotFoundError:
+        raise CliError(f"map file not found: {path}") from None
+    except OSError as exc:
+        raise CliError(f"cannot read map file {path}: {exc.strerror or exc}") from None
+    except ValueError as exc:
+        raise CliError(f"map file {path} is not valid JSON: {exc}") from None
+    try:
+        game_map = GameMap.from_dict(data)
+        game_map.validate()
+    except (ValueError, KeyError, TypeError) as exc:
+        raise CliError(f"invalid map {path}: {exc}") from None
+    return game_map
+
+
+def _label(spec: dict) -> str:
+    raw = spec.get("strategy") if spec.get("kind") == "scripted" else spec.get("model")
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", str(raw)).strip("-.") or str(spec.get("kind"))
+
+
+def _default_run_ids(seed: int, spec_a: dict, spec_b: dict):
+    base = f"seed{seed}-{_label(spec_a)}-vs-{_label(spec_b)}"
+    yield base
+    number = 2
+    while True:
+        yield f"{base}-{number}"
+        number += 1
+
+
+def _check_run_id(run_id: str) -> None:
+    if not _RUN_ID.fullmatch(run_id):
+        raise CliError(f"not a usable run id: {run_id!r} (letters, digits, '.', '_' and "
+                       f"'-' only, starting with a letter or digit)")
+
+
+# ---------------------------------------------------------------------------
+# Playing and reporting
+# ---------------------------------------------------------------------------
+
+def _turn_line(turn_file: dict, nation_ids: list[str], cost_so_far: float) -> str:
+    state = turn_file.get("state", {})
+    record = turn_file.get("record", {})
+    regions = {nation_id: 0 for nation_id in nation_ids}
+    for region in state.get("regions", {}).values():
+        owner = region.get("owner")
+        regions[owner] = regions.get(owner, 0) + 1
+    units = {nation_id: 0 for nation_id in nation_ids}
+    for unit in state.get("units", []):
+        units[unit.get("nation")] = units.get(unit.get("nation"), 0) + 1
+    events = record.get("events", [])
+    battles = sum(1 for event in events if event.get("type") == "battle")
+    captures = sum(1 for event in events if event.get("type") == "capture")
+    parts = [f"turn {turn_file.get('turn'):>3}  {turn_file.get('date')}"]
+    for nation_id in nation_ids:
+        parts.append(f"{nation_id} {regions[nation_id]:>2} regions {units[nation_id]:>2} units")
+    parts.append(f"battles {battles:>2} captures {captures:>2}")
+    parts.append(f"cost {_money(cost_so_far)}")
+    missed = [
+        f"{nation_id} ({record['leaders'][nation_id].get('miss_reason')})"
+        for nation_id in nation_ids
+        if record.get("leaders", {}).get(nation_id, {}).get("missed_deadline")
+    ]
+    if missed:
+        parts.append("missed: " + ", ".join(missed))
+    return " | ".join(parts)
+
+
+def _outcome_text(manifest: dict, names: dict[str, str], date: str) -> str:
+    turn = manifest.get("latest_turn")
+    outcome = manifest.get("outcome")
+    status = manifest.get("status")
+    if isinstance(outcome, dict):
+        kind = outcome.get("type")
+        if kind == "capital_capture":
+            winner = outcome.get("winner")
+            return (f"{names.get(winner, winner)} ({winner}) won by capturing the enemy "
+                    f"capital on turn {turn} ({date})")
+        if kind == "mutual_capture":
+            return f"draw: both capitals fell on turn {turn} ({date})"
+        if kind == "era_end":
+            return f"draw: the era ended on turn {turn} ({date}) with both capitals standing"
+        return f"{kind} on turn {turn} ({date})"
+    if status == "aborted":
+        return f"aborted after turn {turn} ({date}), no result"
+    return f"{status} after turn {turn} ({date}), no result"
+
+
+def _summary(run_dir: RunDir, runs_dir: Path, manifest: dict, elapsed_s: float | None) -> None:
+    nations = [n for n in manifest.get("nations", []) if isinstance(n, dict)]
+    names = {n.get("id"): n.get("name") for n in nations}
+    try:
+        date = run_dir.read_turn(manifest.get("latest_turn")).get("date")
+    except (OSError, ValueError):
+        date = "?"
+    totals = manifest.get("totals") or {}
+    by_nation = totals.get("by_nation") or {}
+    outcome = manifest.get("outcome") if isinstance(manifest.get("outcome"), dict) else {}
+    strength = outcome.get("strength") or {}
+
+    _say("")
+    _say(f"Outcome: {_outcome_text(manifest, names, date)}")
+    played = f"Turns played: {manifest.get('latest_turn')}"
+    if elapsed_s is not None:
+        played += f" (this session: {elapsed_s:.1f}s)"
+    _say(played)
+    width = max([len(str(n.get("id"))) for n in nations] or [0])
+    for nation in nations:
+        nation_id = nation.get("id")
+        row = by_nation.get(nation_id) or {}
+        line = (f"  {str(nation_id):<{width}}  {_spec_text(nation.get('leader'))}"
+                f"  cost {_money(row.get('cost_usd'))}"
+                f"  tokens in {row.get('input_tokens', 0)} out {row.get('output_tokens', 0)}")
+        held = strength.get(nation_id)
+        if isinstance(held, dict):
+            line += (f"  final: {held.get('regions')} regions, {held.get('units')} units, "
+                     f"strength {held.get('total_strength')}")
+        _say(line)
+    _say(f"Total cost: {_money(totals.get('cost_usd'))}")
+    _say(f"Run: {run_dir.path}")
+    _say(f"View: {_PROG} view --runs-dir {_quote(runs_dir)}")
+    if manifest.get("status") == "aborted":
+        _say(f"Resume: {_PROG} resume {manifest.get('run_id')} --runs-dir {_quote(runs_dir)}")
+
+
+def _play(run_dir: RunDir, runs_dir: Path, leaders: dict[str, Leader],
+          max_cost: float | None, quiet: bool) -> int:
+    manifest = run_dir.read_manifest()
+    nation_ids = [n.get("id") for n in manifest.get("nations", []) if isinstance(n, dict)]
+    spent = {"usd": float((manifest.get("totals") or {}).get("cost_usd") or 0.0)}
+
+    def on_turn(turn_file: dict) -> None:
+        for entry in turn_file.get("record", {}).get("leaders", {}).values():
+            spent["usd"] += float(entry.get("cost_usd") or 0.0)
+        if not quiet:
+            _say(_turn_line(turn_file, nation_ids, spent["usd"]))
+
+    started = time.monotonic()
+    try:
+        manifest = run_game(run_dir, leaders, on_turn=on_turn, max_cost_usd=max_cost)
+    except KeyboardInterrupt:
+        _complain("")
+        _complain("Interrupted: the run is marked aborted.")
+        _summary(run_dir, runs_dir, run_dir.read_manifest(), time.monotonic() - started)
+        return 130
+    if manifest.get("status") == "aborted" and max_cost is not None:
+        _say(f"Stopped: total cost {_money((manifest.get('totals') or {}).get('cost_usd'))} "
+             f"is over the limit of {_money(max_cost)}.")
+    _summary(run_dir, runs_dir, manifest, time.monotonic() - started)
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    if args.turns < 1:
+        raise CliError("--turns must be at least 1")
+    if not args.deadline > 0:
+        raise CliError("--deadline must be above 0 seconds")
+    if args.unit_cap < 0:
+        raise CliError("--unit-cap must not be negative")
+    if args.max_cost is not None and not args.max_cost >= 0:
+        raise CliError("--max-cost must not be negative")
+    spec_a = parse_leader_spec(args.a)
+    spec_b = parse_leader_spec(args.b)
+    if args.run_id is not None:
+        _check_run_id(args.run_id)
+
+    catalog = load_default_catalog()
+    if args.map is not None:
+        game_map = _load_map(Path(args.map))
+    else:
+        from .mapgen import generate_map
+        try:
+            game_map = generate_map(args.seed, args.regions)
+        except ValueError as exc:
+            raise CliError(f"cannot generate a map: {exc}") from None
+    settings = Settings(seed=args.seed, max_turns=args.turns, unit_cap=args.unit_cap,
+                        deadline_s=float(args.deadline))
+    first, second = game_map.nations[0], game_map.nations[1]
+    specs = {first.id: spec_a, second.id: spec_b}
+    leaders = _make_leaders(specs, args.seed)
+
+    runs_dir = Path(args.runs_dir)
+    candidates = [args.run_id] if args.run_id is not None \
+        else _default_run_ids(args.seed, spec_a, spec_b)
+    run_dir = None
+    for run_id in candidates:
+        if args.run_id is None and (runs_dir / run_id).exists():
+            continue
+        try:
+            run_dir = create_run(runs_dir, run_id, game_map, catalog, settings, specs)
+            break
+        except FileExistsError:
+            if args.run_id is not None:
+                raise CliError(f"run '{run_id}' already exists in {runs_dir}; "
+                               f"choose another --run-id") from None
+        except ValueError as exc:
+            raise CliError(f"cannot start the game: {exc}") from None
+        except OSError as exc:
+            raise CliError(f"cannot create the run in {runs_dir}: "
+                           f"{exc.strerror or exc}") from None
+
+    if not args.quiet:
+        _say(f"Run {run_dir.path.name}: {first.name} ({_spec_text(spec_a)}) vs "
+             f"{second.name} ({_spec_text(spec_b)}), map {game_map.name!r} with "
+             f"{len(game_map.regions)} regions, up to {args.turns} turns")
+    return _play(run_dir, runs_dir, leaders, args.max_cost, args.quiet)
+
+
+def _cmd_resume(args: argparse.Namespace) -> int:
+    _check_run_id(args.run_id)
+    if args.max_cost is not None and not args.max_cost >= 0:
+        raise CliError("--max-cost must not be negative")
+    runs_dir = Path(args.runs_dir)
+    run_dir = RunDir(runs_dir / args.run_id)
+    if not run_dir.manifest_path.is_file():
+        raise CliError(f"no run '{args.run_id}' in {runs_dir}")
+    try:
+        manifest = run_dir.read_manifest()
+        settings = Settings.from_dict(manifest.get("settings"))
+        run_dir.load_map().validate()
+        run_dir.load_catalog()
+        latest = manifest.get("latest_turn")
+        GameState.from_dict(run_dir.read_turn(latest).get("state"))
+        specs = {n["id"]: n["leader"] for n in manifest["nations"]}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise CliError(f"run '{args.run_id}' cannot be read: {exc}") from None
+
+    if manifest.get("status") == "finished":
+        _say(f"Run {args.run_id} is already finished.")
+        _summary(run_dir, runs_dir, manifest, None)
+        return 0
+    leaders = _make_leaders(specs, settings.seed)
+    if not args.quiet:
+        _say(f"Resuming run {args.run_id} after turn {latest} "
+             f"(up to {settings.max_turns} turns)")
+    return _play(run_dir, runs_dir, leaders, args.max_cost, args.quiet)
+
+
+def _cmd_mapgen(args: argparse.Namespace) -> int:
+    from .mapgen import generate_map
+    try:
+        game_map = generate_map(args.seed, args.regions)
+    except ValueError as exc:
+        raise CliError(f"cannot generate a map: {exc}") from None
+    out = Path(args.out)
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(out, game_map.to_dict())
+    except OSError as exc:
+        raise CliError(f"cannot write {out}: {exc.strerror or exc}") from None
+    _say(f"Wrote map {game_map.name!r} ({len(game_map.regions)} regions) to {out}")
+    return 0
+
+
+def _cmd_view(args: argparse.Namespace) -> int:
+    from .server import serve
+    try:
+        serve(Path(args.runs_dir), args.port)
+    except OSError as exc:
+        raise CliError(f"cannot serve on port {args.port}: {exc.strerror or exc}") from None
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog=_PROG, description="Frontlines: a turn-based war run by AI leaders.")
+    commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
+
+    run = commands.add_parser("run", help="play a new game")
+    run.add_argument("--seed", type=int, required=True, help="seed for the map and the battles")
+    run.add_argument("--a", required=True, metavar="SPEC",
+                     help="leader of the map's first nation: scripted:<strategy> "
+                          "(aggressor, balanced, turtle) or claude:<model id>")
+    run.add_argument("--b", required=True, metavar="SPEC",
+                     help="leader of the map's second nation")
+    run.add_argument("--turns", type=int, default=60, help="last turn of the game (default 60)")
+    run.add_argument("--regions", type=int, default=30,
+                     help="regions on a generated map (default 30)")
+    run.add_argument("--map", metavar="FILE", help="play on this map file instead")
+    run.add_argument("--run-id", metavar="NAME", help="name of the run directory")
+    run.add_argument("--runs-dir", default="runs", metavar="DIR",
+                     help="where runs are kept (default runs)")
+    run.add_argument("--deadline", type=float, default=120.0, metavar="SECONDS",
+                     help="time each leader has per turn (default 120)")
+    run.add_argument("--unit-cap", type=int, default=40, help="most units per nation (default 40)")
+    run.add_argument("--max-cost", type=float, metavar="USD",
+                     help="stop the run once its total cost is above this")
+    run.add_argument("--quiet", action="store_true", help="do not print a line per turn")
+    run.set_defaults(handler=_cmd_run)
+
+    resume = commands.add_parser("resume", help="continue a part-played or aborted game")
+    resume.add_argument("run_id", metavar="RUN_ID")
+    resume.add_argument("--runs-dir", default="runs", metavar="DIR")
+    resume.add_argument("--max-cost", type=float, metavar="USD")
+    resume.add_argument("--quiet", action="store_true")
+    resume.set_defaults(handler=_cmd_resume)
+
+    mapgen = commands.add_parser("mapgen", help="write a generated map to a file")
+    mapgen.add_argument("--seed", type=int, required=True)
+    mapgen.add_argument("--regions", type=int, default=30)
+    mapgen.add_argument("--out", required=True, metavar="FILE")
+    mapgen.set_defaults(handler=_cmd_mapgen)
+
+    view = commands.add_parser("view", help="serve the browser viewer on 127.0.0.1")
+    view.add_argument("--port", type=int, default=8765)
+    view.add_argument("--runs-dir", default="runs", metavar="DIR")
+    view.set_defaults(handler=_cmd_view)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:      # argparse has already printed its message
+        if exc.code is None:
+            return 0
+        return exc.code if isinstance(exc.code, int) else 2
+    try:
+        return args.handler(args)
+    except CliError as exc:
+        _complain(f"error: {exc}")
+        return 1
+    except KeyboardInterrupt:
+        _complain("Interrupted.")
+        return 130

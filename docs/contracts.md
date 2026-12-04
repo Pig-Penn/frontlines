@@ -754,18 +754,58 @@ missed with reason `timeout`, and whatever it returns later is discarded.
 ### 6.9 `runner.py` and `cli.py`
 
 ```python
+def create_run(runs_root: Path, run_id: str, game_map: GameMap, catalog: Catalog,
+               settings: Settings, leader_specs: dict[str, dict]) -> RunDir: ...
+    # Writes the manifest, the map, the catalog and turn 0.
+
 def run_game(run_dir: RunDir, leaders: dict[str, Leader],
-             on_turn: Callable[[dict], None] | None = None) -> dict: ...
+             on_turn: Callable[[dict], None] | None = None,
+             max_cost_usd: float | None = None) -> dict: ...
     # Plays from the latest turn in run_dir to the end. Returns the final manifest.
 ```
 
+Runner behaviour:
+
+- Both leaders are asked at the same time, each in its own thread. A leader
+  that has not returned by `deadline_s` is a miss with reason `timeout`
+  (latency recorded as `deadline_s`, zero cost); a leader that raises is a
+  miss with reason `error: <type>: <message>`. A late result is discarded.
+- Calls to one leader never overlap: if its previous call is still running,
+  the next turn waits for it inside its own deadline.
+- `record.orders[x]` is the raw object the leader sent, made JSON-safe
+  (non-finite numbers become the strings `"nan"`, `"inf"`, `"-inf"`; keys
+  become strings). It is `null` for any miss.
+- `commentary` in `record.leaders[x]` comes from the validated orders.
+- The turn file is written before the manifest.
+- `max_cost_usd`: checked between turns; when the total so far exceeds it the
+  run stops with manifest `status` `aborted`. Any exception while a game is
+  running also marks it `aborted`.
+- Calling `run_game` on a part-played or aborted run resumes it.
+- The era ends when the new turn number is at or past `max_turns`.
+
 Command line (`python -m frontlines ...`):
 
-- `run --seed 42 --a scripted:aggressor --b scripted:balanced [--turns 60] [--regions 30] [--map file] [--run-id name] [--max-cost 1.00]`
+- `run --seed 42 --a scripted:aggressor --b scripted:balanced [--turns 60] [--regions 30] [--map file] [--run-id name] [--runs-dir runs] [--deadline 120] [--unit-cap 40] [--max-cost 1.00] [--quiet]`
+- `resume RUN_ID [--runs-dir runs] [--max-cost 1.00] [--quiet]`
 - `mapgen --seed 42 --regions 30 --out map.json`
-- `view [--port 8765]` serves the viewer and `runs/` on `127.0.0.1`
+- `view [--port 8765] [--runs-dir runs]` serves the viewer and the runs on `127.0.0.1`
 
-Leader specs: `scripted:<strategy>` or `claude:<model id>`.
+Leader specs: `scripted:<strategy>` or `claude:<model id>`. `--a` is the first
+nation in the map, `--b` the second. In a manifest, a `claude` leader object
+may also carry `effort` (`low` to `max`, default `medium`) and `max_tokens`.
+
+### 6.9.1 Claude leader
+
+`leaders.claude.ClaudeLeader(model, nation_id, *, effort="medium", max_tokens=8000, client=None)`
+makes one non-streaming `messages.create` call per turn: the system prompt is
+`briefing.static_text()` marked for prompt caching, the user message is
+`briefing.situation_text()`, and the reply is constrained to
+`ORDERS_JSON_SCHEMA` with structured outputs. Effort is always sent. SDK
+retries are off and the HTTP timeout fits inside the deadline. Server-side
+model fallbacks are not used: a refusal is a missed turn. Cost is computed
+from `frontlines/data/prices.json`; an unknown model costs 0.0. With no
+credentials on the machine, building the leader raises
+`MissingCredentialsError` (a `ValueError`) with a one-line message.
 
 ### 6.10 Viewer server (`server.py`)
 
