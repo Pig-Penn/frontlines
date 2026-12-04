@@ -14,8 +14,10 @@ them in step. The design intent lives in `Project Brainstormings.md`.
   from `model.rng_for(seed, turn, stream)`. Never use the global `random`
   module state, wall-clock time, dict/set iteration over unsorted ids, or hash
   ordering where it can change an outcome. Iterate ids in sorted order.
-- All JSON is written with `storage.atomic_write_json` (UTF-8, `indent=1`,
-  `sort_keys=True`, trailing newline). The viewer reads these files while a
+- All JSON is written with `storage.atomic_write_json`: the text is
+  `json.dumps(data, indent=1, sort_keys=True, ensure_ascii=False) + "\n"`,
+  written with `encoding="utf-8"` and `newline="\n"` (LF on every platform).
+  The viewer reads these files while a
   game is running, so writes go to a temp file in the same directory and are
   renamed into place.
 - The same state plus the same orders must produce byte-identical turn files.
@@ -345,15 +347,19 @@ input state; it returns a new one.
       and stop for the turn. The winner's units continue into step 4 as
       attackers. If neither side breaks, both stay and stop.
    3. *Friendly moves.* Units entering a region their nation owns move in, in
-      unit-id order, up to capacity (counting units staying, minus units
-      leaving this tick). Blocked units emit `move_blocked`, keep their order
-      and stop for the turn.
+      unit-id order, up to capacity. A slot is free only if it was free at
+      the start of the tick: units leaving a region this tick do not free
+      their slots until the tick ends, so a unit that fails to leave always
+      has its place. Blocked units emit `move_blocked`, keep their order and
+      stop for the turn.
    4. *Assaults.* For each enemy-owned region entered this tick, all units
       entering it (from any number of origin regions) form one attacking
       force, limited to the region's capacity in unit-id order (the rest are
-      blocked). Defenders are the owner's units in the region that are not
-      leaving this tick. All assaults in a tick are computed from the same
-      start-of-tick picture, then applied together:
+      blocked). Defenders are all of the owner's units in the region after
+      steps 2 and 3 that are not themselves in an attacking force this tick.
+      That includes units that arrived in step 3 and units that lost or drew
+      a clash. All assaults in a tick are computed from that same picture,
+      then applied together:
       - No defenders: the attackers move in and capture the region.
       - Attacker wins: surviving defenders retreat; attackers move in and
         capture.
@@ -362,8 +368,10 @@ input state; it returns a new one.
         same tick, those units retreat instead.
    5. *Retreats.* A retreating unit moves to the adjacent region its nation
       owns (after this tick's captures) with free capacity, choosing the one
-      nearest its own capital by path length, ties by region id. With nowhere
-      to go it is destroyed (`no_retreat`). A unit that retreats has its order
+      nearest its own capital by path length, ties by region id. Retreating
+      units are placed one at a time in unit-id order, each taking a slot, so
+      later units may have to choose another region. With nowhere to go a
+      unit is destroyed (`no_retreat`). A unit that retreats has its order
       set to `hold` and stops for the turn.
    6. *After moving.* A unit that enters `rough` terrain, fights, or is
       blocked stops for the turn. A unit that reaches its target switches to
@@ -372,10 +380,14 @@ input state; it returns a new one.
    region's owner is the nation whose units last captured it.
 3. **Recovery.** Each unit that did not fight this turn and is in a region its
    nation owns regains `recovery_per_turn` strength, up to its maximum.
-4. **Production.** Each queue item counts down. At zero the unit appears in
-   its city with full strength and a `hold` order (`unit_built`). If the city
-   is at capacity the item waits (`build_delayed`). If the city is no longer
-   owned, the item is lost (`build_lost`, no refund).
+4. **Production.** Each queue item counts down, including items queued in
+   step 1 of this same turn. At zero the unit appears in its city with full
+   strength and a `hold` order (`unit_built`). If the city is at capacity the
+   item waits (`build_delayed`). If the city is no longer owned, the item is
+   lost (`build_lost`, no refund). Example: infantry (`build_turns` 1)
+   ordered for turn 3 is on the map in state 3 and can be given orders for
+   turn 4. A tank (`build_turns` 3) ordered for turn 3 is on the map in
+   state 5.
 5. **Income.** Each nation gains the sum of `resources.production` of the
    regions it owns (`income`).
 6. **Victory.** If one nation holds the other's capital, it wins
@@ -572,6 +584,11 @@ ORDERS_JSON_SCHEMA: dict    # JSON Schema for the orders object in section 4
 `raw` of `None` returns empty `ValidOrders` and no rejections. The runner
 turns a missed deadline into `None` before the engine sees it.
 
+`ORDERS_JSON_SCHEMA` is kept plain so model providers' structured-output
+modes accept it: every property required, `additionalProperties: false` on
+every object, nullable fields as `["string", "null"]`, and no length, count
+or range keywords. Limits are enforced by `validate_orders`, not the schema.
+
 ### 6.5 `engine/movement.py` and `engine/combat.py`
 
 ```python
@@ -666,6 +683,12 @@ def make_leader(spec: dict, nation_id: str, seed: int) -> Leader: ...
     # {"kind": "scripted", "strategy": "aggressor"} or
     # {"kind": "claude", "model": "claude-haiku-5-5"}
 ```
+
+`make_leader` builds `leaders.scripted.ScriptedLeader(strategy, nation_id, seed)`
+or `leaders.claude.ClaudeLeader(model, nation_id)`. It imports
+`leaders.claude` only inside the `claude` branch, so scripted games never
+import `anthropic`. Scripted strategies in phase 1: `aggressor`, `balanced`,
+`turtle`.
 
 A leader never raises for model-side problems; it returns
 `missed_deadline=True` with a reason. The runner also enforces the deadline
