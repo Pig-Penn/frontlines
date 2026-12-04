@@ -137,6 +137,13 @@ Each phase adds one layer to a game that already runs.
 6. **Command:** generals and planners, command points, and local models behind the provider-neutral interface.
 7. **Endings and invention:** collapse, structured peace, and later leader-designed units.
 
+**Geography step, between phases 3 and 4** (added 2026-12-04; the phase numbers above stay as they are): rivers, impassable terrain and chokepoints.
+
+- The map generator and the map file format gain rivers along region borders and impassable areas such as high mountains or lakes, so maps have natural defensive lines and narrow passages.
+- Movement and combat gain rules for them: attacking across a river is harder, and impassable areas cannot be entered.
+- The viewer draws them.
+- Out of scope for this step: seas, coastlines, islands and navies, and more than two nations.
+
 ## Cost Notes
 
 - Real cost is turns × agents × tokens. Delegation multiplies it.
