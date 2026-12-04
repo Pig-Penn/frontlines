@@ -1,0 +1,155 @@
+// Map geometry: centres, shared borders (for the front line) and the fallback
+// layouts used when a map has no polygons or no centres.
+
+function validPolygon(p) {
+  return Array.isArray(p) && p.length >= 3 &&
+    p.every((pt) => Array.isArray(pt) && isFinite(pt[0]) && isFinite(pt[1]));
+}
+
+function validPoint(c) {
+  return Array.isArray(c) && c.length >= 2 && isFinite(c[0]) && isFinite(c[1]);
+}
+
+export function polygonCentroid(poly) {
+  let a = 0, cx = 0, cy = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [x1, y1] = poly[i];
+    const [x2, y2] = poly[(i + 1) % poly.length];
+    const f = x1 * y2 - x2 * y1;
+    a += f; cx += (x1 + x2) * f; cy += (y1 + y2) * f;
+  }
+  if (Math.abs(a) < 1e-9) {
+    const n = poly.length;
+    return [poly.reduce((t, p) => t + p[0], 0) / n, poly.reduce((t, p) => t + p[1], 0) / n];
+  }
+  return [cx / (3 * a), cy / (3 * a)];
+}
+
+export function polygonBBox(poly) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of poly) {
+    if (x < x0) x0 = x; if (x > x1) x1 = x;
+    if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
+}
+
+/** Segments where two polygons share (collinear, overlapping) boundary. */
+export function sharedSegments(polyA, polyB, tol) {
+  const out = [];
+  for (let i = 0; i < polyA.length; i++) {
+    const p1 = polyA[i], p2 = polyA[(i + 1) % polyA.length];
+    const dx = p2[0] - p1[0], dy = p2[1] - p1[1];
+    const len2 = dx * dx + dy * dy;
+    if (len2 < 1e-9) continue;
+    const len = Math.sqrt(len2);
+    for (let j = 0; j < polyB.length; j++) {
+      const q1 = polyB[j], q2 = polyB[(j + 1) % polyB.length];
+      const d1 = Math.abs((q1[0] - p1[0]) * dy - (q1[1] - p1[1]) * dx) / len;
+      const d2 = Math.abs((q2[0] - p1[0]) * dy - (q2[1] - p1[1]) * dx) / len;
+      if (d1 > tol || d2 > tol) continue;
+      const t1 = ((q1[0] - p1[0]) * dx + (q1[1] - p1[1]) * dy) / len2;
+      const t2 = ((q2[0] - p1[0]) * dx + (q2[1] - p1[1]) * dy) / len2;
+      const lo = Math.max(0, Math.min(t1, t2));
+      const hi = Math.min(1, Math.max(t1, t2));
+      if ((hi - lo) * len < tol) continue;
+      out.push([p1[0] + dx * lo, p1[1] + dy * lo, p1[0] + dx * hi, p1[1] + dy * hi]);
+    }
+  }
+  return out;
+}
+
+/** Deterministic layered layout: BFS depth from the first capital is x, id order is y. */
+function computeLayout(regions, nations, width, height) {
+  const ids = regions.map((r) => r.id).sort();
+  const byId = new Map(regions.map((r) => [r.id, r]));
+  const start = (nations[0] && byId.has(nations[0].capital)) ? nations[0].capital : ids[0];
+  const depth = new Map([[start, 0]]);
+  const queue = [start];
+  while (queue.length) {
+    const id = queue.shift();
+    for (const nb of [...((byId.get(id) || {}).neighbors || [])].sort()) {
+      if (byId.has(nb) && !depth.has(nb)) { depth.set(nb, depth.get(id) + 1); queue.push(nb); }
+    }
+  }
+  let maxD = Math.max(0, ...depth.values());
+  for (const id of ids) if (!depth.has(id)) depth.set(id, ++maxD); // disconnected leftovers
+  const layers = [];
+  for (const id of ids) (layers[depth.get(id)] = layers[depth.get(id)] || []).push(id);
+  const pos = {};
+  const cols = layers.length;
+  layers.forEach((layer, c) => {
+    if (!layer) return;
+    layer.forEach((id, i) => {
+      pos[id] = [
+        width * (0.08 + 0.84 * (cols > 1 ? c / (cols - 1) : 0.5)),
+        height * (0.1 + 0.8 * ((i + 0.5) / layer.length)),
+      ];
+    });
+  });
+  return pos;
+}
+
+/**
+ * Everything the renderer needs about the static map.
+ *   mode: 'polygon' (every region has a polygon) or 'graph' (circles + neighbor lines)
+ */
+export function buildGeometry(map) {
+  const regions = Array.isArray(map.regions) ? map.regions : [];
+  const width = Number(map.width) > 0 ? Number(map.width) : 1000;
+  const height = Number(map.height) > 0 ? Number(map.height) : 700;
+  const mode = regions.length > 0 && regions.every((r) => validPolygon(r.polygon)) ? 'polygon' : 'graph';
+
+  const centers = {};
+  const polygons = {};
+  let needLayout = false;
+  for (const r of regions) {
+    if (mode === 'polygon') {
+      polygons[r.id] = r.polygon;
+      centers[r.id] = validPoint(r.center) ? [r.center[0], r.center[1]] : polygonCentroid(r.polygon);
+    } else if (validPoint(r.center)) {
+      centers[r.id] = [r.center[0], r.center[1]];
+    } else if (validPolygon(r.polygon)) {
+      centers[r.id] = polygonCentroid(r.polygon);
+    } else {
+      needLayout = true;
+    }
+  }
+  if (needLayout) {
+    const layout = computeLayout(regions, map.nations || [], width, height);
+    for (const r of regions) if (!centers[r.id]) centers[r.id] = layout[r.id];
+  }
+
+  // Shared borders between neighbouring regions (polygon mode) or the straight
+  // link between their centres (graph mode); both as [x1,y1,x2,y2] segments.
+  const tol = Math.max(0.6, 0.0008 * Math.max(width, height));
+  const edges = new Map();
+  const byId = new Map(regions.map((r) => [r.id, r]));
+  for (const r of regions) {
+    for (const nb of r.neighbors || []) {
+      if (!byId.has(nb) || r.id >= nb) continue;
+      let segs = [];
+      if (mode === 'polygon') segs = sharedSegments(polygons[r.id], polygons[nb], tol);
+      if (!segs.length && centers[r.id] && centers[nb]) {
+        // Polygons that touch only at a corner (or a graph map): link the centres.
+        if (mode === 'graph') segs = [[...centers[r.id], ...centers[nb]]];
+      }
+      edges.set(`${r.id}|${nb}`, { a: r.id, b: nb, segs });
+    }
+  }
+  const s = Math.sqrt((width * height) / 700000);
+  return { mode, width, height, centers, polygons, edges, scale: s > 0 ? s : 1 };
+}
+
+/** SVG path data for every border between differently-owned regions. */
+export function frontPath(geom, owners) {
+  const parts = [];
+  for (const e of geom.edges.values()) {
+    if (owners[e.a] && owners[e.b] && owners[e.a] !== owners[e.b]) {
+      for (const [x1, y1, x2, y2] of e.segs) {
+        parts.push(`M${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}`);
+      }
+    }
+  }
+  return parts.join('');
+}

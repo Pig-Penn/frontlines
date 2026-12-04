@@ -1,0 +1,594 @@
+// SVG map renderer. Static layers (regions, labels, terrain texture) are built
+// once; render(view) repaints ownership, the front line, unit stacks and the
+// overlay of this turn's action. A second instance can be created with a
+// different `view` (e.g. what one side believes) in the next phase.
+
+import { s, clear, clamp, luminance, safeColor } from './util.js';
+import { frontPath, polygonBBox } from './geometry.js';
+import { countByType } from './model.js';
+
+const INK = '#2a2118';
+const PAPER = '#efe5c8';
+
+/** <defs> with one pattern per terrain. `k` scales the texture; `prefix` namespaces ids. */
+export function terrainDefs(prefix, k = 1) {
+  const pt = `scale(${k})`;
+  const ink = { stroke: INK, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+  return s('defs', null,
+    s('pattern', { id: `${prefix}-plains`, width: 18, height: 18, patternUnits: 'userSpaceOnUse', patternTransform: pt },
+      s('g', { fill: INK, opacity: 0.32 },
+        s('circle', { cx: 4, cy: 5, r: 0.6 }), s('circle', { cx: 13, cy: 12, r: 0.6 }), s('circle', { cx: 9, cy: 16, r: 0.45 }))),
+    s('pattern', { id: `${prefix}-forest`, width: 22, height: 22, patternUnits: 'userSpaceOnUse', patternTransform: pt },
+      s('g', { ...ink, 'stroke-width': 0.9, opacity: 0.6 },
+        s('circle', { cx: 6, cy: 7, r: 3.2 }), s('path', { d: 'M6 10.2v3.4' }),
+        s('circle', { cx: 17, cy: 17, r: 3.2 }), s('path', { d: 'M17 20.2v2' }))),
+    s('pattern', { id: `${prefix}-hills`, width: 24, height: 20, patternUnits: 'userSpaceOnUse', patternTransform: pt },
+      s('g', { ...ink, 'stroke-width': 0.95, opacity: 0.6 },
+        s('path', { d: 'M2 9Q7 2 12 9' }), s('path', { d: 'M5 8.2v2.6M9 8.2v2.6' }),
+        s('path', { d: 'M14 19Q19 12 24 19' }), s('path', { d: 'M17 18.2v2.6M21 18.2v2.6' }))),
+    s('pattern', { id: `${prefix}-mountains`, width: 26, height: 24, patternUnits: 'userSpaceOnUse', patternTransform: pt },
+      s('g', { ...ink, 'stroke-width': 1, opacity: 0.5 },
+        s('path', { d: 'M2 14L8 4L14 14' }), s('path', { d: 'M8 4L14 14H8Z', fill: INK, 'fill-opacity': 0.45 }),
+        s('path', { d: 'M14 23L20 13L26 23' }), s('path', { d: 'M20 13L26 23H20Z', fill: INK, 'fill-opacity': 0.45 }))),
+    s('pattern', { id: `${prefix}-urban`, width: 8, height: 8, patternUnits: 'userSpaceOnUse', patternTransform: pt },
+      s('rect', { x: 1, y: 1, width: 4.4, height: 4.4, fill: INK, opacity: 0.3 })));
+}
+
+/** Glyph for a unit type inside a counter of size w x h (origin top-left). */
+export function unitGlyph(type, w, h, fg, k = 1) {
+  const a = { stroke: fg, fill: 'none', 'stroke-width': 1.5 * k, 'stroke-linecap': 'round' };
+  switch (type) {
+    case 'infantry':
+      return s('g', a, s('path', { d: `M${w * 0.12} ${h * 0.14}L${w * 0.88} ${h * 0.86}M${w * 0.88} ${h * 0.14}L${w * 0.12} ${h * 0.86}` }));
+    case 'cavalry':
+      return s('g', a, s('path', { d: `M${w * 0.1} ${h * 0.88}L${w * 0.9} ${h * 0.12}` }));
+    case 'artillery':
+      return s('circle', { cx: w / 2, cy: h / 2, r: h * 0.24, fill: fg });
+    case 'tank':
+      return s('rect', { ...a, x: w * 0.2, y: h * 0.3, width: w * 0.6, height: h * 0.4, rx: h * 0.2 });
+    default:
+      return s('text', { x: w / 2, y: h * 0.72, 'text-anchor': 'middle', 'font-size': h * 0.62, fill: fg, 'font-weight': 700 },
+        String(type || '?').charAt(0).toUpperCase());
+  }
+}
+
+export function counterColors(nationColor) {
+  const c = safeColor(nationColor);
+  return { fill: c, fg: luminance(c) > 0.62 ? INK : '#f6efdb' };
+}
+
+function arrowGeometry(a, b, bend, cutA, cutB) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len, uy = dy / len;
+  const ca = Math.min(cutA, len * 0.3), cb = Math.min(cutB, len * 0.3);
+  const p0 = [a[0] + ux * ca, a[1] + uy * ca];
+  const p2 = [b[0] - ux * cb, b[1] - uy * cb];
+  const nx = -uy, ny = ux;
+  const c = [(p0[0] + p2[0]) / 2 + nx * bend, (p0[1] + p2[1]) / 2 + ny * bend];
+  const mid = [0.25 * p0[0] + 0.5 * c[0] + 0.25 * p2[0], 0.25 * p0[1] + 0.5 * c[1] + 0.25 * p2[1]];
+  const ang = Math.atan2(p2[1] - c[1], p2[0] - c[0]);
+  return { p0, p2, c, mid, ang };
+}
+
+const fmt = (n) => (Math.round(n * 10) / 10).toString();
+
+export class MapView {
+  /**
+   * @param host     element that will contain the svg
+   * @param model    RunModel
+   * @param geom     result of buildGeometry(map)
+   * @param handlers {onHover(rid|null), onSelect(rid|null), onBattle(seq)}
+   */
+  constructor(host, model, geom, handlers = {}) {
+    this.host = host;
+    this.model = model;
+    this.geom = geom;
+    this.handlers = handlers;
+    this.k = geom.scale;
+    this.regionEls = new Map();
+    this.labelEls = new Map();
+    this.selected = null;
+    this.hover = null;
+    this._build();
+    this._bindInteraction();
+  }
+
+  // ---- static construction ------------------------------------------------
+  _build() {
+    const { width: W, height: H } = this.geom;
+    const k = this.k;
+    const m = 26 * k;
+    this.base = { x: -m, y: -m, w: W + 2 * m, h: H + 2 * m };
+    this.view = { ...this.base };
+    this.svg = s('svg', { class: 'map', xmlns: 'http://www.w3.org/2000/svg', role: 'img', 'aria-label': 'Map of the war' });
+    this.svg.style.aspectRatio = `${this.base.w} / ${this.base.h}`;
+    this._applyViewBox();
+
+    this.svg.appendChild(terrainDefs('t', 0.9 * k));
+    this.svg.appendChild(s('rect', { class: 'sea', x: this.base.x - 5000, y: this.base.y - 5000, width: this.base.w + 10000, height: this.base.h + 10000 }));
+    this.svg.appendChild(s('rect', { class: 'land', x: 0, y: 0, width: W, height: H }));
+
+    this.gRegions = s('g', { class: 'regions' });
+    this.gLinks = s('g', { class: 'links' });
+    this.gFront = s('g', { class: 'front' });
+    this.gHl = s('g', { class: 'hl' });
+    this.gLabels = s('g', { class: 'labels' });
+    this.gArrows = s('g', { class: 'arrows' });
+    this.gTrays = s('g', { class: 'trays' });
+    this.gMarks = s('g', { class: 'marks' });
+    this.svg.append(this.gRegions, this.gLinks, this.gFront, this.gHl, this.gLabels, this.gArrows, this.gTrays, this.gMarks);
+    this.svg.appendChild(this._neatline());
+
+    const graph = this.geom.mode === 'graph';
+    const R = 40 * k;
+    for (const r of this.model.map.regions || []) {
+      const c = this.geom.centers[r.id];
+      if (!c) continue;
+      let tint, terr = null;
+      if (graph) {
+        tint = s('circle', { class: 'tint', cx: c[0], cy: c[1], r: R });
+        terr = s('circle', { class: 'terr', cx: c[0], cy: c[1], r: R, fill: `url(#t-${r.terrain})` });
+      } else {
+        const pts = this.geom.polygons[r.id].map((p) => `${p[0]},${p[1]}`).join(' ');
+        tint = s('polygon', { class: 'tint', points: pts });
+        terr = s('polygon', { class: 'terr', points: pts, fill: `url(#t-${r.terrain})` });
+      }
+      const g = s('g', { class: 'region', 'data-region': r.id }, tint, terr);
+      this.gRegions.appendChild(g);
+      this.regionEls.set(r.id, { g, tint });
+    }
+    if (graph) {
+      for (const e of this.geom.edges.values()) {
+        for (const [x1, y1, x2, y2] of e.segs) this.gLinks.appendChild(s('line', { class: 'link', x1, y1, x2, y2 }));
+      }
+    }
+    this._buildLabels();
+  }
+
+  _neatline() {
+    const { width: W, height: H } = this.geom;
+    const k = this.k;
+    const g = s('g', { class: 'neatline' });
+    g.appendChild(s('rect', { x: 0, y: 0, width: W, height: H, fill: 'none', stroke: INK, 'stroke-width': 2.2 * k }));
+    g.appendChild(s('rect', { x: -9 * k, y: -9 * k, width: W + 18 * k, height: H + 18 * k, fill: 'none', stroke: INK, 'stroke-width': 0.8 * k }));
+    const step = Math.max(50, Math.round(Math.max(W, H) / 20 / 50) * 50);
+    for (let x = step; x < W; x += step) {
+      g.appendChild(s('path', { d: `M${x} ${-9 * k}V0M${x} ${H}V${H + 9 * k}`, stroke: INK, 'stroke-width': 0.8 * k }));
+    }
+    for (let y = step; y < H; y += step) {
+      g.appendChild(s('path', { d: `M${-9 * k} ${y}H0M${W} ${y}H${W + 9 * k}`, stroke: INK, 'stroke-width': 0.8 * k }));
+    }
+    return g;
+  }
+
+  _buildLabels() {
+    const k = this.k;
+    const fs = 12.5 * k;
+    this.fs = fs;
+    for (const r of this.model.map.regions || []) {
+      const c = this.geom.centers[r.id];
+      if (!c) continue;
+      const name = String(r.name || r.id);
+      const text = s('text', { class: 'rname', x: c[0], y: c[1], 'font-size': fs, 'text-anchor': 'middle' }, name);
+      const marker = s('g', { class: 'rmark' });
+      this.gLabels.appendChild(marker);
+      this.gLabels.appendChild(text);
+      this.labelEls.set(r.id, { text, marker, name, capital: this.model.isCapital(r.id), city: !!r.city });
+    }
+    this._measured = false; // measured lazily once the svg is attached
+  }
+
+  _measureLabels() {
+    if (this._measured || !this.svg.isConnected) return;
+    this._measured = true;
+    for (const [rid, l] of this.labelEls) {
+      let w;
+      try { w = l.text.getComputedTextLength(); } catch (e) { w = 0; }
+      if (!w) w = l.name.length * this.fs * 0.62;
+      l.width = w;
+      if (this.geom.mode === 'polygon') {
+        const bb = polygonBBox(this.geom.polygons[rid]);
+        l.fits = w <= bb.w * 0.9;
+      } else {
+        l.fits = w <= 135 * this.k;
+      }
+    }
+  }
+
+  // ---- interaction ----------------------------------------------------------
+  _applyViewBox() {
+    const v = this.view;
+    this.svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`);
+  }
+
+  _toSvg(clientX, clientY) {
+    const r = this.svg.getBoundingClientRect();
+    const v = this.view;
+    const sc = Math.min(r.width / v.w, r.height / v.h); // preserveAspectRatio meet
+    const offX = (r.width - v.w * sc) / 2, offY = (r.height - v.h * sc) / 2;
+    return { x: v.x + (clientX - r.left - offX) / sc, y: v.y + (clientY - r.top - offY) / sc, sc };
+  }
+
+  _clampView() {
+    const b = this.base, v = this.view;
+    v.w = clamp(v.w, b.w / 8, b.w);
+    v.h = v.w * (b.h / b.w);
+    v.x = clamp(v.x, b.x, b.x + b.w - v.w);
+    v.y = clamp(v.y, b.y, b.y + b.h - v.h);
+  }
+
+  zoomBy(factor, cx, cy) {
+    const v = this.view;
+    const px = cx ?? v.x + v.w / 2, py = cy ?? v.y + v.h / 2;
+    const nw = clamp(v.w * factor, this.base.w / 8, this.base.w);
+    const f = nw / v.w;
+    v.x = px - (px - v.x) * f;
+    v.y = py - (py - v.y) * f;
+    v.w = nw;
+    this._clampView();
+    this._applyViewBox();
+  }
+
+  resetView() {
+    this.view = { ...this.base };
+    this._applyViewBox();
+  }
+
+  _bindInteraction() {
+    const svg = this.svg;
+    svg.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const p = this._toSvg(e.clientX, e.clientY);
+      this.zoomBy(Math.exp(e.deltaY * 0.0015), p.x, p.y);
+    }, { passive: false });
+
+    let drag = null;
+    svg.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      drag = { x: e.clientX, y: e.clientY, vx: this.view.x, vy: this.view.y, moved: false, id: e.pointerId };
+    });
+    svg.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) > 5) {
+        drag.moved = true;
+        try { svg.setPointerCapture(drag.id); } catch (err) { /* ignore */ }
+        svg.classList.add('dragging');
+      }
+      if (drag.moved) {
+        const sc = this._toSvg(0, 0).sc;
+        this.view.x = drag.vx - dx / sc;
+        this.view.y = drag.vy - dy / sc;
+        this._clampView();
+        this._applyViewBox();
+      }
+    });
+    const end = () => {
+      if (drag && drag.moved) this._suppressClick = true;
+      drag = null;
+      svg.classList.remove('dragging');
+    };
+    svg.addEventListener('pointerup', end);
+    svg.addEventListener('pointercancel', end);
+    svg.addEventListener('dblclick', () => this.resetView());
+
+    svg.addEventListener('click', (e) => {
+      if (this._suppressClick) { this._suppressClick = false; return; }
+      if (e.target.closest && e.target.closest('[data-battle]')) return;
+      const g = e.target.closest && e.target.closest('[data-region]');
+      if (this.handlers.onSelect) this.handlers.onSelect(g ? g.getAttribute('data-region') : null);
+    });
+    svg.addEventListener('mouseover', (e) => {
+      const g = e.target.closest && e.target.closest('[data-region]');
+      const rid = g ? g.getAttribute('data-region') : null;
+      if (rid !== this.hover) { this.hover = rid; this._updateHighlight(); if (this.handlers.onHover) this.handlers.onHover(rid); }
+    });
+    svg.addEventListener('mouseleave', () => {
+      if (this.hover !== null) { this.hover = null; this._updateHighlight(); if (this.handlers.onHover) this.handlers.onHover(null); }
+    });
+  }
+
+  setSelected(rid) {
+    this.selected = rid;
+    this._updateHighlight();
+  }
+
+  _outline(rid, cls) {
+    const c = this.geom.centers[rid];
+    if (!c) return null;
+    if (this.geom.mode === 'graph') return s('circle', { class: cls, cx: c[0], cy: c[1], r: 40 * this.k });
+    const pts = this.geom.polygons[rid].map((p) => `${p[0]},${p[1]}`).join(' ');
+    return s('polygon', { class: cls, points: pts });
+  }
+
+  _updateHighlight() {
+    clear(this.gHl);
+    for (const [rid, cls] of [[this.hover, 'hl-hover'], [this.selected, 'hl-sel']]) {
+      if (rid) { const o = this._outline(rid, cls); if (o) this.gHl.appendChild(o); }
+    }
+  }
+
+  // ---- dynamic rendering ----------------------------------------------------
+  render(view) {
+    this._measureLabels();
+    const k = this.k;
+    const { model, geom } = this;
+    this.lastView = view;
+
+    for (const [rid, el] of this.regionEls) {
+      const owner = view.owners[rid];
+      el.tint.setAttribute('fill', owner ? safeColor(model.nationColor(owner)) : '#999999');
+    }
+
+    clear(this.gFront);
+    const d = frontPath(geom, view.owners);
+    if (d) {
+      this.gFront.appendChild(s('path', { class: 'front-case', d, 'stroke-width': 6.2 * k }));
+      this.gFront.appendChild(s('path', { class: 'front-core', d, 'stroke-width': 3 * k, 'stroke-dasharray': `${7 * k} ${5 * k}` }));
+    }
+
+    clear(this.gArrows); clear(this.gTrays); clear(this.gMarks);
+    this._renderTrays(view);
+    this._renderLabels(view);
+    this._renderAction(view);
+  }
+
+  _renderLabels(view) {
+    const k = this.k;
+    for (const [rid, l] of this.labelEls) {
+      const c = this.geom.centers[rid];
+      if (!c) continue;
+      const has = view.unitsByRegion.has(rid);
+      const y = has ? c[1] - 21 * k : c[1] + 4 * k;
+      l.text.setAttribute('y', y);
+      l.text.classList.toggle('hidden', !l.fits);
+      clear(l.marker);
+      if (l.capital || l.city) {
+        const mx = l.fits ? c[0] - l.width / 2 - 8 * k : c[0];
+        const my = y - 4 * k;
+        if (l.capital) {
+          const col = safeColor(this.model.nationColor(l.capital));
+          l.marker.appendChild(s('path', { class: 'star', d: starPath(mx, my, 7.5 * k, 3.1 * k), fill: col, 'stroke-width': 0.9 * k }));
+        } else {
+          l.marker.appendChild(s('circle', { class: 'city', cx: mx, cy: my, r: 4.4 * k, 'stroke-width': 1 * k }));
+          l.marker.appendChild(s('circle', { class: 'city-dot', cx: mx, cy: my, r: 1.7 * k }));
+        }
+      }
+    }
+  }
+
+  _renderTrays(view) {
+    const k = this.k;
+    const nationOrder = this.model.nationIds;
+    for (const [rid, units] of view.unitsByRegion) {
+      const c = this.geom.centers[rid];
+      if (!c) continue;
+      const blocks = [];
+      for (const nid of [...new Set([...nationOrder, ...units.map((u) => u.nation)])]) {
+        const mine = units.filter((u) => u.nation === nid);
+        if (mine.length) blocks.push({ nid, types: countByType(mine), total: mine.reduce((t, u) => t + (Number(u.strength) || 0), 0), count: mine.length });
+      }
+      if (!blocks.length) continue;
+      const cw = 26 * k, ch = 17 * k, px = 32 * k, py = 25 * k, pad = 4 * k, gap = 5 * k, totH = 12 * k;
+      for (const b of blocks) {
+        b.cols = b.types.length <= 1 ? 1 : 2;
+        b.rows = Math.ceil(b.types.length / b.cols);
+        b.w = (b.cols - 1) * px + cw + 5 * k;
+        b.h = (b.rows - 1) * py + ch + 4 * k + totH;
+      }
+      const W = blocks.reduce((t, b) => t + b.w, 0) + gap * (blocks.length - 1) + 2 * pad;
+      const Hh = Math.max(...blocks.map((b) => b.h)) + 2 * pad;
+      const x0 = c[0] - W / 2, y0 = c[1] - 12 * k;
+      const tray = s('g', { class: 'tray', 'data-tray': rid });
+      tray.appendChild(s('rect', { class: 'plate', x: x0, y: y0, width: W, height: Hh, rx: 3 * k, 'stroke-width': 0.9 * k }));
+      let bx = x0 + pad;
+      for (const b of blocks) {
+        const nc = safeColor(this.model.nationColor(b.nid));
+        const col = counterColors(nc);
+        b.types.forEach((t, i) => {
+          const gx = bx + (i % b.cols) * px, gy = y0 + pad + Math.floor(i / b.cols) * py;
+          const g = s('g', { transform: `translate(${gx} ${gy})` });
+          g.appendChild(s('rect', { class: 'counter', width: cw, height: ch, rx: 1.5 * k, fill: col.fill, 'stroke-width': 1 * k }));
+          g.appendChild(unitGlyph(t.type, cw, ch, col.fg, k));
+          const frac = clamp(t.strength / (t.count * this.model.maxStrength(t.type)), 0, 1);
+          g.appendChild(s('rect', { class: 'bar-track', x: 0, y: ch + 1.5 * k, width: cw, height: 2.6 * k }));
+          g.appendChild(s('rect', { class: 'bar-fill' + (frac < 0.4 ? ' low' : ''), x: 0, y: ch + 1.5 * k, width: cw * frac, height: 2.6 * k }));
+          g.appendChild(s('circle', { class: 'badge', cx: cw, cy: 1 * k, r: 6.4 * k, 'stroke-width': 0.9 * k }));
+          g.appendChild(s('text', { class: 'badge-n', x: cw, y: 1 * k + 3.2 * k, 'font-size': 9.5 * k, 'text-anchor': 'middle' }, String(t.count)));
+          g.appendChild(s('title', null, `${this.model.unitName(t.type)} x${t.count}, strength ${fmt(t.strength)}`));
+          tray.appendChild(g);
+        });
+        const ty = y0 + pad + (b.rows - 1) * py + ch + 4 * k + 8.6 * k;
+        tray.appendChild(s('text', { class: 'tot', x: bx + (b.w - 5 * k) / 2, y: ty, 'font-size': 9.6 * k, 'text-anchor': 'middle' }, fmt(b.total)));
+        tray.appendChild(s('rect', { class: 'nation-tick', x: bx, y: ty + 2 * k, width: b.w - 5 * k, height: 1.6 * k, fill: nc }));
+        bx += b.w + gap;
+      }
+      this.gTrays.appendChild(tray);
+    }
+  }
+
+  _renderAction(view) {
+    const k = this.k, model = this.model;
+    const C = (rid) => this.geom.centers[rid];
+    const nIndex = (nid) => Math.max(0, model.nationIds.indexOf(nid));
+    const battlesAt = new Map();
+
+    for (const it of view.items) {
+      if (!['move', 'retreat', 'blocked'].includes(it.kind)) continue;
+      const a = C(it.from), b = C(it.to);
+      if (!a || !b) continue;
+      const col = safeColor(model.nationColor(it.nation));
+      const side = nIndex(it.nation) % 2 === 0 ? 1 : -1;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const bend = side * (len * (it.kind === 'retreat' ? 0.2 : 0.11) + 4 * k);
+      const g = arrowGeometry(a, b, bend, 18 * k, 30 * k);
+      const cnt = Math.max(1, it.units.length);
+      const w = (2.4 + Math.min(cnt, 8) * 0.45) * k;
+      const grp = s('g', { class: `arrow ${it.kind}`, 'data-seq': it.seq });
+      const d = `M${g.p0[0]} ${g.p0[1]}Q${g.c[0]} ${g.c[1]} ${g.p2[0]} ${g.p2[1]}`;
+      const hs = (it.kind === 'move' ? 9 + Math.min(cnt, 6) : 8) * k;
+      let mid = g.mid;
+      if (it.kind === 'move') {
+        grp.appendChild(s('path', { class: 'shaft-case', d, 'stroke-width': w + 2.2 * k }));
+        grp.appendChild(s('path', { class: 'shaft draw', d, pathLength: 1, stroke: col, 'stroke-width': w }));
+        grp.appendChild(s('path', { class: 'head', d: headPath(g.p2, g.ang, hs, 0.62), fill: col, 'stroke-width': 1 * k }));
+      } else if (it.kind === 'retreat') {
+        grp.appendChild(s('path', { class: 'shaft retreat-line', d, stroke: col, 'stroke-width': Math.max(1.8 * k, w * 0.6), 'stroke-dasharray': `${5 * k} ${4 * k}` }));
+        grp.appendChild(s('path', { class: 'chevron', d: chevronPath(g.p2, g.ang, hs), stroke: col, 'stroke-width': 2 * k }));
+      } else {
+        const stub = arrowGeometry(a, b, bend * 0.5, 18 * k, Math.max(len * 0.45, 30 * k));
+        const sd = `M${stub.p0[0]} ${stub.p0[1]}Q${stub.c[0]} ${stub.c[1]} ${stub.p2[0]} ${stub.p2[1]}`;
+        grp.appendChild(s('path', { class: 'shaft blocked-line', d: sd, stroke: col, 'stroke-width': Math.max(1.8 * k, w * 0.6), 'stroke-dasharray': `${3 * k} ${3 * k}` }));
+        const nx = -Math.sin(stub.ang), ny = Math.cos(stub.ang);
+        const [ex, ey] = stub.p2;
+        grp.appendChild(s('path', { class: 'blockbar', d: `M${ex - nx * 6 * k} ${ey - ny * 6 * k}L${ex + nx * 6 * k} ${ey + ny * 6 * k}`, 'stroke-width': 2.6 * k }));
+        mid = stub.mid;
+      }
+      if (cnt > 1 && it.kind !== 'blocked') {
+        grp.appendChild(s('circle', { class: 'cnt', cx: mid[0], cy: mid[1], r: 6 * k, stroke: col, 'stroke-width': 1.3 * k }));
+        grp.appendChild(s('text', { class: 'cnt-n', x: mid[0], y: mid[1] + 3.3 * k, 'font-size': 9 * k, 'text-anchor': 'middle' }, String(cnt)));
+      }
+      grp.appendChild(s('title', null, `${model.nationName(it.nation)}: ${it.kind} ${model.regionName(it.from)} to ${model.regionName(it.to)} (${cnt})`));
+      this.gArrows.appendChild(grp);
+    }
+
+    const destroyedAt = new Map();
+    for (const it of view.items) {
+      if (it.kind === 'destroyed') {
+        const r = it.ev.region;
+        const e = destroyedAt.get(r) || { seq: it.seq, list: [] };
+        e.list.push(it.ev);
+        destroyedAt.set(r, e);
+      }
+    }
+
+    for (const it of view.items) {
+      if (it.kind !== 'capture') continue;
+      const rid = it.ev.region, c = C(rid);
+      if (!c) continue;
+      const col = safeColor(model.nationColor(it.ev.to_owner));
+      const grp = s('g', { class: 'capture', 'data-seq': it.seq });
+      const o = this._outline(rid, 'capture-hl');
+      if (o) { o.setAttribute('stroke', col); o.setAttribute('stroke-width', 4.2 * k); grp.appendChild(o); }
+      const fx = c[0] - 58 * k, fy = c[1] - 46 * k;
+      grp.appendChild(s('path', { class: 'pole', d: `M${fx} ${fy + 20 * k}V${fy - 2 * k}`, 'stroke-width': 1.8 * k }));
+      grp.appendChild(s('path', { class: 'flag', d: `M${fx} ${fy - 2 * k}H${fx + 17 * k}L${fx + 12 * k} ${fy + 4.5 * k}L${fx + 17 * k} ${fy + 11 * k}H${fx}Z`, fill: col, 'stroke-width': 1 * k }));
+      grp.appendChild(s('title', null, `${model.regionName(rid)} captured by ${model.nationName(it.ev.to_owner)}`));
+      this.gMarks.appendChild(grp);
+    }
+
+    for (const it of view.items) {
+      if (it.kind !== 'battle') continue;
+      const ev = it.ev;
+      let pos = C(ev.region);
+      const isClash = ev.kind === 'clash';
+      if (isClash && Array.isArray(ev.origins) && ev.origins.length >= 2 && C(ev.origins[0]) && C(ev.origins[1])) {
+        const p = C(ev.origins[0]), q = C(ev.origins[1]);
+        pos = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+      } else if (pos) {
+        const idx = battlesAt.get(ev.region) || 0;
+        battlesAt.set(ev.region, idx + 1);
+        pos = [pos[0] + 56 * k + idx * 28 * k, pos[1] - 32 * k];
+      }
+      if (!pos) continue;
+      const grp = s('g', { class: 'battle', 'data-seq': it.seq, 'data-battle': it.seq, transform: `translate(${pos[0]} ${pos[1]})` });
+      const aCol = safeColor(model.nationColor(ev.attacker)), dCol = safeColor(model.nationColor(ev.defender));
+      if (isClash) {
+        const wcol = ev.winner ? safeColor(model.nationColor(ev.winner)) : '#8b8575';
+        grp.appendChild(s('circle', { class: 'clash-ring', r: 11.5 * k, stroke: wcol, 'stroke-width': 3.6 * k }));
+        grp.appendChild(s('path', { class: 'clash-x', d: `M${-6 * k} ${-6 * k}L${6 * k} ${6 * k}M${6 * k} ${-6 * k}L${-6 * k} ${6 * k}`, 'stroke-width': 2.4 * k }));
+      } else if (ev.result === 'attacker_won') {
+        grp.appendChild(s('path', { class: 'burst', d: burstPath(0, 0, 14 * k, 7.5 * k, 8), fill: aCol, 'stroke-width': 1.2 * k }));
+        grp.appendChild(s('path', { class: 'burst-mark', d: `M${-4 * k} ${-4 * k}L${4 * k} ${4 * k}M${4 * k} ${-4 * k}L${-4 * k} ${4 * k}`, 'stroke-width': 2 * k }));
+      } else {
+        const sh = `M${-9 * k} ${-10 * k}H${9 * k}V${2 * k}Q${9 * k} ${9 * k} 0 ${13 * k}Q${-9 * k} ${9 * k} ${-9 * k} ${2 * k}Z`;
+        grp.appendChild(s('path', { class: 'shield', d: sh, fill: dCol, 'stroke-width': 1.3 * k }));
+        grp.appendChild(s('path', { class: 'shield-bar', d: `M${-5 * k} ${-1 * k}H${5 * k}M0 ${-5 * k}V${6 * k}`, 'stroke-width': 1.8 * k }));
+      }
+      grp.appendChild(s('title', null, battleTitle(model, ev)));
+      grp.addEventListener('click', (e) => { e.stopPropagation(); if (this.handlers.onBattle) this.handlers.onBattle(it.seq); });
+      this.gMarks.appendChild(grp);
+    }
+
+    for (const [rid, e] of destroyedAt) {
+      const c = C(rid);
+      if (!c) continue;
+      const grp = s('g', { class: 'destroyed', 'data-seq': e.seq, transform: `translate(${c[0] - 46 * k} ${c[1] + 8 * k})` });
+      grp.appendChild(s('path', { class: 'grave', d: `M0 ${-10 * k}V${10 * k}M${-5.5 * k} ${-4.5 * k}H${5.5 * k}`, 'stroke-width': 2.6 * k }));
+      if (e.list.length > 1) {
+        grp.appendChild(s('text', { class: 'grave-n', x: 8 * k, y: 10 * k, 'font-size': 10 * k }, String(e.list.length)));
+      }
+      grp.appendChild(s('title', null, e.list.map((ev) => `${model.nationName(ev.nation)} ${ev.unit_type || 'unit'} ${ev.unit} destroyed`).join('\n')));
+      this.gMarks.appendChild(grp);
+    }
+  }
+}
+
+function battleTitle(model, ev) {
+  const where = ev.kind === 'clash' ? `Clash near ${model.regionName(ev.region)}` : `Battle at ${model.regionName(ev.region)}`;
+  return `${where}: ${model.nationName(ev.attacker)} vs ${model.nationName(ev.defender)} - ${ev.result}`;
+}
+
+function starPath(cx, cy, ro, ri) {
+  const pts = [];
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const r = i % 2 === 0 ? ro : ri;
+    pts.push(`${(cx + Math.cos(a) * r).toFixed(1)} ${(cy + Math.sin(a) * r).toFixed(1)}`);
+  }
+  return `M${pts.join('L')}Z`;
+}
+
+function burstPath(cx, cy, ro, ri, n) {
+  const pts = [];
+  for (let i = 0; i < n * 2; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / n;
+    const r = i % 2 === 0 ? ro : ri;
+    pts.push(`${(cx + Math.cos(a) * r).toFixed(1)} ${(cy + Math.sin(a) * r).toFixed(1)}`);
+  }
+  return `M${pts.join('L')}Z`;
+}
+
+function headPath(tip, ang, size, widthRatio) {
+  const bx = tip[0] - Math.cos(ang) * size, by = tip[1] - Math.sin(ang) * size;
+  const nx = -Math.sin(ang) * size * widthRatio, ny = Math.cos(ang) * size * widthRatio;
+  return `M${tip[0]} ${tip[1]}L${bx + nx} ${by + ny}L${bx - nx} ${by - ny}Z`;
+}
+
+function chevronPath(tip, ang, size) {
+  const bx = tip[0] - Math.cos(ang) * size, by = tip[1] - Math.sin(ang) * size;
+  const nx = -Math.sin(ang) * size * 0.6, ny = Math.cos(ang) * size * 0.6;
+  return `M${bx + nx} ${by + ny}L${tip[0]} ${tip[1]}L${bx - nx} ${by - ny}`;
+}
+
+/** Fill `el` with a small key to terrain and unit symbols. */
+export function buildLegend(el, model, h) {
+  const row = (label, svgChild, w = 30) => {
+    const svg = s('svg', { width: w, height: 18, viewBox: `0 0 ${w} 18` }, svgChild);
+    return h('div', { class: 'lg-row' }, svg, h('span', null, label));
+  };
+  const tsw = (t) => row(t, s('g', null,
+    s('rect', { x: 1, y: 1, width: 28, height: 16, class: 'lg-land', stroke: INK, 'stroke-width': 0.8 }),
+    s('rect', { x: 1, y: 1, width: 28, height: 16, fill: `url(#lg-${t})` })));
+  const defs = s('svg', { width: 0, height: 0, style: { position: 'absolute' } }, terrainDefs('lg', 0.8));
+  const unitSw = (t) => {
+    const col = counterColors('#4a5a6a');
+    return row(model.unitName(t), s('g', { transform: 'translate(2 1)' },
+      s('rect', { width: 26, height: 16, rx: 1.5, fill: col.fill, stroke: INK, 'stroke-width': 1 }),
+      unitGlyph(t, 26, 16, col.fg, 1)));
+  };
+  const types = Object.keys((model.catalog && model.catalog.units) || {});
+  const unitTypes = types.length ? types : ['infantry', 'cavalry', 'artillery', 'tank'];
+  el.append(
+    defs,
+    h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Terrain'),
+      ['plains', 'forest', 'hills', 'mountains', 'urban'].map(tsw)),
+    h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Units'), unitTypes.map(unitSw)),
+    h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Marks'),
+      row('Capital', s('path', { d: starPath(15, 9, 7.5, 3.1), fill: '#8a7a5a', stroke: INK, 'stroke-width': 0.8 })),
+      row('City', s('g', null, s('circle', { cx: 15, cy: 9, r: 4.4, fill: PAPER, stroke: INK, 'stroke-width': 1 }), s('circle', { cx: 15, cy: 9, r: 1.7, fill: INK }))),
+      row('Front line', s('g', null, s('path', { d: 'M2 9H28', stroke: INK, 'stroke-width': 5, 'stroke-linecap': 'round' }), s('path', { d: 'M3 9H27', stroke: '#e8c987', 'stroke-width': 2.4, 'stroke-dasharray': '5 4' }))),
+      row('Retreat', s('g', null, s('path', { d: 'M2 9H24', stroke: INK, 'stroke-width': 1.6, 'stroke-dasharray': '4 3' }), s('path', { d: 'M20 4L27 9L20 14', stroke: INK, fill: 'none', 'stroke-width': 1.8 })))),
+  );
+}

@@ -1,0 +1,298 @@
+// Side panels and text views: nation panels, event log, region dossier,
+// outcome banner and the strength-over-time strip. Everything is built with
+// DOM calls (never innerHTML) because names and commentary are model-written.
+
+import { h, s, clear, int, num, money, dateLabel, titleCase, plural, safeColor, clamp } from './util.js';
+import { describe, orderText, outcomeSentence, CATEGORY_TITLES, countByType } from './model.js';
+
+// ---- nation panels ----------------------------------------------------------
+
+function leaderLine(leader, rec) {
+  const kind = (rec && rec.kind) || (leader && leader.kind) || 'unknown';
+  if (kind === 'scripted') {
+    const strat = leader && leader.strategy;
+    return `Scripted leader${strat ? ` (${strat})` : ''}`;
+  }
+  const model = (rec && rec.model) || (leader && leader.model);
+  return `${titleCase(kind)} leader${model ? ` - ${model}` : ''}`;
+}
+
+function describeOrder(model, o) {
+  if (!o || typeof o !== 'object') return String(o);
+  if (o.action === 'move' || o.action === 'hold') {
+    const ids = Array.isArray(o.unit_ids) ? o.unit_ids.join(', ') : '?';
+    return o.action === 'move' ? `Move ${ids} to ${model.regionName(o.target)}` : `Hold ${ids}`;
+  }
+  if (o.unit_type) return `Build ${o.count ?? 1} ${o.unit_type} at ${model.regionName(o.region)}`;
+  try { return JSON.stringify(o); } catch (e) { return '?'; }
+}
+
+function stat(label, value, cls) {
+  return [h('dt', null, label), h('dd', { class: cls || null }, value)];
+}
+
+export function renderNationPanel(host, ctx) {
+  const { model, store, view, nid } = ctx;
+  const nation = model.nation(nid);
+  const rec = (view.record.leaders || {})[nid] || null;
+  const st = view.stats[nid] || {};
+  const color = safeColor(nation.color);
+  clear(host);
+  host.style.setProperty('--nc', color);
+
+  host.appendChild(h('header', { class: 'np-head' },
+    h('span', { class: 'np-swatch' }),
+    h('div', null,
+      h('h2', null, nation.name),
+      h('div', { class: 'np-leader' }, leaderLine(nation.leader, rec)))));
+
+  // War diary
+  const diary = h('div', { class: 'diary' },
+    h('div', { class: 'diary-h' }, `War diary · ${dateLabel(view.date) || 'turn ' + view.n}`));
+  const text = rec && typeof rec.commentary === 'string' ? rec.commentary.trim() : '';
+  diary.appendChild(h('p', { class: 'diary-t' + (text ? '' : ' empty') }, text || (view.n === 0 ? 'The armies stand ready.' : 'No entry this turn.')));
+  host.appendChild(diary);
+
+  if (rec && rec.missed_deadline) {
+    host.appendChild(h('div', { class: 'missed' },
+      h('strong', null, 'MISSED DEADLINE'),
+      h('span', null, rec.miss_reason ? String(rec.miss_reason) : 'no reason given')));
+  }
+
+  const q = st.queue || [];
+  const queueText = q.length
+    ? `${q.length}: ` + q.map((b) => `${b.unit_type} (${b.turns_left})`).join(', ')
+    : 'none';
+  host.appendChild(h('dl', { class: 'stats' },
+    stat('Production points', st.pp === null || st.pp === undefined ? '-' : int(st.pp)),
+    stat('Income this turn', st.income === null || st.income === undefined ? '-' : '+' + int(st.income)),
+    stat('Units alive', int(st.units)),
+    stat('Total strength', num(st.strength)),
+    stat('Regions held', int(st.regions)),
+    stat('Build queue', queueText, 'queue')));
+
+  // Tokens, cost, latency
+  const u = (rec && rec.usage) || {};
+  const total = store.runningCost(nid, view.n);
+  const totalText = view.n >= store.latest && store.manifest.totals && store.manifest.totals.by_nation && store.manifest.totals.by_nation[nid]
+    ? money(store.manifest.totals.by_nation[nid].cost_usd)
+    : total === null ? 'loading...' : money(total);
+  const deadline = store.manifest.settings && store.manifest.settings.deadline_s;
+  const hasRec = !!rec;
+  host.appendChild(h('div', { class: 'usage' },
+    h('div', { class: 'usage-h' }, 'This turn'),
+    h('dl', { class: 'stats small' },
+      stat('Tokens in', hasRec ? int(u.input_tokens) : '-'),
+      stat('Tokens out', hasRec ? int(u.output_tokens) : '-'),
+      stat('Cache read', hasRec ? int(u.cache_read_input_tokens) : '-'),
+      stat('Cost', hasRec ? money(rec.cost_usd) : '-'),
+      stat('Latency', hasRec && typeof rec.latency_s === 'number' ? `${num(rec.latency_s)} s${deadline ? ` of ${num(deadline, 0)}` : ''}` : '-'),
+      stat('Game total', totalText))));
+
+  // Rejections
+  const rej = (view.record.rejections || {})[nid] || [];
+  if (rej.length) {
+    host.appendChild(h('div', { class: 'rejections' },
+      h('div', { class: 'usage-h' }, `Rejected orders (${rej.length})`),
+      h('ul', null, rej.map((r) => h('li', null,
+        h('span', { class: 'rej-order' }, describeOrder(model, r && r.order)),
+        h('span', { class: 'rej-why' }, (r && r.reason) ? String(r.reason) : 'no reason given'))))));
+  }
+}
+
+// ---- event log ----------------------------------------------------------------
+
+const TAGS = {
+  move: 'MOVE', retreat: 'RETREAT', blocked: 'BLOCKED', battle: 'BATTLE', destroyed: 'LOST', capture: 'TAKEN',
+  order: 'ORDER', build_started: 'BUILD', built: 'BUILT', build_delayed: 'DELAY', build_lost: 'LOST', income: 'INCOME', game_over: 'END',
+};
+
+function unitLine(model, view, id) {
+  const info = view.unitIndex.get(id);
+  if (!info) return `${id}`;
+  const before = info.start === null || info.start === undefined ? null : num(info.start);
+  const after = info.alive ? num(info.end) : 'destroyed';
+  const prefix = `${info.type || 'unit'} ${id}`;
+  if (before === null) return `${prefix}: ${after}`;
+  return `${prefix}: ${before} → ${after}`;
+}
+
+function battleDetail(model, view, ev) {
+  const side = (nid, ids, role) => h('div', { class: 'bd-side', style: { '--nc': safeColor(model.nationColor(nid)) } },
+    h('div', { class: 'bd-h' }, `${model.nationName(nid)} (${role})`),
+    h('ul', null, (ids || []).map((id) => h('li', null, unitLine(model, view, id)))));
+  const loss = (nid) => {
+    const l = (ev.losses || {})[nid] || {};
+    const d = (l.destroyed || []);
+    return h('div', null,
+      `${model.nationName(nid)}: ${num(l.strength_lost)} strength lost`,
+      d.length ? `, destroyed ${d.map((id) => { const i = view.unitIndex.get(id); return i && i.type ? `${i.type} ${id}` : id; }).join(', ')}` : ', no units destroyed');
+  };
+  const origins = (ev.origins || []).map((r) => model.regionName(r));
+  const where = ev.kind === 'clash' ? `Met on the border of ${origins.join(' and ') || model.regionName(ev.region)}` :
+    `Attacked ${model.regionName(ev.region)}${origins.length ? ' from ' + origins.join(' and ') : ''}`;
+  return h('div', { class: 'bd' },
+    h('div', { class: 'bd-meta' }, `${where}. ${plural(ev.rounds ?? 0, 'round')}. Strength shown as start of turn → end of turn.`),
+    h('div', { class: 'bd-sides' }, side(ev.attacker, ev.attacker_units, 'attacker'), side(ev.defender, ev.defender_units, 'defender')),
+    h('div', { class: 'bd-loss' }, loss(ev.attacker), loss(ev.defender)));
+}
+
+/** Renders this turn's events. Returns nothing; rows carry data-seq for the reveal. */
+export function renderEventLog(host, model, view, opts) {
+  clear(host);
+  const showAll = !!(opts && opts.showAll);
+  let lastCat = null;
+  let shown = 0;
+  for (const it of view.items) {
+    if (!showAll && it.cat !== 'fight') continue;
+    let sentence = null;
+    try { sentence = describe(model, view, it); } catch (e) { sentence = null; }
+    if (!sentence) continue;
+    if (it.cat !== lastCat) {
+      host.appendChild(h('li', { class: 'ev-cat' }, CATEGORY_TITLES[it.cat] || it.cat));
+      lastCat = it.cat;
+    }
+    const color = it.nation || (it.ev && (it.ev.nation || it.ev.attacker || it.ev.to_owner)) || null;
+    const style = color ? { '--nc': safeColor(model.nationColor(color)) } : null;
+    const tick = it.tick ?? (it.ev && it.ev.tick);
+    const body = it.kind === 'battle'
+      ? h('details', { class: 'ev-battle' }, h('summary', null, sentence), battleDetail(model, view, it.ev))
+      : h('span', null, sentence);
+    host.appendChild(h('li', { class: `ev ev-${it.kind}`, 'data-seq': it.seq, style },
+      h('span', { class: 'tag' }, TAGS[it.kind] || it.kind.toUpperCase()),
+      h('span', { class: 'tk' }, tick ? `t${tick}` : ''),
+      h('div', { class: 'txt' }, body)));
+    shown += 1;
+  }
+  if (!shown) {
+    host.appendChild(h('li', { class: 'ev-empty' }, view.n === 0 ? 'Turn 0 is the starting position. Nothing has happened yet.' : 'No reportable events this turn.'));
+  }
+}
+
+// ---- region dossier -------------------------------------------------------------
+
+export function renderDossier(host, model, view, rid, pinned, onClose) {
+  clear(host);
+  const r = rid && model.region(rid);
+  host.hidden = !r;
+  if (!r) return;
+  const owner = view.owners[rid];
+  const cap = model.isCapital(rid);
+  const tdef = (model.catalog.terrain || {})[r.terrain] || {};
+  const units = view.unitsByRegion.get(rid) || [];
+  host.style.setProperty('--nc', safeColor(owner ? model.nationColor(owner) : '#888888'));
+  host.classList.toggle('pinned', !!pinned);
+
+  host.appendChild(h('div', { class: 'dz-head' },
+    h('div', null,
+      h('h3', null, r.name || rid),
+      h('div', { class: 'dz-id' }, `${rid}${cap ? ` · capital of ${model.nationName(cap)}` : r.city ? ' · city' : ''}`)),
+    pinned ? h('button', { class: 'x', title: 'Unpin', 'aria-label': 'Unpin', onclick: () => onClose && onClose() }, '×') : null));
+  host.appendChild(h('dl', { class: 'stats small' },
+    stat('Owner', owner ? model.nationName(owner) : 'none'),
+    stat('Terrain', `${r.terrain || '?'}${tdef.defense_mult ? ` (defence x${tdef.defense_mult}${tdef.rough ? ', rough' : ''})` : ''}`),
+    stat('Production', r.resources && r.resources.production !== undefined ? int(r.resources.production) : '-'),
+    stat('Capacity', r.capacity !== undefined ? `${r.capacity} per nation` : '-'),
+    stat('Neighbours', (r.neighbors || []).map((n) => model.regionName(n)).join(', ') || '-')));
+  if (units.length) {
+    const rows = units.map((u) => h('tr', null,
+      h('td', { class: 'mono' }, u.id),
+      h('td', null, (model.nationName(u.nation).slice(0, 3)) + ' ' + (u.type || '?')),
+      h('td', { class: 'num' }, `${num(u.strength)}/${model.maxStrength(u.type)}`),
+      h('td', null, orderText(model, u.order))));
+    host.appendChild(h('table', { class: 'dz-units' },
+      h('thead', null, h('tr', null, h('th', null, 'id'), h('th', null, 'unit'), h('th', null, 'str'), h('th', null, 'order'))),
+      h('tbody', null, rows)));
+  } else {
+    host.appendChild(h('div', { class: 'dz-none' }, 'No units here.'));
+  }
+}
+
+// ---- outcome banner ---------------------------------------------------------------
+
+export function renderOutcome(host, model, outcome) {
+  clear(host);
+  host.hidden = !outcome;
+  if (!outcome) return;
+  const winner = outcome.winner;
+  const draw = !winner;
+  host.classList.toggle('draw', draw);
+  host.style.setProperty('--nc', safeColor(winner ? model.nationColor(winner) : '#6b5a3e'));
+  const headline = draw
+    ? (outcome.type === 'mutual_capture' ? 'DRAW — BOTH CAPITALS FELL' : 'DRAW — THE ERA ENDS')
+    : `${model.nationName(winner).toUpperCase()} VICTORIOUS`;
+  host.appendChild(h('div', { class: 'ob-main' },
+    h('div', { class: 'ob-stamp' }, headline),
+    h('p', null, outcomeSentence(model, outcome)),
+    draw ? h('p', { class: 'ob-note' }, 'Strength comparison at the end of the war:') : null));
+  const strength = outcome.strength || {};
+  const ids = model.nationIds.filter((n) => strength[n]);
+  if (ids.length) {
+    host.appendChild(h('table', { class: 'ob-table' },
+      h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Units'), h('th', null, 'Strength'), h('th', null, 'Regions'), h('th', null, 'Points'))),
+      h('tbody', null, ids.map((id) => {
+        const st = strength[id];
+        return h('tr', { style: { '--nc': safeColor(model.nationColor(id)) } },
+          h('th', null, h('span', { class: 'dot' }), model.nationName(id)),
+          h('td', null, int(st.units)), h('td', null, num(st.total_strength)), h('td', null, int(st.regions)), h('td', null, int(st.production_points)));
+      }))));
+  }
+}
+
+// ---- strength strip -----------------------------------------------------------------
+
+export function renderStrip(host, model, store, cur, metric, onSeek) {
+  clear(host);
+  const W = Math.max(280, host.clientWidth || 600), H = 92;
+  const padL = 34, padR = 8, padT = 8, padB = 16;
+  const last = Math.max(store.latest, 1);
+  const val = (sm, nid) => {
+    const n = sm.nations[nid];
+    if (!n) return null;
+    return metric === 'regions' ? n.regions : n.strength;
+  };
+  let max = 1;
+  for (const sm of store.summaries.values()) for (const nid of model.nationIds) max = Math.max(max, val(sm, nid) || 0);
+  max = metric === 'regions' ? Math.ceil(max) : Math.ceil(max / 10) * 10;
+  const x = (n) => padL + ((W - padL - padR) * n) / last;
+  const y = (v) => padT + (H - padT - padB) * (1 - v / max);
+
+  const svg = s('svg', { class: 'strip-svg', width: W, height: H, viewBox: `0 0 ${W} ${H}` });
+  for (const f of [0, 0.5, 1]) {
+    svg.appendChild(s('line', { class: 'grid', x1: padL, x2: W - padR, y1: y(max * f), y2: y(max * f) }));
+    svg.appendChild(s('text', { class: 'axis', x: padL - 4, y: y(max * f) + 3, 'text-anchor': 'end' }, String(Math.round(max * f))));
+  }
+  svg.appendChild(s('text', { class: 'axis', x: padL, y: H - 3 }, '0'));
+  svg.appendChild(s('text', { class: 'axis', x: W - padR, y: H - 3, 'text-anchor': 'end' }, `turn ${last}`));
+  for (const nid of model.nationIds) {
+    let d = '', pen = false;
+    for (let n = 0; n <= last; n++) {
+      const sm = store.summaries.get(n);
+      const v = sm ? val(sm, nid) : null;
+      if (v === null || v === undefined) { pen = false; continue; }
+      d += `${pen ? 'L' : 'M'}${x(n).toFixed(1)} ${y(v).toFixed(1)}`;
+      pen = true;
+    }
+    if (d) svg.appendChild(s('path', { class: 'line', d, stroke: safeColor(model.nationColor(nid)) }));
+  }
+  svg.appendChild(s('line', { class: 'cursor', x1: x(cur), x2: x(cur), y1: padT, y2: H - padB }));
+  const sm = store.summaries.get(cur);
+  for (const nid of model.nationIds) {
+    const v = sm ? val(sm, nid) : null;
+    if (v !== null && v !== undefined) {
+      svg.appendChild(s('circle', { class: 'dot', cx: x(cur), cy: y(v), r: 3.4, fill: safeColor(model.nationColor(nid)) }));
+    }
+  }
+  const seek = (e) => {
+    const r = svg.getBoundingClientRect();
+    const px = ((e.clientX - r.left) / r.width) * W;
+    onSeek(clamp(Math.round(((px - padL) / (W - padL - padR)) * last), 0, store.latest));
+  };
+  let down = false;
+  svg.addEventListener('pointerdown', (e) => { down = true; svg.setPointerCapture(e.pointerId); seek(e); });
+  svg.addEventListener('pointermove', (e) => { if (down) seek(e); });
+  svg.addEventListener('pointerup', () => { down = false; });
+  host.appendChild(svg);
+}
+
+export { countByType };

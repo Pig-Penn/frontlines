@@ -1,0 +1,255 @@
+// Run model (static facts about a run) and per-turn view model (everything a
+// renderer needs for one turn, derived from the turn file and its predecessor).
+
+import { plural, titleCase, num } from './util.js';
+
+export const UNIT_ORDER = ['infantry', 'cavalry', 'artillery', 'tank'];
+
+export class RunModel {
+  constructor(manifest, map, catalog) {
+    this.manifest = manifest;
+    this.map = map;
+    this.catalog = catalog || { units: {}, terrain: {}, rules: {} };
+    this.regions = new Map((map.regions || []).map((r) => [r.id, r]));
+    const mapNations = new Map((map.nations || []).map((n) => [n.id, n]));
+    // Prefer manifest order and leader info; fall back to the map's nations.
+    const ids = (manifest.nations && manifest.nations.length ? manifest.nations : map.nations || []).map((n) => n.id);
+    this.nationIds = ids;
+    this.nations = new Map();
+    for (const id of ids) {
+      const m = mapNations.get(id) || {};
+      const mf = (manifest.nations || []).find((n) => n.id === id) || {};
+      this.nations.set(id, {
+        id,
+        name: m.name || mf.name || id,
+        color: m.color || mf.color || '#777777',
+        capital: m.capital || null,
+        leader: mf.leader || null,
+      });
+    }
+  }
+
+  nation(id) { return this.nations.get(id) || { id, name: String(id ?? '?'), color: '#777777', capital: null, leader: null }; }
+  nationName(id) { return this.nation(id).name; }
+  nationColor(id) { return this.nation(id).color; }
+  region(id) { return this.regions.get(id) || null; }
+  regionName(id) { const r = this.regions.get(id); return r && r.name ? r.name : String(id ?? '?'); }
+  unitDef(type) { return (this.catalog.units && this.catalog.units[type]) || null; }
+  unitName(type) { const d = this.unitDef(type); return (d && d.name) || titleCase(type); }
+  maxStrength(type) { const d = this.unitDef(type); return (d && Number(d.max_strength)) || 10; }
+  otherNation(id) { return this.nationIds.find((n) => n !== id) || null; }
+  isCapital(rid) { for (const n of this.nations.values()) if (n.capital === rid) return n.id; return null; }
+}
+
+export function orderText(model, order) {
+  if (!order || order.type === 'hold') return 'hold';
+  if (order.type === 'move') return `move to ${model.regionName(order.target)}`;
+  return String(order.type || '?');
+}
+
+const CAT = {
+  order_set: 'orders', build_started: 'orders',
+  move: 'fight', move_blocked: 'fight', retreat: 'fight', battle: 'fight',
+  unit_destroyed: 'fight', capture: 'fight', game_over: 'fight',
+  unit_built: 'econ', build_delayed: 'econ', build_lost: 'econ', income: 'econ',
+};
+export const CATEGORY_TITLES = { orders: 'Orders issued', fight: 'The fighting', econ: 'Production and income' };
+
+export function buildTurnView(model, turn, prev) {
+  const state = turn.state || {};
+  const record = turn.record || {};
+  const owners = {};
+  for (const r of model.map.regions || []) {
+    const st = state.regions && state.regions[r.id];
+    owners[r.id] = (st && st.owner) || r.owner || null;
+  }
+
+  const units = Array.isArray(state.units) ? state.units : [];
+  const unitsByRegion = new Map();
+  for (const u of units) {
+    if (!unitsByRegion.has(u.region)) unitsByRegion.set(u.region, []);
+    unitsByRegion.get(u.region).push(u);
+  }
+
+  // Unit lookup across the previous and current state (destroyed units are only in the former).
+  const unitIndex = new Map();
+  const prevUnits = prev && prev.state && Array.isArray(prev.state.units) ? prev.state.units : [];
+  for (const u of prevUnits) unitIndex.set(u.id, { id: u.id, type: u.type, nation: u.nation, start: u.strength, end: null, alive: false });
+  for (const u of units) {
+    const e = unitIndex.get(u.id) || { id: u.id, type: u.type, nation: u.nation, start: null };
+    e.end = u.strength; e.alive = true; e.type = u.type; e.nation = u.nation;
+    unitIndex.set(u.id, e);
+  }
+  const events = Array.isArray(record.events) ? record.events : [];
+  for (const ev of events) {
+    if (ev && ev.type === 'unit_destroyed' && ev.unit && !unitIndex.has(ev.unit)) {
+      unitIndex.set(ev.unit, { id: ev.unit, type: ev.unit_type, nation: ev.nation, start: null, end: null, alive: false });
+    }
+  }
+
+  const stats = {};
+  for (const id of model.nationIds) {
+    const ns = (state.nations && state.nations[id]) || {};
+    const mine = units.filter((u) => u.nation === id);
+    stats[id] = {
+      units: mine.length,
+      strength: mine.reduce((t, u) => t + (Number(u.strength) || 0), 0),
+      regions: Object.values(owners).filter((o) => o === id).length,
+      pp: ns.production_points ?? null,
+      income: ns.income ?? null,
+      queue: (Array.isArray(state.build_queue) ? state.build_queue : []).filter((b) => b.nation === id),
+    };
+  }
+
+  const view = {
+    n: turn.turn ?? state.turn ?? 0,
+    date: turn.date || state.date || '',
+    state, record, owners, units, unitsByRegion, unitIndex, stats,
+    outcome: state.outcome || null,
+    items: [],
+  };
+  view.items = buildItems(model, view, events);
+  return view;
+}
+
+function buildItems(model, view, events) {
+  const items = [];
+  const groups = new Map();
+  const groupKinds = { move: 'move', retreat: 'retreat', move_blocked: 'blocked' };
+  for (const ev of events) {
+    if (!ev || typeof ev.type !== 'string' || !CAT[ev.type]) continue; // unknown types are ignored
+    const gk = groupKinds[ev.type];
+    if (gk) {
+      const key = `${gk}|${ev.nation}|${ev.from}|${ev.to}|${ev.tick}`;
+      let it = groups.get(key);
+      if (!it) {
+        it = { seq: items.length, kind: gk, cat: 'fight', ev, evs: [], units: [], nation: ev.nation, from: ev.from, to: ev.to, tick: ev.tick, reason: ev.reason };
+        groups.set(key, it);
+        items.push(it);
+      }
+      it.evs.push(ev);
+      if (ev.unit) it.units.push(ev.unit);
+      continue;
+    }
+    const kind = { order_set: 'order', build_started: 'build_started', unit_destroyed: 'destroyed', unit_built: 'built' }[ev.type] || ev.type;
+    items.push({ seq: items.length, kind, cat: CAT[ev.type], ev, evs: [ev] });
+  }
+  // Captures: how many units walked in?
+  for (const it of items) {
+    if (it.kind !== 'capture') continue;
+    const ev = it.ev;
+    it.movers = items
+      .filter((m) => m.kind === 'move' && m.to === ev.region && m.nation === ev.to_owner && m.tick === ev.tick)
+      .reduce((t, m) => t + m.units.length, 0);
+  }
+  return items;
+}
+
+/** The units a nation has in a region, grouped by type. */
+export function countByType(units) {
+  const out = new Map();
+  for (const u of units) {
+    const e = out.get(u.type) || { type: u.type, count: 0, strength: 0 };
+    e.count += 1; e.strength += Number(u.strength) || 0;
+    out.set(u.type, e);
+  }
+  const known = UNIT_ORDER.filter((t) => out.has(t)).map((t) => out.get(t));
+  const extra = [...out.keys()].filter((t) => !UNIT_ORDER.includes(t)).sort().map((t) => out.get(t));
+  return [...known, ...extra];
+}
+
+function unitPhrase(model, view, ids) {
+  const counts = new Map();
+  for (const id of ids || []) {
+    const info = view.unitIndex.get(id);
+    const t = info ? info.type : null;
+    counts.set(t, (counts.get(t) || 0) + 1);
+  }
+  const parts = [...counts.entries()].map(([t, c]) => (t ? `${c} ${t}` : `${c} unit${c === 1 ? '' : 's'}`));
+  return parts.length ? parts.join(', ') : 'no units';
+}
+
+/** One readable sentence for an item. Returns null for items it cannot describe. */
+export function describe(model, view, it) {
+  const N = (id) => model.nationName(id);
+  const R = (id) => model.regionName(id);
+  const ev = it.ev;
+  switch (it.kind) {
+    case 'move': {
+      const c = it.units.length;
+      return `${N(it.nation)} moved ${plural(c, 'unit')} from ${R(it.from)} to ${R(it.to)}.`;
+    }
+    case 'retreat':
+      return `${N(it.nation)} fell back ${plural(it.units.length, 'unit')} from ${R(it.from)} to ${R(it.to)}.`;
+    case 'blocked':
+      return `${N(it.nation)}'s ${plural(it.units.length, 'unit')} could not enter ${R(it.to)} from ${R(it.from)} (${it.reason || 'blocked'}).`;
+    case 'battle': {
+      const a = N(ev.attacker), d = N(ev.defender);
+      const na = (ev.attacker_units || []).length, nd = (ev.defender_units || []).length;
+      if (ev.kind === 'clash') {
+        const [o1, o2] = ev.origins || [];
+        const place = o1 && o2 ? `on the border between ${R(o1)} and ${R(o2)}` : `near ${R(ev.region)}`;
+        const res = ev.winner ? `${N(ev.winner)} won the clash` : 'neither side gave way';
+        return `Clash ${place}: ${a} (${plural(na, 'unit')}) against ${d} (${plural(nd, 'unit')}). ${res}.`;
+      }
+      const res = ev.result === 'attacker_won' ? `${a} won` : ev.result === 'defender_held' ? `${d} held` : String(ev.result || 'undecided');
+      return `${a}'s ${plural(na, 'unit')} attacked ${d}'s ${plural(nd, 'unit')} at ${R(ev.region)}: ${res}.`;
+    }
+    case 'destroyed': {
+      const info = view.unitIndex.get(ev.unit);
+      const what = `${ev.unit_type || (info && info.type) || 'unit'} ${ev.unit}`;
+      const why = ev.cause === 'no_retreat' ? 'with no way to retreat' : 'in combat';
+      return `${N(ev.nation)}'s ${what} was destroyed at ${R(ev.region)} ${why}.`;
+    }
+    case 'capture': {
+      const who = N(ev.to_owner);
+      const lead = it.movers ? `${who}'s ${plural(it.movers, 'unit')} took` : `${who} took`;
+      const cap = model.isCapital(ev.region);
+      return `${lead} ${R(ev.region)} from ${N(ev.from_owner)}${cap ? ` (the capital of ${N(cap)})` : ''}.`;
+    }
+    case 'order': {
+      const ids = ev.units || [];
+      const o = ev.order || {};
+      const what = o.type === 'move' ? `to advance on ${R(o.target)}` : 'to hold position';
+      const who = ids.length <= 3 ? unitPhrase(model, view, ids) : plural(ids.length, 'unit');
+      return `${N(ev.nation)} ordered ${who} ${what}.`;
+    }
+    case 'build_started':
+      return `${N(ev.nation)} began building ${indef(ev.unit_type)} at ${R(ev.region)} (${ev.cost ?? '?'} points).`;
+    case 'built':
+      return `${N(ev.nation)}'s new ${ev.unit_type || 'unit'} ${ev.unit || ''} was completed at ${R(ev.region)}.`.replace('  ', ' ');
+    case 'build_delayed':
+      return `${N(ev.nation)}'s ${ev.unit_type || 'unit'} at ${R(ev.region)} is held up (${ev.reason || 'delayed'}).`;
+    case 'build_lost':
+      return `${N(ev.nation)}'s ${ev.unit_type || 'unit'} under construction at ${R(ev.region)} was lost.`;
+    case 'income':
+      return `${N(ev.nation)} drew ${ev.amount ?? '?'} production points.`;
+    case 'game_over':
+      return outcomeSentence(model, ev.outcome);
+    default:
+      return null;
+  }
+}
+
+function indef(type) {
+  const t = String(type || 'unit');
+  return `${/^[aeiou]/i.test(t) ? 'an' : 'a'} ${t}`;
+}
+
+export function outcomeSentence(model, o) {
+  if (!o) return 'The game is over.';
+  const N = (id) => model.nationName(id);
+  if (o.type === 'capital_capture') {
+    const loser = model.otherNation(o.winner);
+    const cap = loser ? model.nation(loser).capital : null;
+    return `Game over on turn ${o.turn}: ${N(o.winner)} captured ${cap ? model.regionName(cap) + ', ' : ''}the enemy capital.`;
+  }
+  if (o.type === 'mutual_capture') return `Game over on turn ${o.turn}: both capitals fell in the same turn. A draw.`;
+  if (o.type === 'era_end') return `Game over on turn ${o.turn}: the era ended with no capital taken. A draw.`;
+  return `Game over on turn ${o.turn ?? '?'}.`;
+}
+
+export function strengthLine(st) {
+  if (!st) return '';
+  return `${st.units ?? '?'} units, strength ${num(st.total_strength)}, ${st.regions ?? '?'} regions, ${st.production_points ?? '?'} points`;
+}
