@@ -248,6 +248,9 @@ between two identical runs (`created`).
 - `record.orders[x]` is the raw orders object the leader submitted, or `null`
   if it submitted none.
 - `record.rejections[x]` is a list of `{"order": {...}, "reason": "text"}`.
+- A leader record may carry `late_cost_usd`: the cost of an earlier call that
+  finished after its deadline, already added into this record's `usage` and
+  `cost_usd`. The field is absent otherwise.
 - `beliefs` is reserved for phase 2 (what each nation believes). Always `{}`.
 - Scripted leaders report `latency_s: 0.0`, zero usage and zero cost, so that
   scripted games are byte-identical across runs.
@@ -719,7 +722,8 @@ def build_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
 
 Every leader, scripted or AI, sees the world **only** through its `Briefing`.
 This function is the one place where fog of war will filter the view in
-phase 2. In phase 1 the view is complete. `last_record` is the previous turn
+phase 2. In phase 1 the view shows every unit of both nations, but not the
+enemy's standing orders (`briefing.SHOW_ENEMY_ORDERS` is `False`). `last_record` is the previous turn
 file's `record`; the briefing includes that nation's rejections and last
 turn's events. `static_text()` must be byte-identical every turn of a run so
 it can be cached by the model provider.

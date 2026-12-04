@@ -111,6 +111,19 @@ Decided on 2026-12-04 when planning phase 1. The exact file formats, resolution 
 - **War diary:** each leader returns a short commentary line per turn, shown in the viewer.
 - **Rejected orders:** an invalid order is dropped with a reason, the rest are kept, and the leader is told the reasons in its next briefing.
 - **Draws:** reaching the last turn, or both capitals falling in the same turn, is a draw.
+- **Starting force:** each side begins with the same mixed force (14 units on a 30-region map): infantry garrisoning the capital, and infantry, artillery, cavalry and one tank along the border.
+- **What a leader sees:** in phase 1 a leader sees every enemy unit and its strength, but not the enemy's standing orders.
+- **Missed turns:** a model refusal, a cut-off or unreadable reply, a timeout or an API error all count as a missed deadline. There is no automatic fallback to another model, because each side's model is a game setting.
+- **Run safety:** a run can carry a cost cap and stops when it is passed. A run stops if one leader fails three turns in a row with an API error. A Claude model with no entry in the price table cannot be used. A call that finishes after its deadline is still counted in the cost.
+
+### Phase 1 findings from scripted games
+
+Scripted leaders (aggressor, balanced, turtle) are test tools, so these are observations to check against AI games before changing any rule.
+
+- An aggressor against a thin defence breaks through and reaches the capital in under ten turns; a quarter to two thirds of captures in those games are walk-ins to empty regions.
+- Two balanced leaders fight for all 60 turns without a result.
+- One side usually reaches the 40-unit cap by turn 10 to 20, after which income has nothing to buy.
+- A fully garrisoned capital is very hard to take in one battle, which can stall the end of a won war.
 
 ## Build Order
 
@@ -129,6 +142,7 @@ Each phase adds one layer to a game that already runs.
 - Real cost is turns × agents × tokens. Delegation multiplies it.
 - Rough floor for a 50-turn game with one model call per leader turn (assuming about 20K tokens read and 3K written per call): about $14 on Claude Opus 5.5 and about $0.35 on Claude Haiku 5.5, using prices listed as of 2026-11-03.
 - A tool loop makes several calls per turn and thinking is billed as output, so real costs will be higher. Phase 1 will give measured numbers.
+- Measured numbers are pending: as of 2026-12-04 the Claude leader is built and tested against a fake server, but no live game has run because the machine has no API credentials yet. The phase 1 briefing is about 3,500 tokens per call on a 30-region map (estimated from its length), well under the 20K assumed above.
 - Develop on a cheap model and run showcase games on a stronger one.
 
 ## Lessons From Similar Projects
