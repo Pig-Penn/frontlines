@@ -1,0 +1,139 @@
+# Frontlines Project Brainstorming
+
+## Overview
+
+Frontlines is a turn-based war simulation where every strategic decision is made by an AI leader controlling each nation. This simulation includes two nations (for now) on a large map, a complex points-based economy for unit production, and a slow, complex technology progression system.
+
+AI leader's are bounded by the limits set by the simulation (economy, technology, turn, etc.), but, they are allowed a high degree of freedom. They are allowed to create their own doctrines, complex plans, and documents; create their own buildings, units, and defenses; delegate, control, and use other AI models to create their own "generals", "assistants", "planners", etc. to assist them. AI leader's are overall allowed to do pretty much whatever they want.
+
+## Era
+
+While Frontlines takes place in a fictional alternate universe, **technologically speaking**, Frontlines begins somewhere around the 1910s or 1920s (this can vary per simulation, and should be decided during simulation start) and end around the 1950s or 1960s (this can vary per simulation, and should be decided during simulation start).
+
+## Design Decisions
+
+Decided during the planning session on 2026-12-04. Anything marked "later" is intended but not part of the first builds.
+
+### Purpose
+
+Frontlines is a personal sandbox. A war that is fun to watch matters more than strict fairness or statistical rigor.
+
+### Simulation settings
+
+These are chosen when a simulation starts, alongside the era:
+
+- **Scale:** turn count, map size and unit caps. Build and test at small scale.
+- **Game time per turn:** one month by default. A small run covers about five years (60 turns). A full era is roughly 500 to 600 turns.
+- **Models per side:** set per side, defaulting to the same model for both, so outcomes come from decisions and not model strength.
+- **Map:** generated from a seed, or loaded from a hand-authored file.
+
+Technology barely moves in a small run. Seeing real tech change means running a longer simulation.
+
+### Map
+
+- The map is a network of regions. Each region has terrain, an owner, resources and a unit capacity.
+- A front line is every border between regions with different owners.
+- Generated and hand-authored maps share one file format. The seeded generator is built first; hand-authored maps are files in the same format.
+
+### Turns
+
+- Turns are simultaneous. Both leaders receive a briefing, think in parallel and submit orders without seeing the other's.
+- The engine then resolves movement, combat, production and research in one pass and writes the new state to a file.
+- Each nation has a real-time deadline per turn. If it misses the deadline, its units carry on with their previous orders.
+
+### Information and messaging
+
+- The engine holds the true state. Each leader sees only what its units and recon reveal.
+- Leaders can send each other free-text messages, delivered at the start of the next turn. Nothing enforces a promise, so deception is possible.
+- Messages are talk only. Anything the engine must act on (such as peace) is a structured order.
+
+### Units, buildings and defenses
+
+- For now there is a fixed catalog. The engine defines every unit, building and defense, and leaders choose what to build.
+- Every catalog entry is stored as data (a stats record), not code.
+- Later: leaders design their own entries by spending points on stats within caps set by their tech level. Because entries are already data, this needs no engine rewrite.
+- Doctrines, plans, documents and command structure are freeform from the start.
+
+### Economy
+
+A basic production-points income, plus four pressures:
+
+- **Manpower:** a population pool that limits how many units can exist and is slow to replace.
+- **Supply lines:** units need a connected route home to fight at full strength. Cutting it encircles them.
+- **Strategic resources:** oil, steel and similar, found in specific regions.
+- **Infrastructure:** factories, rail and fortifications that are built over time and can be bombed or captured.
+
+### Technology
+
+- Leaders fund fields such as armor, aviation or industry.
+- Field levels rise slowly, with some uncertainty, and unlock new catalog entries.
+- The era calendar sets the overall pace.
+
+### How a war ends
+
+- **Capital capture:** taking the enemy capital (or a set of key regions) wins outright.
+- **Collapse:** a nation loses when its economy or army can no longer function.
+- **Negotiated peace:** one leader submits a formal peace or surrender proposal, and it takes effect when the other accepts it as an order.
+- **Era end:** reaching the era's final turn with no winner is a draw. The viewer shows a strength comparison but declares no winner.
+
+### AI leaders
+
+- Claude models come first. Other providers and local models plug in through one provider-neutral interface: briefing in, orders out.
+- The engine hosts each leader's loop, using the Claude API with tools such as "read my documents", "write a document", "query a region", "brief a general" and "submit orders".
+- Each nation has a persistent document workspace. These documents are the leader's memory across turns, and the engine state is the single source of truth it re-reads each turn.
+
+### Delegation
+
+- Leaders can create generals, planners and other subordinates.
+- Subordinates running on Claude cost in-game command points, drawn from the economy. Staff size is a strategic choice.
+- Subordinates running on local models cost no command points. They are limited by the per-turn deadline instead.
+- The design does not depend on any particular local model or hardware.
+
+### Stack
+
+- Python for the engine and AI orchestration.
+- A browser viewer for the map and replays. It reads the per-turn state files, so the two halves stay independent and replays come for free.
+- The viewer can show the true map beside what each side believes.
+
+### Phase 1 rules
+
+Decided on 2026-12-04 when planning phase 1. The exact file formats, resolution steps and code interfaces are in [docs/contracts.md](docs/contracts.md).
+
+- **Front from turn 1:** the map is fully split between the two nations, with capitals on opposite sides and no neutral land.
+- **Polygon map:** the generator produces irregular regions (about 30 for a small game) drawn as a real map. Hand-written maps may omit the shapes.
+- **Units:** four types (infantry, cavalry, artillery, tank). Each unit has its own id and strength. A region holds at most its capacity of one nation's units.
+- **Standing orders:** a unit keeps its order (move to a region, or hold) across turns until it is replaced or completed. This is what "carry on with previous orders" means on a missed deadline. Builds are one-shot and are skipped on a missed deadline.
+- **Battles resolve within the turn:** if the attacker fails to break the defender it falls back and tries again next turn. A beaten defender retreats to an adjacent friendly region, and is destroyed if there is none. A region never ends a turn holding both armies.
+- **Flanking:** attacking one region from several regions at once gives a bonus.
+- **Recovery:** a unit that did not fight and sits in friendly territory regains some strength each turn.
+- **One resource:** production points, earned from owned regions and spent on units, which are built in cities.
+- **Unit cap:** a per-nation cap from the simulation settings stands in for manpower until phase 4.
+- **War diary:** each leader returns a short commentary line per turn, shown in the viewer.
+- **Rejected orders:** an invalid order is dropped with a reason, the rest are kept, and the leader is told the reasons in its next briefing.
+- **Draws:** reaching the last turn, or both capitals falling in the same turn, is a draw.
+
+## Build Order
+
+Each phase adds one layer to a game that already runs.
+
+1. **Core war:** region map, three or four unit types, one resource, simultaneous orders, capital capture, one model call per leader per turn, and a basic viewer. This also measures real cost per turn.
+2. **Hidden information:** fog of war, recon, messaging, and the "truth vs belief" view.
+3. **Memory:** a document workspace per nation and the tool loop, so leaders keep doctrines and plans across turns.
+4. **Economy:** manpower and infrastructure first, then strategic resources, then supply lines and encirclement.
+5. **Technology:** field investment, the era calendar and a growing catalog.
+6. **Command:** generals and planners, command points, and local models behind the provider-neutral interface.
+7. **Endings and invention:** collapse, structured peace, and later leader-designed units.
+
+## Cost Notes
+
+- Real cost is turns × agents × tokens. Delegation multiplies it.
+- Rough floor for a 50-turn game with one model call per leader turn (assuming about 20K tokens read and 3K written per call): about $14 on Claude Opus 5.5 and about $0.35 on Claude Haiku 5.5, using prices listed as of 2026-11-03.
+- A tool loop makes several calls per turn and thinking is billed as output, so real costs will be higher. Phase 1 will give measured numbers.
+- Develop on a cheap model and run showcase games on a stronger one.
+
+## Lessons From Similar Projects
+
+- **Structured interfaces work.** LLMs play long strategy games best when they query game state through tools instead of receiving all of it ([CivBench for Civ V](https://arxiv.org/html/2604.07733v1), [CivBench for Civ VI](https://arxiv.org/pdf/2609.02459), [CivRealm](https://arxiv.org/pdf/2401.10568)).
+- **Long runs fail on coherence.** Agents misread their own state and spiral, so the engine must stay the source of truth ([Vending-Bench](https://arxiv.org/abs/2502.15840)).
+- **LLM leaders tend to escalate,** and results depend heavily on the model and the framing ([Rivera et al.](https://arxiv.org/pdf/2401.03408), [King's College study](https://www.kcl.ac.uk/news/artificial-intelligence-under-nuclear-pressure-first-large-scale-kings-study-reveals-how-ai-models-reason-and-escalate-under-crisis)).
+- **LLM umpires need constraints,** which is why combat is resolved by a deterministic engine ([Snow Globe](https://arxiv.org/html/2404.11446v1), [Army War College](https://warroom.armywarcollege.edu/articles/back-to-the-basics/)).

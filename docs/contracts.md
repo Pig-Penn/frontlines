@@ -1,0 +1,702 @@
+# Frontlines contracts (phase 1)
+
+This file defines the file formats, the rules of turn resolution, and the Python
+interfaces that the parts of the project share. Code is built against this file.
+If code and this file disagree, that is a bug in one of them: fix it and keep
+them in step. The design intent lives in `Project Brainstormings.md`.
+
+## 1. Ground rules
+
+- Python 3.11+ syntax. The engine, storage, map generator, briefing and scripted
+  leaders use **only the standard library**. Only `frontlines/leaders/claude.py`
+  may import `anthropic`.
+- The engine holds the true state and is deterministic. Randomness comes only
+  from `model.rng_for(seed, turn, stream)`. Never use the global `random`
+  module state, wall-clock time, dict/set iteration over unsorted ids, or hash
+  ordering where it can change an outcome. Iterate ids in sorted order.
+- All JSON is written with `storage.atomic_write_json` (UTF-8, `indent=1`,
+  `sort_keys=True`, trailing newline). The viewer reads these files while a
+  game is running, so writes go to a temp file in the same directory and are
+  renamed into place.
+- The same state plus the same orders must produce byte-identical turn files.
+- Strength values are floats rounded to 1 decimal place after every change.
+
+## 2. Identifiers
+
+| Thing | Form | Example |
+|---|---|---|
+| Nation id | lowercase word, defined by the map | `ardenia` |
+| Region id | `r` + two or more digits | `r07` |
+| Unit id | `u` + integer, never reused within a run | `u43` |
+| Unit type | key in the catalog | `infantry` |
+| Terrain | key in the catalog | `plains`, `forest`, `hills`, `mountains`, `urban` |
+| Date | `YYYY-MM` | `1918-03` |
+
+## 3. Files in a run
+
+```
+runs/<run_id>/
+  run.json              manifest, rewritten after every turn
+  map.json              the map used (copied in)
+  catalog.json          the catalog used (copied in)
+  turns/turn_0000.json  initial state
+  turns/turn_0001.json  state after turn 1, plus the record of turn 1
+  ...
+```
+
+Turn file N holds the state **after** N resolved turns. Its `record` describes
+the resolution that produced it (orders written while looking at state N-1).
+Turn 0 has an empty record.
+
+### 3.1 Map file
+
+Static. Generated maps and hand-written maps use the same format. `center` and
+`polygon` are optional so a person can write a map by hand; the viewer falls
+back to a computed layout when they are missing.
+
+```json
+{
+  "format": "frontlines.map",
+  "version": 1,
+  "name": "Seed 42",
+  "seed": 42,
+  "width": 1000,
+  "height": 700,
+  "nations": [
+    {"id": "ardenia", "name": "Ardenia", "color": "#b5483a", "capital": "r01"},
+    {"id": "valmark", "name": "Valmark", "color": "#3a6ea5", "capital": "r30"}
+  ],
+  "regions": [
+    {
+      "id": "r01",
+      "name": "Halden",
+      "terrain": "urban",
+      "neighbors": ["r02", "r03"],
+      "resources": {"production": 6},
+      "capacity": 10,
+      "owner": "ardenia",
+      "city": true,
+      "center": [112.0, 340.5],
+      "polygon": [[60.0, 300.0], [150.0, 290.0], [170.0, 380.0], [70.0, 400.0]]
+    }
+  ],
+  "starting_units": [
+    {"nation": "ardenia", "type": "infantry", "region": "r01"}
+  ]
+}
+```
+
+- `seed` is `null` for hand-written maps. `starting_units` is optional; when
+  absent, `setup.initial_state` deploys a default force.
+- `owner` is the starting owner. Phase 1 maps have no unowned regions.
+- `capacity` is the most units **one nation** may have in the region.
+- A capital is always a city. Units can be built only in owned cities.
+- A valid map has symmetric neighbor lists, is connected, has exactly two
+  nations, and each capital is owned by its nation. `GameMap.validate()` raises
+  `ValueError` with a clear message otherwise.
+
+### 3.2 Catalog file
+
+Every unit is a data record. Combat tuning constants live here too, under
+`rules`, so balance changes are data edits.
+
+```json
+{
+  "format": "frontlines.catalog",
+  "version": 1,
+  "units": {
+    "infantry": {
+      "name": "Infantry", "cost": 10, "build_turns": 1,
+      "attack": 3, "defense": 5, "speed": 1, "max_strength": 10,
+      "terrain_attack": {}
+    }
+  },
+  "terrain": {
+    "plains": {"defense_mult": 1.0, "rough": false}
+  },
+  "rules": {
+    "battle_rounds": 4,
+    "break_threshold": 0.5,
+    "damage_scale": 0.35,
+    "random_spread": 0.15,
+    "flank_bonus": 0.15,
+    "recovery_per_turn": 1.0,
+    "own_region_path_cost": 1,
+    "enemy_region_path_cost": 3
+  }
+}
+```
+
+Starting values for the four phase 1 units (tune from playtests, not by guess):
+
+| Type | Cost | Build turns | Attack | Defense | Speed | Max strength | Attack multiplier by terrain |
+|---|---|---|---|---|---|---|---|
+| infantry | 10 | 1 | 3 | 5 | 1 | 10 | none |
+| cavalry | 12 | 1 | 4 | 2 | 2 | 8 | forest 0.8, urban 0.7, mountains 0.6 |
+| artillery | 18 | 2 | 7 | 1 | 1 | 6 | none |
+| tank | 30 | 3 | 8 | 5 | 2 | 12 | forest 0.7, hills 0.7, urban 0.6, mountains 0.4 |
+
+Terrain: plains 1.0, forest 1.25 (rough), hills 1.4 (rough), urban 1.5,
+mountains 1.75 (rough). `defense_mult` multiplies the defender's power.
+`rough` terrain ends a unit's movement for the turn when it enters.
+
+### 3.3 Run manifest
+
+```json
+{
+  "format": "frontlines.run",
+  "version": 1,
+  "run_id": "seed42-aggressor-vs-balanced",
+  "created": "2026-12-04T18:30:00Z",
+  "settings": {
+    "seed": 42,
+    "max_turns": 60,
+    "start_date": "1918-01",
+    "months_per_turn": 1,
+    "unit_cap": 40,
+    "starting_points": 20,
+    "deadline_s": 120.0
+  },
+  "nations": [
+    {"id": "ardenia", "name": "Ardenia", "color": "#b5483a",
+     "leader": {"kind": "scripted", "strategy": "aggressor"}},
+    {"id": "valmark", "name": "Valmark", "color": "#3a6ea5",
+     "leader": {"kind": "claude", "model": "claude-haiku-5-5"}}
+  ],
+  "status": "running",
+  "latest_turn": 7,
+  "outcome": null,
+  "totals": {
+    "cost_usd": 0.0421,
+    "by_nation": {
+      "ardenia": {"cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0},
+      "valmark": {"cost_usd": 0.0421, "input_tokens": 151200, "output_tokens": 9800}
+    }
+  }
+}
+```
+
+`status` is `running`, `finished` or `aborted`. The manifest is the only file
+that may differ between two identical runs (`created`).
+
+### 3.4 Turn file
+
+```json
+{
+  "format": "frontlines.turn",
+  "version": 1,
+  "turn": 7,
+  "date": "1918-08",
+  "state": {
+    "turn": 7,
+    "date": "1918-08",
+    "status": "running",
+    "outcome": null,
+    "nations": {
+      "ardenia": {"production_points": 23, "income": 31}
+    },
+    "regions": {
+      "r01": {"owner": "ardenia"}
+    },
+    "units": [
+      {"id": "u1", "nation": "ardenia", "type": "infantry", "region": "r05",
+       "strength": 8.0, "order": {"type": "move", "target": "r09"}}
+    ],
+    "build_queue": [
+      {"nation": "ardenia", "unit_type": "tank", "region": "r01", "turns_left": 2}
+    ],
+    "next_unit_seq": 44
+  },
+  "record": {
+    "events": [],
+    "orders": {"ardenia": null, "valmark": null},
+    "rejections": {"ardenia": [], "valmark": []},
+    "leaders": {
+      "ardenia": {
+        "kind": "claude", "model": "claude-haiku-5-5",
+        "commentary": "Massing armor at Halden for a push north.",
+        "missed_deadline": false, "miss_reason": null,
+        "latency_s": 6.4,
+        "usage": {"input_tokens": 9120, "output_tokens": 640,
+                  "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0},
+        "cost_usd": 0.0012
+      }
+    }
+  },
+  "beliefs": {}
+}
+```
+
+- `state.units` is sorted by numeric unit id. A unit's `order` is
+  `{"type": "hold"}` or `{"type": "move", "target": "<region id>"}`.
+- `state.nations[x].income` is what the nation earned in this turn's income
+  step.
+- `state.outcome`, when set:
+  `{"type": "capital_capture" | "mutual_capture" | "era_end", "winner": "<nation id>" | null, "turn": 7, "strength": {"ardenia": {"units": 12, "total_strength": 96.5, "regions": 17, "production_points": 40}, ...}}`.
+  `era_end` and `mutual_capture` are draws: `winner` is `null`.
+- `record.orders[x]` is the raw orders object the leader submitted, or `null`
+  if it submitted none.
+- `record.rejections[x]` is a list of `{"order": {...}, "reason": "text"}`.
+- `beliefs` is reserved for phase 2 (what each nation believes). Always `{}`.
+- Scripted leaders report `latency_s: 0.0`, zero usage and zero cost, so that
+  scripted games are byte-identical across runs.
+
+### 3.5 Events
+
+`record.events` is an ordered list. Every event has a `type`. The viewer must
+ignore event types it does not know.
+
+| Type | Fields |
+|---|---|
+| `order_set` | `nation`, `units` (ids), `order` |
+| `build_started` | `nation`, `unit_type`, `region`, `cost` |
+| `move` | `unit`, `nation`, `from`, `to`, `tick` |
+| `move_blocked` | `unit`, `nation`, `from`, `to`, `tick`, `reason` (`capacity`) |
+| `battle` | see below |
+| `retreat` | `unit`, `nation`, `from`, `to`, `tick` |
+| `unit_destroyed` | `unit`, `nation`, `unit_type`, `region`, `cause` (`combat`, `no_retreat`) |
+| `capture` | `region`, `from_owner`, `to_owner`, `tick` |
+| `unit_built` | `unit`, `nation`, `unit_type`, `region` |
+| `build_delayed` | `nation`, `unit_type`, `region`, `reason` (`capacity`) |
+| `build_lost` | `nation`, `unit_type`, `region` |
+| `income` | `nation`, `amount` |
+| `game_over` | `outcome` |
+
+A `battle` event:
+
+```json
+{
+  "type": "battle", "tick": 1, "kind": "assault",
+  "region": "r09",
+  "attacker": "ardenia", "defender": "valmark",
+  "attacker_units": ["u1", "u4"], "defender_units": ["u31"],
+  "origins": ["r05", "r06"],
+  "rounds": 3,
+  "result": "attacker_won",
+  "losses": {
+    "ardenia": {"strength_lost": 4.5, "destroyed": []},
+    "valmark": {"strength_lost": 7.0, "destroyed": ["u31"]}
+  }
+}
+```
+
+`kind` is `assault` or `clash`. `result` is `attacker_won` or `defender_held`.
+For a clash, `attacker` is the nation whose id sorts first, `region` is the
+region that nation was heading for, `origins` is the two regions on either
+side of the border, and an extra field `winner` holds the winning nation id
+or `null`.
+
+## 4. Orders
+
+What a leader submits each turn:
+
+```json
+{
+  "unit_orders": [
+    {"unit_ids": ["u1", "u4"], "action": "move", "target": "r09"},
+    {"unit_ids": ["u7"], "action": "hold", "target": null}
+  ],
+  "builds": [
+    {"unit_type": "infantry", "region": "r01", "count": 2}
+  ],
+  "commentary": "One or two sentences for the viewer's war diary."
+}
+```
+
+- **Unit orders are standing.** They are stored on the unit and stay until
+  replaced or completed. A unit that reaches its target switches to `hold`.
+  A unit not mentioned keeps its current order.
+- **Builds are one-shot.** Cost is paid in full when the order is accepted.
+  The unit appears in that city `build_turns` turns later.
+- **Missed deadline:** the nation's orders are `None`. Units carry on with
+  their standing orders and nothing new is built.
+- `commentary` is free text, cut to 500 characters.
+
+Validation (`orders.validate_orders`) checks each item on its own and never
+raises on bad leader input. A bad item is dropped with a reason; the rest are
+kept. Reasons are fed back to the leader in its next briefing.
+
+| Item | Rejected when |
+|---|---|
+| unit order | unit id unknown or not this nation's; action not `move`/`hold`; `move` with a missing or unknown target |
+| build | unknown unit type; region not an owned city; `count` < 1; not enough production points (builds are checked in order, each one reducing the points left); alive units + queued builds would exceed `unit_cap` |
+| whole object | not a JSON object, or a section has the wrong type (that section is dropped) |
+
+A `unit_ids` list with some bad ids yields one rejection per bad id and keeps
+the good ones. A build with `count` 3 that can afford only 2 accepts 2 and
+rejects 1.
+
+## 5. Turn resolution
+
+`engine.resolve.resolve_turn` runs these steps in order. It does not modify its
+input state; it returns a new one.
+
+1. **Apply orders.** For each nation in sorted order: set standing orders
+   (`order_set` events), pay for builds and add them to the queue
+   (`build_started`).
+2. **Movement and combat** (`engine.movement.run_movement_phase`), in ticks.
+   The number of ticks is the highest `speed` among living units. In each tick:
+   1. *Intents.* Every unit with a `move` order, movement left this turn, and
+      not stopped, picks its next region from `find_path`. Movement left starts
+      at the unit's `speed`.
+   2. *Clashes.* If units of both nations cross the same border in opposite
+      directions, they fight a clash: both sides use `attack` and terrain has
+      no effect on either side. The loser's units stay where they are
+      and stop for the turn. The winner's units continue into step 4 as
+      attackers. If neither side breaks, both stay and stop.
+   3. *Friendly moves.* Units entering a region their nation owns move in, in
+      unit-id order, up to capacity (counting units staying, minus units
+      leaving this tick). Blocked units emit `move_blocked`, keep their order
+      and stop for the turn.
+   4. *Assaults.* For each enemy-owned region entered this tick, all units
+      entering it (from any number of origin regions) form one attacking
+      force, limited to the region's capacity in unit-id order (the rest are
+      blocked). Defenders are the owner's units in the region that are not
+      leaving this tick. All assaults in a tick are computed from the same
+      start-of-tick picture, then applied together:
+      - No defenders: the attackers move in and capture the region.
+      - Attacker wins: surviving defenders retreat; attackers move in and
+        capture.
+      - Defender holds: attackers fall back to their origin regions and stop
+        for the turn, keeping their order. If an origin was captured in the
+        same tick, those units retreat instead.
+   5. *Retreats.* A retreating unit moves to the adjacent region its nation
+      owns (after this tick's captures) with free capacity, choosing the one
+      nearest its own capital by path length, ties by region id. With nowhere
+      to go it is destroyed (`no_retreat`). A unit that retreats has its order
+      set to `hold` and stops for the turn.
+   6. *After moving.* A unit that enters `rough` terrain, fights, or is
+      blocked stops for the turn. A unit that reaches its target switches to
+      `hold`.
+   At the end of every tick, no region holds units of both nations, and a
+   region's owner is the nation whose units last captured it.
+3. **Recovery.** Each unit that did not fight this turn and is in a region its
+   nation owns regains `recovery_per_turn` strength, up to its maximum.
+4. **Production.** Each queue item counts down. At zero the unit appears in
+   its city with full strength and a `hold` order (`unit_built`). If the city
+   is at capacity the item waits (`build_delayed`). If the city is no longer
+   owned, the item is lost (`build_lost`, no refund).
+5. **Income.** Each nation gains the sum of `resources.production` of the
+   regions it owns (`income`).
+6. **Victory.** If one nation holds the other's capital, it wins
+   (`capital_capture`). If each holds the other's, `mutual_capture`. Otherwise
+   if the new turn number equals `max_turns`, `era_end`. On any of these,
+   `status` becomes `finished` and a `game_over` event is added.
+7. **Advance.** `turn` goes up by one and `date` moves on by
+   `months_per_turn`.
+
+### 5.1 Pathing
+
+`find_path` returns the cheapest route from a unit's region to its target, as
+a list of region ids excluding the start. Entering a region the unit's nation
+owns costs `own_region_path_cost`; entering an enemy region costs
+`enemy_region_path_cost`. Ties are broken by the lexicographically smallest
+list of region ids. Ownership is read at the moment of the call, so a route
+can change between ticks. Any enemy region on the route is attacked. A leader
+that wants exact control orders one adjacent region at a time.
+
+### 5.2 Battle math
+
+For one battle, with `frac(u) = u.strength / max_strength`:
+
+- Assault, attacker power: sum over attackers of
+  `attack * frac * terrain_attack(region terrain, default 1.0)`, then times
+  `1 + flank_bonus * (number of origin regions - 1)`.
+- Assault, defender power: sum over defenders of `defense * frac`, then times
+  the region's `defense_mult`.
+- Clash: each side's power is the sum over its units of `attack * frac`, with
+  no terrain multiplier and no flank bonus.
+- Each round, each side deals `power * damage_scale * rng.uniform(1 - random_spread, 1 + random_spread)`
+  damage, computed for both sides from strengths at the start of the round.
+  The attacker's random factor is drawn first.
+- Damage to a side is split evenly across its living units, in unit-id order;
+  any damage beyond a unit's strength spills over to the next units. A unit at
+  0 strength is destroyed.
+- A side breaks when its total strength is at or below `break_threshold`
+  times its total at the start of the battle, or when it has no units left.
+- The battle ends when a side breaks or after `battle_rounds` rounds. The
+  attacker wins only if the defender breaks and the attacker does not. In a
+  clash, a side wins only if the other breaks and it does not.
+
+## 6. Python interfaces
+
+Paths are relative to `frontlines/`. Signatures here are pinned: parts built in
+parallel call each other through them. Dataclasses may gain helper methods but
+not lose or rename these fields.
+
+### 6.1 `model.py`
+
+```python
+@dataclass
+class Region:
+    id: str; name: str; terrain: str; neighbors: list[str]
+    resources: dict[str, int]; capacity: int; owner: str; city: bool
+    center: tuple[float, float] | None; polygon: list[tuple[float, float]] | None
+
+@dataclass
+class NationDef:
+    id: str; name: str; color: str; capital: str
+
+@dataclass
+class GameMap:
+    name: str; seed: int | None; width: float; height: float
+    nations: list[NationDef]          # exactly two
+    regions: dict[str, Region]        # keyed by id
+    starting_units: list[dict] | None
+    def validate(self) -> None: ...
+    def nation(self, nation_id: str) -> NationDef: ...
+    def enemy_of(self, nation_id: str) -> str: ...
+    def to_dict(self) -> dict: ...
+    @classmethod
+    def from_dict(cls, data: dict) -> "GameMap": ...
+
+@dataclass
+class UnitType:
+    id: str; name: str; cost: int; build_turns: int; attack: float
+    defense: float; speed: int; max_strength: float
+    terrain_attack: dict[str, float]
+
+@dataclass
+class TerrainType:
+    id: str; defense_mult: float; rough: bool
+
+@dataclass
+class Catalog:
+    units: dict[str, UnitType]; terrain: dict[str, TerrainType]
+    rules: dict[str, float]
+    def to_dict(self) -> dict: ...
+    @classmethod
+    def from_dict(cls, data: dict) -> "Catalog": ...
+
+@dataclass
+class Settings:
+    seed: int; max_turns: int = 60; start_date: str = "1918-01"
+    months_per_turn: int = 1; unit_cap: int = 40
+    starting_points: int = 20; deadline_s: float = 120.0
+    def to_dict(self) -> dict: ...
+    @classmethod
+    def from_dict(cls, data: dict) -> "Settings": ...
+
+@dataclass
+class UnitOrder:
+    type: str                 # "hold" | "move"
+    target: str | None = None
+
+@dataclass
+class Unit:
+    id: str; nation: str; type: str; region: str; strength: float
+    order: UnitOrder
+
+@dataclass
+class BuildItem:
+    nation: str; unit_type: str; region: str; turns_left: int
+
+@dataclass
+class NationState:
+    production_points: int; income: int = 0
+
+@dataclass
+class GameState:
+    turn: int; date: str; status: str; outcome: dict | None
+    nations: dict[str, NationState]
+    owners: dict[str, str]            # region id -> nation id ("regions" in JSON)
+    units: dict[str, Unit]            # keyed by id (a sorted list in JSON)
+    build_queue: list[BuildItem]
+    next_unit_seq: int
+    def copy(self) -> "GameState": ...            # deep copy
+    def units_in(self, region_id: str, nation_id: str | None = None) -> list[Unit]: ...  # sorted by id
+    def units_of(self, nation_id: str) -> list[Unit]: ...                                 # sorted by id
+    def new_unit(self, nation_id: str, unit_type: str, region_id: str, catalog: Catalog) -> Unit: ...
+    def to_dict(self) -> dict: ...
+    @classmethod
+    def from_dict(cls, data: dict) -> "GameState": ...
+
+def unit_sort_key(unit_id: str) -> int: ...       # "u43" -> 43
+def rng_for(seed: int, turn: int, stream: str) -> random.Random: ...
+def add_months(date: str, months: int) -> str: ...
+def load_default_catalog() -> Catalog: ...        # reads frontlines/data/catalog.json
+```
+
+`rng_for` seeds `random.Random` with the string `f"{seed}:{turn}:{stream}"`.
+"Sorted by id" for units always means numeric order (`u9` before `u10`).
+
+### 6.2 `setup.py`
+
+```python
+def initial_state(game_map: GameMap, catalog: Catalog, settings: Settings) -> GameState: ...
+```
+
+Uses `game_map.starting_units` if present. Otherwise deploys the same default
+force for each nation, deterministically: a garrison in the capital and
+infantry along the border, about 12 to 16 units a side on a 30-region map,
+scaled to map size and never above region capacity or `unit_cap`.
+
+### 6.3 `storage.py`
+
+```python
+def atomic_write_json(path: Path, data: dict) -> None: ...
+def read_json(path: Path) -> dict: ...
+def turn_file_name(turn: int) -> str: ...          # "turn_0007.json"
+def make_turn_file(state: GameState, record: dict | None) -> dict: ...
+def empty_record(nation_ids: list[str]) -> dict: ...
+
+class RunDir:
+    def __init__(self, path: Path): ...
+    @classmethod
+    def create(cls, root: Path, run_id: str, game_map: GameMap,
+               catalog: Catalog, manifest: dict) -> "RunDir": ...
+    def write_manifest(self, manifest: dict) -> None: ...
+    def read_manifest(self) -> dict: ...
+    def write_turn(self, state: GameState, record: dict | None) -> None: ...
+    def read_turn(self, turn: int) -> dict: ...
+    def load_map(self) -> GameMap: ...
+    def load_catalog(self) -> Catalog: ...
+```
+
+### 6.4 `orders.py`
+
+```python
+@dataclass
+class ValidOrders:
+    unit_orders: dict[str, UnitOrder]     # unit id -> new standing order
+    builds: list[tuple[str, str]]         # (unit_type, region), one per unit, in order
+    commentary: str
+
+def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
+                    settings: Settings, nation_id: str,
+                    raw: object) -> tuple[ValidOrders, list[dict]]: ...
+
+ORDERS_JSON_SCHEMA: dict    # JSON Schema for the orders object in section 4
+```
+
+`raw` of `None` returns empty `ValidOrders` and no rejections. The runner
+turns a missed deadline into `None` before the engine sees it.
+
+### 6.5 `engine/movement.py` and `engine/combat.py`
+
+```python
+# movement.py
+def find_path(game_map: GameMap, owners: dict[str, str], catalog: Catalog,
+              nation_id: str, start: str, goal: str) -> list[str] | None: ...
+
+def run_movement_phase(state: GameState, game_map: GameMap, catalog: Catalog,
+                       rng: random.Random) -> tuple[list[dict], set[str]]: ...
+    # Mutates state. Returns (events, ids of units that fought this turn).
+
+# combat.py
+@dataclass
+class BattleResult:
+    kind: str                       # "assault" | "clash"
+    rounds: int
+    attacker_won: bool
+    defender_won: bool              # clash only; always False for an assault
+    strength_lost: dict[str, float]  # nation id -> strength lost
+    destroyed: dict[str, list[str]]  # nation id -> destroyed unit ids
+
+def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
+                   catalog: Catalog, rng: random.Random, kind: str,
+                   origin_count: int) -> BattleResult: ...
+    # Mutates unit strengths. Does not move units or remove them from state.
+```
+
+For a clash, `attackers` is the side whose nation id sorts first, `region` is
+the region that side is heading into (used only for the event), and
+`origin_count` is 1.
+
+### 6.6 `engine/resolve.py`
+
+```python
+@dataclass
+class TurnResult:
+    state: GameState
+    events: list[dict]
+
+def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
+                 settings: Settings,
+                 orders: dict[str, ValidOrders | None]) -> TurnResult: ...
+```
+
+The movement phase uses `rng_for(settings.seed, state.turn + 1, "movement")`.
+
+### 6.7 `briefing.py`
+
+```python
+@dataclass
+class Briefing:
+    nation_id: str
+    turn: int                 # the turn about to be played (state.turn + 1)
+    static: dict              # map, catalog, rules: the same every turn
+    situation: dict           # this turn's view of the world
+    def static_text(self) -> str: ...      # rules + map + catalog, stable across turns
+    def situation_text(self) -> str: ...   # this turn's situation
+
+def build_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
+                   settings: Settings, nation_id: str,
+                   last_record: dict | None) -> Briefing: ...
+```
+
+Every leader, scripted or AI, sees the world **only** through its `Briefing`.
+This function is the one place where fog of war will filter the view in
+phase 2. In phase 1 the view is complete. `last_record` is the previous turn
+file's `record`; the briefing includes that nation's rejections and last
+turn's events. `static_text()` must be byte-identical every turn of a run so
+it can be cached by the model provider.
+
+### 6.8 `leaders/base.py`
+
+```python
+@dataclass
+class LeaderResult:
+    orders: dict | None            # raw orders object (section 4), or None
+    missed_deadline: bool = False
+    miss_reason: str | None = None  # "timeout" | "refusal" | "truncated" | "invalid_output" | "error: ..."
+    latency_s: float = 0.0
+    usage: dict = field(default_factory=lambda: {
+        "input_tokens": 0, "output_tokens": 0,
+        "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0})
+    cost_usd: float = 0.0
+
+class Leader(Protocol):
+    kind: str                      # "scripted" | "claude" | ...
+    model: str | None
+    def take_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult: ...
+
+def make_leader(spec: dict, nation_id: str, seed: int) -> Leader: ...
+    # spec is the manifest's "leader" object, e.g.
+    # {"kind": "scripted", "strategy": "aggressor"} or
+    # {"kind": "claude", "model": "claude-haiku-5-5"}
+```
+
+A leader never raises for model-side problems; it returns
+`missed_deadline=True` with a reason. The runner also enforces the deadline
+from outside: a leader that has not returned by `deadline_s` is treated as
+missed with reason `timeout`, and whatever it returns later is discarded.
+
+### 6.9 `runner.py` and `cli.py`
+
+```python
+def run_game(run_dir: RunDir, leaders: dict[str, Leader],
+             on_turn: Callable[[dict], None] | None = None) -> dict: ...
+    # Plays from the latest turn in run_dir to the end. Returns the final manifest.
+```
+
+Command line (`python -m frontlines ...`):
+
+- `run --seed 42 --a scripted:aggressor --b scripted:balanced [--turns 60] [--regions 30] [--map file] [--run-id name] [--max-cost 1.00]`
+- `mapgen --seed 42 --regions 30 --out map.json`
+- `view [--port 8765]` serves the viewer and `runs/` on `127.0.0.1`
+
+Leader specs: `scripted:<strategy>` or `claude:<model id>`.
+
+### 6.10 Viewer server (`server.py`)
+
+Standard-library HTTP server bound to `127.0.0.1`.
+
+| Path | Serves |
+|---|---|
+| `/` and static paths | files from `viewer/` |
+| `/api/runs` | JSON list of `{run_id, status, latest_turn, created, nations, outcome}`, newest first |
+| `/runs/<run_id>/run.json`, `map.json`, `catalog.json`, `turns/turn_NNNN.json` | the run's files |
+
+Paths are resolved and checked to stay inside `viewer/` and `runs/`. JSON
+responses send `Cache-Control: no-store` so a live game is always fresh.
