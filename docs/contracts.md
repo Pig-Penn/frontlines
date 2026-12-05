@@ -162,8 +162,9 @@ Starting values for the four phase 1 units (tune from playtests, not by guess):
 `sight` (phase 2, section 7.1) is 1 for every type except cavalry, which has
 2. The last four `rules` are phase 2's recon and memory rules (section 7.3,
 7.5). Phase 3 adds `doc_max_count` (8) and `doc_max_chars` (2000), the
-document limits of section 8.1. A catalog without `sight` or those rules (phase 1 runs) reads with these
-values as defaults.
+document limits of section 8.1. The geography step adds `river_attack_mult`
+(0.7) and `river_path_cost` (1), section 9.3. A catalog without `sight` or
+those rules (phase 1 runs) reads with these values as defaults.
 
 Terrain: plains 1.0, forest 1.25 (rough), hills 1.4 (rough), urban 1.5,
 mountains 1.75 (rough). `defense_mult` multiplies the defender's power.
@@ -334,6 +335,8 @@ A `battle` event:
 region that nation was heading for, `origins` is the two regions on either
 side of the border, and an extra field `winner` holds the winning nation id
 or `null`.
+An assault in which at least one attacker crossed a river also has
+`"river": true` (section 9.4); the key is absent otherwise.
 
 Event conventions (the fixture in `tests/fixtures/sample_run/` shows each):
 
@@ -500,8 +503,10 @@ owns costs `own_region_path_cost`; entering an enemy region costs
 `enemy_region_path_cost`. Ties are broken by the lexicographically smallest
 list of region ids. Ownership is read at the moment of the call, so a route
 can change between ticks. Any enemy region on the route is attacked. A leader
-that wants exact control orders one adjacent region at a time. Crossing a
-river adds `river_path_cost` (section 9.4).
+that wants exact control orders one adjacent region at a time: a goal next to
+the start is always reached in one step, whatever the costs. Without rivers
+that step is always the cheapest route anyway. Crossing a river adds
+`river_path_cost` (section 9.4).
 
 ### 5.2 Battle math
 
@@ -736,8 +741,10 @@ class BattleResult:
 
 def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
                    catalog: Catalog, rng: random.Random, kind: str,
-                   origin_count: int) -> BattleResult: ...
+                   origin_count: int,
+                   river_crossers: frozenset[str] = frozenset()) -> BattleResult: ...
     # Mutates unit strengths. Does not move units or remove them from state.
+    # river_crossers: section 9.4.
 ```
 
 For a clash, `attackers` is the side whose nation id sorts first, `region` is
@@ -1635,6 +1642,11 @@ Two new `rules`, with these defaults when a catalog lacks them (older runs):
 - **Pathing (section 5.1):** the cost of entering a region is the existing
   own or enemy cost, plus `river_path_cost` when the border crossed is a
   river. Ties are broken as before. `find_path`'s signature is unchanged.
+- **Adjacent goals:** a move whose target is next to the unit's region goes
+  straight there in one step, across a river or not. Without this rule a
+  route round a river could cost the same as the crossing and win the
+  tie-break, so a leader could not order a river assault at all. On a map
+  without rivers it never changes a route.
 - **Assaults (section 5.2):** attacker power is the sum over attackers of
   `attack * frac * terrain_attack * river`, where `river` is
   `river_attack_mult` if that unit's origin region and the target share a
@@ -1667,11 +1679,18 @@ existing rule.
 
 - In the MAP section, a neighbour across a river is written with a `~`
   before its id: `r07 Fenmark: forest, prod 2, cap 4; borders r03 ~r08 r11`.
-- One line in the rules, present only when the map has rivers: "A `~` marks a
-  border on a river. Units attacking across a river have their attack
-  multiplied by 0.7. A route that crosses a river costs 1 more."
-- A battle line in the turn's events notes "across the river" when the event
-  has `river`.
+- One line, the last of the MOVEMENT rules, present only when the map has
+  rivers, with the numbers taken from the catalog: "A ~ marks a border on a
+  river. Units attacking across a river have their attack multiplied by 0.7.
+  A route that crosses a river costs 1 more. A unit ordered to an adjacent
+  region always goes straight there, across a river or not."
+- A battle line in the turn's events reads "assaulted across the river"
+  when the event has `river`.
+- The briefing's static data (`Briefing.static`), only when the map has
+  rivers: each region gains `river_neighbors` (its neighbours across a river,
+  sorted like `neighbors`, possibly empty), and `rules` always holds
+  `river_attack_mult` and `river_path_cost`. Scripted leaders read rivers
+  from here.
 - `static_text()` stays byte-identical across the turns of a run, because
   rivers do not change. A flat map's briefing is byte-identical to today's.
 
@@ -1685,19 +1704,24 @@ def generate_map(seed: int, regions: int = 30, width: float = 1000.0,
 
 - `geography=False` returns exactly today's map for every seed.
 - `geography=True`:
-  1. Scatter more sites than `regions` (land, plus sea, plus features), build
-     the Voronoi cells as today, and rank cells by a land score: a smooth
-     noise field minus a falloff towards the map edges. The top cells are
-     land, and the cells on the rectangle's border are always sea.
+  1. Scatter `ceil((regions + features) / 0.40)` sites, build the Voronoi
+     cells as today, and grow one continent from the best interior cell,
+     always adding the best-scoring neighbouring cell. The land score is a
+     smooth noise field minus a falloff towards the map edges. Cells on the
+     rectangle's border are always sea.
   2. Choose about `regions / 10` (at least 1) of the land cells as features:
      peaks on high ground, lakes on wet low ground. Never a capital, never a
      cell whose removal disconnects the land.
-  3. Exactly `regions` land cells remain and become regions. Split them, place
-     capitals, assign terrain, cities and production with the existing code.
+  3. Exactly `regions` land cells remain and become regions. The split
+     between the nations anchors them on the two land regions farthest apart
+     and gives each region to the nearer one, with some noise; the flat
+     map's west-east split left a nation in two pieces on most irregular
+     coasts. Capitals, terrain, cities and production use the existing code.
   4. Rivers: start on high ground near peaks or a mountain region and follow
      region borders downhill on the elevation field to the coast. Keep only
      borders between two land regions. Two or three rivers on a 30-region
-     map, scaled with size, each 3 to 6 borders long.
+     map, scaled with size, each up to 6 borders long. A river that cannot
+     reach the coast in 3 to 6 borders may end inland.
   5. Names for rivers and features come from the existing name generator,
      drawn from the same `rng`.
   6. Retry checks: land connected; each nation connected; the front has at
