@@ -183,8 +183,9 @@ They stay memoryless and deterministic and read only the briefing.
   empty.
 - Recon: aggressor and balanced fly the mission over the unseen region on
   their route toward the enemy capital. The turtle flies over the unseen
-  region that most threatens its border. They fly only when they can afford
-  it after builds, or when they are at the unit cap.
+  region that most threatens its border. They fly only with points their
+  builds could not use (held back by the unit cap or full cities). Changed in
+  part 5: spending every spare point on recon starved the turtle's builds.
 - The balanced leader's "clearly stronger" test uses believed enemy strength.
 - Canned messages as in choice 5, picked deterministically from the seed.
 

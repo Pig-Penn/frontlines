@@ -888,11 +888,11 @@ only.
   `orders_schema(briefing.static["fog"])`, `think`,
   `keep_alive`, and `options` with `num_ctx`, `num_predict`
   (`max_output_tokens`) and `temperature`.
-- **Reply allowance:** `max_output_tokens` defaults to 2048 with thinking off
-  and 4096 with it on.
+- **Reply allowance:** `max_output_tokens` defaults to 1536 with thinking off
+  and 4096 with it on (1536 since phase 2, so a fogged briefing fits 8192).
 - **Context size:** when `num_ctx` is not given, the leader takes the smallest
   of 8192, 16384 and 32768 that holds an estimate of the prompt (characters
-  / 2.5, plus 64) plus the reply allowance. The size only grows during a
+  / 2.75, plus 64) plus the reply allowance. The size only grows during a
   game and is shared by leaders using the same model and server, so the
   model is not reloaded between nations. A prompt that did not fit gives the
   miss `error: prompt did not fit the model's context` and moves later calls
@@ -1127,18 +1127,25 @@ the current view and last turn's recon, with no memory.
 
 They read only the briefing, keep no memory and stay deterministic.
 
-- They plan with `enemy_units` plus `last_seen`.
+- They plan with `enemy_units` plus `last_seen`, taking `last_seen` units at
+  face value (where and as strong as they were last seen).
 - An enemy region that is not visible and has no `last_seen` unit is assumed
-  to hold one full-strength infantry (two for the turtle).
-- Recon, only when affordable after builds or when at the unit cap:
-  aggressor and balanced target the first region not visible on their route
-  toward the enemy capital; the turtle targets the region not visible that is
-  nearest its border regions, ties by region id.
+  to hold one full-strength infantry (two for the turtle). Assumed units
+  count toward threats and odds, not toward believed enemy strength.
+- Recon, only with points the builds could not use: when this turn's builds
+  were held back by the unit cap or full cities rather than by money, and the
+  points left pay for it. Aggressor and balanced target the first region not
+  visible on the engine's route from their capital to the enemy capital; the
+  turtle targets the region not visible that is nearest its border regions,
+  ties by region id. No mission when no such region exists.
 - The balanced leader's "clearly stronger" test uses believed enemy strength
   (seen plus last seen).
-- Canned messages, picked with the leader's own rng: the aggressor threatens,
-  the balanced leader is terse, the turtle asks for calm. Some turns send
-  `null`.
+- Canned messages, picked with the leader's own rng (a separate stream,
+  `leader:<nation>:talk`, so fog-off play is unchanged): the aggressor
+  threatens, the balanced leader is terse, the turtle asks for calm. Some
+  turns send `null`.
+- With fog off they send no `recon` or `message` key and their orders are
+  phase 1's.
 
 ### 7.10 Viewer
 

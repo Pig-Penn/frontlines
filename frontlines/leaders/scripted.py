@@ -3,8 +3,11 @@
 A scripted leader reads only its ``Briefing`` dicts (never engine state) and
 returns a raw orders object, exactly as a model would, so its orders go
 through the same validation. It keeps no memory between turns: the same
-briefing and seed always give the same orders. Its only randomness comes from
-``model.rng_for(seed, briefing.turn, f"leader:{nation_id}")``.
+briefing and seed always give the same orders. Its plan's randomness comes
+from ``model.rng_for(seed, briefing.turn, f"leader:{nation_id}")``; with fog
+of war on, its canned message is drawn from a second stream,
+``f"leader:{nation_id}:talk"``, so the plan's draws are the same with fog on
+or off.
 
 Strategies:
 
@@ -24,6 +27,38 @@ Strategies:
 Every turn each unit gets a desired order; only units whose standing order
 differs from it are listed, so a unit thrown back from an attack does not
 keep attacking unless the plan still wants it to.
+
+Under fog of war (``situation["fog"]``, contracts 7.9) the leader plans with
+what it believes instead of the truth:
+
+- Enemy units it sees now (``enemy_units``) are taken as they are.
+- Remembered units (``last_seen``) are taken at face value: in the region and
+  at the strength they were last seen, however old the sighting (the
+  briefing drops sightings older than ``memory_turns``). The leader does not
+  guess where they went or how much they recovered.
+- An enemy region out of sight with no remembered unit is assumed to hold one
+  full-strength infantry (two for the turtle), so the unknown is not treated
+  as empty. These assumed units count toward threats and odds, never toward
+  the enemy's believed strength.
+- The balanced leader's "clearly stronger" test compares its own strength
+  with the enemy strength it believes in: seen now plus last seen.
+- Recon: flown only with points the builds could not use. That is, only
+  when this turn's builds were held back by the unit cap or by full cities,
+  not by money (running out of points, or stopping to save up for a unit),
+  and the points left after them pay for the mission. Spending leftover
+  change on recon while still buying units starved the turtle's builds in
+  playtests. Aggressor and balanced target the first region out
+  of sight on the route the engine would take from their capital to the
+  enemy's; the turtle targets the region out of sight nearest its border
+  regions, ties by region id. A region in sight is never a target (a mission
+  over it would reveal nothing new), and when nothing qualifies no mission is
+  flown. With more than one mission a turn, later targets skip regions an
+  earlier mission already covers.
+- One canned message per turn, or ``None`` on some turns: the aggressor
+  threatens, the balanced leader is terse, the turtle asks for calm.
+
+With fog off none of this runs: the orders are exactly phase 1's, with no
+``recon`` or ``message`` key.
 """
 
 from __future__ import annotations
@@ -54,6 +89,7 @@ class _Style:
     advantage: float           # strength ratio at which "auto" switches to staging
     probe_ratio: float = 0.0   # with a jammed front and no other attack, odds accepted ...
     probe_chance: float = 0.0  # ... this often, so a deadlocked front still sees fighting
+    unknown_prior: int = 1     # fog: full-strength infantry assumed in an unknown enemy region
 
 
 STYLES = {
@@ -74,8 +110,40 @@ STYLES = {
                      retake_only=True, reserves="reinforce",
                      build_weights=(("infantry", 8), ("artillery", 2), ("cavalry", 0),
                                     ("tank", 1)),
-                     advantage=float("inf")),
+                     advantage=float("inf"), unknown_prior=2),
 }
+
+# Canned messages under fog of war. "{capital}" is the enemy capital's name,
+# "{target}" the region this turn's attack goes for (else the enemy capital),
+# "{front}" one of this nation's border regions.
+MESSAGES = {
+    "aggressor": (
+        "Your lines are breaking. {target} is next.",
+        "Surrender {capital} while you still can.",
+        "We are coming for {capital}.",
+        "Every turn you wait costs you another region.",
+        "Our guns are already zeroed on {target}.",
+        "Pull back now or be buried where you stand.",
+    ),
+    "balanced": (
+        "Noted.",
+        "We hold {front}.",
+        "Our position is unchanged.",
+        "Proceed at your own risk.",
+        "No comment.",
+        "We are watching {front}.",
+    ),
+    "turtle": (
+        "We want no war. Stay on your side of {front}.",
+        "Let us both stand down.",
+        "We will defend our land, nothing more. Please, calm.",
+        "There is nothing for either of us to gain here.",
+        "Our only concern is our own border. Hold your fire.",
+        "Peace is still possible. Leave {front} alone.",
+    ),
+}
+# How often each strategy sends no message.
+QUIET = {"aggressor": 0.3, "balanced": 0.5, "turtle": 0.3}
 
 
 class ScriptedLeader:
@@ -92,7 +160,10 @@ class ScriptedLeader:
 
     def take_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
         rng = rng_for(self.seed, briefing.turn, f"leader:{self.nation_id}")
-        orders = _Planner(briefing, STYLES[self.strategy], self.strategy, rng).plan()
+        talk = None
+        if briefing.situation.get("fog"):
+            talk = rng_for(self.seed, briefing.turn, f"leader:{self.nation_id}:talk")
+        orders = _Planner(briefing, STYLES[self.strategy], self.strategy, rng, talk).plan()
         return LeaderResult(orders=orders)
 
 
@@ -101,11 +172,12 @@ class ScriptedLeader:
 # ---------------------------------------------------------------------------
 
 class _Planner:
-    def __init__(self, briefing: Briefing, style: _Style, strategy: str, rng):
+    def __init__(self, briefing: Briefing, style: _Style, strategy: str, rng, talk=None):
         self.b = briefing
         self.style = style
         self.strategy = strategy
         self.rng = rng
+        self.talk = talk     # message rng, fog only
         static, sit = briefing.static, briefing.situation
         self.me = static["nation"]["id"]
         self.enemy = static["enemy"]["id"]
@@ -117,7 +189,9 @@ class _Planner:
         self.rules = static["rules"]
         self.owners = sit["owners"]
         self.units = {u["id"]: u for u in sit["my_units"]}
-        self.enemy_units = sit["enemy_units"]
+        self.fog = bool(sit.get("fog"))
+        self.visible = set(sit.get("visible") or ()) if self.fog else set(self.regions)
+        self.enemy_units = self._believed_enemy_units() if self.fog else sit["enemy_units"]
 
         self.mine_in: dict[str, list[str]] = {}
         for u in sit["my_units"]:
@@ -139,6 +213,41 @@ class _Planner:
             self.occupancy[r] = len(ids)
         self.attacks: list[tuple[str, list[str]]] = []
         self.moved: list[str] = []
+        # Set by _builds: the points left after them, and whether money held
+        # them back (they ran out of points or stopped to save up), as opposed
+        # to the unit cap or a lack of city space.
+        self.points_left = 0
+        self.short_of_money = False
+        self.recon_targets: list[str] = []
+
+    # -- beliefs (fog of war) -----------------------------------------------
+
+    def _believed_enemy_units(self) -> list[dict]:
+        """Seen now, plus last seen at face value, plus the assumed garrison
+        of every enemy region out of sight with no remembered unit."""
+        sit = self.b.situation
+        believed = [dict(u) for u in sit["enemy_units"]]
+        known = set()
+        for u in sit.get("last_seen") or ():
+            if u["region"] in self.visible:
+                continue   # cannot happen in a real briefing: sighting overruled
+            believed.append({"id": u["id"], "type": u["type"], "region": u["region"],
+                             "strength": u["strength"], "max_strength": u.get("max_strength"),
+                             "order": None})
+            known.add(u["region"])
+        prior_type = "infantry" if "infantry" in self.types else min(
+            self.types, key=lambda t: (self.types[t]["cost"], t), default=None)
+        if prior_type is None:
+            return believed
+        most = self.types[prior_type].get("max_strength", 1)
+        for r in self.regions:
+            if (self.owners.get(r) == self.enemy and r not in self.visible
+                    and r not in known):
+                for i in range(self.style.unknown_prior):
+                    believed.append({"id": f"assumed:{r}:{i + 1}", "type": prior_type,
+                                     "region": r, "strength": float(most),
+                                     "max_strength": most, "order": None})
+        return believed
 
     # -- geometry -----------------------------------------------------------
 
@@ -280,11 +389,17 @@ class _Planner:
         for uid in self.units:
             self.desired.setdefault(uid, {"type": "hold"})
         builds = self._builds()
-        return {
+        if self.fog:
+            self.recon_targets = self._recon()
+        orders = {
             "unit_orders": self._unit_orders(),
             "builds": builds,
             "commentary": self._commentary(builds),
         }
+        if self.fog:
+            orders["recon"] = [{"region": r} for r in self.recon_targets]
+            orders["message"] = self._message()
+        return orders
 
     def _capital_threatened(self) -> bool:
         return any(self.enemy_in.get(n) for n in self.regions[self.my_capital]["neighbors"])
@@ -321,11 +436,15 @@ class _Planner:
         return held
 
     def _advantage(self) -> bool:
-        nations = self.b.situation["nations"]
+        sit = self.b.situation
+        nations = sit["nations"]
         mine = nations.get(self.me, {}).get("strength", 0)
-        theirs = nations.get(self.enemy, {}).get("strength", 0)
-        if theirs is None:   # hidden by fog of war: never "clearly stronger"
-            return False
+        if self.fog:
+            # The enemy's total is hidden: what it believes, seen plus last seen.
+            theirs = sum(u["strength"] for u in sit["enemy_units"]) + sum(
+                u["strength"] for u in sit.get("last_seen") or ())
+        else:
+            theirs = nations.get(self.enemy, {}).get("strength", 0)
         return mine >= self.style.advantage * max(theirs, 0.1)
 
     def _attack(self, free: set[str]) -> None:
@@ -506,17 +625,20 @@ class _Planner:
             choice = self._weighted(pool)
             cost = self.types[choice]["cost"]
             if cost > points:
+                self.short_of_money = True
                 if cost <= points + income:
                     break   # save up for it
                 affordable = [(t, w) for t, w in pool if self.types[t]["cost"] <= points]
                 if not affordable:
                     break
+                self.short_of_money = False
                 choice = self._weighted(affordable)
                 cost = self.types[choice]["cost"]
             points -= cost
             room -= 1
             space[city] -= 1
             bought.append((choice, city))
+        self.points_left = points
         merged: list[dict] = []
         for unit_type, city in bought:
             if merged and merged[-1]["unit_type"] == unit_type and merged[-1]["region"] == city:
@@ -533,6 +655,63 @@ class _Planner:
             if pick < 0:
                 return unit_type
         return pool[-1][0]
+
+    # -- recon and messages (fog of war) -------------------------------------
+
+    def _recon(self) -> list[str]:
+        """Recon targets for this turn (see the module docstring)."""
+        cost = int(self.rules.get("recon_cost", 8))
+        limit = int(self.rules.get("recon_per_turn", 1))
+        radius = int(self.rules.get("recon_radius", 1))
+        points = self.points_left
+        if self.short_of_money:
+            return []   # the points are wanted for units
+        if self.strategy == "turtle":
+            sources = self.border or self.my_regions
+            dist = self._multi_hops(sources)
+            candidates = sorted((r for r in self.regions if r not in self.visible and r in dist),
+                                key=lambda r: (dist[r], r))
+        else:
+            route = self._engine_route(self.my_capital, self.enemy_capital) or []
+            candidates = [r for r in route if r not in self.visible]
+        targets: list[str] = []
+        covered: set[str] = set()
+        for r in candidates:
+            if len(targets) >= limit or points < max(cost, 0):
+                break
+            if r in covered:
+                continue
+            targets.append(r)
+            points -= cost
+            covered |= {n for n, d in self._hops(r).items() if d <= radius}
+        return targets
+
+    def _multi_hops(self, sources: list[str]) -> dict[str, int]:
+        dist = {r: 0 for r in sources}
+        queue = deque(sorted(sources))
+        while queue:
+            current = queue.popleft()
+            for n in self.regions[current]["neighbors"]:
+                if n not in dist:
+                    dist[n] = dist[current] + 1
+                    queue.append(n)
+        return dist
+
+    def _message(self) -> str | None:
+        talk = self.talk
+        if talk is None or talk.random() < QUIET[self.strategy]:
+            return None
+        def pick(options):
+            return options[int(talk.random() * len(options))]
+
+        line = pick(MESSAGES[self.strategy])
+        names = {r: info.get("name", r) for r, info in self.regions.items()}
+        target = self.attacks[0][0] if self.attacks else self.enemy_capital
+        front = sorted(self.border)
+        return line.format(capital=names.get(self.enemy_capital, self.enemy_capital),
+                           target=names.get(target, target),
+                           front=names.get(pick(front), "our border") if front
+                           else "our border")
 
     # -- output -------------------------------------------------------------
 
@@ -565,6 +744,9 @@ class _Planner:
             for item in builds:
                 counts[item["unit_type"]] = counts.get(item["unit_type"], 0) + item["count"]
             parts.append("building " + ", ".join(f"{n} {t}" for t, n in counts.items()))
+        if self.recon_targets:
+            parts.append("recon over " + ", ".join(
+                self.regions[r].get("name", r) for r in self.recon_targets))
         if not parts:
             parts.append("holding positions")
         stance = {"aggressor": "pressing toward the enemy capital",
