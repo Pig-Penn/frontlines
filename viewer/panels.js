@@ -4,7 +4,7 @@
 
 import { h, s, clear, int, num, money, dateLabel, titleCase, plural, safeColor, clamp } from './util.js';
 import { renderDocuments } from './documents.js';
-import { describe, orderText, outcomeSentence, CATEGORY_TITLES, countByType } from './model.js';
+import { describe, orderText, outcomeSentence, CATEGORY_TITLES, countByType, buildingText } from './model.js';
 
 // ---- nation panels ----------------------------------------------------------
 
@@ -121,6 +121,7 @@ export function renderNationPanel(host, ctx) {
     ];
   }
   host.appendChild(h('dl', { class: 'stats' }, rows));
+  if (view.hasEconomy) host.appendChild(economyPanel(ctx, st, !!lens));
 
   // Tokens, cost, latency
   const u = (rec && rec.usage) || {};
@@ -156,6 +157,56 @@ export function renderNationPanel(host, ctx) {
   }
 }
 
+// ---- economy panel (phase 4; only when the turn file has the economy keys) -----
+
+/** A small line chart of one number per turn, over the turns loaded so far. */
+function sparkline(store, nid, cur, key, color) {
+  const W = 150, H = 34, padX = 3, padY = 4;
+  const last = Math.max(store.latest, 1);
+  const pts = [];
+  for (let n = 0; n <= last; n++) {
+    const sm = store.summaries.get(n);
+    const v = sm && sm.nations[nid] ? sm.nations[nid][key] : null;
+    if (typeof v === 'number') pts.push([n, v]);
+  }
+  const svg = s('svg', { class: 'spark', width: W, height: H, viewBox: `0 0 ${W} ${H}`, 'aria-hidden': 'true' });
+  if (!pts.length) return svg;
+  const max = Math.max(1, ...pts.map((p) => p[1]));
+  const x = (n) => padX + ((W - 2 * padX) * n) / last;
+  const y = (v) => padY + (H - 2 * padY) * (1 - v / max);
+  svg.appendChild(s('line', { class: 'grid', x1: padX, x2: W - padX, y1: H - padY, y2: H - padY }));
+  svg.appendChild(s('path', { class: 'line', stroke: color, d: pts.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)} ${y(p[1]).toFixed(1)}`).join('') }));
+  const here = pts.find((p) => p[0] === cur);
+  if (here) svg.appendChild(s('circle', { class: 'dot', cx: x(here[0]), cy: y(here[1]), r: 3, fill: color }));
+  return svg;
+}
+
+function economyPanel(ctx, st, hidden) {
+  const { model, store, view, nid } = ctx;
+  const box = h('div', { class: 'economy' }, h('div', { class: 'usage-h' }, 'Economy'));
+  if (hidden) {
+    box.appendChild(h('div', { class: 'eco-unk' }, 'Men, points and works are not known from here.'));
+    return box;
+  }
+  const color = safeColor(model.nationColor(nid));
+  const signed = (v) => (v === null || v === undefined ? '-' : '+' + int(v));
+  const line = (label, now, inc, key) => h('div', { class: 'eco-row' },
+    h('div', { class: 'eco-t' }, h('span', { class: 'eco-l' }, label),
+      h('span', { class: 'eco-v' }, now === null || now === undefined ? '-' : int(now)),
+      h('span', { class: 'eco-i' }, `${signed(inc)} a turn`)),
+    sparkline(store, nid, view.n, key, color));
+  box.appendChild(line('Men', st.manpower, st.manpowerIncome, 'mp'));
+  box.appendChild(line('Points', st.pp, st.income, 'pp'));
+  const works = st.works || [];
+  box.appendChild(h('div', { class: 'eco-q-h' }, `Construction${works.length ? ` (${works.length})` : ''}`));
+  box.appendChild(works.length
+    ? h('ul', { class: 'eco-q' }, works.map((w) => h('li', null,
+      h('span', null, `${buildingText(model, w.building)} at ${model.regionName(w.region)}`),
+      h('span', { class: 'eco-turns' }, `${w.turns_left} ${w.turns_left === 1 ? 'turn' : 'turns'}`))))
+    : h('div', { class: 'eco-none' }, 'Nothing under construction.'));
+  return box;
+}
+
 function wholeGame(store, nid) {
   const t = store.manifest.totals && store.manifest.totals.by_nation && store.manifest.totals.by_nation[nid];
   if (!t || typeof t !== 'object') return null;
@@ -172,7 +223,7 @@ function wholeGame(store, nid) {
 
 const TAGS = {
   move: 'MOVE', retreat: 'RETREAT', blocked: 'BLOCKED', battle: 'BATTLE', destroyed: 'LOST', capture: 'TAKEN',
-  order: 'ORDER', recon: 'RECON', message: 'MSG', build_started: 'BUILD', built: 'BUILT', build_delayed: 'DELAY', build_lost: 'LOST', income: 'INCOME', game_over: 'END',
+  order: 'ORDER', recon: 'RECON', message: 'MSG', build_started: 'BUILD', built: 'BUILT', construction_started: 'WORKS', construction_done: 'WORKS', construction_lost: 'LOST', rail_move: 'RAIL', recovery: 'RECOVER', build_delayed: 'DELAY', build_lost: 'LOST', income: 'INCOME', game_over: 'END',
 };
 
 function unitLine(model, view, id) {

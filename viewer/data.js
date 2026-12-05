@@ -19,7 +19,14 @@ export function summarizeTurn(turn) {
   const nations = {};
   const regions = state.regions || {};
   for (const id of Object.keys(state.nations || {})) {
-    nations[id] = { units: 0, strength: 0, regions: 0, pp: state.nations[id].production_points ?? 0 };
+    const ns = state.nations[id];
+    nations[id] = { units: 0, strength: 0, regions: 0, pp: ns.production_points ?? 0 };
+    // Economy keys (phase 4), kept only when the turn file has them.
+    if (ns.manpower !== undefined && ns.manpower !== null) {
+      nations[id].mp = ns.manpower;
+      nations[id].mpIncome = ns.manpower_income ?? null;
+      nations[id].income = ns.income ?? null;
+    }
   }
   for (const u of state.units || []) {
     const n = nations[u.nation] || (nations[u.nation] = { units: 0, strength: 0, regions: 0, pp: 0 });

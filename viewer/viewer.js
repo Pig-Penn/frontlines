@@ -227,6 +227,7 @@ class Game {
     const fog = view.hasBeliefs;
     $('viewbar').hidden = !fog;
     $('legend').querySelector('.lg-fog').hidden = !fog;
+    $('legend').querySelector('.lg-eco').hidden = !view.hasEconomy;
     const plan = this.plan();
     const sideOn = plan.length > 1;
     if (sideOn) this.ensureMapB();

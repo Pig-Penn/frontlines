@@ -53,6 +53,9 @@ const CAT = {
   unit_destroyed: 'fight', capture: 'fight', game_over: 'fight',
   unit_built: 'econ', build_delayed: 'econ', build_lost: 'econ', income: 'econ',
   recon: 'orders',
+  // Economy events (phase 4); absent from runs without the economy.
+  construction_started: 'econ', construction_lost: 'econ', construction_done: 'econ', recovery: 'econ',
+  rail_move: 'fight',
 };
 export const CATEGORY_TITLES = { orders: 'Orders issued', fight: 'The fighting', econ: 'Production and income', comms: 'Messages' };
 
@@ -101,6 +104,9 @@ export function buildTurnView(model, turn, prev) {
       pp: ns.production_points ?? null,
       income: ns.income ?? null,
       queue: (Array.isArray(state.build_queue) ? state.build_queue : []).filter((b) => b.nation === id),
+      manpower: ns.manpower ?? null,
+      manpowerIncome: ns.manpower_income ?? null,
+      works: (Array.isArray(state.construction_queue) ? state.construction_queue : []).filter((b) => b && b.nation === id),
     };
   }
 
@@ -119,6 +125,17 @@ export function buildTurnView(model, turn, prev) {
       }
     }
   }
+  // Phase 4: buildings and the construction queue, only when the turn file has them.
+  const buildings = isObj(state.buildings) ? state.buildings : null;
+  if (buildings) {
+    // Enemy buildings under fog: what each nation last saw, keyed by region.
+    for (const id of Object.keys(beliefs)) {
+      const raw = turn.beliefs[id] && turn.beliefs[id].buildings;
+      beliefs[id].buildings = new Map(Array.isArray(raw)
+        ? raw.filter((e) => e && typeof e.region === 'string' && isObj(e.buildings)).map((e) => [e.region, { b: e.buildings, seen: e.seen_turn }])
+        : []);
+    }
+  }
   const messages = record.messages && typeof record.messages === 'object' ? record.messages : null;
 
   const view = {
@@ -127,6 +144,7 @@ export function buildTurnView(model, turn, prev) {
     workspaces: isObj(turn.workspaces) ? turn.workspaces : null,
     prevWorkspaces: prev && isObj(prev.workspaces) ? prev.workspaces : null,
     beliefs, messages, hasBeliefs: Object.keys(beliefs).length > 0,
+    hasEconomy: !!buildings, buildings,
     state, record, owners, units, unitsByRegion, unitIndex, stats,
     outcome: state.outcome || null,
     items: [],
@@ -196,9 +214,25 @@ export function beliefView(model, view, nid) {
   }
   return {
     ...view, units, unitsByRegion, items: [],
+    ...(view.hasEconomy ? { buildings: beliefBuildings(view, b, nid) } : {}),
     fog: { nation: nid, visible: b.visible, recon: b.recon },
     believedEnemy: enemy,
   };
+}
+
+/** Buildings a nation can know of: its own regions' truth, the rest as last seen. */
+function beliefBuildings(view, b, nid) {
+  const out = {};
+  for (const [rid, kinds] of Object.entries(view.buildings || {})) if (view.owners[rid] === nid) out[rid] = kinds;
+  for (const [rid, e] of (b.buildings || new Map())) if (view.owners[rid] !== nid) out[rid] = e.b;
+  return out;
+}
+
+/** Short text for a building kind and level, e.g. "Fort 2". */
+export function buildingText(model, kind, level) {
+  const d = model.catalog.buildings && model.catalog.buildings[kind];
+  const name = (d && d.name) || titleCase(kind);
+  return level === undefined || level === null ? name : `${name} ${level}`;
 }
 
 /** The units a nation has in a region, grouped by type. */
@@ -261,7 +295,9 @@ export function describe(model, view, it) {
       const who = N(ev.to_owner);
       const lead = it.movers ? `${who}'s ${plural(it.movers, 'unit')} took` : `${who} took`;
       const cap = model.isCapital(ev.region);
-      return `${lead} ${R(ev.region)} from ${N(ev.from_owner)}${cap ? ` (the capital of ${N(cap)})` : ''}.`;
+      const lost = ev.buildings_lost && typeof ev.buildings_lost === 'object'
+        ? Object.entries(ev.buildings_lost).map(([k, n]) => `${buildingText(model, k).toLowerCase()} -${n}`).join(', ') : '';
+      return `${lead} ${R(ev.region)} from ${N(ev.from_owner)}${cap ? ` (the capital of ${N(cap)})` : ''}.${lost ? ` Buildings lost: ${lost}.` : ''}`;
     }
     case 'order': {
       const ids = ev.units || [];
@@ -271,7 +307,7 @@ export function describe(model, view, it) {
       return `${N(ev.nation)} ordered ${who} ${what}.`;
     }
     case 'build_started':
-      return `${N(ev.nation)} began building ${indef(ev.unit_type)} at ${R(ev.region)} (${ev.cost ?? '?'} points).`;
+      return `${N(ev.nation)} began building ${indef(ev.unit_type)} at ${R(ev.region)} (${ev.cost ?? '?'} points${ev.manpower ? `, ${ev.manpower} men` : ''}).`;
     case 'built':
       return `${N(ev.nation)}'s new ${ev.unit_type || 'unit'} ${ev.unit || ''} was completed at ${R(ev.region)}.`.replace('  ', ' ');
     case 'build_delayed':
@@ -283,7 +319,17 @@ export function describe(model, view, it) {
     case 'message':
       return `${N(it.nation)}: ${it.text}`;
     case 'income':
-      return `${N(ev.nation)} drew ${ev.amount ?? '?'} production points.`;
+      return `${N(ev.nation)} drew ${ev.amount ?? '?'} production points${ev.manpower !== undefined ? ` and ${ev.manpower} men` : ''}.`;
+    case 'construction_started':
+      return `${N(ev.nation)} began a ${buildingText(model, ev.building).toLowerCase()} at ${R(ev.region)} (${ev.cost ?? '?'} points).`;
+    case 'construction_done':
+      return `${N(ev.nation)} finished a ${buildingText(model, ev.building).toLowerCase()} at ${R(ev.region)} (level ${ev.level ?? '?'}).`;
+    case 'construction_lost':
+      return `${N(ev.nation)}'s ${buildingText(model, ev.building).toLowerCase()} under construction at ${R(ev.region)} was lost.`;
+    case 'rail_move':
+      return `${N(ev.nation)} sent ${plural((ev.units || []).length, 'unit')} by rail from ${R(ev.from)} to ${R(ev.to)}.`;
+    case 'recovery':
+      return `${N(ev.nation)}'s units regained ${num(ev.strength)} strength for ${ev.manpower ?? '?'} men.`;
     case 'game_over':
       return outcomeSentence(model, ev.outcome);
     default:

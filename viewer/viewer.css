@@ -193,7 +193,33 @@ svg.map.has-sea .sea { fill: #a9c4cc; }
 .badge-n { font-family: var(--mono); font-weight: 700; fill: var(--ink); }
 .tot { font-family: var(--mono); font-weight: 700; fill: var(--ink); }
 
-.arrows { pointer-events: none; }
+.arrows, .buildings { pointer-events: none; }
+.bld-plate { fill: var(--paper-2); fill-opacity: 0.95; stroke: var(--ink); }
+.bld-glyph { fill: var(--ink); }
+.bld-line { fill: none; stroke: var(--ink); }
+.bld-n { font-family: var(--mono); font-weight: 700; fill: var(--ink); }
+.bld.stale { opacity: 0.6; }
+.rail-case { fill: none; stroke: var(--ink); stroke-linecap: butt; }
+.rail-core { fill: none; stroke-linecap: butt; }
+.rail-ties { fill: none; stroke: var(--ink); stroke-linecap: butt; }
+.arrow.rail .rail-case, .arrow.rail .rail-core, .arrow.rail .rail-ties { animation: fadein 0.4s both; }
+.economy { margin-top: 12px; }
+.eco-row { margin-bottom: 4px; }
+.eco-t { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
+.eco-l { color: var(--ink-2); min-width: 44px; }
+.eco-v { font-family: var(--mono); font-weight: 700; }
+.eco-i { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); }
+.spark { display: block; max-width: 100%; }
+.spark .grid { stroke: var(--rule); stroke-dasharray: 2 3; }
+.spark .line { fill: none; stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round; }
+.spark .dot { stroke: var(--ink); stroke-width: 1; }
+.eco-q-h { font-size: 13px; color: var(--ink-2); margin-top: 6px; }
+.eco-q { list-style: none; margin: 2px 0 0; padding: 0; font-size: 12.5px; }
+.eco-q li { display: flex; justify-content: space-between; gap: 8px; }
+.eco-turns { font-family: var(--mono); color: var(--ink-3); }
+.eco-none, .eco-unk { font-size: 12.5px; font-style: italic; color: var(--ink-3); }
+.ev-rail_move .tag, .ev-construction_done .tag { color: var(--olive); font-weight: 700; }
+.ev-construction_lost .tag { color: #6a1a10; }
 .shaft-case { fill: none; stroke: var(--paper-2); stroke-opacity: 0.85; stroke-linecap: round; }
 .shaft { fill: none; stroke-linecap: round; }
 .draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 0.6s ease-out forwards; }
@@ -378,7 +404,7 @@ details.ev-battle summary { cursor: pointer; }
   position: absolute; right: 8px; top: 8px; z-index: 2; padding: 2px 9px; background: var(--band); color: var(--brass);
   font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; border: 1px solid var(--ink); pointer-events: none;
 }
-.viewbar[hidden], .maptag[hidden], .mapframe[hidden], .lg-col[hidden] { display: none; }
+.lg-eco[hidden], .viewbar[hidden], .maptag[hidden], .mapframe[hidden], .lg-col[hidden] { display: none; }
 .fog-wash { stroke: none; pointer-events: none; }
 .recon-case { fill: none; stroke: var(--paper-2); stroke-opacity: 0.6; stroke-linejoin: round; pointer-events: none; }
 .recon-ring { fill: none; stroke: #7a2a1c; stroke-opacity: 0.85; stroke-linejoin: round; pointer-events: none; }

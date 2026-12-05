@@ -132,10 +132,11 @@ export class MapView {
     this.gFront = s('g', { class: 'front' });
     this.gHl = s('g', { class: 'hl' });
     this.gLabels = s('g', { class: 'labels' });
+    this.gBuildings = s('g', { class: 'buildings' });
     this.gArrows = s('g', { class: 'arrows' });
     this.gTrays = s('g', { class: 'trays' });
     this.gMarks = s('g', { class: 'marks' });
-    this.svg.append(this.gRegions, this.gFeatures, this.gCoast, this.gFog, this.gLinks, this.gRivers, this.gFront, this.gHl, this.gLabels, this.gArrows, this.gTrays, this.gMarks);
+    this.svg.append(this.gRegions, this.gFeatures, this.gCoast, this.gFog, this.gLinks, this.gRivers, this.gFront, this.gHl, this.gLabels, this.gBuildings, this.gArrows, this.gTrays, this.gMarks);
     this.svg.appendChild(this._neatline());
 
     const graph = this.geom.mode === 'graph';
@@ -419,8 +420,9 @@ export class MapView {
     }
 
     this._renderFog(view);
-    clear(this.gArrows); clear(this.gTrays); clear(this.gMarks);
+    clear(this.gArrows); clear(this.gTrays); clear(this.gMarks); clear(this.gBuildings);
     this._renderTrays(view);
+    this._renderBuildings(view);
     this._renderLabels(view);
     this._renderAction(view);
   }
@@ -475,6 +477,36 @@ export class MapView {
           l.marker.appendChild(s('circle', { class: 'city-dot', cx: mx, cy: my, r: 1.7 * k }));
         }
       }
+    }
+  }
+
+  /** A small plate per region with buildings (economy runs only): glyph and level per kind. */
+  _renderBuildings(view) {
+    if (!view.buildings || typeof view.buildings !== 'object') return;
+    const k = this.k, cat = this.model.catalog.buildings || {};
+    const order = ['fort', 'factory', 'rail'];
+    for (const rid of Object.keys(view.buildings).sort()) {
+      const c = this.geom.centers[rid];
+      const kinds = view.buildings[rid];
+      if (!c || !kinds || typeof kinds !== 'object') continue;
+      const list = Object.keys(kinds).filter((n) => Number(kinds[n]) > 0)
+        .sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || (a < b ? -1 : 1));
+      if (!list.length) continue;
+      const pw = 28 * k, ph = 16 * k, gap = 2 * k;
+      const total = list.length * pw + (list.length - 1) * gap;
+      const stale = !!(view.fog && !view.fog.visible.has(rid) && view.owners[rid] !== view.fog.nation);
+      const g = s('g', { class: 'bld' + (stale ? ' stale' : ''), 'data-bld': rid });
+      list.forEach((kind, i) => {
+        const x = c[0] - total / 2 + i * (pw + gap), y = c[1] - 56 * k;
+        const sub = s('g', { transform: `translate(${x} ${y})` });
+        sub.appendChild(s('rect', { class: 'bld-plate', width: pw, height: ph, rx: 2.4 * k, 'stroke-width': 1 * k }));
+        sub.appendChild(buildingGlyph(kind, 3 * k, 4 * k, k * 1.1));
+        sub.appendChild(s('text', { class: 'bld-n', x: pw - 3.5 * k, y: ph - 3.6 * k, 'font-size': 11.5 * k, 'text-anchor': 'end' }, String(kinds[kind])));
+        const def = cat[kind];
+        sub.appendChild(s('title', null, `${this.model.regionName(rid)}: ${(def && def.name) || kind} level ${kinds[kind]}${stale ? ' (as last seen)' : ''}`));
+        g.appendChild(sub);
+      });
+      this.gBuildings.appendChild(g);
     }
   }
 
@@ -608,6 +640,26 @@ export class MapView {
       this.gArrows.appendChild(grp);
     }
 
+    // Rail moves (economy runs): a railway line from origin to target.
+    for (const it of view.items) {
+      if (it.kind !== 'rail_move') continue;
+      const ev = it.ev, a = C(ev.from), b = C(ev.to);
+      if (!a || !b) continue;
+      const col = safeColor(model.nationColor(ev.nation));
+      const g = arrowGeometry(a, b, 0, 20 * k, 26 * k);
+      const d = `M${g.p0[0]} ${g.p0[1]}L${g.p2[0]} ${g.p2[1]}`;
+      const cnt = Math.max(1, (ev.units || []).length);
+      const grp = s('g', { class: 'arrow rail', 'data-seq': it.seq });
+      grp.appendChild(s('path', { class: 'rail-case', d, 'stroke-width': 6.4 * k }));
+      grp.appendChild(s('path', { class: 'rail-core', d, stroke: col, 'stroke-width': 3.4 * k }));
+      grp.appendChild(s('path', { class: 'rail-ties', d, 'stroke-width': 6.4 * k, 'stroke-dasharray': `${1.8 * k} ${6.2 * k}` }));
+      grp.appendChild(s('path', { class: 'head', d: headPath(g.p2, g.ang, 10 * k, 0.62), fill: col, 'stroke-width': 1 * k }));
+      grp.appendChild(s('circle', { class: 'cnt', cx: g.mid[0], cy: g.mid[1], r: 6.4 * k, stroke: col, 'stroke-width': 1.3 * k }));
+      grp.appendChild(s('text', { class: 'cnt-n', x: g.mid[0], y: g.mid[1] + 3.3 * k, 'font-size': 9 * k, 'text-anchor': 'middle' }, String(cnt)));
+      grp.appendChild(s('title', null, `${model.nationName(ev.nation)}: by rail ${model.regionName(ev.from)} to ${model.regionName(ev.to)} (${cnt})`));
+      this.gArrows.appendChild(grp);
+    }
+
     const destroyedAt = new Map();
     for (const it of view.items) {
       if (it.kind === 'destroyed') {
@@ -684,6 +736,17 @@ export class MapView {
   }
 }
 
+/** A building glyph about 9 by 8 units, drawn at (x, y). */
+function buildingGlyph(kind, x, y, k) {
+  const t = `translate(${x} ${y}) scale(${k})`;
+  if (kind === 'fort') return s('path', { class: 'bld-glyph', transform: t, d: 'M0 8V2.5H2V4H3.5V2.5H5.5V4H7V2.5H9V8Z' });
+  if (kind === 'factory') return s('path', { class: 'bld-glyph', transform: t, d: 'M0 8V3.6L3 5.6V3.6L6 5.6V0.4H8V8Z' });
+  if (kind === 'rail') {
+    return s('path', { class: 'bld-line', transform: t, 'stroke-width': 1.1, d: 'M0 1.8H9M0 6.4H9M2 0.2V8M5 0.2V8M8 0.2V8' });
+  }
+  return s('text', { class: 'bld-n', transform: t, x: 0, y: 8, 'font-size': 9 }, String(kind).charAt(0).toUpperCase());
+}
+
 function battleTitle(model, ev) {
   const where = ev.kind === 'clash' ? `Clash near ${model.regionName(ev.region)}` : `Battle at ${model.regionName(ev.region)}`;
   return `${where}: ${model.nationName(ev.attacker)} vs ${model.nationName(ev.defender)} - ${ev.result}${ev.river === true ? ' (river crossing)' : ''}`;
@@ -751,11 +814,25 @@ export function buildLegend(el, model, h) {
   if (kinds.has('lake')) {
     geoRows.push(row('Lake', s('rect', { x: 1, y: 1, width: 28, height: 16, rx: 6, fill: SEA, stroke: INK, 'stroke-width': 0.8 })));
   }
+  const bcat = (model.catalog && model.catalog.buildings) || {};
+  const bnames = (kind) => (bcat[kind] && bcat[kind].name) || kind;
+  const bsw = (kind) => row(bnames(kind), s('g', null,
+    s('rect', { x: 1, y: 2, width: 26, height: 14, rx: 2.4, fill: PAPER, stroke: INK, 'stroke-width': 1 }),
+    buildingGlyph(kind, 4, 5, 1),
+    s('text', { x: 24, y: 13.6, 'font-size': 10, 'text-anchor': 'end', fill: INK, 'font-family': 'monospace', 'font-weight': 700 }, '1')));
   el.append(
     defs,
     h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Terrain'),
       ['plains', 'forest', 'hills', 'mountains', 'urban'].map(tsw)),
     geoRows.length ? h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Geography'), geoRows) : null,
+    h('div', { class: 'lg-col lg-eco', hidden: true }, h('div', { class: 'lg-h' }, 'Buildings'),
+      ['fort', 'factory', 'rail'].map(bsw),
+      row('By rail', s('g', null,
+        s('path', { d: 'M2 9H22', stroke: INK, 'stroke-width': 6 }),
+        s('path', { d: 'M2 9H22', stroke: '#4a5a6a', 'stroke-width': 3.4 }),
+        s('path', { d: 'M2 9H22', stroke: INK, 'stroke-width': 6, 'stroke-dasharray': '1.8 6.2' }),
+        s('path', { d: 'M20 4L28 9L20 14Z', fill: '#4a5a6a', stroke: INK, 'stroke-width': 1 }))),
+      h('div', { class: 'lg-note' }, 'The number is the level.')),
     h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Units'), unitTypes.map(unitSw)),
     h('div', { class: 'lg-col lg-fog', hidden: true }, h('div', { class: 'lg-h' }, 'Fog of war'),
       row('Not visible', s('g', null,
