@@ -783,3 +783,292 @@ def test_scripted_leader_does_not_import_anthropic():
                           capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "ok"
+
+
+# ---------------------------------------------------------------------------
+# Supply lines (phase 4 stage C, contracts 12.8)
+#
+# The unit tests build a stage A economy briefing (``eco_briefing`` from
+# ``test_scripted_economy``) and add the keys pinned in contracts 12.7 by hand
+# (``add_supply_keys``), filled from ``frontlines.supply``, so they test the
+# leader against the contract alone. The game through the runner at the end is
+# skipped unless ``build_briefing`` writes ``static["supply"]``.
+# ---------------------------------------------------------------------------
+
+def add_supply_keys(briefing, state, game_map):
+    """Add the 12.7 keys to a briefing in place, from ``frontlines.supply``."""
+    from frontlines.model import SUPPLY_RULE_DEFAULTS
+    from frontlines.supply import cut_off_all, out_of_supply_units
+    catalog = load_default_catalog()
+    static, sit = briefing.static, briefing.situation
+    static["supply"] = True
+    for key in SUPPLY_RULE_DEFAULTS:
+        static["rules"][key] = catalog.rule(key)
+    sit["cut_off"] = cut_off_all(state, game_map)
+    out = out_of_supply_units(state, game_map)
+    for unit in sit["my_units"] + sit["enemy_units"]:
+        if unit["id"] in out:
+            unit["out_of_supply"] = True
+    return briefing
+
+
+def eco(state, game_map, nation, **kwargs):
+    from test_scripted_economy import eco_briefing    # it imports this module
+    return eco_briefing(state, game_map, nation, **kwargs)
+
+
+def supply_briefing(state, game_map, nation, **kwargs):
+    return add_supply_keys(eco(state, game_map, nation, **kwargs), state, game_map)
+
+
+def supply_orders(briefing, strategy, seed=1):
+    from test_scripted_economy import check_valid
+    orders = ScriptedLeader(strategy, briefing.nation_id, seed).take_turn(briefing, 30.0).orders
+    check_valid(briefing, orders)
+    commentary = orders["commentary"]
+    assert 0 < len(commentary) <= 500 and commentary.count(".") == 1
+    return orders
+
+
+# Fixture map with Ardenia's r10 cut off (Valmark holds r06 and r09; its r09,
+# between r05 and r10, is cut off too):
+#
+#     r01 r02 | r03 r04
+#     r05 |r06| r07 r08
+#    |r09|r10 | r11 r12
+POCKET_OWNERS = {"r01": "ardenia", "r02": "ardenia", "r05": "ardenia", "r10": "ardenia",
+                 "r03": "valmark", "r04": "valmark", "r06": "valmark", "r07": "valmark",
+                 "r08": "valmark", "r09": "valmark", "r11": "valmark", "r12": "valmark"}
+
+
+def pocket_state(game_map, pocket_units, defenders=None, owners=None, points=500):
+    units = [("ardenia", "infantry", "r05", None), ("ardenia", "infantry", "r02", None)]
+    units += [("ardenia", t, "r10", s) for t, s in pocket_units]
+    units += defenders if defenders is not None else [
+        ("valmark", "infantry", "r06", None), ("valmark", "infantry", "r09", None),
+        ("valmark", "infantry", "r07", None), ("valmark", "infantry", "r08", None)]
+    return hand_state(game_map, units, points=points, owners=owners or POCKET_OWNERS)
+
+
+def test_supply_briefing_marks_the_pocket(run):
+    game_map = run[0]
+    state = pocket_state(game_map, [("infantry", None)])
+    briefing = supply_briefing(state, game_map, "ardenia")
+    assert briefing.situation["cut_off"] == {"ardenia": ["r10"], "valmark": ["r09"]}
+    marked = [u["id"] for u in briefing.situation["my_units"] if u.get("out_of_supply")]
+    assert marked == [u.id for u in state.units_in("r10", "ardenia")]
+
+
+@pytest.mark.parametrize("strategy", STRATEGIES)
+def test_no_builds_or_constructions_in_an_own_pocket(run, strategy):
+    game_map = run[0]
+    state = pocket_state(game_map, [("infantry", None)])
+    # Rich: the builds fill the cities, the pocket city r10 too without supply.
+    plain = supply_orders(eco(state, game_map, "ardenia", men=500), strategy)
+    assert "r10" in {b["region"] for b in plain["builds"]}
+    keyed = supply_orders(supply_briefing(state, game_map, "ardenia", men=500), strategy)
+    assert keyed["builds"] and "r10" not in {b["region"] for b in keyed["builds"]}
+    # No men: the points go to buildings, never in the pocket.
+    poor = supply_orders(supply_briefing(state, game_map, "ardenia", men=0, men_income=0),
+                         strategy)
+    assert poor["construct"], strategy
+    assert "r10" not in {c["region"] for c in poor["construct"]}
+    if strategy == "turtle":
+        # Without supply the turtle forts its border, r10 among it.
+        before = supply_orders(eco(state, game_map, "ardenia", men=0, men_income=0), strategy)
+        assert "r10" in {c["region"] for c in before["construct"]}
+
+
+@pytest.mark.parametrize("strategy", STRATEGIES)
+def test_a_cut_off_unit_moves_toward_supply(run, strategy):
+    # Ardenia also holds r11: the pocket is r10 and r11. The unit in r11 steps
+    # to r10, the pocket region nearest Ardenia's supplied land.
+    game_map = run[0]
+    owners = dict(POCKET_OWNERS, r11="ardenia")
+    state = hand_state(game_map, [
+        ("ardenia", "infantry", "r05", None), ("ardenia", "infantry", "r02", None),
+        ("ardenia", "infantry", "r11", None),
+        ("valmark", "infantry", "r06", None), ("valmark", "infantry", "r09", None),
+        ("valmark", "infantry", "r07", None), ("valmark", "infantry", "r08", None),
+        ("valmark", "infantry", "r12", None)], points=0, owners=owners)
+    briefing = supply_briefing(state, game_map, "ardenia")
+    assert briefing.situation["cut_off"]["ardenia"] == ["r10", "r11"]
+    orders = supply_orders(briefing, strategy)
+    assert targets_of(orders)["u3"] == "r10"
+    assert "breaking out of r11" in orders["commentary"]
+
+
+@pytest.mark.parametrize("strategy", STRATEGIES)
+def test_a_pocket_attacks_its_way_out_when_the_odds_allow(run, strategy):
+    game_map = run[0]
+    pocket = [("infantry", None), ("infantry", None), ("artillery", None)]
+    # r09 is weakly held, r06 well: the pocket attacks r09, every unit going.
+    weak = [("valmark", "infantry", "r09", 3.0), ("valmark", "infantry", "r06", None),
+            ("valmark", "infantry", "r06", None), ("valmark", "infantry", "r08", None)]
+    state = pocket_state(game_map, pocket, weak)
+    orders = supply_orders(supply_briefing(state, game_map, "ardenia"), strategy)
+    ids = [u.id for u in state.units_in("r10", "ardenia")]
+    assert {targets_of(orders).get(uid) for uid in ids} == {"r09"}
+    assert "attacking r09" in orders["commentary"]
+    # Both ways out are strongly held: the pocket holds.
+    strong = [("valmark", t, r, None) for r in ("r06", "r09")
+              for t in ("infantry", "infantry", "tank")] + [("valmark", "infantry", "r08", None)]
+    state = pocket_state(game_map, pocket, strong)
+    orders = supply_orders(supply_briefing(state, game_map, "ardenia"), strategy)
+    assert not set(targets_of(orders)) & {u.id for u in state.units_in("r10", "ardenia")}
+
+
+@pytest.mark.parametrize("strategy", ["aggressor", "balanced"])
+def test_a_breakout_and_a_relief_attack_are_one_attack(run, strategy):
+    # The pocket in r10 breaks out into weak r09 (capacity 3), which Ardenia
+    # can also reach from r05: units from r05 join the same attack, never
+    # past r09's capacity, and r09 is named once.
+    game_map = run[0]
+    state = pocket_state(game_map, [("infantry", None)], [
+        ("valmark", "infantry", "r09", 2.0), ("valmark", "infantry", "r06", None),
+        ("valmark", "infantry", "r06", None), ("valmark", "infantry", "r08", None)])
+    for _ in range(4):
+        state.new_unit("ardenia", "infantry", "r05", load_default_catalog())
+    briefing = supply_briefing(state, game_map, "ardenia")
+    p = planner(briefing, strategy)
+    orders = p.plan()
+    targets = [t for t, _ in p.attacks]
+    assert len(targets) == len(set(targets)) and "r09" in targets
+    into = [uid for uid, t in targets_of(orders).items() if t == "r09"]
+    assert "u3" in into and any(state.units[uid].region == "r05" for uid in into)
+    assert len(into) <= game_map.regions["r09"].capacity
+    assert orders["commentary"].count("r09") == 1
+
+
+def test_out_of_supply_units_count_for_less_in_the_odds(run):
+    game_map = run[0]
+    state = pocket_state(game_map, [("infantry", None), ("artillery", None)])
+    plain = planner(eco(state, game_map, "ardenia"), "aggressor")
+    keyed = planner(supply_briefing(state, game_map, "ardenia"), "aggressor")
+    mult = keyed.rules["supply_combat_mult"]
+    pocket = [keyed.units[uid] for uid in keyed.mine_in["r10"]]
+    for unit in pocket:
+        assert keyed._attack_value(unit, "r09") == pytest.approx(
+            plain._attack_value(unit, "r09") * mult)
+    assert keyed._odds(pocket, "r09") < plain._odds(pocket, "r09")
+    # A unit in supply is valued as before.
+    home = keyed.units[keyed.mine_in["r05"][0]]
+    assert keyed._attack_value(home, "r06") == plain._attack_value(home, "r06")
+
+
+# Fixture map with Valmark's r03 cut off (Ardenia holds r04 and r07):
+#
+#     r01 r02 |r03| r04
+#     r05 r06  r07 | r08
+#     r09 r10 | r11 r12
+ENEMY_POCKET_OWNERS = dict(POCKET_OWNERS, r06="ardenia", r09="ardenia", r04="ardenia",
+                           r07="ardenia")
+
+
+def test_an_enemy_pocket_is_preferred_as_a_target(run):
+    game_map = run[0]
+    state = hand_state(game_map, [
+        ("ardenia", "infantry", "r05", None), ("ardenia", "infantry", "r06", None),
+        ("ardenia", "infantry", "r07", None), ("ardenia", "infantry", "r07", None),
+        ("ardenia", "infantry", "r10", None),
+        ("valmark", "infantry", "r03", None), ("valmark", "infantry", "r03", None),
+        ("valmark", "infantry", "r11", None), ("valmark", "infantry", "r08", None),
+        ("valmark", "infantry", "r12", None)], owners=ENEMY_POCKET_OWNERS)
+    briefing = supply_briefing(state, game_map, "ardenia")
+    assert briefing.situation["cut_off"]["valmark"] == ["r03"]
+    # Balanced, weakest first: r03 (two infantry on mountains) came last.
+    assert planner(eco(state, game_map, "ardenia"), "balanced")._attack_targets()[-1] == "r03"
+    assert planner(briefing, "balanced")._attack_targets()[0] == "r03"
+    # The aggressor still goes for the capital first, then the pocket.
+    assert planner(eco(state, game_map, "ardenia"), "aggressor")._attack_targets()[:2] != \
+        ["r08", "r03"]
+    assert planner(briefing, "aggressor")._attack_targets()[:2] == ["r08", "r03"]
+    # The turtle only retakes; nothing changes for it.
+    assert planner(briefing, "turtle")._attack_targets() == \
+        planner(eco(state, game_map, "ardenia"), "turtle")._attack_targets()
+    # The pocket's defenders count for less in the odds.
+    p, q = planner(eco(state, game_map, "ardenia"), "balanced"), planner(briefing, "balanced")
+    attackers = [p.units[uid] for uid in p.mine_in["r07"]]
+    assert q._odds(attackers, "r03") > p._odds(attackers, "r03")
+    assert q._odds(attackers, "r11") == p._odds(attackers, "r11")
+
+
+def test_an_attack_that_would_cut_enemy_regions_off_is_preferred():
+    # Grid map, Ardenia columns 1-3, Valmark 4-6 (capital r18). Valmark holds
+    # r03 (row 1, column 3) and Ardenia r10 (row 2, column 4): Valmark's r03
+    # hangs on r04 alone, so taking r04 would cut r03 off.
+    game_map = grid_map()
+    owners = {rid: r.owner for rid, r in game_map.regions.items()}
+    owners["r03"], owners["r10"] = "valmark", "ardenia"
+    state = hand_state(game_map, [
+        ("ardenia", "infantry", "r13", None), ("ardenia", "infantry", "r10", None),
+        ("ardenia", "infantry", "r09", None),
+        ("valmark", "infantry", "r04", None), ("valmark", "infantry", "r04", None),
+        ("valmark", "infantry", "r18", None), ("valmark", "infantry", "r11", None)],
+        owners=owners)
+    briefing = supply_briefing(state, game_map, "ardenia")
+    assert briefing.situation["cut_off"] == {"ardenia": [], "valmark": []}
+    q = planner(briefing, "balanced")
+    assert q._would_cut("r04") == 1
+    assert q._would_cut("r11") == 0 and q._would_cut("r18") == 0 and q._would_cut("r03") == 0
+    for strategy in ("aggressor", "balanced"):
+        assert planner(eco(state, game_map, "ardenia"), strategy)._attack_targets()[0] != "r04"
+        assert planner(briefing, strategy)._attack_targets()[0] == "r04", strategy
+
+
+def test_supply_keys_are_ignored_without_static_supply(run):
+    game_map = run[0]
+    state = pocket_state(game_map, [("infantry", None), ("artillery", None)])
+    for strategy in STRATEGIES:
+        for men in (0, 500):
+            plain = supply_orders(eco(state, game_map, "ardenia", men=men), strategy)
+            keyed = supply_briefing(state, game_map, "ardenia", men=men)
+            del keyed.static["supply"]
+            assert supply_orders(keyed, strategy) == plain
+        # Economy off: no supply either, even with the keys.
+        catalog = load_default_catalog()
+        off = build_briefing(state, game_map, catalog, Settings(seed=1), "ardenia", None)
+        before = ScriptedLeader(strategy, "ardenia", 1).take_turn(off, 30.0).orders
+        add_supply_keys(off, state, game_map)
+        del off.static["rules"]["supply_combat_mult"]
+        off.static["supply"] = True
+        assert ScriptedLeader(strategy, "ardenia", 1).take_turn(off, 30.0).orders == before
+
+
+def _supply_supported() -> bool:
+    try:
+        game_map = generate_map(4, 12, economy=True)
+        catalog = load_default_catalog()
+        settings = Settings(seed=4, economy=True, supply=True)
+        state = initial_state(game_map, catalog, settings)
+        briefing = build_briefing(state, game_map, catalog, settings,
+                                  game_map.nations[0].id, None)
+        return briefing.static.get("supply") is True and "cut_off" in briefing.situation
+    except Exception:
+        return False
+
+
+@pytest.mark.skipif(not _supply_supported(),
+                    reason="the briefing does not write the supply keys yet (contracts 12.7)")
+@pytest.mark.parametrize("seed,pair,fog", [(6, ("aggressor", "turtle"), False),
+                                           (7, ("turtle", "balanced"), False),
+                                           (3, ("aggressor", "aggressor"), True)])
+def test_a_supply_game_has_no_rejections(tmp_path, seed, pair, fog):
+    """Whole games with supply on: pockets form (these seeds were picked for
+    that), and no order is ever rejected, cut-off builds included."""
+    game_map = generate_map(seed, 20, economy=True)
+    settings = Settings(seed=seed, max_turns=20, economy=True, supply=True, fog=fog)
+    first, second = (nation.id for nation in game_map.nations)
+    specs = {first: {"kind": "scripted", "strategy": pair[0]},
+             second: {"kind": "scripted", "strategy": pair[1]}}
+    run_dir = create_run(tmp_path, "g", game_map, load_default_catalog(), settings, specs)
+    manifest = run_game(run_dir, {nid: make_leader(spec, nid, seed)
+                                  for nid, spec in specs.items()})
+    cuts = 0
+    for n in range(1, manifest["latest_turn"] + 1):
+        turn = run_dir.read_turn(n)
+        record = turn["record"]
+        assert record["rejections"] == {first: [], second: []}, (n, record["rejections"])
+        assert "cut_off" in turn["state"]
+        cuts += sum(1 for event in record["events"] if event["type"] == "supply_cut")
+    assert cuts > 0

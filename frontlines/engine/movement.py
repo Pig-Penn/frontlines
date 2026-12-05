@@ -33,6 +33,12 @@ Economy (contracts 10.6 steps 3 and 4), only when ``state.economy`` is true
   know is kept.
 
 With the economy off none of this happens and the events are as before.
+
+Supply (contracts 12.5 step 3): ``run_movement_phase`` takes a keyword-only
+``out_of_supply`` set of unit ids and passes it unchanged to every battle,
+assault or clash. The caller computes it once, from the state at the start of
+the turn, so a unit keeps that status while it moves and fights; this module
+never works out supply itself. The default empty set changes nothing.
 """
 
 from __future__ import annotations
@@ -127,11 +133,12 @@ class _Phase:
     """Bookkeeping for one movement phase."""
 
     def __init__(self, state: GameState, game_map: GameMap, catalog: Catalog,
-                 rng: random.Random):
+                 rng: random.Random, out_of_supply: frozenset[str] = frozenset()):
         self.state = state
         self.map = game_map
         self.catalog = catalog
         self.rng = rng
+        self.out_of_supply = out_of_supply
         self.events: list[dict] = []
         self.fought: set[str] = set()
         self.moves_left = {
@@ -197,7 +204,7 @@ class _Phase:
         result = resolve_battle(attackers, defenders, self.map.regions[region_id],
                                 self.catalog, self.rng, kind,
                                 1 if kind == "clash" else len(origins), crossers,
-                                fort_mult=fort_mult)
+                                fort_mult=fort_mult, out_of_supply=self.out_of_supply)
         if kind == "clash":
             if result.attacker_won:
                 outcome, winner = "attacker_won", attacker_nation
@@ -443,14 +450,17 @@ class _Phase:
 
 
 def run_movement_phase(state: GameState, game_map: GameMap, catalog: Catalog,
-                       rng: random.Random) -> tuple[list[dict], set[str]]:
+                       rng: random.Random, *,
+                       out_of_supply: frozenset[str] = frozenset()
+                       ) -> tuple[list[dict], set[str]]:
     """Play the movement and combat phase (section 5 step 2). Mutates
     ``state``: unit positions, strengths, orders, ``owners``, and removes
     destroyed units. Returns (events, ids of units that fought this turn,
-    including units destroyed in battle)."""
+    including units destroyed in battle). ``out_of_supply``: the ids of the
+    units that fight at ``supply_combat_mult`` (contracts 12.5)."""
     if not state.units:
         return [], set()
-    phase = _Phase(state, game_map, catalog, rng)
+    phase = _Phase(state, game_map, catalog, rng, frozenset(out_of_supply))
     ticks = max(catalog.units[unit.type].speed for unit in state.units.values())
     for tick in range(1, ticks + 1):
         phase.run_tick(tick)

@@ -11,6 +11,16 @@ Clashes ignore it.
 Forts (contracts 10.6 step 3): in an assault, the defenders' power is also
 multiplied by ``fort_mult``, after the terrain ``defense_mult``. Clashes
 ignore it. The default 1.0 leaves every number as it was before forts.
+
+Supply (contracts 12.5 step 3): each living unit whose id is in
+``out_of_supply`` has its own term, attack or defense, in an assault or a
+clash, multiplied by ``supply_combat_mult``. That is the last of the unit's
+own factors (after the river factor for an attacker) and comes before the
+side's flank, terrain and fort multipliers. A unit not in the set skips the
+multiplication entirely, so its term is the same float as before stage C,
+and the default empty set leaves every number unchanged. The caller decides
+who is out of supply (the start-of-turn status); this module does not know
+about maps or capitals.
 """
 
 from __future__ import annotations
@@ -46,23 +56,28 @@ def _total(units: list[Unit]) -> float:
 def _power(units: list[Unit], catalog: Catalog, region: Region, kind: str,
            attacking: bool, origin_count: int,
            river_crossers: frozenset[str] = frozenset(),
-           fort_mult: float = 1.0) -> float:
+           fort_mult: float = 1.0,
+           out_of_supply: frozenset[str] = frozenset()) -> float:
     rules = catalog.rules
     power = 0.0
     for unit in _living(units):
         unit_type = catalog.units[unit.type]
         frac = unit.strength / unit_type.max_strength
         if kind == "clash":
-            power += unit_type.attack * frac
+            term = unit_type.attack * frac
         elif attacking:
             term = unit_type.attack * frac * unit_type.terrain_attack.get(region.terrain, 1.0)
             if unit.id in river_crossers:
                 # Multiplied last, and only for crossers, so every other term
                 # is computed exactly as before rivers existed.
                 term *= catalog.rule("river_attack_mult")
-            power += term
         else:
-            power += unit_type.defense * frac
+            term = unit_type.defense * frac
+        if unit.id in out_of_supply:
+            # Last among the unit's own factors (contracts 12.5), and only for
+            # listed units, so every other term is the float it was before.
+            term *= catalog.rule("supply_combat_mult")
+        power += term
     if kind == "assault":
         if attacking:
             power *= 1 + rules["flank_bonus"] * (origin_count - 1)
@@ -124,7 +139,8 @@ def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
                    catalog: Catalog, rng: random.Random, kind: str,
                    origin_count: int,
                    river_crossers: frozenset[str] = frozenset(),
-                   fort_mult: float = 1.0) -> BattleResult:
+                   fort_mult: float = 1.0,
+                   out_of_supply: frozenset[str] = frozenset()) -> BattleResult:
     """Fight one battle (section 5.2). Mutates unit strengths only.
 
     For a clash, ``attackers`` is the side whose nation id sorts first and
@@ -133,6 +149,9 @@ def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
     ``region`` is a river (contracts 9.4); it is ignored in a clash.
     ``fort_mult`` multiplies the defenders' power in an assault, after the
     terrain (contracts 10.6); it is ignored in a clash.
+    ``out_of_supply`` holds the ids of units, on either side, whose own term
+    is multiplied by ``supply_combat_mult`` (contracts 12.5), in an assault
+    or a clash.
     """
     if kind not in ("assault", "clash"):
         raise ValueError(f"battle kind must be 'assault' or 'clash', got {kind!r}")
@@ -153,9 +172,11 @@ def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
     while not attacker_broken and not defender_broken and rounds < rules["battle_rounds"]:
         rounds += 1
         attacker_power = _power(attackers, catalog, region, kind, True, origin_count,
-                                river_crossers if kind == "assault" else frozenset())
+                                river_crossers if kind == "assault" else frozenset(),
+                                out_of_supply=out_of_supply)
         defender_power = _power(defenders, catalog, region, kind, False, origin_count,
-                                fort_mult=fort_mult if kind == "assault" else 1.0)
+                                fort_mult=fort_mult if kind == "assault" else 1.0,
+                                out_of_supply=out_of_supply)
         attacker_factor = rng.uniform(1 - spread, 1 + spread)
         defender_factor = rng.uniform(1 - spread, 1 + spread)
         _apply_damage(defenders, attacker_power * scale * attacker_factor)

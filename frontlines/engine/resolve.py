@@ -57,6 +57,39 @@ true; with it off every step is exactly as before:
   ``manpower``).
 - There is no unit cap anywhere in the engine (validation applies
   ``unit_cap`` with the economy off; the engine never checked it).
+
+Supply (phase 4 stage C, contracts 12.5), only when ``supply.uses_supply``
+is true; with it off no supply code runs and every step is exactly as before:
+
+- ``settings.supply`` without the economy raises ``ValueError``, and so does
+  a state whose ``supply`` flag disagrees with ``uses_supply(settings)``.
+- Cut-off regions are always recomputed from ``owners``; the stored
+  ``state.cut_off`` is never read. At the start of the turn the engine takes
+  the cut-off regions and ``out_of_supply_units`` of the input state (the
+  combat set, fixed for the whole turn and passed to the movement phase).
+- Step 1: a build or a construction in a region cut off at the start of the
+  turn raises ``ValueError``, like the other orders validation never accepts
+  (12.4 rejects both on the state the leaders saw, which is this one).
+- After movement the cut-off regions of the new state (the end set; owners
+  do not change after this) drive the rest of the turn: ``supply_cut`` /
+  ``supply_restored`` per nation in sorted order (cut before restored); units
+  out of supply after movement do not recover; then attrition, a step of its
+  own right after recovery (whole tenths, ``attrition`` then that nation's
+  ``unit_destroyed`` events with cause ``attrition``, nations sorted; a unit
+  that fought this turn is not exempt). The ``attrition`` event's
+  ``strength`` is what the units really lost, so a unit with less left than
+  ``supply_attrition`` counts only what it had.
+- Production: a build item whose city was captured is lost first, as
+  always; one whose city is cut off waits without counting down and writes
+  ``build_delayed`` (reason ``cut_off``) every turn, whatever its
+  ``turns_left``. A construction in a cut-off region waits without counting
+  down and writes nothing.
+- Income leaves out the regions cut off after movement (points, factories,
+  men, oil, steel); the ``income`` event keeps its fields.
+- The new state's ``cut_off`` is ``cut_off_all`` of the final state, so a
+  turn file's ``cut_off`` always matches its ``owners``. Attrition happens
+  before the victory check, so a capital-capture outcome's ``strength``
+  summary counts the loser after its attrition.
 """
 
 from __future__ import annotations
@@ -80,6 +113,7 @@ from frontlines.model import (
     unit_sort_key,
     uses_resources,
 )
+from frontlines.supply import cut_off_all, out_of_supply_units, uses_supply
 
 RAIL = "rail"   # the building kind rail moves use (contracts 10.2)
 from frontlines.orders import ValidOrders
@@ -117,28 +151,66 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
             f"the map and settings have oil and steel {'in' if resources else 'out of'} "
             f"play but the state's stockpiles say otherwise")
 
+    if settings.supply and not economy:
+        raise ValueError("the settings have supply on without the economy")
+    supply = uses_supply(settings)
+    if supply != state.supply:
+        raise ValueError(
+            f"the settings have supply {'on' if supply else 'off'} but the state "
+            f"has it {'on' if state.supply else 'off'}")
+
     new = state.copy()
     events: list[dict] = []
 
+    # Supply (contracts 12.5 step 1): judged on the input state, recomputed
+    # from its owners (the stored cut_off is never read).
+    start_cut: dict[str, set[str]] = {}
+    combat_set: frozenset[str] = frozenset()
+    if supply:
+        start_cut = {nation_id: set(regions) for nation_id, regions
+                     in cut_off_all(state, game_map).items()}
+        combat_set = out_of_supply_units(state, game_map)
+
     _apply_orders(new, game_map, catalog, settings, orders, events,   # step 1
-                  resources)
+                  resources, start_cut)
     if economy:
         _rail_moves(new, game_map, catalog, events)                   # rail (10.6)
-    movement_events, fought = run_movement_phase(                     # step 2
-        new, game_map, catalog, rng_for(settings.seed, state.turn + 1, "movement"))
+    rng = rng_for(settings.seed, state.turn + 1, "movement")
+    if supply:                                                        # step 2
+        movement_events, fought = run_movement_phase(
+            new, game_map, catalog, rng, out_of_supply=combat_set)
+    else:
+        movement_events, fought = run_movement_phase(new, game_map, catalog, rng)
     events.extend(movement_events)
+
+    # Supply after movement (12.5 steps 4 to 8): owners do not change again
+    # this turn, so this end set holds for recovery, attrition, production
+    # and income alike.
+    end_cut: dict[str, set[str]] = {}
+    stranded: frozenset[str] = frozenset()
+    if supply:
+        end_cut = {nation_id: set(regions) for nation_id, regions
+                   in cut_off_all(new, game_map).items()}
+        _supply_events(new, start_cut, end_cut, events)
+        stranded = out_of_supply_units(new, game_map)
+
     if economy:                                                       # step 3
-        _recover_with_men(new, catalog, fought, events)
+        _recover_with_men(new, catalog, fought, events, stranded)
     else:
         _recover(new, catalog, fought)
-    _produce(new, game_map, catalog, events)                          # step 4
+    if supply:
+        _attrition(new, catalog, stranded, events)
+    _produce(new, game_map, catalog, events, end_cut)                 # step 4
     if economy:
-        _advance_construction(new, events)
-    _collect_income(new, game_map, catalog, economy, resources, events)  # step 5
+        _advance_construction(new, events, end_cut)
+    _collect_income(new, game_map, catalog, economy, resources, events,  # step 5
+                    end_cut)
     new_turn = state.turn + 1
     _check_victory(new, game_map, settings, new_turn, events)         # step 6
     new.turn = new_turn                                               # step 7
     new.date = add_months(state.date, settings.months_per_turn)
+    if supply:
+        new.cut_off = cut_off_all(new, game_map)
     return TurnResult(state=new, events=events)
 
 
@@ -148,11 +220,14 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
 
 def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                   settings: Settings, orders: dict[str, ValidOrders | None],
-                  events: list[dict], resources: bool = False) -> None:
+                  events: list[dict], resources: bool = False,
+                  start_cut: dict[str, set[str]] | None = None) -> None:
+    start_cut = start_cut or {}
     for nation_id in sorted(state.nations):
         valid = orders.get(nation_id)
         if valid is None:
             continue
+        cut = start_cut.get(nation_id, set())
 
         # Standing orders: one order_set per distinct order, units sorted by
         # id, events ordered by their first unit id.
@@ -187,6 +262,10 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
         for unit_type, region_id in valid.builds:
             if unit_type not in catalog.units:
                 raise ValueError(f"build of unknown unit type '{unit_type}'")
+            if region_id in cut:
+                raise ValueError(
+                    f"'{nation_id}' ordered a {unit_type} in '{region_id}', which is cut "
+                    f"off from its capital")
             cost = catalog.units[unit_type].cost
             if cost > nation.production_points:
                 raise ValueError(
@@ -220,7 +299,7 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
 
         # Constructions (phase 4): paid after recon, one event per item.
         _pay_constructions(state, catalog, settings, nation_id, valid.construct, events,
-                           resources)
+                           resources, cut)
 
 
 def _resource_costs(kind, nation, nation_id: str, what: str,
@@ -265,7 +344,8 @@ def _pay_recon(state: GameState, game_map: GameMap, catalog: Catalog, settings: 
 
 def _pay_constructions(state: GameState, catalog: Catalog, settings: Settings,
                        nation_id: str, items: list[tuple[str, str]],
-                       events: list[dict], resources: bool = False) -> None:
+                       events: list[dict], resources: bool = False,
+                       cut: set[str] | None = None) -> None:
     if not items:
         return
     if not settings.economy:
@@ -278,6 +358,10 @@ def _pay_constructions(state: GameState, catalog: Catalog, settings: Settings,
         if state.owners.get(region_id) != nation_id:
             raise ValueError(
                 f"'{nation_id}' ordered a {kind} in '{region_id}', which it does not hold")
+        if cut and region_id in cut:
+            raise ValueError(
+                f"'{nation_id}' ordered a {kind} in '{region_id}', which is cut off "
+                f"from its capital")
         if any(item.region == region_id for item in state.construction_queue):
             raise ValueError(f"'{region_id}' already has a construction in the queue")
         if state.buildings.get(region_id, {}).get(kind, 0) >= building.max_level:
@@ -381,17 +465,20 @@ def _recover(state: GameState, catalog: Catalog, fought: set[str]) -> None:
 
 
 def _recover_with_men(state: GameState, catalog: Catalog, fought: set[str],
-                      events: list[dict]) -> None:
+                      events: list[dict],
+                      stranded: frozenset[str] = frozenset()) -> None:
     """Recovery with the economy on (contracts 10.6 step 5): each unit pays
     for the tenths it regains from its nation's pool, in unit-id order across
-    all nations."""
+    all nations. Units in ``stranded`` (out of supply after movement,
+    contracts 12.5 step 5) do not recover and pay nothing."""
     gain = catalog.rules["recovery_per_turn"]
     rate = int(catalog.rule("recovery_manpower_per_strength"))
     regained: dict[str, int] = {}      # nation -> tenths regained
     paid: dict[str, int] = {}          # nation -> men paid
     for unit_id in sorted(state.units, key=unit_sort_key):
         unit = state.units[unit_id]
-        if unit_id in fought or state.owners.get(unit.region) != unit.nation:
+        if (unit_id in fought or unit_id in stranded
+                or state.owners.get(unit.region) != unit.nation):
             continue
         most = catalog.units[unit.type].max_strength
         if unit.strength >= most:
@@ -419,11 +506,81 @@ def _recover_with_men(state: GameState, catalog: Catalog, fought: set[str],
 
 
 # ---------------------------------------------------------------------------
+# Supply (contracts 12.5 steps 4 and 6)
+# ---------------------------------------------------------------------------
+
+def _supply_events(state: GameState, start_cut: dict[str, set[str]],
+                   end_cut: dict[str, set[str]], events: list[dict]) -> None:
+    """Per nation in sorted order: ``supply_cut`` for the regions it owns
+    that are cut off now and were not cut off (or not its own) at the start
+    of the turn, then ``supply_restored`` for the regions it owns that were
+    cut off at the start and are connected now. Each only when not empty."""
+    for nation_id in sorted(state.nations):
+        before = start_cut.get(nation_id, set())
+        now = end_cut.get(nation_id, set())
+        newly_cut = sorted(now - before)
+        restored = sorted(region_id for region_id in before
+                          if state.owners.get(region_id) == nation_id
+                          and region_id not in now)
+        if newly_cut:
+            events.append({"type": "supply_cut", "nation": nation_id,
+                           "regions": newly_cut})
+        if restored:
+            events.append({"type": "supply_restored", "nation": nation_id,
+                           "regions": restored})
+
+
+def _attrition(state: GameState, catalog: Catalog, stranded: frozenset[str],
+               events: list[dict]) -> None:
+    """Each unit out of supply after movement loses ``supply_attrition``
+    strength, in tenths, in unit-id order; a unit at 0 is destroyed. Per
+    nation in sorted order: one ``attrition`` event if any of its units lost
+    strength, then a ``unit_destroyed`` (cause ``attrition``) per destroyed
+    unit in unit-id order."""
+    loss = max(0, round(catalog.rule("supply_attrition") * 10))
+    if loss <= 0:
+        return
+    hit: dict[str, list[str]] = {}         # nation -> ids that lost strength
+    lost: dict[str, int] = {}              # nation -> tenths lost
+    dead: dict[str, list] = {}             # nation -> destroyed units
+    for unit_id in sorted(stranded, key=unit_sort_key):
+        unit = state.units.get(unit_id)
+        if unit is None or unit.strength <= 0:
+            continue
+        have = round(unit.strength * 10)
+        taken = min(loss, have)
+        if taken <= 0:
+            continue
+        unit.strength = round((have - taken) / 10, 1)
+        hit.setdefault(unit.nation, []).append(unit_id)
+        lost[unit.nation] = lost.get(unit.nation, 0) + taken
+        if have - taken <= 0:
+            dead.setdefault(unit.nation, []).append(unit)
+    for nation_id in sorted(hit):
+        gone = dead.get(nation_id, [])
+        events.append({"type": "attrition", "nation": nation_id,
+                       "units": hit[nation_id],
+                       "strength": round(lost[nation_id] / 10, 1),
+                       "destroyed": [unit.id for unit in gone]})
+        for unit in gone:
+            events.append({"type": "unit_destroyed", "unit": unit.id,
+                           "nation": unit.nation, "unit_type": unit.type,
+                           "region": unit.region, "cause": "attrition"})
+            del state.units[unit.id]
+
+
+# ---------------------------------------------------------------------------
 # Step 4: production
 # ---------------------------------------------------------------------------
 
 def _produce(state: GameState, game_map: GameMap, catalog: Catalog,
-             events: list[dict]) -> None:
+             events: list[dict], end_cut: dict[str, set[str]] | None = None) -> None:
+    """Units, in queue order. With supply in play (``end_cut``, contracts
+    12.5 step 7) an item whose city is cut off for its nation after movement
+    does not count down and writes ``build_delayed`` with reason
+    ``cut_off`` every turn it waits; one whose city was captured is lost
+    first, as always."""
+    end_cut = end_cut or {}
     present: dict[tuple[str, str], int] = {}
     for unit in state.units.values():
         key = (unit.region, unit.nation)
@@ -434,6 +591,12 @@ def _produce(state: GameState, game_map: GameMap, catalog: Catalog,
         if state.owners.get(item.region) != item.nation:
             events.append({"type": "build_lost", "nation": item.nation,
                            "unit_type": item.unit_type, "region": item.region})
+            continue
+        if item.region in end_cut.get(item.nation, ()):
+            events.append({"type": "build_delayed", "nation": item.nation,
+                           "unit_type": item.unit_type, "region": item.region,
+                           "reason": "cut_off"})
+            waiting.append(item)
             continue
         item.turns_left = max(0, item.turns_left - 1)
         if item.turns_left > 0:
@@ -453,12 +616,19 @@ def _produce(state: GameState, game_map: GameMap, catalog: Catalog,
     state.build_queue = waiting
 
 
-def _advance_construction(state: GameState, events: list[dict]) -> None:
+def _advance_construction(state: GameState, events: list[dict],
+                          end_cut: dict[str, set[str]] | None = None) -> None:
     """The construction queue, after the units (contracts 10.6 step 6): each
     item counts down, items queued this turn included; at zero the region's
-    level of that kind goes up by one and the item leaves the queue."""
+    level of that kind goes up by one and the item leaves the queue. With
+    supply in play an item whose region is cut off after movement waits
+    without counting down and writes nothing (contracts 12.5 step 7)."""
+    end_cut = end_cut or {}
     waiting = []
     for item in state.construction_queue:
+        if item.region in end_cut.get(item.nation, ()):
+            waiting.append(item)
+            continue
         item.turns_left = max(0, item.turns_left - 1)
         if item.turns_left > 0:
             waiting.append(item)
@@ -476,10 +646,16 @@ def _advance_construction(state: GameState, events: list[dict]) -> None:
 # ---------------------------------------------------------------------------
 
 def _collect_income(state: GameState, game_map: GameMap, catalog: Catalog,
-                    economy: bool, resources: bool, events: list[dict]) -> None:
+                    economy: bool, resources: bool, events: list[dict],
+                    end_cut: dict[str, set[str]] | None = None) -> None:
+    """With supply in play (``end_cut``) regions cut off after movement pay
+    nothing (contracts 12.5 step 8)."""
+    end_cut = end_cut or {}
     for nation_id in sorted(state.nations):
+        cut = end_cut.get(nation_id, set())
         held = [region_id for region_id in sorted(state.owners)
-                if state.owners[region_id] == nation_id and region_id in game_map.regions]
+                if state.owners[region_id] == nation_id and region_id in game_map.regions
+                and region_id not in cut]
         amount = sum(game_map.regions[region_id].resources.get("production", 0)
                      for region_id in held)
         nation = state.nations[nation_id]

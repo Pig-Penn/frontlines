@@ -159,6 +159,34 @@ static ``unit_types[x]`` and ``buildings[x]`` ``oil``/``steel``, deposits from
   - Turtle forts: border regions with a deposit come first in its wish list
     (most threatened first among them), then the other border regions as
     before, then the capital and its neighbours.
+
+Supply lines (phase 4 stage C, contracts 12.8). Only when the economy is on
+and ``static["supply"]`` is true; otherwise nothing below runs and every
+decision (and random draw) is exactly as before stage C. Cut-off regions come
+from ``situation["cut_off"]`` (both nations), a unit's status from its
+``out_of_supply`` key, the multiplier from ``rules["supply_combat_mult"]``.
+
+- No build in a cut-off city of its own, no construction in a cut-off region
+  of its own, and a cut-off region is never the main front of a rail chain.
+- Breakout, before anything else is planned: the units out of supply in each
+  region act together. With ``hops`` the distance to the nearest own region
+  that is not cut off (through any land), they move to the nearest own
+  neighbour that is closer to supply, and on through own regions while each
+  step is closer still. When no own neighbour is closer, they attack the
+  adjacent enemy region closer to supply with the best odds (ties by id) if
+  those reach ``BREAKOUT_RATIO``, every unit that fits in it going; else they
+  hold, as they do when nothing leads to supply. A region one pocket attacks
+  is one attack: another pocket's breakout, and then the usual attack from
+  supplied land, join it (their odds counted with it) up to its capacity.
+- Odds: a unit out of supply (its key, or standing in a region listed in
+  ``cut_off``, which also covers last-seen and assumed enemy units under fog)
+  has its attack and defence times ``supply_combat_mult``, wherever the
+  planner values units (odds, weakness, threat).
+- Targets (aggressor and balanced): after the usual order, a stable re-sort
+  puts enemy regions in ``cut_off`` first, then regions whose loss would cut
+  the most other enemy regions off from the enemy capital (counted from the
+  public owners). The aggressor, which goes for the capital first, keeps the
+  enemy capital ahead of both.
 """
 
 from __future__ import annotations
@@ -179,6 +207,10 @@ STRATEGIES = ("aggressor", "balanced", "turtle")
 DEPOSIT_TARGET_DISCOUNT = 0.5   # a deposit target's defence counts 1 / (1 + 0.5 * deposit)
 DEPOSIT_TARGET_HOPS = 1         # ... and it counts as this many hops nearer the enemy capital
 DEPOSIT_THREAT_WEIGHT = 0.5     # an own region's reinforcement need, times 1 + 0.5 * deposit
+
+# Supply (contracts 12.8): odds a pocket accepts to fight its way out. Low,
+# since units out of supply wither every turn they wait.
+BREAKOUT_RATIO = 0.8
 
 
 @dataclass(frozen=True)
@@ -456,6 +488,18 @@ class _Planner:
         self.oil_left = 0
         self.steel_left = 0
 
+        # Supply (contracts 12.8); read only when it is in play.
+        self.supply = self.economy and bool(static.get("supply"))
+        self.my_cut_off: set[str] = set()
+        self.enemy_cut_off: set[str] = set()
+        self.supply_mult = 1.0
+        self.breakouts: list[str] = []    # regions whose units break out this turn
+        if self.supply:
+            cut = sit.get("cut_off") or {}
+            self.my_cut_off = set(cut.get(self.me) or ())
+            self.enemy_cut_off = set(cut.get(self.enemy) or ())
+            self.supply_mult = self.rules.get("supply_combat_mult", 0.7)
+
     # -- beliefs (fog of war) -----------------------------------------------
 
     def _believed_enemy_units(self) -> list[dict]:
@@ -591,12 +635,26 @@ class _Planner:
         value = info.get("attack", 0) * self._frac(unit) * mult
         if self.river_borders and self._across_river(unit.get("region"), region_id):
             value = value * self.rules.get("river_attack_mult", 1.0)
+        if self.supply and self._out_of_supply(unit):
+            value = value * self.supply_mult
         return value
 
     def _defense_value(self, unit: dict, region_id: str) -> float:
         info = self.types.get(unit["type"], {})
         mult = self.terrain.get(self.regions[region_id]["terrain"], {}).get("defense_mult", 1.0)
-        return info.get("defense", 0) * self._frac(unit) * mult
+        value = info.get("defense", 0) * self._frac(unit) * mult
+        if self.supply and self._out_of_supply(unit):
+            value = value * self.supply_mult
+        return value
+
+    def _out_of_supply(self, unit: dict) -> bool:
+        """Whether a unit (own or enemy) is out of supply: its briefing key,
+        or a region in either nation's ``cut_off`` list (a unit stands in its
+        own nation's regions, and last-seen or assumed enemy units carry no
+        key). Supply only."""
+        region = unit.get("region")
+        return bool(unit.get("out_of_supply")) or region in self.my_cut_off \
+            or region in self.enemy_cut_off
 
     def _enemy_threat(self, region_id: str) -> float:
         """Attack power of enemy units next to one of my regions."""
@@ -647,6 +705,8 @@ class _Planner:
 
     def plan(self) -> dict:
         free = set(self.units)
+        if self.supply:
+            free -= self._break_out()
         free -= self._garrison()
         if self.style.border_hold >= 0:
             free -= self._hold_border(free)
@@ -764,7 +824,40 @@ class _Planner:
             targets.sort(key=lambda t: (self.dist_enemy_capital.get(t, 99), weakness(t), t))
         else:
             targets.sort(key=lambda t: (weakness(t), self.dist_enemy_capital.get(t, 99), t))
+        if self.supply and self.strategy != "turtle":
+            # Pockets first, then the regions that would make one (12.8);
+            # the sort is stable, so the order above breaks ties.
+            def supply_key(t: str) -> tuple:
+                capital_first = toward_capital and t == self.enemy_capital
+                return (not capital_first, t not in self.enemy_cut_off, -self._would_cut(t))
+            targets.sort(key=supply_key)
         return targets
+
+    def _would_cut(self, region_id: str) -> int:
+        """How many enemy regions now joined to the enemy capital would lose
+        that link if ``region_id`` changed hands (0 for the capital itself and
+        for a region already cut off). Worked out from the public owners."""
+        if region_id == self.enemy_capital:
+            return 0
+        joined = self._enemy_joined(None)
+        if region_id not in joined:
+            return 0
+        return len(joined) - 1 - len(self._enemy_joined(region_id))
+
+    def _enemy_joined(self, without: str | None) -> set[str]:
+        """Enemy regions joined to the enemy capital through enemy regions,
+        leaving out ``without``; empty when the enemy lost its capital."""
+        if self.owners.get(self.enemy_capital) != self.enemy:
+            return set()
+        seen = {self.enemy_capital}
+        queue = deque([self.enemy_capital])
+        while queue:
+            current = queue.popleft()
+            for n in self.regions[current]["neighbors"]:
+                if n not in seen and n != without and self.owners.get(n) == self.enemy:
+                    seen.add(n)
+                    queue.append(n)
+        return seen
 
     def _attack(self, free: set[str]) -> None:
         targets = self._attack_targets()
@@ -785,7 +878,10 @@ class _Planner:
             if not candidates:
                 continue
             capacity = self.regions[target]["capacity"]
+            already = self._attackers_of(target)   # a breakout's units (supply only)
             if not self.enemy_in.get(target):
+                if already:
+                    continue    # the breakout takes it
                 # Empty: one fast, light unit takes it.
                 pick = min(candidates, key=lambda uid: (
                     -self.types.get(self.units[uid]["type"], {}).get("speed", 1),
@@ -795,7 +891,7 @@ class _Planner:
             ordered = self._flank_order(candidates, target)
             jammed = all(self._room(o) <= 0 for o in origins)
             needed = self.style.jammed_ratio if jammed else self.style.attack_ratio
-            force: list[str] = []
+            force: list[str] = already
             for uid in ordered:
                 if len(force) >= capacity:
                     break
@@ -828,7 +924,74 @@ class _Planner:
     def _commit_attack(self, target: str, force: list[str]) -> None:
         for uid in force:
             self.desired[uid] = {"type": "move", "target": target}
+        for i, (t, ids) in enumerate(self.attacks):
+            if t == target:     # joins a breakout on the same region (supply only)
+                self.attacks[i] = (t, ids + [uid for uid in force if uid not in ids])
+                return
         self.attacks.append((target, force))
+
+    def _attackers_of(self, target: str) -> list[str]:
+        """Units already sent against ``target`` this turn: only a breakout
+        (supply) commits one before ``_attack``; else always empty."""
+        return next((list(ids) for t, ids in self.attacks if t == target), [])
+
+    # -- supply: breaking out of a pocket -----------------------------------
+
+    def _break_out(self) -> set[str]:
+        """Orders for every unit out of supply (contracts 12.8; see the module
+        docstring). Returns their ids, so the rest of the plan leaves them
+        alone: no own path leads out of a pocket anyway."""
+        stranded: dict[str, list[str]] = {}
+        for uid in sorted(self.units, key=unit_sort_key):
+            if self._out_of_supply(self.units[uid]):
+                stranded.setdefault(self.units[uid]["region"], []).append(uid)
+        supplied = [r for r in self.my_regions if r not in self.my_cut_off]
+        hops = self._multi_hops(supplied) if supplied and stranded else {}
+        for here in sorted(stranded):
+            ids = stranded[here]
+            for uid in ids:
+                self.desired[uid] = {"type": "hold"}     # unless a way out is found
+            if here not in hops:
+                continue     # nothing leads to supply
+            goal = self._pocket_walk(here, hops)
+            if goal != here:
+                moved = False
+                for uid in ids:
+                    if self._room(goal) > 0 and self._move_toward(uid, goal):
+                        moved = True
+                if moved:
+                    self.breakouts.append(here)
+                continue
+            best = None      # (odds, target, force)
+            for target in sorted(n for n in self.regions[here]["neighbors"]
+                                 if n in self.enemy_regions and hops.get(n, 99) < hops[here]):
+                already = self._attackers_of(target)     # another pocket's breakout
+                force = sorted(ids, key=lambda uid: (-self._attack_value(self.units[uid], target),
+                                                     unit_sort_key(uid)))
+                force = force[:max(0, self.regions[target]["capacity"] - len(already))]
+                if not force:
+                    continue
+                odds = self._odds([self.units[uid] for uid in already + force], target)
+                if best is None or odds > best[0]:
+                    best = (odds, target, force)
+            if best is not None and best[0] >= BREAKOUT_RATIO:
+                self._commit_attack(best[1], best[2])
+                self.breakouts.append(here)
+        return {uid for ids in stranded.values() for uid in ids}
+
+    def _pocket_walk(self, here: str, hops: dict[str, int]) -> str:
+        """The own region a pocket's units walk to: from ``here``, step to
+        the own neighbour nearest supply (ties by id) while it is nearer than
+        the region before; ``here`` when no own neighbour is nearer."""
+        current = here
+        while True:
+            steps = sorted((n for n in self.regions[current]["neighbors"]
+                            if self.owners.get(n) == self.me
+                            and hops.get(n, 99) < hops[current]),
+                           key=lambda n: (hops[n], n))
+            if not steps:
+                return current
+            current = steps[0]
 
     def _fill_garrison(self, free: set[str]) -> None:
         if self.owners.get(self.my_capital) != self.me:
@@ -977,7 +1140,8 @@ class _Planner:
         for item in sit["build_queue"]:
             queued_in[item["region"]] = queued_in.get(item["region"], 0) + 1
         enemy_dist = self._enemy_dist()
-        cities = sorted((r for r in self.my_regions if self.regions[r]["city"]),
+        cities = sorted((r for r in self.my_regions if self.regions[r]["city"]
+                         and r not in self.my_cut_off),     # a pocket cannot build (12.4)
                         key=lambda r: (enemy_dist.get(r, 99), r))
         space = {r: self.regions[r]["capacity"] - self.occupancy[r] - queued_in.get(r, 0)
                  for r in cities}
@@ -1083,10 +1247,11 @@ class _Planner:
         return (self.known_buildings.get(region_id) or {}).get(kind, 0)
 
     def _main_front(self) -> str | None:
-        if not self.border:
+        border = [r for r in self.border if r not in self.my_cut_off]   # no rail into a pocket
+        if not border:
             return None
-        return min(self.border, key=lambda r: (self.dist_enemy_capital.get(r, 99),
-                                               self.dist_my_capital.get(r, 99), r))
+        return min(border, key=lambda r: (self.dist_enemy_capital.get(r, 99),
+                                          self.dist_my_capital.get(r, 99), r))
 
     def _rail_chain(self, fronts: list[str]) -> list[str]:
         """Regions from the capital out to each front region along own paths,
@@ -1151,6 +1316,8 @@ class _Planner:
             info = self.building_types.get(kind)
             if not isinstance(info, dict) or r in busy or self.owners.get(r) != self.me:
                 continue
+            if r in self.my_cut_off:
+                continue     # nothing can be built in a pocket (12.4)
             if self._level(r, kind) >= info.get("max_level", 1):
                 continue
             cost = info.get("cost", 0)
@@ -1247,6 +1414,8 @@ class _Planner:
         parts = []
         if self.attacks:
             parts.append("attacking " + ", ".join(t for t, _ in self.attacks))
+        if self.breakouts:
+            parts.append("breaking out of " + ", ".join(self.breakouts))
         if self.moved:
             word = "unit" if len(self.moved) == 1 else "units"
             purpose = {"aggressor": "toward the front", "turtle": "to threatened regions",
