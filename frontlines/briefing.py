@@ -112,6 +112,15 @@ file (entries that are not ``{"text": str, "written_turn": int}`` are
 skipped) and ``Briefing.history`` is passed through for the ``past_turn``
 tool. With memory off both texts are exactly phase 2's.
 
+Geography (contracts 9.6). Only when the map has rivers: each ``static``
+region also has ``river_neighbors`` (the neighbours across a river, sorted as
+``neighbors``), ``static["rules"]`` always has ``river_attack_mult`` and
+``river_path_cost`` (catalog defaults filled in), the MAP lines write a
+neighbour across a river as ``~r07`` and the MOVEMENT rules gain one line
+about rivers. A battle event with ``river`` is told as an assault "across the
+river". On a map without rivers both texts are exactly as before (the rules
+dict carries whatever rules the catalog has, as it always did).
+
 ``past_turn_text`` renders the "last turn" part of the briefing a nation got
 for turn k+1 (rejections, events, and with fog the recon report and the
 messages) from turn file k, through the same view and the same rendering
@@ -148,6 +157,8 @@ FOG_OWN_EVENTS = ("move_blocked", "build_delayed", "build_lost", "recon")
 
 # Phase 2 rules that the fogged static text needs (catalog defaults apply).
 FOG_RULES = ("memory_turns", "recon_cost", "recon_per_turn", "recon_radius")
+# River rules a map with rivers needs (contracts 9.3; catalog defaults apply).
+RIVER_RULES = ("river_attack_mult", "river_path_cost")
 
 # Caps on how much of last turn is printed (the dicts keep everything).
 _TEXT_REJECTIONS = 30
@@ -430,9 +441,12 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
         }
         if settings.fog:
             unit_types[unit.id]["sight"] = unit.sight
+    rivers = bool(game_map.rivers)
     rules = dict(catalog.rules)
     if settings.fog:
         rules.update({key: catalog.rule(key) for key in FOG_RULES})
+    if rivers:
+        rules.update({key: catalog.rule(key) for key in RIVER_RULES})
     terrain = {
         t.id: {"defense_mult": t.defense_mult, "rough": t.rough}
         for t in sorted(catalog.terrain.values(), key=lambda t: (t.defense_mult, t.id))
@@ -449,6 +463,11 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
             "capital_of": capitals.get(region_id),
             "neighbors": sorted(region.neighbors, key=_region_key),
         }
+        if rivers:
+            regions[region_id]["river_neighbors"] = sorted(
+                (n for n in region.neighbors
+                 if game_map.river_between(region_id, n) is not None),
+                key=_region_key)
     return {
         "nation": nation_info(nation_id),
         "enemy": nation_info(enemy_id),
@@ -694,6 +713,11 @@ def _render_static(static: dict) -> str:
         "tries to enter it. For exact control, order a unit to an adjacent region.")
     add(f"- Entering rough terrain ({rough_text}) ends a unit's movement for the turn. "
         "So does fighting or being blocked.")
+    if any("river_neighbors" in info for info in regions.values()):
+        add(f"- A ~ marks a border on a river. Units attacking across a river have their "
+            f"attack multiplied by {_n(rules.get('river_attack_mult'))}. A route that "
+            f"crosses a river costs {_n(rules.get('river_path_cost'))} more. A unit ordered "
+            "to an adjacent region always goes straight there, across a river or not.")
     add("- Capacity: a region holds at most its capacity of each nation's units. A unit "
         "moving into a full region of yours is blocked: it stays where it is and keeps "
         "its order. A slot is freed within the step by a unit moving on into "
@@ -797,7 +821,9 @@ def _render_static(static: dict) -> str:
             parts.append("city, ENEMY CAPITAL")
         elif info["city"]:
             parts.append("city")
-        add(f"{rid} {info['name']}: {', '.join(parts)}; borders {' '.join(info['neighbors'])}")
+        across = set(info.get("river_neighbors") or ())
+        borders = " ".join(f"~{n}" if n in across else n for n in info["neighbors"])
+        add(f"{rid} {info['name']}: {', '.join(parts)}; borders {borders}")
     add("")
 
     move_target = regions[me["capital"]]["neighbors"][0] if regions.get(me["capital"], {}).get(
@@ -1274,5 +1300,6 @@ def _battle_line(event: dict, side, name_of) -> str:
               "defender_held": f"defender held after {rounds_text}"}.get(
         event.get("result"), f"{event.get('result')} after {rounds_text}")
     subject = "You" if attacker == "you" else "The enemy"
-    return (f"{name_of(event.get('region'))}: {subject} assaulted from {origins} with "
+    across = " across the river" if event.get("river") else ""
+    return (f"{name_of(event.get('region'))}: {subject} assaulted{across} from {origins} with "
             f"{att_units} against {def_units}; {result}.{tail}")

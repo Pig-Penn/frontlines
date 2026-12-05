@@ -24,7 +24,7 @@ A, B = "ardenia", "valmark"
 def run_args(runs: Path, *extra: str, seed: int = 3, a: str = "aggressor",
              b: str = "balanced") -> list[str]:
     return ["run", "--seed", str(seed), "--a", f"scripted:{a}", "--b", f"scripted:{b}",
-            "--regions", "10", "--turns", "6", "--runs-dir", str(runs), *extra]
+            "--regions", "10", "--turns", "6", "--runs-dir", str(runs), "--flat", *extra]
 
 
 def one_line_error(capsys) -> str:
@@ -412,7 +412,8 @@ def test_ctrl_c_during_a_game_marks_it_aborted_and_exits_130(tmp_path, capsys, m
 
 def test_mapgen_writes_a_playable_map(tmp_path, capsys):
     out_file = tmp_path / "maps" / "m.json"
-    assert main(["mapgen", "--seed", "21", "--regions", "12", "--out", str(out_file)]) == 0
+    assert main(["mapgen", "--seed", "21", "--regions", "12", "--out", str(out_file),
+                 "--flat"]) == 0
     out, err = capsys.readouterr()
     assert err == "" and out.isascii() and "12 regions" in out
     game_map = GameMap.from_dict(read_json(out_file))
@@ -422,7 +423,7 @@ def test_mapgen_writes_a_playable_map(tmp_path, capsys):
 
     # The default size, and the file works with run --map.
     default = tmp_path / "default.json"
-    assert main(["mapgen", "--seed", "21", "--out", str(default)]) == 0
+    assert main(["mapgen", "--seed", "21", "--out", str(default), "--flat"]) == 0
     assert len(read_json(default)["regions"]) == 30
     assert main(["run", "--seed", "1", "--a", "scripted:turtle", "--b", "scripted:turtle",
                  "--map", str(out_file), "--turns", "2", "--runs-dir", str(tmp_path / "runs"),
@@ -431,7 +432,8 @@ def test_mapgen_writes_a_playable_map(tmp_path, capsys):
 
 
 def test_mapgen_mistakes(tmp_path, capsys):
-    assert main(["mapgen", "--seed", "1", "--regions", "500", "--out", str(tmp_path / "x")]) == 1
+    assert main(["mapgen", "--seed", "1", "--regions", "500", "--out", str(tmp_path / "x"),
+                 "--flat"]) == 1
     assert "regions" in one_line_error(capsys)
     assert not (tmp_path / "x").exists()
     assert main(["mapgen", "--seed", "1"]) == 2
@@ -459,7 +461,7 @@ def test_python_dash_m_frontlines(tmp_path):
     """The module entry point, in a real interpreter."""
     done = subprocess.run(
         [sys.executable, "-m", "frontlines", "run", "--seed", "3", "--a", "scripted:aggressor",
-         "--b", "scripted:balanced", "--regions", "10", "--turns", "5",
+         "--b", "scripted:balanced", "--regions", "10", "--turns", "5", "--flat",
          "--runs-dir", str(tmp_path / "runs")],
         cwd=PROJECT, capture_output=True, timeout=120)
     assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
@@ -518,7 +520,7 @@ def stand_ins(monkeypatch, **options):
 def claude_args(runs: Path, *extra: str, a="claude:claude-haiku-5-5@low",
                 b="claude:claude-haiku-5-5", turns="8") -> list[str]:
     return ["run", "--seed", "3", "--a", a, "--b", b, "--regions", "10", "--turns", turns,
-            "--runs-dir", str(runs), *extra]
+            "--runs-dir", str(runs), "--flat", *extra]
 
 
 def test_effort_goes_into_the_manifest_and_is_shown(tmp_path, capsys, monkeypatch):
@@ -937,3 +939,71 @@ def test_help_mentions_no_memory(capsys):
     assert main(["run", "--help"]) == 0
     out, _ = capsys.readouterr()
     assert "--no-memory" in out and "memory" in out and out.isascii()
+
+
+# ---------------------------------------------------------------------------
+# Geography (contracts 9.8): maps have it unless --flat is given
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def recorded_mapgen(monkeypatch):
+    """Record the keyword arguments ``generate_map`` is called with, and hand
+    back a flat map so the test does not depend on the geography generator."""
+    import frontlines.mapgen as mapgen_module
+    real = mapgen_module.generate_map
+    calls = []
+
+    def fake(seed, regions=30, **kwargs):
+        calls.append((seed, regions, kwargs))
+        return real(seed, regions)
+
+    monkeypatch.setattr(mapgen_module, "generate_map", fake)
+    return calls
+
+
+def test_run_generates_with_geography_unless_flat(tmp_path, capsys, recorded_mapgen):
+    base = ["run", "--seed", "3", "--a", "scripted:turtle", "--b", "scripted:turtle",
+            "--regions", "10", "--turns", "1", "--runs-dir", str(tmp_path), "--quiet"]
+    assert main(base + ["--run-id", "geo"]) == 0
+    assert main(base + ["--run-id", "flat", "--flat"]) == 0
+    assert recorded_mapgen == [(3, 10, {"geography": True}), (3, 10, {"geography": False})]
+    capsys.readouterr()
+
+
+def test_run_with_a_map_file_ignores_flat(tmp_path, capsys, recorded_mapgen):
+    map_file = tmp_path / "m.json"
+    map_file.write_text(json.dumps(generate_map(8, 9).to_dict()), encoding="utf-8")
+    for flat in ((), ("--flat",)):
+        assert main(["run", "--seed", "4", "--a", "scripted:turtle", "--b", "scripted:turtle",
+                     "--map", str(map_file), "--turns", "1", "--runs-dir", str(tmp_path / "runs"),
+                     "--quiet", *flat]) == 0
+    assert recorded_mapgen == []
+    capsys.readouterr()
+
+
+def test_mapgen_generates_with_geography_unless_flat(tmp_path, capsys, recorded_mapgen):
+    assert main(["mapgen", "--seed", "21", "--regions", "12", "--out", str(tmp_path / "a.json")]) == 0
+    assert main(["mapgen", "--seed", "21", "--regions", "12", "--out", str(tmp_path / "b.json"),
+                 "--flat"]) == 0
+    assert recorded_mapgen == [(21, 12, {"geography": True}), (21, 12, {"geography": False})]
+    capsys.readouterr()
+
+
+def test_help_mentions_flat(capsys):
+    for command in ("run", "mapgen"):
+        assert main([command, "--help"]) == 0
+        out, _ = capsys.readouterr()
+        assert "--flat" in out and out.isascii()
+
+
+def test_mapgen_without_flat_writes_a_geography_map(tmp_path, capsys):
+    import inspect
+    if "geography" not in inspect.signature(generate_map).parameters:
+        pytest.skip("the geography generator is not built yet")
+    out_file = tmp_path / "geo.json"
+    assert main(["mapgen", "--seed", "21", "--out", str(out_file)]) == 0
+    game_map = GameMap.from_dict(read_json(out_file))
+    game_map.validate()
+    assert game_map.to_dict() == generate_map(21, 30, geography=True).to_dict()
+    assert game_map.sea is True
+    capsys.readouterr()

@@ -32,6 +32,8 @@ Phase 3 (contracts section 8) adds, in the same way:
 Geography (contracts section 9) adds three optional map fields: ``sea``,
 ``rivers`` and ``features``. ``GameMap.to_dict`` writes each only when it
 differs from its default, so a flat map is written byte for byte as before.
+It also adds two river rules (``GEOGRAPHY_RULE_DEFAULTS``, contracts 9.3):
+optional, read with ``Catalog.rule``, numbers of 0 or more when present.
 """
 
 from __future__ import annotations
@@ -79,6 +81,12 @@ PHASE2_RULE_DEFAULTS = {
 PHASE3_RULE_DEFAULTS = {
     "doc_max_count": DEFAULT_DOC_MAX_COUNT,
     "doc_max_chars": DEFAULT_DOC_MAX_CHARS,
+}
+
+# The geography step's river rules (contracts 9.3): optional, with these defaults.
+GEOGRAPHY_RULE_DEFAULTS = {
+    "river_attack_mult": 0.7,
+    "river_path_cost": 1,
 }
 
 _UNIT_ID = re.compile(r"u([0-9]+)")
@@ -665,15 +673,17 @@ class Catalog:
         }
 
     def rule(self, key: str):
-        """A rule's value. Phase 2's and phase 3's rules fall back to their
-        defaults (``PHASE2_RULE_DEFAULTS``, ``PHASE3_RULE_DEFAULTS``) when this
-        catalog does not define them."""
+        """A rule's value. Phase 2's, phase 3's and the river rules fall back
+        to their defaults (``PHASE2_RULE_DEFAULTS``, ``PHASE3_RULE_DEFAULTS``,
+        ``GEOGRAPHY_RULE_DEFAULTS``) when this catalog does not define them."""
         if key in self.rules:
             return self.rules[key]
         if key in PHASE2_RULE_DEFAULTS:
             return PHASE2_RULE_DEFAULTS[key]
         if key in PHASE3_RULE_DEFAULTS:
             return PHASE3_RULE_DEFAULTS[key]
+        if key in GEOGRAPHY_RULE_DEFAULTS:
+            return GEOGRAPHY_RULE_DEFAULTS[key]
         raise KeyError(f"the catalog has no rule '{key}'")
 
     @classmethod
@@ -713,6 +723,9 @@ class Catalog:
         for key in PHASE3_RULE_DEFAULTS:
             if key in rules:
                 _int(rules[key], f"rule '{key}'", 1)
+        for key in GEOGRAPHY_RULE_DEFAULTS:
+            if key in rules:
+                _num(rules[key], f"rule '{key}'", 0)
         return cls(units=units, terrain=terrain, rules=rules)
 
 

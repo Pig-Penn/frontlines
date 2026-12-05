@@ -12,6 +12,11 @@ order given by the "Event conventions" in section 3.5:
     retreats and no_retreat destructions, by unit id.
 
 Everything that could depend on iteration order iterates sorted ids.
+
+Rivers (contracts 9.4): ``find_path`` adds ``river_path_cost`` for entering a
+region across a river border, and an assault passes ``resolve_battle`` the
+attackers whose origin and the target share a river border; its battle event
+then has ``"river": true``. Clashes, retreats and fall-backs ignore rivers.
 """
 
 from __future__ import annotations
@@ -36,16 +41,23 @@ def find_path(game_map: GameMap, owners: dict[str, str], catalog: Catalog,
               nation_id: str, start: str, goal: str) -> list[str] | None:
     """The cheapest route from ``start`` to ``goal`` as a list of region ids,
     excluding ``start``. Entering a region ``nation_id`` owns costs
-    ``own_region_path_cost``, any other region ``enemy_region_path_cost``.
-    Ties go to the lexicographically smallest list of ids. ``[]`` when start
-    is the goal, ``None`` when there is no route (or either end is unknown)."""
+    ``own_region_path_cost``, any other region ``enemy_region_path_cost``,
+    plus ``river_path_cost`` when the border crossed is a river. Ties go to
+    the lexicographically smallest list of ids. ``[]`` when start is the
+    goal, ``None`` when there is no route (or either end is unknown).
+    A goal next to ``start`` is always reached in one step, whatever the
+    costs, so ordering one adjacent region at a time gives exact control
+    (section 5.1); without rivers the direct step is always cheapest anyway."""
     regions = game_map.regions
     if start not in regions or goal not in regions:
         return None
     if start == goal:
         return []
+    if goal in regions[start].neighbors:
+        return [goal]
     own_cost = catalog.rules["own_region_path_cost"]
     enemy_cost = catalog.rules["enemy_region_path_cost"]
+    river_cost = catalog.rule("river_path_cost") if game_map.rivers else 0
     # Heap entries compare by (cost, path): the first time a region is popped
     # it carries its cheapest, then lexicographically smallest, route. With
     # positive costs every prefix of the best route is the best route to its
@@ -64,6 +76,8 @@ def find_path(game_map: GameMap, owners: dict[str, str], catalog: Catalog,
                 continue
             owner = owners.get(neighbor, regions[neighbor].owner)
             step = own_cost if owner == nation_id else enemy_cost
+            if river_cost and game_map.river_between(region_id, neighbor):
+                step = step + river_cost
             heapq.heappush(heap, (cost + step, path + [neighbor], neighbor))
     return None
 
@@ -146,9 +160,14 @@ class _Phase:
         defender_nation = defenders[0].nation
         attacker_ids = [unit.id for unit in attackers]
         defender_ids = [unit.id for unit in defenders]
+        # Attackers are still in their origin regions here. Clashes have no
+        # river effect (contracts 9.4).
+        crossers = frozenset() if kind == "clash" else frozenset(
+            unit.id for unit in attackers
+            if self.map.river_between(unit.region, region_id) is not None)
         result = resolve_battle(attackers, defenders, self.map.regions[region_id],
                                 self.catalog, self.rng, kind,
-                                1 if kind == "clash" else len(origins))
+                                1 if kind == "clash" else len(origins), crossers)
         if kind == "clash":
             if result.attacker_won:
                 outcome, winner = "attacker_won", attacker_nation
@@ -171,6 +190,8 @@ class _Phase:
         }
         if kind == "clash":
             event["winner"] = winner
+        if crossers:
+            event["river"] = True
         self.events.append(event)
         self.fought.update(attacker_ids)
         self.fought.update(defender_ids)

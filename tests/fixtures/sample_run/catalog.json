@@ -14,7 +14,9 @@
   "recon_cost": 8,
   "recon_per_turn": 1,
   "recon_radius": 1,
-  "recovery_per_turn": 1.0
+  "recovery_per_turn": 1.0,
+  "river_attack_mult": 0.7,
+  "river_path_cost": 1
  },
  "terrain": {
   "forest": {

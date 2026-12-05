@@ -27,6 +27,11 @@ with memory (phase 3: documents kept across turns, AI leaders play a short
 tool loop) unless ``--no-memory`` is given. ``resume`` keeps the fog and
 memory settings stored in the run's manifest. The first line printed names
 "no memory" only when memory is off.
+
+``run`` and ``mapgen`` generate maps with geography (coasts, rivers, peaks
+and lakes; contracts 9.8) unless ``--flat`` is given, which gives the plain
+land maps of the earlier phases. ``run --map FILE`` plays the file as it is
+and ignores ``--flat``; ``resume`` uses the map stored in the run.
 """
 
 from __future__ import annotations
@@ -408,7 +413,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     else:
         from .mapgen import generate_map
         try:
-            game_map = generate_map(args.seed, args.regions)
+            game_map = generate_map(args.seed, args.regions, geography=not args.flat)
         except ValueError as exc:
             raise CliError(f"cannot generate a map: {exc}") from None
     settings = Settings(seed=args.seed, max_turns=args.turns, unit_cap=args.unit_cap,
@@ -495,7 +500,7 @@ def _cmd_resume(args: argparse.Namespace) -> int:
 def _cmd_mapgen(args: argparse.Namespace) -> int:
     from .mapgen import generate_map
     try:
-        game_map = generate_map(args.seed, args.regions)
+        game_map = generate_map(args.seed, args.regions, geography=not args.flat)
     except ValueError as exc:
         raise CliError(f"cannot generate a map: {exc}") from None
     out = Path(args.out)
@@ -530,7 +535,8 @@ def build_parser() -> argparse.ArgumentParser:
         "run", help="play a new game",
         description="Play a new game. Fog of war and memory (documents each nation keeps "
                     "across turns, used by AI leaders through tools) are on unless "
-                    "--no-fog or --no-memory is given.")
+                    "--no-fog or --no-memory is given. A generated map has coasts, "
+                    "rivers, peaks and lakes unless --flat is given.")
     run.add_argument("--seed", type=int, required=True, help="seed for the map and the battles")
     run.add_argument("--a", required=True, metavar="SPEC",
                      help="leader of the map's first nation: scripted:<strategy> "
@@ -543,7 +549,11 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--turns", type=int, default=60, help="last turn of the game (default 60)")
     run.add_argument("--regions", type=int, default=30,
                      help="regions on a generated map (default 30)")
-    run.add_argument("--map", metavar="FILE", help="play on this map file instead")
+    run.add_argument("--map", metavar="FILE",
+                     help="play on this map file instead (--regions and --flat are not used)")
+    run.add_argument("--flat", action="store_true",
+                     help="generate a plain land map with no coasts, rivers, peaks or lakes "
+                          "(the maps of phases 1 to 3)")
     run.add_argument("--run-id", metavar="NAME", help="name of the run directory")
     run.add_argument("--runs-dir", default="runs", metavar="DIR",
                      help="where runs are kept (default runs)")
@@ -573,10 +583,15 @@ def build_parser() -> argparse.ArgumentParser:
     resume.add_argument("--quiet", action="store_true")
     resume.set_defaults(handler=_cmd_resume)
 
-    mapgen = commands.add_parser("mapgen", help="write a generated map to a file")
+    mapgen = commands.add_parser(
+        "mapgen", help="write a generated map to a file",
+        description="Write a generated map to a file. The map has coasts, rivers, peaks "
+                    "and lakes unless --flat is given.")
     mapgen.add_argument("--seed", type=int, required=True)
     mapgen.add_argument("--regions", type=int, default=30)
     mapgen.add_argument("--out", required=True, metavar="FILE")
+    mapgen.add_argument("--flat", action="store_true",
+                        help="a plain land map with no coasts, rivers, peaks or lakes")
     mapgen.set_defaults(handler=_cmd_mapgen)
 
     view = commands.add_parser("view", help="serve the browser viewer on 127.0.0.1")

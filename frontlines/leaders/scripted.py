@@ -62,6 +62,14 @@ what it believes instead of the truth:
 With fog off none of this runs: the orders are exactly phase 1's, with no
 ``recon`` or ``message`` key.
 
+Rivers (contracts 9.9). The leader reads them only from the briefing: each
+static region's ``river_neighbors`` and the rules ``river_attack_mult`` and
+``river_path_cost``. Its estimate of a unit's assault power (and so its odds,
+its attacker ranking and the threat it feels) takes the river multiplier when
+the unit's region and the target share a river border, and its copy of the
+engine's route adds the river path cost. It plans nothing new around rivers.
+With no river fields in the briefing every decision is exactly as before.
+
 Memory (phase 3, contracts 8.10). With memory and fog both on, the leader
 keeps one document, ``recon log``, and that document is all it remembers: the
 leader object itself still holds nothing between turns.
@@ -315,6 +323,11 @@ class _Planner:
         self.types = static["unit_types"]
         self.terrain = static["terrain"]
         self.rules = static["rules"]
+        # Rivers (contracts 9.9): the borders on a river, read from the
+        # briefing's static data. Empty on a flat map, where nothing changes.
+        self.river_borders = frozenset(
+            (r, n) for r, info in self.regions.items()
+            for n in info.get("river_neighbors", ()))
         self.owners = sit["owners"]
         self.units = {u["id"]: u for u in sit["my_units"]}
         self.fog = bool(sit.get("fog"))
@@ -410,11 +423,20 @@ class _Planner:
                 queue.append(n)
         return None
 
+    def _across_river(self, a: str, b: str) -> bool:
+        """Whether the border a-b is on a river (either order)."""
+        return (a, b) in self.river_borders or (b, a) in self.river_borders
+
     def _engine_route(self, start: str, goal: str) -> list[str] | None:
-        """The route the engine will take (contracts 5.1): cheapest by path
-        cost, ties to the lexicographically smallest list of region ids."""
+        """The route the engine will take (contracts 5.1, 9.4): cheapest by
+        path cost, entering across a river costing ``river_path_cost`` more,
+        ties to the lexicographically smallest list of region ids. A goal
+        next to ``start`` is always entered directly, as in the engine."""
         own_cost = self.rules.get("own_region_path_cost", 1)
         enemy_cost = self.rules.get("enemy_region_path_cost", 3)
+        river_cost = self.rules.get("river_path_cost", 0)
+        if start != goal and goal in self.regions[start]["neighbors"]:
+            return [goal]    # a neighbouring goal is entered directly (a no-op when flat)
         heap = [(0, [], start)]
         done = set()
         while heap:
@@ -428,6 +450,8 @@ class _Planner:
                 if n in done:
                     continue
                 step = own_cost if self.owners.get(n) == self.me else enemy_cost
+                if self.river_borders and self._across_river(current, n):
+                    step = step + river_cost
                 heapq.heappush(heap, (cost + step, path + [n], n))
         return None
 
@@ -459,9 +483,15 @@ class _Planner:
         return max(0.0, unit["strength"] / most)
 
     def _attack_value(self, unit: dict, region_id: str) -> float:
+        """A unit's assault power on ``region_id`` from the region it is in
+        (contracts 5.2, 9.4): attack, times strength fraction, times terrain,
+        times ``river_attack_mult`` when it attacks across a river."""
         info = self.types.get(unit["type"], {})
         mult = info.get("terrain_attack", {}).get(self.regions[region_id]["terrain"], 1.0)
-        return info.get("attack", 0) * self._frac(unit) * mult
+        value = info.get("attack", 0) * self._frac(unit) * mult
+        if self.river_borders and self._across_river(unit.get("region"), region_id):
+            value = value * self.rules.get("river_attack_mult", 1.0)
+        return value
 
     def _defense_value(self, unit: dict, region_id: str) -> float:
         info = self.types.get(unit["type"], {})
