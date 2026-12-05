@@ -35,8 +35,8 @@ empty (a session older than that file), write the path out instead.
 & $env:FRONTLINES_PY -m pytest -q tests/test_combat.py   # one file
 
 # A free, deterministic game between scripted leaders
-# (fog of war and memory are on unless --no-fog / --no-memory; the map has
-# coasts, rivers, peaks and lakes unless --flat)
+# (fog of war, memory and the economy are on unless --no-fog / --no-memory /
+# --no-economy; the map has coasts, rivers, peaks and lakes unless --flat)
 & $env:FRONTLINES_PY -m frontlines run --seed 42 --a scripted:aggressor --b scripted:balanced --turns 15
 
 # A free game on local models (Ollama must be running)

@@ -1357,7 +1357,8 @@ executes the tools.
 TOOL_NAMES = ("read_document", "write_document", "append_document",
               "delete_document", "past_turn", "submit_orders")
 
-def tool_specs(fog: bool) -> list[dict]: ...
+def tool_specs(fog: bool, economy: bool = False) -> list[dict]: ...
+    # economy (phase 4, section 10.5): submit_orders takes construct
     # [{"name", "description", "input_schema"}] in TOOL_NAMES order, the same
     # every call. submit_orders' input_schema is orders_schema(fog). Every
     # object schema has additionalProperties false and all properties required.
@@ -1470,7 +1471,7 @@ class ToolSession:
 
 ### 8.8 Claude leader with memory
 
-- `tools`: `tool_specs(fog)` in order, each with `"strict": true`.
+- `tools`: `tool_specs(fog, economy)` in order, each with `"strict": true`.
   `tool_choice` `{"type": "auto"}`, never forced (forced choice is a 400 on
   several current models). No `output_config.format` in the loop; effort and
   adaptive thinking as in the single call.
@@ -2091,8 +2092,11 @@ Text, economy on:
 
 - Static: unit costs show men; a BUILDINGS table (cost, turns, effect,
   levels, what capture does); one rail rule line; one recovery line saying
-  what men it costs; each region's `men` in the MAP list; the unit cap is
-  not mentioned.
+  what men it costs; one line giving the default men a turn (capital,
+  other city, other region), and `men N` on a MAP line only where a
+  region's men differ from that default; the unit cap is not mentioned.
+  (Writing every region's men cost about 50 tokens more for no new
+  information on a generated map.)
 - Situation: an `ECONOMY` line (`Points 34 (+37). Men 52 (+19).`), the
   construction queue, buildings on each region line the nation knows
   (`fort 2`, `factory 1`, `rail`, with `seen turn N` for an old sighting),
@@ -2120,7 +2124,44 @@ aggressors build little but rail. They send reserves to a threatened front
 region by rail. Their attack odds include the fort multiplier of a region
 whose buildings they know.
 
-### 10.11 Viewer
+### 10.11 Choices made while building stage A
+
+- `resolve_turn` raises `ValueError` when `settings.economy` and
+  `state.economy` disagree: resolve reads the setting, movement and
+  `to_dict` read the state.
+- Event order, economy on: every nation's step-1 events, then all
+  `rail_move` events (nations in sorted order), then the movement events,
+  then the `recovery` events (one per nation that paid men, sorted), then
+  unit production, then `construction_done`, then `income`.
+- With `recovery_manpower_per_strength` 0 no `recovery` event is written.
+- A nation that missed its deadline still rails on its standing orders.
+  Only units that actually move count against `rail_moves_per_turn`. A
+  unit leaving a region by rail frees its slot for a later rail move. With
+  no `rail` kind in the catalog there is no rail step.
+- A factory finished this turn counts in this turn's income (production
+  comes before income).
+- A building kind the catalog does not know is kept on capture and
+  ignored by `fort_multiplier` and `factory_production`.
+- Validation: a `construct` section that is not a list is dropped with a
+  reason in either mode; an unknown region has its own reason; queue,
+  level and points are checked only after ownership, so no reason reveals
+  an enemy region's buildings; a build short of both men and points names
+  points.
+- `orders.py` names the schemas `ORDERS_JSON_SCHEMA_ECONOMY` and
+  `ORDERS_JSON_SCHEMA_FOG_ECONOMY`; `construct` sits after `builds` and
+  `recon`. `tool_specs` and `ollama_tools` gain `economy: bool = False`.
+- The briefing situation always has `economy`, `buildings`,
+  `buildings_seen` and `construction_queue` (empty with economy off), and
+  every `nations[x]` has `manpower` and `manpower_income` (`None` with
+  economy off). Buildings the nation knows are listed in one "Buildings
+  you know of" part of the REGIONS section.
+- Only a nation's own `construction_done`, `construction_lost`,
+  `rail_move` and `recovery` events appear in its last-turn events, fog on
+  or off.
+- In the viewer, a non-owned region's buildings come from that nation's
+  beliefs in a belief view, faded when not in sight now.
+
+### 10.12 Viewer
 
 A small mark per building on each region (fort, factory, rail, with the
 level). An economy panel per nation: men, points, their income over time,
