@@ -34,7 +34,8 @@ empty (a session older than that file), write the path out instead.
 & $env:FRONTLINES_PY -m pytest -q                        # whole suite, about a minute
 & $env:FRONTLINES_PY -m pytest -q tests/test_combat.py   # one file
 
-# A free, deterministic game between scripted leaders (fog of war is on unless --no-fog)
+# A free, deterministic game between scripted leaders
+# (fog of war and memory are on unless --no-fog / --no-memory)
 & $env:FRONTLINES_PY -m frontlines run --seed 42 --a scripted:aggressor --b scripted:balanced --turns 15
 
 # A free game on local models (Ollama must be running)
@@ -64,9 +65,11 @@ frontlines/            Python package, run as `python -m frontlines`
   mapgen.py            seeded map generator
   orders.py            validation of a leader's orders, and the orders JSON schema
   fog.py               what each nation sees and remembers under fog of war (phase 2)
+  workspace.py         a nation's documents: names, limits and edits (phase 3)
   briefing.py          what a leader is told each turn
   engine/              turn resolution: resolve.py, movement.py, combat.py
-  leaders/             base.py (interface), scripted.py, claude.py, local.py (Ollama)
+  leaders/             base.py (interface), scripted.py, claude.py, local.py (Ollama),
+                       tools.py (the memory tools and ToolSession, phase 3)
   runner.py            creates a run and plays it turn by turn
   storage.py           reads and writes the files of a run
   server.py            read-only local HTTP server for the viewer

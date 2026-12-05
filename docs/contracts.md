@@ -794,6 +794,7 @@ class LeaderResult:
     cost_usd: float = 0.0
     documents: dict | None = None      # phase 3: new name -> text, or None (section 8.7)
     tool_log: list[dict] | None = None # phase 3: the turn's tool calls
+    steps: int = 0                     # phase 3: model calls made this turn
 
 class Leader(Protocol):
     kind: str                      # "scripted" | "claude" | ...
@@ -1190,12 +1191,13 @@ texts, and one model call per AI leader per turn.
 - A nation's workspace maps document names to
   `{"text": str, "written_turn": int}`. `written_turn` is the turn (the one
   being played) on which the text last changed.
-- **Names:** after trimming spaces, 1 to 40 characters from letters, digits,
-  space and `-_.'()`. No other characters, no control characters. Names are
+- **Names:** after trimming surrounding whitespace, 1 to 40 characters from
+  ASCII letters and digits, space and `-_.'()`. Nothing else. Names are
   compared exactly (case matters). A name is never used as a file path:
   documents live only inside turn files.
 - **Text:** a string of at most `doc_max_chars` characters. Control
-  characters other than newline and tab are removed. Empty text is allowed.
+  characters other than newline and tab, and lone surrogates (which a UTF-8
+  turn file cannot hold), are removed. Empty text is allowed.
 - **Limits** are catalog rules: `doc_max_count` (8) and `doc_max_chars`
   (2000). A catalog without them (older runs) reads with these values.
 - New module `frontlines/workspace.py`, standard library only:
@@ -1217,9 +1219,11 @@ def stamp(previous: dict, docs: dict[str, str], turn: int) -> dict: ...
   The `apply_*` functions work on plain `{name: text}` dicts and return a new
   dict; they raise `ValueError` with a sentence a model can act on (bad name,
   text too long, too many documents, no such document). `apply_append` creates
-  the document if it is missing and otherwise adds the text on a new line.
-  `check_documents` validates a whole dict and raises `ValueError` on the
-  first problem. `stamp(previous, docs, turn)` builds the stored workspace:
+  the document if it is missing and otherwise adds the text on a new line
+  (no newline is added to an empty document or one already ending in one).
+  `check_documents` validates a whole dict and returns it with names trimmed,
+  texts cleaned and names sorted; it raises `ValueError` on the first
+  problem, including two names that trim to the same name. `stamp(previous, docs, turn)` builds the stored workspace:
   a document whose text is unchanged from `previous` keeps its
   `written_turn`; a new or changed one gets `turn`. The result is sorted by
   name.
@@ -1280,7 +1284,8 @@ def past_turn_text(state, game_map, catalog, settings, nation_id,
   only the nation's own entry as `Briefing.documents`. `history` is passed
   through untouched (see below).
 - `static` gains `memory` (bool) and, with memory on, `doc_max_count` and
-  `doc_max_chars`. With memory on the static text gains a MEMORY section
+  `doc_max_chars` (the two rules are also in `static["rules"]` whenever the
+  catalog has them). With memory on the static text gains a MEMORY section
   after the fog section: the nation keeps up to N documents of up to M
   characters, they are its only memory from one turn to the next, the tools
   it has (read, write, append, delete, `past_turn`, `submit_orders`), and
@@ -1289,17 +1294,23 @@ def past_turn_text(state, game_map, catalog, settings, nation_id,
   every turn.
 - `situation` gains `documents`: a list of
   `{"name", "chars", "written_turn", "first_line"}` sorted by name, where
-  `first_line` is the first non-blank line cut to 80 characters. It is `[]`
-  with memory off. With memory on the text gains a YOUR DOCUMENTS section
-  listing them, or "(none yet)". The document text itself is never in the
-  briefing.
+  `first_line` is the first non-blank line (split on `
+` only) cut to 80
+  characters. It is `[]` with memory off. With memory on the text gains a YOUR
+  DOCUMENTS section right after the turn header, listing them (names and
+  first lines quoted as JSON strings), or "(none yet)". The document text
+  itself is never in the briefing.
+- With memory on, the first line of ORDERS FORMAT says the object is passed to
+  `submit_orders` instead of "Reply with one JSON object", so models call the
+  tool rather than answering in text.
 - With memory off the static and situation **texts** are exactly phase 2's;
   the dicts gain `memory: false` and `documents: []`.
 - `past_turn_text(...)` is the nation's own view of the turn that produced
   `state`: given turn file k's `state`, `record` and `beliefs`, it renders
-  the same "last turn" sections (events, rejections, messages) that the
-  briefing for turn k+1 showed that nation, under a heading naming turn k
-  and its date. It filters exactly as `build_briefing` does, so it can never
+  the same "last turn" sections (events, rejections, messages, and under fog
+  the recon report) that the briefing for turn k+1 showed that nation, under
+  the heading `RECORD OF TURN k (date), as your briefing for turn k+1 showed
+  it`. It filters exactly as `build_briefing` does, so it can never
   show more than the nation saw then.
 - The runner builds `history` per nation: `history(k)` reads turn file k and
   returns `past_turn_text` for it, or `None` when k is not a played turn
@@ -1391,7 +1402,8 @@ class ToolSession:
 
 - `LeaderResult` gains `documents: dict[str, str] | None = None` (the
   nation's whole new set of documents as name -> text, or `None` for
-  unchanged) and `tool_log: list[dict] | None = None`. The defaults keep
+  unchanged), `tool_log: list[dict] | None = None` and `steps: int = 0` (model
+  calls made). The defaults keep
   every existing leader working.
 - With memory on, the runner applies `documents` from any answer that came
   back before the deadline as a `LeaderResult`, whether it missed or not:
@@ -1401,8 +1413,8 @@ class ToolSession:
   `{"order": {"documents": "..."}, "reason": <the check's sentence>}`. A
   timeout, an exception or a late result leaves the workspace unchanged. With
   memory off `documents` is ignored.
-- With memory on, every `record.leaders[x]` gains `steps` (model calls made;
-  0 for scripted leaders) and `tool_calls` (the leader's `tool_log`, made
+- With memory on, every `record.leaders[x]` gains `steps` (`LeaderResult.steps`;
+  0 for scripted leaders and for a timeout, an exception or a bad value) and `tool_calls` (the leader's `tool_log`, made
   JSON-safe; `[]` when it returned none). With memory off neither key exists.
 - `create_run` writes turn 0 with an empty workspace per nation when memory
   is on. `run_game` reads the latest turn file's `workspaces` when resuming.
