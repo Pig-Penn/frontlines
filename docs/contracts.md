@@ -730,8 +730,11 @@ def find_path(game_map: GameMap, owners: dict[str, str], catalog: Catalog,
               nation_id: str, start: str, goal: str) -> list[str] | None: ...
 
 def run_movement_phase(state: GameState, game_map: GameMap, catalog: Catalog,
-                       rng: random.Random) -> tuple[list[dict], set[str]]: ...
+                       rng: random.Random, *,
+                       out_of_supply: frozenset[str] = frozenset()
+                       ) -> tuple[list[dict], set[str]]: ...
     # Mutates state. Returns (events, ids of units that fought this turn).
+    # out_of_supply: section 12.5.
 
 # combat.py
 @dataclass
@@ -746,9 +749,11 @@ class BattleResult:
 def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
                    catalog: Catalog, rng: random.Random, kind: str,
                    origin_count: int,
-                   river_crossers: frozenset[str] = frozenset()) -> BattleResult: ...
+                   river_crossers: frozenset[str] = frozenset(),
+                   fort_mult: float = 1.0,
+                   out_of_supply: frozenset[str] = frozenset()) -> BattleResult: ...
     # Mutates unit strengths. Does not move units or remove them from state.
-    # river_crossers: section 9.4.
+    # river_crossers: section 9.4; fort_mult: 10.6; out_of_supply: 12.5.
 ```
 
 For a clash, `attackers` is the side whose nation id sorts first, `region` is
@@ -2573,3 +2578,32 @@ log shows `supply_cut`, `supply_restored` and `attrition`, and
   state the leaders saw.
 - **Out of supply in battle uses the start-of-turn status,** the same for
   attack and defense, in assaults and clashes.
+- **Found while building stage C:**
+  - The engine raises `ValueError` for a build or construction in a region
+    cut off at the start of the turn (validation never accepts one), also
+    when the region is rejoined during the turn.
+  - Attrition never takes more than a unit has: `attrition.strength` is the
+    actual loss (units at 1.0 and 0.5 lose 1.5 in all).
+  - `build_delayed` with reason `cut_off` is written every turn the item
+    waits, whatever its `turns_left`; the `capacity` delay still fires only
+    at 0.
+  - A region captured by an out-of-supply unit is cut off for its captor at
+    once, so it is in the captor's `supply_cut`.
+  - Attrition runs before the victory check, so a capital-capture outcome's
+    `strength` counts the loser after attrition.
+  - The briefing's queue lines still give a ready turn for an item paused in
+    a pocket; the `!` mark and the `build_delayed` line say it waits.
+  - Under fog, an enemy unit that withers out of sight drops out of the
+    enemy's beliefs (as any destroyed unit does), so a careful reader can
+    infer it died.
+  - Scripted leaders: out-of-supply units in a region break out together,
+    walking through own regions toward the nearest supplied one, or
+    attacking the adjacent enemy region nearer supply when the odds reach
+    0.8 (`BREAKOUT_RATIO`, all strategies), else they hold. Enemy units seen
+    or remembered in a cut-off region count as out of supply in their odds.
+    Aggressors keep the enemy capital first among targets, then enemy
+    pockets, then regions whose loss cuts enemy regions off. A breakout and
+    an attack from supplied land on one region are a single attack, up to
+    its capacity.
+  - The supply rules appear in the briefing's `rules` as whole numbers when
+    they are whole (`supply_attrition` 1), like the economy rules.
