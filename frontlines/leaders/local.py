@@ -53,9 +53,13 @@ assistant placeholder ``CUT_OFF_PLACEHOLDER`` and the user message
 cut reply that holds tool calls runs them as usual. A reply cut off because
 prompt and reply filled the context is ``truncated`` at once and grows the
 context for later turns. Before the last step the closing note is appended to
-the last tool result (or to the reminder or the cut-off note). The context size is
-chosen once, before step 1, from the system prompt, the situation and the
-JSON of the tool definitions, plus the reply allowance and
+the last tool result (or to the reminder or the cut-off note). The reply
+allowance of a step (``num_predict``, and the allowance in the context
+estimate) is ``max_output_tokens`` when the constructor got one; otherwise
+``DEFAULT_LOOP_OUTPUT_TOKENS`` (1024) with thinking off, and the thinking
+default (4096) with thinking on; the single call above keeps its own default.
+The context size is chosen once, before step 1, from the system prompt, the
+situation and the JSON of the tool definitions, plus the reply allowance and
 ``LOOP_HEADROOM_TOKENS``; it never changes within a turn. Each step gets the
 time left before the deadline. Usage is summed over every step, latency is the
 whole loop, and every outcome carries the session's documents and tool log.
@@ -102,6 +106,10 @@ CHARS_PER_TOKEN = 2.75
 # fully on an 8 GB GPU (16384 spills part of qwen3.5:9b to the CPU).
 DEFAULT_OUTPUT_TOKENS = 1536
 DEFAULT_OUTPUT_TOKENS_THINKING = 4096
+# Reply allowance of each step of the memory tool loop (thinking off) when the
+# caller gives none: tool-calling replies are 100 to 450 tokens, and a step cut
+# off while writing prose at 1536 took about 150 s of a 300 s deadline.
+DEFAULT_LOOP_OUTPUT_TOKENS = 1024
 TEMPLATE_TOKENS = 64          # chat template and role markers, roughly
 PROMPT_FIT_SLACK = 16         # a prompt_eval_count this close to num_ctx was cut
 TAGS_TIMEOUT_S = 3.0          # the check made when the leader is built
@@ -203,6 +211,7 @@ class OllamaLeader:
         if (isinstance(temperature, bool) or not isinstance(temperature, (int, float))
                 or not math.isfinite(temperature) or temperature < 0):
             raise ValueError("temperature must be a number, 0 or more")
+        self._default_output = max_output_tokens is None
         if max_output_tokens is None:
             max_output_tokens = (DEFAULT_OUTPUT_TOKENS if think is False
                                  else DEFAULT_OUTPUT_TOKENS_THINKING)
@@ -257,14 +266,24 @@ class OllamaLeader:
         """Tokens of the context kept for the reply (thinking included)."""
         return self.max_output_tokens
 
-    def context_for(self, *texts: str, headroom: int = 0) -> int | None:
+    def loop_output_tokens(self) -> int:
+        """The reply allowance of one step of the tool loop: the constructor's
+        ``max_output_tokens``, or ``DEFAULT_LOOP_OUTPUT_TOKENS`` when none was
+        given and thinking is off (thinking on keeps its larger default)."""
+        if self._default_output and self.think is False:
+            return DEFAULT_LOOP_OUTPUT_TOKENS
+        return self.max_output_tokens
+
+    def context_for(self, *texts: str, headroom: int = 0,
+                    output: int | None = None) -> int | None:
         """The ``num_ctx`` for a prompt made of these texts (the system prompt
         and the situation; in the tool loop also the tool definitions' JSON)
         plus the reply allowance and ``headroom``, or None if none fits.
         Records the choice for later calls."""
         if self.num_ctx is not None:
             return self.num_ctx
-        needed = estimate_prompt_tokens(*texts) + self.output_allowance() + headroom
+        needed = estimate_prompt_tokens(*texts) + (self.output_allowance() if output is None
+                                                  else output) + headroom
         key = self._context_key()
         with self._contexts_lock:
             size = pick_context(needed, self._contexts.get(key, 0))
@@ -423,7 +442,7 @@ class OllamaLeader:
             "stream": False,
             "options": {
                 "num_ctx": num_ctx,
-                "num_predict": self.max_output_tokens,
+                "num_predict": self.loop_output_tokens(),
                 "temperature": self.temperature,
             },
             "keep_alive": self.keep_alive,
@@ -462,12 +481,14 @@ class OllamaLeader:
         tools = ollama_tools(_fog(briefing))
         tools_json = json.dumps(tools)
         # Chosen once for the whole turn: changing num_ctx mid-turn reloads the model.
-        num_ctx = self.context_for(system, user, tools_json, headroom=LOOP_HEADROOM_TOKENS)
+        allowance = self.loop_output_tokens()
+        num_ctx = self.context_for(system, user, tools_json, headroom=LOOP_HEADROOM_TOKENS,
+                                   output=allowance)
         if num_ctx is None:
             log.warning("ollama %s: prompt of about %d tokens plus %d for the reply and %d of "
                         "loop headroom fits none of %s", self.model,
                         estimate_prompt_tokens(system, user, tools_json),
-                        self.output_allowance(), LOOP_HEADROOM_TOKENS, CONTEXT_SIZES)
+                        allowance, LOOP_HEADROOM_TOKENS, CONTEXT_SIZES)
             return finish(reason=REASON_NO_FIT)
 
         messages: list[dict] = [{"role": "system", "content": system},
@@ -533,7 +554,7 @@ class OllamaLeader:
                             "prompt was cut", self.model, prompt_tokens, num_ctx)
                 self._grow_context(num_ctx)
                 return finish(reason=REASON_NO_FIT)
-            if (steps == 1 and prompt_tokens and prompt_tokens + self.output_allowance()
+            if (steps == 1 and prompt_tokens and prompt_tokens + allowance
                     + LOOP_HEADROOM_TOKENS > num_ctx):
                 # The estimate was low: give later turns their full room.
                 self._grow_context(num_ctx)

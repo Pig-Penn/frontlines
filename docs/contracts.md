@@ -905,6 +905,11 @@ only.
   (`max_output_tokens`) and `temperature`.
 - **Reply allowance:** `max_output_tokens` defaults to 1536 with thinking off
   and 4096 with it on (1536 since phase 2, so a fogged briefing fits 8192).
+  In the memory tool loop (section 8.9) the reply allowance of a step
+  (`num_predict`, and the allowance in the once-per-turn context estimate)
+  is `max_output_tokens` when given; otherwise 1024
+  (`DEFAULT_LOOP_OUTPUT_TOKENS`) with thinking off and 4096 with it on. The
+  single call (memory off) keeps 1536 (4096 with thinking on).
 - **Context size:** when `num_ctx` is not given, the leader takes the smallest
   of 8192, 16384 and 32768 that holds an estimate of the prompt (characters
   / 2.75, plus 64) plus the reply allowance. The size only grows during a
@@ -1360,12 +1365,24 @@ class ToolSession:
   argument, a bad name, an unknown tool or an over-long text gives
   `ToolOutcome(text="Error: <reason>", is_error=True)` and changes nothing.
   It never raises.
-- `submit_orders` checks its arguments are an object, replaces a string
-  value of an orders key whose schema type is array or object with its parsed
-  value when it parses to a list or an object (Ollama models sometimes send a
-  section as a JSON string), and passes everything else through raw as
-  `orders`. The runner validates them with
-  `validate_orders`, as with a phase 2 reply.
+- `submit_orders` checks its arguments are an object and passes them on raw
+  as `orders`, with one leniency for string values of the array or object
+  keys of the orders schema (`unit_orders`, `builds`, `recon`), because
+  Ollama models sometimes send a section as a JSON string:
+  - A string holding JSON for a list or an object is replaced by the parsed
+    value.
+  - A string that does not parse cleanly is recovered in this order. (a) If
+    the arguments object has exactly one key, parse `{"<key>": <value>`,
+    adding `}` when the value does not end with one; an object result
+    replaces the arguments (the model swallowed the whole orders object into
+    that string), and the per-key leniency then runs once more without this
+    step. (b) Otherwise the leading JSON value of the string, taken with
+    `raw_decode`, replaces it when it is a list or an object; what follows is
+    ignored. (c) A value still a string is left as it came, and one warning is
+    logged with the key and its first 200 characters.
+  - `commentary`, `message` and unknown keys are never touched, and recovery
+    never raises. The runner validates the orders with `validate_orders`, as
+    with a phase 2 reply.
 - `past_turn` calls `briefing.history`; an unplayed or out-of-range turn is
   an error naming the turns that can be asked for.
 - Results that quote a document say it is the nation's own note and when it
@@ -1471,7 +1488,11 @@ class ToolSession:
   not change mid-turn, so the model is not reloaded. A step whose prompt did
   not fit ends the loop with `error: prompt did not fit the model's context`
   and moves later turns to the next size, as in section 6.9.2.
-- `num_predict` is the reply allowance for each step. A reply cut off by
+- `num_predict` is the reply allowance for each step: `max_output_tokens`
+  if the caller gave one, else 1024 with thinking off and 4096 with thinking
+  on; the context estimate adds this same allowance. (Tool-calling replies
+  run 100 to 450 tokens, and a step cut off while writing prose at 1536
+  tokens took about 150 s of a 300 s deadline.) A reply cut off by
   `num_predict` (`done_reason` `length`, the context not full) with no tool
   call is not echoed: an assistant message `(reply cut off)` and the user
   message "Your reply was cut off because it was too long. Do not write your

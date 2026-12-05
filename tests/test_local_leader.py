@@ -671,6 +671,7 @@ from frontlines.leaders.local import (               # noqa: E402
     CUT_OFF_NOTE,
     CUT_OFF_PLACEHOLDER,
     LAST_STEP_NOTE,
+    DEFAULT_LOOP_OUTPUT_TOKENS,
     LOOP_HEADROOM_TOKENS,
     REMINDER,
     ollama_tools,
@@ -747,7 +748,7 @@ def test_a_read_write_submit_loop(ollama, memory_briefing):
         assert all(t["type"] == "function" for t in body["tools"])
         assert body["tools"] == ollama_tools(memory_briefing.static["fog"])
         assert body["think"] is False and body["stream"] is False
-        assert body["options"]["num_predict"] == 1536
+        assert body["options"]["num_predict"] == DEFAULT_LOOP_OUTPUT_TOKENS == 1024
     assert len({body["options"]["num_ctx"] for body in ollama.requests}) == 1
 
     second = ollama.requests[1]["messages"]
@@ -1036,6 +1037,21 @@ def test_the_think_retry_works_in_the_loop(ollama, memory_briefing):
     assert len(ollama.requests) == 3 and "think" not in ollama.body
 
 
+def test_the_loop_reply_allowance_depends_on_the_constructor(ollama, memory_briefing):
+    script(ollama, tool_reply(SUBMIT))
+    leader(ollama).take_turn(memory_briefing, 60.0)
+    assert ollama.body["options"]["num_predict"] == 1024
+    script(ollama, tool_reply(SUBMIT))
+    leader(ollama, think=True).take_turn(memory_briefing, 60.0)
+    assert ollama.body["options"]["num_predict"] == 4096
+    script(ollama, tool_reply(SUBMIT))
+    leader(ollama, max_output_tokens=2000).take_turn(memory_briefing, 60.0)
+    assert ollama.body["options"]["num_predict"] == 2000
+    script(ollama, tool_reply(SUBMIT))
+    leader(ollama, think=True, max_output_tokens=700).take_turn(memory_briefing, 60.0)
+    assert ollama.body["options"]["num_predict"] == 700
+
+
 class MemoryTextBriefing(TextBriefing):
     """A memory-on briefing of chosen sizes, for the loop's context size."""
 
@@ -1056,9 +1072,10 @@ def test_the_loop_context_counts_the_tools_and_headroom_and_holds_for_the_turn(o
     system, user = small.static_text(), small.situation_text()
     tools = json.dumps(ollama_tools(False))
     # This size needs both the tool definitions and the headroom to pass 8192.
-    assert estimate_prompt_tokens(system, user) + 1536 + LOOP_HEADROOM_TOKENS <= 8192
-    assert estimate_prompt_tokens(system, user, tools) + 1536 <= 8192
-    assert estimate_prompt_tokens(system, user, tools) + 1536 + LOOP_HEADROOM_TOKENS > 8192
+    out = DEFAULT_LOOP_OUTPUT_TOKENS
+    assert estimate_prompt_tokens(system, user) + out + LOOP_HEADROOM_TOKENS <= 8192
+    assert estimate_prompt_tokens(system, user, tools) + out <= 8192
+    assert estimate_prompt_tokens(system, user, tools) + out + LOOP_HEADROOM_TOKENS > 8192
 
     # Step 1's real prompt shows the estimate was low: the context grows, but
     # only for later turns; step 2 keeps the turn's size.

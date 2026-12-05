@@ -14,14 +14,24 @@ the model in tool results, labelled as its own note.
 value of an orders key whose schema type is array or object (``unit_orders``,
 ``builds``, ``recon``) that is a string holding JSON for a list or an object
 is replaced by the parsed value (qwen3.5:9b once sent ``unit_orders`` as such
-a string, on 2026-12-05). Strings such as ``commentary`` and ``message`` are
-never touched; everything else is left for ``validate_orders``.
+a string, on 2026-12-05). A string that does not parse cleanly is recovered in
+this order: (a) if the arguments object has exactly one key, the text
+``{"<key>": <value>`` (plus ``}`` when the value does not end with one) is
+parsed, and an object result replaces the arguments (the model swallowed the
+whole orders object into that one string; the per-key leniency then runs once
+more, without this step); (b) otherwise the leading JSON value of the string
+is taken when it is a list or an object, and what follows is ignored; (c) a
+value that is still a string is logged as one warning (the key and its first
+200 characters) and left as it came. It never raises. Strings such as
+``commentary`` and ``message`` are never touched; everything else is left for
+``validate_orders``.
 """
 
 from __future__ import annotations
 
 import copy
 import json
+import logging
 from dataclasses import dataclass
 
 from ..briefing import Briefing
@@ -34,6 +44,8 @@ from ..workspace import (
     apply_write,
     check_name,
 )
+
+log = logging.getLogger(__name__)
 
 TOOL_NAMES = ("read_document", "write_document", "append_document",
               "delete_document", "past_turn", "submit_orders")
@@ -140,6 +152,28 @@ def _structured_keys(schema: dict) -> tuple[str, ...]:
         if "array" in kinds or "object" in kinds:
             keys.append(key)
     return tuple(sorted(keys))
+
+
+def _swallowed_object(key: str, value: str) -> dict | None:
+    """The orders object a model wrote inside the string of its first key
+    (``{"unit_orders": "[...], \\"builds\\": [...]}"}``), or None."""
+    head = '{"' + key + '": '
+    for tail in ("",) if value.endswith("}") else ("", "}"):
+        try:
+            whole = json.loads(head + value + tail)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(whole, dict):
+            return whole
+    return None
+
+
+def _leading_value(value: str) -> object:
+    """The JSON value at the start of ``value``, or None."""
+    try:
+        return json.JSONDecoder().raw_decode(value.lstrip())[0]
+    except (ValueError, RecursionError):
+        return None
 
 
 class _BadCall(Exception):
@@ -251,10 +285,17 @@ class ToolSession:
 
     def _decode_strings(self, args: dict) -> dict:
         """The orders with list or object sections a model sent as JSON text
-        (``"unit_orders": "[{...}]"``) parsed. Only keys whose schema type is
-        array or object are touched, and only when the string parses to a
-        list or an object; everything else stays raw for ``validate_orders``.
-        Returns a new dict; ``args`` is not changed."""
+        (``"unit_orders": "[{...}]"``) parsed, and the whole orders object
+        recovered when it was swallowed into one string. Only keys whose
+        schema type is array or object are touched; everything else stays raw
+        for ``validate_orders``. Returns a new dict; ``args`` is not changed.
+        Never raises."""
+        try:
+            return self._decode_keys(args, True)
+        except Exception:                     # leniency must never end the turn
+            return dict(args)
+
+    def _decode_keys(self, args: dict, allow_whole: bool) -> dict:
         decoded = dict(args)
         for key in self._structured_keys:
             value = decoded.get(key)
@@ -263,9 +304,21 @@ class ToolSession:
             try:
                 parsed = json.loads(value)
             except (ValueError, RecursionError):
-                continue
-            if isinstance(parsed, (list, dict)):
-                decoded[key] = parsed
+                pass
+            else:
+                if isinstance(parsed, (list, dict)):
+                    decoded[key] = parsed
+                continue                      # parsed cleanly: nothing to recover
+            if allow_whole and len(args) == 1:
+                whole = _swallowed_object(key, value)
+                if whole is not None:
+                    return self._decode_keys(whole, False)
+            leading = _leading_value(value)
+            if isinstance(leading, (list, dict)):
+                decoded[key] = leading
+            else:
+                log.warning("submit_orders: %r is a string that is not JSON for a list or "
+                            "an object; left as it came: %r", key, value[:200])
         return decoded
 
     def _check_args(self, tool: str, args: object) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 
 import pytest
 
@@ -251,6 +252,69 @@ def test_submit_orders_never_parses_text_fields_or_unknown_keys():
     no_fog.static["fog"] = False
     outcome = ToolSession(no_fog).call("submit_orders", {"recon": "[]", "builds": "[]"})
     assert outcome.orders == {"recon": "[]", "builds": []}
+
+
+LIVE_TAIL = (', "builds": ' + json.dumps(BUILDS) + ', "recon": ' + json.dumps(RECON)
+             + ', "message": null, "commentary": "Push north."}')
+LIVE_ORDERS = {"unit_orders": UNIT_ORDERS, "builds": BUILDS, "recon": RECON,
+               "message": None, "commentary": "Push north."}
+
+
+def test_submit_orders_recovers_an_orders_object_swallowed_into_one_string():
+    # qwen3.5:9b, live: everything after unit_orders sits inside its string.
+    live = json.dumps(UNIT_ORDERS) + LIVE_TAIL
+    sent = {"unit_orders": live}
+    outcome = ToolSession(briefing()).call("submit_orders", sent)
+    assert not outcome.is_error and outcome.orders == LIVE_ORDERS
+    assert sent == {"unit_orders": live}
+    # The closing brace of the whole object is missing.
+    outcome = ToolSession(briefing()).call("submit_orders", {"unit_orders": live[:-1]})
+    assert outcome.orders == LIVE_ORDERS
+    # The per-key leniency runs again on the recovered object.
+    inner = {"unit_orders": json.dumps(UNIT_ORDERS) + ', "builds": "[]"}'}
+    outcome = ToolSession(briefing()).call("submit_orders", inner)
+    assert outcome.orders == {"unit_orders": UNIT_ORDERS, "builds": []}
+
+
+def test_submit_orders_keeps_the_leading_value_of_a_string_with_trailing_junk():
+    sent = {"unit_orders": json.dumps(UNIT_ORDERS) + " and then I hope that works"}
+    assert ToolSession(briefing()).call("submit_orders", sent).orders == {
+        "unit_orders": UNIT_ORDERS}
+    sent = {"builds": '  {"unit_type": "x"} trailing'}
+    assert ToolSession(briefing()).call("submit_orders", sent).orders == {
+        "builds": {"unit_type": "x"}}
+
+
+def test_submit_orders_with_several_keys_keeps_the_others():
+    live = json.dumps(UNIT_ORDERS) + LIVE_TAIL
+    sent = {"unit_orders": live, "commentary": "Push north.", "message": None}
+    outcome = ToolSession(briefing()).call("submit_orders", sent)
+    assert outcome.orders == {"unit_orders": UNIT_ORDERS, "commentary": "Push north.",
+                              "message": None}
+
+
+def test_submit_orders_logs_a_string_it_cannot_recover(caplog):
+    text = "I will attack " + "x" * 300
+    with caplog.at_level(logging.WARNING, logger="frontlines.leaders.tools"):
+        outcome = ToolSession(briefing()).call("submit_orders", {"unit_orders": text})
+    assert not outcome.is_error and outcome.orders == {"unit_orders": text}
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    message = warnings[0].getMessage()
+    assert "unit_orders" in message and text[:200] in message and text[:201] not in message
+
+
+@pytest.mark.parametrize("sent", [
+    {"unit_orders": "{"}, {"unit_orders": '"'}, {"unit_orders": "}"},
+    {"unit_orders": "[" * 100_000}, {"unit_orders": "[1, 2]" + "}" * 50_000},
+    {"unit_orders": '1, "x": ', "extra": 1},
+    {"unit_orders": "\ud800 \udc00 \x00"},
+    {"unit_orders": "[]]", "builds": "{}}", "recon": "\\x"},
+    {"unit_orders": "], \"builds\": []}"},
+])
+def test_submit_orders_never_raises_on_odd_strings(sent):
+    outcome = ToolSession(briefing()).call("submit_orders", sent)
+    assert not outcome.is_error and isinstance(outcome.orders, dict)
 
 
 # ---------------------------------------------------------------------------
