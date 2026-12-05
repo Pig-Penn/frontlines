@@ -27,6 +27,11 @@ export function summarizeTurn(turn) {
       nations[id].mpIncome = ns.manpower_income ?? null;
       nations[id].income = ns.income ?? null;
     }
+    // Oil and steel (phase 4 stage B), only when the turn file has them.
+    if (typeof ns.oil === 'number' || typeof ns.steel === 'number') {
+      nations[id].oil = ns.oil ?? null;
+      nations[id].steel = ns.steel ?? null;
+    }
   }
   for (const u of state.units || []) {
     const n = nations[u.nation] || (nations[u.nation] = { units: 0, strength: 0, regions: 0, pp: 0 });

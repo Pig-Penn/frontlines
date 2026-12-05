@@ -199,6 +199,9 @@ svg.map.has-sea .sea { fill: #a9c4cc; }
 .bld-line { fill: none; stroke: var(--ink); }
 .bld-n { font-family: var(--mono); font-weight: 700; fill: var(--ink); }
 .bld.stale { opacity: 0.6; }
+.dep-plate { fill: var(--paper-2); fill-opacity: 0.95; stroke: var(--ink); }
+.dep-oil { fill: #1f2a33; stroke: var(--ink); }
+.dep-steel { fill: #8fa3b3; stroke: var(--ink); }
 .rail-case { fill: none; stroke: var(--ink); stroke-linecap: butt; }
 .rail-core { fill: none; stroke-linecap: butt; }
 .rail-ties { fill: none; stroke: var(--ink); stroke-linecap: butt; }

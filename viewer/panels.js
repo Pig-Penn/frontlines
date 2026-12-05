@@ -197,6 +197,8 @@ function economyPanel(ctx, st, hidden) {
     sparkline(store, nid, view.n, key, color));
   box.appendChild(line('Men', st.manpower, st.manpowerIncome, 'mp'));
   box.appendChild(line('Points', st.pp, st.income, 'pp'));
+  if (st.oil !== null && st.oil !== undefined) box.appendChild(line('Oil', st.oil, st.oilIncome, 'oil'));
+  if (st.steel !== null && st.steel !== undefined) box.appendChild(line('Steel', st.steel, st.steelIncome, 'steel'));
   const works = st.works || [];
   box.appendChild(h('div', { class: 'eco-q-h' }, `Construction${works.length ? ` (${works.length})` : ''}`));
   box.appendChild(works.length

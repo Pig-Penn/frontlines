@@ -423,6 +423,7 @@ export class MapView {
     clear(this.gArrows); clear(this.gTrays); clear(this.gMarks); clear(this.gBuildings);
     this._renderTrays(view);
     this._renderBuildings(view);
+    this._renderDeposits(view);
     this._renderLabels(view);
     this._renderAction(view);
   }
@@ -504,6 +505,37 @@ export class MapView {
         sub.appendChild(s('text', { class: 'bld-n', x: pw - 3.5 * k, y: ph - 3.6 * k, 'font-size': 11.5 * k, 'text-anchor': 'end' }, String(kinds[kind])));
         const def = cat[kind];
         sub.appendChild(s('title', null, `${this.model.regionName(rid)}: ${(def && def.name) || kind} level ${kinds[kind]}${stale ? ' (as last seen)' : ''}`));
+        g.appendChild(sub);
+      });
+      this.gBuildings.appendChild(g);
+    }
+  }
+
+  /** Oil and steel deposit chips from the map (public, never fogged), beside the building plates on the top row. */
+  _renderDeposits(view) {
+    const k = this.k, cw = 17 * k, gap = 2 * k;
+    const bplates = (rid) => {
+      const kinds = view.buildings && view.buildings[rid];
+      return kinds && typeof kinds === 'object' ? Object.keys(kinds).filter((n) => Number(kinds[n]) > 0).length : 0;
+    };
+    for (const r of this.model.map.regions || []) {
+      const c = this.geom.centers[r.id];
+      const res = r.resources;
+      if (!c || !res || typeof res !== 'object') continue;
+      const list = DEPOSITS.filter((d) => Number(res[d]) > 0);
+      if (!list.length) continue;
+      const np = bplates(r.id);
+      const pw = 28 * k, bw = np ? np * pw + (np - 1) * gap : 0;
+      const total = list.length * cw + (list.length - 1) * gap;
+      const x0 = np ? c[0] + bw / 2 + 4 * k : c[0] - total / 2;
+      const g = s('g', { class: 'dep', 'data-dep': r.id });
+      list.forEach((kind, i) => {
+        const amount = Number(res[kind]);
+        const sub = s('g', { transform: `translate(${x0 + i * (cw + gap)} ${c[1] - 56 * k})` });
+        sub.appendChild(s('rect', { class: 'dep-plate', width: cw, height: 16 * k, rx: 2.4 * k, 'stroke-width': 1 * k }));
+        sub.appendChild(depositGlyph(kind, 4 * k, 3.6 * k, k * 0.95));
+        if (amount > 1) sub.appendChild(s('text', { class: 'bld-n', x: cw - 2 * k, y: 16 * k - 2.4 * k, 'font-size': 8.5 * k, 'text-anchor': 'end' }, String(amount)));
+        sub.appendChild(s('title', null, `${this.model.regionName(r.id)}: ${kind} deposit, ${amount} a turn`));
         g.appendChild(sub);
       });
       this.gBuildings.appendChild(g);
@@ -747,6 +779,15 @@ function buildingGlyph(kind, x, y, k) {
   return s('text', { class: 'bld-n', transform: t, x: 0, y: 8, 'font-size': 9 }, String(kind).charAt(0).toUpperCase());
 }
 
+const DEPOSITS = ['oil', 'steel'];
+
+/** A deposit glyph about 9 by 9 units: an oil drop or a steel ingot, drawn at (x, y). */
+function depositGlyph(kind, x, y, k) {
+  const t = `translate(${x} ${y}) scale(${k})`;
+  if (kind === 'oil') return s('path', { class: 'dep-oil', transform: t, 'stroke-width': 0.8, d: 'M4.5 0.2C6 2.6 8.2 4.6 8.2 6.6A3.7 3.7 0 0 1 0.8 6.6C0.8 4.6 3 2.6 4.5 0.2Z' });
+  return s('path', { class: 'dep-steel', transform: t, 'stroke-width': 0.8, d: 'M2.4 1.6H8.2L6.8 7.8H0.8Z' });
+}
+
 function battleTitle(model, ev) {
   const where = ev.kind === 'clash' ? `Clash near ${model.regionName(ev.region)}` : `Battle at ${model.regionName(ev.region)}`;
   return `${where}: ${model.nationName(ev.attacker)} vs ${model.nationName(ev.defender)} - ${ev.result}${ev.river === true ? ' (river crossing)' : ''}`;
@@ -820,6 +861,9 @@ export function buildLegend(el, model, h) {
     s('rect', { x: 1, y: 2, width: 26, height: 14, rx: 2.4, fill: PAPER, stroke: INK, 'stroke-width': 1 }),
     buildingGlyph(kind, 4, 5, 1),
     s('text', { x: 24, y: 13.6, 'font-size': 10, 'text-anchor': 'end', fill: INK, 'font-family': 'monospace', 'font-weight': 700 }, '1')));
+  const depKinds = new Set();
+  for (const r of mp.regions || []) for (const d of DEPOSITS) if (r && r.resources && Number(r.resources[d]) > 0) depKinds.add(d);
+  const hasDeposits = depKinds.size > 0;
   el.append(
     defs,
     h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Terrain'),
@@ -833,6 +877,11 @@ export function buildLegend(el, model, h) {
         s('path', { d: 'M2 9H22', stroke: INK, 'stroke-width': 6, 'stroke-dasharray': '1.8 6.2' }),
         s('path', { d: 'M20 4L28 9L20 14Z', fill: '#4a5a6a', stroke: INK, 'stroke-width': 1 }))),
       h('div', { class: 'lg-note' }, 'The number is the level.')),
+    hasDeposits ? h('div', { class: 'lg-col lg-dep' }, h('div', { class: 'lg-h' }, 'Deposits'),
+      DEPOSITS.filter((d) => depKinds.has(d)).map((d) => row(`${d.charAt(0).toUpperCase()}${d.slice(1)}`, s('g', null,
+        s('rect', { x: 1, y: 1, width: 18, height: 16, rx: 2.4, fill: PAPER, stroke: INK, 'stroke-width': 1 }),
+        depositGlyph(d, 5, 4.5, 1)), 22)),
+      h('div', { class: 'lg-note' }, 'Yield a turn to the holder.')) : null,
     h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Units'), unitTypes.map(unitSw)),
     h('div', { class: 'lg-col lg-fog', hidden: true }, h('div', { class: 'lg-h' }, 'Fog of war'),
       row('Not visible', s('g', null,

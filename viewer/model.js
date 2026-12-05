@@ -106,6 +106,10 @@ export function buildTurnView(model, turn, prev) {
       queue: (Array.isArray(state.build_queue) ? state.build_queue : []).filter((b) => b.nation === id),
       manpower: ns.manpower ?? null,
       manpowerIncome: ns.manpower_income ?? null,
+      oil: ns.oil ?? null,
+      steel: ns.steel ?? null,
+      oilIncome: ns.oil_income ?? null,
+      steelIncome: ns.steel_income ?? null,
       works: (Array.isArray(state.construction_queue) ? state.construction_queue : []).filter((b) => b && b.nation === id),
     };
   }
@@ -228,6 +232,16 @@ function beliefBuildings(view, b, nid) {
   return out;
 }
 
+/** ", 2 oil, 2 steel" for what an event paid (only amounts above 0). */
+function paidText(ev) {
+  return ['oil', 'steel'].filter((k) => Number(ev[k]) > 0).map((k) => `, ${ev[k]} ${k}`).join('');
+}
+
+/** " and 3 oil and 3 steel" for what an income event earned (including 0 when the key is present). */
+function earnedText(ev) {
+  return ['oil', 'steel'].filter((k) => typeof ev[k] === 'number').map((k) => ` and ${ev[k]} ${k}`).join('');
+}
+
 /** Short text for a building kind and level, e.g. "Fort 2". */
 export function buildingText(model, kind, level) {
   const d = model.catalog.buildings && model.catalog.buildings[kind];
@@ -307,7 +321,7 @@ export function describe(model, view, it) {
       return `${N(ev.nation)} ordered ${who} ${what}.`;
     }
     case 'build_started':
-      return `${N(ev.nation)} began building ${indef(ev.unit_type)} at ${R(ev.region)} (${ev.cost ?? '?'} points${ev.manpower ? `, ${ev.manpower} men` : ''}).`;
+      return `${N(ev.nation)} began building ${indef(ev.unit_type)} at ${R(ev.region)} (${ev.cost ?? '?'} points${ev.manpower ? `, ${ev.manpower} men` : ''}${paidText(ev)}).`;
     case 'built':
       return `${N(ev.nation)}'s new ${ev.unit_type || 'unit'} ${ev.unit || ''} was completed at ${R(ev.region)}.`.replace('  ', ' ');
     case 'build_delayed':
@@ -319,9 +333,9 @@ export function describe(model, view, it) {
     case 'message':
       return `${N(it.nation)}: ${it.text}`;
     case 'income':
-      return `${N(ev.nation)} drew ${ev.amount ?? '?'} production points${ev.manpower !== undefined ? ` and ${ev.manpower} men` : ''}.`;
+      return `${N(ev.nation)} drew ${ev.amount ?? '?'} production points${ev.manpower !== undefined ? ` and ${ev.manpower} men` : ''}${earnedText(ev)}.`;
     case 'construction_started':
-      return `${N(ev.nation)} began a ${buildingText(model, ev.building).toLowerCase()} at ${R(ev.region)} (${ev.cost ?? '?'} points).`;
+      return `${N(ev.nation)} began a ${buildingText(model, ev.building).toLowerCase()} at ${R(ev.region)} (${ev.cost ?? '?'} points${paidText(ev)}).`;
     case 'construction_done':
       return `${N(ev.nation)} finished a ${buildingText(model, ev.building).toLowerCase()} at ${R(ev.region)} (level ${ev.level ?? '?'}).`;
     case 'construction_lost':
