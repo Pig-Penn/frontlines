@@ -28,6 +28,10 @@ Phase 3 (contracts section 8) adds, in the same way:
   ``Catalog.rule``, whole numbers of 1 or more when present.
 - ``Settings.memory`` (default False), written only when true, so a manifest
   without it reads as memory off and a memory-off manifest is phase 2's.
+
+Geography (contracts section 9) adds three optional map fields: ``sea``,
+``rivers`` and ``features``. ``GameMap.to_dict`` writes each only when it
+differs from its default, so a flat map is written byte for byte as before.
 """
 
 from __future__ import annotations
@@ -37,7 +41,7 @@ import json
 import math
 import random
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .workspace import DEFAULT_DOC_MAX_CHARS, DEFAULT_DOC_MAX_COUNT
@@ -49,6 +53,7 @@ TURN_FORMAT = "frontlines.turn"
 FORMAT_VERSION = 1
 
 ORDER_TYPES = ("hold", "move")
+FEATURE_KINDS = ("peaks", "lake")
 
 # Every rule the engine reads. A catalog must define all of them.
 RULE_KEYS = (
@@ -274,6 +279,53 @@ class NationDef:
 
 
 @dataclass
+class River:
+    name: str
+    borders: list[tuple[str, str]]    # each pair of neighbours, written in id order
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "borders": [list(pair) for pair in self.borders]}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "River":
+        data = _obj(data, "river")
+        name = _str(_get(data, "name", "river"), "river name")
+        what = f"river '{name}'"
+        borders = []
+        for item in _list(_get(data, "borders", what), f"{what} borders"):
+            pair = _list(item, f"{what} border")
+            if len(pair) != 2:
+                raise ValueError(
+                    f"{what} border must be two region ids, got {len(pair)} values")
+            borders.append((_str(pair[0], f"{what} border region"),
+                            _str(pair[1], f"{what} border region")))
+        return cls(name=name, borders=borders)
+
+
+@dataclass
+class Feature:
+    kind: str                         # "peaks" | "lake"
+    name: str
+    polygon: list[tuple[float, float]]
+
+    def to_dict(self) -> dict:
+        return {"kind": self.kind, "name": self.name,
+                "polygon": [list(point) for point in self.polygon]}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Feature":
+        data = _obj(data, "feature")
+        name = _str(_get(data, "name", "feature"), "feature name")
+        what = f"feature '{name}'"
+        points = _list(_get(data, "polygon", what), f"{what} polygon")
+        return cls(
+            kind=_str(_get(data, "kind", what), f"{what} kind"),
+            name=name,
+            polygon=[_point(point, f"{what} polygon point") for point in points],
+        )
+
+
+@dataclass
 class GameMap:
     name: str
     seed: int | None
@@ -282,6 +334,26 @@ class GameMap:
     nations: list[NationDef]          # exactly two
     regions: dict[str, Region]        # keyed by id
     starting_units: list[dict] | None = None
+    # Geography (contracts 9.1): everything inside the rectangle that is not a
+    # region or a feature is sea when ``sea`` is true; rivers run along region
+    # borders; features are drawings only.
+    sea: bool = False
+    rivers: list[River] = field(default_factory=list)
+    features: list[Feature] = field(default_factory=list)
+    # Lazily built lookup for river_between. The map is static once loaded.
+    _river_index: dict | None = field(
+        default=None, init=False, repr=False, compare=False)
+
+    def river_between(self, a: str, b: str) -> str | None:
+        """The name of the river on the border a-b (either order), or None."""
+        index = self._river_index
+        if index is None:
+            index = {}
+            for river in self.rivers:
+                for x, y in river.borders:
+                    index[(x, y) if x < y else (y, x)] = river.name
+            self._river_index = index
+        return index.get((a, b) if a < b else (b, a))
 
     def validate(self) -> None:
         """Raise ValueError unless this is a playable map (contracts 3.1)."""
@@ -360,6 +432,40 @@ class GameMap:
                     f"capital '{nation.capital}' of nation '{nation.id}' "
                     f"must be a city")
 
+        seen_borders: set[tuple[str, str]] = set()
+        for river in self.rivers:
+            if not isinstance(river.name, str) or not river.name:
+                raise ValueError("a river needs a non-empty name")
+            for border in river.borders:
+                what = f"river '{river.name}' border {list(border)}"
+                if len(border) != 2:
+                    raise ValueError(f"{what} must be a pair of region ids")
+                x, y = border
+                for rid in (x, y):
+                    if rid not in self.regions:
+                        raise ValueError(f"{what} names unknown region '{rid}'")
+                if x == y:
+                    raise ValueError(f"{what} names the same region twice")
+                if y not in self.regions[x].neighbors:
+                    raise ValueError(
+                        f"{what} is not a border: '{x}' and '{y}' are not neighbours")
+                if not x < y:
+                    raise ValueError(
+                        f"{what} must be written in id order, as "
+                        f"['{y}', '{x}']")
+                if border in seen_borders:
+                    raise ValueError(f"{what} appears more than once")
+                seen_borders.add(border)
+        for feature in self.features:
+            if feature.kind not in FEATURE_KINDS:
+                raise ValueError(
+                    f"feature '{feature.name}' has the unknown kind {feature.kind!r}; "
+                    f"it must be one of {', '.join(FEATURE_KINDS)}")
+            if len(feature.polygon) < 3:
+                raise ValueError(
+                    f"feature '{feature.name}' polygon needs at least 3 points, "
+                    f"got {len(feature.polygon)}")
+
         if self.starting_units is not None:
             placed: dict[str, int] = {}
             for index, entry in enumerate(self.starting_units):
@@ -409,6 +515,13 @@ class GameMap:
         # starting_units is optional in the file: left out when there is none.
         if self.starting_units is not None:
             data["starting_units"] = [dict(entry) for entry in self.starting_units]
+        # Geography fields are written only when they differ from the default.
+        if self.sea:
+            data["sea"] = True
+        if self.rivers:
+            data["rivers"] = [river.to_dict() for river in self.rivers]
+        if self.features:
+            data["features"] = [feature.to_dict() for feature in self.features]
         return data
 
     @classmethod
@@ -438,6 +551,11 @@ class GameMap:
                     for key in ("nation", "type", "region")
                 })
             starting_units = entries
+        sea = _bool(data["sea"], "map sea") if "sea" in data else False
+        rivers = [River.from_dict(item)
+                  for item in _list(data.get("rivers", []), "map rivers")]
+        features = [Feature.from_dict(item)
+                    for item in _list(data.get("features", []), "map features")]
         return cls(
             name=_str(_get(data, "name", "map"), "map name"),
             seed=seed,
@@ -446,6 +564,9 @@ class GameMap:
             nations=nations,
             regions=regions,
             starting_units=starting_units,
+            sea=sea,
+            rivers=rivers,
+            features=features,
         )
 
 

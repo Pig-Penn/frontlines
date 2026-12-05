@@ -8,11 +8,13 @@ from frontlines import model
 from frontlines.model import (
     BuildItem,
     Catalog,
+    Feature,
     GameMap,
     GameState,
     NationDef,
     NationState,
     Region,
+    River,
     Settings,
     Unit,
     UnitOrder,
@@ -661,3 +663,124 @@ def test_document_limits_must_be_whole_numbers_of_one_or_more(key, value):
     data["rules"][key] = value
     with pytest.raises(ValueError, match=key):
         Catalog.from_dict(data)
+
+
+# --- geography (contracts 9.1, 9.2) -----------------------------------------
+
+TRI = [[0.0, 0.0], [10.0, 0.0], [5.0, 8.0]]
+
+
+def geo_dict() -> dict:
+    data = map_dict()
+    data["sea"] = True
+    data["rivers"] = [
+        {"name": "Vessa", "borders": [["r02", "r03"], ["r01", "r02"]]},
+    ]
+    data["features"] = [
+        {"kind": "peaks", "name": "Grey Teeth", "polygon": TRI},
+        {"kind": "lake", "name": "Lake Orn", "polygon": TRI},
+    ]
+    return data
+
+
+def test_geography_round_trip():
+    data = geo_dict()
+    game_map = GameMap.from_dict(data)
+    game_map.validate()
+    assert game_map.sea is True
+    assert game_map.rivers == [River("Vessa", [("r02", "r03"), ("r01", "r02")])]
+    assert game_map.features[0] == Feature("peaks", "Grey Teeth",
+                                           [(0.0, 0.0), (10.0, 0.0), (5.0, 8.0)])
+    out = game_map.to_dict()
+    assert out == data
+    assert list(out)[-3:] == ["sea", "rivers", "features"]
+    assert out["rivers"][0]["borders"][0] == ["r02", "r03"]
+    assert GameMap.from_dict(json.loads(json.dumps(out))) == game_map
+
+
+def test_a_flat_map_writes_none_of_the_geography_keys():
+    data = map_dict()
+    game_map = GameMap.from_dict(data)
+    out = game_map.to_dict()
+    for key in ("sea", "rivers", "features"):
+        assert key not in out
+    assert canonical(out) == canonical(data)
+    assert game_map.sea is False and game_map.rivers == [] and game_map.features == []
+
+
+def test_each_geography_field_is_written_alone():
+    for key in ("sea", "rivers", "features"):
+        full = geo_dict()
+        data = map_dict()
+        data[key] = full[key]
+        assert set(GameMap.from_dict(data).to_dict()) - set(map_dict()) == {key}
+
+
+def test_river_between():
+    game_map = GameMap.from_dict(geo_dict())
+    assert game_map.river_between("r01", "r02") == "Vessa"
+    assert game_map.river_between("r02", "r01") == "Vessa"
+    assert game_map.river_between("r03", "r02") == "Vessa"
+    assert game_map.river_between("r03", "r04") is None
+    assert game_map.river_between("r01", "r04") is None
+    assert GameMap.from_dict(map_dict()).river_between("r01", "r02") is None
+
+
+def test_the_river_lookup_cache_is_not_part_of_equality_or_output():
+    one = GameMap.from_dict(geo_dict())
+    two = GameMap.from_dict(geo_dict())
+    one.river_between("r01", "r02")
+    assert one == two
+    assert "_river_index" not in repr(one)
+    assert one.to_dict() == two.to_dict()
+
+
+@pytest.mark.parametrize("rivers,message", [
+    ([River("R", [("r01", "r03")])], "not neighbours"),
+    ([River("R", [("r01", "r09")])], "unknown region 'r09'"),
+    ([River("R", [("r01", "r01")])], "same region twice"),
+    ([River("R", [("r02", "r01")])], "id order"),
+    ([River("R", [("r01", "r02"), ("r01", "r02")])], "more than once"),
+    ([River("R", [("r01", "r02")]), River("S", [("r01", "r02")])], "more than once"),
+    ([River("", [("r01", "r02")])], "non-empty name"),
+])
+def test_validate_rejects_bad_rivers(rivers, message):
+    game_map = GameMap.from_dict(map_dict())
+    game_map.rivers = rivers
+    with pytest.raises(ValueError, match=message):
+        game_map.validate()
+
+
+@pytest.mark.parametrize("features,message", [
+    ([Feature("swamp", "X", [(0, 0), (1, 0), (0, 1)])], "unknown kind 'swamp'"),
+    ([Feature("lake", "X", [(0, 0), (1, 0)])], "at least 3 points"),
+])
+def test_validate_rejects_bad_features(features, message):
+    game_map = GameMap.from_dict(map_dict())
+    game_map.features = features
+    with pytest.raises(ValueError, match=message):
+        game_map.validate()
+
+
+@pytest.mark.parametrize("key,value,message", [
+    ("sea", "yes", "map sea must be true or false"),
+    ("rivers", {}, "map rivers must be a list"),
+    ("rivers", [3], "river must be an object"),
+    ("rivers", [{"borders": []}], "missing required field 'name'"),
+    ("rivers", [{"name": "R"}], "missing required field 'borders'"),
+    ("rivers", [{"name": "", "borders": []}], "must not be empty"),
+    ("rivers", [{"name": "R", "borders": "r01"}], "borders must be a list"),
+    ("rivers", [{"name": "R", "borders": [["r01"]]}], "two region ids"),
+    ("rivers", [{"name": "R", "borders": [["r01", 2]]}], "must be a string"),
+    ("features", "x", "map features must be a list"),
+    ("features", [{"name": "F", "polygon": TRI}], "missing required field 'kind'"),
+    ("features", [{"kind": "lake", "polygon": TRI}], "missing required field 'name'"),
+    ("features", [{"kind": "lake", "name": "F"}], "missing required field 'polygon'"),
+    ("features", [{"kind": "lake", "name": "F", "polygon": [[0, 0], [1]]}], r"must be \[x, y\]"),
+    ("features", [{"kind": "lake", "name": "F", "polygon": [[0, 0], ["a", 1]]}], "must be a number"),
+])
+def test_geography_from_dict_rejects_malformed_input(key, value, message):
+    data = map_dict()
+    data[key] = value
+    with pytest.raises(ValueError, match=message):
+        GameMap.from_dict(data)
