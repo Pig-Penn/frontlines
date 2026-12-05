@@ -2,8 +2,18 @@
 
 from __future__ import annotations
 
-from .model import Catalog, GameMap, GameState, NationState, Settings, add_months, uses_resources
+from .model import (
+    Catalog,
+    GameMap,
+    GameState,
+    NationState,
+    Settings,
+    TechState,
+    add_months,
+    uses_resources,
+)
 from .supply import cut_off_all, uses_supply
+from .tech import uses_tech
 
 # The default deployment: the capital garrison is all infantry, and the field
 # force cycles through FIELD_MIX so both sides start with a few guns, horse
@@ -20,6 +30,7 @@ def initial_state(game_map: GameMap, catalog: Catalog, settings: Settings) -> Ga
     an empty one). Otherwise each nation gets the same default force. Raises
     ValueError when the map, the catalog and the settings do not fit together.
     """
+    catalog = catalog.for_settings(settings)       # contracts 13.2
     game_map.validate()
     add_months(settings.start_date, 0)   # raises on a malformed date
     for region_id in sorted(game_map.regions):
@@ -60,6 +71,12 @@ def initial_state(game_map: GameMap, catalog: Catalog, settings: Settings) -> Ga
                 nation.steel = settings.starting_steel
                 nation.oil_income = 0
                 nation.steel_income = 0
+
+    if uses_tech(settings):
+        # Phase 5 (contracts 13.4): level 0 in every field, nothing allocated.
+        for nation in state.nations.values():
+            nation.tech = {fid: TechState() for fid in sorted(catalog.tech)}
+            nation.research = {}
 
     if uses_supply(settings):
         # Phase 4 stage C (contracts 12.3): every list empty on a generated map.

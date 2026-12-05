@@ -126,6 +126,7 @@ def update_beliefs(prev: dict | None, state: GameState, game_map: GameMap,
     (``[]`` for turn 0). Returns ``{}`` when ``settings.fog`` is false."""
     if not settings.fog:
         return {}
+    catalog = catalog.for_settings(settings)     # contracts 13.2
     prev = prev if isinstance(prev, dict) else {}
     events = events if isinstance(events, list) else []
     memory = int(catalog.rule("memory_turns"))

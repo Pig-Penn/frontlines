@@ -1,0 +1,139 @@
+{
+ "buildings": {
+  "factory": {
+   "build_turns": 4,
+   "cost": 40,
+   "max_level": 2,
+   "name": "Factory",
+   "on_capture": "lose_level",
+   "production_per_level": 2,
+   "steel": 2
+  },
+  "fort": {
+   "build_turns": 2,
+   "cost": 20,
+   "defense_mult_per_level": 1.2,
+   "max_level": 2,
+   "name": "Fort",
+   "on_capture": "destroy"
+  },
+  "rail": {
+   "build_turns": 1,
+   "cost": 10,
+   "max_level": 1,
+   "name": "Rail",
+   "on_capture": "keep"
+  }
+ },
+ "format": "frontlines.catalog",
+ "rules": {
+  "battle_rounds": 4,
+  "break_threshold": 0.5,
+  "damage_scale": 0.35,
+  "doc_max_chars": 2000,
+  "doc_max_count": 8,
+  "enemy_region_path_cost": 3,
+  "flank_bonus": 0.15,
+  "manpower_default": 1,
+  "manpower_default_capital": 3,
+  "manpower_default_city": 2,
+  "memory_turns": 6,
+  "own_region_path_cost": 1,
+  "rail_moves_per_turn": 4,
+  "random_spread": 0.15,
+  "recon_cost": 8,
+  "recon_per_turn": 1,
+  "recon_radius": 1,
+  "recovery_manpower_per_strength": 1,
+  "recovery_per_turn": 1.0,
+  "river_attack_mult": 0.7,
+  "river_path_cost": 1,
+  "supply_attrition": 1.0,
+  "supply_combat_mult": 0.7
+ },
+ "terrain": {
+  "forest": {
+   "defense_mult": 1.25,
+   "rough": true
+  },
+  "hills": {
+   "defense_mult": 1.4,
+   "rough": true
+  },
+  "mountains": {
+   "defense_mult": 1.75,
+   "rough": true
+  },
+  "plains": {
+   "defense_mult": 1.0,
+   "rough": false
+  },
+  "urban": {
+   "defense_mult": 1.5,
+   "rough": false
+  }
+ },
+ "units": {
+  "artillery": {
+   "attack": 7,
+   "build_turns": 2,
+   "cost": 18,
+   "defense": 1,
+   "manpower": 6,
+   "max_strength": 6,
+   "name": "Artillery",
+   "sight": 1,
+   "speed": 1,
+   "steel": 1,
+   "terrain_attack": {}
+  },
+  "cavalry": {
+   "attack": 4,
+   "build_turns": 1,
+   "cost": 12,
+   "defense": 2,
+   "manpower": 8,
+   "max_strength": 8,
+   "name": "Cavalry",
+   "sight": 2,
+   "speed": 2,
+   "terrain_attack": {
+    "forest": 0.8,
+    "mountains": 0.6,
+    "urban": 0.7
+   }
+  },
+  "infantry": {
+   "attack": 3,
+   "build_turns": 1,
+   "cost": 10,
+   "defense": 5,
+   "manpower": 10,
+   "max_strength": 10,
+   "name": "Infantry",
+   "sight": 1,
+   "speed": 1,
+   "terrain_attack": {}
+  },
+  "tank": {
+   "attack": 8,
+   "build_turns": 3,
+   "cost": 30,
+   "defense": 5,
+   "manpower": 6,
+   "max_strength": 12,
+   "name": "Tank",
+   "oil": 2,
+   "sight": 1,
+   "speed": 2,
+   "steel": 2,
+   "terrain_attack": {
+    "forest": 0.7,
+    "hills": 0.7,
+    "mountains": 0.4,
+    "urban": 0.6
+   }
+  }
+ },
+ "version": 1
+}

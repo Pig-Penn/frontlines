@@ -21,7 +21,7 @@ from frontlines.model import (
 )
 from frontlines.setup import initial_state
 
-CATALOG = load_default_catalog()
+CATALOG = load_default_catalog().for_settings(Settings(seed=0))   # phase 4 content
 
 
 def dumps(data) -> str:

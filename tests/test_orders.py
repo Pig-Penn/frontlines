@@ -1089,7 +1089,7 @@ def test_resources_fuzz_validated_orders_always_resolve():
             orders = {}
             for nation in sorted(state.nations):
                 state.nations[nation].production_points += rng.randrange(200)
-                kinds = sorted(catalog.units) + ["tank", "tank"]       # tanks more often
+                kinds = sorted(catalog.for_settings(settings).units) + ["tank", "tank"]       # tanks more often
                 raw = {
                     "builds": [build(rng.choice(kinds), rng.choice(regions),
                                      rng.randrange(1, 4))

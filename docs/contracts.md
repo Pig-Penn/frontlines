@@ -2994,3 +2994,35 @@ allocation over the turns, from `state.nations[x].tech` and `research`);
 for each new unit type; the legend lists only the types in the run's
 `catalog.json`. Under the belief view, the enemy's levels are the belief's
 `enemy_tech_min`. Runs without `tech` look exactly as before.
+
+### 13.11 Decisions made while building stage A
+
+- **A missed deadline still pays research.** A nation with no orders this
+  turn has its standing allocation paid in step 1, from its points, with no
+  `research_set` event (each nation pays from its own pool, so only the
+  event order differs).
+- **`research` without tech** is rejected whole for any value other than
+  null (also `{}`); null is the same as leaving it out. `orders_schema`
+  adds `research` only when the economy is on as well as `tech_fields`.
+- **Engine checks.** `resolve_turn` raises `ValueError` for research in a
+  game without tech, an unknown, negative or non-integer research entry,
+  points above 0 for a finished field, a build whose requirement is unmet,
+  and a factory above the nation's maximum level.
+- **New helpers:** `Catalog.has_tech_content()`, `tech.pct`,
+  `orders.building_max_level(catalog, nation, building_id)` (validation and
+  the engine share it for the factory limit; `tech.factory_max_level` is 0
+  when the catalog has no factory) and `orders.NO_TECH_REASON`. A tech level
+  with an unknown key is refused, as buildings are, and a field needs at
+  least one level.
+- **`resume` prints no "no tech"**, so the first line of an old run is
+  unchanged; only `run` names it.
+- **Existing tests that read the default catalog directly** (the catalog
+  values, the fixture builder, the economy model tests, a fuzz test drawing
+  unit kinds) use `load_default_catalog().for_settings(Settings(...))`, and
+  `tests/fixtures/catalog_phase4.json` freezes the phase 4 catalog that a
+  tech-off run must write.
+- **Checked when stage A1 landed:** 24 tech-off scripted games of 60 turns
+  (fog and economy in four combinations, seeds 42 and 7), with every turn
+  file, `catalog.json`, briefing text and dict and the four orders schemas,
+  were byte-identical to the code before phase 5, and so were pre-phase-5
+  runs resumed with the new code.

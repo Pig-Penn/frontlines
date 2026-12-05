@@ -246,7 +246,8 @@ def test_nation_and_enemy_of():
 # --- catalog ---------------------------------------------------------------
 
 def test_default_catalog_has_the_contract_values():
-    catalog = load_default_catalog()
+    # The phase 4 catalog: what a game with tech off plays by (contracts 13.2).
+    catalog = load_default_catalog().for_settings(Settings(seed=0))
     stats = {
         uid: (u.cost, u.build_turns, u.attack, u.defense, u.speed, u.max_strength,
               u.terrain_attack)
@@ -572,7 +573,7 @@ def test_shipped_maps_have_valid_nation_colors():
 
 def phase1_catalog_dict() -> dict:
     """The shipped catalog as phase 1 wrote it: no sight, no recon rules."""
-    data = load_default_catalog().to_dict()
+    data = load_default_catalog().for_settings(Settings(seed=0)).to_dict()
     del data["buildings"]
     for record in data["units"].values():
         del record["sight"]

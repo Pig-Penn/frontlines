@@ -1,0 +1,103 @@
+"""Research prices, bonuses and requirements (docs/contracts.md 13.3).
+
+Pure functions, no randomness. Every amount of points is a whole number: a
+fraction ``x`` from the catalog is used as the percentage ``pct(x) =
+round(x * 100)``, so the same inputs give the same price on every machine.
+"""
+
+from __future__ import annotations
+
+from frontlines.model import Catalog, Settings, TechState, _split_date
+
+
+def pct(fraction: float) -> int:
+    """A catalog fraction as a whole percentage: 0.3 -> 30."""
+    return round(fraction * 100)
+
+
+def uses_tech(settings: Settings) -> bool:
+    """Whether research is in play: the economy and the tech setting are on."""
+    return bool(settings.economy and settings.tech)
+
+
+def year_of(date: str) -> int:
+    """The year of a "YYYY-MM" date."""
+    return _split_date(date)[0]
+
+
+def level_price(catalog: Catalog, field_id: str, level: int, date: str) -> int:
+    """Points to reach ``level`` (1-based) of a field at ``date``. With
+    y = the date's year minus the level's year, the multiplier in percent is
+    ``100 + pct(early) * -y`` for y below 0 (researched early, dearer), else
+    ``max(pct(min_mult), 100 - pct(late) * y)``; the price is the level's cost
+    times it, rounded up."""
+    record = catalog.tech[field_id].levels[level - 1]
+    y = year_of(date) - record.year
+    if y < 0:
+        m = 100 + pct(catalog.rule("tech_early_mult_per_year")) * (-y)
+    else:
+        m = max(pct(catalog.rule("tech_min_price_mult")),
+                100 - pct(catalog.rule("tech_late_discount_per_year")) * y)
+    return (record.cost * m + 99) // 100
+
+
+def next_price(catalog: Catalog, field_id: str, level: int, date: str) -> int | None:
+    """The price of ``level`` + 1, or None when ``level`` is the top level."""
+    if level >= len(catalog.tech[field_id].levels):
+        return None
+    return level_price(catalog, field_id, level + 1, date)
+
+
+def _level_of(tech: dict[str, TechState] | None, field_id: str) -> int:
+    if not tech:
+        return 0
+    state = tech.get(field_id)
+    return 0 if state is None else state.level
+
+
+def unit_bonus(catalog: Catalog, tech: dict[str, TechState] | None,
+               unit_type: str) -> float:
+    """1 plus the sum of ``unit_bonus`` over the levels reached in the unit
+    type's field (1.0 with no field, no tech or level 0)."""
+    unit = catalog.units.get(unit_type)
+    if unit is None or unit.tech_field is None or unit.tech_field not in catalog.tech:
+        return 1.0
+    reached = _level_of(tech, unit.tech_field)
+    levels = catalog.tech[unit.tech_field].levels[:reached]
+    if not levels:
+        return 1.0
+    return 1 + sum(level.unit_bonus for level in levels)
+
+
+def production_pct(catalog: Catalog, tech: dict[str, TechState] | None) -> int:
+    """100 plus, for every field in sorted order, ``pct(production_bonus)`` of
+    each level reached."""
+    total = 100
+    for field_id in sorted(catalog.tech):
+        for level in catalog.tech[field_id].levels[:_level_of(tech, field_id)]:
+            total += pct(level.production_bonus)
+    return total
+
+
+def factory_max_level(catalog: Catalog, tech: dict[str, TechState] | None) -> int:
+    """The factory's catalog ``max_level``, raised to the largest
+    ``factory_max_level`` among the levels reached."""
+    if "factory" not in catalog.buildings:
+        return 0
+    best = catalog.buildings["factory"].max_level
+    for field_id in sorted(catalog.tech):
+        for level in catalog.tech[field_id].levels[:_level_of(tech, field_id)]:
+            if level.factory_max_level > best:
+                best = level.factory_max_level
+    return best
+
+
+def requirement_unmet(catalog: Catalog, tech: dict[str, TechState] | None,
+                      unit_type: str) -> tuple[str, int] | None:
+    """The first ``(field, level)``, in sorted field order, that the nation
+    lacks for this unit type, or None. No tech counts as level 0 everywhere."""
+    unit = catalog.units[unit_type]
+    for field_id in sorted(unit.requires):
+        if _level_of(tech, field_id) < unit.requires[field_id]:
+            return field_id, unit.requires[field_id]
+    return None

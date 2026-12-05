@@ -45,6 +45,12 @@ An economy game also has supply lines and encirclement (phase 4 stage C;
 contracts 12.1) unless ``run --no-supply`` is given; ``--no-economy`` turns
 supply off too, and ``resume`` keeps the run's setting. The first line
 printed names "no supply" only for an economy game with supply off.
+
+An economy game also has research (phase 5; contracts 13.1) unless
+``run --no-tech`` is given; ``--no-economy`` turns tech off too, and
+``resume`` keeps the run's setting. The first line printed names "no tech"
+only for an economy game with tech off. ``run --start-date YYYY-MM`` (default
+1918-01) and ``--months-per-turn N`` (default 1) set the era calendar.
 """
 
 from __future__ import annotations
@@ -57,7 +63,7 @@ import time
 from pathlib import Path
 
 from .leaders.base import Leader, make_leader
-from .model import GameMap, GameState, Settings, load_default_catalog
+from .model import GameMap, GameState, Settings, add_months, load_default_catalog
 from .runner import create_run, run_game
 from .storage import RunDir, atomic_write_json, read_json
 
@@ -410,6 +416,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
         raise CliError("--deadline must be above 0 seconds")
     if args.unit_cap < 0:
         raise CliError("--unit-cap must not be negative")
+    if args.months_per_turn < 1:
+        raise CliError("--months-per-turn must be at least 1")
+    try:
+        add_months(args.start_date, 0)
+    except ValueError:
+        raise CliError(f"--start-date must be YYYY-MM, got {args.start_date!r}") from None
     _check_max_cost(args.max_cost)
     spec_a = parse_leader_spec(args.a)
     spec_b = parse_leader_spec(args.b)
@@ -433,7 +445,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
     settings = Settings(seed=args.seed, max_turns=args.turns, unit_cap=args.unit_cap,
                         deadline_s=float(deadline), fog=not args.no_fog,
                         memory=not args.no_memory, economy=not args.no_economy,
-                        supply=not args.no_economy and not args.no_supply)
+                        supply=not args.no_economy and not args.no_supply,
+                        tech=not args.no_economy and not args.no_tech,
+                        start_date=args.start_date,
+                        months_per_turn=args.months_per_turn)
     first, second = game_map.nations[0], game_map.nations[1]
     specs = {first.id: spec_a, second.id: spec_b}
     leaders = _make_leaders(specs, args.seed)
@@ -466,6 +481,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
              + ("" if settings.memory else ", no memory")
              + ("" if settings.economy else ", no economy")
              + (", no supply" if settings.economy and not settings.supply else "")
+             + (", no tech" if settings.economy and not settings.tech else "")
              + (f", cost limit {_money(args.max_cost)}" if args.max_cost is not None else "")
              + (f", deadline {deadline:g}s a turn (the default with a local model)"
                 if local and args.deadline is None else ""))
@@ -598,6 +614,14 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--no-supply", action="store_true",
                      help="play the economy without supply lines and encirclement "
                           "(stage B rules)")
+    run.add_argument("--no-tech", action="store_true",
+                     help="play the economy without research and the new unit types "
+                          "(phase 4 rules)")
+    run.add_argument("--start-date", default="1918-01", metavar="YYYY-MM",
+                     help="the game's first month (default 1918-01); research prices "
+                          "depend on the year")
+    run.add_argument("--months-per-turn", type=int, default=1, metavar="N",
+                     help="months one turn lasts (default 1)")
     run.add_argument("--quiet", action="store_true", help="do not print a line per turn")
     run.set_defaults(handler=_cmd_run)
 

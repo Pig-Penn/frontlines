@@ -806,7 +806,7 @@ def _clear(run_path: Path) -> None:
 def build(root: Path = FIXTURES_ROOT) -> Path:
     """Write the sample run under ``root`` and return its directory."""
     game_map = build_map()
-    catalog = load_default_catalog()
+    catalog = load_default_catalog().for_settings(SETTINGS)
     story = Story(game_map, catalog, SETTINGS)
     totals = {
         nation.id: {"cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0}

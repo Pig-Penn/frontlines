@@ -82,6 +82,19 @@ Phase 4 stage C (supply, contracts 12.4), only when ``supply.uses_supply``:
   judged on the state given (``supply.cut_off``). The check comes right after
   ownership and before the count, points, men, oil and steel, so the item
   spends nothing. Without supply in play nothing changes.
+
+Phase 5 stage A (tech, contracts 13.5), only when ``tech.uses_tech``; the
+catalog is first passed through ``Catalog.for_settings``, so with tech off
+nothing below exists:
+
+- A ``research`` section is ``null`` (keep the standing allocation) or an
+  object that replaces it. Its entries are checked one by one in sorted key
+  order and a bad one is rejected on its own. A section of any other type is
+  rejected whole. Without tech in play a ``research`` key is rejected whole.
+- A build whose unit type needs a tech level the nation lacks is rejected
+  right after the unit type is known ("medium_tank needs armor 1 (you have
+  armor 0)").
+- A factory may be built up to ``tech.factory_max_level`` of the nation.
 """
 
 from __future__ import annotations
@@ -101,6 +114,7 @@ from .model import (
     uses_resources,
 )
 from .supply import cut_off, uses_supply
+from .tech import factory_max_level, requirement_unmet, uses_tech
 
 COMMENTARY_LIMIT = 500
 MESSAGE_LIMIT = 1000
@@ -108,6 +122,7 @@ MESSAGE_LIMIT = 1000
 NO_FOG_REASON = "there is no fog of war in this game"
 NO_MESSAGES_REASON = "there are no messages in this game"
 NO_ECONOMY_REASON = "there are no buildings in this game"
+NO_TECH_REASON = "there is no research in this game"
 
 
 def cut_off_reason(region_id: str) -> str:
@@ -132,6 +147,7 @@ class ValidOrders:
     recon: list[str] = field(default_factory=list)                   # phase 2: recon targets, in order
     message: str | None = None                                       # phase 2: text for the enemy leader
     construct: list[tuple[str, str]] = field(default_factory=list)   # phase 4: (building, region), in order
+    research: dict[str, int] | None = None                           # phase 5: None keeps the allocation
 
 
 ORDERS_JSON_SCHEMA: dict = {
@@ -255,11 +271,41 @@ ORDERS_JSON_SCHEMA_ECONOMY: dict = _economy_schema(ORDERS_JSON_SCHEMA)
 ORDERS_JSON_SCHEMA_FOG_ECONOMY: dict = _economy_schema(ORDERS_JSON_SCHEMA_FOG)
 
 
-def orders_schema(fog: bool, economy: bool = False) -> dict:
+def _research_property(tech_fields) -> dict:
+    """The ``research`` entry of a tech game's schema (contracts 13.5): every
+    field a required integer, the whole object nullable (null keeps the
+    standing allocation)."""
+    return {
+        "type": ["object", "null"],
+        "description": "Points a turn for each field, a standing allocation paid after "
+                       "builds, recon and constructions. An object replaces it (a field "
+                       "left at 0 stops); null keeps it.",
+        "properties": {fid: {"type": "integer"} for fid in tech_fields},
+        "required": list(tech_fields),
+        "additionalProperties": False,
+    }
+
+
+def orders_schema(fog: bool, economy: bool = False,
+                  tech_fields: tuple[str, ...] | list[str] = ()) -> dict:
     """The orders schema for a game with fog of war and the economy on or
-    off. With the economy off it is exactly the earlier schema."""
+    off. With the economy off it is exactly the earlier schema. With
+    ``tech_fields`` (the catalog's field ids, tech in play) it also has a
+    required, nullable ``research`` object after ``construct`` (13.5); an
+    empty ``tech_fields`` leaves the schema exactly as before phase 5."""
     if economy:
-        return ORDERS_JSON_SCHEMA_FOG_ECONOMY if fog else ORDERS_JSON_SCHEMA_ECONOMY
+        base = ORDERS_JSON_SCHEMA_FOG_ECONOMY if fog else ORDERS_JSON_SCHEMA_ECONOMY
+        if not tech_fields:
+            return base
+        schema = copy.deepcopy(base)
+        properties = {}
+        for key, prop in schema["properties"].items():
+            properties[key] = prop
+            if key == "construct":
+                properties["research"] = _research_property(sorted(tech_fields))
+        schema["properties"] = properties
+        schema["required"] = list(properties)
+        return schema
     return ORDERS_JSON_SCHEMA_FOG if fog else ORDERS_JSON_SCHEMA
 
 
@@ -367,6 +413,7 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                     raw: object) -> tuple[ValidOrders, list[dict]]:
     """Check one nation's orders. Returns the accepted orders and the
     rejections, in the order the bad items appeared."""
+    catalog = catalog.for_settings(settings)       # contracts 13.2
     valid = ValidOrders()
     rejections: list[dict] = []
     if raw is None:
@@ -410,6 +457,19 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                "the whole section was ignored")
         construct = None
 
+    research = raw.get("research")
+    if research is not None and not uses_tech(settings):
+        reject({"research": _echo(research)},
+               f"{NO_TECH_REASON}; the whole research section was ignored")
+        research = None
+    elif research is not None and not isinstance(research, dict):
+        reject({"research": _echo(research)},
+               f"research must be an object or null, got {_kind(research)}; "
+               "the whole section was ignored and your allocation is kept")
+        research = None
+    elif research is not None:
+        valid.research = _check_research(state, catalog, nation_id, research, reject)
+
     assigned: dict[str, UnitOrder] = {}
     for item in unit_orders or []:
         _check_unit_order(state, game_map, nation_id, item, assigned, reject,
@@ -442,6 +502,41 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
     valid.message = _check_message(settings, raw.get("message"), reject)
     valid.commentary = (commentary or "").strip()[:COMMENTARY_LIMIT]
     return valid, rejections
+
+
+def _check_research(state: GameState, catalog: Catalog, nation_id: str,
+                    research: dict, reject) -> dict[str, int]:
+    """The new standing allocation (contracts 13.5): entries are checked one
+    at a time in sorted key order; a bad entry is rejected and the rest still
+    count. A field left out counts as 0. Only entries above 0 are kept."""
+    nation = state.nations.get(nation_id)
+    tech = nation.tech if nation is not None and nation.tech is not None else {}
+    allocation: dict[str, int] = {}
+    for key in sorted(research, key=lambda key: str(key)):
+        value = research[key]
+
+        def narrowed() -> dict:
+            return {"research": {_show(key) if not isinstance(key, str) else _echo(key):
+                                 _echo(value)}}
+
+        if not isinstance(key, str) or key not in catalog.tech:
+            fields = ", ".join(sorted(catalog.tech))
+            reject(narrowed(), f"{_show(key)} is not a research field; the fields are {fields}")
+            continue
+        points = _whole_number(value)
+        if points is None:
+            reject(narrowed(),
+                   f"research points must be a whole number, got {_show(value)}")
+            continue
+        if points < 0:
+            reject(narrowed(), f"research points must be 0 or more, got {_show(points)}")
+            continue
+        if points > 0 and (tech[key].level if key in tech else 0) >= len(catalog.tech[key].levels):
+            reject(narrowed(), f"{key} is already at its top level")
+            continue
+        if points > 0:
+            allocation[key] = points
+    return {fid: allocation[fid] for fid in sorted(allocation)}
 
 
 def _check_unit_order(state: GameState, game_map: GameMap, nation_id: str,
@@ -523,6 +618,16 @@ def _check_build(state: GameState, game_map: GameMap, catalog: Catalog,
         types = ", ".join(sorted(catalog.units))
         reject(narrowed(raw_count),
                f"{_show(unit_type)} is not a unit type; the types are {types}")
+        return
+    unmet = requirement_unmet(
+        catalog, state.nations[nation_id].tech if nation_id in state.nations else None,
+        unit_type)
+    if unmet is not None:
+        field_id, needed = unmet
+        have = state.nations[nation_id].tech if nation_id in state.nations else None
+        reject(narrowed(raw_count),
+               f"{unit_type} needs {field_id} {needed} (you have {field_id} "
+               f"{have[field_id].level if have and field_id in have else 0})")
         return
     if not isinstance(region_id, str) or region_id not in game_map.regions:
         reject(narrowed(raw_count), f"{_show(region_id)} is not a region on the map")
@@ -686,7 +791,7 @@ def _check_construct(state: GameState, game_map: GameMap, catalog: Catalog,
                       "one construction per region at a time")
         return
     level = state.buildings.get(region_id, {}).get(building_id, 0)
-    if level >= building.max_level:
+    if level >= building_max_level(catalog, state.nations.get(nation_id), building_id):
         reject(shown, f"the {building_id} in {region_id} is already at level {level}, "
                       "the highest")
         return
@@ -711,6 +816,15 @@ def _check_construct(state: GameState, game_map: GameMap, catalog: Catalog,
                 reject(shown, _resource_reason(name, needs, left))
                 return
     valid.construct.append((building_id, region_id))
+
+
+def building_max_level(catalog: Catalog, nation, building_id: str) -> int:
+    """The highest level of a building this nation may build: the catalog's
+    ``max_level``, and for the factory what its research allows (13.5)."""
+    building = catalog.buildings[building_id]
+    if building_id == "factory" and nation is not None and nation.tech is not None:
+        return factory_max_level(catalog, nation.tech)
+    return building.max_level
 
 
 def _stock_left(nation, kind, spent_oil: int, spent_steel: int) -> list[tuple[int, int]]:

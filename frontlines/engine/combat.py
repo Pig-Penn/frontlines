@@ -21,6 +21,11 @@ multiplication entirely, so its term is the same float as before stage C,
 and the default empty set leaves every number unchanged. The caller decides
 who is out of supply (the start-of-turn status); this module does not know
 about maps or capitals.
+
+Tech (contracts 13.6): a unit whose id is in ``tech_mult`` has its term
+multiplied by that value, after the river factor and before the supply
+factor. A unit not in the map, or an empty or None map, leaves every term the
+float it was before phase 5.
 """
 
 from __future__ import annotations
@@ -57,7 +62,8 @@ def _power(units: list[Unit], catalog: Catalog, region: Region, kind: str,
            attacking: bool, origin_count: int,
            river_crossers: frozenset[str] = frozenset(),
            fort_mult: float = 1.0,
-           out_of_supply: frozenset[str] = frozenset()) -> float:
+           out_of_supply: frozenset[str] = frozenset(),
+           tech_mult: dict[str, float] | None = None) -> float:
     rules = catalog.rules
     power = 0.0
     for unit in _living(units):
@@ -73,6 +79,9 @@ def _power(units: list[Unit], catalog: Catalog, region: Region, kind: str,
                 term *= catalog.rule("river_attack_mult")
         else:
             term = unit_type.defense * frac
+        if tech_mult and unit.id in tech_mult:
+            # After the river factor, before supply (contracts 13.6).
+            term *= tech_mult[unit.id]
         if unit.id in out_of_supply:
             # Last among the unit's own factors (contracts 12.5), and only for
             # listed units, so every other term is the float it was before.
@@ -140,7 +149,8 @@ def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
                    origin_count: int,
                    river_crossers: frozenset[str] = frozenset(),
                    fort_mult: float = 1.0,
-                   out_of_supply: frozenset[str] = frozenset()) -> BattleResult:
+                   out_of_supply: frozenset[str] = frozenset(),
+                   tech_mult: dict[str, float] | None = None) -> BattleResult:
     """Fight one battle (section 5.2). Mutates unit strengths only.
 
     For a clash, ``attackers`` is the side whose nation id sorts first and
@@ -151,7 +161,8 @@ def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
     terrain (contracts 10.6); it is ignored in a clash.
     ``out_of_supply`` holds the ids of units, on either side, whose own term
     is multiplied by ``supply_combat_mult`` (contracts 12.5), in an assault
-    or a clash.
+    or a clash. ``tech_mult`` maps unit ids to a multiplier on their term
+    (contracts 13.6).
     """
     if kind not in ("assault", "clash"):
         raise ValueError(f"battle kind must be 'assault' or 'clash', got {kind!r}")
@@ -173,10 +184,10 @@ def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
         rounds += 1
         attacker_power = _power(attackers, catalog, region, kind, True, origin_count,
                                 river_crossers if kind == "assault" else frozenset(),
-                                out_of_supply=out_of_supply)
+                                out_of_supply=out_of_supply, tech_mult=tech_mult)
         defender_power = _power(defenders, catalog, region, kind, False, origin_count,
                                 fort_mult=fort_mult if kind == "assault" else 1.0,
-                                out_of_supply=out_of_supply)
+                                out_of_supply=out_of_supply, tech_mult=tech_mult)
         attacker_factor = rng.uniform(1 - spread, 1 + spread)
         defender_factor = rng.uniform(1 - spread, 1 + spread)
         _apply_damage(defenders, attacker_power * scale * attacker_factor)

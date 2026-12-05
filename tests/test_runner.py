@@ -131,7 +131,7 @@ def test_create_run_writes_manifest_map_catalog_and_turn_zero(tmp_path):
         "totals": {"cost_usd": 0.0, "by_nation": {A: ZERO_ROW, B: ZERO_ROW}},
     }
     assert read_json(run_dir.map_path) == game_map.to_dict()
-    assert read_json(run_dir.catalog_path) == catalog.to_dict()
+    assert read_json(run_dir.catalog_path) == catalog.for_settings(settings).to_dict()
     assert [path.name for path in turn_files(run_dir)] == ["turn_0000.json"]
     assert run_dir.read_turn(0) == make_turn_file(
         initial_state(game_map, catalog, settings), None)

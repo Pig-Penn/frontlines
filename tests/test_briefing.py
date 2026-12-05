@@ -587,7 +587,7 @@ def _section(text: str, header: str) -> str:
 
 def test_fog_static_dict_and_text():
     b = fog_brief()
-    catalog = load_default_catalog()
+    catalog = load_default_catalog().for_settings(Settings(seed=0))
     static = b.static
     assert static["fog"] is True
     assert list(static) == ["nation", "enemy", "settings", "fog", "rules", "unit_types",

@@ -286,6 +286,7 @@ def build_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
                    beliefs: dict | None = None,
                    workspaces: dict | None = None,
                    history: Callable[[int], str | None] | None = None) -> Briefing:
+    catalog = catalog.for_settings(settings)     # contracts 13.2: tech off sees phase 4's catalog
     view = _nation_view(state, game_map, catalog, settings, nation_id, last_record, beliefs)
     static = _static_dict(game_map, catalog, settings, nation_id)
     situation = _situation_dict(view, game_map, catalog, settings, nation_id)
@@ -307,6 +308,7 @@ def past_turn_text(state: GameState, game_map: GameMap, catalog: Catalog,
     file k's ``state``, ``record`` and ``beliefs``, the "last turn" part of
     the briefing it was given for turn k+1, filtered exactly as that briefing
     was, under a heading naming turn k and its date."""
+    catalog = catalog.for_settings(settings)     # contracts 13.2
     view = _nation_view(state, game_map, catalog, settings, nation_id, record, beliefs)
     static = _static_dict(game_map, catalog, settings, nation_id)
     situation = _situation_dict(view, game_map, catalog, settings, nation_id)

@@ -348,10 +348,11 @@ def test_fixture_loads_through_from_dict(run):
     assert sum(region.city for region in game_map.regions.values()) >= 2
     assert all(region.terrain in catalog.terrain for region in game_map.regions.values())
 
-    assert catalog == load_default_catalog()
+    assert catalog == load_default_catalog().for_settings(Settings(seed=42))
     assert Catalog.from_dict(catalog.to_dict()) == catalog
+    # The fixture game has tech off, so it plays by the phase 4 catalog (13.2).
     assert (FIXTURE / "catalog.json").read_bytes() == (
-        Path(storage.__file__).parent / "data" / "catalog.json").read_bytes()
+        FIXTURE.parent / "catalog_phase4.json").read_bytes()
 
     assert Settings.from_dict(run["settings"].to_dict()) == run["settings"]
     assert run["settings"].to_dict() == run["manifest"]["settings"]

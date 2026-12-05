@@ -62,7 +62,8 @@ def test_run_plays_a_scripted_game_and_reports_it(tmp_path, capsys):
     assert [(n["id"], n["leader"]) for n in manifest["nations"]] == [
         (game_map.nations[0].id, {"kind": "scripted", "strategy": "aggressor"}),
         (game_map.nations[1].id, {"kind": "scripted", "strategy": "balanced"})]
-    assert read_json(run_dir.catalog_path) == load_default_catalog().to_dict()
+    assert read_json(run_dir.catalog_path) == load_default_catalog().for_settings(
+        Settings(seed=3, economy=False)).to_dict()
 
     lines = out.splitlines()
     turn_lines = [line for line in lines if line.startswith("turn ")]

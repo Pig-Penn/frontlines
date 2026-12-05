@@ -110,6 +110,15 @@ SUPPLY_RULE_DEFAULTS = {
     "supply_attrition": 1.0,
 }
 
+# Phase 5 stage A's rules (contracts 13.2): optional, with these defaults.
+TECH_RULE_DEFAULTS = {
+    "tech_early_mult_per_year": 0.3,
+    "tech_late_discount_per_year": 0.1,
+    "tech_min_price_mult": 0.5,
+    "tech_breakthrough_chance": 0.5,
+    "tech_certain_mult": 1.5,
+}
+
 BUILDING_CAPTURE_MODES = ("destroy", "lose_level", "keep")
 _BUILDING_KEYS = frozenset((
     "name", "cost", "build_turns", "max_level", "on_capture",
@@ -624,6 +633,10 @@ class UnitType:
     manpower: int = 0         # phase 4: men a build costs (0 = free)
     oil: int = 0              # phase 4 stage B: oil a build costs
     steel: int = 0            # phase 4 stage B: steel a build costs
+    requires: dict[str, int] = field(default_factory=dict)
+        # phase 5: {tech field: level} a nation needs to build it; {} = always
+    tech_field: str | None = None
+        # phase 5: the tech field whose unit_bonus it receives ("field" in JSON)
 
     def to_dict(self) -> dict:
         """The catalog record. The id is the key it is stored under."""
@@ -644,6 +657,10 @@ class UnitType:
             data["oil"] = self.oil
         if self.steel > 0:
             data["steel"] = self.steel
+        if self.requires:
+            data["requires"] = dict(self.requires)
+        if self.tech_field is not None:
+            data["field"] = self.tech_field
         return data
 
     @classmethod
@@ -673,6 +690,14 @@ class UnitType:
             manpower=_int(data.get("manpower", 0), f"{what} manpower", 0),
             oil=_int(data.get("oil", 0), f"{what} oil", 0),
             steel=_int(data.get("steel", 0), f"{what} steel", 0),
+            requires={
+                _str(key, f"{what} requires key"):
+                    _int(value, f"{what} requires.{key}", 1)
+                for key, value in _obj(data.get("requires", {}),
+                                       f"{what} requires").items()
+            },
+            tech_field=(None if data.get("field") is None
+                        else _str(data["field"], f"{what} field")),
         )
 
 
@@ -761,12 +786,77 @@ class BuildingType:
         )
 
 
+_TECH_LEVEL_KEYS = frozenset((
+    "year", "cost", "unit_bonus", "production_bonus", "factory_max_level"))
+
+
+@dataclass
+class TechLevel:
+    year: int                     # the level's historical year
+    cost: int                     # points, at the level's year
+    unit_bonus: float = 0.0       # added to the field's units' combat terms
+    production_bonus: float = 0.0 # added to the nation's point income
+    factory_max_level: int = 0    # 0 = no change; else the factory's max level
+
+    def to_dict(self) -> dict:
+        data: dict = {"year": self.year, "cost": self.cost}
+        if self.unit_bonus != 0.0:
+            data["unit_bonus"] = self.unit_bonus
+        if self.production_bonus != 0.0:
+            data["production_bonus"] = self.production_bonus
+        if self.factory_max_level != 0:
+            data["factory_max_level"] = self.factory_max_level
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict, what: str) -> "TechLevel":
+        data = _obj(data, what)
+        for key in sorted(data):
+            if key not in _TECH_LEVEL_KEYS:
+                raise ValueError(f"{what} has unknown field '{key}'")
+        return cls(
+            year=_int(_get(data, "year", what), f"{what} year"),
+            cost=_int(_get(data, "cost", what), f"{what} cost", 1),
+            unit_bonus=_num(data.get("unit_bonus", 0.0), f"{what} unit_bonus", 0),
+            production_bonus=_num(
+                data.get("production_bonus", 0.0), f"{what} production_bonus", 0),
+            factory_max_level=_int(
+                data.get("factory_max_level", 0), f"{what} factory_max_level", 0),
+        )
+
+
+@dataclass
+class TechField:
+    id: str
+    name: str
+    levels: list[TechLevel]       # index 0 is level 1
+
+    def to_dict(self) -> dict:
+        return {"name": self.name,
+                "levels": [level.to_dict() for level in self.levels]}
+
+    @classmethod
+    def from_dict(cls, field_id: str, data: dict) -> "TechField":
+        what = f"tech field '{field_id}'"
+        data = _obj(data, what)
+        raw_levels = _list(_get(data, "levels", what), f"{what} levels")
+        if not raw_levels:
+            raise ValueError(f"{what} must have at least one level")
+        return cls(
+            id=field_id,
+            name=_str(_get(data, "name", what), f"{what} name"),
+            levels=[TechLevel.from_dict(level, f"{what} level {index}")
+                    for index, level in enumerate(raw_levels, start=1)],
+        )
+
+
 @dataclass
 class Catalog:
     units: dict[str, UnitType]
     terrain: dict[str, TerrainType]
     rules: dict[str, float]
     buildings: dict[str, BuildingType] = field(default_factory=dict)
+    tech: dict[str, TechField] = field(default_factory=dict)   # phase 5
 
     def to_dict(self) -> dict:
         data = {
@@ -780,13 +870,46 @@ class Catalog:
         if self.buildings:
             data["buildings"] = {
                 bid: building.to_dict() for bid, building in self.buildings.items()}
+        # Written only when there are tech fields (phase 5).
+        if self.tech:
+            data["tech"] = {"fields": {
+                fid: tech_field.to_dict() for fid, tech_field in self.tech.items()}}
         return data
+
+    def has_tech_content(self) -> bool:
+        """Whether this catalog holds anything phase 5 added (contracts 13.2)."""
+        return bool(
+            self.tech
+            or any(unit.requires or unit.tech_field is not None
+                   for unit in self.units.values())
+            or any(key in self.rules for key in TECH_RULE_DEFAULTS))
+
+    def for_settings(self, settings: "Settings") -> "Catalog":
+        """The catalog a game with these settings plays by (contracts 13.2).
+        Returns ``self`` when tech is in play or when there is nothing to
+        strip; otherwise a copy without the phase 5 content, whose
+        ``to_dict`` is the phase 4 catalog's. Idempotent."""
+        if (settings.economy and settings.tech) or not self.has_tech_content():
+            return self
+        return Catalog(
+            units={
+                unit_id: replace(unit, requires={}, tech_field=None,
+                                 terrain_attack=dict(unit.terrain_attack))
+                for unit_id, unit in self.units.items() if not unit.requires},
+            terrain={tid: replace(terrain) for tid, terrain in self.terrain.items()},
+            rules={key: value for key, value in self.rules.items()
+                   if key not in TECH_RULE_DEFAULTS},
+            buildings={bid: replace(building)
+                       for bid, building in self.buildings.items()},
+            tech={},
+        )
 
     def rule(self, key: str):
         """A rule's value. Phase 2's, phase 3's, the river, economy and
-        supply rules fall back to their defaults (``PHASE2_RULE_DEFAULTS``,
+        supply and tech rules fall back to their defaults (``PHASE2_RULE_DEFAULTS``,
         ``PHASE3_RULE_DEFAULTS``, ``GEOGRAPHY_RULE_DEFAULTS``,
-        ``ECONOMY_RULE_DEFAULTS``, ``SUPPLY_RULE_DEFAULTS``) when this catalog
+        ``ECONOMY_RULE_DEFAULTS``, ``SUPPLY_RULE_DEFAULTS``,
+        ``TECH_RULE_DEFAULTS``) when this catalog
         does not define them."""
         if key in self.rules:
             return self.rules[key]
@@ -800,6 +923,8 @@ class Catalog:
             return ECONOMY_RULE_DEFAULTS[key]
         if key in SUPPLY_RULE_DEFAULTS:
             return SUPPLY_RULE_DEFAULTS[key]
+        if key in TECH_RULE_DEFAULTS:
+            return TECH_RULE_DEFAULTS[key]
         raise KeyError(f"the catalog has no rule '{key}'")
 
     @classmethod
@@ -848,12 +973,35 @@ class Catalog:
         for key in SUPPLY_RULE_DEFAULTS:
             if key in rules:
                 _num(rules[key], f"rule '{key}'", 0)
+        for key in TECH_RULE_DEFAULTS:
+            if key in rules:
+                _num(rules[key], f"rule '{key}'", 0)
         raw_buildings = _obj(data.get("buildings", {}), "catalog buildings")
         buildings = {
             _str(bid, "building id"): BuildingType.from_dict(bid, record)
             for bid, record in raw_buildings.items()
         }
-        return cls(units=units, terrain=terrain, rules=rules, buildings=buildings)
+        raw_tech = _obj(data.get("tech", {}), "catalog tech")
+        raw_fields = _obj(raw_tech.get("fields", {}), "catalog tech fields")
+        tech = {
+            _str(fid, "tech field id"): TechField.from_dict(fid, record)
+            for fid, record in raw_fields.items()
+        }
+        for unit in units.values():
+            what = f"unit type '{unit.id}'"
+            if unit.tech_field is not None and unit.tech_field not in tech:
+                raise ValueError(
+                    f"{what} field names unknown tech field '{unit.tech_field}'")
+            for fid in sorted(unit.requires):
+                if fid not in tech:
+                    raise ValueError(
+                        f"{what} requires unknown tech field '{fid}'")
+                if unit.requires[fid] > len(tech[fid].levels):
+                    raise ValueError(
+                        f"{what} requires {fid} level {unit.requires[fid]}, but "
+                        f"the field has {len(tech[fid].levels)} levels")
+        return cls(units=units, terrain=terrain, rules=rules, buildings=buildings,
+                   tech=tech)
 
 
 # ---------------------------------------------------------------------------
@@ -876,6 +1024,7 @@ class Settings:
     starting_oil: int = 4         # phase 4 stage B: written with the economy
     starting_steel: int = 4
     supply: bool = False          # phase 4 stage C: supply lines; needs economy
+    tech: bool = False            # phase 5: research; needs economy
 
     def to_dict(self) -> dict:
         data = {
@@ -902,6 +1051,9 @@ class Settings:
         # Supply (phase 4 stage C) likewise: off is stage B's manifest.
         if self.supply:
             data["supply"] = True
+        # And tech (phase 5): off is phase 4's manifest.
+        if self.tech:
+            data["tech"] = True
         return data
 
     @classmethod
@@ -945,6 +1097,10 @@ class Settings:
             settings.supply = _bool(data["supply"], "settings supply")
         if settings.supply and not settings.economy:
             raise ValueError("settings supply needs the economy on")
+        if "tech" in data:
+            settings.tech = _bool(data["tech"], "settings tech")
+        if settings.tech and not settings.economy:
+            raise ValueError("settings tech needs the economy on")
         return settings
 
 
@@ -1063,6 +1219,21 @@ def _opt_int(data: dict, key: str, what: str, minimum: int | None = None) -> int
 
 
 @dataclass
+class TechState:
+    level: int = 0
+    progress: int = 0             # points gathered towards the next level
+
+    def to_dict(self) -> dict:
+        return {"level": self.level, "progress": self.progress}
+
+    @classmethod
+    def from_dict(cls, data: dict, what: str) -> "TechState":
+        data = _obj(data, what)
+        return cls(level=_int(_get(data, "level", what), f"{what} level", 0),
+                   progress=_int(_get(data, "progress", what), f"{what} progress", 0))
+
+
+@dataclass
 class NationState:
     production_points: int
     income: int = 0
@@ -1072,6 +1243,15 @@ class NationState:
     steel: int | None = None
     oil_income: int | None = None
     steel_income: int | None = None
+    tech: dict[str, TechState] | None = None    # phase 5: None when tech is not in play
+    research: dict[str, int] | None = None      # standing allocation; None when not in play
+
+    def copy(self) -> "NationState":
+        return replace(
+            self,
+            tech=(None if self.tech is None
+                  else {fid: replace(level) for fid, level in self.tech.items()}),
+            research=None if self.research is None else dict(self.research))
 
     def to_dict(self) -> dict:
         data = {"production_points": self.production_points, "income": self.income}
@@ -1082,6 +1262,12 @@ class NationState:
         for key in ("oil", "steel", "oil_income", "steel_income"):
             if getattr(self, key) is not None:
                 data[key] = getattr(self, key)
+        if self.tech is not None:
+            data["tech"] = {fid: self.tech[fid].to_dict() for fid in sorted(self.tech)}
+        if self.research is not None:
+            data["research"] = {
+                fid: self.research[fid] for fid in sorted(self.research)
+                if self.research[fid] > 0}
         return data
 
     @classmethod
@@ -1101,6 +1287,15 @@ class NationState:
             steel=_opt_int(data, "steel", what, 0),
             oil_income=_opt_int(data, "oil_income", what),
             steel_income=_opt_int(data, "steel_income", what),
+            tech=(None if data.get("tech") is None else {
+                _str(fid, f"{what} tech field"):
+                    TechState.from_dict(record, f"{what} tech '{fid}'")
+                for fid, record in sorted(_obj(data["tech"], f"{what} tech").items())}),
+            research=(None if data.get("research") is None else {
+                _str(fid, f"{what} research field"):
+                    _int(points, f"{what} research.{fid}", 0)
+                for fid, points in sorted(
+                    _obj(data["research"], f"{what} research").items())}),
         )
 
 
@@ -1129,7 +1324,7 @@ class GameState:
             date=self.date,
             status=self.status,
             outcome=_copy.deepcopy(self.outcome),
-            nations={nid: replace(nation) for nid, nation in self.nations.items()},
+            nations={nid: nation.copy() for nid, nation in self.nations.items()},
             owners=dict(self.owners),
             units={
                 uid: replace(unit, order=replace(unit.order))

@@ -160,6 +160,7 @@ def create_run(runs_root: Path, run_id: str, game_map: GameMap, catalog: Catalog
 
     Turn 0 is on disk before the manifest is: the viewer finds a run by its
     manifest, so it can never see one whose first turn file is missing."""
+    catalog = catalog.for_settings(settings)       # contracts 13.2: written to catalog.json
     state = initial_state(game_map, catalog, settings)
     nation_ids = [nation.id for nation in game_map.nations]
     for nation_id in nation_ids:

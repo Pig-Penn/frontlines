@@ -90,6 +90,28 @@ is true; with it off no supply code runs and every step is exactly as before:
   turn file's ``cut_off`` always matches its ``owners``. Attrition happens
   before the victory check, so a capital-capture outcome's ``strength``
   summary counts the loser after its attrition.
+
+Tech (phase 5 stage A, contracts 13.6), only when ``tech.uses_tech`` is true;
+with it off no tech code runs and every step is exactly as before. The
+catalog is first passed through ``Catalog.for_settings``.
+
+- ``settings.tech`` without the economy raises ``ValueError``, and so does a
+  state whose nations' ``tech`` disagrees with ``uses_tech(settings)``.
+- At the start of the turn the unit-id -> multiplier map is taken from the
+  input state's levels and passed to the movement phase.
+- Step 1: after a nation's ``order_set`` events, ``research`` (when not None)
+  replaces its standing allocation (``research_set``); after its builds,
+  recon and constructions each field in sorted order below its top level
+  takes ``min(allocation, points left)`` into its progress (one ``research``
+  event). A nation that missed its deadline has no orders but its standing
+  allocation is still paid (decided: it is state, like a unit's standing
+  order). A build whose unit type needs more tech than the nation has, an
+  unknown or negative or top-level research entry, and research in a game
+  without tech raise ``ValueError``.
+- Income is boosted by ``production_pct`` of the input levels.
+- The research step follows income: breakthroughs are drawn from
+  ``rng_for(seed, turn + 1, "research")``, one draw per field whose progress
+  reached its price at the input state's date, nations and fields sorted.
 """
 
 from __future__ import annotations
@@ -99,6 +121,7 @@ from dataclasses import dataclass
 
 from frontlines.engine.movement import run_movement_phase
 from frontlines.model import (
+    TechState,
     BuildItem,
     Catalog,
     ConstructionItem,
@@ -116,7 +139,15 @@ from frontlines.model import (
 from frontlines.supply import cut_off_all, out_of_supply_units, uses_supply
 
 RAIL = "rail"   # the building kind rail moves use (contracts 10.2)
-from frontlines.orders import ValidOrders
+from frontlines.orders import ValidOrders, building_max_level
+from frontlines.tech import (
+    next_price,
+    pct,
+    production_pct,
+    requirement_unmet,
+    unit_bonus,
+    uses_tech,
+)
 
 
 @dataclass
@@ -137,6 +168,7 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
     for nation_id in sorted(orders):
         if nation_id not in state.nations:
             raise ValueError(f"orders given for unknown nation '{nation_id}'")
+    catalog = catalog.for_settings(settings)                  # contracts 13.2
     economy = settings.economy
     if economy != state.economy:
         raise ValueError(
@@ -159,8 +191,26 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
             f"the settings have supply {'on' if supply else 'off'} but the state "
             f"has it {'on' if state.supply else 'off'}")
 
+    if settings.tech and not economy:
+        raise ValueError("the settings have tech on without the economy")
+    tech_on = uses_tech(settings)
+    for nation in state.nations.values():
+        if (nation.tech is not None) != tech_on or (nation.research is not None) != tech_on:
+            raise ValueError(
+                f"the settings have tech {'on' if tech_on else 'off'} but the state's "
+                f"nations say otherwise")
+
     new = state.copy()
     events: list[dict] = []
+
+    # Tech (contracts 13.6 step 1): each unit's multiplier from its own
+    # nation's levels in the input state, only for units that have one.
+    tech_mult: dict[str, float] = {}
+    if tech_on:
+        for unit in state.units.values():
+            bonus = unit_bonus(catalog, state.nations[unit.nation].tech, unit.type)
+            if bonus != 1.0:
+                tech_mult[unit.id] = bonus
 
     # Supply (contracts 12.5 step 1): judged on the input state, recomputed
     # from its owners (the stored cut_off is never read).
@@ -172,15 +222,17 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
         combat_set = out_of_supply_units(state, game_map)
 
     _apply_orders(new, game_map, catalog, settings, orders, events,   # step 1
-                  resources, start_cut)
+                  resources, start_cut, tech_on)
     if economy:
         _rail_moves(new, game_map, catalog, events)                   # rail (10.6)
     rng = rng_for(settings.seed, state.turn + 1, "movement")
+    extra = {"tech_mult": tech_mult} if tech_on else {}
     if supply:                                                        # step 2
         movement_events, fought = run_movement_phase(
-            new, game_map, catalog, rng, out_of_supply=combat_set)
+            new, game_map, catalog, rng, out_of_supply=combat_set, **extra)
     else:
-        movement_events, fought = run_movement_phase(new, game_map, catalog, rng)
+        movement_events, fought = run_movement_phase(
+            new, game_map, catalog, rng, **extra)
     events.extend(movement_events)
 
     # Supply after movement (12.5 steps 4 to 8): owners do not change again
@@ -204,8 +256,11 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
     if economy:
         _advance_construction(new, events, end_cut)
     _collect_income(new, game_map, catalog, economy, resources, events,  # step 5
-                    end_cut)
+                    end_cut, tech_on)
     new_turn = state.turn + 1
+    if tech_on:                                                       # research
+        _research_step(new, catalog, rng_for(settings.seed, new_turn, "research"),
+                       state.date, events)
     _check_victory(new, game_map, settings, new_turn, events)         # step 6
     new.turn = new_turn                                               # step 7
     new.date = add_months(state.date, settings.months_per_turn)
@@ -221,11 +276,15 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
 def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                   settings: Settings, orders: dict[str, ValidOrders | None],
                   events: list[dict], resources: bool = False,
-                  start_cut: dict[str, set[str]] | None = None) -> None:
+                  start_cut: dict[str, set[str]] | None = None,
+                  tech_on: bool = False) -> None:
     start_cut = start_cut or {}
     for nation_id in sorted(state.nations):
         valid = orders.get(nation_id)
         if valid is None:
+            if tech_on:
+                # No orders, but the standing allocation is still paid.
+                _spend_research(state, catalog, nation_id, events)
             continue
         cut = start_cut.get(nation_id, set())
 
@@ -256,6 +315,15 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                 "order": UnitOrder(order_type, target).to_dict(),
             })
 
+        # Research (contracts 13.6): a new allocation replaces the standing one.
+        if valid.research is not None:
+            if not tech_on:
+                raise ValueError(f"'{nation_id}' gave research orders in a game without tech")
+            allocation = _checked_allocation(state, catalog, nation_id, valid.research)
+            state.nations[nation_id].research = allocation
+            events.append({"type": "research_set", "nation": nation_id,
+                           "research": dict(allocation)})
+
         # Builds: paid in full now, one queue item and one event per unit.
         # With the economy on a unit also costs its men (contracts 10.6).
         nation = state.nations[nation_id]
@@ -266,6 +334,11 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                 raise ValueError(
                     f"'{nation_id}' ordered a {unit_type} in '{region_id}', which is cut "
                     f"off from its capital")
+            unmet = requirement_unmet(catalog, nation.tech, unit_type)
+            if unmet is not None:
+                raise ValueError(
+                    f"'{nation_id}' ordered a {unit_type}, which needs {unmet[0]} "
+                    f"{unmet[1]}")
             cost = catalog.units[unit_type].cost
             if cost > nation.production_points:
                 raise ValueError(
@@ -300,6 +373,53 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
         # Constructions (phase 4): paid after recon, one event per item.
         _pay_constructions(state, catalog, settings, nation_id, valid.construct, events,
                            resources, cut)
+
+        # Research is paid last, from what is left (contracts 13.6).
+        if tech_on:
+            _spend_research(state, catalog, nation_id, events)
+
+
+def _checked_allocation(state: GameState, catalog: Catalog, nation_id: str,
+                        research: dict[str, int]) -> dict[str, int]:
+    """The allocation an order sets: only entries above 0, sorted. Anything
+    validation would reject raises ValueError (a bug in the caller)."""
+    tech = state.nations[nation_id].tech or {}
+    allocation: dict[str, int] = {}
+    for fid in sorted(research):
+        points = research[fid]
+        if fid not in catalog.tech:
+            raise ValueError(f"'{nation_id}' ordered research in unknown field '{fid}'")
+        if isinstance(points, bool) or not isinstance(points, int) or points < 0:
+            raise ValueError(
+                f"'{nation_id}' ordered {points!r} points of {fid} research")
+        if points > 0 and tech.get(fid, TechState()).level >= len(catalog.tech[fid].levels):
+            raise ValueError(f"'{nation_id}' ordered research in {fid}, which is finished")
+        if points > 0:
+            allocation[fid] = points
+    return allocation
+
+
+def _spend_research(state: GameState, catalog: Catalog, nation_id: str,
+                    events: list[dict]) -> None:
+    """The standing allocation, field by field in sorted order, each taking
+    ``min(allocation, points left)`` into the field's progress; one
+    ``research`` event when anything was spent."""
+    nation = state.nations[nation_id]
+    spent: dict[str, int] = {}
+    for fid in sorted(nation.research or {}):
+        if fid not in catalog.tech:
+            continue
+        level = nation.tech.setdefault(fid, TechState())
+        if level.level >= len(catalog.tech[fid].levels):
+            continue
+        take = min(nation.research[fid], max(0, nation.production_points))
+        if take <= 0:
+            continue
+        nation.production_points -= take
+        level.progress += take
+        spent[fid] = take
+    if spent:
+        events.append({"type": "research", "nation": nation_id, "spent": spent})
 
 
 def _resource_costs(kind, nation, nation_id: str, what: str,
@@ -364,7 +484,8 @@ def _pay_constructions(state: GameState, catalog: Catalog, settings: Settings,
                 f"from its capital")
         if any(item.region == region_id for item in state.construction_queue):
             raise ValueError(f"'{region_id}' already has a construction in the queue")
-        if state.buildings.get(region_id, {}).get(kind, 0) >= building.max_level:
+        if state.buildings.get(region_id, {}).get(kind, 0) >= building_max_level(
+                catalog, state.nations[nation_id], kind):
             raise ValueError(f"the {kind} in '{region_id}' is already at its highest level")
         cost = building.cost
         if cost > nation.production_points:
@@ -647,7 +768,8 @@ def _advance_construction(state: GameState, events: list[dict],
 
 def _collect_income(state: GameState, game_map: GameMap, catalog: Catalog,
                     economy: bool, resources: bool, events: list[dict],
-                    end_cut: dict[str, set[str]] | None = None) -> None:
+                    end_cut: dict[str, set[str]] | None = None,
+                    tech_on: bool = False) -> None:
     """With supply in play (``end_cut``) regions cut off after movement pay
     nothing (contracts 12.5 step 8)."""
     end_cut = end_cut or {}
@@ -666,6 +788,9 @@ def _collect_income(state: GameState, game_map: GameMap, catalog: Catalog,
                           for region_id in held)
             men = sum(int(region_manpower(game_map, catalog, region_id))
                       for region_id in held)
+            if tech_on:
+                # The industry bonus, from the levels in the state resolved.
+                amount = amount * production_pct(catalog, nation.tech) // 100
             event["amount"] = amount
             event["manpower"] = men
             nation.manpower = (nation.manpower or 0) + men
@@ -684,6 +809,39 @@ def _collect_income(state: GameState, game_map: GameMap, catalog: Catalog,
         nation.production_points += amount
         nation.income = amount
         events.append(event)
+
+
+# ---------------------------------------------------------------------------
+# Research (contracts 13.6 step 5): after income, before victory
+# ---------------------------------------------------------------------------
+
+def _research_step(state: GameState, catalog: Catalog, rng, date: str,
+                   events: list[dict]) -> None:
+    """Breakthroughs. Prices are taken at ``date``, the input state's. A draw
+    is made only for a field whose progress has reached its price, nations
+    and fields in sorted order, so the stream is fixed. At most one level a
+    field a turn; a field that tops out has its progress set to 0 and leaves
+    the allocation."""
+    chance = catalog.rule("tech_breakthrough_chance")
+    certain = pct(catalog.rule("tech_certain_mult"))
+    for nation_id in sorted(state.nations):
+        nation = state.nations[nation_id]
+        for fid in sorted(catalog.tech):
+            level = nation.tech.setdefault(fid, TechState())
+            price = next_price(catalog, fid, level.level, date)
+            if price is None or level.progress < price:
+                continue
+            draw = rng.random()
+            if not (draw < chance or level.progress * 100 >= price * certain):
+                continue
+            level.level += 1
+            level.progress -= price
+            events.append({"type": "tech_breakthrough", "nation": nation_id,
+                           "field": fid, "level": level.level})
+            if level.level >= len(catalog.tech[fid].levels):
+                level.progress = 0
+                if nation.research is not None:
+                    nation.research.pop(fid, None)
 
 
 # ---------------------------------------------------------------------------
