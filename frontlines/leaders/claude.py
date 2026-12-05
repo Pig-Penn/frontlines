@@ -11,9 +11,10 @@ one ``messages.create`` request:
   default differs between models) and a JSON-schema output format built from
   ``orders.orders_schema(fog, economy)`` (phase 1's schema with fog off, the
   one with ``recon`` and ``message`` with fog on, plus ``construct`` with the
-  economy on and the nullable ``research`` object with tech in play, from
-  the field ids of ``static["tech"]``, sorted), so the reply is one JSON
-  object.
+  economy on and, with tech in play, the nullable ``research`` object (from
+  the field ids of ``static["tech"]``, sorted) and the ``bomb`` array
+  (phase 5 stage B, after ``recon``, or ``builds`` without fog), so the
+  reply is one JSON object.
 - ``thinking``: ``{"type": "adaptive"}``, accepted by Claude Haiku 5.5,
   Sonnet 5.5, Opus 5.5 and Fable 5.2. No disabled thinking, thinking budget,
   sampling parameters, prefill, betas or server-side fallbacks: each of those

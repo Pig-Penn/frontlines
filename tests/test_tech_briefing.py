@@ -1,6 +1,11 @@
 """Phase 5 stage A, part A2: research in the briefing, the orders schema and
 tool specs, the leaders' schemas and the shape recovery of ``research``
-(docs/contracts.md 13.5, 13.7 and 13.8)."""
+(docs/contracts.md 13.5, 13.7 and 13.8).
+
+Since stage B the default catalog has a fifth field, ``aviation``, and some
+tech wording is shorter with it (contracts 14.5). Tests of stage A's exact
+static wording use ``STAGE_A``, the catalog of a run begun in stage A (no
+aviation, no bomb rules), whose briefing is unchanged."""
 
 from __future__ import annotations
 
@@ -15,28 +20,41 @@ from frontlines.leaders.base import LeaderResult
 from frontlines.leaders.local import estimate_prompt_tokens, ollama_tools
 from frontlines.leaders.tools import ToolSession, tech_fields_of, tool_specs
 from frontlines.mapgen import generate_map
-from frontlines.model import Settings, TechState, load_default_catalog
+from frontlines.model import Catalog, Settings, TechState, load_default_catalog
 from frontlines.orders import orders_schema, validate_orders
 from frontlines.runner import create_run, run_game
 from frontlines.setup import initial_state
 
 CATALOG = load_default_catalog()
-FIELDS = ("armor", "artillery", "industry", "infantry")
+FIELDS = ("armor", "artillery", "aviation", "industry", "infantry")
 
 
-def scene(tech=True, fog=True, memory=True, economy=True, seed=42, **extra):
+def stage_a_catalog() -> Catalog:
+    """The catalog a run begun in stage A has: no aviation, no bomb rules."""
+    data = load_default_catalog().to_dict()
+    del data["tech"]["fields"]["aviation"]
+    for key in ("bomb_cost", "bomb_range"):
+        del data["rules"][key]
+    return Catalog.from_dict(data)
+
+
+STAGE_A = stage_a_catalog()
+
+
+def scene(tech=True, fog=True, memory=True, economy=True, seed=42, catalog=None, **extra):
     game_map = generate_map(seed, 30, economy=economy, geography=True)
     settings = Settings(seed=seed, fog=fog, memory=memory, economy=economy, supply=economy,
                         tech=tech, **extra)
-    state = initial_state(game_map, CATALOG, settings)
+    state = initial_state(game_map, catalog or CATALOG, settings)
     return game_map, settings, state
 
 
-def brief(game_map, settings, state, nation=None, record=None, beliefs="fresh"):
+def brief(game_map, settings, state, nation=None, record=None, beliefs="fresh",
+          catalog=CATALOG):
     nation = nation or game_map.nations[0].id
     if beliefs == "fresh":
-        beliefs = update_beliefs(None, state, game_map, CATALOG, settings, [])
-    return build_briefing(state, game_map, CATALOG, settings, nation, record, beliefs=beliefs)
+        beliefs = update_beliefs(None, state, game_map, catalog, settings, [])
+    return build_briefing(state, game_map, catalog, settings, nation, record, beliefs=beliefs)
 
 
 def ids(game_map):
@@ -183,6 +201,9 @@ def test_enemy_minimums_under_fog_come_from_beliefs_and_bad_entries_are_skipped(
     sit = brief(game_map, settings, state, beliefs=beliefs).situation
     assert sit["enemy_tech_min"] == {"armor": {"level": 1, "seen_turn": 0}}
     text = brief(game_map, settings, state, beliefs=beliefs).situation_text()
+    assert "Enemy at least: armor 1 (turn 0)." in text
+    # A stage A run keeps its wording.
+    text = brief(game_map, settings, state, beliefs=beliefs, catalog=STAGE_A).situation_text()
     assert "Enemy at least (units seen): armor 1 (turn 0)." in text
 
 
@@ -191,8 +212,10 @@ def test_enemy_minimums_under_fog_come_from_beliefs_and_bad_entries_are_skipped(
 # ---------------------------------------------------------------------------
 
 def test_static_text_with_tech():
-    game_map, settings, state = scene()
-    text = brief(game_map, settings, state).static_text()
+    # Stage A's wording, as a run begun in stage A still gets it; the default
+    # catalog's (with aviation) is in test_aviation_briefing.py.
+    game_map, settings, state = scene(catalog=STAGE_A)
+    text = brief(game_map, settings, state, catalog=STAGE_A).static_text()
     lines = text.splitlines()
     assert ("RESEARCH (levels 1/2/3 of each field: year 1925/1933/1940, base cost "
             "300/600/1000)") in lines
@@ -221,24 +244,32 @@ def test_static_text_with_tech():
 
 
 def test_orders_format_research_line_without_memory_or_fog():
-    for fog, keys in ((False, "five"), (True, "seven")):
+    # With aviation (stage B) there is one more key, bomb, and a shorter line.
+    for catalog, fog, keys, start in (
+            (CATALOG, False, "six", "- research: null keeps your allocation"),
+            (CATALOG, True, "eight", "- research: null keeps your allocation"),
+            (STAGE_A, False, "five", "- research: points a turn per field"),
+            (STAGE_A, True, "seven", "- research: points a turn per field")):
         game_map, settings, state = scene(fog=fog, memory=False)
-        lines = brief(game_map, settings, state).static_text().splitlines()
+        lines = brief(game_map, settings, state, catalog=catalog).static_text().splitlines()
         assert (f"Reply with one JSON object with exactly these {keys} keys (the ids here are "
                 "only an example):") in lines
         assert ' "research": {"armor": 10},' in lines
-        assert any(line.startswith("- research: points a turn per field") for line in lines)
+        assert any(line.startswith(start) for line in lines)
 
 
 def test_the_tech_line_on_turn_one():
     game_map, settings, state = scene()
     lines = brief(game_map, settings, state).situation_text().splitlines()
+    assert ("TECH: armor 0, artillery 0, aviation 0, industry 0, infantry 0; next level 930 "
+            "each. Enemy at least: none.") in lines
+    lines = brief(*scene(catalog=STAGE_A), catalog=STAGE_A).situation_text().splitlines()
     assert ("TECH: armor 0, artillery 0, industry 0, infantry 0; next level 930 each. "
             "Enemy at least (units seen): none.") in lines
     game_map, settings, state = scene(fog=False, memory=False)
     lines = brief(game_map, settings, state).situation_text().splitlines()
-    assert ("TECH: armor 0, artillery 0, industry 0, infantry 0; next level 930 each. "
-            "Enemy: all 0.") in lines
+    assert ("TECH: armor 0, artillery 0, aviation 0, industry 0, infantry 0; next level 930 "
+            "each. Enemy: all 0.") in lines
 
 
 def test_the_tech_line_with_progress_allocation_and_a_top_level():
@@ -343,16 +374,17 @@ def test_a_tech_run_briefs_cleanly_and_its_static_text_never_changes(tmp_path):
 
 
 def test_tech_adds_little_to_a_turn_one_briefing():
-    """Contracts 13.8: the whole phase may add at most 400 tokens (by the
-    Ollama leader's deliberately high estimate) to a turn-1 briefing on 30
-    regions with geography, fog, memory, economy and supply. Stage A takes
-    about 335 so stage B's aviation lines (about 60) still fit. The bound
-    catches growth."""
+    """Contracts 13.8, 14.5: the whole phase may add at most 400 tokens (by
+    the Ollama leader's deliberately high estimate) to a turn-1 briefing on
+    30 regions with geography, fog, memory, economy and supply. With stage
+    B's aviation lines it measured 398 (static 358, situation 39); a stage A
+    run's briefing still adds 342. The bound catches growth."""
     off = brief(*scene(tech=False))
-    on = brief(*scene(tech=True))
-    added = (estimate_prompt_tokens(on.static_text(), on.situation_text())
-             - estimate_prompt_tokens(off.static_text(), off.situation_text()))
-    assert 0 < added <= 345
+    for catalog, bound in ((CATALOG, 400), (STAGE_A, 345)):
+        on = brief(*scene(tech=True, catalog=catalog), catalog=catalog)
+        added = (estimate_prompt_tokens(on.static_text(), on.situation_text())
+                 - estimate_prompt_tokens(off.static_text(), off.situation_text()))
+        assert 0 < added <= bound
 
 
 # ---------------------------------------------------------------------------
@@ -455,7 +487,7 @@ def test_research_shapes_are_recovered(sent, expected):
     "lots",
     7,
     {"armor": "ten"},
-    {"aviation": 10},
+    {"naval": 10},                           # not a field
 ])
 def test_unrecoverable_research_is_passed_through(sent):
     assert submitted(session(), sent) == sent
@@ -464,7 +496,7 @@ def test_unrecoverable_research_is_passed_through(sent):
 def test_validation_rejects_what_recovery_passes_through():
     game_map, settings, state = scene()
     a = game_map.nations[0].id
-    for bad in ({"armor": True}, "lots", {"aviation": 10}):
+    for bad in ({"armor": True}, "lots", {"naval": 10}):
         raw = {"unit_orders": [], "builds": [], "research": bad, "commentary": ""}
         valid, rejections = validate_orders(state, game_map, CATALOG, settings, a, raw)
         assert rejections and not valid.research

@@ -78,7 +78,7 @@ def test_unreadable_earlier_entries_are_dropped():
     game_map, settings, state = scene()
     a = game_map.nations[0].id
     prev = {a: {"enemy_tech_min": {"armor": {"level": 2, "seen_turn": 1},
-                                   "aviation": {"level": 1, "seen_turn": 1},
+                                   "naval": {"level": 1, "seen_turn": 1},
                                    "infantry": {"level": "2", "seen_turn": 1},
                                    "industry": {"level": 0, "seen_turn": 1},
                                    "artillery": [1]}}}

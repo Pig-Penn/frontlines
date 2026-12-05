@@ -28,6 +28,8 @@
  "format": "frontlines.catalog",
  "rules": {
   "battle_rounds": 4,
+  "bomb_cost": 15,
+  "bomb_range": 3,
   "break_threshold": 0.5,
   "damage_scale": 0.35,
   "doc_max_chars": 2000,
@@ -92,6 +94,27 @@
      }
     ],
     "name": "Artillery"
+   },
+   "aviation": {
+    "levels": [
+     {
+      "cost": 300,
+      "recon_radius_bonus": 1,
+      "year": 1925
+     },
+     {
+      "bomb_missions": 1,
+      "cost": 600,
+      "year": 1933
+     },
+     {
+      "bomb_missions": 1,
+      "bomb_unit_damage": 1.0,
+      "cost": 1000,
+      "year": 1940
+     }
+    ],
+    "name": "Aviation"
    },
    "industry": {
     "levels": [

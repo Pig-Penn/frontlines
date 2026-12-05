@@ -59,7 +59,7 @@ CALM = calm_catalog()
 TECH = Settings(seed=7, economy=True, tech=True)
 FOGTECH = Settings(seed=7, economy=True, tech=True, fog=True)
 NOTECH = Settings(seed=7, economy=True)
-FIELDS = ("armor", "artillery", "industry", "infantry")
+FIELDS = ("armor", "artillery", "aviation", "industry", "infantry")
 
 # r01 (A capital) - r02 - r03 (A city); r02 - r04 - r05 - r06 (B capital); r03 - r05.
 ROWS = {
@@ -255,7 +255,7 @@ def test_a_bad_entry_is_rejected_and_the_rest_still_count(entry, reason):
 def test_the_fields_are_named_in_an_unknown_field_reason():
     _, rejections = research_of({"naval": 5})
     assert rejections[0]["reason"] == (
-        "naval is not a research field; the fields are armor, artillery, industry, infantry")
+        "naval is not a research field; the fields are armor, artillery, aviation, industry, infantry")
 
 
 def test_entries_are_checked_in_sorted_key_order():
@@ -398,10 +398,10 @@ def test_the_schema_is_unchanged_without_tech_fields():
 @pytest.mark.parametrize("fog", [False, True])
 def test_the_schema_with_tech_fields_adds_a_nullable_research_after_construct(fog):
     base = orders_schema(fog, True)
-    schema = orders_schema(fog, True, ["infantry", "armor", "industry", "artillery"])
+    schema = orders_schema(fog, True, ["infantry", "armor", "industry", "artillery", "aviation"])
     keys = list(schema["properties"])
     assert keys.index("research") == keys.index("construct") + 1
-    assert [key for key in keys if key != "research"] == list(base["properties"])
+    assert [key for key in keys if key not in ("research", "bomb")] == list(base["properties"])
     assert schema["required"] == keys
     research = schema["properties"]["research"]
     assert research["type"] == ["object", "null"]

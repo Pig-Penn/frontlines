@@ -47,6 +47,22 @@ level when higher, with ``seen_turn`` the state's turn. Earlier entries carry
 over forever (``memory_turns`` does not apply) and never fall; an unreadable
 one, or one for a field the catalog does not have, is dropped. Without tech
 in play the key is absent.
+
+Phase 5 stage B (contracts 14.3.2, 14.4), with tech in play:
+
+- A ``recon`` event with a ``radius`` (a whole number, 0 or more) covers that
+  many steps; one without it (every event of a stage A or tech-off run)
+  covers the catalog's ``recon_radius``, so nothing changes there.
+- A ``bombing`` event raises the bombed nation's (the event's ``target``)
+  ``enemy_tech_min`` to the first level that gives a bombing mission
+  (aviation 2), or, when the event names units that lost strength, to the
+  first level that gives ``bomb_unit_damage`` (aviation 3); ``seen_turn`` is
+  the state's turn, and an equal level keeps its first sighting. The levels
+  come from the catalog (``bombing_gates``), not from the bomber.
+- The bomber's ``buildings`` beliefs treat each region it bombed as in view
+  for buildings only (never for units or ``visible``): the entry becomes the
+  region's buildings in the new state, or is dropped when nothing is left
+  there or the region is no longer the enemy's.
 """
 
 from __future__ import annotations
@@ -77,9 +93,11 @@ def _within(game_map: GameMap, start: str, steps: int) -> set[str]:
 
 
 def recon_coverage(game_map: GameMap, catalog: Catalog,
-                   recon_targets: list[str]) -> set[str]:
-    """Every region within ``recon_radius`` steps of one of the targets."""
-    radius = int(catalog.rule("recon_radius"))
+                   recon_targets: list[str], radius: int | None = None) -> set[str]:
+    """Every region within ``radius`` steps of one of the targets; None (the
+    default) means the catalog's ``recon_radius`` (stage B, contracts 14.3.2)."""
+    if radius is None:
+        radius = int(catalog.rule("recon_radius"))
     covered: set[str] = set()
     for target in recon_targets:
         if isinstance(target, str):
@@ -109,6 +127,49 @@ def _recon_targets(events: list[dict], nation_id: str) -> list[str]:
     return [event.get("region") for event in events
             if isinstance(event, dict) and event.get("type") == "recon"
             and event.get("nation") == nation_id and isinstance(event.get("region"), str)]
+
+
+def event_radius(event: dict) -> int | None:
+    """A recon event's ``radius`` (stage B) when it is a whole number of 0 or
+    more, else None (the catalog's ``recon_radius``)."""
+    radius = event.get("radius")
+    if isinstance(radius, int) and not isinstance(radius, bool) and radius >= 0:
+        return radius
+    return None
+
+
+def _recon_covered(game_map: GameMap, catalog: Catalog, events: list[dict],
+                   nation_id: str) -> set[str]:
+    """Every region this nation's recon events covered, each with its own
+    ``radius`` when it has one."""
+    covered: set[str] = set()
+    for event in events:
+        if (isinstance(event, dict) and event.get("type") == "recon"
+                and event.get("nation") == nation_id and isinstance(event.get("region"), str)):
+            covered |= recon_coverage(game_map, catalog, [event["region"]],
+                                      event_radius(event))
+    return covered
+
+
+def bombing_gates(catalog: Catalog) -> tuple[tuple[str, int] | None, tuple[str, int] | None]:
+    """The first ``(field, level)`` that gives a bombing mission and the first
+    that gives ``bomb_unit_damage``, fields in sorted order; None for one the
+    catalog does not have. The default catalog: aviation 2 and aviation 3."""
+    missions = damage = None
+    for field_id in sorted(catalog.tech):
+        for index, level in enumerate(catalog.tech[field_id].levels, start=1):
+            if missions is None and level.bomb_missions > 0:
+                missions = (field_id, index)
+            if damage is None and level.bomb_unit_damage > 0:
+                damage = (field_id, index)
+    return missions, damage
+
+
+def _bombings(events: list[dict]) -> list[dict]:
+    """The readable ``bombing`` events (stage B), in order."""
+    return [event for event in events
+            if isinstance(event, dict) and event.get("type") == "bombing"
+            and isinstance(event.get("nation"), str) and isinstance(event.get("region"), str)]
 
 
 def _readable_entry(entry: object) -> bool:
@@ -146,9 +207,8 @@ def update_beliefs(prev: dict | None, state: GameState, game_map: GameMap,
 
     beliefs: dict[str, dict] = {}
     for nation_id in sorted(state.nations):
-        targets = _recon_targets(events, nation_id)
-        recon = recon_coverage(game_map, catalog, targets)
-        visible = visible_regions(state, game_map, catalog, nation_id, targets)
+        recon = _recon_covered(game_map, catalog, events, nation_id)
+        visible = visible_regions(state, game_map, catalog, nation_id, []) | recon
 
         known: dict[str, dict] = {}
         for unit_id in sorted(state.units, key=unit_sort_key):
@@ -180,8 +240,11 @@ def update_beliefs(prev: dict | None, state: GameState, game_map: GameMap,
         if settings.economy:
             previous = prev.get(nation_id)
             previous = previous.get("buildings") if isinstance(previous, dict) else None
+            # Stage B (contracts 14.4): the bomber sees its targets' buildings.
+            bombed = {event["region"] for event in _bombings(events)
+                      if event["nation"] == nation_id} if uses_tech(settings) else set()
             beliefs[nation_id]["buildings"] = _building_beliefs(
-                previous, state, game_map, nation_id, visible, memory)
+                previous, state, game_map, nation_id, visible | bombed, memory)
         if uses_tech(settings):
             previous = prev.get(nation_id)
             previous = previous.get("enemy_tech_min") if isinstance(previous, dict) else None
@@ -189,14 +252,33 @@ def update_beliefs(prev: dict | None, state: GameState, game_map: GameMap,
                         if entry["seen_turn"] == state.turn
                         and isinstance(entry.get("type"), str)]
             beliefs[nation_id]["enemy_tech_min"] = _tech_minimums(
-                previous, catalog, seen_now, state.turn)
+                previous, catalog, seen_now, state.turn,
+                _bombing_levels(catalog, events, nation_id))
     return beliefs
 
 
+def _bombing_levels(catalog: Catalog, events: list[dict],
+                    nation_id: str) -> list[tuple[str, int]]:
+    """The ``(field, level)`` minimums that bombings of ``nation_id`` show
+    (contracts 14.4): the bombing level for each, the unit-damage level for
+    one that names units."""
+    missions, damage = bombing_gates(catalog)
+    levels = []
+    for event in _bombings(events):
+        if event.get("target") != nation_id:
+            continue
+        units = event.get("units")
+        gate = damage if isinstance(units, list) and units and damage else missions
+        if gate is not None:
+            levels.append(gate)
+    return levels
+
+
 def _tech_minimums(previous: object, catalog: Catalog, seen_types: list[str],
-                   turn: int) -> dict:
+                   turn: int, shown: list[tuple[str, int]] = ()) -> dict:
     """``beliefs[nation]["enemy_tech_min"]`` (contracts 13.7): the earlier
-    minimums, raised by what the enemy unit types seen now require."""
+    minimums, raised by what the enemy unit types seen now require and by
+    the ``(field, level)`` pairs bombings showed (stage B)."""
     known: dict[str, dict] = {}
     if isinstance(previous, dict):
         for field_id in sorted(f for f in previous if isinstance(f, str)):
@@ -212,6 +294,9 @@ def _tech_minimums(previous: object, catalog: Catalog, seen_types: list[str],
         for field_id, level in sorted((record.requires if record is not None else {}).items()):
             if field_id in catalog.tech and level > known.get(field_id, {}).get("level", 0):
                 known[field_id] = {"level": level, "seen_turn": turn}
+    for field_id, level in shown:
+        if field_id in catalog.tech and level > known.get(field_id, {}).get("level", 0):
+            known[field_id] = {"level": level, "seen_turn": turn}
     return {field_id: known[field_id] for field_id in sorted(known)}
 
 

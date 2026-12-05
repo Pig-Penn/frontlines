@@ -112,6 +112,22 @@ catalog is first passed through ``Catalog.for_settings``.
 - The research step follows income: breakthroughs are drawn from
   ``rng_for(seed, turn + 1, "research")``, one draw per field whose progress
   reached its price at the input state's date, nations and fields sorted.
+
+Aviation (phase 5 stage B, contracts 14.3), only with tech in play:
+
+- Step 1: after a nation's recon, each accepted bombing mission pays
+  ``bomb_cost`` and is flown at once, on the state as it stands. The first
+  of factory, rail, fort in the region loses a level; with ``bomb_unit_damage``
+  above 0 each unit of the region's owner there loses that much strength
+  (tenths) and a unit at 0 is destroyed (``bombing`` event, then its
+  ``unit_destroyed`` events). A mission validation would refuse raises
+  ``ValueError``. There is no randomness.
+- A nation processed later in step 1 may name a unit that an earlier
+  nation's bombing destroyed this turn: validation accepted the order on the
+  state the leaders saw, so the order is skipped, not an error.
+- The ``recon`` event gains ``radius`` (the nation's ``tech.recon_radius``)
+  only when the catalog has an ``aviation`` field, so a stage A run's events
+  are unchanged.
 """
 
 from __future__ import annotations
@@ -141,6 +157,10 @@ from frontlines.supply import cut_off_all, out_of_supply_units, uses_supply
 RAIL = "rail"   # the building kind rail moves use (contracts 10.2)
 from frontlines.orders import ValidOrders, building_max_level
 from frontlines.tech import (
+    bomb_missions,
+    bomb_unit_damage,
+    recon_radius,
+    region_distance,
     next_price,
     pct,
     production_pct,
@@ -279,6 +299,7 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                   start_cut: dict[str, set[str]] | None = None,
                   tech_on: bool = False) -> None:
     start_cut = start_cut or {}
+    bombed_dead: set[str] = set()      # units a bombing destroyed earlier this step
     for nation_id in sorted(state.nations):
         valid = orders.get(nation_id)
         if valid is None:
@@ -294,6 +315,8 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
         for unit_id in sorted(valid.unit_orders, key=unit_sort_key):
             order = valid.unit_orders[unit_id]
             unit = state.units.get(unit_id)
+            if unit is None and unit_id in bombed_dead:
+                continue
             if unit is None or unit.nation != nation_id:
                 raise ValueError(
                     f"orders for '{nation_id}' name unit '{unit_id}', "
@@ -368,7 +391,12 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
             events.append(event)
 
         # Recon (phase 2): paid after the builds, one event per mission.
-        _pay_recon(state, game_map, catalog, settings, nation_id, valid.recon, events)
+        _pay_recon(state, game_map, catalog, settings, nation_id, valid.recon, events,
+                   tech_on)
+
+        # Bombing (phase 5 stage B): flown after recon, before constructions.
+        _pay_bombing(state, game_map, catalog, nation_id, valid.bomb, events,
+                     tech_on, bombed_dead)
 
         # Constructions (phase 4): paid after recon, one event per item.
         _pay_constructions(state, catalog, settings, nation_id, valid.construct, events,
@@ -439,7 +467,8 @@ def _resource_costs(kind, nation, nation_id: str, what: str,
 
 
 def _pay_recon(state: GameState, game_map: GameMap, catalog: Catalog, settings: Settings,
-               nation_id: str, targets: list[str], events: list[dict]) -> None:
+               nation_id: str, targets: list[str], events: list[dict],
+               tech_on: bool = False) -> None:
     if not targets:
         return
     if not settings.fog:
@@ -450,6 +479,8 @@ def _pay_recon(state: GameState, game_map: GameMap, catalog: Catalog, settings: 
             f"'{nation_id}' ordered {len(targets)} recon missions; the limit is {limit}")
     cost = int(catalog.rule("recon_cost"))
     nation = state.nations[nation_id]
+    radius = (recon_radius(catalog, nation.tech)
+              if tech_on and "aviation" in catalog.tech else None)
     for region_id in targets:
         if region_id not in game_map.regions:
             raise ValueError(f"recon of unknown region '{region_id}'")
@@ -458,8 +489,96 @@ def _pay_recon(state: GameState, game_map: GameMap, catalog: Catalog, settings: 
                 f"'{nation_id}' cannot pay {cost} for recon: "
                 f"it has {nation.production_points} production points")
         nation.production_points -= cost
-        events.append({"type": "recon", "nation": nation_id, "region": region_id,
-                       "cost": cost})
+        event = {"type": "recon", "nation": nation_id, "region": region_id,
+                 "cost": cost}
+        if radius is not None:
+            event["radius"] = radius
+        events.append(event)
+
+
+# Buildings a bomb can hit, in the order it takes them (contracts 14.3).
+BOMB_TARGETS = ("factory", "rail", "fort")
+
+
+def _pay_bombing(state: GameState, game_map: GameMap, catalog: Catalog, nation_id: str,
+                 targets: list[str], events: list[dict], tech_on: bool,
+                 bombed_dead: set[str]) -> None:
+    """Fly a nation's bombing missions in order (contracts 14.3). Each pays
+    ``bomb_cost``, takes a level from the first of factory, rail, fort in
+    the region, and (with ``bomb_unit_damage`` above 0) strength from every
+    unit of the region's owner there; a unit at 0 is destroyed."""
+    if not targets:
+        return
+    if not tech_on:
+        raise ValueError(f"'{nation_id}' ordered bombing in a game without tech")
+    nation = state.nations[nation_id]
+    limit = bomb_missions(catalog, nation.tech)
+    if len(targets) > limit:
+        raise ValueError(
+            f"'{nation_id}' ordered {len(targets)} bombing missions; the limit is {limit}")
+    cost = int(catalog.rule("bomb_cost"))
+    reach = int(catalog.rule("bomb_range"))
+    damage = max(0, round(bomb_unit_damage(catalog, nation.tech) * 10))   # tenths
+    mine = {rid for rid, held in state.owners.items() if held == nation_id}
+    flown: set[str] = set()
+    for region_id in targets:
+        if region_id not in game_map.regions:
+            raise ValueError(f"bombing of unknown region '{region_id}'")
+        owner = state.owners.get(region_id)
+        if owner is None or owner == nation_id:
+            raise ValueError(
+                f"'{nation_id}' ordered bombing of '{region_id}', which is not an enemy region")
+        distance = region_distance(game_map, mine, region_id)
+        if distance is None or distance > reach:
+            raise ValueError(
+                f"'{nation_id}' ordered bombing of '{region_id}', which is out of range")
+        if region_id in flown:
+            raise ValueError(f"'{nation_id}' ordered bombing of '{region_id}' twice")
+        flown.add(region_id)
+        if cost > nation.production_points:
+            raise ValueError(
+                f"'{nation_id}' cannot pay {cost} for bombing: "
+                f"it has {nation.production_points} production points")
+        nation.production_points -= cost
+
+        building, level = None, None
+        here = state.buildings.get(region_id, {})
+        for kind in BOMB_TARGETS:
+            if here.get(kind, 0) > 0:
+                building = kind
+                level = here[kind] - 1
+                if level > 0:
+                    here[kind] = level
+                else:
+                    del here[kind]
+                    if not here:
+                        state.buildings.pop(region_id, None)
+                break
+
+        hit: list[str] = []
+        lost = 0
+        dead = []
+        if damage > 0:
+            for unit_id in sorted(state.units, key=unit_sort_key):
+                unit = state.units[unit_id]
+                if unit.region != region_id or unit.nation != owner or unit.strength <= 0:
+                    continue
+                have = round(unit.strength * 10)
+                taken = min(damage, have)
+                unit.strength = round((have - taken) / 10, 1)
+                hit.append(unit_id)
+                lost += taken
+                if have - taken <= 0:
+                    dead.append(unit)
+        events.append({"type": "bombing", "nation": nation_id, "target": owner,
+                       "region": region_id, "building": building, "level": level,
+                       "units": hit, "strength": round(lost / 10, 1)})
+        for unit in dead:
+            events.append({"type": "unit_destroyed", "unit": unit.id,
+                           "nation": unit.nation, "unit_type": unit.type,
+                           "region": unit.region, "cause": "bombing"})
+            del state.units[unit.id]
+            bombed_dead.add(unit.id)
 
 
 def _pay_constructions(state: GameState, catalog: Catalog, settings: Settings,

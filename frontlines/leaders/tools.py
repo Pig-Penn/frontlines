@@ -12,7 +12,7 @@ the model in tool results, labelled as its own note.
 
 ``submit_orders`` passes the orders on raw, with one leniency: a top-level
 value of an orders key whose schema type is array or object (``unit_orders``,
-``builds``, ``recon``, ``construct``) that is a string holding JSON for a list or an object
+``builds``, ``recon``, ``construct``, ``bomb``) that is a string holding JSON for a list or an object
 is replaced by the parsed value (qwen3.5:9b once sent ``unit_orders`` as such
 a string, on 2026-12-05). A string that does not parse cleanly is recovered in
 this order: (a) if the arguments object has exactly one key, the text
@@ -47,6 +47,11 @@ is not entirely of those shapes, a field named twice, two keys that fold to
 the same field, and every other value are passed on as they came, for
 ``validate_orders`` to reject. ``true``/``false`` are never turned into
 numbers.
+
+Phase 5 stage B: the schema (and so ``tool_specs``) has the ``bomb`` array
+whenever it has ``research`` (contracts 14.2). Like ``recon``, ``bomb`` gets
+only the leniency above (a JSON string is parsed); its items are passed on
+as they came, for ``validate_orders`` to check.
 """
 
 from __future__ import annotations
@@ -131,8 +136,9 @@ def tool_specs(fog: bool, economy: bool = False,
                tech_fields: tuple[str, ...] | list[str] = ()) -> list[dict]:
     """``[{"name", "description", "input_schema"}]`` in ``TOOL_NAMES`` order,
     the same on every call (a fresh copy each time). ``submit_orders`` takes
-    ``orders_schema(fog, economy, tech_fields)``; with no ``tech_fields``
-    the specs are exactly as before phase 5."""
+    ``orders_schema(fog, economy, tech_fields)`` (with ``tech_fields``, the
+    nullable ``research`` object and the ``bomb`` array, placed as there);
+    with no ``tech_fields`` the specs are exactly as before phase 5."""
     specs = copy.deepcopy(_specs_without_orders())   # the name schema is shared within
     specs.append({
         "name": "submit_orders",

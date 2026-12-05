@@ -3131,9 +3131,9 @@ def region_distance(game_map: GameMap, sources: set[str], target: str) -> int | 
   tech in play: `orders_schema` and `tool_specs` add, with `tech_fields`, a
   required `bomb` array of `{"region": string}` objects (all required,
   `additionalProperties: false`) right after `recon` when fog is on, after
-  `builds` when fog is off; `[]` means none. It does not depend on the
-  catalog having `aviation`: a nation without aviation 2 is told so by
-  validation.
+  `builds` when fog is off; `[]` means none. It is added only when the
+  field ids include `aviation`, so a stage A run keeps its schema; a nation
+  without aviation 2 is told so by validation.
 - Without tech in play a `bomb` key is rejected as a whole section, as
   `research` is.
 - Each item is checked in order: it must be an object with a region id
@@ -3228,3 +3228,59 @@ catalog having `aviation`:
 panel like any field.
 
 ### 14.8 Decisions made while building stage B
+
+- **`radius` on recon events** is written only when the run's catalog has
+  the `aviation` field, so stage A runs and tech-off runs are unchanged. It
+  comes from the nation's levels in the input state.
+- **`bomb` without tech** is rejected whole for any non-null value, also
+  `[]` ("there is no bombing in this game; the whole bomb section was
+  ignored"); a non-list section is rejected whole. With tech in play but no
+  level in the catalog that gives missions, each item gets "there is no
+  bombing in this game"; with aviation present, a nation below level 2 gets
+  "bombing needs aviation 2 (you have aviation N)", the level read from the
+  catalog. Other reasons: "at most N bombing mission(s) a turn; this one was
+  not flown", "rN is not an enemy region", "rN is out of range: bombers
+  reach N region(s) from your territory", "rN is already being bombed in
+  these orders", "not enough production points: a bombing mission costs 15,
+  you have N left after builds and recon". The construct points reason is
+  unchanged.
+- **A unit destroyed by an earlier nation's bombing in step 1** (nations go
+  in sorted order) may be named in a later nation's unit orders, which were
+  valid on the state its leader saw. The engine skips such an order and
+  writes no `order_set` for it; any other unknown unit still raises.
+- **The `bombing` event** always has `units` (`[]` below aviation 3) and
+  `strength` (0.0 when nothing was damaged). The engine raises for bombing
+  without tech, too many missions, a region not the enemy's, out of range, a
+  repeat, and an unpaid mission.
+- **A stage A run keeps its schema:** `bomb` is added only when the field
+  ids include `aviation` (B1 first added it with any tech fields; B2's
+  comparison with the stage A code caught it).
+- **Briefing (B2).** Everything new keys off the field id `aviation` in the
+  catalog, so a stage A run's briefing is unchanged word for word. To fit
+  the budget, a briefing with aviation also tightens stage A's wording: the
+  research rule ("Research: points a turn per field, kept until replaced,
+  paid last. Price: ..."), the RESEARCH heading, the `research` line in
+  ORDERS FORMAT ("null keeps your allocation, an object replaces it
+  (missing fields 0)"), the UNIT TYPES header ("attack by terrain"), and the
+  TECH line's "Enemy at least:" (bombings show levels too). New lines: the
+  RESEARCH row `aviation: recon radius +1 | bombing (1 a turn) | 2 a turn,
+  units -1`; the rule `Bombing: 15 points a mission, after recon, on an
+  enemy region within 3 steps of yours: the first of its factory, rail, fort
+  loses a level; its units as RESEARCH says.`; `bomb` in ORDERS FORMAT
+  (shared with recon's line under fog). Event lines name regions by id and
+  name ("You bombed r17 Oraport: rail destroyed.", "Valmark bombed your r07
+  Draawyn: factory now 1.", "...: nothing to hit.").
+- **Fog (B2).** The 14.4 levels are read from the catalog
+  (`fog.bombing_gates`: the first level with `bomb_missions`, the first with
+  `bomb_unit_damage`). "Damaged units" means a non-empty `units`. Two
+  bombings in a turn leave the minimum at 2. Only the event's `target`
+  learns a minimum. The bomber's corrected building belief is the region's
+  buildings at the end of the turn, dropped if nothing is left or the region
+  is no longer the enemy's; its `visible` and enemy units are untouched. A
+  recon event's `radius` is used for both `recon` and `visible` when it is a
+  whole number of 0 or more. New names: `fog.event_radius`,
+  `fog.bombing_gates`, `briefing.AVIATION_RULES`, `briefing.AVIATION`,
+  `briefing.TECH_PUBLIC_EVENTS`.
+- **Measured:** the turn-1 briefing with tech now costs 398 tokens more than
+  `--no-tech` (static 358, situation 39), within the 400 budget with 2 to
+  spare; a stage A catalog still costs 342.

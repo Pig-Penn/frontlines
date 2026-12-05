@@ -40,7 +40,7 @@ def fresh() -> dict:
 # ---------------------------------------------------------------------------
 
 def test_the_default_catalog_has_the_contract_tech_data():
-    assert sorted(CATALOG.tech) == ["armor", "artillery", "industry", "infantry"]
+    assert sorted(CATALOG.tech) == ["armor", "artillery", "aviation", "industry", "infantry"]
     for field_id, record in CATALOG.tech.items():
         assert [(level.year, level.cost) for level in record.levels] == [
             (1925, 300), (1933, 600), (1940, 1000)], field_id

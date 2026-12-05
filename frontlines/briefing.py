@@ -204,6 +204,18 @@ nation's own ``research_set`` and ``tech_breakthrough`` events (the
 ``research`` spending event is kept in the dict without a line); all three
 research events are shown only to their own nation, fog on or off.
 
+Phase 5 stage B, aviation (contracts 14.4, 14.5), only with tech in play and
+the catalog having an ``aviation`` field (``"aviation" in catalog.tech``); a
+stage A run's catalog has none, and its texts and dicts are exactly as in
+stage A. ``static["rules"]`` gains ``bomb_cost`` and ``bomb_range``
+(``AVIATION_RULES``, defaults filled in). The static text gains aviation's
+RESEARCH row (``recon radius +1 | bombing (1 a turn) | 2 a turn, units -1``),
+one bombing rule line and ``bomb`` in ORDERS FORMAT (one more key), and some
+stage A tech wording is shorter to keep the phase within its token budget.
+``bombing`` events and ``unit_destroyed`` with cause ``bombing`` are shown
+to both nations, fog on or off; the RECON REPORT covers each mission's
+``radius`` when its event has one.
+
 ``past_turn_text`` renders the "last turn" part of the briefing a nation got
 for turn k+1 (rejections, events, and with fog the recon report and the
 messages) from turn file k, through the same view and the same rendering
@@ -218,7 +230,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Callable
 
-from .fog import recon_coverage, update_beliefs
+from .fog import event_radius, recon_coverage, update_beliefs
 from .model import (
     ECONOMY_RULE_DEFAULTS,
     SUPPLY_RULE_DEFAULTS,
@@ -265,6 +277,9 @@ SUPPLY_OWN_EVENTS = ("attrition",)
 # Phase 5 stage A (contracts 13.7): research events are shown only to their
 # own nation, fog on or off. They happen only with tech in play.
 TECH_OWN_EVENTS = ("research_set", "research", "tech_breakthrough")
+# Phase 5 stage B (contracts 14.4): a bombing is shown to both nations, fog on
+# or off (its unit_destroyed events are public already).
+TECH_PUBLIC_EVENTS = ("bombing",)
 
 # Phase 2 rules that the fogged static text needs (catalog defaults apply).
 FOG_RULES = ("memory_turns", "recon_cost", "recon_per_turn", "recon_radius")
@@ -279,9 +294,13 @@ SUPPLY_RULES = tuple(sorted(SUPPLY_RULE_DEFAULTS))
 # Phase 5 stage A's rules (contracts 13.2): in static["rules"] only with tech
 # in play, defaults filled in.
 TECH_RULES = tuple(sorted(TECH_RULE_DEFAULTS))
+# Stage B's rules (contracts 14.1, 14.5): of the tech rules, these are in
+# static["rules"] only when the catalog has aviation (stage A runs: never).
+AVIATION_RULES = ("bomb_cost", "bomb_range")
+AVIATION = "aviation"
 # What capture does to a building, as the BUILDINGS table says it.
 _ON_CAPTURE_TEXT = {"destroy": "destroyed", "lose_level": "loses a level", "keep": "kept"}
-_COUNT_WORDS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven"}
+_COUNT_WORDS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}
 
 # Caps on how much of last turn is printed (the dicts keep everything).
 _TEXT_REJECTIONS = 30
@@ -489,6 +508,7 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
             last_seen=[], recon=[],
             events=[copy.deepcopy(e) for e in events
                     if e.get("type") in DIGEST_EVENTS + SUPPLY_PUBLIC_EVENTS
+                    + (TECH_PUBLIC_EVENTS if tech_on else ())
                     or (e.get("type") in own_events and e.get("nation") == nation_id)],
             messages={"received": None, "sent": None},
             buildings=own_buildings(lambda rid: True),
@@ -553,7 +573,8 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
     for event in events:
         if event.get("type") == "recon" and event.get("nation") == nation_id \
                 and isinstance(event.get("region"), str):
-            covered = recon_coverage(game_map, catalog, [event["region"]])
+            covered = recon_coverage(game_map, catalog, [event["region"]],
+                                     event_radius(event))
             recon.append({"target": event["region"],
                           "regions": sorted(covered, key=_region_key)})
 
@@ -585,6 +606,8 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
         elif kind in FOG_OWN_EVENTS + ECONOMY_OWN_EVENTS + SUPPLY_OWN_EVENTS and own:
             digest.append(copy.deepcopy(event))
         elif tech_on and kind in TECH_OWN_EVENTS and own:
+            digest.append(copy.deepcopy(event))
+        elif tech_on and kind in TECH_PUBLIC_EVENTS:
             digest.append(copy.deepcopy(event))
 
     view["outcome"] = _fogged_outcome(view["outcome"])
@@ -721,11 +744,12 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
             rules[key] = _whole(catalog.rule(key))
         else:
             rules.pop(key, None)       # as for the economy rules (contracts 12.1)
+    aviation = tech and AVIATION in catalog.tech        # stage B (contracts 14.5)
     for key in TECH_RULES:
-        if tech:
+        if tech and (aviation or key not in AVIATION_RULES):
             rules[key] = _whole(catalog.rule(key))
         else:
-            rules.pop(key, None)       # contracts 13.8
+            rules.pop(key, None)       # contracts 13.8; a stage A run has no bomb rules
     terrain = {
         t.id: {"defense_mult": t.defense_mult, "rough": t.rough}
         for t in sorted(catalog.terrain.values(), key=lambda t: (t.defense_mult, t.id))
@@ -1056,6 +1080,7 @@ def _render_static(static: dict) -> str:
     resources = bool(static.get("resources"))       # stage B: oil and steel
     buildings = static.get("buildings") or {}
     tech = static.get("tech")                       # phase 5: research
+    aviation = _has_aviation(static)                # stage B: bombing
 
     def name_of(rid: str) -> str:
         return regions[rid]["name"] if rid in regions else rid
@@ -1195,7 +1220,9 @@ def _render_static(static: dict) -> str:
                 f"{_n(rules.get('supply_attrition'))} strength a turn, never recover; no "
                 "income or building.")
         if tech:
-            add(_research_rule_line(rules))
+            add(_research_rule_line(rules, aviation))
+        if aviation:
+            add(_bombing_rule_line(rules))
     else:
         add(f"- Your living units plus queued builds can never exceed the unit cap of "
             f"{settings['unit_cap']}.")
@@ -1226,7 +1253,7 @@ def _render_static(static: dict) -> str:
 
     add("UNIT TYPES (strength scales a unit's power; max is full strength)")
     if tech:
-        lines.extend(_compact_unit_lines(units, economy, resources, fog))
+        lines.extend(_compact_unit_lines(units, economy, resources, fog, aviation))
     head = ["type", "cost"] + (["men"] if economy else []) + (
         ["oil/steel"] if resources else []) + ["build turns", "attack", "defense", "speed"]
     rows = [head + (["sight"] if fog else []) + ["max", "attack multiplier by terrain"]]
@@ -1253,7 +1280,7 @@ def _render_static(static: dict) -> str:
         lines.extend(_table(rows))
         add("")
     if tech:
-        lines.extend(_research_table_lines(tech, units))
+        lines.extend(_research_table_lines(tech, units, aviation))
         add("")
     add("TERRAIN")
     rows = [["terrain", "defense multiplier", "rough"]]
@@ -1291,7 +1318,8 @@ def _render_static(static: dict) -> str:
         "neighbors") else me["capital"]
     cheapest = next(iter(units), "infantry")
     add("ORDERS FORMAT")
-    keys = _COUNT_WORDS[3 + (2 if fog else 0) + (1 if economy else 0) + (1 if tech else 0)]
+    keys = _COUNT_WORDS[3 + (2 if fog else 0) + (1 if economy else 0) + (1 if tech else 0)
+                        + (1 if aviation else 0)]
     if memory:
         add(f"The orders object you pass to submit_orders has exactly these {keys} keys "
             "(the ids here are only an example):")
@@ -1305,6 +1333,9 @@ def _render_static(static: dict) -> str:
         + '", "count": 2}],')
     if fog:
         add(' "recon": [{"region": "' + enemy["capital"] + '"}],')
+    if aviation:
+        # Stage B: right after recon (builds without fog), as in the schema.
+        add(' "bomb": [{"region": "' + enemy["capital"] + '"}],')
     if economy:
         add(' "construct": [{"building": "' + next(iter(buildings), "fort") + '", "region": "'
             + me["capital"] + '"}],')
@@ -1323,11 +1354,17 @@ def _render_static(static: dict) -> str:
     else:
         add("- builds: unit_type from the table, region a city you own, count how many. Builds "
             "are checked in the order given, each spending points. [] builds nothing.")
-    if fog:
+    if fog and aviation:
+        add("- recon, bomb: target region ids. [] flies none.")
+    elif fog:
         add("- recon: target region ids. [] flies none.")
+    elif aviation:
+        add("- bomb: enemy region ids. [] flies none.")
     if economy:
         add("- construct: a building and a region you own, one level each. [] builds none.")
-    if tech:
+    if aviation:
+        add("- research: null keeps your allocation, an object replaces it (missing fields 0).")
+    elif tech:
         add("- research: points a turn per field; null keeps your allocation, an object "
             "replaces it, missing fields are 0.")
     if fog:
@@ -1339,14 +1376,15 @@ def _render_static(static: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _compact_unit_lines(units: dict, economy: bool, resources: bool, fog: bool) -> list[str]:
+def _compact_unit_lines(units: dict, economy: bool, resources: bool, fog: bool,
+                        aviation: bool = False) -> list[str]:
     """UNIT TYPES with tech in play (phase 5): the same columns, one type per
     line with single spaces (the padded table would cost about 300 tokens
     more for the eight researched types), and a terrain list shared with an
     earlier type written "as <type>"."""
     head = (["type", "cost"] + (["men"] if economy else []) + (["oil/steel"] if resources else [])
             + ["build_turns", "attack", "defense", "speed"] + (["sight"] if fog else [])
-            + ["max", "attack multiplier by terrain"])
+            + ["max", "attack by terrain" if aviation else "attack multiplier by terrain"])
     lines = [" ".join(head)]
     seen: list[tuple[str, dict]] = []
     for type_id, info in units.items():
@@ -1366,9 +1404,27 @@ def _compact_unit_lines(units: dict, economy: bool, resources: bool, fog: bool) 
     return lines
 
 
-def _level_effect(field_id: str, index: int, level: dict, units: dict) -> str:
+def _has_aviation(static: dict) -> bool:
+    """Whether the run's catalog has aviation (stage B, contracts 14.5): a
+    stage A run's has not, and its texts stay as they were."""
+    tech = static.get("tech")
+    fields = tech.get("fields") if isinstance(tech, dict) else None
+    return isinstance(fields, dict) and AVIATION in fields
+
+
+def _amount(value) -> str:
+    """A level's amount: 1.0 -> "1", 0.5 -> "0.5"."""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return _n(value)
+
+
+def _level_effect(field_id: str, index: int, level: dict, units: dict,
+                  missions_before: int = 0) -> str:
     """What reaching level ``index`` of a field gives (phase 5): the unit
-    types it unlocks by id, then its bonuses."""
+    types it unlocks by id, then its bonuses, then (stage B) its recon
+    radius, bombing missions (the total a turn; ``missions_before`` is what
+    the lower levels give) and bomb damage to units."""
     parts = []
     for type_id, info in units.items():
         needs = info.get("requires") or {}
@@ -1382,10 +1438,18 @@ def _level_effect(field_id: str, index: int, level: dict, units: dict) -> str:
         parts.append(f"income +{_pct(level['production_bonus'])}%")
     if level.get("factory_max_level"):
         parts.append(f"factories to level {_n(level['factory_max_level'])}")
+    if level.get("recon_radius_bonus"):
+        parts.append(f"recon radius +{_amount(level['recon_radius_bonus'])}")
+    if level.get("bomb_missions"):
+        total = missions_before + level["bomb_missions"]
+        parts.append(f"{_amount(total)} a turn" if missions_before
+                     else f"bombing ({_amount(total)} a turn)")
+    if level.get("bomb_unit_damage"):
+        parts.append(f"units -{_amount(level['bomb_unit_damage'])}")
     return ", ".join(parts) or "nothing"
 
 
-def _research_table_lines(tech: dict, units: dict) -> list[str]:
+def _research_table_lines(tech: dict, units: dict, aviation: bool = False) -> list[str]:
     """RESEARCH (phase 5): each field's levels with what they give. When every
     field's levels share the same years and base costs, those are stated
     once in the heading; otherwise each level names its own."""
@@ -1397,21 +1461,32 @@ def _research_table_lines(tech: dict, units: dict) -> list[str]:
         years = "/".join(_n(year) for year, _ in shared)
         costs = "/".join(_n(cost) for _, cost in shared)
         numbers = "/".join(str(i) for i in range(1, len(shared) + 1))
-        lines = [f"RESEARCH (levels {numbers} of each field: year {years}, base cost {costs})"]
+        each = "" if aviation else " of each field"     # stage B: shorter
+        lines = [f"RESEARCH (levels {numbers}{each}: year {years}, base cost {costs})"]
     else:
         lines = ["RESEARCH (each level: year, base cost, what it gives)"]
     for field_id, info in fields.items():
         cells = []
+        missions = 0
         for index, level in enumerate(info.get("levels") or [], start=1):
-            effect = _level_effect(field_id, index, level, units)
+            effect = _level_effect(field_id, index, level, units, missions)
+            missions += level.get("bomb_missions") or 0
             cells.append(effect if shared else
                          f"{_n(level.get('year'))} {_n(level.get('cost'))} {effect}")
         lines.append(f"{field_id}: {' | '.join(cells)}")
     return lines
 
 
-def _research_rule_line(rules: dict) -> str:
-    """The one rule line on research (phase 5), numbers from the catalog."""
+def _research_rule_line(rules: dict, aviation: bool = False) -> str:
+    """The one rule line on research (phase 5), numbers from the catalog;
+    shorter with aviation in the catalog (stage B's token budget)."""
+    if aviation:
+        return (f"- Research: points a turn per field, kept until replaced, paid last. "
+                f"Price: base cost +{_pct(rules.get('tech_early_mult_per_year', 0))}%/year "
+                f"before its year, -{_pct(rules.get('tech_late_discount_per_year', 0))}"
+                f"%/year after, min {_pct(rules.get('tech_min_price_mult', 0))}%. Progress >= "
+                f"price: {_pct(rules.get('tech_breakthrough_chance', 0))}% a turn to gain it, "
+                f"sure at {_pct(rules.get('tech_certain_mult', 0))}%.")
     return (f"- Research: your allocation (points a turn per field) stands until replaced "
             f"and is paid after builds, constructions and recon. Price: base cost "
             f"+{_pct(rules.get('tech_early_mult_per_year', 0))}%/year before the level's "
@@ -1419,6 +1494,16 @@ def _research_rule_line(rules: dict) -> str:
             f"{_pct(rules.get('tech_min_price_mult', 0))}%. Progress >= price: "
             f"{_pct(rules.get('tech_breakthrough_chance', 0))}% a turn to gain it, sure at "
             f"{_pct(rules.get('tech_certain_mult', 0))}%.")
+
+
+def _bombing_rule_line(rules: dict) -> str:
+    """The one rule line on bombing (stage B, contracts 14.5), numbers from
+    the catalog."""
+    reach = rules.get("bomb_range")
+    return (f"- Bombing: {_n(rules.get('bomb_cost'))} points a mission, after recon, on an "
+            f"enemy region within {_plural(reach, 'step') if isinstance(reach, int) else _n(reach)}"
+            " of yours: the first of its factory, rail, fort loses a level; its units as "
+            "RESEARCH says.")
 
 
 def _research_example(tech: dict) -> str:
@@ -1637,7 +1722,7 @@ def _render_situation(static: dict, sit: dict) -> str:
         if economy:
             lines.append(_economy_line(sit, me, enemy, bool(static.get("resources"))))
         if isinstance(sit.get("tech"), dict):
-            lines.append(_tech_line(sit, fog))
+            lines.append(_tech_line(sit, fog, _has_aviation(static)))
     elif cap["room"] >= 0:
         add(f"Unit cap {cap['cap']}: you have {cap['units']} units and {cap['queued']} "
             f"queued; you may order {cap['room']} more.")
@@ -1797,7 +1882,7 @@ def _economy_line(sit: dict, me: str, enemy: str, resources: bool = False) -> st
     return line + "."
 
 
-def _tech_line(sit: dict, fog: bool) -> str:
+def _tech_line(sit: dict, fog: bool, aviation: bool = False) -> str:
     """TECH (phase 5): each field's level, then progress against the next
     level's price and the points a turn allocated when there are any;
     "top" at the last level. Fields with neither show the level alone, and
@@ -1830,7 +1915,9 @@ def _tech_line(sit: dict, fog: bool) -> str:
     if fog:
         seen = ", ".join(f"{fid} {e.get('level')} (turn {e.get('seen_turn')})"
                          for fid, e in known.items())
-        line += f". Enemy at least (units seen): {seen or 'none'}."
+        # Stage B: bombings show levels too, so not "(units seen)".
+        seen_by = "" if aviation else " (units seen)"
+        line += f". Enemy at least{seen_by}: {seen or 'none'}."
     else:
         line += ". Enemy: " + (", ".join(f"{fid} {e.get('level')}" for fid, e in known.items())
                                or "all 0") + "."
@@ -1990,6 +2077,8 @@ def _event_line(event: dict, side, name_of, attacks: frozenset | set = frozenset
     if kind == "attrition":
         return (f"Your {_ids(event.get('units') or [])} lost {_s(event.get('strength'))} "
                 "strength out of supply.")
+    if kind == "bombing":            # stage B, shown to both nations
+        return _bombing_line(event, side, name_of, names)
     if kind == "battle":
         return _battle_line(event, side, name_of)
     if kind == "capture":
@@ -2023,6 +2112,10 @@ def _event_line(event: dict, side, name_of, attacks: frozenset | set = frozenset
             return (f"{side(event.get('nation')).capitalize()} lost {event.get('unit')} "
                     f"{event.get('unit_type')} in {event.get('region')}: it withered out "
                     "of supply.")
+        if event.get("cause") == "bombing":     # phase 5 stage B
+            return (f"{side(event.get('nation')).capitalize()} lost {event.get('unit')} "
+                    f"{event.get('unit_type')} in {event.get('region')}: destroyed by "
+                    "bombing.")
         return (f"{side(event.get('nation')).capitalize()} lost {event.get('unit')} "
                 f"{event.get('unit_type')} in {event.get('region')}: it had to retreat and "
                 "had nowhere to go.")
@@ -2061,6 +2154,29 @@ def _event_line(event: dict, side, name_of, attacks: frozenset | set = frozenset
         outcome = event.get("outcome") or {}
         return f"Game over: {outcome.get('type')}, winner {outcome.get('winner')}."
     return None
+
+
+def _bombing_line(event: dict, side, name_of, names: dict | None = None) -> str:
+    """A ``bombing`` event (stage B, contracts 14.5): "You bombed r17 Halden:
+    rail destroyed." for the bomber, "Valmark bombed your r07 Brenn: factory
+    now 1." for the bombed side, "nothing to hit" when no building was hit,
+    and the units that lost strength when there were any."""
+    building, level = event.get("building"), event.get("level")
+    if building is None:
+        hit = "nothing to hit"
+    elif level == 0:
+        hit = f"{building} destroyed"
+    else:
+        hit = f"{building} now {level}"
+    units = event.get("units")
+    if isinstance(units, list) and units:
+        hit += f"; {_ids(units)} lost {_s(event.get('strength'))} strength"
+    bomber = event.get("nation")
+    region = name_of(event.get("region"))
+    if side(bomber) == "you":
+        return f"You bombed {region}: {hit}."
+    whose = (names or {}).get(bomber) or side(bomber).capitalize()
+    return f"{whose} bombed your {region}: {hit}."
 
 
 def _battle_line(event: dict, side, name_of) -> str:

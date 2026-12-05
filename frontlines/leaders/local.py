@@ -8,10 +8,11 @@ With memory off, each turn sends exactly one non-streaming
   ``user`` message holding ``briefing.situation_text()``.
 - ``format``: ``orders.orders_schema(fog, economy)`` (phase 1's schema with
   fog off, the one with ``recon`` and ``message`` with fog on; ``construct``
-  is added with the economy on, and the nullable ``research`` object with
-  tech in play: the briefing's ``static["tech"]`` field ids, sorted), so the
-  reply is one JSON object. A ``construct`` or ``research`` in the reply is
-  passed on raw, like the other sections.
+  is added with the economy on, and the nullable ``research`` object and
+  the ``bomb`` array with tech in play: the briefing's ``static["tech"]``
+  field ids, sorted), so the reply is one JSON object. A ``construct``,
+  ``research`` or ``bomb`` in the reply is passed on raw, like the other
+  sections.
 - ``think``: from the constructor (default ``False``: these models otherwise
   think at length). If the server refuses the field for a model that cannot
   think, the turn is retried once without it and it is never sent again.

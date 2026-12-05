@@ -117,6 +117,9 @@ TECH_RULE_DEFAULTS = {
     "tech_min_price_mult": 0.5,
     "tech_breakthrough_chance": 0.5,
     "tech_certain_mult": 1.5,
+    # Stage B (contracts 14.1): bombing
+    "bomb_cost": 15,
+    "bomb_range": 3,
 }
 
 BUILDING_CAPTURE_MODES = ("destroy", "lose_level", "keep")
@@ -787,7 +790,8 @@ class BuildingType:
 
 
 _TECH_LEVEL_KEYS = frozenset((
-    "year", "cost", "unit_bonus", "production_bonus", "factory_max_level"))
+    "year", "cost", "unit_bonus", "production_bonus", "factory_max_level",
+    "recon_radius_bonus", "bomb_missions", "bomb_unit_damage"))
 
 
 @dataclass
@@ -797,6 +801,9 @@ class TechLevel:
     unit_bonus: float = 0.0       # added to the field's units' combat terms
     production_bonus: float = 0.0 # added to the nation's point income
     factory_max_level: int = 0    # 0 = no change; else the factory's max level
+    recon_radius_bonus: int = 0   # stage B: added to the recon radius
+    bomb_missions: int = 0        # stage B: bombing missions a turn this level adds
+    bomb_unit_damage: float = 0.0 # stage B: strength a bomb takes from each unit
 
     def to_dict(self) -> dict:
         data: dict = {"year": self.year, "cost": self.cost}
@@ -806,6 +813,12 @@ class TechLevel:
             data["production_bonus"] = self.production_bonus
         if self.factory_max_level != 0:
             data["factory_max_level"] = self.factory_max_level
+        if self.recon_radius_bonus != 0:
+            data["recon_radius_bonus"] = self.recon_radius_bonus
+        if self.bomb_missions != 0:
+            data["bomb_missions"] = self.bomb_missions
+        if self.bomb_unit_damage != 0.0:
+            data["bomb_unit_damage"] = self.bomb_unit_damage
         return data
 
     @classmethod
@@ -822,6 +835,12 @@ class TechLevel:
                 data.get("production_bonus", 0.0), f"{what} production_bonus", 0),
             factory_max_level=_int(
                 data.get("factory_max_level", 0), f"{what} factory_max_level", 0),
+            recon_radius_bonus=_int(
+                data.get("recon_radius_bonus", 0), f"{what} recon_radius_bonus", 0),
+            bomb_missions=_int(
+                data.get("bomb_missions", 0), f"{what} bomb_missions", 0),
+            bomb_unit_damage=_num(
+                data.get("bomb_unit_damage", 0.0), f"{what} bomb_unit_damage", 0),
         )
 
 

@@ -95,6 +95,14 @@ nothing below exists:
   right after the unit type is known ("medium_tank needs armor 1 (you have
   armor 0)").
 - A factory may be built up to ``tech.factory_max_level`` of the nation.
+
+Phase 5 stage B (aviation, contracts 14.2), only with tech in play:
+
+- A ``bomb`` section is a list of ``{"region": id}`` items, checked one by one
+  in order after recon (shape and region, aviation, the per-turn limit, an
+  enemy region, range, a repeat, points). A section that is not a list is
+  rejected whole; without tech in play any ``bomb`` that is not null is
+  rejected whole. Constructions are checked against the points bombing left.
 """
 
 from __future__ import annotations
@@ -114,7 +122,13 @@ from .model import (
     uses_resources,
 )
 from .supply import cut_off, uses_supply
-from .tech import factory_max_level, requirement_unmet, uses_tech
+from .tech import (
+    bomb_missions,
+    factory_max_level,
+    region_distance,
+    requirement_unmet,
+    uses_tech,
+)
 
 COMMENTARY_LIMIT = 500
 MESSAGE_LIMIT = 1000
@@ -123,6 +137,7 @@ NO_FOG_REASON = "there is no fog of war in this game"
 NO_MESSAGES_REASON = "there are no messages in this game"
 NO_ECONOMY_REASON = "there are no buildings in this game"
 NO_TECH_REASON = "there is no research in this game"
+NO_BOMBING_REASON = "there is no bombing in this game"
 
 
 def cut_off_reason(region_id: str) -> str:
@@ -148,6 +163,7 @@ class ValidOrders:
     message: str | None = None                                       # phase 2: text for the enemy leader
     construct: list[tuple[str, str]] = field(default_factory=list)   # phase 4: (building, region), in order
     research: dict[str, int] | None = None                           # phase 5: None keeps the allocation
+    bomb: list[str] = field(default_factory=list)                    # phase 5 stage B: bombed regions, in order
 
 
 ORDERS_JSON_SCHEMA: dict = {
@@ -286,21 +302,47 @@ def _research_property(tech_fields) -> dict:
     }
 
 
+def _bomb_property() -> dict:
+    """The ``bomb`` entry of a tech game's schema (contracts 14.2)."""
+    return {
+        "type": "array",
+        "description": "Bombing missions, paid from production points after builds and "
+                       "recon. Empty for none.",
+        "items": {
+            "type": "object",
+            "properties": {
+                "region": {
+                    "type": "string",
+                    "description": "An enemy region in range to bomb, such as \"r17\".",
+                },
+            },
+            "required": ["region"],
+            "additionalProperties": False,
+        },
+    }
+
+
 def orders_schema(fog: bool, economy: bool = False,
                   tech_fields: tuple[str, ...] | list[str] = ()) -> dict:
     """The orders schema for a game with fog of war and the economy on or
     off. With the economy off it is exactly the earlier schema. With
     ``tech_fields`` (the catalog's field ids, tech in play) it also has a
-    required, nullable ``research`` object after ``construct`` (13.5); an
-    empty ``tech_fields`` leaves the schema exactly as before phase 5."""
+    required, nullable ``research`` object after ``construct`` (13.5) and a
+    required ``bomb`` array after ``recon`` (``builds`` without fog, 14.2)
+    when the fields include ``aviation`` (a stage A catalog has no bombing,
+    so its schema is stage A's, 14.8); an empty ``tech_fields`` leaves the
+    schema exactly as before phase 5."""
     if economy:
         base = ORDERS_JSON_SCHEMA_FOG_ECONOMY if fog else ORDERS_JSON_SCHEMA_ECONOMY
         if not tech_fields:
             return base
         schema = copy.deepcopy(base)
         properties = {}
+        after_bomb = "recon" if fog else "builds"
         for key, prop in schema["properties"].items():
             properties[key] = prop
+            if key == after_bomb and "aviation" in tech_fields:
+                properties["bomb"] = _bomb_property()
             if key == "construct":
                 properties["research"] = _research_property(sorted(tech_fields))
         schema["properties"] = properties
@@ -456,6 +498,16 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                f"construct must be a list, got {_kind(construct)}; "
                "the whole section was ignored")
         construct = None
+    bomb = raw.get("bomb")
+    if bomb is not None and not uses_tech(settings):
+        reject({"bomb": _echo(bomb)},
+               f"{NO_BOMBING_REASON}; the whole bomb section was ignored")
+        bomb = None
+    elif bomb is not None and not isinstance(bomb, list):
+        reject({"bomb": _echo(bomb)},
+               f"bomb must be a list, got {_kind(bomb)}; "
+               "the whole section was ignored")
+        bomb = None
 
     research = raw.get("research")
     if research is not None and not uses_tech(settings):
@@ -490,7 +542,12 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
         _check_recon(state, game_map, catalog, settings, nation_id, item,
                      valid.builds, valid.recon, reject)
 
-    # Constructions last (phase 4): paid from what builds and recon left.
+    # Bombing after recon (phase 5 stage B): paid from what they left.
+    for item in bomb or []:
+        _check_bomb(state, game_map, catalog, nation_id, item,
+                    valid.builds, valid.recon, valid.bomb, reject)
+
+    # Constructions last (phase 4): paid from what builds, recon and bombing left.
     if construct and not settings.economy:
         reject({"construct": _echo(construct)},
                f"{NO_ECONOMY_REASON}; the whole construct section was ignored")
@@ -752,6 +809,76 @@ def _check_recon(state: GameState, game_map: GameMap, catalog: Catalog,
     accepted.append(region_id)
 
 
+def _bombing_level(catalog: Catalog) -> tuple[str, int] | None:
+    """The first (field, level) that gives a bomb mission, fields in sorted
+    order, or None when the catalog has none."""
+    for field_id in sorted(catalog.tech):
+        for index, level in enumerate(catalog.tech[field_id].levels, start=1):
+            if level.bomb_missions > 0:
+                return field_id, index
+    return None
+
+
+def _check_bomb(state: GameState, game_map: GameMap, catalog: Catalog,
+                nation_id: str, item: object, builds: list[tuple[str, str]],
+                recon: list[str], accepted: list[str], reject) -> None:
+    """One bombing mission (contracts 14.2), checked in the pinned order."""
+    if not isinstance(item, dict):
+        reject({"bomb": [_echo(item)]},
+               'each bombing mission must be an object with a region id, such as '
+               f'{{"region": "r17"}}, got {_kind(item)}')
+        return
+    region_id = item.get("region")
+    narrowed = {"region": _echo(region_id)}
+    if not isinstance(region_id, str):
+        reject(narrowed, 'a bombing mission needs a region id string, such as "r17", '
+                         f"got {_kind(region_id)}")
+        return
+    if region_id not in game_map.regions:
+        reject(narrowed, f"{_show(region_id)} is not a region on the map")
+        return
+    nation = state.nations.get(nation_id)
+    tech = nation.tech if nation is not None else None
+    limit = bomb_missions(catalog, tech)
+    if limit < 1:
+        gate = _bombing_level(catalog)
+        if gate is None:
+            reject(narrowed, NO_BOMBING_REASON)
+            return
+        field_id, needed = gate
+        have = tech[field_id].level if tech and field_id in tech else 0
+        reject(narrowed, f"bombing needs {field_id} {needed} (you have {field_id} {have})")
+        return
+    if len(accepted) >= limit:
+        reject(narrowed, f"at most {limit} bombing mission{'' if limit == 1 else 's'} "
+                         "a turn; this one was not flown")
+        return
+    owner = state.owners.get(region_id)
+    if owner is None or owner == nation_id:
+        reject(narrowed, f"{region_id} is not an enemy region")
+        return
+    reach = int(catalog.rule("bomb_range"))
+    mine = {rid for rid, held in state.owners.items() if held == nation_id}
+    distance = region_distance(game_map, mine, region_id)
+    if distance is None or distance > reach:
+        reject(narrowed, f"{region_id} is out of range: bombers reach {reach} "
+                         f"region{'' if reach == 1 else 's'} from your territory")
+        return
+    if region_id in accepted:
+        reject(narrowed, f"{region_id} is already being bombed in these orders")
+        return
+    cost = int(catalog.rule("bomb_cost"))
+    points = nation.production_points if nation is not None else 0
+    points_left = (points - sum(catalog.units[t].cost for t, _ in builds)
+                   - int(catalog.rule("recon_cost")) * len(recon)
+                   - cost * len(accepted))
+    if points_left < cost:
+        reject(narrowed, f"not enough production points: a bombing mission costs {cost}, "
+                         f"you have {max(0, points_left)} left after builds and recon")
+        return
+    accepted.append(region_id)
+
+
 def _check_construct(state: GameState, game_map: GameMap, catalog: Catalog,
                      nation_id: str, item: object, valid: ValidOrders, reject,
                      resources: bool = False,
@@ -806,6 +933,7 @@ def _check_construct(state: GameState, game_map: GameMap, catalog: Catalog,
     points_left = (points
                    - sum(catalog.units[t].cost for t, _ in valid.builds)
                    - int(catalog.rule("recon_cost")) * len(valid.recon)
+                   - int(catalog.rule("bomb_cost")) * len(valid.bomb)
                    - sum(catalog.buildings[b].cost for b, _ in valid.construct))
     if points_left < building.cost:
         reject(shown, f"not enough production points: a {building_id} costs {building.cost}, "

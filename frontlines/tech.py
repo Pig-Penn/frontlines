@@ -7,7 +7,7 @@ round(x * 100)``, so the same inputs give the same price on every machine.
 
 from __future__ import annotations
 
-from frontlines.model import Catalog, Settings, TechState, _split_date
+from frontlines.model import Catalog, GameMap, Settings, TechState, _split_date
 
 
 def pct(fraction: float) -> int:
@@ -100,4 +100,59 @@ def requirement_unmet(catalog: Catalog, tech: dict[str, TechState] | None,
     for field_id in sorted(unit.requires):
         if _level_of(tech, field_id) < unit.requires[field_id]:
             return field_id, unit.requires[field_id]
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Stage B: aviation (docs/contracts.md 14.1)
+# ---------------------------------------------------------------------------
+
+def _reached(catalog: Catalog, tech: dict[str, TechState] | None):
+    """Every tech level the nation has reached, fields in sorted order."""
+    for field_id in sorted(catalog.tech):
+        yield from catalog.tech[field_id].levels[:_level_of(tech, field_id)]
+
+
+def recon_radius(catalog: Catalog, tech: dict[str, TechState] | None) -> int:
+    """The catalog's ``recon_radius`` rule plus ``recon_radius_bonus`` of every
+    level reached."""
+    return int(catalog.rule("recon_radius")) + sum(
+        level.recon_radius_bonus for level in _reached(catalog, tech))
+
+
+def bomb_missions(catalog: Catalog, tech: dict[str, TechState] | None) -> int:
+    """Bombing missions a turn: the sum of ``bomb_missions`` over the levels
+    reached (0 without aviation)."""
+    return sum(level.bomb_missions for level in _reached(catalog, tech))
+
+
+def bomb_unit_damage(catalog: Catalog, tech: dict[str, TechState] | None) -> float:
+    """Strength a bombing takes from each enemy unit in the region: the sum
+    of ``bomb_unit_damage`` over the levels reached."""
+    return sum(level.bomb_unit_damage for level in _reached(catalog, tech))
+
+
+def region_distance(game_map: GameMap, sources: set[str], target: str) -> int | None:
+    """Fewest neighbour steps from any region in ``sources`` to ``target``
+    over the map's regions (any owner), 0 when ``target`` is a source, None
+    when unreachable."""
+    if target not in game_map.regions:
+        return None
+    if target in sources:
+        return 0
+    seen = {rid for rid in sources if rid in game_map.regions}
+    frontier = sorted(seen)
+    steps = 0
+    while frontier:
+        steps += 1
+        following: list[str] = []
+        for rid in frontier:
+            for neighbor in game_map.regions[rid].neighbors:
+                if neighbor in seen or neighbor not in game_map.regions:
+                    continue
+                if neighbor == target:
+                    return steps
+                seen.add(neighbor)
+                following.append(neighbor)
+        frontier = following
     return None
