@@ -943,7 +943,13 @@ visibility filter, no recon, no messages, `beliefs` is `{}`, `record` has no
   production points, unit count and total strength; the enemy's build queue
   and standing orders (hidden in phase 1 already).
 - An enemy unit in a visible region is seen exactly: id, type, region,
-  strength. Things that happened during the turn reach a nation only through
+  strength. Under fog, an order naming an enemy unit is rejected with the
+  same reason as an unknown id ("uN is not one of your units"), so rejections
+  never reveal whether a hidden unit exists. The game-end `outcome` shown in a
+  fogged briefing leaves out its `strength` comparison.
+- Known gap: unit ids come from one counter shared by both nations, so gaps
+  between a nation's own new unit ids hint at how many units the enemy built.
+  Left open in phase 2 (fixing it means per-nation id sequences). Things that happened during the turn reach a nation only through
   the events it is shown (7.7).
 
 ### 7.2 `fog.py`
@@ -971,7 +977,8 @@ that nation in `events`.
 ### 7.3 Recon
 
 - Orders gain `"recon": [{"region": "r17"}, ...]`.
-- Validation (each item on its own, in order):
+- Validation (each item on its own, in order). A `recon` section that is not
+  a list is dropped whole ("recon must be a list"), fog or not.
   - rejected when fog is off ("there is no fog of war in this game");
   - not an object with a `region` string, or an unknown region;
   - more than `recon_per_turn` accepted missions (later ones are rejected);

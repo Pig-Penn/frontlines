@@ -969,3 +969,17 @@ def test_fog_adds_little_to_the_thirty_region_briefing():
     assert len(static_on) - len(off.static_text()) < 1_300
     # Fog shows fewer enemy units, so the situation is not much longer.
     assert len(on.situation_text()) < len(off.situation_text()) + 600
+
+
+def test_fogged_outcome_hides_the_strength_comparison():
+    """Review finding: a game-end outcome carries both nations' totals."""
+    game_map, catalog, settings, state = _fog_scene()
+    outcome = {"type": "capital_capture", "winner": A, "turn": 4,
+               "strength": {A: {"units": 1}, V: {"units": 3, "production_points": 55}}}
+    state.status, state.outcome = "finished", outcome
+    record = _record(events=[{"type": "game_over", "outcome": outcome}])
+    b = fog_brief(record=record, scene=(game_map, catalog, settings, state))
+    assert b.situation["outcome"] == {"type": "capital_capture", "winner": A, "turn": 4}
+    shown = [e for e in b.situation["last_turn"]["events"] if e["type"] == "game_over"]
+    assert shown and "strength" not in shown[0]["outcome"]
+    assert state.outcome["strength"]          # the state itself is left alone

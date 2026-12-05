@@ -146,7 +146,8 @@ class Game {
         this.updateDossier();
       },
       onBattle: (seq) => this.focusLogRow(seq),
-      onViewChange: (v) => { const o = other(); if (o && !o.svg.parentNode.hidden) o.setViewBox(v); }, // linked zoom and pan
+      // Linked zoom and pan. A map still being built (mine() not set yet) must not push its default view onto the other.
+      onViewChange: (v) => { const o = other(); if (mine() && o && !o.svg.parentNode.hidden) o.setViewBox(v); },
     };
   }
 

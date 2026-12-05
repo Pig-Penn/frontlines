@@ -708,3 +708,16 @@ def test_fog_schema_is_plain():
 
     walk(ORDERS_JSON_SCHEMA_FOG)
     json.dumps(ORDERS_JSON_SCHEMA_FOG)
+
+
+def test_under_fog_an_enemy_unit_is_rejected_like_an_unknown_one(run):
+    """Review finding: the rejection reason must not tell a hidden enemy unit
+    from an id that does not exist."""
+    states = run[4]
+    enemy = next(u.id for u in states[0].units.values() if u.nation == "valmark")
+    raw = {"unit_orders": [unit_order([enemy, "u999"], "hold")]}
+    _, fogged_rejections = check(run, raw, settings=fogged(run))
+    assert sorted(r["reason"] for r in fogged_rejections) == sorted([
+        f"{enemy} is not one of your units", "u999 is not one of your units"])
+    _, plain = check(run, {"unit_orders": [unit_order([enemy], "hold")]})
+    assert plain[0]["reason"] == f"{enemy} is an enemy unit, not one of yours"

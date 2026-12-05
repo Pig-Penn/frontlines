@@ -165,6 +165,14 @@ def build_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
 # Stage 1: what this nation can see
 # ---------------------------------------------------------------------------
 
+def _fogged_outcome(outcome):
+    """An outcome without its ``strength`` comparison, which holds the enemy's
+    hidden totals (unit count, strength, production points)."""
+    if not isinstance(outcome, dict):
+        return outcome
+    return {key: value for key, value in outcome.items() if key != "strength"}
+
+
 def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
                  settings: Settings, nation_id: str, last_record: dict | None,
                  beliefs: dict | None) -> dict:
@@ -260,7 +268,10 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
         kind = event.get("type")
         own = event.get("nation") == nation_id
         if kind in FOG_ALWAYS_EVENTS:
-            digest.append(copy.deepcopy(event))
+            shown = copy.deepcopy(event)
+            if kind == "game_over":
+                shown["outcome"] = _fogged_outcome(shown.get("outcome"))
+            digest.append(shown)
         elif kind == "retreat":
             shown = copy.deepcopy(event)
             to = shown.get("to")
@@ -273,6 +284,8 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
                 digest.append(copy.deepcopy(event))
         elif kind in FOG_OWN_EVENTS and own:
             digest.append(copy.deepcopy(event))
+
+    view["outcome"] = _fogged_outcome(view["outcome"])
 
     sent = record.get("messages")
     sent = sent if isinstance(sent, dict) else {}

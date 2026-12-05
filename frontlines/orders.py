@@ -312,7 +312,8 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
 
     assigned: dict[str, UnitOrder] = {}
     for item in unit_orders or []:
-        _check_unit_order(state, game_map, nation_id, item, assigned, reject)
+        _check_unit_order(state, game_map, nation_id, item, assigned, reject,
+                          fog=bool(settings.fog))
     valid.unit_orders = {uid: assigned[uid]
                          for uid in sorted(assigned, key=unit_sort_key)}
 
@@ -331,7 +332,8 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
 
 
 def _check_unit_order(state: GameState, game_map: GameMap, nation_id: str,
-                      item: object, assigned: dict[str, UnitOrder], reject) -> None:
+                      item: object, assigned: dict[str, UnitOrder], reject,
+                      fog: bool = False) -> None:
     if not isinstance(item, dict):
         reject({"unit_orders": [_echo(item)]}, "each unit order must be an object with unit_ids, "
                             f"action and target, got {_kind(item)}")
@@ -375,7 +377,11 @@ def _check_unit_order(state: GameState, game_map: GameMap, nation_id: str,
             reject(narrowed([unit_id]), f"{_show(unit_id)} is not one of your units")
             continue
         if unit.nation != nation_id:
-            reject(narrowed([unit_id]), f"{unit_id} is an enemy unit, not one of yours")
+            # Under fog the reason must not tell an enemy unit from a unit
+            # that does not exist, or rejections would reveal hidden units.
+            reason = (f"{unit_id} is not one of your units" if fog
+                      else f"{unit_id} is an enemy unit, not one of yours")
+            reject(narrowed([unit_id]), reason)
             continue
         if action == "move" and target != unit.region:
             assigned[unit_id] = UnitOrder("move", target)
