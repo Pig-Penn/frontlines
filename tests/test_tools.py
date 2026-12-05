@@ -234,11 +234,20 @@ def test_submit_orders_parses_list_sections_sent_as_json_text():
     assert outcome.orders == {"builds": {"unit_type": "x"}}
 
 
-@pytest.mark.parametrize("value", ["not json", "[1, 2", "5", "true", "null", '"[]"', "",
-                                   "[" * 100_000 + "]" * 100_000])
+@pytest.mark.parametrize("value", ["not json", "[1, 2", "5", "true", "null", '"[]"', ""])
 def test_submit_orders_leaves_strings_that_are_not_a_list_or_object(value):
     outcome = ToolSession(briefing()).call("submit_orders", {"unit_orders": value})
     assert not outcome.is_error and outcome.orders == {"unit_orders": value}
+
+
+def test_submit_orders_survives_a_string_nested_too_deep():
+    # Whether json parses this depends on the platform's C stack (Windows gives
+    # up, Linux CI parses it), so either outcome is fine; it must not raise.
+    value = "[" * 100_000 + "]" * 100_000
+    outcome = ToolSession(briefing()).call("submit_orders", {"unit_orders": value})
+    assert not outcome.is_error and list(outcome.orders) == ["unit_orders"]
+    kept = outcome.orders["unit_orders"]
+    assert kept is value or isinstance(kept, list)    # no == : deep lists recurse
 
 
 def test_submit_orders_never_parses_text_fields_or_unknown_keys():
