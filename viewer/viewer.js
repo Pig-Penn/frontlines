@@ -228,6 +228,8 @@ class Game {
     $('viewbar').hidden = !fog;
     $('legend').querySelector('.lg-fog').hidden = !fog;
     $('legend').querySelector('.lg-eco').hidden = !view.hasEconomy;
+    const dep = $('legend').querySelector('.lg-dep');
+    if (dep) dep.hidden = !view.hasEconomy;
     const plan = this.plan();
     const sideOn = plan.length > 1;
     if (sideOn) this.ensureMapB();

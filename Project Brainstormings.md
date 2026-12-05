@@ -256,13 +256,32 @@ The 9 scripted pairs on seeds 42 and 7, 60 turns, fog, memory and geography on, 
 - **Briefing size is over budget.** Economy adds 1,165 characters to a turn-1 briefing on a 30-region map with fog and memory: about 290 tokens by chars/4, 424 by the Ollama leader's estimate, against a budget of 400 for the whole phase. Most of it is the BUILDINGS table, the rail, recovery and fort rule lines, and the orders format. The owner raised the phase budget to 600 tokens (2026-12-05) rather than cut that content.
 - **Review:** a fresh review found no bugs. Economy-off runs and briefings were checked byte-identical to the code before stage A, a 7,550-order fuzz found no order that validation accepts and the engine refuses, and fogged briefings leak no enemy buildings or men. Four text problems it found were fixed: fogged enemy income not counting unseen factories now says so, the recovery cost says it rounds up per unit, forts get a combat line, and rail events name regions.
 
+### Phase 4 stage B findings
+
+The same 9 scripted pairs on seeds 42 and 7, 60 turns, fog, memory and geography on, now with oil and steel (2026-12-05), against stage A and economy off:
+
+| | Economy off | Stage A | Stage B |
+|---|---|---|---|
+| Draws | 11 of 18 | 11 of 18 | 11 of 18 |
+| Average turn the game ended | 43.1 | 41.6 | 43.5 |
+| Captures per game | 51.0 | 43.8 | 48.4 |
+| Largest army | 40 (the cap) | 106 | 114 |
+| Points left unspent, average | 333 | 126 | 117 |
+| Rejected orders | 0 | 0 | 0 |
+
+- **Oil and steel rarely bind.** A nation starts with 4 of each and earns about 3 of each a turn from 3 deposits, while a tank costs 2 and 2. Stockpiles averaged 60 to 90 in the long games; only the short aggressor games (ending by turn 15) kept them low (8 to 25). 339 tanks were built across the 18 games.
+- **Deposits change hands about as often as any region.** Deposit regions are 12 of 30 and saw about 40% of captures. The scripted leaders' preference for them does not show in the numbers.
+- **Results barely moved.** Two of 18 results changed against stage A: seed 42 turtle-vs-balanced went from a draw to a balanced win on turn 43, and seed 7 balanced-vs-turtle from a balanced win on turn 16 to a draw.
+- **Briefing:** stage B adds about 131 tokens (Ollama estimate) to a turn-1 briefing with fog and memory; the phase now adds about 555 of its 600.
+- **Review:** no bugs. Stage A and economy-off games were checked byte-identical to the code before stage B (turn files, briefings, scripted orders), resumes match, and a fuzz of 40 seeds found no accepted order the engine refuses. Fixed: the viewer drew deposits in economy-off games played on a map with deposits. Known and left: a run begun before stage B on a hand-written economy map that already had `oil` or `steel` keys cannot be resumed (the engine refuses the state); no such run exists.
+
 ## Status
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
 - **Phase 2 (hidden information) is done** (2026-12-05, owner's go-ahead the same day): fog of war, recon, messages, beliefs in each turn file, a fogged briefing, scripted leaders under fog, and the viewer's truth vs belief view. The demo games are `runs/phase2-qwen-fog` (15 turns) and `runs/phase2-demo` (final code, ended on turn 4).
 - **Phase 3 (memory) is done** (2026-12-05, owner's go-ahead the same day; plan [docs/phase3-plan.md](docs/phase3-plan.md)): a document workspace per nation, a tool loop for Claude and Ollama leaders, a recon log for scripted leaders, and the viewer's Documents panel. The demo game is `runs/phase3-demo`.
 - **The geography step is done** (2026-12-05, owner's go-ahead the same day; plan [docs/geography-plan.md](docs/geography-plan.md)): seas and coasts, rivers along region borders, impassable peaks and lakes, river rules in the engine and the briefing, and the viewer drawing it all. New games use geography maps unless given `--flat`. The demo game is `runs/geography-demo`.
-- **Phase 4 (economy) is approved** (2026-12-05, every default except that the unit cap is dropped when economy is on; [docs/phase4-plan.md](docs/phase4-plan.md)): manpower and infrastructure, then strategic resources, then supply lines and encirclement, built in three stages. Stage A (manpower and infrastructure) is built and playtested (contracts section 10, findings above). Stage B (oil and steel) is being built; its contracts are section 11 of [docs/contracts.md](docs/contracts.md).
+- **Phase 4 (economy) is approved** (2026-12-05, every default except that the unit cap is dropped when economy is on; [docs/phase4-plan.md](docs/phase4-plan.md)): manpower and infrastructure, then strategic resources, then supply lines and encirclement, built in three stages. Stage A (manpower and infrastructure) is built and playtested (contracts section 10, findings above). Stage B (oil and steel) is built and playtested (contracts section 11, findings above). Stage C (supply lines and encirclement) is next.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 

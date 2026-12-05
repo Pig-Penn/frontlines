@@ -513,6 +513,7 @@ export class MapView {
 
   /** Oil and steel deposit chips from the map (public, never fogged), beside the building plates on the top row. */
   _renderDeposits(view) {
+    if (!view.hasEconomy) return;   // deposits do nothing in an economy-off game
     const k = this.k, cw = 17 * k, gap = 2 * k;
     const bplates = (rid) => {
       const kinds = view.buildings && view.buildings[rid];

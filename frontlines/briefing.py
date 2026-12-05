@@ -1118,8 +1118,8 @@ def _render_static(static: dict) -> str:
         "last order counts. [] changes nothing.")
     if economy:
         add("- builds: unit_type from the table, region a city you own, count how many. Builds "
-            f"are checked in the order given, each spending points and men"
-            f"{', oil and steel' if static.get('resources') else ''}. [] builds nothing.")
+            f"are checked in the order given, each spending points"
+            f"{', men, oil and steel' if static.get('resources') else ' and men'}. [] builds nothing.")
     else:
         add("- builds: unit_type from the table, region a city you own, count how many. Builds "
             "are checked in the order given, each spending points. [] builds nothing.")
