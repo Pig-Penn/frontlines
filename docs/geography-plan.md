@@ -1,9 +1,9 @@
 # Geography step plan: coasts, rivers, impassable land
 
-Status: **proposed on 2026-12-05; waiting for the owner's approval.** The
+Status: **approved by the owner on 2026-12-05, with all eight defaults; in progress.** The
 step sits between phases 3 and 4 in the build order of
-`Project Brainstormings.md` ("Geography step"). Once approved, the contracts
-in section 2 move into a new section 9 of `docs/contracts.md`, which becomes
+`Project Brainstormings.md` ("Geography step"). The contracts
+in section 2 are copied into a new section 9 of `docs/contracts.md`, which becomes
 the source of truth, and the rules go under "Geography rules" in the design
 doc.
 

@@ -144,6 +144,18 @@ Decided with the owner on 2026-12-05 (all eight defaults of [docs/phase3-plan.md
 - **Scripted leaders** under fog keep a "recon log" document and skip a recon target found empty in the last 4 turns.
 - **Viewer:** a Documents panel per nation shows what changed each turn and the turn's tool calls.
 
+### Geography rules
+
+Decided with the owner on 2026-12-05 (all eight defaults of [docs/geography-plan.md](docs/geography-plan.md)). The exact formats are in section 9 of [docs/contracts.md](docs/contracts.md).
+
+- **Geography is on for new maps.** `run` and `mapgen` make geography maps unless given `--flat`, which gives exactly the old maps. It is not a game setting: a map file carries its own geography.
+- **Sea, peaks and lakes are shapes, not regions.** They have no owner and no neighbours, so nothing enters them. Sea zones come in the naval step.
+- **Land:** one continent with sea on every side; `--regions 30` still means 30 land regions, with about one peak range or lake per 10 of them.
+- **Rivers** run along region borders, two or three on a 30-region map. A unit attacking across a river has its attack multiplied by 0.7, judged per unit by the border it crosses; clashes, sight, recon and retreats ignore rivers. A route across a river costs 1 more, and crossing does not stop movement.
+- **Fair and open maps:** land connected, each nation connected, a front of at least `max(3, regions // 10)` borders, plus the existing capital and production checks.
+- **Briefing:** a `~` before each neighbour across a river and one rule line; nothing about coasts until the naval step.
+- **Viewer:** sea and coastline, peaks and lakes, rivers along borders, legend entries.
+
 ### Phase 1 findings from scripted games
 
 Scripted leaders (aggressor, balanced, turtle) are test tools, so these are observations to check against AI games before changing any rule.
@@ -199,7 +211,7 @@ From local-model games (`qwen3.5:9b`, thinking off, mirror, fog and memory on):
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
 - **Phase 2 (hidden information) is done** (2026-12-05, owner's go-ahead the same day): fog of war, recon, messages, beliefs in each turn file, a fogged briefing, scripted leaders under fog, and the viewer's truth vs belief view. The demo games are `runs/phase2-qwen-fog` (15 turns) and `runs/phase2-demo` (final code, ended on turn 4).
 - **Phase 3 (memory) is done** (2026-12-05, owner's go-ahead the same day; plan [docs/phase3-plan.md](docs/phase3-plan.md)): a document workspace per nation, a tool loop for Claude and Ollama leaders, a recon log for scripted leaders, and the viewer's Documents panel. The demo game is `runs/phase3-demo`.
-- **The geography step is planned, waiting for the owner's approval** ([docs/geography-plan.md](docs/geography-plan.md)): seas and coasts, rivers along region borders, impassable peaks and lakes. No code is written until the plan is approved.
+- **The geography step is in progress** (plan approved on 2026-12-05, [docs/geography-plan.md](docs/geography-plan.md)): seas and coasts, rivers along region borders, impassable peaks and lakes.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 

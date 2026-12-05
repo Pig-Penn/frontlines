@@ -1,4 +1,4 @@
-# Frontlines contracts (phases 1 to 3)
+# Frontlines contracts (phases 1 to 3 and the geography step)
 
 This file defines the file formats, the rules of turn resolution, and the Python
 interfaces that the parts of the project share. Code is built against this file.
@@ -13,6 +13,12 @@ files byte for byte, the same briefing texts and the same orders schema.
 Phase 3 (memory) is section 8: a document workspace per nation and the tool
 loop. **With the `memory` setting off, everything behaves exactly as in
 phase 2.**
+
+The geography step is section 9: seas, rivers, peaks and lakes. It is not a
+game setting; a map file carries its own geography. **A map without the
+section 9 fields (every flat map, and every map from before the step) plays
+exactly as before**: the same turn files byte for byte and the same briefing
+texts.
 
 ## 1. Ground rules
 
@@ -106,6 +112,7 @@ back to a computed layout when they are missing.
   nations, and each capital is owned by its nation. A nation's `color` is
   `#rgb` or `#rrggbb` hex. `GameMap.validate()` raises `ValueError` with a
   clear message otherwise.
+- Section 9.1 adds the optional `sea`, `rivers` and `features` fields.
 
 ### 3.2 Catalog file
 
@@ -493,7 +500,8 @@ owns costs `own_region_path_cost`; entering an enemy region costs
 `enemy_region_path_cost`. Ties are broken by the lexicographically smallest
 list of region ids. Ownership is read at the moment of the call, so a route
 can change between ticks. Any enemy region on the route is attacked. A leader
-that wants exact control orders one adjacent region at a time.
+that wants exact control orders one adjacent region at a time. Crossing a
+river adds `river_path_cost` (section 9.4).
 
 ### 5.2 Battle math
 
@@ -502,6 +510,8 @@ For one battle, with `frac(u) = u.strength / max_strength`:
 - Assault, attacker power: sum over attackers of
   `attack * frac * terrain_attack(region terrain, default 1.0)`, then times
   `1 + flank_bonus * (number of origin regions - 1)`.
+- A unit attacking across a river has its attack also multiplied by
+  `river_attack_mult` (section 9.4).
 - Assault, defender power: sum over defenders of `defense * frac`, then times
   the region's `defense_mult`.
 - Clash: each side's power is the sum over its units of `attack * frac`, with
@@ -1546,3 +1556,185 @@ both on, each keeps one document named `recon log`:
   panels are shown; in a nation's view only its own.
 - Document text is written by models: it is shown with `textContent`, never
   `innerHTML`, like commentary and messages.
+
+## 9. Geography step: coasts, rivers, impassable land
+
+The plan is `docs/geography-plan.md`; where it and this section differ, this
+section holds.
+
+### 9.1 Map file
+
+Three optional fields, all with defaults that give today's map:
+
+```json
+{
+  "sea": true,
+  "rivers": [
+    {"name": "Vessa", "borders": [["r03", "r07"], ["r07", "r11"], ["r11", "r12"]]}
+  ],
+  "features": [
+    {"kind": "peaks", "name": "Grey Teeth", "polygon": [[410.0, 220.0], [450.0, 230.0], [440.0, 280.0]]},
+    {"kind": "lake", "name": "Lake Orn", "polygon": [[600.0, 400.0], [640.0, 395.0], [630.0, 440.0]]}
+  ]
+}
+```
+
+- `sea` (default `false`): everything inside the map rectangle that is not a
+  region or a feature is sea. With `false` the map is today's land
+  rectangle.
+- `rivers` (default `[]`): each river has a `name` and a list of `borders`.
+  A border is a pair of region ids that are neighbours. The pair is written
+  in id order, and no border belongs to more than one river. A river's
+  borders need not be listed in order.
+- `features` (default `[]`): shapes to draw. `kind` is `peaks` or `lake`.
+  `polygon` is required, because a feature is only a drawing. The viewer
+  ignores features when it uses the fallback layout. Unknown kinds are
+  rejected by `validate()` so typos show up.
+- `validate()` gains these checks: river borders are neighbour pairs, written
+  in order, with no duplicates; feature kinds are known; feature polygons
+  have at least 3 points. Every existing check is unchanged, including that
+  the region graph is connected.
+- `to_dict()` writes the three fields only when they differ from the
+  default, so a flat map serialises byte for byte as today.
+
+### 9.2 `model.py`
+
+```python
+@dataclass
+class River:
+    name: str
+    borders: list[tuple[str, str]]     # each pair in id order
+
+@dataclass
+class Feature:
+    kind: str                          # "peaks" | "lake"
+    name: str
+    polygon: list[tuple[float, float]]
+
+@dataclass
+class GameMap:
+    ...                                # existing fields unchanged
+    sea: bool = False
+    rivers: list[River] = field(default_factory=list)
+    features: list[Feature] = field(default_factory=list)
+    def river_between(self, a: str, b: str) -> str | None: ...
+        # The name of the river on the border a-b, or None. Order-free.
+```
+
+### 9.3 Catalog rules
+
+Two new `rules`, with these defaults when a catalog lacks them (older runs):
+
+| Rule | Default | Meaning |
+|---|---|---|
+| `river_attack_mult` | 0.7 | Multiplies the attack power of each unit that attacks across a river in an assault |
+| `river_path_cost` | 1 | Added to the cost of entering a region across a river, in `find_path` |
+
+### 9.4 Turn resolution
+
+- **Pathing (section 5.1):** the cost of entering a region is the existing
+  own or enemy cost, plus `river_path_cost` when the border crossed is a
+  river. Ties are broken as before. `find_path`'s signature is unchanged.
+- **Assaults (section 5.2):** attacker power is the sum over attackers of
+  `attack * frac * terrain_attack * river`, where `river` is
+  `river_attack_mult` if that unit's origin region and the target share a
+  river border, otherwise 1.0. The flank bonus and the defender's power are
+  unchanged.
+- **Clashes:** unchanged. A clash on a river border has no river effect.
+- **Retreats and fall-backs:** unchanged. A unit may retreat across a river.
+- **`resolve_battle`** gains one optional parameter, keeping the pinned ones:
+
+```python
+def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
+                   catalog: Catalog, rng: random.Random, kind: str,
+                   origin_count: int,
+                   river_crossers: frozenset[str] = frozenset()) -> BattleResult: ...
+    # river_crossers: ids of attacking units whose border into `region` is a river.
+```
+
+- The battle event (`battle`, contract 3.5) gains `"river": true` when any
+  attacker crossed a river, so the viewer and the briefing can say so. The
+  key is left out otherwise, so flat games write byte-identical events.
+
+### 9.5 Fog
+
+Unchanged. Sight and recon count steps through the region graph. Rivers do
+not block them. Regions separated by peaks or a lake are not neighbours, so
+neither sees the other unless they are joined some other way, which is the
+existing rule.
+
+### 9.6 Briefing
+
+- In the MAP section, a neighbour across a river is written with a `~`
+  before its id: `r07 Fenmark: forest, prod 2, cap 4; borders r03 ~r08 r11`.
+- One line in the rules, present only when the map has rivers: "A `~` marks a
+  border on a river. Units attacking across a river have their attack
+  multiplied by 0.7. A route that crosses a river costs 1 more."
+- A battle line in the turn's events notes "across the river" when the event
+  has `river`.
+- `static_text()` stays byte-identical across the turns of a run, because
+  rivers do not change. A flat map's briefing is byte-identical to today's.
+
+### 9.7 Generator
+
+```python
+def generate_map(seed: int, regions: int = 30, width: float = 1000.0,
+                 height: float = 700.0, nations: list[dict] | None = None,
+                 geography: bool = False) -> GameMap: ...
+```
+
+- `geography=False` returns exactly today's map for every seed.
+- `geography=True`:
+  1. Scatter more sites than `regions` (land, plus sea, plus features), build
+     the Voronoi cells as today, and rank cells by a land score: a smooth
+     noise field minus a falloff towards the map edges. The top cells are
+     land, and the cells on the rectangle's border are always sea.
+  2. Choose about `regions / 10` (at least 1) of the land cells as features:
+     peaks on high ground, lakes on wet low ground. Never a capital, never a
+     cell whose removal disconnects the land.
+  3. Exactly `regions` land cells remain and become regions. Split them, place
+     capitals, assign terrain, cities and production with the existing code.
+  4. Rivers: start on high ground near peaks or a mountain region and follow
+     region borders downhill on the elevation field to the coast. Keep only
+     borders between two land regions. Two or three rivers on a 30-region
+     map, scaled with size, each 3 to 6 borders long.
+  5. Names for rivers and features come from the existing name generator,
+     drawn from the same `rng`.
+  6. Retry checks: land connected; each nation connected; the front has at
+     least `max(3, regions // 10)` borders; the existing capital, distance
+     and production checks pass.
+- The generator's randomness stays inside its own seeded `random.Random`,
+  with a separate seed string (`"mapgen-geo:{seed}:{regions}"`) so flat maps
+  are untouched.
+- The retry limit stays at 60 attempts. Over 200 seeds at 30 regions,
+  geography maps must generate with no failure, and the attempt count is
+  reported.
+
+### 9.8 Command line
+
+`run` and `mapgen` gain `--flat`. Without it they generate with
+`geography=True`. `resume` reads the map from the run, as now. The run
+manifest is unchanged: the map file in the run carries the geography.
+
+### 9.9 Scripted leaders
+
+Their attack odds (`_odds`) and route estimates (`_engine_route`) mirror the
+engine. They gain the river multiplier for each attacker by its origin, and
+the river path cost, so they do not misjudge a river crossing. The river
+information comes from the `~` marks in the briefing's static data (a
+`river_neighbors` list per region in `_static_dict`), not from the map, so a
+leader still sees the world only through its briefing.
+
+### 9.10 Viewer
+
+- `sea: true`: the area outside the land is filled sea blue, and the land's
+  outer edges are drawn as a coastline. Without it the viewer draws the map
+  as today.
+- `features`: peaks are drawn with a hatched rock fill, lakes in the sea
+  colour with a shoreline, under the units.
+- `rivers`: each river border is a blue line along the shared polygon edge
+  (fallback layout: along the centre-to-centre link), drawn above the
+  terrain and below the front line and units. A river's name is shown when
+  the mouse is over it.
+- A battle with `river` shows a small wave mark next to the battle burst.
+- The legend gains river, peaks and lake, only when the map has them.
