@@ -428,7 +428,7 @@ export class MapView {
       el.tint.setAttribute('fill', owner ? safeColor(model.nationColor(owner)) : '#999999');
       const isCut = !!(view.hasSupply && owner && view.cutOff.get(owner) && view.cutOff.get(owner).has(rid));
       if (isCut) el.cut.setAttribute('fill', `url(#${this.pid}-cut-${owner})`);
-      el.cut.style.display = isCut ? '' : 'none';
+      el.cut.style.display = isCut ? 'inline' : 'none';
     }
 
     clear(this.gFront);
