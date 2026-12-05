@@ -293,7 +293,8 @@ passes, and a real game runs end to end.
   cap (economy off) or the largest army (economy on), points left unspent,
 and what was built.
 - **Briefing size:** turn-1 token estimate with economy on against off, on
-  the same map, at each stage. Budget: 400 tokens at the end of the phase.
+  the same map, at each stage. Budget: 600 tokens at the end of the phase
+  (raised from 400 by the owner on 2026-12-05, after stage A used about 424).
 - **Demo, after stage C:** a 15-turn `ollama:qwen3.5:9b` (thinking off)
   mirror game with fog, memory, geography and economy, shown in the viewer.
   I report what the leaders built, whether they used rail, whether any

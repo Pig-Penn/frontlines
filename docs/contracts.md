@@ -21,7 +21,8 @@ exactly as before**: the same turn files byte for byte and the same briefing
 texts.
 
 Phase 4 (economy) stage A is section 10: manpower, buildings and rail. **With
-the `economy` setting off, everything behaves exactly as before.**
+the `economy` setting off, everything behaves exactly as before.** Stage B
+(oil and steel) is section 11; a map without deposits plays stage A's rules.
 
 ## 1. Ground rules
 
@@ -2167,3 +2168,139 @@ A small mark per building on each region (fort, factory, rail, with the
 level). An economy panel per nation: men, points, their income over time,
 and the construction queue. Rail moves are drawn as a line from origin to
 target. The viewer works unchanged on runs without the economy keys.
+
+## 11. Phase 4 stage B: strategic resources
+
+Oil and steel (plan choice 7, the default). Where `docs/phase4-plan.md` and
+this section differ, this section holds.
+
+**Resources are in play** when economy is on and the map has an `oil` or
+`steel` key in any region's `resources`:
+
+```python
+def uses_resources(game_map: GameMap, settings: Settings) -> bool: ...
+    # model.py. settings.economy and some region has "oil" or "steel".
+```
+
+Everything below happens only when `uses_resources` is true. A stage A
+economy run (its map has no deposits) keeps playing stage A's rules and
+writing stage A's bytes, and economy-off games are unchanged. New economy
+maps do gain deposits, so `generate_map(..., economy=True)` maps change
+bytes in this stage; the stage A promise in 10.3 is only that `manpower`
+values stay as they were.
+
+### 11.1 Map and generator
+
+- A deposit is `resources.oil` or `resources.steel` with a value of 1 or
+  more (the amount it yields a turn). The keys are optional, as `manpower`
+  is.
+- `generate_map(..., economy=True)` places deposits with its own
+  `random.Random(f"mapgen-eco:{seed}:{regions}")`, after the map is
+  otherwise final, so nothing else on the map changes:
+  - Per nation and per resource, `max(1, (regions + 6) // 12)` deposits of
+    1 (3 per nation per resource on a 30-region map), chosen among that
+    nation's starting regions.
+  - Never a capital, and a region holds at most one deposit kind.
+  - For each nation and resource, at least one deposit is on a region that
+    borders the enemy, when the nation has a border region still free; the
+    rest are drawn from its other free regions.
+  - Choices go oil before steel, nations in id order, candidates sorted by
+    region id before each draw.
+  - Every region with a deposit has the key; regions without one have no
+    `oil` or `steel` key.
+
+### 11.2 Settings and catalog
+
+- `Settings.starting_oil: int = 4`, `Settings.starting_steel: int = 4`,
+  written to the manifest only with economy on (next to
+  `starting_manpower`), read when present.
+- Unit types gain optional `oil` and `steel` (whole numbers, default 0,
+  written only when above 0). Values: tank 2 oil and 2 steel, artillery 1
+  steel, the others none.
+- Building types gain optional `oil` and `steel`: the cost of one
+  construction (one level). Value: factory 2 steel, the others none.
+- No new rules.
+
+### 11.3 State
+
+```python
+@dataclass
+class NationState:
+    ...                                   # existing fields unchanged
+    oil: int | None = None                # None unless resources are in play
+    steel: int | None = None
+    oil_income: int | None = None
+    steel_income: int | None = None
+```
+
+Written only when not `None`. `initial_state` with resources in play: each
+nation starts with `starting_oil` and `starting_steel`, incomes 0.
+
+### 11.4 Orders
+
+- A build costs its unit type's `oil` and `steel` per unit, and a
+  construction its building's, checked in order with points and men (a
+  build with `count` 3 that can pay for 2 accepts 2). The spending order is
+  unchanged: builds, recon, constructions.
+- A rejection for a resource names it: "not enough oil (needs 2, has 1)".
+  When several things are short, the first of points, men, oil, steel is
+  named.
+- The orders schema is unchanged.
+
+### 11.5 Turn resolution
+
+- **Step 1:** builds and constructions take oil and steel with their
+  points. `build_started` and `construction_started` gain `oil` and
+  `steel` (amounts paid, possibly 0) when resources are in play.
+- **Income:** each nation gains the sum of `resources.oil` and
+  `resources.steel` over the regions it holds, stored as `oil_income` and
+  `steel_income`. The `income` event gains `oil` and `steel`.
+- Nothing is refunded, and nothing is spent each turn: stockpiles only
+  grow by income and shrink by builds and constructions.
+
+### 11.6 Fog
+
+Deposits are on the map and public. Enemy stockpiles are hidden, like enemy
+points and men. Enemy oil and steel income are public, since they follow
+from ownership and the map.
+
+### 11.7 Briefing
+
+`Briefing.static`, only when resources are in play (else the keys are
+absent):
+
+- `resources`: `true` (absent otherwise).
+- `unit_types[x]` gain `oil` and `steel`; `buildings[x]` gain `oil` and
+  `steel`.
+- `regions[x]` gain `oil` and `steel` (0 where there is no deposit).
+
+`Briefing.situation`, only when resources are in play: `nations[x]` gain
+`oil`, `steel` (`None` for the enemy with fog on), `oil_income` and
+`steel_income`. With economy on and no resources these four are `None`.
+
+Text, only when resources are in play:
+
+- The unit and building tables gain one column, `oil/steel` (`2/2`, `-`
+  for none).
+- A MAP line with a deposit ends with `oil` or `steel` (with the amount if
+  above 1), and one rule line says what deposits do.
+- The ECONOMY line gains `Oil 4 (+3). Steel 4 (+3).`, and the enemy's
+  income in oil and steel.
+- Budget: stage B may add at most about 120 tokens (Ollama estimate) to a
+  turn-1 briefing on a 30-region map with fog and memory, so the phase
+  stays near its 600.
+
+### 11.8 Scripted leaders
+
+They build only what their oil and steel pay for (the build mix redraws
+among the types they can pay for, as with men), pay steel for factories,
+and value deposits: an enemy region with a deposit scores higher as an
+attack target, an own border region with a deposit counts as more
+threatened when they place defenders, and turtles fort their deposit
+regions on the border first.
+
+### 11.9 Viewer
+
+Deposit icons (oil, steel) on regions, from the map; the economy panel
+shows oil and steel with their income over time. Runs without deposits look
+as before.
