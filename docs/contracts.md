@@ -3293,3 +3293,14 @@ panel like any field.
   the nearest, then by id; forts and regions believed empty are never
   bombed. Missions are paid from what builds and recon leave, and
   construction budgeting counts them.
+- **After the review (B5).** No bugs were found. The bombing rule says
+  "after builds" in games without fog (it said "after recon"). Kept as they
+  are: the recon rule states the base radius while the RESEARCH row gives
+  "+1" (the static text cannot change with levels); bomb rejections echo
+  `{"region": ...}` like recon's, though the bombing reasons themselves are
+  distinct; scripted leaders skip bombing when short of money, which at
+  default prices only happens with less than `bomb_cost` left. **A bomber
+  learns which units it hit**: its `bombing` event, shown whole (14.4),
+  lists the ids and strength lost even out of sight, and a `unit_destroyed`
+  with cause bombing gives the type. Its beliefs (`enemy_units`, `visible`)
+  are untouched. It is kept as a damage report.

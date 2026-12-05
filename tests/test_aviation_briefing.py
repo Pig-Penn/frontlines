@@ -372,3 +372,11 @@ def test_a_stage_a_briefing_has_no_aviation(fog, memory):
     assert ("RESEARCH (levels 1/2/3 of each field: year 1925/1933/1940, base cost "
             "300/600/1000)") in briefing.static_text()
     assert list(briefing.static["tech"]["fields"]) == list(STAGE_A_FIELDS)
+
+
+def test_the_bombing_rule_says_after_builds_without_fog():
+    """Review of stage B: a game without fog has no recon to come after."""
+    from frontlines.briefing import _bombing_rule_line
+    rules = {"bomb_cost": 15, "bomb_range": 3}
+    assert "after recon," in _bombing_rule_line(rules, True)
+    assert "after builds," in _bombing_rule_line(rules, False)

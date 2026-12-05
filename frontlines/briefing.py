@@ -1222,7 +1222,7 @@ def _render_static(static: dict) -> str:
         if tech:
             add(_research_rule_line(rules, aviation))
         if aviation:
-            add(_bombing_rule_line(rules))
+            add(_bombing_rule_line(rules, fog))
     else:
         add(f"- Your living units plus queued builds can never exceed the unit cap of "
             f"{settings['unit_cap']}.")
@@ -1496,11 +1496,12 @@ def _research_rule_line(rules: dict, aviation: bool = False) -> str:
             f"{_pct(rules.get('tech_certain_mult', 0))}%.")
 
 
-def _bombing_rule_line(rules: dict) -> str:
+def _bombing_rule_line(rules: dict, fog: bool = True) -> str:
     """The one rule line on bombing (stage B, contracts 14.5), numbers from
-    the catalog."""
+    the catalog. Without fog there is no recon, so it is paid after builds."""
     reach = rules.get("bomb_range")
-    return (f"- Bombing: {_n(rules.get('bomb_cost'))} points a mission, after recon, on an "
+    return (f"- Bombing: {_n(rules.get('bomb_cost'))} points a mission, "
+            f"after {'recon' if fog else 'builds'}, on an "
             f"enemy region within {_plural(reach, 'step') if isinstance(reach, int) else _n(reach)}"
             " of yours: the first of its factory, rail, fort loses a level; its units as "
             "RESEARCH says.")
