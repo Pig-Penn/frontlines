@@ -1,11 +1,30 @@
 # Phase 2 plan: hidden information
 
 Status: **built on 2026-12-05, waiting for the owner's go-ahead.** Approved by
-the owner on 2026-12-04, with all six defaults. The
-contracts are in section 7 of `docs/contracts.md`; the rules are under "Phase
-2 rules" in `Project Brainstormings.md`. One change since approval: with fog
-off, AI leaders keep the phase 1 orders schema (`orders_schema(fog)`), so a
-fog-off game really is phase 1.
+the owner on 2026-12-04, with all six defaults. The contracts are in section 7
+of `docs/contracts.md` (the source of truth where this plan differs); the
+rules are under "Phase 2 rules" in `Project Brainstormings.md`.
+
+**Changed since approval.** None of the six defaults moved. These details did:
+
+1. With fog off, AI leaders keep the phase 1 orders schema:
+   `ORDERS_JSON_SCHEMA` is unchanged, and `ORDERS_JSON_SCHEMA_FOG` and
+   `orders_schema(fog)` were added. So the Claude and Ollama leaders did need
+   a two-line change (2.6 and 2.7 below said otherwise).
+2. With fog off, the briefing texts and turn files are phase 1's, but the
+   briefing dicts gain the new keys with empty values (2.6 said dicts too).
+3. Scripted leaders fly recon only with points their builds could not use
+   (2.8): spending every spare point starved the turtle's builds.
+4. Under fog, an order naming an enemy unit is rejected with the same reason
+   as an unknown id, so rejections cannot reveal hidden units (from the code
+   review).
+5. The Ollama leader's reply allowance with thinking off went from 2,048 to
+   1,536 tokens, and its size estimate from 2.5 to 2.75 characters per token,
+   for every game, fog or not, so a fogged briefing fits an 8,192-token
+   context on the 8 GB GPU.
+6. Known gap, left open: unit ids come from one counter shared by both
+   nations, so gaps between a nation's own new unit ids hint at enemy builds,
+   which choice 3 meant to hide.
 
 Phase 2 adds fog of war, recon, messages between leaders, and the viewer's
 "truth vs belief" view. The engine still holds the true state and resolves
