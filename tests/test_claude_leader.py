@@ -8,6 +8,7 @@ these tests break.
 """
 
 import json
+from dataclasses import replace as _replace
 from pathlib import Path
 
 import anthropic
@@ -24,6 +25,7 @@ from frontlines.leaders.claude import (
     load_prices,
     request_timeout,
 )
+from frontlines.leaders.tools import TOOL_NAMES, tool_specs
 from frontlines.model import GameState, Settings
 from frontlines.orders import ORDERS_JSON_SCHEMA, ORDERS_JSON_SCHEMA_FOG
 from frontlines.storage import RunDir
@@ -536,3 +538,471 @@ def test_a_briefing_without_fog_uses_the_phase_1_schema(briefing):
     server = Server(ok(message()))
     leader_for(server).take_turn(briefing, 120.0)
     assert server.body["output_config"]["format"]["schema"] == ORDERS_JSON_SCHEMA
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: the tool loop with memory on (contracts 8.6, 8.8)
+# ---------------------------------------------------------------------------
+
+STEP_USAGE = {"input_tokens": 300, "output_tokens": 120,
+              "cache_read_input_tokens": 2500, "cache_creation_input_tokens": 400}
+WAR_PLAN = "Take r09 from the south."
+
+
+def history_text(turn):
+    return f"RECORD OF TURN {turn}: nothing happened." if 1 <= turn <= 3 else None
+
+
+@pytest.fixture(scope="module")
+def memory_briefing():
+    run_dir = RunDir(FIXTURE)
+    turn = run_dir.read_turn(3)
+    settings = _replace(Settings.from_dict(run_dir.read_manifest()["settings"]), memory=True)
+    workspaces = {"ardenia": {"war plan": {"text": WAR_PLAN, "written_turn": 2}}, "valmark": {}}
+    result = build_briefing(GameState.from_dict(turn["state"]), run_dir.load_map(),
+                            run_dir.load_catalog(), settings, "ardenia", turn["record"],
+                            workspaces=workspaces, history=history_text)
+    assert result.static["memory"] is True
+    assert result.static["doc_max_count"] == 8 and result.static["doc_max_chars"] == 2000
+    return result
+
+
+def call(block_id, name, args):
+    return {"type": "tool_use", "id": block_id, "name": name, "input": args}
+
+
+def thinking(signature="sig-1"):
+    return {"type": "thinking", "thinking": "", "signature": signature}
+
+
+def step(*blocks, stop="tool_use", usage=None):
+    return message(content=list(blocks), stop_reason=stop,
+                   usage=dict(STEP_USAGE if usage is None else usage))
+
+
+class Script(Server):
+    """A fake API that answers each request with the next scripted reply: a
+    message dict, or a function of the request (to raise or misbehave)."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        super().__init__(self._next)
+
+    def _next(self, request):
+        reply = self.replies.pop(0)
+        if callable(reply):
+            return reply(request)
+        return httpx2.Response(200, json=reply)
+
+    def bodies(self) -> list[dict]:
+        return [json.loads(request.content) for request in self.requests]
+
+
+def submit(block_id="t9", orders=None):
+    return call(block_id, "submit_orders", ORDERS if orders is None else orders)
+
+
+def test_memory_off_sends_exactly_the_phase_2_request(briefing):
+    assert not briefing.static.get("memory")
+    server = Server(ok(message()))
+    result = leader_for(server, max_steps=4).take_turn(briefing, 120.0)
+    assert server.body == {
+        "model": MODEL,
+        "max_tokens": 16000,
+        "system": [{"type": "text", "text": briefing.static_text(),
+                    "cache_control": {"type": "ephemeral"}}],
+        "messages": [{"role": "user", "content": briefing.situation_text()}],
+        "thinking": {"type": "adaptive"},
+        "output_config": {"effort": "medium",
+                          "format": {"type": "json_schema", "schema": ORDERS_JSON_SCHEMA}},
+    }
+    assert len(server.requests) == 1
+    assert result.orders == ORDERS
+    assert result.documents is None and result.tool_log is None and result.steps == 0
+
+
+def test_three_step_loop_reads_writes_and_submits(memory_briefing):
+    server = Script(
+        step(thinking(), call("t1", "read_document", {"name": "war plan"})),
+        step(call("t2", "write_document", {"name": "enemy notes", "text": "T4: quiet."})),
+        step(submit()),
+    )
+    result = leader_for(server).take_turn(memory_briefing, 120.0)
+    assert result.orders == ORDERS
+    assert result.missed_deadline is False and result.miss_reason is None
+    assert result.steps == 3 and len(server.requests) == 3
+    assert result.documents == {"enemy notes": "T4: quiet.", "war plan": WAR_PLAN}
+    assert result.tool_log == [{"tool": "read_document", "name": "war plan"},
+                               {"tool": "write_document", "name": "enemy notes"},
+                               {"tool": "submit_orders"}]
+    assert result.usage == {name: 3 * value for name, value in STEP_USAGE.items()}
+    assert result.latency_s >= 0.0
+    bodies = server.bodies()
+    first, second, third = bodies
+    assert first["messages"] == [{"role": "user", "content": memory_briefing.situation_text()}]
+    # Each request repeats the previous one's messages and appends to them.
+    assert second["messages"][:1] == first["messages"]
+    assert third["messages"][:3] == second["messages"]
+    assert second["messages"][1] == {"role": "assistant", "content": [
+        thinking(), call("t1", "read_document", {"name": "war plan"})]}
+    (result_block,) = second["messages"][2]["content"]
+    assert second["messages"][2]["role"] == "user"
+    assert result_block["type"] == "tool_result" and result_block["tool_use_id"] == "t1"
+    assert WAR_PLAN in result_block["content"] and "is_error" not in result_block
+    assert "enemy notes" in third["messages"][4]["content"][0]["content"]
+
+
+def test_parallel_calls_are_answered_in_one_user_message(memory_briefing):
+    server = Script(
+        step(call("a", "read_document", {"name": "war plan"}),
+             call("b", "append_document", {"name": "log", "text": "T4 start"}),
+             call("c", "past_turn", {"turn": 2})),
+        step(submit()),
+    )
+    result = leader_for(server).take_turn(memory_briefing, 120.0)
+    assert result.orders == ORDERS and result.steps == 2
+    second = server.bodies()[1]
+    assert len(second["messages"]) == 3
+    reply = second["messages"][2]
+    assert reply["role"] == "user"
+    assert [block["tool_use_id"] for block in reply["content"]] == ["a", "b", "c"]
+    assert all(block["type"] == "tool_result" for block in reply["content"])
+    assert "RECORD OF TURN 2" in reply["content"][2]["content"]
+    assert result.tool_log == [{"tool": "read_document", "name": "war plan"},
+                               {"tool": "append_document", "name": "log"},
+                               {"tool": "past_turn", "turn": 2},
+                               {"tool": "submit_orders"}]
+    assert result.documents == {"log": "T4 start", "war plan": WAR_PLAN}
+
+
+def test_a_failed_call_is_marked_is_error(memory_briefing):
+    server = Script(
+        step(call("a", "read_document", {"name": "no such doc"}),
+             call("b", "past_turn", {"turn": 99}),
+             call("c", "read_document", {"name": "war plan"})),
+        step(submit()),
+    )
+    result = leader_for(server).take_turn(memory_briefing, 120.0)
+    blocks = server.bodies()[1]["messages"][2]["content"]
+    assert [block.get("is_error") for block in blocks] == [True, True, None]
+    assert blocks[0]["content"].startswith("Error:")
+    assert result.tool_log[0] == {"tool": "read_document", "name": "no such doc", "error": True}
+    assert result.tool_log[1] == {"tool": "past_turn", "turn": 99, "error": True}
+    assert result.orders == ORDERS and result.documents is None
+
+
+def test_a_reply_without_a_tool_call_gets_the_reminder(memory_briefing):
+    prose = [thinking(), {"type": "text", "text": json.dumps(ORDERS)}]
+    server = Script(step(*prose, stop="end_turn"), step(submit()))
+    result = leader_for(server).take_turn(memory_briefing, 120.0)
+    assert result.orders == ORDERS and result.steps == 2
+    messages = server.bodies()[1]["messages"]
+    assert messages[1] == {"role": "assistant", "content": prose}
+    assert messages[2] == {"role": "user", "content": [
+        {"type": "text", "text": claude_module.REMINDER}]}
+    assert claude_module.REMINDER == ("Call submit_orders to end your turn; orders written "
+                                      "as text are not read.")
+
+
+def test_an_empty_reply_is_not_sent_back(memory_briefing):
+    server = Script(step(stop="end_turn"), step(submit()))
+    result = leader_for(server).take_turn(memory_briefing, 120.0)
+    assert result.orders == ORDERS
+    messages = server.bodies()[1]["messages"]
+    assert [m["role"] for m in messages] == ["user", "user"]
+    assert messages[1]["content"] == [{"type": "text", "text": claude_module.REMINDER}]
+
+
+def test_running_out_of_steps_is_no_orders_and_keeps_documents(memory_briefing):
+    server = Script(
+        step(call("a", "write_document", {"name": "plan b", "text": "Hold."})),
+        step(call("b", "delete_document", {"name": "war plan"})),
+        step(call("c", "append_document", {"name": "plan b", "text": "Then push."})),
+    )
+    result = leader_for(server, max_steps=3).take_turn(memory_briefing, 120.0)
+    assert result.orders is None
+    assert result.missed_deadline and result.miss_reason == "no_orders"
+    assert result.steps == 3 and len(server.requests) == 3
+    # The last step's calls still ran.
+    assert result.documents == {"plan b": "Hold.\nThen push."}
+    assert [entry["tool"] for entry in result.tool_log] == [
+        "write_document", "delete_document", "append_document"]
+    assert result.usage == {name: 3 * value for name, value in STEP_USAGE.items()}
+    bodies = server.bodies()
+    # The closing note rides only on the message before the last step.
+    assert bodies[2]["messages"][-1]["content"][-1] == {
+        "type": "text", "text": "This is your last step: call submit_orders now."}
+    assert bodies[2]["messages"][-1]["content"][0]["type"] == "tool_result"
+    assert all(block["type"] == "tool_result" for block in bodies[1]["messages"][-1]["content"])
+
+
+def test_the_last_step_note_follows_a_reminder_too(memory_briefing):
+    server = Script(step({"type": "text", "text": "Thinking it over."}, stop="end_turn"),
+                    step(stop="end_turn"))
+    result = leader_for(server, max_steps=2).take_turn(memory_briefing, 120.0)
+    assert result.miss_reason == "no_orders" and result.steps == 2
+    assert server.bodies()[1]["messages"][-1]["content"] == [
+        {"type": "text", "text": claude_module.REMINDER},
+        {"type": "text", "text": claude_module.LAST_STEP_NOTE}]
+    assert result.documents is None and result.tool_log == []
+
+
+def test_one_step_turn_carries_the_note_in_the_first_message(memory_briefing):
+    server = Script(step(submit()))
+    result = leader_for(server, max_steps=1).take_turn(memory_briefing, 120.0)
+    assert result.orders == ORDERS and result.steps == 1
+    assert server.body["messages"] == [{"role": "user", "content": [
+        {"type": "text", "text": memory_briefing.situation_text()},
+        {"type": "text", "text": claude_module.LAST_STEP_NOTE}]}]
+
+
+def test_calls_after_a_successful_submit_are_not_run(memory_briefing):
+    server = Script(step(submit("a"), call("b", "write_document", {"name": "x", "text": "y"})))
+    result = leader_for(server).take_turn(memory_briefing, 120.0)
+    assert result.orders == ORDERS and result.steps == 1 and len(server.requests) == 1
+    assert result.tool_log == [{"tool": "submit_orders"}]
+    assert result.documents is None
+
+
+def test_a_submit_with_a_non_object_is_an_error_and_the_loop_goes_on(memory_briefing):
+    class Block:
+        type = "tool_use"
+        id = "a"
+        name = "submit_orders"
+        input = ["not", "orders"]
+
+    class Write(Block):
+        id = "b"
+        name = "write_document"
+        input = {"name": "x", "text": "y"}
+
+    class Reply:
+        def __init__(self, content, stop="tool_use"):
+            self.content = content
+            self.stop_reason = stop
+            self.usage = None
+
+    class Messages:
+        def __init__(self):
+            self.calls = []
+            self.replies = [Reply([Block(), Write()]),
+                            Reply([type("S", (Block,), {"input": ORDERS, "id": "c"})()])]
+
+        def create(self, **kwargs):
+            self.calls.append(kwargs)
+            return self.replies.pop(0)
+
+    fake = type("Fake", (), {})()
+    fake.messages = Messages()
+    result = ClaudeLeader(MODEL, "ardenia", client=fake).take_turn(memory_briefing, 120.0)
+    assert result.orders == ORDERS and result.steps == 2
+    results = fake.messages.calls[1]["messages"][-1]["content"]
+    assert [r["tool_use_id"] for r in results] == ["a", "b"]
+    assert results[0]["is_error"] is True and "is_error" not in results[1]
+    assert result.documents == {"war plan": WAR_PLAN, "x": "y"}
+    assert result.usage == {name: 0 for name in STEP_USAGE}
+
+
+def test_refusal_mid_loop(memory_briefing):
+    refused_usage = dict(STEP_USAGE, output_tokens=5)
+    server = Script(
+        step(call("a", "write_document", {"name": "notes", "text": "x"})),
+        step(call("b", "write_document", {"name": "other", "text": "y"}),
+             stop="refusal", usage=refused_usage),
+    )
+    result = leader_for(server).take_turn(memory_briefing, 120.0)
+    assert result.orders is None and result.miss_reason == "refusal"
+    assert result.steps == 2
+    assert result.documents == {"notes": "x", "war plan": WAR_PLAN}    # the refused call never ran
+    assert result.tool_log == [{"tool": "write_document", "name": "notes"}]
+    assert result.usage == {name: STEP_USAGE[name] + refused_usage[name] for name in STEP_USAGE}
+    assert result.cost_usd == pytest.approx(expected_cost(MODEL, STEP_USAGE)
+                                            + expected_cost(MODEL, refused_usage))
+
+
+@pytest.mark.parametrize("stop", ["max_tokens", "model_context_window_exceeded"])
+def test_truncated_reply_ends_the_loop_without_running_its_tools(memory_briefing, stop):
+    server = Script(step(thinking(), call("a", "write_document", {"name": "n", "text": "cut"}),
+                         stop=stop))
+    result = leader_for(server).take_turn(memory_briefing, 120.0)
+    assert result.orders is None and result.miss_reason == "truncated"
+    assert result.steps == 1 and result.tool_log == [] and result.documents is None
+    assert result.usage == STEP_USAGE
+
+
+def test_api_error_on_step_two_keeps_step_one(memory_briefing):
+    server = Script(step(call("a", "write_document", {"name": "notes", "text": "x"})),
+                    error(529, "overloaded_error"))
+    result = leader_for(server).take_turn(memory_briefing, 120.0)
+    assert result.orders is None and result.miss_reason == "error: API overloaded (529)"
+    assert result.steps == 2 and len(server.requests) == 2       # no retry
+    assert result.usage == STEP_USAGE
+    assert result.cost_usd == pytest.approx(expected_cost(MODEL, STEP_USAGE))
+    assert result.documents == {"notes": "x", "war plan": WAR_PLAN}
+    assert result.tool_log == [{"tool": "write_document", "name": "notes"}]
+
+
+def test_sdk_timeout_mid_loop(memory_briefing):
+    server = Script(step(call("a", "write_document", {"name": "n", "text": "x"})),
+                    raises(httpx2.ReadTimeout))
+    result = leader_for(server).take_turn(memory_briefing, 120.0)
+    assert result.miss_reason == "timeout" and result.steps == 2
+    assert result.documents == {"n": "x", "war plan": WAR_PLAN}
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_each_step_gets_the_time_left(memory_briefing, monkeypatch):
+    clock = FakeClock()
+    monkeypatch.setattr(claude_module, "_clock", clock)
+
+    def slow(payload, seconds):
+        def reply(request):
+            clock.now += seconds
+            return httpx2.Response(200, json=payload)
+        return reply
+
+    server = Script(slow(step(call("a", "read_document", {"name": "war plan"})), 70.0),
+                    slow(step(submit()), 10.0))
+    result = leader_for(server).take_turn(memory_briefing, 120.0)
+    assert result.orders == ORDERS and result.steps == 2
+    totals = [sum(r.extensions["timeout"][k] for k in ("connect", "read", "write", "pool"))
+              for r in server.requests]
+    assert 115.0 < totals[0] < 120.0
+    assert 45.0 < totals[1] < 50.0             # 50 seconds were left
+    assert result.latency_s == pytest.approx(80.0)
+
+
+def test_the_deadline_running_out_between_steps(memory_briefing, monkeypatch):
+    clock = FakeClock()
+    monkeypatch.setattr(claude_module, "_clock", clock)
+
+    def slow(request):
+        clock.now += 119.0
+        return httpx2.Response(200, json=step(call("a", "write_document",
+                                                   {"name": "n", "text": "x"})))
+
+    server = Script(slow)
+    result = leader_for(server).take_turn(memory_briefing, 120.0)
+    assert result.orders is None and result.miss_reason == "timeout"
+    assert result.steps == 1 and len(server.requests) == 1
+    assert result.documents == {"n": "x", "war plan": WAR_PLAN}
+    assert result.tool_log == [{"tool": "write_document", "name": "n"}]
+    assert result.usage == STEP_USAGE
+
+
+def test_no_time_for_a_first_step(memory_briefing):
+    server = Script()
+    result = leader_for(server).take_turn(memory_briefing, 1.0)
+    assert result.miss_reason == "timeout" and result.steps == 0
+    assert result.tool_log == [] and result.documents is None
+    assert server.requests == []
+
+
+def test_cost_is_summed_call_by_call(memory_briefing):
+    # Haiku 5.5 switches to its long-context rates above 100K prompt tokens in
+    # ONE call: two 60K-token calls are each priced at the normal rate.
+    big = {"input_tokens": 60_000, "output_tokens": 500,
+           "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+    server = Script(step(call("a", "read_document", {"name": "war plan"}), usage=big),
+                    step(submit(), usage=big))
+    result = leader_for(server).take_turn(memory_briefing, 120.0)
+    per_call = cost_usd(MODEL, big)
+    assert result.cost_usd == pytest.approx(2 * per_call)
+    assert result.cost_usd != pytest.approx(cost_usd(MODEL, result.usage))
+    assert result.usage["input_tokens"] == 120_000
+
+
+def test_loop_request_shape(memory_briefing):
+    server = Script(step(call("a", "read_document", {"name": "war plan"})), step(submit()))
+    leader_for(server, effort="high").take_turn(memory_briefing, 120.0)
+    first, second = server.bodies()
+    fog = bool(memory_briefing.static.get("fog"))
+    expected_tools = [dict(spec, strict=True) for spec in tool_specs(fog)]
+    for body in (first, second):
+        assert [tool["name"] for tool in body["tools"]] == list(TOOL_NAMES)
+        assert body["tools"] == expected_tools
+        assert all(tool["strict"] is True for tool in body["tools"])
+        assert body["tool_choice"] == {"type": "auto"}
+        assert body["output_config"] == {"effort": "high"}       # no format in the loop
+        assert body["thinking"] == {"type": "adaptive"}
+        assert body["system"] == [{"type": "text", "text": memory_briefing.static_text(),
+                                   "cache_control": {"type": "ephemeral"}}]
+        assert body["cache_control"] == {"type": "ephemeral"}    # caches the growing conversation
+        assert body["model"] == MODEL and body["max_tokens"] == 16000
+        for key in ("temperature", "top_p", "top_k", "fallbacks", "stream", "speed"):
+            assert key not in body
+    assert first["tools"] == second["tools"] and first["system"] == second["system"]
+    for request in server.requests:
+        assert "anthropic-beta" not in request.headers
+    # The orders schema is submit_orders' input schema.
+    schema = ORDERS_JSON_SCHEMA_FOG if fog else ORDERS_JSON_SCHEMA
+    assert first["tools"][-1]["input_schema"] == schema
+
+
+@pytest.mark.parametrize("fog, schema", [(True, ORDERS_JSON_SCHEMA_FOG),
+                                         (False, ORDERS_JSON_SCHEMA)])
+def test_submit_orders_schema_follows_fog(memory_briefing, fog, schema):
+    server = Script(step(submit()))
+    leader_for(server).take_turn(fogged_copy(memory_briefing, fog), 120.0)
+    assert server.body["tools"][-1]["name"] == "submit_orders"
+    assert server.body["tools"][-1]["input_schema"] == schema
+
+
+def test_thinking_blocks_go_back_unchanged(memory_briefing):
+    content = [{"type": "thinking", "thinking": "Weigh the north.", "signature": "EqQBCkgIAR"},
+               {"type": "text", "text": "Checking my plan."},
+               call("toolu_01", "read_document", {"name": "war plan"})]
+    server = Script(step(*content), step(submit()))
+    leader_for(server).take_turn(memory_briefing, 120.0)
+    assert server.bodies()[1]["messages"][1] == {"role": "assistant", "content": content}
+
+
+def test_an_unexpected_failure_is_a_miss_that_keeps_documents(memory_briefing):
+    class Messages:
+        def __init__(self):
+            self.n = 0
+
+        def create(self, **kwargs):
+            self.n += 1
+            if self.n == 1:
+                return type("R", (), {
+                    "stop_reason": "tool_use", "usage": None,
+                    "content": [type("B", (), {"type": "tool_use", "id": "a",
+                                               "name": "write_document",
+                                               "input": {"name": "n", "text": "x"}})()]})()
+            raise RuntimeError("boom")
+
+    fake = type("Fake", (), {})()
+    fake.messages = Messages()
+    result = ClaudeLeader(MODEL, "ardenia", client=fake).take_turn(memory_briefing, 120.0)
+    assert result.miss_reason == "error: RuntimeError" and result.steps == 2
+    assert result.documents == {"n": "x", "war plan": WAR_PLAN}
+
+
+@pytest.mark.parametrize("bad", [0, 21, -1, True, False, "3", 3.0, None])
+def test_max_steps_must_be_an_integer_from_1_to_20(bad):
+    client = Server(ok(message())).client()
+    with pytest.raises(ValueError, match="max_steps"):
+        ClaudeLeader(MODEL, "ardenia", max_steps=bad, client=client)
+
+
+def test_max_steps_default_and_bounds():
+    client = Server(ok(message())).client()
+    assert ClaudeLeader(MODEL, "ardenia", client=client).max_steps == 6
+    assert ClaudeLeader(MODEL, "ardenia", max_steps=1, client=client).max_steps == 1
+    assert ClaudeLeader(MODEL, "ardenia", max_steps=20, client=client).max_steps == 20
+
+
+def test_make_leader_passes_max_steps(no_credentials, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
+    leader = make_leader({"kind": "claude", "model": MODEL, "max_steps": 3}, "ardenia", 42)
+    assert isinstance(leader, ClaudeLeader) and leader.max_steps == 3
+    with pytest.raises(ValueError, match="max_steps"):
+        make_leader({"kind": "claude", "model": MODEL, "max_steps": 30}, "ardenia", 42)

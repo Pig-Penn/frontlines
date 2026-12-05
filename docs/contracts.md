@@ -876,7 +876,7 @@ a leader is `ollama`, the deadline defaults to 300 seconds.
 
 ### 6.9.1 Claude leader
 
-`leaders.claude.ClaudeLeader(model, nation_id, *, effort="medium", max_tokens=16000, client=None)`
+`leaders.claude.ClaudeLeader(model, nation_id, *, effort="medium", max_tokens=16000, max_steps=6, client=None)`
 makes one non-streaming `messages.create` call per turn: the system prompt is
 `briefing.static_text()` marked for prompt caching, the user message is
 `briefing.situation_text()`, and the reply is constrained to
@@ -1433,7 +1433,15 @@ class ToolSession:
   message, each with `is_error` when it failed; the last-step note is a text
   block after them.
 - Stop reasons: `refusal` and `max_tokens` (or
-  `model_context_window_exceeded`) end the loop as misses. Prices, credential
+  `model_context_window_exceeded`) end the loop as misses, checked before any
+  tool of that reply runs.
+- Cost is priced call by call and summed (a long-context rate depends on one
+  call's prompt). A reply with empty `content` is not sent back; the reminder
+  follows instead. With `max_steps` 1 the last-step note is a second text
+  block of the first user message. Tools in the final step's reply still run
+  (their document changes count) but get no result, since no call follows. An
+  unexpected exception inside the loop is a miss `error: <type>` that keeps the
+  documents. Prices, credential
   checks, retries off and the timeout fitted to the time left are as in
   section 6.9.1.
 

@@ -1,6 +1,7 @@
-"""A leader backed by one Claude API call per turn (docs/contracts.md section 6.8).
+"""A leader backed by the Claude API (docs/contracts.md sections 6.9.1 and 8.8).
 
-Each turn sends exactly one ``messages.create`` request:
+With memory off (``briefing.static["memory"]`` false) each turn sends exactly
+one ``messages.create`` request:
 
 - ``system``: ``briefing.static_text()`` as one text block marked for prompt
   caching. The text is byte-identical every turn of a run, so from the second
@@ -24,6 +25,31 @@ call, including refused, truncated and unparseable ones. ``max_tokens``
 defaults to 16000: thinking counts against it on a non-streaming call. A model
 with no entry in the price table is refused when the leader is built.
 
+With memory on the leader plays a turn as a tool loop of at most ``max_steps``
+calls (contracts 8.6 and 8.8). Every call carries the same ``system``,
+``thinking`` and effort as above, plus:
+
+- ``tools``: ``tools.tool_specs(fog)`` in ``TOOL_NAMES`` order, each with
+  ``"strict": true``, and ``tool_choice`` ``{"type": "auto"}`` (a forced
+  choice is a 400 on several current models). No ``output_config.format``:
+  orders arrive only as ``submit_orders`` arguments.
+- top-level ``cache_control`` ``{"type": "ephemeral"}``: the API puts a
+  breakpoint on the last block of the conversation, so each step reads the
+  previous steps from the cache; the marker on the system block keeps tools
+  and system cached on their own.
+- ``messages``: the situation, then each reply's ``content`` unchanged
+  (thinking blocks included) and, after it, one user message holding the
+  ``tool_result`` of every call in that reply, in order, run through one
+  ``tools.ToolSession``. A reply with no tool call gets a reminder instead.
+  When one step is left, a closing note is added as a text block.
+
+The turn ends at the first successful ``submit_orders`` (later calls in that
+reply are not run), or as a miss: ``no_orders`` (steps used up),
+``refusal``, ``truncated``, ``timeout`` (no step fits in the time left) or
+``error: ...``. Every result carries the session's documents, tool log and
+the number of calls made; usage and cost are summed over every call, each
+call priced on its own.
+
 This module is the only one in the project that imports ``anthropic``.
 """
 
@@ -41,10 +67,20 @@ import anthropic
 from ..briefing import Briefing
 from ..orders import orders_schema
 from .base import LeaderResult, _zero_usage
+from .tools import ToolSession, tool_specs
 
 log = logging.getLogger(__name__)
 
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+DEFAULT_MAX_STEPS = 6
+MAX_STEPS_LIMIT = 20
+
+# Contracts 8.6: what the model is told when it answers without a tool call,
+# and when only one step is left.
+REMINDER = "Call submit_orders to end your turn; orders written as text are not read."
+LAST_STEP_NOTE = "This is your last step: call submit_orders now."
+
+_clock = time.perf_counter     # the loop's clock (tests replace it)
 PRICES_PATH = Path(__file__).resolve().parent.parent / "data" / "prices.json"
 PRICES_FILE = "frontlines/data/prices.json"     # how messages name that file
 
@@ -140,17 +176,22 @@ class ClaudeLeader:
     kind = "claude"
 
     def __init__(self, model: str, nation_id: str, *, effort: str = "medium",
-                 max_tokens: int = 16000, client=None):
+                 max_tokens: int = 16000, max_steps: int = DEFAULT_MAX_STEPS, client=None):
         if not isinstance(model, str) or not model:
             raise ValueError("a claude leader needs a model id")
         if effort not in EFFORT_LEVELS:
             raise ValueError(f"unknown effort {effort!r}; choose one of {', '.join(EFFORT_LEVELS)}")
         if not isinstance(max_tokens, int) or isinstance(max_tokens, bool) or max_tokens < 1:
             raise ValueError("max_tokens must be a positive integer")
+        if (not isinstance(max_steps, int) or isinstance(max_steps, bool)
+                or not 1 <= max_steps <= MAX_STEPS_LIMIT):
+            raise ValueError(f"max_steps must be an integer from 1 to {MAX_STEPS_LIMIT}, "
+                             f"got {max_steps!r}")
         self.model = model
         self.nation_id = nation_id
         self.effort = effort
         self.max_tokens = max_tokens
+        self.max_steps = max_steps
         # A broken price file, or a model with no prices, fails at game start
         # and not after a paid call: an unpriced model would cost 0.0 on
         # paper, and the run's cost limit would never stop it.
@@ -183,7 +224,29 @@ class ClaudeLeader:
             "timeout": timeout,
         }
 
+    def loop_request(self, briefing: Briefing, tools: list[dict], messages: list,
+                     timeout) -> dict:
+        """The keyword arguments of one step of the memory loop. ``tools`` is
+        built once per turn; ``messages`` is copied so each step's request is
+        a snapshot of the conversation at that step."""
+        return {
+            "model": self.model,
+            "max_tokens": self.max_tokens,
+            "system": [{"type": "text", "text": briefing.static_text(),
+                        "cache_control": {"type": "ephemeral"}}],
+            "messages": list(messages),
+            "tools": tools,
+            "tool_choice": {"type": "auto"},
+            "thinking": {"type": "adaptive"},
+            "output_config": {"effort": self.effort},
+            "cache_control": {"type": "ephemeral"},
+            "timeout": timeout,
+        }
+
     def take_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
+        static = getattr(briefing, "static", None)
+        if isinstance(static, dict) and static.get("memory"):
+            return self._take_turn_with_tools(briefing, deadline_s)
         timeout = request_timeout(deadline_s)
         if timeout is None:
             return LeaderResult(orders=None, missed_deadline=True, miss_reason="timeout")
@@ -220,6 +283,86 @@ class ClaudeLeader:
     def _missed(self, reason: str, latency: float) -> LeaderResult:
         return LeaderResult(orders=None, missed_deadline=True, miss_reason=reason,
                             latency_s=latency, usage=_zero_usage(), cost_usd=0.0)
+
+    def _take_turn_with_tools(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
+        """The memory loop (contracts 8.6 and 8.8). Never raises."""
+        started = _clock()
+        session = ToolSession(briefing)
+        usage = _zero_usage()
+        totals = {"cost": 0.0, "steps": 0}
+
+        def finish(orders: dict | None = None, reason: str | None = None) -> LeaderResult:
+            return LeaderResult(orders=orders, missed_deadline=orders is None,
+                                miss_reason=None if orders is not None else reason,
+                                latency_s=_clock() - started, usage=dict(usage),
+                                cost_usd=round(totals["cost"], 8),
+                                documents=session.documents(), tool_log=session.log(),
+                                steps=totals["steps"])
+
+        try:
+            # Built once: the tools render before the system prompt, so they
+            # must be byte-identical on every step for the cache to hold.
+            tools = [{**spec, "strict": True} for spec in tool_specs(_fog(briefing))]
+            first: str | list = briefing.situation_text()
+            if self.max_steps == 1:      # no tool results will carry the note
+                first = [{"type": "text", "text": first},
+                         {"type": "text", "text": LAST_STEP_NOTE}]
+            messages: list = [{"role": "user", "content": first}]
+            while totals["steps"] < self.max_steps:
+                timeout = request_timeout(deadline_s - (_clock() - started))
+                if timeout is None:
+                    return finish(reason="timeout")
+                kwargs = self.loop_request(briefing, tools, messages, timeout)
+                totals["steps"] += 1
+                try:
+                    response = self._client.messages.create(**kwargs)
+                except anthropic.AnthropicError as err:
+                    return finish(reason=_error_reason(err, self.model))
+                step_usage = _usage_of(response)
+                for name in USAGE_FIELDS:
+                    usage[name] += step_usage[name]
+                # Priced call by call: a rate tier depends on one call's prompt.
+                totals["cost"] += cost_usd(self.model, step_usage)
+
+                # Checked before any tool runs: a cut-off reply may hold a
+                # partial tool call.
+                stop = getattr(response, "stop_reason", None)
+                if stop == "refusal":
+                    return finish(reason="refusal")
+                if stop in ("max_tokens", "model_context_window_exceeded"):
+                    return finish(reason="truncated")
+
+                content = getattr(response, "content", None) or []
+                if content:              # an empty assistant message is not accepted
+                    messages.append({"role": "assistant", "content": content})
+                calls = [block for block in content
+                         if getattr(block, "type", None) == "tool_use"]
+                if not calls:
+                    blocks: list[dict] = [{"type": "text", "text": REMINDER}]
+                else:
+                    blocks = []
+                    for block in calls:
+                        outcome = session.call(getattr(block, "name", None),
+                                               getattr(block, "input", None))
+                        if outcome.orders is not None and not outcome.is_error:
+                            # Later calls in this reply are not run, and the
+                            # turn ends without another call.
+                            return finish(orders=outcome.orders)
+                        entry = {"type": "tool_result", "tool_use_id": getattr(block, "id", ""),
+                                 "content": outcome.text}
+                        if outcome.is_error:
+                            entry["is_error"] = True
+                        blocks.append(entry)
+                left = self.max_steps - totals["steps"]
+                if left <= 0:
+                    break
+                if left == 1:
+                    blocks.append({"type": "text", "text": LAST_STEP_NOTE})
+                messages.append({"role": "user", "content": blocks})
+            return finish(reason="no_orders")
+        except Exception as exc:         # a bug here must not lose the turn's documents
+            log.exception("Claude tool loop failed for %s", self.model)
+            return finish(reason=f"error: {type(exc).__name__}")
 
 
 def _default_client():
