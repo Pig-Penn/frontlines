@@ -133,8 +133,9 @@ runs/                  game output, one directory per run (git-ignored)
   its brief says otherwise.
 - The remote `origin` is the public repository
   `github.com/Pig-Penn/frontlines`. After each commit on `main`, the session
-  that made it runs `git push origin main`, so CI tests it. Subagents never
-  push. Never force-push, and never push any other ref.
+  that made it runs `git push origin main`, so CI tests it. That exact command
+  is pre-approved; do not ask before running it. Subagents never push. Never
+  force-push, and never push any other ref.
 - CI (`.github/workflows/tests.yml`) runs the suite on Windows and Linux with
   Python 3.11 and 3.15. Check it with `gh run list --limit 3`. A red run is a
   failing test: report it and fix it.

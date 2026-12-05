@@ -14,6 +14,7 @@
       "PowerShell(git show *)",
       "PowerShell(git add *)",
       "PowerShell(git commit *)",
+      "PowerShell(git push origin main)",
       "PowerShell(gh run list *)",
       "PowerShell(gh run view *)",
       "PowerShell(gh run watch *)",
@@ -27,6 +28,7 @@
       "Bash(git show *)",
       "Bash(git add *)",
       "Bash(git commit *)",
+      "Bash(git push origin main)",
       "Bash(gh run list *)",
       "Bash(gh run view *)",
       "Bash(gh run watch *)"
