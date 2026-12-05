@@ -900,6 +900,8 @@ def _render_static(static: dict) -> str:
         "from - 1)). That last factor is the flanking bonus.")
     add("- Defense power: the sum over defenders of defense x (strength / max strength), "
         "then x the terrain's defense multiplier.")
+    for line in _fort_combat_lines(static):
+        add(line)
     add(f"- A battle lasts up to {_n(rules.get('battle_rounds'))} rounds. Each round both "
         f"sides deal damage at once: power x {_n(rules.get('damage_scale'))} x a random "
         f"factor from {_n(round(1 - spread, 4))} to {_n(round(1 + spread, 4))}, with power "
@@ -966,7 +968,7 @@ def _render_static(static: dict) -> str:
         lines.extend(_fog_rules_lines(rules))
         if economy:
             lines.append("- Enemy men are hidden; enemy buildings show where you see or "
-                         "last saw them.")
+                         "last saw them; enemy income counts only factories you know of.")
         add("")
     if memory:
         lines.extend(_memory_rules_lines(static))
@@ -1149,12 +1151,28 @@ def _default_men(region: dict, rules: dict):
     return rules.get("manpower_default")
 
 
+def _fort_combat_lines(static: dict) -> list[str]:
+    """The COMBAT line on forts (phase 4, economy on only)."""
+    if not static.get("economy"):
+        return []
+    lines = []
+    for kind, info in (static.get("buildings") or {}).items():
+        mult = info.get("defense_mult_per_level", 1.0)
+        if mult == 1.0:
+            continue
+        lines.append(
+            f"- {info.get('name', kind)}s: in an assault, defense power is then also "
+            f"x {_n(mult)} per level, compounding.")
+    return lines
+
+
 def _recovery_cost_text(per_strength) -> str:
     """The RECOVERY sentence on men (phase 4)."""
     if not per_strength:
         return "It costs no men."
     word = "man" if per_strength == 1 else "men"
-    return f"Each point regained costs {_n(per_strength)} {word}; short of men, units regain less."
+    return (f"Each unit pays {_n(per_strength)} {word} per point regained (rounded up); "
+            "short of men, units regain less.")
 
 
 def _building_effect(kind: str, info: dict) -> str:
@@ -1537,7 +1555,7 @@ def _event_line(event: dict, side, name_of, attacks: frozenset | set = frozenset
                 "was lost: the region was captured.")
     if kind == "rail_move":
         return (f"Your {_ids(event.get('units') or [])} moved by rail from "
-                f"{event.get('from')} to {event.get('to')}.")
+                f"{name_of(event.get('from'))} to {name_of(event.get('to'))}.")
     if kind == "recovery":
         return (f"Your units regained {_s(event.get('strength'))} strength for "
                 f"{event.get('manpower')} men.")

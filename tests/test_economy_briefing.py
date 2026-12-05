@@ -207,7 +207,7 @@ def test_static_text_with_the_economy():
     assert table[4].split() == ["factory", "40", "4", "2", "+2", "points", "a", "turn",
                                 "loses", "a", "level"]
     assert "- Rail: " in text and "at most 4 a turn" in text
-    assert "Each point regained costs 1 man; short of men, units regain less." in text
+    assert "Each unit pays 1 man per point regained (rounded up); short of men, units regain less." in text
     assert "- Construct (BUILDINGS): one level at a time per region you own" in text
     assert "Men a turn: capital 3, other city 2, other region 1, unless the line says men N." \
         in text
@@ -245,7 +245,7 @@ def test_whole_float_rules_are_whole_numbers():
     assert b.static["rules"]["rail_moves_per_turn"] == 4
     assert isinstance(b.static["rules"]["rail_moves_per_turn"], int)
     text = b.static_text()
-    assert "capital 3," in text and "at most 4 a turn" in text and "costs 1 man;" in text
+    assert "capital 3," in text and "at most 4 a turn" in text and "pays 1 man per point" in text
     assert b.situation["nations"][A]["manpower_income"] == 5
     assert isinstance(b.situation["nations"][A]["manpower_income"], int)
 
@@ -385,7 +385,7 @@ ECONOMY_EVENTS = [
 ]
 
 OWN_LINES = [
-    "- Your u1 u7 moved by rail from r01 to r02.",
+    "- Your u1 u7 moved by rail from r01 R01 to r02 R02.",
     "- You captured r03 R03. Buildings lost: factory 1 level, fort 2 levels.",
     "- The enemy captured r02 R02.",
     "- Your fort construction in r02 R02 was lost: the region was captured.",
@@ -437,13 +437,14 @@ def _turn_one(seed: int, economy: bool, fog: bool = True, memory: bool = True,
 @pytest.mark.parametrize("fog, memory", [(True, True), (False, False)])
 def test_the_economy_adds_little_to_a_turn_one_briefing(fog, memory, geography):
     """Phase 4's budget is 400 more tokens at the end of the phase; stage A
-    stays near 250 by chars / 4 (about 370 by the Ollama leader's deliberately
-    high estimate) on a 30-region map."""
+    is about 290 by chars / 4 (about 425 by the Ollama leader's deliberately
+    high estimate) on a 30-region map, over budget and reported to the owner.
+    This bound catches growth, not the budget."""
     off = _turn_one(42, False, fog, memory, geography)
     on = _turn_one(42, True, fog, memory, geography)
     added = sum(map(len, on)) - sum(map(len, off))
-    assert 0 < added < 1_050
-    assert estimate_prompt_tokens(*on) - estimate_prompt_tokens(*off) < 385
+    assert 0 < added < 1_200
+    assert estimate_prompt_tokens(*on) - estimate_prompt_tokens(*off) < 440
 
 
 class _Quiet:

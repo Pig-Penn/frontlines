@@ -235,13 +235,34 @@ From the local-model demo (`runs/geography-demo`, `qwen3.5:9b`, thinking off, mi
 
 Known caveat: a unit sent to a distant region can follow a route that avoids a river and still cross one on its last step (contracts 9.4). It is rare and left as it is.
 
+### Phase 4 stage A findings
+
+The 9 scripted pairs on seeds 42 and 7, 60 turns, fog, memory and geography on, economy on against `--no-economy` (2026-12-05):
+
+| | Economy off | Economy on |
+|---|---|---|
+| Draws | 11 of 18 | 11 of 18 |
+| Average turn the game ended | 43.1 | 41.6 |
+| Captures per game | 51.0 | 43.8 |
+| Largest army | 40 (the cap) | 106 |
+| Points left unspent, average over turns | 333 | 126 |
+| Rejected orders | 0 | 0 |
+
+- **Forts did not push towards draws.** The draw count is unchanged. Three results changed: seed 42 balanced-vs-aggressor went from a balanced win on turn 60 to an aggressor win on turn 29; seed 42 balanced mirror from a win on turn 18 to a draw; seed 7 balanced-vs-turtle from a draw to a balanced win on turn 16.
+- **Points now get spent:** unspent points fell by more than half. Balanced leaders built 9 to 53 factories a game and laid rail; in the seed 42 balanced mirror 148 units moved by rail.
+- **Armies grow past the old cap.** 12 of 18 economy games had a side above 40 units, up to 106 (turtle against balanced, seed 42). This is the growth the owner was told to expect without a cap.
+- **Men bind for balanced leaders but not for turtles.** Balanced leaders kept about 35 men on average. Turtles piled up 170 to 460 men and up to 450 points with nothing left to buy: cities full, forts at level 2. The turtle mirrors are still 0-capture draws, now with 30 to 34 forts.
+- **The aggressor builds nothing.** Its tank- and artillery-heavy mix runs out of points before men, so it never has points spare for buildings. Every seed 7 aggressor game ends on turns 5 to 7 exactly as without the economy.
+- **Briefing size is over budget.** Economy adds 1,165 characters to a turn-1 briefing on a 30-region map with fog and memory: about 290 tokens by chars/4, 424 by the Ollama leader's estimate, against a budget of 400 for the whole phase. Most of it is the BUILDINGS table, the rail, recovery and fort rule lines, and the orders format.
+- **Review:** a fresh review found no bugs. Economy-off runs and briefings were checked byte-identical to the code before stage A, a 7,550-order fuzz found no order that validation accepts and the engine refuses, and fogged briefings leak no enemy buildings or men. Four text problems it found were fixed: fogged enemy income not counting unseen factories now says so, the recovery cost says it rounds up per unit, forts get a combat line, and rail events name regions.
+
 ## Status
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
 - **Phase 2 (hidden information) is done** (2026-12-05, owner's go-ahead the same day): fog of war, recon, messages, beliefs in each turn file, a fogged briefing, scripted leaders under fog, and the viewer's truth vs belief view. The demo games are `runs/phase2-qwen-fog` (15 turns) and `runs/phase2-demo` (final code, ended on turn 4).
 - **Phase 3 (memory) is done** (2026-12-05, owner's go-ahead the same day; plan [docs/phase3-plan.md](docs/phase3-plan.md)): a document workspace per nation, a tool loop for Claude and Ollama leaders, a recon log for scripted leaders, and the viewer's Documents panel. The demo game is `runs/phase3-demo`.
 - **The geography step is done** (2026-12-05, owner's go-ahead the same day; plan [docs/geography-plan.md](docs/geography-plan.md)): seas and coasts, rivers along region borders, impassable peaks and lakes, river rules in the engine and the briefing, and the viewer drawing it all. New games use geography maps unless given `--flat`. The demo game is `runs/geography-demo`.
-- **Phase 4 (economy) is approved** (2026-12-05, every default except that the unit cap is dropped when economy is on; [docs/phase4-plan.md](docs/phase4-plan.md)): manpower and infrastructure, then strategic resources, then supply lines and encirclement, built in three stages. Stage A (manpower and infrastructure) is being built; its contracts are section 10 of [docs/contracts.md](docs/contracts.md).
+- **Phase 4 (economy) is approved** (2026-12-05, every default except that the unit cap is dropped when economy is on; [docs/phase4-plan.md](docs/phase4-plan.md)): manpower and infrastructure, then strategic resources, then supply lines and encirclement, built in three stages. Stage A (manpower and infrastructure) is built and playtested (contracts section 10, findings above); stage B waits for the owner's go-ahead on the stage A report.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 
