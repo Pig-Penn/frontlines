@@ -1,6 +1,7 @@
-"""A leader backed by a local model served by Ollama (docs/contracts.md 6.8).
+"""A leader backed by a local model served by Ollama (docs/contracts.md 6.9.2, 8.9).
 
-Each turn sends exactly one non-streaming ``POST /api/chat`` request:
+With memory off, each turn sends exactly one non-streaming
+``POST /api/chat`` request:
 
 - ``messages``: a ``system`` message holding ``briefing.static_text()``
   (byte-identical every turn, so Ollama can reuse its prompt cache) and a
@@ -34,6 +35,24 @@ when that time is up, which also makes Ollama stop generating. Ollama may
 serve one request at a time, so time spent queued behind another leader's
 call counts against the deadline too.
 
+Memory on (``briefing.static["memory"]``, contracts 8.6 and 8.9): the turn is
+a tool loop of up to ``max_steps`` ``/api/chat`` calls. Every request holds the
+system and situation messages, the conversation so far and ``tools`` (the
+``tools.tool_specs(fog)`` definitions as Ollama functions), and **no
+``format``**: Ollama ignores the tools when both are sent. The tool calls of a
+reply run in order through one ``tools.ToolSession``; the assistant message
+goes back as it came (only string or malformed ``arguments`` are replaced by
+an object in the echoed copy, because Ollama refuses anything else with HTTP
+400), then one ``{"role": "tool", "tool_name", "content"}`` message per call.
+A successful ``submit_orders`` ends the turn. A reply without a tool call gets
+a reminder as the next user message. Before the last step the closing note is
+appended to the last tool result (or to the reminder). The context size is
+chosen once, before step 1, from the system prompt, the situation and the
+JSON of the tool definitions, plus the reply allowance and
+``LOOP_HEADROOM_TOKENS``; it never changes within a turn. Each step gets the
+time left before the deadline. Usage is summed over every step, latency is the
+whole loop, and every outcome carries the session's documents and tool log.
+
 Every model-side problem becomes ``LeaderResult(missed_deadline=True,
 miss_reason=...)``; nothing here raises once the leader is built. Usage
 (``input_tokens`` = ``prompt_eval_count``, ``output_tokens`` =
@@ -58,6 +77,7 @@ from urllib.parse import urlsplit
 from ..briefing import Briefing
 from ..orders import orders_schema
 from .base import LeaderResult, _zero_usage
+from .tools import ToolSession, tool_specs
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +103,14 @@ REASON_TIMEOUT = "timeout"
 REASON_TRUNCATED = "truncated"
 REASON_INVALID = "invalid_output"
 REASON_NO_FIT = "error: prompt did not fit the model's context"
+REASON_NO_ORDERS = "no_orders"
+
+# Phase 3 tool loop (contracts 8.6, 8.9).
+DEFAULT_MAX_STEPS = 5
+MAX_STEPS_LIMIT = 20
+LOOP_HEADROOM_TOKENS = 2048   # room for the conversation growing within a turn
+REMINDER = "Call submit_orders to end your turn; orders written as text are not read."
+LAST_STEP_NOTE = "This is your last step: call submit_orders now."
 
 START_HINT = "start it with `ollama serve` (or open the Ollama app)"
 
@@ -91,6 +119,20 @@ def _fog(briefing: Briefing) -> bool:
     """Whether the game has fog of war (the briefing's static ``fog``)."""
     static = getattr(briefing, "static", None)
     return isinstance(static, dict) and bool(static.get("fog"))
+
+
+def _memory(briefing: Briefing) -> bool:
+    """Whether the game has memory (the briefing's static ``memory``)."""
+    static = getattr(briefing, "static", None)
+    return isinstance(static, dict) and bool(static.get("memory"))
+
+
+def ollama_tools(fog: bool) -> list[dict]:
+    """``tools.tool_specs(fog)`` as Ollama function definitions, in order."""
+    return [{"type": "function",
+             "function": {"name": spec["name"], "description": spec["description"],
+                          "parameters": spec["input_schema"]}}
+            for spec in tool_specs(fog)]
 
 
 def request_budget(deadline_s: float) -> float | None:
@@ -137,7 +179,7 @@ class OllamaLeader:
     def __init__(self, model: str, nation_id: str, *, host: str = DEFAULT_HOST,
                  think: bool | str = False, num_ctx: int | None = None,
                  temperature: float = 0.7, max_output_tokens: int | None = None,
-                 keep_alive: str = "10m"):
+                 keep_alive: str = "10m", max_steps: int = DEFAULT_MAX_STEPS):
         if not isinstance(model, str) or not model.strip():
             raise ValueError("an ollama leader needs a model name")
         if not (isinstance(think, bool) or think in THINK_LEVELS):
@@ -157,6 +199,10 @@ class OllamaLeader:
             raise ValueError("max_output_tokens must be a positive integer")
         if not isinstance(keep_alive, str) or not keep_alive:
             raise ValueError("keep_alive must be a duration such as \"10m\"")
+        if (isinstance(max_steps, bool) or not isinstance(max_steps, int)
+                or not 1 <= max_steps <= MAX_STEPS_LIMIT):
+            raise ValueError(f"max_steps must be a whole number from 1 to {MAX_STEPS_LIMIT}")
+        self.max_steps = max_steps
         self.model = model
         self.nation_id = nation_id
         self.think = think
@@ -199,12 +245,14 @@ class OllamaLeader:
         """Tokens of the context kept for the reply (thinking included)."""
         return self.max_output_tokens
 
-    def context_for(self, system: str, user: str) -> int | None:
-        """The ``num_ctx`` for a prompt made of these two texts, or None if
-        none fits. Records the choice for later calls."""
+    def context_for(self, *texts: str, headroom: int = 0) -> int | None:
+        """The ``num_ctx`` for a prompt made of these texts (the system prompt
+        and the situation; in the tool loop also the tool definitions' JSON)
+        plus the reply allowance and ``headroom``, or None if none fits.
+        Records the choice for later calls."""
         if self.num_ctx is not None:
             return self.num_ctx
-        needed = estimate_prompt_tokens(system, user) + self.output_allowance()
+        needed = estimate_prompt_tokens(*texts) + self.output_allowance() + headroom
         key = self._context_key()
         with self._contexts_lock:
             size = pick_context(needed, self._contexts.get(key, 0))
@@ -250,6 +298,13 @@ class OllamaLeader:
         return body
 
     def take_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
+        if _memory(briefing):
+            return self._loop_turn(briefing, deadline_s)
+        return self._single_turn(briefing, deadline_s)
+
+    # -- memory off: one call ------------------------------------------------
+
+    def _single_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
         started = time.perf_counter()
         budget = request_budget(deadline_s)
         if budget is None:
@@ -345,16 +400,171 @@ class OllamaLeader:
             return missed(REASON_INVALID)
         return LeaderResult(orders=orders, latency_s=latency, usage=usage, cost_usd=0.0)
 
-    def _http_error(self, status: int, message: str, num_ctx: int,
-                    started: float) -> LeaderResult:
+    # -- memory on: the tool loop (contracts 8.6, 8.9) -----------------------
+
+    def loop_request(self, messages: list[dict], tools: list[dict], num_ctx: int) -> dict:
+        """The JSON body of one step of the tool loop: no ``format``."""
+        body = {
+            "model": self.model,
+            "messages": messages,
+            "tools": tools,
+            "stream": False,
+            "options": {
+                "num_ctx": num_ctx,
+                "num_predict": self.max_output_tokens,
+                "temperature": self.temperature,
+            },
+            "keep_alive": self.keep_alive,
+        }
+        if self._send_think:
+            body["think"] = self.think
+        return body
+
+    def _loop_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
+        started = time.perf_counter()
+        try:
+            session = ToolSession(briefing)
+        except Exception as err:   # a broken briefing; never raise
+            log.warning("ollama %s: tool session could not start: %r", self.model, err)
+            return LeaderResult(orders=None, missed_deadline=True,
+                                miss_reason=f"error: {type(err).__name__}", tool_log=[])
+        usage = _zero_usage()
+        steps = 0
+
+        def finish(orders: dict | None = None, reason: str | None = None) -> LeaderResult:
+            return LeaderResult(orders=orders, missed_deadline=orders is None,
+                                miss_reason=None if orders is not None else reason,
+                                latency_s=time.perf_counter() - started, usage=dict(usage),
+                                cost_usd=0.0, documents=session.documents(),
+                                tool_log=session.log(), steps=steps)
+
+        budget = request_budget(deadline_s)
+        if budget is None:
+            return finish(reason=REASON_TIMEOUT)
+        ends_at = started + budget
+        try:
+            system, user = briefing.static_text(), briefing.situation_text()
+        except Exception as err:
+            log.warning("ollama %s: briefing could not be rendered: %r", self.model, err)
+            return finish(reason=f"error: {type(err).__name__}")
+        tools = ollama_tools(_fog(briefing))
+        tools_json = json.dumps(tools)
+        # Chosen once for the whole turn: changing num_ctx mid-turn reloads the model.
+        num_ctx = self.context_for(system, user, tools_json, headroom=LOOP_HEADROOM_TOKENS)
+        if num_ctx is None:
+            log.warning("ollama %s: prompt of about %d tokens plus %d for the reply and %d of "
+                        "loop headroom fits none of %s", self.model,
+                        estimate_prompt_tokens(system, user, tools_json),
+                        self.output_allowance(), LOOP_HEADROOM_TOKENS, CONTEXT_SIZES)
+            return finish(reason=REASON_NO_FIT)
+
+        messages: list[dict] = [{"role": "system", "content": system},
+                                {"role": "user", "content": user}]
+        retried = False
+        while steps < self.max_steps:
+            remaining = ends_at - time.perf_counter()
+            if remaining <= 0:
+                return finish(reason=REASON_TIMEOUT)
+            body = self.loop_request(messages, tools, num_ctx)
+            step_started = time.perf_counter()
+            try:
+                status, raw = self._http("POST", "/api/chat",
+                                         json.dumps(body).encode("utf-8"), remaining)
+            except (_Aborted, TimeoutError, socket.timeout):
+                steps += 1
+                log.warning("ollama %s: no reply within %.1fs (step %d)", self.model,
+                            remaining, steps)
+                return finish(reason=REASON_TIMEOUT)
+            except (OSError, http.client.HTTPException) as err:
+                steps += 1
+                log.warning("ollama %s: request to %s failed: %r", self.model, self.host, err)
+                return finish(reason=f"error: cannot reach Ollama at {self.host}")
+            if status != 200:
+                message = _error_message(raw)
+                if (status == 400 and self._send_think and not retried
+                        and "think" in message.lower()):
+                    # Not a step: the request never reached the model.
+                    log.warning("ollama %s refused the think field (%s); retrying without it",
+                                self.model, message)
+                    self._send_think = False
+                    retried = True
+                    continue
+                steps += 1
+                return finish(reason=self._http_error_reason(status, message, num_ctx))
+            steps += 1
+            try:
+                reply = json.loads(raw)
+                if not isinstance(reply, dict):
+                    raise ValueError("not an object")
+            except ValueError:
+                log.warning("ollama %s: reply is not JSON: %r", self.model, raw[:200])
+                return finish(reason="error: Ollama sent an unreadable reply")
+            step_usage = _usage_of(reply)
+            usage["input_tokens"] += step_usage["input_tokens"]
+            usage["output_tokens"] += step_usage["output_tokens"]
+            prompt_tokens = step_usage["input_tokens"]
+            output_tokens = step_usage["output_tokens"]
+            done_reason = reply.get("done_reason")
+            message = reply.get("message") if isinstance(reply.get("message"), dict) else None
+            calls = _tool_calls(message)
+            thinking = message.get("thinking") if message else None
+            log.info("ollama %s for %s: step %d/%d, num_ctx %d, prompt %d (cached %s), "
+                     "output %d%s, done_reason %s, %.1fs, tools [%s]",
+                     self.model, self.nation_id, steps, self.max_steps, num_ctx, prompt_tokens,
+                     reply.get("prompt_eval_cached_count", "?"), output_tokens,
+                     f" (thinking {len(thinking)} chars)" if isinstance(thinking, str) and thinking
+                     else "", done_reason, time.perf_counter() - step_started,
+                     ", ".join(str(name)[:40] for name, _ in calls))
+
+            if prompt_tokens and prompt_tokens >= num_ctx - PROMPT_FIT_SLACK:
+                log.warning("ollama %s: prompt_eval_count %d is at the context limit %d; the "
+                            "prompt was cut", self.model, prompt_tokens, num_ctx)
+                self._grow_context(num_ctx)
+                return finish(reason=REASON_NO_FIT)
+            if (steps == 1 and prompt_tokens and prompt_tokens + self.output_allowance()
+                    + LOOP_HEADROOM_TOKENS > num_ctx):
+                # The estimate was low: give later turns their full room.
+                self._grow_context(num_ctx)
+            if done_reason == "length":
+                if prompt_tokens + output_tokens >= num_ctx - PROMPT_FIT_SLACK:
+                    self._grow_context(num_ctx)     # the context filled up, not num_predict
+                return finish(reason=REASON_TRUNCATED)
+
+            messages.append(_echoed(message))
+            last_is_next = steps == self.max_steps - 1
+            if not calls:
+                if steps < self.max_steps:
+                    text = REMINDER + (" " + LAST_STEP_NOTE if last_is_next else "")
+                    messages.append({"role": "user", "content": text})
+                continue
+            results: list[dict] = []
+            for name, args in calls:
+                outcome = session.call(name, args)
+                if outcome.orders is not None:
+                    return finish(orders=outcome.orders)   # later calls are skipped
+                results.append({"role": "tool",
+                                "tool_name": name if isinstance(name, str) else "",
+                                "content": outcome.text})
+            if last_is_next:
+                results[-1]["content"] += "\n\n" + LAST_STEP_NOTE
+            messages.extend(results)
+        return finish(reason=REASON_NO_ORDERS)
+
+    # -- misses ---------------------------------------------------------------
+
+    def _http_error_reason(self, status: int, message: str, num_ctx: int) -> str:
         log.warning("ollama %s: HTTP %d from %s: %s", self.model, status, self.host, message)
         lowered = message.lower()
         if status == 400 and "context" in lowered and ("longer" in lowered or "exceed" in lowered):
             self._grow_context(num_ctx)
-            return self._missed(REASON_NO_FIT, started)
+            return REASON_NO_FIT
         if status == 404:
-            return self._missed(f"error: model {self.model} not found in Ollama (404)", started)
-        return self._missed(f"error: Ollama HTTP error ({status})", started)
+            return f"error: model {self.model} not found in Ollama (404)"
+        return f"error: Ollama HTTP error ({status})"
+
+    def _http_error(self, status: int, message: str, num_ctx: int,
+                    started: float) -> LeaderResult:
+        return self._missed(self._http_error_reason(status, message, num_ctx), started)
 
     def _missed(self, reason: str, started: float) -> LeaderResult:
         return LeaderResult(orders=None, missed_deadline=True, miss_reason=reason,
@@ -435,6 +645,70 @@ def _error_message(raw: bytes) -> str:
     except ValueError:
         pass
     return raw[:200].decode("utf-8", "replace")
+
+
+def _parse_arguments(arguments: object) -> object:
+    """A tool call's arguments: an object as sent, or parsed from a JSON
+    string; a string that does not parse is passed through, so the tool
+    session reports it to the model."""
+    if isinstance(arguments, str):
+        try:
+            return json.loads(arguments)
+        except ValueError:
+            return arguments
+    return arguments
+
+
+def _tool_calls(message: dict | None) -> list[tuple[object, object]]:
+    """``(name, arguments)`` of every usable tool call in a reply message, in
+    order. Entries that are not ``{"function": {...}}`` are skipped; a name
+    that is not a string still goes to the tool session, which reports it."""
+    if not isinstance(message, dict):
+        return []
+    raw = message.get("tool_calls")
+    if not isinstance(raw, list):
+        return []
+    calls = []
+    for entry in raw:
+        function = entry.get("function") if isinstance(entry, dict) else None
+        if isinstance(function, dict):
+            calls.append((function.get("name"), _parse_arguments(function.get("arguments"))))
+    return calls
+
+
+def _echoed(message: dict | None) -> dict:
+    """The assistant message to send back: as it came, except that tool calls
+    Ollama would refuse (HTTP 400 for ``arguments`` that are not an object,
+    checked on 2026-12-05) are repaired in this copy. A missing message
+    becomes an empty assistant turn, so two user messages never follow each
+    other."""
+    if not isinstance(message, dict):
+        return {"role": "assistant", "content": ""}
+    raw = message.get("tool_calls")
+    if raw is None:
+        return message
+    if not isinstance(raw, list):
+        return {key: value for key, value in message.items() if key != "tool_calls"}
+    fixed, changed = [], False
+    for entry in raw:
+        function = entry.get("function") if isinstance(entry, dict) else None
+        if not isinstance(function, dict):
+            changed = True
+            continue
+        name, arguments = function.get("name"), function.get("arguments")
+        if not isinstance(name, str) or not isinstance(arguments, dict):
+            parsed = _parse_arguments(arguments)
+            function = {**function, "name": name if isinstance(name, str) else "",
+                        "arguments": parsed if isinstance(parsed, dict) else {}}
+            entry = {**entry, "function": function}
+            changed = True
+        fixed.append(entry)
+    if not changed:
+        return message
+    echoed = {key: value for key, value in message.items() if key != "tool_calls"}
+    if fixed:
+        echoed["tool_calls"] = fixed
+    return echoed
 
 
 def _count(value: object) -> int:

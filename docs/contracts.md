@@ -891,7 +891,7 @@ that times out inside the SDK reports no usage, so its cost cannot be counted.
 
 ### 6.9.2 Ollama leader (local models)
 
-`leaders.local.OllamaLeader(model, nation_id, *, host="http://127.0.0.1:11434", think=False, num_ctx=None, temperature=0.7, max_output_tokens=None, keep_alive="10m")`
+`leaders.local.OllamaLeader(model, nation_id, *, host="http://127.0.0.1:11434", think=False, num_ctx=None, temperature=0.7, max_output_tokens=None, keep_alive="10m", max_steps=5)`
 has `kind` `"ollama"`. A manifest leader object
 `{"kind": "ollama", "model": "qwen3.5:9b"}` may also carry `think`,
 `num_ctx`, `temperature`, `host` and `max_output_tokens`. Standard library
@@ -1452,8 +1452,13 @@ class ToolSession:
 - `/api/chat` with `tools` (`{"type": "function", "function": {"name",
   "description", "parameters"}}`), **no `format`** (Ollama ignores the tools
   when both are sent; checked on 2026-12-05), `think` as configured, and
-  `options` as now. Each reply's message goes back unchanged; each tool
-  result goes back as `{"role": "tool", "tool_name": ..., "content": ...}`.
+  `options` as now. Each reply's message goes back unchanged, except that in
+  the echoed copy string `arguments` are replaced by the parsed object (or
+  `{}`), because Ollama answers a string with HTTP 400; malformed tool-call
+  entries are dropped from the copy. `ToolSession` still gets the original
+  arguments. Each tool result goes back as
+  `{"role": "tool", "tool_name": ..., "content": ...}`; the last-step note is
+  appended to the last tool result's content (or to the reminder).
 - The context size is chosen once per turn, before the first step: the
   estimate of the system prompt, the situation and the tool definitions, plus
   the reply allowance, plus 2,048 tokens of headroom for the loop. It does

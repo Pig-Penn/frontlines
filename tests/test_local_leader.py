@@ -598,7 +598,8 @@ def test_a_full_game_against_the_fake_server(ollama, tmp_path, monkeypatch, caps
 
     monkeypatch.setattr(cli, "make_leader", via_fake)
     assert cli.main(["run", "--seed", "3", "--a", f"ollama:{MODEL}", "--b", "scripted:turtle",
-                     "--regions", "10", "--turns", "4", "--runs-dir", str(tmp_path)]) == 0
+                     "--regions", "10", "--turns", "4", "--runs-dir", str(tmp_path),
+                     "--no-memory"]) == 0
     out, err = capsys.readouterr()
     assert err == "" and out.isascii()
     lines = out.splitlines()
@@ -658,3 +659,430 @@ def test_the_format_follows_the_briefings_fog_setting(ollama, briefing, fog, sch
 def test_a_briefing_without_a_static_dict_uses_the_phase_1_format(ollama):
     leader(ollama).take_turn(SMALL, 60.0)
     assert ollama.body["format"] == ORDERS_JSON_SCHEMA
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: the tool loop with memory on (contracts 8.6, 8.9)
+# ---------------------------------------------------------------------------
+
+from dataclasses import replace as _replace          # noqa: E402
+
+from frontlines.leaders.local import (               # noqa: E402
+    LAST_STEP_NOTE,
+    LOOP_HEADROOM_TOKENS,
+    REMINDER,
+    ollama_tools,
+)
+from frontlines.leaders.tools import TOOL_NAMES      # noqa: E402
+
+WAR_PLAN = "Take r09 from the south."
+
+
+@pytest.fixture(scope="module")
+def memory_briefing():
+    run_dir = RunDir(FIXTURE)
+    turn = run_dir.read_turn(3)
+    settings = _replace(Settings.from_dict(run_dir.read_manifest()["settings"]), memory=True)
+    workspaces = {"ardenia": {"war plan": {"text": WAR_PLAN, "written_turn": 2}}}
+    return build_briefing(GameState.from_dict(turn["state"]), run_dir.load_map(),
+                          run_dir.load_catalog(), settings, "ardenia", turn["record"],
+                          turn.get("beliefs"), workspaces,
+                          lambda k: f"RECORD OF TURN {k}" if 1 <= k <= 3 else None)
+
+
+def call(name, args) -> dict:
+    return {"function": {"name": name, "arguments": args}}
+
+
+def tool_reply(*calls, content="", **extra) -> dict:
+    body = reply(content=content, **extra)
+    if calls:
+        body["message"]["tool_calls"] = list(calls)
+    return body
+
+
+def script(fake: FakeOllama, *outcomes) -> None:
+    """Answer chat requests in order: a dict is a 200 reply, a tuple is
+    ``(status, payload)``, "slow" hangs until the client leaves."""
+    queue = list(outcomes)
+
+    def answer(body):
+        outcome = queue.pop(0)
+        return (200, outcome) if isinstance(outcome, dict) else outcome
+    fake.chat = answer
+
+
+SUBMIT = call("submit_orders", ORDERS)
+
+
+def test_memory_off_makes_the_single_old_request(ollama, briefing):
+    assert briefing.static["memory"] is False
+    result = leader(ollama).take_turn(briefing, 60.0)
+    assert result.orders == ORDERS and len(ollama.requests) == 1
+    assert "tools" not in ollama.body and "format" in ollama.body
+    assert (result.steps, result.documents, result.tool_log) == (0, None, None)
+
+
+def test_a_read_write_submit_loop(ollama, memory_briefing):
+    script(ollama,
+           tool_reply(call("read_document", {"name": "war plan"})),
+           tool_reply(call("write_document", {"name": "war plan", "text": "Hold r09."})),
+           tool_reply(SUBMIT))
+    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    assert result.missed_deadline is False and result.miss_reason is None
+    assert result.orders == ORDERS
+    assert result.steps == 3 and len(ollama.requests) == 3
+    assert result.documents == {"war plan": "Hold r09."}
+    assert result.tool_log == [{"tool": "read_document", "name": "war plan"},
+                               {"tool": "write_document", "name": "war plan"},
+                               {"tool": "submit_orders"}]
+    assert result.usage["input_tokens"] == 3 * 3913 and result.usage["output_tokens"] == 3 * 215
+    assert result.cost_usd == 0.0 and result.latency_s > 0
+
+    for body in ollama.requests:
+        assert "format" not in body                     # Ollama ignores tools with format
+        assert [t["function"]["name"] for t in body["tools"]] == list(TOOL_NAMES)
+        assert all(t["type"] == "function" for t in body["tools"])
+        assert body["tools"] == ollama_tools(memory_briefing.static["fog"])
+        assert body["think"] is False and body["stream"] is False
+        assert body["options"]["num_predict"] == 1536
+    assert len({body["options"]["num_ctx"] for body in ollama.requests}) == 1
+
+    second = ollama.requests[1]["messages"]
+    assert second[0] == {"role": "system", "content": memory_briefing.static_text()}
+    assert second[1] == {"role": "user", "content": memory_briefing.situation_text()}
+    assert second[2] == tool_reply(call("read_document", {"name": "war plan"}))["message"]
+    assert second[3]["role"] == "tool" and second[3]["tool_name"] == "read_document"
+    assert WAR_PLAN in second[3]["content"] and "own note" in second[3]["content"]
+    assert len(second) == 4
+    third = ollama.requests[2]["messages"]
+    assert third[:4] == second and third[5]["tool_name"] == "write_document"
+    assert third[5]["content"].startswith("Replaced")
+
+
+def test_several_tool_calls_in_one_reply_and_calls_after_submit_are_skipped(
+        ollama, memory_briefing):
+    script(ollama, tool_reply(call("write_document", {"name": "log", "text": "T3: quiet."}),
+                              call("append_document", {"name": "log", "text": "r09 held."}),
+                              SUBMIT,
+                              call("write_document", {"name": "never", "text": "x"})))
+    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    assert result.orders == ORDERS and result.steps == 1 and len(ollama.requests) == 1
+    assert result.documents == {"log": "T3: quiet.\nr09 held.", "war plan": WAR_PLAN}
+    assert [entry["tool"] for entry in result.tool_log] == [
+        "write_document", "append_document", "submit_orders"]
+
+
+def test_arguments_sent_as_a_json_string_are_parsed(ollama, memory_briefing):
+    script(ollama,
+           tool_reply(call("write_document", json.dumps({"name": "notes", "text": "hi"})),
+                      call("read_document", "{not json")),
+           tool_reply(call("submit_orders", json.dumps(ORDERS))))
+    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    assert result.orders == ORDERS and result.steps == 2
+    assert result.documents["notes"] == "hi"
+    assert result.tool_log == [{"tool": "write_document", "name": "notes"},
+                               {"tool": "read_document", "error": True},
+                               {"tool": "submit_orders"}]
+    messages = ollama.requests[1]["messages"]
+    # Ollama refuses string arguments (HTTP 400), so the echoed copy holds objects.
+    echoed = messages[2]["tool_calls"]
+    assert echoed[0]["function"]["arguments"] == {"name": "notes", "text": "hi"}
+    assert echoed[1]["function"]["arguments"] == {}
+    assert messages[4]["tool_name"] == "read_document"
+    assert messages[4]["content"].startswith("Error:")
+
+
+def test_a_reply_without_a_tool_call_gets_the_reminder(ollama, memory_briefing):
+    script(ollama, reply(), tool_reply(SUBMIT))       # orders written as text first
+    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    assert result.orders == ORDERS and result.steps == 2
+    assert result.documents is None and result.tool_log == [{"tool": "submit_orders"}]
+    messages = ollama.requests[1]["messages"]
+    assert messages[2] == reply()["message"]
+    assert messages[3] == {"role": "user", "content": REMINDER}
+
+
+def test_running_out_of_steps_is_no_orders_and_keeps_the_documents(ollama, memory_briefing):
+    script(ollama, *[tool_reply(call("append_document", {"name": "log", "text": f"line {i}"}))
+                     for i in range(3)])
+    result = leader(ollama, max_steps=3).take_turn(memory_briefing, 60.0)
+    assert_missed(result, "no_orders")
+    assert result.steps == 3 and len(ollama.requests) == 3
+    assert result.documents["log"] == "line 0\nline 1\nline 2"
+    assert len(result.tool_log) == 3 and result.usage["input_tokens"] == 3 * 3913
+    # The last step's tool results carry the closing note; earlier ones do not.
+    assert not ollama.requests[1]["messages"][-1]["content"].endswith(LAST_STEP_NOTE)
+    last = ollama.requests[2]["messages"][-1]
+    assert last["role"] == "tool" and last["content"].endswith("\n\n" + LAST_STEP_NOTE)
+
+
+def test_replies_that_never_call_a_tool_are_no_orders(ollama, memory_briefing):
+    script(ollama, reply(content=""), reply(content="I will attack."))
+    result = leader(ollama, max_steps=2).take_turn(memory_briefing, 60.0)
+    assert_missed(result, "no_orders")
+    assert result.steps == 2 and result.documents is None and result.tool_log == []
+    assert ollama.requests[1]["messages"][-1] == {
+        "role": "user", "content": REMINDER + " " + LAST_STEP_NOTE}
+
+
+def test_a_single_step_loop(ollama, memory_briefing):
+    script(ollama, tool_reply(SUBMIT))
+    result = leader(ollama, max_steps=1).take_turn(memory_briefing, 60.0)
+    assert result.orders == ORDERS and result.steps == 1
+    assert len(ollama.requests[0]["messages"]) == 2
+
+
+def test_a_truncated_reply_mid_loop(ollama, memory_briefing):
+    script(ollama, tool_reply(call("write_document", {"name": "a", "text": "b"})),
+           tool_reply(content='{"unit_orders": [', done_reason="length", eval_count=1536))
+    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    assert_missed(result, "truncated")
+    assert result.steps == 2 and result.documents["a"] == "b"
+    assert result.usage["output_tokens"] == 215 + 1536
+
+
+def test_an_http_error_on_step_two_keeps_step_ones_usage(ollama, memory_briefing):
+    script(ollama, tool_reply(call("write_document", {"name": "a", "text": "b"})),
+           (500, {"error": "llama runner process has terminated"}))
+    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    assert_missed(result, "error: Ollama HTTP error (500)")
+    assert result.steps == 2
+    assert result.usage["input_tokens"] == 3913 and result.usage["output_tokens"] == 215
+    assert result.documents == {"a": "b", "war plan": WAR_PLAN}
+    assert result.tool_log == [{"tool": "write_document", "name": "a"}]
+
+
+def test_a_server_gone_mid_loop_is_an_error(ollama, memory_briefing):
+    bot = leader(ollama)
+
+    def then_stop(body):
+        ollama.chat = lambda body: (_ for _ in ()).throw(ConnectionError())
+        return 200, tool_reply(call("write_document", {"name": "a", "text": "b"}))
+    ollama.chat = then_stop
+    result = bot.take_turn(memory_briefing, 60.0)
+    assert result.missed_deadline is True and result.steps == 2
+    assert result.documents["a"] == "b"
+
+
+def test_a_slow_step_times_out_with_the_documents_kept(ollama, memory_briefing):
+    script(ollama, tool_reply(call("write_document", {"name": "a", "text": "b"})), "slow")
+    started = time.monotonic()
+    result = leader(ollama).take_turn(memory_briefing, 2.5)
+    assert time.monotonic() - started < 2.5
+    assert_missed(result, "timeout")
+    assert result.steps == 2 and result.documents["a"] == "b"
+    assert result.usage["input_tokens"] == 3913
+    assert ollama.disconnected.wait(3)
+
+
+def test_no_time_for_any_step(ollama, memory_briefing):
+    result = leader(ollama).take_turn(memory_briefing, 1.2)
+    assert_missed(result, "timeout")
+    assert (result.steps, result.documents, result.tool_log) == (0, None, [])
+    assert ollama.requests == []
+
+
+def test_malformed_and_unknown_tool_calls(ollama, memory_briefing):
+    first = tool_reply(content="hmm")
+    first["message"]["tool_calls"] = "oops"
+    script(ollama, first, tool_reply(42, {"nofunction": 1}),
+           tool_reply(call("launch_missiles", {"target": "r09"}), call(None, {})),
+           tool_reply(SUBMIT))
+    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    assert result.orders == ORDERS and result.steps == 4
+    assert result.tool_log == [{"tool": "launch_missiles", "error": True},
+                               {"tool": "None", "error": True},
+                               {"tool": "submit_orders"}]
+    second, third, fourth = (ollama.requests[i]["messages"] for i in (1, 2, 3))
+    assert "tool_calls" not in second[2] and second[3] == {"role": "user", "content": REMINDER}
+    assert "tool_calls" not in third[4] and third[5]["content"] == REMINDER
+    assert [m.get("tool_name") for m in fourth[6:]] == [None, "launch_missiles", ""]
+    assert fourth[6]["tool_calls"][1]["function"] == {"name": "", "arguments": {}}
+    assert "no tool named" in fourth[7]["content"]
+
+
+def test_a_missing_message_becomes_an_empty_assistant_turn(ollama, memory_briefing):
+    empty = reply()
+    del empty["message"]
+    script(ollama, empty, tool_reply(SUBMIT))
+    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    assert result.orders == ORDERS
+    assert ollama.requests[1]["messages"][2:] == [
+        {"role": "assistant", "content": ""}, {"role": "user", "content": REMINDER}]
+
+
+def test_an_unreadable_reply_mid_loop(ollama, memory_briefing):
+    script(ollama, (200, b"<html>proxy</html>"))
+    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    assert_missed(result, "error: Ollama sent an unreadable reply")
+    assert result.steps == 1
+
+
+def test_a_failed_submit_can_be_retried(ollama, memory_briefing):
+    script(ollama, tool_reply(call("submit_orders", ["not", "an", "object"])),
+           tool_reply(SUBMIT))
+    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    assert result.orders == ORDERS and result.steps == 2
+    assert result.tool_log == [{"tool": "submit_orders", "error": True},
+                               {"tool": "submit_orders"}]
+
+
+def test_the_think_retry_works_in_the_loop(ollama, memory_briefing):
+    def picky(body):
+        if "think" in body:
+            return 400, {"error": f'"{MODEL}" does not support thinking'}
+        return 200, tool_reply(SUBMIT)
+    ollama.chat = picky
+    bot = leader(ollama)
+    result = bot.take_turn(memory_briefing, 60.0)
+    assert result.orders == ORDERS and result.steps == 1       # the refused call is no step
+    assert len(ollama.requests) == 2 and "think" not in ollama.body
+    bot.take_turn(memory_briefing, 60.0)
+    assert len(ollama.requests) == 3 and "think" not in ollama.body
+
+
+class MemoryTextBriefing(TextBriefing):
+    """A memory-on briefing of chosen sizes, for the loop's context size."""
+
+    def __init__(self, static_chars: int, situation_chars: int = 100):
+        super().__init__(static_chars, situation_chars)
+        self.static_text_value = self.static
+        self.static = {"memory": True, "fog": False}
+        self.turn = 3
+        self.documents = {}
+        self.history = None
+
+    def static_text(self) -> str:
+        return self.static_text_value
+
+
+def test_the_loop_context_counts_the_tools_and_headroom_and_holds_for_the_turn(ollama):
+    small = MemoryTextBriefing(12000)
+    system, user = small.static_text(), small.situation_text()
+    tools = json.dumps(ollama_tools(False))
+    # This size needs both the tool definitions and the headroom to pass 8192.
+    assert estimate_prompt_tokens(system, user) + 1536 + LOOP_HEADROOM_TOKENS <= 8192
+    assert estimate_prompt_tokens(system, user, tools) + 1536 <= 8192
+    assert estimate_prompt_tokens(system, user, tools) + 1536 + LOOP_HEADROOM_TOKENS > 8192
+
+    # Step 1's real prompt shows the estimate was low: the context grows, but
+    # only for later turns; step 2 keeps the turn's size.
+    script(ollama, tool_reply(call("write_document", {"name": "a", "text": "b"}),
+                              prompt_eval_count=16000),
+           tool_reply(SUBMIT))
+    bot = leader(ollama)
+    assert bot.take_turn(small, 60.0).orders == ORDERS
+    assert [b["options"]["num_ctx"] for b in ollama.requests] == [16384, 16384]
+    script(ollama, tool_reply(SUBMIT))
+    bot.take_turn(small, 60.0)
+    assert ollama.body["options"]["num_ctx"] == 32768
+
+    # The memory-off call of the same texts still fits 8192.
+    OllamaLeader._contexts.clear()
+    leader(ollama).take_turn(TextBriefing(12000), 60.0)
+    assert ollama.body["options"]["num_ctx"] == 8192
+
+
+def test_a_prompt_that_did_not_fit_ends_the_loop_and_grows_the_context(ollama):
+    small = MemoryTextBriefing(4000)
+    bot = leader(ollama)
+    script(ollama, (400, {"error": "the prompt is longer than the context length currently "
+                                   "available to the model"}))
+    result = bot.take_turn(small, 60.0)
+    assert_missed(result, REASON_NO_FIT)
+    assert result.steps == 1 and ollama.body["options"]["num_ctx"] == 8192
+    script(ollama, tool_reply(call("read_document", {"name": "x"})),
+           tool_reply(prompt_eval_count=16384 - 2))       # a prompt cut by an older server
+    result = bot.take_turn(small, 60.0)
+    assert_missed(result, REASON_NO_FIT)
+    assert result.steps == 2 and result.usage["input_tokens"] == 3913 + 16382
+    assert [b["options"]["num_ctx"] for b in ollama.requests[-2:]] == [16384, 16384]
+    script(ollama, tool_reply(SUBMIT))
+    bot.take_turn(small, 60.0)
+    assert ollama.body["options"]["num_ctx"] == 32768
+
+
+def test_a_loop_too_big_for_any_context_sends_nothing(ollama):
+    result = leader(ollama).take_turn(MemoryTextBriefing(85000), 60.0)
+    assert_missed(result, REASON_NO_FIT)
+    assert result.steps == 0 and ollama.requests == []
+
+
+def test_an_explicit_num_ctx_is_used_in_the_loop(ollama):
+    script(ollama, tool_reply(SUBMIT))
+    leader(ollama, num_ctx=8192).take_turn(MemoryTextBriefing(12000), 60.0)
+    assert ollama.body["options"]["num_ctx"] == 8192
+
+
+@pytest.mark.parametrize("value", [0, 21, -1, True, "5", 2.5, None])
+def test_max_steps_must_be_a_whole_number_from_1_to_20(ollama, value):
+    with pytest.raises(ValueError, match="max_steps"):
+        leader(ollama, max_steps=value)
+
+
+def test_max_steps_default_and_make_leader_pass_through(ollama):
+    assert leader(ollama).max_steps == 5
+    assert leader(ollama, max_steps=1).max_steps == 1
+    assert leader(ollama, max_steps=20).max_steps == 20
+    built = make_leader({"kind": "ollama", "model": MODEL, "host": ollama.host,
+                         "max_steps": 7}, "valmark", 7)
+    assert built.max_steps == 7
+    with pytest.raises(ValueError, match="max_steps"):
+        make_leader({"kind": "ollama", "model": MODEL, "host": ollama.host,
+                     "max_steps": 0}, "valmark", 7)
+
+
+def test_a_full_game_with_memory_against_the_fake_server(ollama, tmp_path, monkeypatch, capsys):
+    """Runner, CLI and leader with memory on: each turn writes a note, then submits."""
+    from frontlines import cli
+
+    def play(body):
+        messages = body["messages"]
+        if messages[-1]["role"] == "tool":
+            return 200, tool_reply(call("submit_orders", {
+                "unit_orders": [], "builds": [], "commentary": "Holding the line."}))
+        turn = sum(1 for m in messages if m["role"] == "user")
+        return 200, tool_reply(call("append_document",
+                                    {"name": "diary", "text": f"step from {turn} user msgs"}))
+    ollama.chat = play
+
+    def via_fake(spec, nation_id, seed):
+        if spec.get("kind") == "ollama":
+            spec = dict(spec, host=ollama.host)
+        return make_leader(spec, nation_id, seed)
+
+    monkeypatch.setattr(cli, "make_leader", via_fake)
+    assert cli.main(["run", "--seed", "3", "--a", f"ollama:{MODEL}", "--b", "scripted:turtle",
+                     "--regions", "10", "--turns", "3", "--runs-dir", str(tmp_path)]) == 0
+    capsys.readouterr()
+    run_dir = RunDir(tmp_path / "seed3-qwen3.5-9b-vs-turtle")
+    assert run_dir.read_manifest()["status"] == "finished"
+    turn = run_dir.read_turn(3)
+    record = turn["record"]["leaders"]["ardenia"]
+    assert record["missed_deadline"] is False and record["commentary"] == "Holding the line."
+    assert record["steps"] == 2
+    assert record["tool_calls"] == [{"tool": "append_document", "name": "diary"},
+                                    {"tool": "submit_orders"}]
+    assert record["usage"]["input_tokens"] == 2 * 3913
+    diary = turn["workspaces"]["ardenia"]["diary"]
+    assert diary["text"].count("\n") == 2 and diary["written_turn"] == 3
+    assert len(ollama.requests) == 6
+    assert all("format" not in body for body in ollama.requests)
+
+
+@pytest.mark.skipif(os.environ.get("FRONTLINES_OLLAMA_LIVE") != "1",
+                    reason="set FRONTLINES_OLLAMA_LIVE=1 to run against a real Ollama server")
+def test_live_tool_loop_against_ollama(memory_briefing):
+    model = os.environ.get("FRONTLINES_OLLAMA_MODEL", MODEL)
+    result = OllamaLeader(model, "ardenia").take_turn(memory_briefing, 300.0)
+    print(f"\nlive loop: {result.steps} steps, {result.latency_s:.1f}s, "
+          f"prompt {result.usage['input_tokens']}, output {result.usage['output_tokens']}, "
+          f"tools {result.tool_log}, documents {result.documents}, miss {result.miss_reason}")
+    if result.miss_reason == "truncated":
+        # Seen in about one turn in four on 2026-12-05: without `format` the
+        # model may spend its whole reply allowance on prose.
+        pytest.xfail("the model used its reply allowance on prose")
+    assert result.missed_deadline is False, result.miss_reason
+    assert isinstance(result.orders, dict) and 1 <= result.steps <= 5
+    assert result.tool_log and result.tool_log[-1] == {"tool": "submit_orders"}
