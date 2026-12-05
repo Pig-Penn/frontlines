@@ -9,8 +9,9 @@ one ``messages.create`` request:
 - ``messages``: one user turn holding ``briefing.situation_text()``.
 - ``output_config``: the effort level from the constructor (always sent: the
   default differs between models) and a JSON-schema output format built from
-  ``orders.orders_schema(fog)`` (phase 1's schema with fog off, the one
-  with ``recon`` and ``message`` with fog on), so the reply is one JSON object.
+  ``orders.orders_schema(fog, economy)`` (phase 1's schema with fog off, the
+  one with ``recon`` and ``message`` with fog on, plus ``construct`` with the
+  economy on), so the reply is one JSON object.
 - ``thinking``: ``{"type": "adaptive"}``, accepted by Claude Haiku 5.5,
   Sonnet 5.5, Opus 5.5 and Fable 5.2. No disabled thinking, thinking budget,
   sampling parameters, prefill, betas or server-side fallbacks: each of those
@@ -29,7 +30,7 @@ With memory on the leader plays a turn as a tool loop of at most ``max_steps``
 calls (contracts 8.6 and 8.8). Every call carries the same ``system``,
 ``thinking`` and effort as above, plus:
 
-- ``tools``: ``tools.tool_specs(fog)`` in ``TOOL_NAMES`` order, each with
+- ``tools``: ``tools.tool_specs(fog, economy)`` in ``TOOL_NAMES`` order, each with
   ``"strict": true``, and ``tool_choice`` ``{"type": "auto"}`` (a forced
   choice is a 400 on several current models). No ``output_config.format``:
   orders arrive only as ``submit_orders`` arguments.
@@ -99,6 +100,13 @@ def _fog(briefing: Briefing) -> bool:
     """Whether the game has fog of war (the briefing's static ``fog``)."""
     static = getattr(briefing, "static", None)
     return isinstance(static, dict) and bool(static.get("fog"))
+
+
+def _economy(briefing: Briefing) -> bool:
+    """Whether the game has the economy (the briefing's static ``economy``;
+    absent means off)."""
+    static = getattr(briefing, "static", None)
+    return isinstance(static, dict) and bool(static.get("economy", False))
 
 
 class MissingCredentialsError(ValueError):
@@ -219,7 +227,7 @@ class ClaudeLeader:
             "output_config": {
                 "effort": self.effort,
                 "format": {"type": "json_schema",
-                           "schema": orders_schema(_fog(briefing))},
+                           "schema": orders_schema(_fog(briefing), _economy(briefing))},
             },
             "timeout": timeout,
         }
@@ -302,7 +310,8 @@ class ClaudeLeader:
         try:
             # Built once: the tools render before the system prompt, so they
             # must be byte-identical on every step for the cache to hold.
-            tools = [{**spec, "strict": True} for spec in tool_specs(_fog(briefing))]
+            tools = [{**spec, "strict": True}
+                     for spec in tool_specs(_fog(briefing), _economy(briefing))]
             first: str | list = briefing.situation_text()
             if self.max_steps == 1:      # no tool results will carry the note
                 first = [{"type": "text", "text": first},

@@ -12,7 +12,7 @@ the model in tool results, labelled as its own note.
 
 ``submit_orders`` passes the orders on raw, with one leniency: a top-level
 value of an orders key whose schema type is array or object (``unit_orders``,
-``builds``, ``recon``) that is a string holding JSON for a list or an object
+``builds``, ``recon``, ``construct``) that is a string holding JSON for a list or an object
 is replaced by the parsed value (qwen3.5:9b once sent ``unit_orders`` as such
 a string, on 2026-12-05). A string that does not parse cleanly is recovered in
 this order: (a) if the arguments object has exactly one key, the text
@@ -25,6 +25,11 @@ value that is still a string is logged as one warning (the key and its first
 200 characters) and left as it came. It never raises. Strings such as
 ``commentary`` and ``message`` are never touched; everything else is left for
 ``validate_orders``.
+
+Phase 4 stage A: ``tool_specs(fog, economy)`` gives ``submit_orders`` the
+schema ``orders_schema(fog, economy)``, and a session takes the economy flag
+from ``briefing.static["economy"]`` (absent means off), so ``construct`` is
+recovered like the other array sections.
 """
 
 from __future__ import annotations
@@ -95,15 +100,16 @@ def _specs_without_orders() -> list[dict]:
     ]
 
 
-def tool_specs(fog: bool) -> list[dict]:
+def tool_specs(fog: bool, economy: bool = False) -> list[dict]:
     """``[{"name", "description", "input_schema"}]`` in ``TOOL_NAMES`` order,
-    the same on every call (a fresh copy each time)."""
+    the same on every call (a fresh copy each time). ``submit_orders`` takes
+    ``orders_schema(fog, economy)``."""
     specs = copy.deepcopy(_specs_without_orders())   # the name schema is shared within
     specs.append({
         "name": "submit_orders",
         "description": "Send your orders for this turn and end your turn. Takes the orders "
                        "object described under ORDERS FORMAT. Call it exactly once, last.",
-        "input_schema": copy.deepcopy(orders_schema(bool(fog))),
+        "input_schema": copy.deepcopy(orders_schema(bool(fog), bool(economy))),
     })
     return specs
 
@@ -210,7 +216,8 @@ class ToolSession:
                     self._written[name] = written
         self._docs = dict(self._original)
         self._log: list[dict] = []
-        self._structured_keys = _structured_keys(orders_schema(bool(static.get("fog"))))
+        self._structured_keys = _structured_keys(
+            orders_schema(bool(static.get("fog")), bool(static.get("economy", False))))
 
     @staticmethod
     def _limit(value: object, default: int) -> int:

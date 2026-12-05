@@ -393,3 +393,55 @@ def test_the_log_lists_every_call_in_order():
     ]
     session.log().clear()
     assert len(session.log()) == 8                  # log() returns a copy
+
+
+# ---------------------------------------------------------------------------
+# Phase 4 stage A: construct (contracts 10.5)
+# ---------------------------------------------------------------------------
+
+CONSTRUCT = [{"building": "fort", "region": "r05"}]
+
+
+def test_specs_take_the_economy_flag():
+    for fog in (True, False):
+        assert tool_specs(fog)[-1]["input_schema"] == orders_schema(fog)
+        assert tool_specs(fog, economy=False)[-1]["input_schema"] == orders_schema(fog)
+        specs = tool_specs(fog, economy=True)
+        assert specs[-1]["input_schema"] == orders_schema(fog, economy=True)
+        assert "construct" in specs[-1]["input_schema"]["properties"]
+        assert [s["name"] for s in specs] == list(TOOL_NAMES)
+
+
+@pytest.mark.parametrize("fog", [True, False])
+def test_economy_specs_suit_strict_tool_use_and_ollama(fog):
+    for spec in tool_specs(fog, economy=True):
+        for path, node in _walk(spec["input_schema"]):
+            if isinstance(node, dict):
+                assert not CONSTRAINT_KEYWORDS & set(node), path
+                if node.get("type") == "object" or "properties" in node:
+                    assert node.get("additionalProperties") is False, path
+                    assert node.get("required") == list(node.get("properties", {})), path
+
+
+def test_submit_orders_recovers_construct_sent_as_a_string():
+    economy = briefing()
+    economy.static["economy"] = True
+    sent = {"unit_orders": [], "builds": [], "recon": [],
+            "construct": json.dumps(CONSTRUCT), "message": None, "commentary": ""}
+    outcome = ToolSession(economy).call("submit_orders", sent)
+    assert outcome.orders["construct"] == CONSTRUCT
+    # With trailing junk, the leading list is kept.
+    outcome = ToolSession(economy).call("submit_orders",
+                                        {"builds": [], "construct": json.dumps(CONSTRUCT) + " ok"})
+    assert outcome.orders == {"builds": [], "construct": CONSTRUCT}
+    # Swallowed into the one string of the first key, construct included.
+    live = json.dumps(UNIT_ORDERS) + ', "construct": ' + json.dumps(CONSTRUCT) + "}"
+    outcome = ToolSession(economy).call("submit_orders", {"unit_orders": live})
+    assert outcome.orders == {"unit_orders": UNIT_ORDERS, "construct": CONSTRUCT}
+    # Without the economy (absent or false), construct is not an orders key.
+    for static_economy in (None, False):
+        plain = briefing()
+        if static_economy is not None:
+            plain.static["economy"] = static_economy
+        outcome = ToolSession(plain).call("submit_orders", {"construct": json.dumps(CONSTRUCT)})
+        assert outcome.orders == {"construct": json.dumps(CONSTRUCT)}

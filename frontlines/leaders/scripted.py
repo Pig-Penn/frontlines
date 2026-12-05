@@ -89,6 +89,48 @@ leader object itself still holds nothing between turns.
 - The leader returns its whole set of documents only when the log changed,
   else ``None``. With memory or fog off it returns no documents and plays
   exactly as before.
+
+Economy (phase 4 stage A, contracts 10.10). Only when ``static["economy"]``
+is true; with it off nothing below runs, the orders have no ``construct`` key
+and every decision (and random draw) is exactly as before.
+
+- No unit cap: ``unit_cap`` is ``None``, so builds stop only for points, city
+  room or men. A unit costs its ``manpower`` from the nation's men; when the
+  men cannot pay for the type drawn, the draw is made again among the types
+  they can pay for, and builds stop when there are none. Being short of men
+  is not being short of money: like a full city it leaves points the builds
+  cannot use, which recon and then buildings may take.
+- Buildings (``construct``): paid after builds and recon, from the points
+  left minus a reserve, and only when the builds were not held back by money.
+  The reserve is what next turn's units would cost beyond next turn's income:
+  ``n * avg_cost - income``, where ``n`` is how many units of the strategy's
+  weighted-average men cost the men left plus ``manpower_income`` would pay
+  for (at most 3), and ``avg_cost`` the weighted-average point cost. Each
+  strategy has an ordered wish list; an item is taken when it is affordable
+  and valid (own region, no construction queued or chosen there this turn,
+  level below ``max_level``):
+
+  - turtle: a fort on each border region, most threatened first (ties by
+    id), then on the capital, then on its own neighbours by id.
+  - balanced: rail along the own path from the capital to the main front
+    region (the border region nearest the enemy capital, then nearest its
+    own, then by id), then from the capital to each threatened border region
+    (most threatened first), always outward from the capital so the railed
+    regions stay joined; then factories inland: own regions off the border,
+    farthest from the enemy first (then most production, then id), skipping
+    a region on a rail chain until its rail is built.
+  - aggressor: only the rail chain to the main front region.
+- Rail: after the plan, its moves are checked in unit-id order as the engine
+  does (contracts 10.6 step 2). A unit sent toward an own region whose
+  walking route would cross enemy land (so it was given only the first own
+  step) is sent straight to that region when both regions have rail, are
+  joined through own railed regions, a rail slot is left
+  (``rail_moves_per_turn``) and the region has room by the units in it at
+  that moment. Every other move that qualifies takes a slot as the engine
+  would give it one.
+- Attack odds multiply the defenders' power by the fort multiplier
+  (``defense_mult_per_level ** level`` over the kinds in the static
+  ``buildings`` table) of a target whose buildings the situation shows.
 """
 
 from __future__ import annotations
@@ -361,6 +403,21 @@ class _Planner:
         self.short_of_money = False
         self.recon_targets: list[str] = []
 
+        # Economy (contracts 10.10); every key is read only when it is on.
+        self.economy = bool(static.get("economy"))
+        self.building_types: dict = {}
+        self.known_buildings: dict = {}
+        self.railed: set[str] = set()
+        self.walk_goal: dict[str, str] = {}   # unit id -> goal it was sent toward a step at a time
+        self.rail_moved: list[str] = []
+        self.men_left = 0
+        self.constructions: list[tuple[str, str]] = []
+        if self.economy:
+            self.building_types = static.get("buildings") or {}
+            self.known_buildings = sit.get("buildings") or {}
+            self.railed = {r for r in self.my_regions
+                           if (self.known_buildings.get(r) or {}).get("rail", 0) > 0}
+
     # -- beliefs (fog of war) -----------------------------------------------
 
     def _believed_enemy_units(self) -> list[dict]:
@@ -465,10 +522,13 @@ class _Planner:
         if not own:
             return False
         route = self._engine_route(unit["region"], goal)
+        self.walk_goal.pop(unit_id, None)
         if route is not None and all(self.owners.get(r) == self.me for r in route):
             target = goal
         else:
             target = own[0]
+            if self.economy:
+                self.walk_goal[unit_id] = goal   # rail may carry it there (_settle_rail)
         self.desired[unit_id] = {"type": "move", "target": target}
         self.occupancy[unit["region"]] -= 1
         self.occupancy[goal] += 1
@@ -520,6 +580,8 @@ class _Planner:
         flank = 1 + self.rules.get("flank_bonus", 0) * (origins - 1)
         p_att = sum(self._attack_value(u, target) for u in attackers) * flank
         p_def = sum(self._defense_value(u, target) for u in defenders)
+        if self.economy:
+            p_def = p_def * self._fort_mult(target)
         s_att = sum(u["strength"] for u in attackers)
         s_def = sum(u["strength"] for u in defenders)
         scale = self.rules.get("damage_scale", 0.35)
@@ -530,6 +592,18 @@ class _Planner:
         t_att = lose * s_att / (p_def * scale) if p_def > 0 else float("inf")
         rounds = self.rules.get("battle_rounds", 4) * 0.9
         return min(t_att, rounds) / t_def if t_def > 0 else float("inf")
+
+    def _fort_mult(self, region_id: str) -> float:
+        """The defence multiplier of a region's known buildings (contracts
+        10.2 ``fort_multiplier``, from the briefing's tables): the product of
+        ``defense_mult_per_level ** level``; 1.0 when nothing is known."""
+        result = 1.0
+        known = self.known_buildings.get(region_id) or {}
+        for kind in sorted(known):
+            info = self.building_types.get(kind)
+            if isinstance(info, dict):
+                result *= info.get("defense_mult_per_level", 1.0) ** known[kind]
+        return result
 
     # -- plan ---------------------------------------------------------------
 
@@ -548,14 +622,21 @@ class _Planner:
         self._reserves(free)
         for uid in self.units:
             self.desired.setdefault(uid, {"type": "hold"})
+        if self.economy:
+            self._settle_rail()
         builds = self._builds()
         if self.fog:
             self.recon_targets = self._recon()
+        if self.economy:
+            self.constructions = self._constructions()
         orders = {
             "unit_orders": self._unit_orders(),
             "builds": builds,
             "commentary": self._commentary(builds),
         }
+        if self.economy:
+            orders["construct"] = [{"building": kind, "region": r}
+                                   for kind, r in self.constructions]
         if self.fog:
             orders["recon"] = [{"region": r} for r in self.recon_targets]
             orders["message"] = self._message()
@@ -757,20 +838,75 @@ class _Planner:
                     defense[r] += self._defense_value(self.units[uid], r)
                     break
 
+    # -- rail (economy) -----------------------------------------------------
+
+    def _rail_reach(self, start: str) -> set[str]:
+        """Own railed regions joined to ``start`` through own railed regions
+        (``start`` included); empty when ``start`` has no rail."""
+        if start not in self.railed:
+            return set()
+        seen = {start}
+        queue = deque([start])
+        while queue:
+            current = queue.popleft()
+            for n in self.regions[current]["neighbors"]:
+                if n in self.railed and n not in seen:
+                    seen.add(n)
+                    queue.append(n)
+        return seen
+
+    def _settle_rail(self) -> None:
+        """Mirror the engine's rail step (contracts 10.6 step 2) over the
+        planned orders, in unit-id order: a move between two joined railed
+        regions takes a slot if one is left and the target has room at that
+        moment. A unit sent a step at a time toward a farther own region goes
+        straight there instead when rail can carry it."""
+        if not self.railed:
+            return
+        limit = int(self.rules.get("rail_moves_per_turn", 4))
+        present = {r: len(ids) for r, ids in self.mine_in.items()}
+        for u in self.b.situation.get("enemy_units") or ():
+            present[u["region"]] = present.get(u["region"], 0) + 1
+        reach: dict[str, set[str]] = {}
+        for uid in sorted(self.units, key=unit_sort_key):
+            if len(self.rail_moved) >= limit:
+                break
+            want = self.desired.get(uid) or {}
+            if want.get("type") != "move":
+                continue
+            origin = self.units[uid]["region"]
+            if origin not in reach:
+                reach[origin] = self._rail_reach(origin)
+            joined = reach[origin]
+
+            def fits(r: str) -> bool:
+                return (r != origin and r in joined
+                        and present.get(r, 0) < self.regions[r]["capacity"])
+
+            goal = self.walk_goal.get(uid)
+            if goal is not None and fits(goal):
+                want["target"] = goal
+            elif not fits(want.get("target")):
+                continue
+            present[origin] = present.get(origin, 0) - 1
+            present[want["target"]] = present.get(want["target"], 0) + 1
+            self.rail_moved.append(uid)
+
     # -- builds -------------------------------------------------------------
 
     def _builds(self) -> list[dict]:
         sit = self.b.situation
         points = sit["nations"].get(self.me, {}).get("production_points", 0)
         income = sit["nations"].get(self.me, {}).get("income", 0)
-        room = sit["unit_cap"]["room"]
+        cap = sit.get("unit_cap")
+        room = cap["room"] if isinstance(cap, dict) else float("inf")   # None: no cap (economy)
+        men = 0
+        if self.economy:
+            men = sit["nations"].get(self.me, {}).get("manpower") or 0
         queued_in: dict[str, int] = {}
         for item in sit["build_queue"]:
             queued_in[item["region"]] = queued_in.get(item["region"], 0) + 1
-        enemy_dist = {}
-        for r in self.enemy_regions:
-            for region_id, d in self._hops(r).items():
-                enemy_dist[region_id] = min(d, enemy_dist.get(region_id, 99))
+        enemy_dist = self._enemy_dist()
         cities = sorted((r for r in self.my_regions if self.regions[r]["city"]),
                         key=lambda r: (enemy_dist.get(r, 99), r))
         space = {r: self.regions[r]["capacity"] - self.occupancy[r] - queued_in.get(r, 0)
@@ -782,23 +918,32 @@ class _Planner:
             city = next((r for r in cities if space[r] > 0), None)
             if city is None:
                 break
-            choice = self._weighted(pool)
+            options = pool
+            if self.economy:
+                # Men are a limit like city room, not like money (10.10).
+                options = [(t, w) for t, w in pool if self._men_cost(t) <= men]
+                if not options:
+                    break
+            choice = self._weighted(options)
             cost = self.types[choice]["cost"]
             if cost > points:
                 self.short_of_money = True
                 if cost <= points + income:
                     break   # save up for it
-                affordable = [(t, w) for t, w in pool if self.types[t]["cost"] <= points]
+                affordable = [(t, w) for t, w in options if self.types[t]["cost"] <= points]
                 if not affordable:
                     break
                 self.short_of_money = False
                 choice = self._weighted(affordable)
                 cost = self.types[choice]["cost"]
             points -= cost
+            if self.economy:
+                men -= self._men_cost(choice)
             room -= 1
             space[city] -= 1
             bought.append((choice, city))
         self.points_left = points
+        self.men_left = men
         merged: list[dict] = []
         for unit_type, city in bought:
             if merged and merged[-1]["unit_type"] == unit_type and merged[-1]["region"] == city:
@@ -815,6 +960,113 @@ class _Planner:
             if pick < 0:
                 return unit_type
         return pool[-1][0]
+
+    def _enemy_dist(self) -> dict[str, int]:
+        """Hops from each region to the nearest enemy region."""
+        enemy_dist: dict[str, int] = {}
+        for r in sorted(self.enemy_regions):
+            for region_id, d in self._hops(r).items():
+                enemy_dist[region_id] = min(d, enemy_dist.get(region_id, 99))
+        return enemy_dist
+
+    def _men_cost(self, unit_type: str) -> int:
+        return int(self.types[unit_type].get("manpower", 0) or 0)
+
+    # -- buildings (economy) ------------------------------------------------
+
+    def _unit_reserve(self) -> int:
+        """Points kept back for next turn's units: ``n * avg_cost - income``,
+        where ``n`` (at most 3) is how many units of the build mix's
+        weighted-average men cost next turn's men will pay for."""
+        nation = self.b.situation["nations"].get(self.me, {})
+        men_next = self.men_left + (nation.get("manpower_income") or 0)
+        income = nation.get("income") or 0
+        weights = dict(self.style.build_weights)
+        pool = [(t, weights.get(t, 1)) for t in sorted(self.types) if weights.get(t, 1) > 0]
+        total = sum(w for _, w in pool)
+        if total <= 0:
+            return 0
+        avg_cost = -(-sum(w * self.types[t]["cost"] for t, w in pool) // total)
+        avg_men = max(1, sum(w * self._men_cost(t) for t, w in pool) // total)
+        units = min(3, max(0, men_next) // avg_men)
+        return max(0, units * avg_cost - income)
+
+    def _level(self, region_id: str, kind: str) -> int:
+        return (self.known_buildings.get(region_id) or {}).get(kind, 0)
+
+    def _main_front(self) -> str | None:
+        if not self.border:
+            return None
+        return min(self.border, key=lambda r: (self.dist_enemy_capital.get(r, 99),
+                                               self.dist_my_capital.get(r, 99), r))
+
+    def _rail_chain(self, fronts: list[str]) -> list[str]:
+        """Regions from the capital out to each front region along own paths,
+        in that order, each once: rail laid in this order stays joined."""
+        if self.owners.get(self.my_capital) != self.me:
+            return []
+        chain: list[str] = []
+        for front in fronts:
+            path = self._own_path(self.my_capital, front)
+            if path is None:
+                continue
+            for r in [self.my_capital] + path:
+                if r not in chain:
+                    chain.append(r)
+        return chain
+
+    def _construction_wishes(self) -> list[tuple[str, str]]:
+        """(building kind, region) in the order this strategy wants them."""
+        threat = {r: self._enemy_threat(r) for r in self.border}
+        by_threat = sorted(self.border, key=lambda r: (-threat[r], r))
+        main = self._main_front()
+        if self.strategy == "turtle":
+            regions = list(by_threat)
+            if self.owners.get(self.my_capital) == self.me:
+                regions.append(self.my_capital)
+                regions += sorted(n for n in self.regions[self.my_capital]["neighbors"]
+                                  if self.owners.get(n) == self.me)
+            return [("fort", r) for r in regions]
+        if main is None:
+            return []
+        if self.strategy == "aggressor":
+            return [("rail", r) for r in self._rail_chain([main])]
+        fronts = [main] + [r for r in by_threat if threat[r] > 0 and r != main]
+        chain = self._rail_chain(fronts)
+        wishes = [("rail", r) for r in chain]
+        rail = self.building_types.get("rail")
+        rail_max = rail.get("max_level", 1) if isinstance(rail, dict) else 0
+        waiting = {r for r in chain if self._level(r, "rail") < rail_max}
+        border = set(self.border)
+        enemy_dist = self._enemy_dist()
+        inland = sorted((r for r in self.my_regions if r not in border and r not in waiting),
+                        key=lambda r: (-enemy_dist.get(r, 99),
+                                       -self.regions[r].get("production", 0), r))
+        wishes += [("factory", r) for r in inland]
+        return wishes
+
+    def _constructions(self) -> list[tuple[str, str]]:
+        """This turn's ``construct`` items (contracts 10.5, 10.10)."""
+        if self.short_of_money or not self.building_types:
+            return []
+        spent = int(self.rules.get("recon_cost", 8)) * len(self.recon_targets)
+        budget = self.points_left - spent - self._unit_reserve()
+        busy = {item.get("region") for item in self.b.situation.get("construction_queue") or ()
+                if isinstance(item, dict)}
+        chosen: list[tuple[str, str]] = []
+        for kind, r in self._construction_wishes():
+            info = self.building_types.get(kind)
+            if not isinstance(info, dict) or r in busy or self.owners.get(r) != self.me:
+                continue
+            if self._level(r, kind) >= info.get("max_level", 1):
+                continue
+            cost = info.get("cost", 0)
+            if cost > budget:
+                continue
+            budget -= cost
+            busy.add(r)
+            chosen.append((kind, r))
+        return chosen
 
     # -- recon and messages (fog of war) -------------------------------------
 
@@ -905,6 +1157,14 @@ class _Planner:
             for item in builds:
                 counts[item["unit_type"]] = counts.get(item["unit_type"], 0) + item["count"]
             parts.append("building " + ", ".join(f"{n} {t}" for t, n in counts.items()))
+        if self.rail_moved:
+            word = "unit" if len(self.rail_moved) == 1 else "units"
+            parts.append(f"sending {len(self.rail_moved)} {word} by rail")
+        if self.constructions:
+            kinds: dict[str, int] = {}
+            for kind, _ in self.constructions:
+                kinds[kind] = kinds.get(kind, 0) + 1
+            parts.append("constructing " + ", ".join(f"{n} {k}" for k, n in kinds.items()))
         if self.recon_targets:
             parts.append("recon over " + ", ".join(
                 self.regions[r].get("name", r) for r in self.recon_targets))

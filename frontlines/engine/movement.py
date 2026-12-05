@@ -17,6 +17,22 @@ Rivers (contracts 9.4): ``find_path`` adds ``river_path_cost`` for entering a
 region across a river border, and an assault passes ``resolve_battle`` the
 attackers whose origin and the target share a river border; its battle event
 then has ``"river": true``. Clashes, retreats and fall-backs ignore rivers.
+
+Economy (contracts 10.6 steps 3 and 4), only when ``state.economy`` is true
+(this function has no settings; the state carries the flag):
+
+- An assault passes ``resolve_battle`` the ``fort_multiplier`` of the
+  assaulted region's buildings. Every battle of a tick is fought before any
+  of its captures is applied, so that is the picture at the start of the
+  tick. Clashes ignore forts.
+- As each capture is applied, a construction queued for the region is
+  removed (a ``construction_lost`` event right after the ``capture`` event),
+  and each building follows its kind's ``on_capture``. The ``capture`` event
+  gains ``buildings_lost`` (``{kind: levels lost}``, kinds sorted) only when
+  something was destroyed or lowered. A building kind the catalog does not
+  know is kept.
+
+With the economy off none of this happens and the events are as before.
 """
 
 from __future__ import annotations
@@ -26,7 +42,15 @@ import random
 from collections import deque
 
 from frontlines.engine.combat import BattleResult, resolve_battle
-from frontlines.model import Catalog, GameMap, GameState, Unit, UnitOrder, unit_sort_key
+from frontlines.model import (
+    Catalog,
+    GameMap,
+    GameState,
+    Unit,
+    UnitOrder,
+    fort_multiplier,
+    unit_sort_key,
+)
 
 
 def _by_id(unit_ids) -> list[str]:
@@ -165,9 +189,15 @@ class _Phase:
         crossers = frozenset() if kind == "clash" else frozenset(
             unit.id for unit in attackers
             if self.map.river_between(unit.region, region_id) is not None)
+        # Forts (contracts 10.6): assaults only, and only with the economy on.
+        fort_mult = 1.0
+        if kind == "assault" and self.state.economy:
+            fort_mult = fort_multiplier(self.catalog,
+                                        self.state.buildings.get(region_id, {}))
         result = resolve_battle(attackers, defenders, self.map.regions[region_id],
                                 self.catalog, self.rng, kind,
-                                1 if kind == "clash" else len(origins), crossers)
+                                1 if kind == "clash" else len(origins), crossers,
+                                fort_mult=fort_mult)
         if kind == "clash":
             if result.attacker_won:
                 outcome, winner = "attacker_won", attacker_nation
@@ -201,6 +231,42 @@ class _Phase:
         for unit in sorted(dead, key=lambda unit: unit_sort_key(unit.id)):
             self._destroy(unit, "combat")
         return result
+
+    def _capture(self, region_id: str, nation: str, tick: int) -> None:
+        """Apply one capture: the ``capture`` event, the new owner and, with
+        the economy on, the capture effects (contracts 10.6 step 4)."""
+        state = self.state
+        event = {"type": "capture", "region": region_id,
+                 "from_owner": state.owners[region_id], "to_owner": nation, "tick": tick}
+        self.events.append(event)
+        state.owners[region_id] = nation
+        if not state.economy:
+            return
+        lost_items = [item for item in state.construction_queue if item.region == region_id]
+        if lost_items:
+            state.construction_queue = [
+                item for item in state.construction_queue if item.region != region_id]
+            for item in lost_items:
+                self.events.append({"type": "construction_lost", "nation": item.nation,
+                                    "building": item.building, "region": item.region})
+        levels = state.buildings.get(region_id)
+        if not levels:
+            return
+        lost: dict[str, int] = {}
+        for kind in sorted(levels):
+            building = self.catalog.buildings.get(kind)
+            mode = building.on_capture if building is not None else "keep"
+            if mode == "destroy":
+                lost[kind] = levels.pop(kind)
+            elif mode == "lose_level":
+                lost[kind] = 1
+                levels[kind] -= 1
+                if levels[kind] <= 0:
+                    del levels[kind]
+        if not levels:
+            del state.buildings[region_id]
+        if lost:
+            event["buildings_lost"] = lost
 
     # -- one tick ------------------------------------------------------------
 
@@ -348,11 +414,7 @@ class _Phase:
                 continue
             for unit in survivors:
                 self._move(unit, region_id, tick)
-            nation = survivors[0].nation
-            self.events.append({"type": "capture", "region": region_id,
-                                "from_owner": state.owners[region_id],
-                                "to_owner": nation, "tick": tick})
-            state.owners[region_id] = nation
+            self._capture(region_id, survivors[0].nation, tick)
             retreating.extend(unit.id for unit in defenders if unit.id in units)
         # Attackers that were held fall back to (stay in) their origin; if the
         # origin was captured this tick they retreat instead.

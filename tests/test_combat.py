@@ -375,3 +375,57 @@ def test_unknown_kind_is_rejected():
     with pytest.raises(ValueError):
         resolve_battle([unit("u1", A, "infantry")], [unit("u2", B, "infantry")],
                        region(), load_default_catalog(), random.Random(1), "skirmish", 1)
+
+
+# ---------------------------------------------------------------------------
+# Forts (contracts 10.6 step 3)
+# ---------------------------------------------------------------------------
+
+def test_fort_multiplies_assault_defence_after_terrain():
+    catalog = catalog_with(random_spread=0.0, battle_rounds=1, break_threshold=0.0)
+    scale = catalog.rules["damage_scale"]
+    attacker = unit("u1", A, "infantry")
+    defender = unit("u2", B, "infantry", 5.0)
+    resolve_battle([attacker], [defender], region("forest"), catalog,
+                   random.Random(1), "assault", 1, fort_mult=1.44)
+    # Defence 5 at half strength, forest 1.25, then the level-2 fort.
+    assert attacker.strength == hit(10.0, 5 * 0.5 * 1.25 * 1.44 * scale)
+    assert defender.strength == hit(5.0, 3 * scale)          # attack is unchanged
+
+
+def test_no_fort_gives_the_same_battle_as_before_forts():
+    catalog = catalog_with(battle_rounds=4)
+    plain = [unit("u1", A, "infantry"), unit("u2", B, "infantry")]
+    forted = [unit("u1", A, "infantry"), unit("u2", B, "infantry")]
+    first = resolve_battle([plain[0]], [plain[1]], region("hills"), catalog,
+                           random.Random(5), "assault", 1)
+    second = resolve_battle([forted[0]], [forted[1]], region("hills"), catalog,
+                            random.Random(5), "assault", 1, fort_mult=1.0)
+    assert first == second
+    assert [u.strength for u in plain] == [u.strength for u in forted]
+
+
+def test_fort_makes_the_defence_stronger():
+    catalog = catalog_with(random_spread=0.0, battle_rounds=1, break_threshold=0.0)
+    bare = unit("u1", A, "infantry")
+    walled = unit("u1", A, "infantry")
+    resolve_battle([bare], [unit("u2", B, "infantry")], region(), catalog,
+                   random.Random(1), "assault", 1)
+    resolve_battle([walled], [unit("u2", B, "infantry")], region(), catalog,
+                   random.Random(1), "assault", 1, fort_mult=1.2 ** 2)
+    scale = catalog.rules["damage_scale"]
+    assert bare.strength == hit(10.0, 5 * scale)
+    assert walled.strength == hit(10.0, 5 * 1.2 ** 2 * scale)
+    assert walled.strength < bare.strength
+
+
+def test_clash_ignores_forts():
+    catalog = catalog_with(random_spread=0.0, battle_rounds=1, break_threshold=0.0)
+    plain = [unit("u1", A, "tank"), unit("u2", B, "infantry", 5.0)]
+    forted = [unit("u1", A, "tank"), unit("u2", B, "infantry", 5.0)]
+    first = resolve_battle([plain[0]], [plain[1]], region(), catalog,
+                           random.Random(1), "clash", 1)
+    second = resolve_battle([forted[0]], [forted[1]], region(), catalog,
+                            random.Random(1), "clash", 1, fort_mult=1.44)
+    assert first == second
+    assert [u.strength for u in plain] == [u.strength for u in forted]

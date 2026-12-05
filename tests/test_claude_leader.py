@@ -1006,3 +1006,33 @@ def test_make_leader_passes_max_steps(no_credentials, monkeypatch):
     assert isinstance(leader, ClaudeLeader) and leader.max_steps == 3
     with pytest.raises(ValueError, match="max_steps"):
         make_leader({"kind": "claude", "model": MODEL, "max_steps": 30}, "ardenia", 42)
+
+
+# ---------------------------------------------------------------------------
+# Phase 4 stage A: the schema follows the economy setting (contracts 10.5)
+# ---------------------------------------------------------------------------
+
+def economy_copy(briefing, fog, economy):
+    from dataclasses import replace
+    return replace(briefing, static={**briefing.static, "fog": fog, "economy": economy})
+
+
+@pytest.mark.parametrize("fog", [True, False])
+@pytest.mark.parametrize("economy", [True, False])
+def test_the_schema_follows_the_briefings_economy_setting(briefing, fog, economy):
+    from frontlines.orders import orders_schema
+    server = Server(ok(message()))
+    leader_for(server).take_turn(economy_copy(briefing, fog, economy), 120.0)
+    schema = server.body["output_config"]["format"]["schema"]
+    assert schema == orders_schema(fog, economy)
+    assert ("construct" in schema["properties"]) is economy
+
+
+@pytest.mark.parametrize("economy", [True, False])
+def test_submit_orders_schema_follows_the_economy(memory_briefing, economy):
+    from frontlines.orders import orders_schema
+    server = Script(step(submit()))
+    leader_for(server).take_turn(economy_copy(memory_briefing, True, economy), 120.0)
+    assert server.body["tools"][-1]["name"] == "submit_orders"
+    assert server.body["tools"][-1]["input_schema"] == orders_schema(True, economy)
+    assert server.body["tools"][-1]["strict"] is True

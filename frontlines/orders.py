@@ -42,6 +42,23 @@ Phase 2 (fog of war) adds two sections, ``recon`` and ``message``:
 - ``ORDERS_JSON_SCHEMA`` is phase 1's schema, untouched. ``ORDERS_JSON_SCHEMA_FOG``
   is a copy with ``recon`` and ``message`` added; ``orders_schema(fog)`` picks
   one.
+
+Phase 4 stage A (economy, contracts 10.5) adds ``construct``:
+
+- With ``settings.economy`` on, a build also costs the unit type's
+  ``manpower`` in men, checked in order with the points (a count that can pay
+  for fewer units accepts what it can and names whichever ran short; points
+  when both did), and the unit cap is not checked. Constructions are checked
+  last, after builds and recon, each spending from the points they left.
+  ``orders_schema(fog, economy)`` adds a required ``construct`` after
+  ``builds`` and ``recon``; with the economy off it returns the same schema
+  objects as before.
+- With the economy off, a ``construct`` that is present and not empty is
+  rejected as a whole, once (``NO_ECONOMY_REASON``). A ``construct`` that is
+  not a list is dropped with a rejection either way, as for other sections.
+- A construct item's rejection echoes the item itself (bounded, as above).
+  An unknown region gets its own reason; checks that read the queue, the
+  level and the points come after the ownership check.
 """
 
 from __future__ import annotations
@@ -58,6 +75,7 @@ MESSAGE_LIMIT = 1000
 
 NO_FOG_REASON = "there is no fog of war in this game"
 NO_MESSAGES_REASON = "there are no messages in this game"
+NO_ECONOMY_REASON = "there are no buildings in this game"
 
 # Bounds for echoing a rejected item back (keeps turn files and briefings small).
 _ECHO_STRING = 120
@@ -164,9 +182,47 @@ def _fog_schema() -> dict:
 
 ORDERS_JSON_SCHEMA_FOG: dict = _fog_schema()
 
+_CONSTRUCT_PROPERTY: dict = {
+    "type": "array",
+    "description": "Buildings to construct, paid from production points after builds and "
+                   "recon. Empty for none.",
+    "items": {
+        "type": "object",
+        "properties": {
+            "building": {"type": "string",
+                         "description": "Building kind, such as \"fort\"."},
+            "region": {"type": "string",
+                       "description": "A region you own, such as \"r05\"."},
+        },
+        "required": ["building", "region"],
+        "additionalProperties": False,
+    },
+}
 
-def orders_schema(fog: bool) -> dict:
-    """The orders schema for a game with fog of war on or off."""
+
+def _economy_schema(base: dict) -> dict:
+    """``base`` plus a required ``construct`` (contracts 10.5), placed after
+    ``builds`` and ``recon``, the order the engine spends points in."""
+    schema = copy.deepcopy(base)
+    properties = {}
+    for key, prop in schema["properties"].items():
+        if key in ("message", "commentary") and "construct" not in properties:
+            properties["construct"] = copy.deepcopy(_CONSTRUCT_PROPERTY)
+        properties[key] = prop
+    schema["properties"] = properties
+    schema["required"] = list(properties)
+    return schema
+
+
+ORDERS_JSON_SCHEMA_ECONOMY: dict = _economy_schema(ORDERS_JSON_SCHEMA)
+ORDERS_JSON_SCHEMA_FOG_ECONOMY: dict = _economy_schema(ORDERS_JSON_SCHEMA_FOG)
+
+
+def orders_schema(fog: bool, economy: bool = False) -> dict:
+    """The orders schema for a game with fog of war and the economy on or
+    off. With the economy off it is exactly the earlier schema."""
+    if economy:
+        return ORDERS_JSON_SCHEMA_FOG_ECONOMY if fog else ORDERS_JSON_SCHEMA_ECONOMY
     return ORDERS_JSON_SCHEMA_FOG if fog else ORDERS_JSON_SCHEMA
 
 
@@ -310,6 +366,12 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                f"recon must be a list, got {_kind(recon)}; "
                "the whole section was ignored")
         recon = None
+    construct = raw.get("construct")
+    if construct is not None and not isinstance(construct, list):
+        reject({"construct": _echo(construct)},
+               f"construct must be a list, got {_kind(construct)}; "
+               "the whole section was ignored")
+        construct = None
 
     assigned: dict[str, UnitOrder] = {}
     for item in unit_orders or []:
@@ -326,6 +388,14 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
     for item in recon or []:
         _check_recon(state, game_map, catalog, settings, nation_id, item,
                      valid.builds, valid.recon, reject)
+
+    # Constructions last (phase 4): paid from what builds and recon left.
+    if construct and not settings.economy:
+        reject({"construct": _echo(construct)},
+               f"{NO_ECONOMY_REASON}; the whole construct section was ignored")
+    elif construct:
+        for item in construct:
+            _check_construct(state, game_map, catalog, nation_id, item, valid, reject)
 
     valid.message = _check_message(settings, raw.get("message"), reject)
     valid.commentary = (commentary or "").strip()[:COMMENTARY_LIMIT]
@@ -433,6 +503,25 @@ def _check_build(state: GameState, game_map: GameMap, catalog: Catalog,
     cost = catalog.units[unit_type].cost
     spent = sum(catalog.units[t].cost for t, _ in accepted)
     points_left = points - spent
+    if settings.economy:
+        # Phase 4: men as well as points, and no unit cap (contracts 10.5).
+        men = catalog.units[unit_type].manpower
+        men_left = ((nation.manpower or 0) if nation is not None else 0) \
+            - sum(catalog.units[t].manpower for t, _ in accepted)
+        by_points = count if cost <= 0 else max(0, points_left) // cost
+        by_men = count if men <= 0 else max(0, men_left) // men
+        take = min(count, by_points, by_men)
+        accepted.extend((unit_type, region_id) for _ in range(take))
+        if take == count:
+            return
+        if by_points <= by_men:
+            reason = (f"not enough production points: {unit_type} costs {cost}, "
+                      f"you have {max(0, points_left - take * cost)} left")
+        else:
+            reason = (f"not enough men: {unit_type} needs {men}, "
+                      f"you have {max(0, men_left - take * men)} left")
+        reject(narrowed(count - take), reason)
+        return
     used = (len(state.units_of(nation_id))
             + sum(1 for queued in state.build_queue if queued.nation == nation_id)
             + len(accepted))
@@ -490,6 +579,60 @@ def _check_recon(state: GameState, game_map: GameMap, catalog: Catalog,
                          f"you have {max(0, points_left)} left after builds")
         return
     accepted.append(region_id)
+
+
+def _check_construct(state: GameState, game_map: GameMap, catalog: Catalog,
+                     nation_id: str, item: object, valid: ValidOrders, reject) -> None:
+    """One construct item (contracts 10.5), economy on. Shape, kind and
+    ownership are checked before the queue, the level and the points, so a
+    reason never tells anything about a region that is not the nation's."""
+    if not isinstance(item, dict):
+        reject({"construct": [_echo(item)]},
+               "each construction must be an object with a building and a region, such as "
+               f'{{"building": "fort", "region": "r05"}}, got {_kind(item)}')
+        return
+    shown = _echo(item)
+    building_id = item.get("building")
+    region_id = item.get("region")
+    if not isinstance(building_id, str) or not isinstance(region_id, str):
+        reject(shown, "a construction needs a building kind and a region id, both strings, "
+                      'such as {"building": "fort", "region": "r05"}')
+        return
+    building = catalog.buildings.get(building_id)
+    if building is None:
+        kinds = ", ".join(sorted(catalog.buildings)) or "none"
+        reject(shown, f"{_show(building_id)} is not a building; the buildings are {kinds}")
+        return
+    if region_id not in game_map.regions:
+        reject(shown, f"{_show(region_id)} is not a region on the map")
+        return
+    if state.owners.get(region_id) != nation_id:
+        reject(shown, f"{region_id} is not a region you own")
+        return
+    if any(queued.region == region_id for queued in state.construction_queue):
+        reject(shown, f"{region_id} already has a construction under way; "
+                      "one construction per region at a time")
+        return
+    if any(region == region_id for _, region in valid.construct):
+        reject(shown, f"{region_id} already has a construction in these orders; "
+                      "one construction per region at a time")
+        return
+    level = state.buildings.get(region_id, {}).get(building_id, 0)
+    if level >= building.max_level:
+        reject(shown, f"the {building_id} in {region_id} is already at level {level}, "
+                      "the highest")
+        return
+    nation = state.nations.get(nation_id)
+    points = nation.production_points if nation is not None else 0
+    points_left = (points
+                   - sum(catalog.units[t].cost for t, _ in valid.builds)
+                   - int(catalog.rule("recon_cost")) * len(valid.recon)
+                   - sum(catalog.buildings[b].cost for b, _ in valid.construct))
+    if points_left < building.cost:
+        reject(shown, f"not enough production points: a {building_id} costs {building.cost}, "
+                      f"you have {max(0, points_left)} left after builds and recon")
+        return
+    valid.construct.append((building_id, region_id))
 
 
 def _check_message(settings: Settings, message: object, reject) -> str | None:

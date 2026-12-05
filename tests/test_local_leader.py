@@ -1226,3 +1226,42 @@ def test_live_tool_loop_against_ollama(memory_briefing):
     assert result.missed_deadline is False, result.miss_reason
     assert isinstance(result.orders, dict) and 1 <= result.steps <= 5
     assert result.tool_log and result.tool_log[-1] == {"tool": "submit_orders"}
+
+
+# ---------------------------------------------------------------------------
+# Phase 4 stage A: construct (contracts 10.5)
+# ---------------------------------------------------------------------------
+
+CONSTRUCT = [{"building": "fort", "region": "r05"}]
+
+
+@pytest.mark.parametrize("fog", [True, False])
+@pytest.mark.parametrize("economy", [True, False])
+def test_the_format_follows_the_briefings_economy_setting(ollama, briefing, fog, economy):
+    from frontlines.orders import orders_schema
+    changed = _replace(briefing, static={**briefing.static, "fog": fog, "economy": economy})
+    leader(ollama).take_turn(changed, 60.0)
+    assert ollama.body["format"] == orders_schema(fog, economy)
+    assert ("construct" in ollama.body["format"]["properties"]) is economy
+
+
+def test_a_single_reply_passes_construct_on_raw(ollama, briefing):
+    economy = _replace(briefing, static={**briefing.static, "economy": True})
+    sent = dict(ORDERS, construct=CONSTRUCT)
+    ollama.chat = lambda body: (200, reply(content=json.dumps(sent)))
+    result = leader(ollama).take_turn(economy, 60.0)
+    assert result.orders == sent
+
+
+def test_the_loop_offers_construct_and_recovers_it_from_a_string(ollama, memory_briefing):
+    economy = _replace(memory_briefing, static={**memory_briefing.static, "economy": True})
+    sent = dict(ORDERS, construct=json.dumps(CONSTRUCT))
+    script(ollama, tool_reply(call("submit_orders", sent)))
+    result = leader(ollama).take_turn(economy, 60.0)
+    assert result.orders == dict(ORDERS, construct=CONSTRUCT)
+    tools = ollama.requests[0]["tools"]
+    assert tools == ollama_tools(economy.static["fog"], True)
+    assert "construct" in tools[-1]["function"]["parameters"]["properties"]
+    # The economy-off loop offers the earlier schema.
+    assert ollama_tools(False) == ollama_tools(False, economy=False)
+    assert "construct" not in ollama_tools(True)[-1]["function"]["parameters"]["properties"]

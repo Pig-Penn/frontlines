@@ -121,6 +121,33 @@ about rivers. A battle event with ``river`` is told as an assault "across the
 river". On a map without rivers both texts are exactly as before (the rules
 dict carries whatever rules the catalog has, as it always did).
 
+Phase 4 stage A, the economy (contracts 10.8). ``static`` gains ``economy``
+(bool, always, after ``memory`` and its two limits) and, only with the
+economy on: ``buildings`` (``{kind: {"name", "cost", "build_turns",
+"max_level", "on_capture", "production_per_level",
+"defense_mult_per_level"}}`` by cost then id, defaults filled in), each
+``unit_types`` entry's ``manpower``, each ``regions`` entry's ``manpower``
+(``region_manpower``), and the five economy rules in ``rules``; with the
+economy off those rules are left out of ``rules`` even though the catalog has
+them. ``settings.unit_cap`` is None with the economy on. ``situation`` gains,
+after ``documents`` and always present: ``economy``; ``buildings`` (region ->
+{kind: level} for every region whose buildings this nation knows: its own,
+and the enemy's with fog off or as its beliefs saw them with fog on);
+``buildings_seen`` (region -> seen_turn for the entries taken from beliefs);
+``construction_queue`` (``[{"building", "region", "turns_left",
+"ready_turn", "level"}]``, its own, in order). Every ``nations`` entry gains
+``manpower`` (None for the enemy under fog) and ``manpower_income`` (public,
+from the regions held), both None with the economy off, and ``income`` adds
+the factories this nation knows of in the regions held. ``unit_cap`` is None
+with the economy on. The texts gain, with the economy on only: a men column,
+a BUILDINGS table, construction, rail and recovery-cost rules, the default
+men per region kind once in MAP (and ``men N`` on a region line whose men
+differ from it), ``construct`` in ORDERS FORMAT; an ECONOMY line instead of
+the unit cap line, YOUR CONSTRUCTION QUEUE, a "Buildings you know of" part of
+REGIONS, and this nation's own ``construction_done``, ``construction_lost``,
+``rail_move`` and ``recovery`` events (never the enemy's) plus a capture's
+``buildings_lost``. With the economy off both texts are exactly as before.
+
 ``past_turn_text`` renders the "last turn" part of the briefing a nation got
 for turn k+1 (rejections, events, and with fog the recon report and the
 messages) from turn file k, through the same view and the same rendering
@@ -136,7 +163,17 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from .fog import recon_coverage, update_beliefs
-from .model import Catalog, GameMap, GameState, Settings, add_months, unit_sort_key
+from .model import (
+    ECONOMY_RULE_DEFAULTS,
+    Catalog,
+    GameMap,
+    GameState,
+    Settings,
+    add_months,
+    factory_production,
+    region_manpower,
+    unit_sort_key,
+)
 from .orders import MESSAGE_LIMIT
 
 # With fog off, enemy units are visible, but their standing orders are not:
@@ -154,11 +191,20 @@ OWN_DIGEST_EVENTS = ("move_blocked", "build_delayed", "build_lost")
 # are filtered by what this nation sees now; the last set only when its own.
 FOG_ALWAYS_EVENTS = ("battle", "capture", "unit_destroyed", "game_over")
 FOG_OWN_EVENTS = ("move_blocked", "build_delayed", "build_lost", "recon")
+# Phase 4 (contracts 10.8): shown only when they are this nation's own, fog
+# or not. They never happen with the economy off.
+ECONOMY_OWN_EVENTS = ("construction_done", "construction_lost", "rail_move", "recovery")
 
 # Phase 2 rules that the fogged static text needs (catalog defaults apply).
 FOG_RULES = ("memory_turns", "recon_cost", "recon_per_turn", "recon_radius")
 # River rules a map with rivers needs (contracts 9.3; catalog defaults apply).
 RIVER_RULES = ("river_attack_mult", "river_path_cost")
+# Phase 4 stage A's rules (contracts 10.2): in static["rules"] only with the
+# economy on, defaults filled in.
+ECONOMY_RULES = tuple(sorted(ECONOMY_RULE_DEFAULTS))
+# What capture does to a building, as the BUILDINGS table says it.
+_ON_CAPTURE_TEXT = {"destroy": "destroyed", "lose_level": "loses a level", "keep": "kept"}
+_COUNT_WORDS = {3: "three", 4: "four", 5: "five", 6: "six"}
 
 # Caps on how much of last turn is printed (the dicts keep everything).
 _TEXT_REJECTIONS = 30
@@ -200,6 +246,7 @@ def build_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
     situation = _situation_dict(view, game_map, catalog, settings, nation_id)
     documents = _own_documents(workspaces, nation_id)
     situation["documents"] = _document_index(documents) if settings.memory else []
+    situation.update(_economy_situation(view, game_map, catalog, settings))
     return Briefing(nation_id=nation_id, turn=state.turn + 1,
                     static=static, situation=situation,
                     documents=documents, history=history)
@@ -300,7 +347,19 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
         "rejections": [r for r in own_rejections if isinstance(r, dict)]
         if isinstance(own_rejections, list) else [],
         "leader": leader if isinstance(leader, dict) else None,
+        # Phase 4: buildings known (region -> {kind: level}), when each enemy
+        # entry was seen (fog on), and this nation's construction queue.
+        "economy": bool(settings.economy),
+        "buildings": {},
+        "buildings_seen": {},
+        "construction_queue": [item for item in state.construction_queue
+                               if item.nation == nation_id] if settings.economy else [],
     }
+    economy = bool(settings.economy)
+
+    def own_buildings(keep) -> dict:
+        return {rid: dict(kinds) for rid, kinds in state.buildings.items()
+                if kinds and keep(rid)} if economy else {}
 
     if not settings.fog:
         units = [own_unit(u, u.nation == nation_id or SHOW_ENEMY_ORDERS)
@@ -308,15 +367,18 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
         nations = {}
         for nid in sorted(state.nations):
             nations[nid] = {"production_points": state.nations[nid].production_points,
-                            **totals([u for u in units if u["nation"] == nid])}
+                            **totals([u for u in units if u["nation"] == nid]),
+                            "manpower": state.nations[nid].manpower if economy else None}
         view.update(
             units=units, nations=nations,
             visible=set(game_map.regions),
             last_seen=[], recon=[],
             events=[copy.deepcopy(e) for e in events
                     if e.get("type") in DIGEST_EVENTS
-                    or (e.get("type") in OWN_DIGEST_EVENTS and e.get("nation") == nation_id)],
+                    or (e.get("type") in OWN_DIGEST_EVENTS + ECONOMY_OWN_EVENTS
+                        and e.get("nation") == nation_id)],
             messages={"received": None, "sent": None},
+            buildings=own_buildings(lambda rid: True),
         )
         return view
 
@@ -343,9 +405,29 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
     for nid in sorted(state.nations):
         if nid == nation_id:
             nations[nid] = {"production_points": state.nations[nid].production_points,
-                            **totals(mine)}
+                            **totals(mine),
+                            "manpower": state.nations[nid].manpower if economy else None}
         else:
-            nations[nid] = {"production_points": None, "units": None, "strength": None}
+            nations[nid] = {"production_points": None, "units": None, "strength": None,
+                            "manpower": None}
+
+    # Buildings: this nation's own regions exactly; enemy regions only as its
+    # beliefs saw them (contracts 10.7, 10.8).
+    buildings = own_buildings(lambda rid: state.owners.get(rid) == nation_id)
+    buildings_seen: dict[str, int] = {}
+    seen_entries = entry.get("buildings") if economy else None
+    for item in seen_entries if isinstance(seen_entries, list) else []:
+        if not _building_entry_ok(item):
+            continue
+        rid = item["region"]
+        if state.owners.get(rid, nation_id) == nation_id or rid in buildings:
+            continue
+        kinds = {kind: level for kind, level in item["buildings"].items()
+                 if isinstance(kind, str) and isinstance(level, int)
+                 and not isinstance(level, bool) and level > 0}
+        if kinds:
+            buildings[rid] = kinds
+            buildings_seen[rid] = item["seen_turn"]
 
     recon = []
     for event in events:
@@ -374,7 +456,7 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
             region = event.get("region")
             if own or (isinstance(region, str) and region in visible):
                 digest.append(copy.deepcopy(event))
-        elif kind in FOG_OWN_EVENTS and own:
+        elif kind in FOG_OWN_EVENTS + ECONOMY_OWN_EVENTS and own:
             digest.append(copy.deepcopy(event))
 
     view["outcome"] = _fogged_outcome(view["outcome"])
@@ -390,8 +472,19 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
         units=units, nations=nations, visible=visible, last_seen=last_seen,
         recon=recon, events=digest,
         messages={"received": message(enemy_id), "sent": message(nation_id)},
+        buildings=buildings, buildings_seen=buildings_seen,
     )
     return view
+
+
+def _building_entry_ok(entry: object) -> bool:
+    """A readable ``beliefs.buildings`` entry (phase 4). Others (only possible
+    in a hand-edited file) are skipped."""
+    if not isinstance(entry, dict):
+        return False
+    seen_turn = entry.get("seen_turn")
+    return (isinstance(entry.get("region"), str) and isinstance(entry.get("buildings"), dict)
+            and isinstance(seen_turn, int) and not isinstance(seen_turn, bool))
 
 
 def _belief_entry_ok(entry: object) -> bool:
@@ -421,10 +514,18 @@ def _region_key(region_id: str) -> tuple[int, str]:
     return (len(region_id), region_id)
 
 
+def _whole(value):
+    """A number read from the catalog, with a whole float as an int (3.0 -> 3)."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
 def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
                  nation_id: str) -> dict:
     """Everything that stays the same for the whole run. Takes no state."""
     enemy_id = game_map.enemy_of(nation_id)
+    economy = bool(settings.economy)
     capitals = {nation.capital: nation.id for nation in game_map.nations}
 
     def nation_info(nid: str) -> dict:
@@ -441,12 +542,19 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
         }
         if settings.fog:
             unit_types[unit.id]["sight"] = unit.sight
+        if economy:
+            unit_types[unit.id]["manpower"] = unit.manpower
     rivers = bool(game_map.rivers)
     rules = dict(catalog.rules)
     if settings.fog:
         rules.update({key: catalog.rule(key) for key in FOG_RULES})
     if rivers:
         rules.update({key: catalog.rule(key) for key in RIVER_RULES})
+    for key in ECONOMY_RULES:
+        if economy:
+            rules[key] = _whole(catalog.rule(key))
+        else:
+            rules.pop(key, None)       # the catalog has them, but economy-off games do not
     terrain = {
         t.id: {"defense_mult": t.defense_mult, "rough": t.rough}
         for t in sorted(catalog.terrain.values(), key=lambda t: (t.defense_mult, t.id))
@@ -468,6 +576,17 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
                 (n for n in region.neighbors
                  if game_map.river_between(region_id, n) is not None),
                 key=_region_key)
+        if economy:
+            regions[region_id]["manpower"] = _whole(region_manpower(game_map, catalog, region_id))
+    extra: dict = {"economy": economy}
+    if economy:
+        extra["buildings"] = {
+            b.id: {"name": b.name, "cost": b.cost, "build_turns": b.build_turns,
+                   "max_level": b.max_level, "on_capture": b.on_capture,
+                   "production_per_level": b.production_per_level,
+                   "defense_mult_per_level": b.defense_mult_per_level}
+            for b in sorted(catalog.buildings.values(), key=lambda b: (b.cost, b.id))
+        }
     return {
         "nation": nation_info(nation_id),
         "enemy": nation_info(enemy_id),
@@ -475,7 +594,7 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
             "max_turns": settings.max_turns,
             "start_date": settings.start_date,
             "months_per_turn": settings.months_per_turn,
-            "unit_cap": settings.unit_cap,
+            "unit_cap": None if economy else settings.unit_cap,
         },
         "fog": bool(settings.fog),
         "rules": {key: rules[key] for key in sorted(rules)},
@@ -485,6 +604,7 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
         "memory": bool(settings.memory),
         **({"doc_max_count": catalog.rule("doc_max_count"),
             "doc_max_chars": catalog.rule("doc_max_chars")} if settings.memory else {}),
+        **extra,
     }
 
 
@@ -511,16 +631,27 @@ def _situation_dict(view: dict, game_map: GameMap, catalog: Catalog,
     my_units = [unit_entry(u) for u in view["units"] if u["nation"] == nation_id]
     enemy_units = [unit_entry(u) for u in view["units"] if u["nation"] == enemy_id]
 
+    economy = bool(view["economy"])
+    known_buildings = view["buildings"]
     nations = {}
     for nid, nation in view["nations"].items():
         held = [rid for rid in owners if owners[rid] == nid]
+        income = sum(game_map.regions[rid].resources.get("production", 0)
+                     for rid in held if rid in game_map.regions)
+        if economy:
+            # Factories add to income, as far as this nation knows of them.
+            income += sum(factory_production(catalog, known_buildings[rid])
+                          for rid in held if rid in known_buildings)
         nations[nid] = {
             "production_points": nation["production_points"],
-            "income": sum(game_map.regions[rid].resources.get("production", 0)
-                          for rid in held if rid in game_map.regions),
+            "income": income,
             "regions": len(held),
             "units": nation["units"],
             "strength": nation["strength"],
+            "manpower": nation.get("manpower") if economy else None,
+            "manpower_income": sum(_whole(region_manpower(game_map, catalog, rid))
+                                   for rid in held if rid in game_map.regions)
+            if economy else None,
         }
 
     region_ids = sorted(owners, key=_region_key)
@@ -535,8 +666,9 @@ def _situation_dict(view: dict, game_map: GameMap, catalog: Catalog,
         for item in view["build_queue"]
     ]
     queued = len(queue)
-    cap = {"cap": settings.unit_cap, "units": len(my_units), "queued": queued,
-           "room": settings.unit_cap - len(my_units) - queued}
+    cap = None if economy else {
+        "cap": settings.unit_cap, "units": len(my_units), "queued": queued,
+        "room": settings.unit_cap - len(my_units) - queued}
 
     by_region: dict[str, list] = {}
     for unit in view["units"]:
@@ -609,6 +741,30 @@ def _situation_dict(view: dict, game_map: GameMap, catalog: Catalog,
     }
 
 
+def _economy_situation(view: dict, game_map: GameMap, catalog: Catalog,
+                       settings: Settings) -> dict:
+    """The situation's phase 4 keys (contracts 10.8), after ``documents``:
+    always present, empty with the economy off."""
+    turn = view["turn"] + 1
+    known = view["buildings"]
+    buildings = {rid: {kind: known[rid][kind] for kind in sorted(known[rid])}
+                 for rid in sorted(known, key=_region_key)}
+    seen = view["buildings_seen"]
+    queue = []
+    for item in view["construction_queue"]:
+        level = known.get(item.region, {}).get(item.building, 0)
+        queue.append({"building": item.building, "region": item.region,
+                      "turns_left": item.turns_left,
+                      "ready_turn": turn + max(0, item.turns_left - 1),
+                      "level": level + 1})
+    return {
+        "economy": bool(view["economy"]),
+        "buildings": buildings,
+        "buildings_seen": {rid: seen[rid] for rid in sorted(seen, key=_region_key)},
+        "construction_queue": queue,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Rendering helpers
 # ---------------------------------------------------------------------------
@@ -661,6 +817,8 @@ def _render_static(static: dict) -> str:
     regions = static["regions"]
     fog = bool(static.get("fog"))
     memory = bool(static.get("memory"))
+    economy = bool(static.get("economy"))
+    buildings = static.get("buildings") or {}
 
     def name_of(rid: str) -> str:
         return regions[rid]["name"] if rid in regions else rid
@@ -763,47 +921,79 @@ def _render_static(static: dict) -> str:
         "whoever captured it last.")
     add("")
     add("RECOVERY")
-    add(f"A unit that did not fight this turn and is in a region its nation owns regains "
-        f"{_n(rules.get('recovery_per_turn'))} strength, up to its max strength.")
+    recovery = (f"A unit that did not fight this turn and is in a region its nation owns "
+                f"regains {_n(rules.get('recovery_per_turn'))} strength, up to its max strength.")
+    if economy:
+        recovery += " " + _recovery_cost_text(rules.get("recovery_manpower_per_strength"))
+    add(recovery)
     add("")
     add("BUILDING AND INCOME")
-    add("- Builds are one-shot, only in cities you own. The full cost is paid when the "
-        "order is accepted; unspent points carry over.")
+    add("- Builds are one-shot, only in cities you own. The full cost"
+        + (" (points and men)" if economy else "") + " is paid when the order is accepted; "
+        "unspent points carry over.")
     add("- A unit ordered on turn T appears in its city at the end of turn "
         "T + build_turns - 1, at full strength with a hold order, and can take orders "
         "from turn T + build_turns." + _build_example(units))
     add("- If the city is full when the unit is due, it waits and tries again each turn. "
         "If the city is lost before the unit appears, the build is lost with no refund.")
-    add(f"- Your living units plus queued builds can never exceed the unit cap of "
-        f"{settings['unit_cap']}.")
-    add("- Income: at the end of each turn you gain the production of every region you "
-        "hold.")
+    if economy:
+        add("- Income: at the end of each turn you gain the production and men of every "
+            "region you hold, plus its factories.")
+        add("- Construct (BUILDINGS): one level at a time per region you own, paid when "
+            "ordered; ready at the end of turn T + turns - 1. A building serves whoever holds "
+            "its region; capture ends a construction.")
+        add(f"- Rail: a unit moving from one rail region of yours to another, linked by "
+            f"rail regions of yours, goes straight there before movement if it fits, at most "
+            f"{_n(rules.get('rail_moves_per_turn'))} a turn, then holds.")
+    else:
+        add(f"- Your living units plus queued builds can never exceed the unit cap of "
+            f"{settings['unit_cap']}.")
+        add("- Income: at the end of each turn you gain the production of every region you "
+            "hold.")
     add("")
     add("BAD ORDERS")
-    add("Each order is checked on its own. An invalid one (an unknown or enemy unit, an "
-        "unknown region, a build you cannot afford, outside a city you own, or over the "
-        "unit cap) is dropped and the rest are carried out. The reasons appear in your "
-        "next briefing.")
+    if economy:
+        add("Each order is checked on its own. An invalid one (an unknown or enemy unit, an "
+            "unknown region, a build you cannot afford, or outside a city you own) is "
+            "dropped and the rest are carried out. The reasons appear in your next briefing.")
+    else:
+        add("Each order is checked on its own. An invalid one (an unknown or enemy unit, an "
+            "unknown region, a build you cannot afford, outside a city you own, or over the "
+            "unit cap) is dropped and the rest are carried out. The reasons appear in your "
+            "next briefing.")
     add("")
     if fog:
         lines.extend(_fog_rules_lines(rules))
+        if economy:
+            lines.append("- Enemy men are hidden; enemy buildings show where you see or "
+                         "last saw them.")
         add("")
     if memory:
         lines.extend(_memory_rules_lines(static))
         add("")
 
     add("UNIT TYPES (strength scales a unit's power; max is full strength)")
-    head = ["type", "cost", "build turns", "attack", "defense", "speed"]
+    head = ["type", "cost"] + (["men"] if economy else []) + [
+        "build turns", "attack", "defense", "speed"]
     rows = [head + (["sight"] if fog else []) + ["max", "attack multiplier by terrain"]]
     for type_id, info in units.items():
         mults = ", ".join(f"{t} {_n(m)}" for t, m in info["terrain_attack"].items())
-        row = [type_id, _n(info["cost"]), _n(info["build_turns"]), _n(info["attack"]),
-               _n(info["defense"]), _n(info["speed"])]
+        row = [type_id, _n(info["cost"])] + ([_n(info.get("manpower"))] if economy else []) + [
+            _n(info["build_turns"]), _n(info["attack"]), _n(info["defense"]), _n(info["speed"])]
         if fog:
             row.append(_n(info.get("sight")))
         rows.append(row + [_n(info["max_strength"]), mults or "none"])
     lines.extend(_table(rows))
     add("")
+    if economy:
+        add("BUILDINGS")
+        rows = [["building", "cost", "turns", "levels", "per level", "if captured"]]
+        for kind, info in buildings.items():
+            rows.append([kind, _n(info["cost"]), _n(info["build_turns"]),
+                         _n(info["max_level"]), _building_effect(kind, info),
+                         _ON_CAPTURE_TEXT.get(info["on_capture"], str(info["on_capture"]))])
+        lines.extend(_table(rows))
+        add("")
     add("TERRAIN")
     rows = [["terrain", "defense multiplier", "rough"]]
     for terrain_id, info in terrain.items():
@@ -813,8 +1003,17 @@ def _render_static(static: dict) -> str:
 
     add(f"MAP: {len(regions)} regions. id name: terrain, production, capacity, city or "
         "capital; borders (neighboring regions)")
+    if economy:
+        # Men per turn: the default for the region's kind, stated once, and
+        # "men N" on the lines of regions that differ from it.
+        add(f"Men a turn: capital {_n(rules.get('manpower_default_capital'))}, other city "
+            f"{_n(rules.get('manpower_default_city'))}, other region "
+            f"{_n(rules.get('manpower_default'))}, unless the line says men N.")
     for rid, info in regions.items():
-        parts = [info["terrain"], f"prod {_n(info['production'])}", f"cap {_n(info['capacity'])}"]
+        parts = [info["terrain"], f"prod {_n(info['production'])}"]
+        if economy and info.get("manpower") != _default_men(info, rules):
+            parts.append(f"men {_n(info.get('manpower'))}")
+        parts.append(f"cap {_n(info['capacity'])}")
         if info["capital_of"] == me["id"]:
             parts.append("city, YOUR CAPITAL")
         elif info["capital_of"] == enemy["id"]:
@@ -830,7 +1029,7 @@ def _render_static(static: dict) -> str:
         "neighbors") else me["capital"]
     cheapest = next(iter(units), "infantry")
     add("ORDERS FORMAT")
-    keys = "five" if fog else "three"
+    keys = _COUNT_WORDS[3 + (2 if fog else 0) + (1 if economy else 0)]
     if memory:
         add(f"The orders object you pass to submit_orders has exactly these {keys} keys "
             "(the ids here are only an example):")
@@ -844,15 +1043,26 @@ def _render_static(static: dict) -> str:
         + '", "count": 2}],')
     if fog:
         add(' "recon": [{"region": "' + enemy["capital"] + '"}],')
+    if economy:
+        add(' "construct": [{"building": "' + next(iter(buildings), "fort") + '", "region": "'
+            + me["capital"] + '"}],')
+    if fog:
         add(' "message": null,')
     add(' "commentary": "One or two sentences on what you are doing and why."}')
     add('- unit_orders: "move" needs a target region id; "hold" takes target null. Use the '
         "ids of your own units exactly as listed. If a unit is listed more than once, the "
         "last order counts. [] changes nothing.")
-    add("- builds: unit_type from the table, region a city you own, count how many. Builds "
-        "are checked in the order given, each spending points. [] builds nothing.")
+    if economy:
+        add("- builds: unit_type from the table, region a city you own, count how many. Builds "
+            "are checked in the order given, each spending points and men. [] builds nothing.")
+    else:
+        add("- builds: unit_type from the table, region a city you own, count how many. Builds "
+            "are checked in the order given, each spending points. [] builds nothing.")
     if fog:
         add("- recon: target region ids. [] flies none.")
+    if economy:
+        add("- construct: a building and a region you own, one level each. [] builds none.")
+    if fog:
         add("- message: text for the enemy leader, or null.")
         add("- commentary: a short note for the war diary, up to 500 characters; the enemy "
             "never sees it.")
@@ -930,6 +1140,43 @@ def _build_example(units: dict) -> str:
     return text + "."
 
 
+def _default_men(region: dict, rules: dict):
+    """The men a region of this kind yields by the catalog's default rules."""
+    if region.get("capital_of") is not None:
+        return rules.get("manpower_default_capital")
+    if region.get("city"):
+        return rules.get("manpower_default_city")
+    return rules.get("manpower_default")
+
+
+def _recovery_cost_text(per_strength) -> str:
+    """The RECOVERY sentence on men (phase 4)."""
+    if not per_strength:
+        return "It costs no men."
+    word = "man" if per_strength == 1 else "men"
+    return f"Each point regained costs {_n(per_strength)} {word}; short of men, units regain less."
+
+
+def _building_effect(kind: str, info: dict) -> str:
+    """A building's effect per level for the BUILDINGS table (phase 4)."""
+    parts = []
+    if info.get("production_per_level"):
+        parts.append(f"+{_n(info['production_per_level'])} points a turn")
+    if info.get("defense_mult_per_level", 1.0) != 1.0:
+        parts.append(f"defense x{_n(info['defense_mult_per_level'])}")
+    if kind == "rail":
+        parts.append("rail")
+    return ", ".join(parts) or "none"
+
+
+def _building_text(kind: str, level, static: dict) -> str:
+    """``fort 2``, ``factory 1``, or ``rail`` for a kind with one level."""
+    info = (static.get("buildings") or {}).get(kind)
+    if isinstance(info, dict) and info.get("max_level") == 1 and level == 1:
+        return kind
+    return f"{kind} {level}"
+
+
 # ---------------------------------------------------------------------------
 # Situation text
 # ---------------------------------------------------------------------------
@@ -990,7 +1237,11 @@ def _render_situation(static: dict, sit: dict) -> str:
             f"{info['income']} per turn, {_plural(info['regions'], 'region')}, "
             f"{units}, total strength {strength}")
     cap = sit["unit_cap"]
-    if cap["room"] >= 0:
+    economy = bool(sit.get("economy"))
+    if economy or cap is None:
+        if economy:
+            lines.append(_economy_line(sit, me, enemy))
+    elif cap["room"] >= 0:
         add(f"Unit cap {cap['cap']}: you have {cap['units']} units and {cap['queued']} "
             f"queued; you may order {cap['room']} more.")
     else:
@@ -1009,6 +1260,14 @@ def _render_situation(static: dict, sit: dict) -> str:
             add(f"- {item['unit_type']} in {name_of(item['region'])}: appears at the end of "
                 f"turn {item['ready_turn']}")
     add("")
+    if economy:
+        add("YOUR CONSTRUCTION QUEUE")
+        if not sit.get("construction_queue"):
+            add("empty")
+        for item in sit.get("construction_queue") or []:
+            add(f"- {item['building']} level {item['level']} in {name_of(item['region'])}: "
+                f"ready at the end of turn {item['ready_turn']}")
+        add("")
 
     owners = sit["owners"]
     add("REGIONS")
@@ -1025,6 +1284,8 @@ def _render_situation(static: dict, sit: dict) -> str:
         add("Enemy regions out of sight: "
             + ids([rid for rid, owner in owners.items()
                    if owner == enemy and rid not in visible]))
+    if economy:
+        lines.extend(_building_lines(static, sit, name_of))
     add("")
 
     add("FRONT (each of your regions that borders the enemy: your units there, then the "
@@ -1107,6 +1368,38 @@ def _document_lines(static: dict, documents: list) -> list[str]:
         size = _plural(doc.get("chars", 0), "character")
         lines.append(f"- {_quote(str(doc.get('name')))}: {size}, last written turn "
                      f"{doc.get('written_turn')}; first line: {first}")
+    return lines
+
+
+def _economy_line(sit: dict, me: str, enemy: str) -> str:
+    """ECONOMY (phase 4): own points and men with their income, and the
+    enemy's men as far as they are known."""
+    def pool(value) -> str:
+        return "unknown" if value is None else str(value)
+
+    mine = sit["nations"].get(me) or {}
+    theirs = sit["nations"].get(enemy) or {}
+    return (f"ECONOMY: Points {pool(mine.get('production_points'))} (+{mine.get('income')}). "
+            f"Men {pool(mine.get('manpower'))} (+{mine.get('manpower_income')}). "
+            f"Enemy men {pool(theirs.get('manpower'))} (+{theirs.get('manpower_income')}).")
+
+
+def _building_lines(static: dict, sit: dict, name_of) -> list[str]:
+    """The buildings this nation knows of (phase 4), one line per region,
+    with the turn of an old sighting."""
+    me = static["nation"]["id"]
+    known = sit.get("buildings") or {}
+    if not known:
+        return ["Buildings you know of: none"]
+    seen = sit.get("buildings_seen") or {}
+    now = sit["turn"] - 1
+    lines = ["Buildings you know of:"]
+    for rid, kinds in known.items():
+        whose = "yours" if sit["owners"].get(rid) == me else "enemy"
+        text = ", ".join(_building_text(kind, level, static) for kind, level in kinds.items())
+        if isinstance(seen.get(rid), int) and seen[rid] < now:
+            text += f", seen turn {seen[rid]}"
+        lines.append(f"- {name_of(rid)} ({whose}): {text}")
     return lines
 
 
@@ -1227,8 +1520,27 @@ def _event_line(event: dict, side, name_of, attacks: frozenset | set = frozenset
     if kind == "capture":
         taker = side(event.get("to_owner"))
         if taker == "you":
-            return f"You captured {name_of(event.get('region'))}."
-        return f"The {taker} captured {name_of(event.get('region'))}."
+            line = f"You captured {name_of(event.get('region'))}."
+        else:
+            line = f"The {taker} captured {name_of(event.get('region'))}."
+        lost = event.get("buildings_lost")
+        if isinstance(lost, dict) and lost:
+            line += " Buildings lost: " + ", ".join(
+                f"{kind_lost} {_plural(levels, 'level') if isinstance(levels, int) else levels}"
+                for kind_lost, levels in lost.items()) + "."
+        return line
+    if kind == "construction_done":
+        return (f"Your {event.get('building')} in {name_of(event.get('region'))} is ready: "
+                f"level {event.get('level')}.")
+    if kind == "construction_lost":
+        return (f"Your {event.get('building')} construction in {name_of(event.get('region'))} "
+                "was lost: the region was captured.")
+    if kind == "rail_move":
+        return (f"Your {_ids(event.get('units') or [])} moved by rail from "
+                f"{event.get('from')} to {event.get('to')}.")
+    if kind == "recovery":
+        return (f"Your units regained {_s(event.get('strength'))} strength for "
+                f"{event.get('manpower')} men.")
     if kind == "unit_destroyed":
         if event.get("cause") == "combat":
             return None   # listed with its battle

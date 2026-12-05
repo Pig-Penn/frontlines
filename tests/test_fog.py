@@ -351,3 +351,100 @@ def test_beliefs_survive_a_json_round_trip_unchanged():
     assert direct == via_json
     assert json.dumps(direct, sort_keys=True) == json.dumps(via_json, sort_keys=True)
     assert direct[A]["enemy_units"] == [entry("u9", "tank", "r05", 3.7, 2)]
+
+
+# ---------------------------------------------------------------------------
+# Phase 4 stage A: buildings in the beliefs (contracts 10.7)
+# ---------------------------------------------------------------------------
+
+ECO_FOG = Settings(seed=1, fog=True, economy=True)
+
+
+def eco_state(units, buildings, turn=0, owners=None) -> GameState:
+    state = make_state(units, turn=turn, owners=owners)
+    state.economy = True
+    state.buildings = copy.deepcopy(buildings)
+    return state
+
+
+def seen(region, buildings, seen_turn) -> dict:
+    return {"region": region, "buildings": buildings, "seen_turn": seen_turn}
+
+
+# u1 infantry in r03 sees r02, r03, r04; Ardenia owns r01-r03.
+SCOUT = [U("u1", A, "infantry", "r03")]
+BUILT = {"r02": {"fort": 1}, "r04": {"fort": 2, "rail": 1}, "r05": {"factory": 1},
+         "r06": {"rail": 1}}
+
+
+def test_economy_off_beliefs_have_no_buildings_key():
+    state = eco_state(SCOUT, BUILT)
+    for settings in (FOG, Settings(seed=1, fog=True, economy=False)):
+        beliefs = update_beliefs(None, state, MAP, CATALOG, settings, [])
+        assert all("buildings" not in entry for entry in beliefs.values())
+    assert update_beliefs(None, state, MAP, CATALOG, Settings(seed=1, economy=True), []) == {}
+
+
+def test_buildings_in_view_are_seen_now_and_own_regions_are_not_listed():
+    beliefs = update_beliefs(None, eco_state(SCOUT, BUILT, turn=3), MAP, CATALOG, ECO_FOG, [])
+    assert list(beliefs[A]) == ["visible", "recon", "enemy_units", "buildings"]
+    # r02 is Ardenia's own (not listed); r04 is in sight; r05 and r06 are not.
+    assert beliefs[A]["buildings"] == [seen("r04", {"fort": 2, "rail": 1}, 3)]
+    # Valmark has no units, so it sees only its own regions: Ardenia's r02 fort is unseen.
+    assert beliefs[B]["buildings"] == []
+
+
+def test_building_sightings_are_remembered_unchanged():
+    prev = {A: {"visible": [], "recon": [], "enemy_units": [],
+                "buildings": [seen("r06", {"fort": 1}, 2), seen("r07", {"factory": 2}, 1)]}}
+    # r06 now has a rail instead, but Ardenia cannot see it.
+    state = eco_state(SCOUT, BUILT, turn=5)
+    beliefs = update_beliefs(prev, state, MAP, CATALOG, ECO_FOG, [])
+    assert beliefs[A]["buildings"] == [seen("r04", {"fort": 2, "rail": 1}, 5),
+                                       seen("r06", {"fort": 1}, 2),
+                                       seen("r07", {"factory": 2}, 1)]
+
+
+def test_a_region_in_view_replaces_or_clears_its_sighting():
+    prev = {A: {"visible": [], "recon": [], "enemy_units": [],
+                "buildings": [seen("r04", {"fort": 1}, 2), seen("r05", {"fort": 1}, 2)]}}
+    # Now r04 has fort 2 and rail; r05 (in recon cover) has nothing at all.
+    state = eco_state(SCOUT, {"r04": {"fort": 2, "rail": 1}}, turn=4)
+    events = [{"type": "recon", "nation": A, "region": "r05", "cost": 8}]
+    beliefs = update_beliefs(prev, state, MAP, CATALOG, ECO_FOG, events)
+    assert beliefs[A]["buildings"] == [seen("r04", {"fort": 2, "rail": 1}, 4)]
+
+
+@pytest.mark.parametrize("turn, kept", [(8, True), (9, False)])
+def test_old_building_sightings_expire(turn, kept):
+    prev = {A: {"visible": [], "recon": [], "enemy_units": [],
+                "buildings": [seen("r07", {"fort": 2}, 2)]}}
+    state = eco_state(SCOUT, {}, turn=turn)
+    beliefs = update_beliefs(prev, state, MAP, CATALOG, ECO_FOG, [])
+    assert beliefs[A]["buildings"] == ([seen("r07", {"fort": 2}, 2)] if kept else [])
+
+
+def test_a_region_taken_over_drops_its_sighting():
+    prev = {A: {"visible": [], "recon": [], "enemy_units": [],
+                "buildings": [seen("r09", {"fort": 1}, 3), seen("r07", {"rail": 1}, 3)]}}
+    owners = dict(OWNERS, r09=A)          # Ardenia now holds r09 (it sees it, as its own)
+    state = eco_state(SCOUT, {"r09": {"fort": 1}}, turn=4, owners=owners)
+    beliefs = update_beliefs(prev, state, MAP, CATALOG, ECO_FOG, [])
+    assert beliefs[A]["buildings"] == [seen("r07", {"rail": 1}, 3)]
+
+
+def test_unreadable_building_sightings_are_dropped_and_inputs_untouched():
+    prev = {A: {"visible": [], "recon": [], "enemy_units": [],
+                "buildings": ["junk", {"region": "r07"}, seen("r08", {"fort": 1}, True),
+                              seen(5, {"fort": 1}, 2), seen("r09", ["fort"], 2),
+                              seen("r07", {"fort": 1}, 2)]}}
+    before = copy.deepcopy(prev)
+    state = eco_state(SCOUT, BUILT, turn=3)
+    state_before = copy.deepcopy(state.to_dict())
+    beliefs = update_beliefs(prev, state, MAP, CATALOG, ECO_FOG, [])
+    assert beliefs[A]["buildings"] == [seen("r04", {"fort": 2, "rail": 1}, 3),
+                                       seen("r07", {"fort": 1}, 2)]
+    assert prev == before and state.to_dict() == state_before
+    beliefs[A]["buildings"][1]["buildings"]["fort"] = 9
+    assert prev == before
+    assert json.loads(json.dumps(beliefs)) == beliefs

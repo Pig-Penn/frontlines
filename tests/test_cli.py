@@ -24,7 +24,8 @@ A, B = "ardenia", "valmark"
 def run_args(runs: Path, *extra: str, seed: int = 3, a: str = "aggressor",
              b: str = "balanced") -> list[str]:
     return ["run", "--seed", str(seed), "--a", f"scripted:{a}", "--b", f"scripted:{b}",
-            "--regions", "10", "--turns", "6", "--runs-dir", str(runs), "--flat", *extra]
+            "--regions", "10", "--turns", "6", "--runs-dir", str(runs), "--flat", "--no-economy",
+            *extra]
 
 
 def one_line_error(capsys) -> str:
@@ -52,7 +53,8 @@ def test_run_plays_a_scripted_game_and_reports_it(tmp_path, capsys):
     assert manifest["status"] == "finished"
     assert manifest["run_id"] == "seed3-aggressor-vs-balanced"
     # Fog of war is on unless --no-fog is given (contracts 6.9, phase 2), and
-    # memory unless --no-memory is given (contracts 8.3, phase 3).
+    # memory unless --no-memory is given (contracts 8.3, phase 3). (The
+    # economy is off here: run_args passes --no-economy.)
     assert manifest["settings"] == Settings(seed=3, max_turns=6, fog=True, memory=True).to_dict()
     # --a leads the map's first nation, --b the second.
     game_map = run_dir.load_map()
@@ -128,7 +130,7 @@ def test_run_on_a_map_file_with_names_the_console_cannot_show(tmp_path, capsys):
 
     assert main(["run", "--seed", "4", "--a", "scripted:balanced", "--b", "scripted:turtle",
                  "--map", str(map_file), "--turns", "4", "--runs-dir", str(tmp_path / "runs"),
-                 "--run-id", "hand-map"]) == 0
+                 "--run-id", "hand-map", "--no-economy"]) == 0
     out, err = capsys.readouterr()
     assert out.isascii() and err == ""
     assert "\\xc5rdenia" in out
@@ -413,7 +415,7 @@ def test_ctrl_c_during_a_game_marks_it_aborted_and_exits_130(tmp_path, capsys, m
 def test_mapgen_writes_a_playable_map(tmp_path, capsys):
     out_file = tmp_path / "maps" / "m.json"
     assert main(["mapgen", "--seed", "21", "--regions", "12", "--out", str(out_file),
-                 "--flat"]) == 0
+                 "--flat", "--no-economy"]) == 0
     out, err = capsys.readouterr()
     assert err == "" and out.isascii() and "12 regions" in out
     game_map = GameMap.from_dict(read_json(out_file))
@@ -427,7 +429,7 @@ def test_mapgen_writes_a_playable_map(tmp_path, capsys):
     assert len(read_json(default)["regions"]) == 30
     assert main(["run", "--seed", "1", "--a", "scripted:turtle", "--b", "scripted:turtle",
                  "--map", str(out_file), "--turns", "2", "--runs-dir", str(tmp_path / "runs"),
-                 "--quiet"]) == 0
+                 "--quiet", "--no-economy"]) == 0
     capsys.readouterr()
 
 
@@ -462,7 +464,7 @@ def test_python_dash_m_frontlines(tmp_path):
     done = subprocess.run(
         [sys.executable, "-m", "frontlines", "run", "--seed", "3", "--a", "scripted:aggressor",
          "--b", "scripted:balanced", "--regions", "10", "--turns", "5", "--flat",
-         "--runs-dir", str(tmp_path / "runs")],
+         "--no-economy", "--runs-dir", str(tmp_path / "runs")],
         cwd=PROJECT, capture_output=True, timeout=120)
     assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
     out = done.stdout.decode("ascii")                 # ASCII or this raises
@@ -520,7 +522,7 @@ def stand_ins(monkeypatch, **options):
 def claude_args(runs: Path, *extra: str, a="claude:claude-haiku-5-5@low",
                 b="claude:claude-haiku-5-5", turns="8") -> list[str]:
     return ["run", "--seed", "3", "--a", a, "--b", b, "--regions", "10", "--turns", turns,
-            "--runs-dir", str(runs), "--flat", *extra]
+            "--runs-dir", str(runs), "--flat", "--no-economy", *extra]
 
 
 def test_effort_goes_into_the_manifest_and_is_shown(tmp_path, capsys, monkeypatch):
@@ -817,7 +819,7 @@ def test_run_plays_with_fog_unless_told_not_to(tmp_path, capsys):
     runs = tmp_path / "runs"
     assert main(run_args(runs, "--run-id", "fogged")) == 0
     out, _ = capsys.readouterr()
-    assert out.splitlines()[0].endswith("up to 6 turns, fog of war")
+    assert out.splitlines()[0].endswith("up to 6 turns, fog of war, no economy")
     fogged = RunDir(runs / "fogged")
     assert fogged.read_manifest()["settings"]["fog"] is True
     assert sorted(fogged.read_turn(0)["beliefs"]) == [A, B]
@@ -825,7 +827,7 @@ def test_run_plays_with_fog_unless_told_not_to(tmp_path, capsys):
 
     assert main(run_args(runs, "--run-id", "clear", "--no-fog")) == 0
     out, _ = capsys.readouterr()
-    assert out.splitlines()[0].endswith("up to 6 turns, no fog")
+    assert out.splitlines()[0].endswith("up to 6 turns, no fog, no economy")
     clear = RunDir(runs / "clear")
     assert clear.read_manifest()["settings"] == Settings(seed=3, max_turns=6,
                                                          memory=True).to_dict()
@@ -885,7 +887,7 @@ def test_run_plays_with_memory_unless_told_not_to(tmp_path, capsys):
 
     assert main(run_args(runs, "--run-id", "forgetful", "--no-memory")) == 0
     out, _ = capsys.readouterr()
-    assert out.splitlines()[0].endswith("up to 6 turns, fog of war, no memory")
+    assert out.splitlines()[0].endswith("up to 6 turns, fog of war, no memory, no economy")
     forgetful = RunDir(runs / "forgetful")
     assert "memory" not in forgetful.read_manifest()["settings"]
     for path in sorted(forgetful.turns_path.iterdir()):
@@ -963,10 +965,12 @@ def recorded_mapgen(monkeypatch):
 
 def test_run_generates_with_geography_unless_flat(tmp_path, capsys, recorded_mapgen):
     base = ["run", "--seed", "3", "--a", "scripted:turtle", "--b", "scripted:turtle",
-            "--regions", "10", "--turns", "1", "--runs-dir", str(tmp_path), "--quiet"]
+            "--regions", "10", "--turns", "1", "--runs-dir", str(tmp_path), "--quiet",
+            "--no-economy"]
     assert main(base + ["--run-id", "geo"]) == 0
     assert main(base + ["--run-id", "flat", "--flat"]) == 0
-    assert recorded_mapgen == [(3, 10, {"geography": True}), (3, 10, {"geography": False})]
+    assert recorded_mapgen == [(3, 10, {"geography": True, "economy": False}),
+                               (3, 10, {"geography": False, "economy": False})]
     capsys.readouterr()
 
 
@@ -976,7 +980,7 @@ def test_run_with_a_map_file_ignores_flat(tmp_path, capsys, recorded_mapgen):
     for flat in ((), ("--flat",)):
         assert main(["run", "--seed", "4", "--a", "scripted:turtle", "--b", "scripted:turtle",
                      "--map", str(map_file), "--turns", "1", "--runs-dir", str(tmp_path / "runs"),
-                     "--quiet", *flat]) == 0
+                     "--quiet", "--no-economy", *flat]) == 0
     assert recorded_mapgen == []
     capsys.readouterr()
 
@@ -985,7 +989,8 @@ def test_mapgen_generates_with_geography_unless_flat(tmp_path, capsys, recorded_
     assert main(["mapgen", "--seed", "21", "--regions", "12", "--out", str(tmp_path / "a.json")]) == 0
     assert main(["mapgen", "--seed", "21", "--regions", "12", "--out", str(tmp_path / "b.json"),
                  "--flat"]) == 0
-    assert recorded_mapgen == [(21, 12, {"geography": True}), (21, 12, {"geography": False})]
+    assert recorded_mapgen == [(21, 12, {"geography": True, "economy": True}),
+                               (21, 12, {"geography": False, "economy": True})]
     capsys.readouterr()
 
 
@@ -1004,6 +1009,114 @@ def test_mapgen_without_flat_writes_a_geography_map(tmp_path, capsys):
     assert main(["mapgen", "--seed", "21", "--out", str(out_file)]) == 0
     game_map = GameMap.from_dict(read_json(out_file))
     game_map.validate()
-    assert game_map.to_dict() == generate_map(21, 30, geography=True).to_dict()
+    assert game_map.to_dict() == generate_map(21, 30, geography=True, economy=True).to_dict()
     assert game_map.sea is True
     capsys.readouterr()
+
+
+# ---------------------------------------------------------------------------
+# Phase 4 stage A: the economy on the command line (contracts 10.9)
+# ---------------------------------------------------------------------------
+
+class _QuietLeader:
+    """Sends empty orders every turn (the economy's plumbing is tested here,
+    not the scripted strategies or the engine's economy rules)."""
+    kind = "stub"
+    model = None
+
+    def __init__(self):
+        self.briefings = []
+
+    def take_turn(self, briefing, deadline_s):
+        from frontlines.leaders.base import LeaderResult
+        self.briefings.append(briefing)
+        return LeaderResult(orders={"unit_orders": [], "builds": [], "commentary": ""})
+
+
+@pytest.fixture
+def quiet_leaders(monkeypatch):
+    made = []
+
+    def fake(specs, seed):
+        leaders = {nation_id: _QuietLeader() for nation_id in specs}
+        made.append(leaders)
+        return leaders
+
+    monkeypatch.setattr(cli, "_make_leaders", fake)
+    return made
+
+
+def test_run_plays_with_the_economy_unless_told_not_to(tmp_path, capsys, quiet_leaders):
+    runs = tmp_path / "runs"
+    base = ["run", "--seed", "3", "--a", "scripted:turtle", "--b", "scripted:turtle",
+            "--regions", "10", "--turns", "1", "--runs-dir", str(runs)]
+    assert main(base + ["--run-id", "eco"]) == 0
+    out, _ = capsys.readouterr()
+    assert "economy" not in out.splitlines()[0]
+    eco = RunDir(runs / "eco")
+    settings = eco.read_manifest()["settings"]
+    assert settings["economy"] is True and settings["starting_manpower"] == 60
+    game_map = eco.load_map()
+    assert game_map.to_dict() == generate_map(3, 10, geography=True, economy=True).to_dict()
+    assert all("manpower" in region.resources for region in game_map.regions.values())
+    turn0 = eco.read_turn(0)
+    assert turn0["state"]["buildings"] == {} and turn0["state"]["construction_queue"] == []
+    assert {n["manpower"] for n in turn0["state"]["nations"].values()} == {60}
+    assert all(entry["buildings"] == [] for entry in turn0["beliefs"].values())
+    briefing = quiet_leaders[-1][A].briefings[0]
+    assert briefing.static["economy"] is True and briefing.situation["unit_cap"] is None
+    assert "construct" in briefing.static_text()
+
+    assert main(base + ["--run-id", "plain", "--no-economy"]) == 0
+    out, _ = capsys.readouterr()
+    assert out.splitlines()[0].endswith("up to 1 turns, fog of war, no economy")
+    plain = RunDir(runs / "plain")
+    assert "economy" not in plain.read_manifest()["settings"]
+    assert plain.load_map().to_dict() == generate_map(3, 10, geography=True).to_dict()
+    turn0 = plain.read_turn(0)
+    assert "buildings" not in turn0["state"]
+    assert all("manpower" not in n for n in turn0["state"]["nations"].values())
+    assert all("buildings" not in entry for entry in turn0["beliefs"].values())
+    briefing = quiet_leaders[-1][A].briefings[0]
+    assert briefing.static["economy"] is False and briefing.situation["unit_cap"]["cap"] == 40
+
+
+@pytest.mark.parametrize("economy", [True, False])
+def test_resume_keeps_the_stored_economy_setting(tmp_path, capsys, quiet_leaders, economy):
+    game_map = generate_map(3, 10, economy=economy)
+    specs = {A: {"kind": "scripted", "strategy": "balanced"},
+             B: {"kind": "scripted", "strategy": "aggressor"}}
+    run_dir = create_run(tmp_path, "paused", game_map, load_default_catalog(),
+                         Settings(seed=3, max_turns=4, fog=True, economy=economy), specs)
+
+    def stop(turn):
+        if turn["turn"] == 1:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_game(run_dir, {n: _QuietLeader() for n in specs}, on_turn=stop)
+    assert main(["resume", "paused", "--runs-dir", str(tmp_path)]) == 0
+    out, _ = capsys.readouterr()
+    assert ("no economy" in out.splitlines()[0]) is not economy
+    manifest = run_dir.read_manifest()
+    assert manifest["settings"].get("economy", False) is economy
+    assert manifest["latest_turn"] == 4
+    assert ("buildings" in run_dir.read_turn(4)["state"]) is economy
+    assert quiet_leaders[-1][A].briefings[0].static["economy"] is economy
+
+
+def test_mapgen_writes_men_unless_no_economy(tmp_path, capsys):
+    with_men, without = tmp_path / "a.json", tmp_path / "b.json"
+    assert main(["mapgen", "--seed", "21", "--regions", "12", "--out", str(with_men)]) == 0
+    assert main(["mapgen", "--seed", "21", "--regions", "12", "--out", str(without),
+                 "--no-economy"]) == 0
+    capsys.readouterr()
+    assert read_json(with_men) == generate_map(21, 12, geography=True, economy=True).to_dict()
+    assert read_json(without) == generate_map(21, 12, geography=True).to_dict()
+
+
+def test_help_mentions_no_economy(capsys):
+    for command in ("run", "mapgen"):
+        assert main([command, "--help"]) == 0
+        out, _ = capsys.readouterr()
+        assert "--no-economy" in out and out.isascii()

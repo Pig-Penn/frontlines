@@ -32,6 +32,14 @@ memory settings stored in the run's manifest. The first line printed names
 and lakes; contracts 9.8) unless ``--flat`` is given, which gives the plain
 land maps of the earlier phases. ``run --map FILE`` plays the file as it is
 and ignores ``--flat``; ``resume`` uses the map stored in the run.
+
+``run`` plays with the economy (phase 4: men, buildings and rail; contracts
+10.9) unless ``--no-economy`` is given, and ``run`` and ``mapgen`` generate
+maps with each region's men unless it is given; with it, the game and the map
+are exactly as before phase 4. ``run --map FILE`` keeps the file as it is
+either way (regions without men get the catalog's defaults). ``resume`` keeps
+the run's setting. The first line printed names "no economy" only when the
+economy is off.
 """
 
 from __future__ import annotations
@@ -413,12 +421,13 @@ def _cmd_run(args: argparse.Namespace) -> int:
     else:
         from .mapgen import generate_map
         try:
-            game_map = generate_map(args.seed, args.regions, geography=not args.flat)
+            game_map = generate_map(args.seed, args.regions, geography=not args.flat,
+                                    economy=not args.no_economy)
         except ValueError as exc:
             raise CliError(f"cannot generate a map: {exc}") from None
     settings = Settings(seed=args.seed, max_turns=args.turns, unit_cap=args.unit_cap,
                         deadline_s=float(deadline), fog=not args.no_fog,
-                        memory=not args.no_memory)
+                        memory=not args.no_memory, economy=not args.no_economy)
     first, second = game_map.nations[0], game_map.nations[1]
     specs = {first.id: spec_a, second.id: spec_b}
     leaders = _make_leaders(specs, args.seed)
@@ -449,6 +458,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
              f"{len(game_map.regions)} regions, up to {args.turns} turns, "
              + ("fog of war" if settings.fog else "no fog")
              + ("" if settings.memory else ", no memory")
+             + ("" if settings.economy else ", no economy")
              + (f", cost limit {_money(args.max_cost)}" if args.max_cost is not None else "")
              + (f", deadline {deadline:g}s a turn (the default with a local model)"
                 if local and args.deadline is None else ""))
@@ -492,15 +502,17 @@ def _cmd_resume(args: argparse.Namespace) -> int:
             limit = f", cost limit {_money(max_cost)}" + (" kept from before" if kept else "")
         fog = ", fog of war" if settings.fog else ", no fog"
         memory = "" if settings.memory else ", no memory"
+        economy = "" if settings.economy else ", no economy"
         _say(f"Resuming run {args.run_id} after turn {latest} "
-             f"(up to {settings.max_turns} turns{fog}{memory}{limit})")
+             f"(up to {settings.max_turns} turns{fog}{memory}{economy}{limit})")
     return _play(run_dir, runs_dir, leaders, max_cost, args.quiet)
 
 
 def _cmd_mapgen(args: argparse.Namespace) -> int:
     from .mapgen import generate_map
     try:
-        game_map = generate_map(args.seed, args.regions, geography=not args.flat)
+        game_map = generate_map(args.seed, args.regions, geography=not args.flat,
+                                economy=not args.no_economy)
     except ValueError as exc:
         raise CliError(f"cannot generate a map: {exc}") from None
     out = Path(args.out)
@@ -533,10 +545,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     run = commands.add_parser(
         "run", help="play a new game",
-        description="Play a new game. Fog of war and memory (documents each nation keeps "
-                    "across turns, used by AI leaders through tools) are on unless "
-                    "--no-fog or --no-memory is given. A generated map has coasts, "
-                    "rivers, peaks and lakes unless --flat is given.")
+        description="Play a new game. Fog of war, memory (documents each nation keeps "
+                    "across turns, used by AI leaders through tools) and the economy "
+                    "(men, buildings, rail) are on unless --no-fog, --no-memory or "
+                    "--no-economy is given. A generated map has coasts, rivers, peaks and "
+                    "lakes unless --flat is given.")
     run.add_argument("--seed", type=int, required=True, help="seed for the map and the battles")
     run.add_argument("--a", required=True, metavar="SPEC",
                      help="leader of the map's first nation: scripted:<strategy> "
@@ -569,13 +582,16 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--no-memory", action="store_true",
                      help="play without memory: no documents kept across turns, and AI "
                           "leaders make one call a turn (phase 2 rules)")
+    run.add_argument("--no-economy", action="store_true",
+                     help="play without the economy: no men, buildings or rail, and the "
+                          "unit cap applies (phase 3 rules)")
     run.add_argument("--quiet", action="store_true", help="do not print a line per turn")
     run.set_defaults(handler=_cmd_run)
 
     resume = commands.add_parser(
         "resume", help="continue a part-played or aborted game",
         description="Continue a part-played or aborted game with the settings it was "
-                    "started with (fog, memory, leaders).")
+                    "started with (fog, memory, economy, leaders).")
     resume.add_argument("run_id", metavar="RUN_ID")
     resume.add_argument("--runs-dir", default="runs", metavar="DIR")
     resume.add_argument("--max-cost", type=float, metavar="USD",
@@ -586,12 +602,15 @@ def build_parser() -> argparse.ArgumentParser:
     mapgen = commands.add_parser(
         "mapgen", help="write a generated map to a file",
         description="Write a generated map to a file. The map has coasts, rivers, peaks "
-                    "and lakes unless --flat is given.")
+                    "and lakes unless --flat is given, and each region's men unless "
+                    "--no-economy is given.")
     mapgen.add_argument("--seed", type=int, required=True)
     mapgen.add_argument("--regions", type=int, default=30)
     mapgen.add_argument("--out", required=True, metavar="FILE")
     mapgen.add_argument("--flat", action="store_true",
                         help="a plain land map with no coasts, rivers, peaks or lakes")
+    mapgen.add_argument("--no-economy", action="store_true",
+                        help="a map without each region's men (the maps of phases 1 to 3)")
     mapgen.set_defaults(handler=_cmd_mapgen)
 
     view = commands.add_parser("view", help="serve the browser viewer on 127.0.0.1")

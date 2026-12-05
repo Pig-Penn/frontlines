@@ -721,3 +721,226 @@ def test_under_fog_an_enemy_unit_is_rejected_like_an_unknown_one(run):
         f"{enemy} is not one of your units", "u999 is not one of your units"])
     _, plain = check(run, {"unit_orders": [unit_order([enemy], "hold")]})
     assert plain[0]["reason"] == f"{enemy} is an enemy unit, not one of yours"
+
+
+# ---------------------------------------------------------------------------
+# Phase 4 stage A: men and constructions (contracts 10.5)
+# ---------------------------------------------------------------------------
+
+from frontlines.model import ConstructionItem  # noqa: E402
+from frontlines.orders import (  # noqa: E402
+    NO_ECONOMY_REASON,
+    ORDERS_JSON_SCHEMA_ECONOMY,
+    ORDERS_JSON_SCHEMA_FOG_ECONOMY,
+)
+
+
+def economic(run, fog=False) -> Settings:
+    return replace(run[2], economy=True, fog=fog)
+
+
+def eco_state(run, points=200, men=100, buildings=None, queue=()):
+    """Turn 0 of the fixture with the economy on. Ardenia holds r01, r02, r05
+    (its capital, a city), r06, r09 and r10 (a city)."""
+    state = run[4][0].copy()
+    state.economy = True
+    for nation in state.nations.values():
+        nation.production_points, nation.manpower, nation.manpower_income = points, men, 0
+    state.buildings = copy.deepcopy(buildings or {})
+    state.construction_queue = [ConstructionItem(*item) for item in queue]
+    return state
+
+
+def site(building, region):
+    return {"building": building, "region": region}
+
+
+def test_construct_defaults_to_empty():
+    assert ValidOrders().construct == []
+
+
+def test_constructions_are_accepted_in_order(run):
+    raw = {"construct": [site("fort", "r06"), site("factory", "r05"), site("rail", "r02")]}
+    valid, rejections = check(run, raw, state=eco_state(run), settings=economic(run))
+    assert rejections == []
+    assert valid.construct == [("fort", "r06"), ("factory", "r05"), ("rail", "r02")]
+
+
+def test_missing_null_or_empty_construct_is_none(run):
+    for raw in ({}, {"construct": None}, {"construct": []}):
+        for settings in (economic(run), run[2]):
+            valid, rejections = check(run, raw, state=eco_state(run), settings=settings)
+            assert valid.construct == [] and rejections == []
+
+
+@pytest.mark.parametrize("item, reason", [
+    ("fort", "each construction must be an object with a building and a region, such as "
+             '{"building": "fort", "region": "r05"}, got a string'),
+    ({"building": "fort"}, "a construction needs a building kind and a region id, both "
+                           'strings, such as {"building": "fort", "region": "r05"}'),
+    ({"building": 3, "region": "r06"}, "a construction needs a building kind and a region "
+                                       'id, both strings, such as {"building": "fort", '
+                                       '"region": "r05"}'),
+    (site("castle", "r06"), "castle is not a building; the buildings are factory, fort, rail"),
+    (site("fort", "r99"), "r99 is not a region on the map"),
+    (site("fort", "r03"), "r03 is not a region you own"),
+])
+def test_bad_construct_items(run, item, reason):
+    valid, rejections = check(run, {"construct": [item, site("rail", "r02")]},
+                              state=eco_state(run), settings=economic(run))
+    expected_order = {"construct": [item]} if not isinstance(item, dict) else item
+    assert rejections == [{"order": expected_order, "reason": reason}]
+    assert valid.construct == [("rail", "r02")]
+
+
+def test_one_construction_per_region_at_a_time(run):
+    state = eco_state(run, queue=[("ardenia", "factory", "r05", 2)])
+    raw = {"construct": [site("fort", "r05"), site("fort", "r06"), site("rail", "r06")]}
+    valid, rejections = check(run, raw, state=state, settings=economic(run))
+    assert valid.construct == [("fort", "r06")]
+    assert rejections == [
+        {"order": site("fort", "r05"),
+         "reason": "r05 already has a construction under way; one construction per region "
+                   "at a time"},
+        {"order": site("rail", "r06"),
+         "reason": "r06 already has a construction in these orders; one construction per "
+                   "region at a time"}]
+
+
+def test_a_building_at_its_highest_level_cannot_grow(run):
+    state = eco_state(run, buildings={"r06": {"fort": 2, "rail": 1}, "r05": {"fort": 1}})
+    raw = {"construct": [site("fort", "r06"), site("rail", "r06"), site("fort", "r05")]}
+    valid, rejections = check(run, raw, state=state, settings=economic(run))
+    assert valid.construct == [("fort", "r05")]
+    assert [r["reason"] for r in rejections] == [
+        "the fort in r06 is already at level 2, the highest",
+        "the rail in r06 is already at level 1, the highest"]
+
+
+def test_constructions_are_paid_after_builds_and_recon(run):
+    # 50 points: an infantry (10), a recon mission (8), then a fort (20); the
+    # factory (40) no longer fits, the rail (10) does.
+    state = eco_state(run, points=50)
+    raw = {"builds": [build("infantry", "r05", 1)], "recon": recon("r08"),
+           "construct": [site("fort", "r06"), site("factory", "r05"), site("rail", "r02")]}
+    valid, rejections = check(run, raw, state=state, settings=economic(run, fog=True))
+    assert valid.builds == [("infantry", "r05")] and valid.recon == ["r08"]
+    assert valid.construct == [("fort", "r06"), ("rail", "r02")]
+    assert rejections == [{"order": site("factory", "r05"),
+                           "reason": "not enough production points: a factory costs 40, "
+                                     "you have 12 left after builds and recon"}]
+
+
+def test_construct_with_the_economy_off_is_rejected_whole(run):
+    raw = {"construct": [site("fort", "r06"), site("rail", "r02")],
+           "builds": [build("infantry", "r05", 1)]}
+    valid, rejections = check(run, raw)
+    assert valid.construct == [] and valid.builds == [("infantry", "r05")]
+    assert rejections == [{"order": {"construct": [site("fort", "r06"), site("rail", "r02")]},
+                           "reason": f"{NO_ECONOMY_REASON}; the whole construct section "
+                                     "was ignored"}]
+
+
+@pytest.mark.parametrize("economy", [True, False])
+def test_construct_section_of_the_wrong_type_is_dropped(run, economy):
+    settings = economic(run) if economy else run[2]
+    valid, rejections = check(run, {"construct": "fort r06"}, state=eco_state(run),
+                              settings=settings)
+    assert valid.construct == []
+    assert rejections == [{"order": {"construct": "fort r06"},
+                           "reason": "construct must be a list, got a string; the whole "
+                                     "section was ignored"}]
+
+
+def test_builds_cost_men_with_the_economy_on(run):
+    # Infantry needs 10 men: 25 men pay for 2 of 3; the points would pay for all.
+    state = eco_state(run, men=25)
+    valid, rejections = check(run, {"builds": [build("infantry", "r05", 3),
+                                               build("cavalry", "r10", 1)]},
+                              state=state, settings=economic(run))
+    assert valid.builds == [("infantry", "r05"), ("infantry", "r05")]
+    assert rejections == [
+        {"order": build("infantry", "r05", 1),
+         "reason": "not enough men: infantry needs 10, you have 5 left"},
+        {"order": build("cavalry", "r10", 1),
+         "reason": "not enough men: cavalry needs 8, you have 5 left"}]
+
+
+def test_builds_name_the_points_when_points_run_short_first(run):
+    state = eco_state(run, points=25, men=100)
+    valid, rejections = check(run, {"builds": [build("infantry", "r05", 3)]},
+                              state=state, settings=economic(run))
+    assert valid.builds == [("infantry", "r05")] * 2
+    assert rejections == [{"order": build("infantry", "r05", 1),
+                           "reason": "not enough production points: infantry costs 10, "
+                                     "you have 5 left"}]
+
+
+def test_no_unit_cap_with_the_economy_on(run):
+    state = eco_state(run, points=1000, men=1000)
+    tight = replace(economic(run), unit_cap=10)
+    valid, rejections = check(run, {"builds": [build("infantry", "r05", 6)]},
+                              state=state, settings=tight)
+    assert rejections == [] and len(valid.builds) == 6
+    # The cap still applies with the economy off.
+    _, rejections = check(run, {"builds": [build("infantry", "r05", 6)]},
+                          state=state, settings=replace(tight, economy=False))
+    assert rejections and rejections[0]["reason"].startswith("unit cap reached")
+
+
+def test_economy_fuzz_never_raises(run):
+    rng = random.Random(7)
+    state = eco_state(run, buildings={"r06": {"fort": 1}}, queue=[("ardenia", "rail", "r02", 1)])
+    for settings in (economic(run), economic(run, fog=True), run[2]):
+        for _ in range(300):
+            raw = {"construct": [_shaped_junk(rng) if rng.random() < 0.5 else _junk(rng)
+                                 for _ in range(rng.randrange(4))],
+                   "builds": [_shaped_junk(rng)]}
+            valid, rejections = validate_orders(state, run[0], run[1], settings, "ardenia", raw)
+            json.dumps(rejections)
+            assert all(b in run[1].buildings for b, _ in valid.construct)
+
+
+def test_economy_schemas():
+    assert orders_schema(False, economy=False) is ORDERS_JSON_SCHEMA
+    assert orders_schema(True, economy=False) is ORDERS_JSON_SCHEMA_FOG
+    assert orders_schema(False, economy=True) is ORDERS_JSON_SCHEMA_ECONOMY
+    assert orders_schema(True, economy=True) is ORDERS_JSON_SCHEMA_FOG_ECONOMY
+    assert list(ORDERS_JSON_SCHEMA_ECONOMY["properties"]) == [
+        "unit_orders", "builds", "construct", "commentary"]
+    assert list(ORDERS_JSON_SCHEMA_FOG_ECONOMY["properties"]) == [
+        "unit_orders", "builds", "recon", "construct", "message", "commentary"]
+    for schema, base in ((ORDERS_JSON_SCHEMA_ECONOMY, ORDERS_JSON_SCHEMA),
+                         (ORDERS_JSON_SCHEMA_FOG_ECONOMY, ORDERS_JSON_SCHEMA_FOG)):
+        assert schema["required"] == list(schema["properties"])
+        for key in base["properties"]:
+            assert schema["properties"][key] == base["properties"][key]
+        construct = schema["properties"]["construct"]
+        assert construct["type"] == "array"
+        assert construct["items"]["required"] == ["building", "region"]
+        assert construct["items"]["additionalProperties"] is False
+        assert {p["type"] for p in construct["items"]["properties"].values()} == {"string"}
+    # Building them left the earlier schemas alone.
+    assert "construct" not in ORDERS_JSON_SCHEMA["properties"]
+    assert "construct" not in ORDERS_JSON_SCHEMA_FOG["properties"]
+
+
+def test_economy_schemas_are_plain():
+    banned = {"minLength", "maxLength", "minItems", "maxItems", "minimum", "maximum",
+              "exclusiveMinimum", "exclusiveMaximum", "pattern", "multipleOf"}
+
+    def walk(node):
+        if isinstance(node, dict):
+            assert not banned & set(node), node
+            if node.get("type") == "object":
+                assert node["additionalProperties"] is False
+                assert sorted(node["required"]) == sorted(node["properties"])
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    for schema in (ORDERS_JSON_SCHEMA_ECONOMY, ORDERS_JSON_SCHEMA_FOG_ECONOMY):
+        walk(schema)
+        json.dumps(schema)

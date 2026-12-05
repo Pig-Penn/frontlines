@@ -82,6 +82,12 @@ Memory (phase 3, contracts 8.4 and 8.7), only when ``settings.memory`` is on:
 - With memory off, ``build_briefing``, ``RunDir.write_turn`` and
   ``make_turn_file`` are called exactly as in phase 2.
 
+The economy (phase 4, contracts 10.9) needs nothing of its own here: like
+fog and memory, ``settings.economy`` is stored in the manifest and read back
+from it on every call (so a resumed run keeps it); ``initial_state``, the
+briefing, ``validate_orders``, ``resolve_turn`` and ``update_beliefs`` each
+read it from the settings they are given.
+
 When a game stops early the manifest ``status`` is ``aborted`` and
 ``abort_reason`` says why in a sentence (it is ``null`` otherwise, and cleared
 when the run is resumed). A game is stopped when:

@@ -24,6 +24,39 @@ Choices made where section 5 is silent:
   events. Recon given in a game with fog off, beyond ``recon_per_turn``, to an
   unknown region or unpaid for raises ``ValueError`` (validation never
   accepts such orders).
+
+Economy (phase 4 stage A, contracts 10.6), only when ``settings.economy`` is
+true; with it off every step is exactly as before:
+
+- ``settings.economy`` and ``state.economy`` must agree (``ValueError``
+  otherwise): this module reads the settings, the movement phase reads the
+  state, and the state decides which keys a turn file has.
+- Step 1: a build also pays its unit type's ``manpower`` in men
+  (``build_started`` gains ``manpower``). After recon, each construction is
+  paid and added to the end of ``construction_queue``
+  (``construction_started``). A construction that does not fit the state
+  (economy off, unknown kind, a region that is not the nation's or already
+  has a construction, a kind at ``max_level``, too few points) raises
+  ``ValueError``; validation never accepts one.
+- Rail moves, a step of their own between step 1 and the movement phase,
+  for every nation (also one that missed its deadline: its units keep their
+  standing orders). Capacity is the units in the target at that moment, so a
+  unit that leaves by rail frees its slot for the next one. Only units that
+  really move count toward ``rail_moves_per_turn``. With no ``rail`` kind in
+  the catalog there are no rail moves.
+- Recovery pays men (tenths arithmetic of 10.6 step 5). Its ``recovery``
+  events, one per nation that paid any men, in nation order, come right
+  after the movement events and before the production events, since
+  recovery is the step between the two. With
+  ``recovery_manpower_per_strength`` 0 recovery is free and no nation pays,
+  so there is no ``recovery`` event.
+- Production: units as before, then the construction queue in queue order
+  (``construction_done``).
+- Income adds the region buildings' ``factory_production`` to the points and
+  the regions' ``region_manpower`` to the men (``income`` gains
+  ``manpower``).
+- There is no unit cap anywhere in the engine (validation applies
+  ``unit_cap`` with the economy off; the engine never checked it).
 """
 
 from __future__ import annotations
@@ -35,14 +68,19 @@ from frontlines.engine.movement import run_movement_phase
 from frontlines.model import (
     BuildItem,
     Catalog,
+    ConstructionItem,
     GameMap,
     GameState,
     Settings,
     UnitOrder,
     add_months,
+    factory_production,
+    region_manpower,
     rng_for,
     unit_sort_key,
 )
+
+RAIL = "rail"   # the building kind rail moves use (contracts 10.2)
 from frontlines.orders import ValidOrders
 
 
@@ -64,17 +102,29 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
     for nation_id in sorted(orders):
         if nation_id not in state.nations:
             raise ValueError(f"orders given for unknown nation '{nation_id}'")
+    economy = settings.economy
+    if economy != state.economy:
+        raise ValueError(
+            f"the settings have economy {'on' if economy else 'off'} but the state "
+            f"has it {'on' if state.economy else 'off'}")
 
     new = state.copy()
     events: list[dict] = []
 
     _apply_orders(new, game_map, catalog, settings, orders, events)   # step 1
+    if economy:
+        _rail_moves(new, game_map, catalog, events)                   # rail (10.6)
     movement_events, fought = run_movement_phase(                     # step 2
         new, game_map, catalog, rng_for(settings.seed, state.turn + 1, "movement"))
     events.extend(movement_events)
-    _recover(new, catalog, fought)                                    # step 3
+    if economy:                                                       # step 3
+        _recover_with_men(new, catalog, fought, events)
+    else:
+        _recover(new, catalog, fought)
     _produce(new, game_map, catalog, events)                          # step 4
-    _collect_income(new, game_map, events)                            # step 5
+    if economy:
+        _advance_construction(new, events)
+    _collect_income(new, game_map, catalog, economy, events)          # step 5
     new_turn = state.turn + 1
     _check_victory(new, game_map, settings, new_turn, events)         # step 6
     new.turn = new_turn                                               # step 7
@@ -122,6 +172,7 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
             })
 
         # Builds: paid in full now, one queue item and one event per unit.
+        # With the economy on a unit also costs its men (contracts 10.6).
         nation = state.nations[nation_id]
         for unit_type, region_id in valid.builds:
             if unit_type not in catalog.units:
@@ -131,15 +182,27 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                 raise ValueError(
                     f"'{nation_id}' cannot pay {cost} for {unit_type}: "
                     f"it has {nation.production_points} production points")
+            men = int(catalog.units[unit_type].manpower) if settings.economy else 0
+            if settings.economy and men > (nation.manpower or 0):
+                raise ValueError(
+                    f"'{nation_id}' cannot pay {men} men for {unit_type}: "
+                    f"it has {nation.manpower or 0}")
             nation.production_points -= cost
             state.build_queue.append(BuildItem(
                 nation=nation_id, unit_type=unit_type, region=region_id,
                 turns_left=catalog.units[unit_type].build_turns))
-            events.append({"type": "build_started", "nation": nation_id,
-                           "unit_type": unit_type, "region": region_id, "cost": cost})
+            event = {"type": "build_started", "nation": nation_id,
+                     "unit_type": unit_type, "region": region_id, "cost": cost}
+            if settings.economy:
+                nation.manpower = (nation.manpower or 0) - men
+                event["manpower"] = men
+            events.append(event)
 
         # Recon (phase 2): paid after the builds, one event per mission.
         _pay_recon(state, game_map, catalog, settings, nation_id, valid.recon, events)
+
+        # Constructions (phase 4): paid after recon, one event per item.
+        _pay_constructions(state, catalog, settings, nation_id, valid.construct, events)
 
 
 def _pay_recon(state: GameState, game_map: GameMap, catalog: Catalog, settings: Settings,
@@ -166,6 +229,101 @@ def _pay_recon(state: GameState, game_map: GameMap, catalog: Catalog, settings: 
                        "cost": cost})
 
 
+def _pay_constructions(state: GameState, catalog: Catalog, settings: Settings,
+                       nation_id: str, items: list[tuple[str, str]],
+                       events: list[dict]) -> None:
+    if not items:
+        return
+    if not settings.economy:
+        raise ValueError(f"'{nation_id}' ordered constructions in a game without the economy")
+    nation = state.nations[nation_id]
+    for kind, region_id in items:
+        building = catalog.buildings.get(kind)
+        if building is None:
+            raise ValueError(f"construction of unknown building kind '{kind}'")
+        if state.owners.get(region_id) != nation_id:
+            raise ValueError(
+                f"'{nation_id}' ordered a {kind} in '{region_id}', which it does not hold")
+        if any(item.region == region_id for item in state.construction_queue):
+            raise ValueError(f"'{region_id}' already has a construction in the queue")
+        if state.buildings.get(region_id, {}).get(kind, 0) >= building.max_level:
+            raise ValueError(f"the {kind} in '{region_id}' is already at its highest level")
+        cost = building.cost
+        if cost > nation.production_points:
+            raise ValueError(
+                f"'{nation_id}' cannot pay {cost} for a {kind}: "
+                f"it has {nation.production_points} production points")
+        nation.production_points -= cost
+        state.construction_queue.append(ConstructionItem(
+            nation=nation_id, building=kind, region=region_id,
+            turns_left=building.build_turns))
+        events.append({"type": "construction_started", "nation": nation_id,
+                       "building": kind, "region": region_id, "cost": cost})
+
+
+# ---------------------------------------------------------------------------
+# Rail moves (economy on, between step 1 and the movement phase)
+# ---------------------------------------------------------------------------
+
+def _has_rail(state: GameState, region_id: str) -> bool:
+    return state.buildings.get(region_id, {}).get(RAIL, 0) > 0
+
+
+def _rail_network(state: GameState, game_map: GameMap, nation_id: str,
+                  start: str) -> set[str]:
+    """The regions reachable from ``start`` in neighbour steps through regions
+    ``nation_id`` owns that have rail (``start`` included). Rivers do not
+    matter."""
+    reached = {start}
+    frontier = [start]
+    while frontier:
+        current = frontier.pop()
+        for neighbor in sorted(game_map.regions[current].neighbors):
+            if (neighbor not in reached and state.owners.get(neighbor) == nation_id
+                    and _has_rail(state, neighbor)):
+                reached.add(neighbor)
+                frontier.append(neighbor)
+    return reached
+
+
+def _rail_moves(state: GameState, game_map: GameMap, catalog: Catalog,
+                events: list[dict]) -> None:
+    """Contracts 10.6 step 2. Units that move by rail go straight to their
+    target and get a ``hold`` order, so the movement ticks leave them there."""
+    if RAIL not in catalog.buildings:
+        return
+    limit = int(catalog.rule("rail_moves_per_turn"))
+    for nation_id in sorted(state.nations):
+        moved = 0
+        groups: dict[tuple[str, str], list[str]] = {}
+        networks: dict[str, set[str]] = {}
+        for unit in state.units_of(nation_id):
+            if moved >= limit:
+                break
+            if unit.order.type != "move":
+                continue
+            start, target = unit.region, unit.order.target
+            if (target == start or target not in game_map.regions
+                    or state.owners.get(start) != nation_id or not _has_rail(state, start)
+                    or state.owners.get(target) != nation_id or not _has_rail(state, target)):
+                continue
+            if start not in networks:
+                networks[start] = _rail_network(state, game_map, nation_id, start)
+            if target not in networks[start]:
+                continue
+            present = sum(1 for other in state.units.values() if other.region == target)
+            if present >= game_map.regions[target].capacity:
+                continue            # keeps its order and moves in the ticks
+            unit.region = target
+            unit.order = UnitOrder("hold")
+            moved += 1
+            groups.setdefault((start, target), []).append(unit.id)
+        # Units were taken in id order, so insertion order is first-unit order.
+        for (start, target), unit_ids in groups.items():
+            events.append({"type": "rail_move", "nation": nation_id, "units": unit_ids,
+                           "from": start, "to": target})
+
+
 # ---------------------------------------------------------------------------
 # Step 3: recovery
 # ---------------------------------------------------------------------------
@@ -179,6 +337,44 @@ def _recover(state: GameState, catalog: Catalog, fought: set[str]) -> None:
         most = catalog.units[unit.type].max_strength
         if unit.strength < most:
             unit.strength = round(min(float(most), unit.strength + gain), 1)
+
+
+def _recover_with_men(state: GameState, catalog: Catalog, fought: set[str],
+                      events: list[dict]) -> None:
+    """Recovery with the economy on (contracts 10.6 step 5): each unit pays
+    for the tenths it regains from its nation's pool, in unit-id order across
+    all nations."""
+    gain = catalog.rules["recovery_per_turn"]
+    rate = int(catalog.rule("recovery_manpower_per_strength"))
+    regained: dict[str, int] = {}      # nation -> tenths regained
+    paid: dict[str, int] = {}          # nation -> men paid
+    for unit_id in sorted(state.units, key=unit_sort_key):
+        unit = state.units[unit_id]
+        if unit_id in fought or state.owners.get(unit.region) != unit.nation:
+            continue
+        most = catalog.units[unit.type].max_strength
+        if unit.strength >= most:
+            continue
+        tenths = round(min(gain, most - unit.strength) * 10)
+        if tenths <= 0:
+            continue
+        nation = state.nations[unit.nation]
+        pool = nation.manpower or 0
+        cost = (tenths * rate + 9) // 10
+        if cost > pool:
+            tenths = (pool * 10) // rate      # rate > 0 here: with 0 the cost is 0
+            cost = (tenths * rate + 9) // 10
+        if tenths <= 0:
+            continue
+        unit.strength = round((round(unit.strength * 10) + tenths) / 10, 1)
+        nation.manpower = pool - cost
+        regained[unit.nation] = regained.get(unit.nation, 0) + tenths
+        paid[unit.nation] = paid.get(unit.nation, 0) + cost
+    for nation_id in sorted(paid):
+        if paid[nation_id] > 0:
+            events.append({"type": "recovery", "nation": nation_id,
+                           "strength": round(regained[nation_id] / 10, 1),
+                           "manpower": paid[nation_id]})
 
 
 # ---------------------------------------------------------------------------
@@ -216,20 +412,50 @@ def _produce(state: GameState, game_map: GameMap, catalog: Catalog,
     state.build_queue = waiting
 
 
+def _advance_construction(state: GameState, events: list[dict]) -> None:
+    """The construction queue, after the units (contracts 10.6 step 6): each
+    item counts down, items queued this turn included; at zero the region's
+    level of that kind goes up by one and the item leaves the queue."""
+    waiting = []
+    for item in state.construction_queue:
+        item.turns_left = max(0, item.turns_left - 1)
+        if item.turns_left > 0:
+            waiting.append(item)
+            continue
+        levels = state.buildings.setdefault(item.region, {})
+        levels[item.building] = levels.get(item.building, 0) + 1
+        events.append({"type": "construction_done", "nation": item.nation,
+                       "building": item.building, "region": item.region,
+                       "level": levels[item.building]})
+    state.construction_queue = waiting
+
+
 # ---------------------------------------------------------------------------
 # Step 5: income
 # ---------------------------------------------------------------------------
 
-def _collect_income(state: GameState, game_map: GameMap, events: list[dict]) -> None:
+def _collect_income(state: GameState, game_map: GameMap, catalog: Catalog,
+                    economy: bool, events: list[dict]) -> None:
     for nation_id in sorted(state.nations):
-        amount = sum(
-            game_map.regions[region_id].resources.get("production", 0)
-            for region_id in sorted(state.owners)
-            if state.owners[region_id] == nation_id and region_id in game_map.regions)
+        held = [region_id for region_id in sorted(state.owners)
+                if state.owners[region_id] == nation_id and region_id in game_map.regions]
+        amount = sum(game_map.regions[region_id].resources.get("production", 0)
+                     for region_id in held)
         nation = state.nations[nation_id]
+        event = {"type": "income", "nation": nation_id, "amount": amount}
+        if economy:
+            # Factories add points; every held region yields men (10.6 step 7).
+            amount += sum(factory_production(catalog, state.buildings.get(region_id, {}))
+                          for region_id in held)
+            men = sum(int(region_manpower(game_map, catalog, region_id))
+                      for region_id in held)
+            event["amount"] = amount
+            event["manpower"] = men
+            nation.manpower = (nation.manpower or 0) + men
+            nation.manpower_income = men
         nation.production_points += amount
         nation.income = amount
-        events.append({"type": "income", "nation": nation_id, "amount": amount})
+        events.append(event)
 
 
 # ---------------------------------------------------------------------------

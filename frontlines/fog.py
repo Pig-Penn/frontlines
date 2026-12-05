@@ -29,6 +29,15 @@ Choices made where section 7 is silent:
   unit id, no region string, no whole-number ``seen_turn``) is dropped rather than raising: it
   can only come from a hand-edited file, and losing a memory is harmless.
 - "Enemy" is every nation other than the one whose beliefs these are.
+
+Phase 4 stage A (contracts 10.7): with ``settings.economy`` on, each nation's
+beliefs gain ``buildings``, ``[{"region", "buildings": {kind: level},
+"seen_turn"}]`` sorted by region id, for enemy regions only: the current
+buildings of each one in view that has any, and earlier entries for regions
+out of view, kept unchanged until the region becomes the nation's or the
+sighting is more than ``memory_turns`` old. A region in view with nothing in
+it has no entry (and so drops an earlier one). Unreadable earlier entries are
+dropped, as for units. With the economy off the key is absent.
 """
 
 from __future__ import annotations
@@ -157,4 +166,47 @@ def update_beliefs(prev: dict | None, state: GameState, game_map: GameMap,
             "recon": sorted(recon),
             "enemy_units": [known[unit_id] for unit_id in sorted(known, key=unit_sort_key)],
         }
+        if settings.economy:
+            previous = prev.get(nation_id)
+            previous = previous.get("buildings") if isinstance(previous, dict) else None
+            beliefs[nation_id]["buildings"] = _building_beliefs(
+                previous, state, game_map, nation_id, visible, memory)
     return beliefs
+
+
+def _building_beliefs(previous: object, state: GameState, game_map: GameMap,
+                      nation_id: str, visible: set[str], memory: int) -> list[dict]:
+    """``beliefs[nation]["buildings"]`` (contracts 10.7): what is in each
+    enemy region in view now, plus earlier sightings of regions out of view
+    that are neither the nation's now nor older than ``memory`` turns."""
+    def enemy(region_id: str) -> bool:
+        owner = state.owners.get(region_id)
+        return owner is not None and owner != nation_id and region_id in game_map.regions
+
+    known: dict[str, dict] = {}
+    for region_id in sorted(state.owners):
+        if enemy(region_id) and region_id in visible:
+            kinds = state.buildings.get(region_id) or {}
+            if kinds:
+                known[region_id] = {
+                    "region": region_id,
+                    "buildings": {kind: kinds[kind] for kind in sorted(kinds)},
+                    "seen_turn": state.turn,
+                }
+    for entry in previous if isinstance(previous, list) else []:
+        if not _readable_building_entry(entry):
+            continue
+        region_id = entry["region"]
+        if (region_id in known or region_id in visible or not enemy(region_id)
+                or state.turn - entry["seen_turn"] > memory):
+            continue
+        known[region_id] = copy.deepcopy(entry)
+    return [known[region_id] for region_id in sorted(known)]
+
+
+def _readable_building_entry(entry: object) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    seen_turn = entry.get("seen_turn")
+    return (isinstance(entry.get("region"), str) and isinstance(entry.get("buildings"), dict)
+            and isinstance(seen_turn, int) and not isinstance(seen_turn, bool))

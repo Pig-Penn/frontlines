@@ -123,8 +123,8 @@ def test_static_contents(run):
     b = brief(run, 0, "ardenia")
     static = b.static
     assert list(static) == ["nation", "enemy", "settings", "fog", "rules", "unit_types",
-                            "terrain", "regions", "memory"]
-    assert static["fog"] is False
+                            "terrain", "regions", "memory", "economy"]
+    assert static["fog"] is False and static["economy"] is False
     assert list(static["unit_types"]) == ["infantry", "cavalry", "artillery", "tank"]
     assert list(static["regions"]) == [f"r{i:02d}" for i in range(1, 13)]
     assert static["regions"]["r08"]["capital_of"] == "valmark"
@@ -477,9 +477,16 @@ def test_fog_off_dicts_gain_only_the_new_keys(run):
         for nation in NATIONS:
             b = brief(run, n, nation)
             sit = b.situation
-            assert list(sit)[-6:] == ["fog", "visible", "last_seen", "recon_report", "messages",
-                                      "documents"]
+            assert list(sit)[-10:] == ["fog", "visible", "last_seen", "recon_report",
+                                       "messages", "documents", "economy", "buildings",
+                                       "buildings_seen", "construction_queue"]
             assert sit["fog"] is False
+            assert sit["economy"] is False         # phase 4, economy off
+            assert sit["buildings"] == {} and sit["buildings_seen"] == {}
+            assert sit["construction_queue"] == []
+            assert isinstance(sit["unit_cap"], dict)
+            assert all(info["manpower"] is None and info["manpower_income"] is None
+                       for info in sit["nations"].values())
             assert sit["documents"] == []          # phase 3, memory off
             assert sit["visible"] == sorted(game_map.regions)
             assert sit["last_seen"] == [] and sit["recon_report"] == []
@@ -584,7 +591,7 @@ def test_fog_static_dict_and_text():
     static = b.static
     assert static["fog"] is True
     assert list(static) == ["nation", "enemy", "settings", "fog", "rules", "unit_types",
-                            "terrain", "regions", "memory"]
+                            "terrain", "regions", "memory", "economy"]
     assert {t: info["sight"] for t, info in static["unit_types"].items()} == \
         {t: catalog.units[t].sight for t in static["unit_types"]}
     for key in briefing_module.FOG_RULES:
@@ -642,9 +649,11 @@ def test_fog_hides_the_enemy_totals():
     b = fog_brief()
     nations = b.situation["nations"]
     assert nations[V] == {"production_points": None, "income": 6, "regions": 3,
-                          "units": None, "strength": None}
+                          "units": None, "strength": None,
+                          "manpower": None, "manpower_income": None}
     assert nations[A] == {"production_points": 30, "income": 6, "regions": 3,
-                          "units": 1, "strength": 8.0}
+                          "units": 1, "strength": 8.0,
+                          "manpower": None, "manpower_income": None}
     text = b.situation_text()
     assert ("\nvalmark (enemy): production points unknown, income 6 per turn, 3 regions, "
             "units unknown, total strength unknown\n") in text
@@ -1040,7 +1049,7 @@ def test_memory_static_dict_and_text():
     on, off = memory_brief(), memory_brief(memory=False)
     assert on.static["memory"] is True
     assert (on.static["doc_max_count"], on.static["doc_max_chars"]) == (8, 2000)
-    assert list(on.static)[-3:] == ["memory", "doc_max_count", "doc_max_chars"]
+    assert list(on.static)[-4:] == ["memory", "doc_max_count", "doc_max_chars", "economy"]
     text = on.static_text()
     memory_part = _section(text, "MEMORY")
     assert "up to 8 of them, each up to 2,000 characters" in memory_part
@@ -1121,7 +1130,7 @@ def test_documents_index_and_text():
          "first_line": ("T3: they said \"peace\" " + "x" * 100)[:80]},
         {"name": "war plan", "chars": 44, "written_turn": 3, "first_line": "Take r04 first."},
     ]
-    assert list(b.situation)[-1] == "documents"
+    assert list(b.situation)[-5] == "documents"
     text = b.situation_text()
     part = _section(text, "YOUR DOCUMENTS")
     assert part.splitlines() == [

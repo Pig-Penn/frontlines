@@ -7,6 +7,10 @@ from the state and writing events is the caller's business.
 Rivers (contracts 9.4): in an assault, each attacker whose id is in
 ``river_crossers`` has its attack term multiplied by ``river_attack_mult``.
 Clashes ignore it.
+
+Forts (contracts 10.6 step 3): in an assault, the defenders' power is also
+multiplied by ``fort_mult``, after the terrain ``defense_mult``. Clashes
+ignore it. The default 1.0 leaves every number as it was before forts.
 """
 
 from __future__ import annotations
@@ -41,7 +45,8 @@ def _total(units: list[Unit]) -> float:
 
 def _power(units: list[Unit], catalog: Catalog, region: Region, kind: str,
            attacking: bool, origin_count: int,
-           river_crossers: frozenset[str] = frozenset()) -> float:
+           river_crossers: frozenset[str] = frozenset(),
+           fort_mult: float = 1.0) -> float:
     rules = catalog.rules
     power = 0.0
     for unit in _living(units):
@@ -63,6 +68,10 @@ def _power(units: list[Unit], catalog: Catalog, region: Region, kind: str,
             power *= 1 + rules["flank_bonus"] * (origin_count - 1)
         else:
             power *= catalog.terrain[region.terrain].defense_mult
+            if fort_mult != 1.0:
+                # After the terrain, and skipped at 1.0 so a region without
+                # forts gives exactly the numbers it gave before them.
+                power *= fort_mult
     return power
 
 
@@ -114,13 +123,16 @@ def _broken(units: list[Unit], start_total: float, threshold: float) -> bool:
 def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
                    catalog: Catalog, rng: random.Random, kind: str,
                    origin_count: int,
-                   river_crossers: frozenset[str] = frozenset()) -> BattleResult:
+                   river_crossers: frozenset[str] = frozenset(),
+                   fort_mult: float = 1.0) -> BattleResult:
     """Fight one battle (section 5.2). Mutates unit strengths only.
 
     For a clash, ``attackers`` is the side whose nation id sorts first and
     ``origin_count`` is 1; ``region`` only matters for an assault.
     ``river_crossers`` holds the ids of attacking units whose border into
     ``region`` is a river (contracts 9.4); it is ignored in a clash.
+    ``fort_mult`` multiplies the defenders' power in an assault, after the
+    terrain (contracts 10.6); it is ignored in a clash.
     """
     if kind not in ("assault", "clash"):
         raise ValueError(f"battle kind must be 'assault' or 'clash', got {kind!r}")
@@ -142,7 +154,8 @@ def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
         rounds += 1
         attacker_power = _power(attackers, catalog, region, kind, True, origin_count,
                                 river_crossers if kind == "assault" else frozenset())
-        defender_power = _power(defenders, catalog, region, kind, False, origin_count)
+        defender_power = _power(defenders, catalog, region, kind, False, origin_count,
+                                fort_mult=fort_mult if kind == "assault" else 1.0)
         attacker_factor = rng.uniform(1 - spread, 1 + spread)
         defender_factor = rng.uniform(1 - spread, 1 + spread)
         _apply_damage(defenders, attacker_power * scale * attacker_factor)
