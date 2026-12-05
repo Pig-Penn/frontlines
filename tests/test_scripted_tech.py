@@ -165,3 +165,13 @@ def test_a_tech_game_has_no_rejections(tmp_path, pair, months):
     for nid in (first, second):
         assert sent[nid][:1] == [1]
         assert len(sent[nid]) <= 6      # set once and re-sent only now and then
+
+
+def test_a_costly_best_type_is_replaced_by_a_cheaper_one_not_saved_for():
+    # 20 points cannot buy a 26-point howitzer, and saving for it would be
+    # undone by research: the family falls back to the plain artillery.
+    briefing = scene(levels={"artillery": 1}, points=20)
+    briefing.situation["nations"][briefing.nation_id]["income"] = 5
+    types = built_types(orders_of("turtle", briefing))
+    assert "howitzer" not in types
+    assert types

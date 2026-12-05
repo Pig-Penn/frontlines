@@ -196,7 +196,8 @@ briefing (``static["tech"]``, ``unit_types[x]["requires"]``/``["field"]``,
 
 - Research: each strategy has a plan, ``TECH_PLANS``: fields in priority order
   with a weight, ``TECH_SHARE``, the allocation as a share of its income
-  (split by weight over the fields not at their top level) and ``TECH_HOLD``,
+  (all into the first open field until it reaches level 1, then split by weight
+  over the fields not at their top level) and ``TECH_HOLD``,
   the part of the income held back from spending. The
   allocation is sent on the first turn (when none is standing) and again only
   when the fields to fund change (one tops out) or the standing total is far
@@ -245,8 +246,8 @@ BREAKOUT_RATIO = 0.8
 # some research is always paid; the aggressor buys units first. TECH_PLANS:
 # fields in priority order with a weight; the allocation is split by weight
 # over the fields not yet at their top level.
-TECH_SHARE = {"balanced": 1.0, "aggressor": 0.8, "turtle": 1.2}
-TECH_HOLD = {"balanced": 0.3, "aggressor": 0.2, "turtle": 0.35}
+TECH_SHARE = {"balanced": 0.9, "aggressor": 0.7, "turtle": 0.9}
+TECH_HOLD = {"balanced": 0.0, "aggressor": 0.0, "turtle": 0.0}
 TECH_PLANS = {
     "balanced": (("industry", 4), ("armor", 1)),
     "aggressor": (("armor", 3), ("infantry", 1)),
@@ -1227,8 +1228,8 @@ class _Planner:
             cost = self.types[choice]["cost"]
             if cost > points:
                 self.short_of_money = True
-                if cost <= points + income:
-                    break   # save up for it
+                if cost <= points + income and not self.tech:
+                    break   # save up for it (tech: fall back down the family instead)
                 affordable = (self._tech_options(men, oil, steel, points) if self.tech else
                               [(t, w) for t, w in options if self.types[t]["cost"] <= points])
                 if not affordable:
@@ -1296,6 +1297,8 @@ class _Planner:
         self.tech_levels = {f: int((own.get(f) or {}).get("level", 0) or 0) for f in fields}
         open_fields = {f for f in fields if (own.get(f) or {}).get("price") is not None}
         plan = [(f, w) for f, w in TECH_PLANS[self.strategy] if f in open_fields]
+        if plan and self.tech_levels.get(plan[0][0], 0) < 1:
+            plan = plan[:1]      # all of it into the first field until it reaches level 1
         self.tech_open = [f for f, _ in plan]
         income = (sit["nations"].get(self.me, {}).get("income") or 0)
         self.tech_hold = int(income * TECH_HOLD[self.strategy])

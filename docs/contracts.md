@@ -3058,12 +3058,17 @@ for each new unit type; the legend lists only the types in the run's
   owner.
 - **Scripted leaders (A3).** Each strategy has a plan (`TECH_PLANS`:
   balanced industry 4 / armor 1, aggressor armor 3 / infantry 1, turtle
-  artillery 3 / industry 1). The allocation is `TECH_SHARE` (balanced 1.0,
-  aggressor 0.8, turtle 1.2) times income, split by weight over the
-  unfinished planned fields, and `TECH_HOLD` (0.3, 0.2, 0.35) times income
-  is kept back from builds, recon and constructions so research is really
-  paid; whatever else they leave also goes to research up to the
-  allocation. The leaders keep no state: they re-send `research` only when
+  artillery 3 / industry 1). The allocation is `TECH_SHARE` (balanced 0.9,
+  aggressor 0.7, turtle 0.9) times income, all of it on the first plan
+  field until that reaches level 1, then split by weight over the
+  unfinished planned fields. Research gets only what builds, recon and
+  constructions leave (`TECH_HOLD` is 0: a first version held 20 to 35% of
+  income back from builds, took 53% of income into research, cut builds by
+  a fifth and constructions by seven-eighths and made turtles collapse
+  early; the review and the playtest caught it). In tech games a leader
+  never saves up for a type it cannot afford this turn: it takes the best
+  unlocked type of the family it can pay for (saving up never completed,
+  since research drains the leftovers). The leaders keep no state: they re-send `research` only when
   the standing allocation funds a field the plan does not (or misses one),
   or its total drifts more than 1.6 times from the plan. A family's best
   type is the unlocked one with the highest required level, then the
