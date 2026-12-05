@@ -1,0 +1,91 @@
+# Coordinating Frontlines
+
+How the owner wants the project built, for whoever coordinates the next phase.
+These are the owner's standing instructions (given 2026-12-04, at the start of
+phase 1). `Project Brainstormings.md` is the source of truth for the design
+and the build order; `docs/contracts.md` pins file formats, rules and code
+interfaces.
+
+## The coordinator's job
+
+Build the project one phase at a time, in the documented order. The
+coordinator owns the architecture, the interfaces between parts, and the
+quality of what ships. Implementation is delegated to subagents; the
+coordinator keeps its own context for design, integration and review. This is
+a personal sandbox: a war that runs and is fun to watch matters more than
+polish.
+
+## How to work
+
+- Start each phase by defining the contracts its parts share, in
+  `docs/contracts.md`, then split the phase into parts.
+- Run parts in parallel only when they touch different files. Brief each
+  subagent with the files it owns, the contracts it must meet, and what done
+  looks like; it knows nothing it is not told.
+- Treat a subagent's report as a claim. Before calling a part done, read the
+  diff, run the tests, and run a real simulation end to end.
+- Keep the scripted, no-AI leaders working so the engine can be tested for
+  free and deterministically.
+- Running Claude leaders costs the owner real money. Use the cheapest Claude
+  model for development runs, and ask before any run on a stronger model or
+  longer than a short test game. Local models through Ollama are free and may
+  be used freely.
+- Check current documentation before using any library, and use the
+  `claude-api` skill for Claude API code. Never ask the owner to paste an API
+  key; check for existing credentials first.
+- Commit after each working part.
+
+## Model and effort for subagents
+
+Set both on every delegation. After a failed attempt, step up one tier, then
+drop back once it is solved.
+
+| Work | Model | Effort |
+|---|---|---|
+| Phase 1 state model, turn resolution, state file format | fable | high |
+| Phase 6 delegation design, provider-neutral model interface | fable | high |
+| Combat and movement rules; leader briefing and orders format | opus | high |
+| Fog filtering and recon; tool loop and document workspace | opus | high |
+| Supply lines and encirclement; command points and deadlines | opus | high |
+| Leader-designed units and point caps | opus | high |
+| Code review (fresh subagent, given the code, not your conclusions) | opus | high |
+| Balance analysis from playtest logs | opus | high |
+| Map generator, viewer, messaging, truth-vs-belief view | sonnet | medium |
+| Manpower, infrastructure, strategic resources, tech fields | sonnet | medium |
+| Collapse, structured peace, tests, mechanical edits | sonnet | medium |
+| Bulk boilerplate such as catalog data | haiku | low |
+
+## Decisions
+
+The design doc settles most questions. Decide small gaps yourself and record
+them in the doc. Bring the owner anything that changes a documented decision,
+adds real cost, or shapes how the game feels to watch. Keep the doc current as
+the design evolves; never let the code and the docs drift apart.
+
+## Checkpoints
+
+Before writing a phase's code, show the owner the plan: the contracts, the
+parts, and the layout. At the end of every phase, show a running game, say
+plainly what works and what does not, and wait for the owner's go-ahead before
+starting the next phase.
+
+## Practical notes (learned in phase 1)
+
+- Python interpreter with every dependency (pytest, `anthropic`):
+  `C:\Users\pigpe\.venvs\frontlines\Scripts\python.exe`, outside the project.
+  Plain `python` lacks the SDK.
+- Tests: `& "C:\Users\pigpe\.venvs\frontlines\Scripts\python.exe" -m pytest -q`
+  from the project root. The live Ollama test runs only with
+  `FRONTLINES_OLLAMA_LIVE=1`.
+- Viewer: `python -m frontlines view` (with the venv interpreter), then
+  `http://127.0.0.1:8765`.
+- Ollama runs at `http://127.0.0.1:11434` with `qwen3.5:9b`, `gemma4:e4b`,
+  `gemma4:12b` and `qwen3.8:27b` installed. The GPU is a GTX 1070 with 8 GB,
+  and the owner's machine is often busy with other work, so judge local-model
+  speed with that in mind. `qwen3.5:9b` with thinking off and `gemma4:e4b`
+  with thinking on both work as leaders.
+- The folder is not synced by OneDrive despite its path.
+- High-effort subagents often read and plan for 10 to 20 minutes before their
+  first file appears; that is not a stall.
+- Several engine tests pin scripted outcomes for specific seeds. A rules or
+  catalog change will need new seeds there.

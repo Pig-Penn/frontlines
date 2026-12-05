@@ -127,6 +127,18 @@ Scripted leaders (aggressor, balanced, turtle) are test tools, so these are obse
 - One side usually reaches the 40-unit cap by turn 10 to 20, after which income has nothing to buy.
 - A fully garrisoned capital is very hard to take in one battle, which can stall the end of a won war.
 
+### Phase 1 findings from local-model games
+
+- A 15-turn game with `qwen3.5:9b` (thinking off) leading both nations ran with no missed deadlines in 30 calls and 5 rejected orders, at about 46 seconds a turn for the pair on a GTX 1070. The front moved both ways and the game ended in a draw.
+- Its play was legal and active but naive: both sides repeatedly announced an immediate capital capture, and fighting died down near the end.
+- Thinking depends on the model: `gemma4:e4b` with thinking on gave valid orders in one call (about 2,000 tokens, under 90 seconds), while `qwen3.5:9b` with thinking on used all 8,192 reply tokens without answering.
+- The briefing measured about 3,900 tokens on turn 1 and 4,700 by turn 15 on a 30-region map.
+
+## Status
+
+- **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
+- **Next:** phase 2, hidden information. How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
+
 ## Build Order
 
 Each phase adds one layer to a game that already runs.
