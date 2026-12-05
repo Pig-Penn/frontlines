@@ -212,8 +212,8 @@ export class MapView {
         .map(([x1, y1, x2, y2]) => `M${fmt(x1)} ${fmt(y1)}L${fmt(x2)} ${fmt(y2)}`).join('');
       if (!d) continue;
       this.gRivers.appendChild(s('g', { class: 'river' },
-        s('path', { class: 'river-case', d, 'stroke-width': 6 * k }),
-        s('path', { class: 'river-core', d, 'stroke-width': 3.2 * k }),
+        s('path', { class: 'river-case', d, 'stroke-width': 10 * k }),
+        s('path', { class: 'river-core', d, 'stroke-width': 5.5 * k }),
         s('title', null, rv.name)));
     }
   }

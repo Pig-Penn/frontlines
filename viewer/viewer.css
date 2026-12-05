@@ -159,8 +159,8 @@ svg.map.has-sea .sea { fill: #a9c4cc; }
 .lake-shore { fill: none; stroke: #d3e3e6; stroke-opacity: 0.55; stroke-linejoin: round; }
 .peaks { stroke: var(--ink); stroke-linejoin: round; }
 .feature, .river { pointer-events: auto; }
-.river-case { fill: none; stroke: #e8f0f0; stroke-opacity: 0.6; stroke-linecap: round; stroke-linejoin: round; }
-.river-core { fill: none; stroke: #3f7392; stroke-linecap: round; stroke-linejoin: round; }
+.river-case { fill: none; stroke: #f4f1e4; stroke-opacity: 0.9; stroke-linecap: round; stroke-linejoin: round; }
+.river-core { fill: none; stroke: #2a6d96; stroke-linecap: round; stroke-linejoin: round; }
 .wave { fill: none; stroke: #3f7392; stroke-linecap: round; }
 .tint { fill-opacity: 0.5; stroke: var(--ink); stroke-opacity: 0.55; stroke-width: 1.1; stroke-linejoin: round; cursor: pointer; }
 .terr { pointer-events: none; stroke: none; }
