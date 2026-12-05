@@ -1373,8 +1373,11 @@ class ToolSession:
   successful `submit_orders` are ignored and the turn ends without another
   model call. If a failed `submit_orders` is followed by more steps, the
   model sees the error and may try again.
-- A reply with no tool call gets one reminder as the next user message:
-  "Call submit_orders to end your turn." A second such reply ends the loop.
+- Every reply with no tool call (empty, prose, or orders written as plain
+  JSON text) is answered with a reminder as the next user message: "Call
+  submit_orders to end your turn; orders written as text are not read." The
+  loop goes on while steps remain. (On 2026-12-05 `gemma4:e4b` sent an empty
+  reply, then orders as text, and called `submit_orders` on its third step.)
 - When only one step is left, the tool results carry a closing note: "This
   is your last step: call submit_orders now."
 - **Outcome:** a successful `submit_orders` gives
