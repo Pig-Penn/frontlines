@@ -352,3 +352,43 @@ details.ev-battle summary { cursor: pointer; }
 .late-note { margin-top: 4px; font-size: 12px; font-style: italic; color: var(--ink-2); }
 .whole { margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--ink-3); }
 .ghost { pointer-events: none; }
+
+/* ---------- phase 2: views, fog, messages ---------- */
+.viewbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.vb-h { font-family: var(--display); font-size: 13px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-2); }
+.vb-side { font: 11px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; padding: 3px 9px; background: var(--paper-2); border: 1px solid var(--ink); color: var(--ink); cursor: pointer; }
+.vb-side[aria-pressed="true"] { background: var(--band); color: var(--brass); }
+.seg button .sw { display: inline-block; width: 8px; height: 8px; background: var(--nc); border: 1px solid var(--ink); margin-right: 5px; }
+.vb-note { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); }
+.maps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.maps.side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.maps.side svg.map { max-height: calc(100vh - 260px); }
+.maptag {
+  position: absolute; right: 8px; top: 8px; z-index: 2; padding: 2px 9px; background: var(--band); color: var(--brass);
+  font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; border: 1px solid var(--ink); pointer-events: none;
+}
+.viewbar[hidden], .maptag[hidden], .mapframe[hidden], .lg-col[hidden] { display: none; }
+.fog-wash { stroke: none; pointer-events: none; }
+.recon-case { fill: none; stroke: var(--paper-2); stroke-opacity: 0.6; stroke-linejoin: round; pointer-events: none; }
+.recon-ring { fill: none; stroke: #7a2a1c; stroke-opacity: 0.85; stroke-linejoin: round; pointer-events: none; }
+.recon-mark { pointer-events: none; }
+.recon-mark path { fill: var(--brass); stroke: var(--ink); }
+.recon-mark circle { fill: var(--ink); }
+.blk.stale { opacity: 0.58; }
+.blk.stale .counter { stroke-dasharray: 3 2; }
+.seen-tag { fill: var(--paper-2); stroke: var(--ink); }
+.seen-n { font-family: var(--mono); font-weight: 700; fill: var(--ink); }
+.lg-note { font-size: 11px; font-style: italic; color: var(--ink-3); max-width: 160px; }
+.msgbox { margin: 0 0 10px; padding: 7px 12px 9px; background: var(--paper-2); border: 1px dashed var(--ink-3); border-left: 5px solid var(--nc); }
+.msg-t { margin: 0; font-family: var(--mono); font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.msgbox.none .msg-t { color: var(--ink-3); font-style: italic; }
+.np-belief { margin: 0 0 10px; padding: 4px 8px; border: 1px dashed var(--ink-3); font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); }
+.stats dd.unk { color: var(--ink-3); font-style: italic; font-weight: 400; }
+.ev-message .tag { color: var(--olive); font-weight: 700; }
+.ev-recon .tag { color: var(--ink-3); }
+.ev .msg { overflow-wrap: anywhere; }
+.maps.side .dossier { width: min(210px, 52%); font-size: 11.5px; padding: 5px 8px 7px; top: auto; bottom: 8px; max-height: 62%; }
+.maps.side .dossier h3 { font-size: 14px; }
+.maps.side .dossier .stats.small { font-size: 11.5px; gap: 1px 8px; }
+.maps.side .dossier .stats.small dd { font-size: 11px; }
+.maps.side .dz-units { font-size: 10px; }

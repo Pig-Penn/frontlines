@@ -3,7 +3,7 @@
 
 import { h, clear, sleep, clamp, dateLabel, money, safeColor } from './util.js';
 import { fetchRuns, RunStore } from './data.js';
-import { RunModel, buildTurnView } from './model.js';
+import { RunModel, buildTurnView, beliefView } from './model.js';
 import { buildGeometry } from './geometry.js';
 import { MapView, buildLegend } from './mapview.js';
 import { renderNationPanel, renderEventLog, renderDossier, renderOutcome, renderStrip, thinkSetting } from './panels.js';
@@ -97,6 +97,12 @@ class Game {
     this.pollTimer = null;
     this.following = false; // only the user's own navigation changes this
     this.loadFailed = false;
+    // Which map view is open: 'truth' or a nation id; side = truth next to a nation's view.
+    const wantView = params.get('view');
+    this.viewMode = wantView && this.model.nationIds.includes(wantView) ? wantView : 'truth';
+    this.side = params.get('side') === '1';
+    this.sideNation = this.viewMode !== 'truth' ? this.viewMode : this.model.nationIds[0];
+    this.mapB = null;
   }
 
   async start() {
@@ -105,13 +111,12 @@ class Game {
     $('game').hidden = false;
     $('dateblock').hidden = false;
 
-    this.mapView = new MapView($('mapframe'), model, this.geom, {
-      onHover: (rid) => { this.hover = rid; this.updateDossier(); },
-      onSelect: (rid) => { this.selected = rid && rid !== this.selected ? rid : null; this.mapView.setSelected(this.selected); this.updateDossier(); },
-      onBattle: (seq) => this.focusLogRow(seq),
-    });
+    this.mapView = new MapView($('mapframe'), model, this.geom, this.mapHandlers(() => this.mapView, () => this.mapB), { prefix: 't' });
     $('mapframe').prepend(this.mapView.svg);
+    this.tagA = h('div', { class: 'maptag', hidden: true });
+    $('mapframe').appendChild(this.tagA);
     buildLegend($('legend'), model, h);
+    this.buildViewBar();
 
     this.bindControls();
     store.onSummary = () => this.scheduleStrip();
@@ -127,6 +132,126 @@ class Game {
     store.prefetch();
     if (params.get('autoplay') === '1') this.play();
     this.startPolling();
+  }
+
+  // ---- maps and views -------------------------------------------------------
+  /** Handlers for one MapView; `mine` and `other` return the two instances. */
+  mapHandlers(mine, other) {
+    const both = () => [mine(), other()].filter(Boolean);
+    return {
+      onHover: (rid) => { this.hover = rid; for (const m of both()) m.setHover(rid); this.updateDossier(); },
+      onSelect: (rid) => {
+        this.selected = rid && rid !== this.selected ? rid : null;
+        for (const m of both()) m.setSelected(this.selected);
+        this.updateDossier();
+      },
+      onBattle: (seq) => this.focusLogRow(seq),
+      onViewChange: (v) => { const o = other(); if (o && !o.svg.parentNode.hidden) o.setViewBox(v); }, // linked zoom and pan
+    };
+  }
+
+  /** The second map (right-hand side of side by side), built on first use. */
+  ensureMapB() {
+    if (this.mapB) return;
+    const frame = h('div', { class: 'mapframe', id: 'mapframe2', hidden: true });
+    this.mapB = new MapView(frame, this.model, this.geom, this.mapHandlers(() => this.mapB, () => this.mapView), { prefix: 'u' });
+    this.tagB = h('div', { class: 'maptag' });
+    this.dossierB = h('aside', { class: 'dossier', hidden: true });
+    frame.append(this.mapB.svg, this.tagB, this.dossierB);
+    $('maps').appendChild(frame);
+  }
+
+  buildViewBar() {
+    const seg = $('viewseg');
+    this.viewButtons = new Map();
+    const add = (key, label, nid) => {
+      const b = h('button', { type: 'button', title: nid ? `What ${label} knows (hidden enemy units and all)` : 'The true state of the war' },
+        nid ? h('span', { class: 'sw', style: { '--nc': safeColor(this.model.nationColor(nid)) } }) : null, label);
+      b.onclick = () => { this.chooseView(key); b.blur(); };
+      seg.appendChild(b);
+      this.viewButtons.set(key, b);
+    };
+    add('truth', 'Truth');
+    for (const nid of this.model.nationIds.slice(0, 2)) add(nid, `${this.model.nationName(nid)}'s view`, nid);
+    $('v-side').onclick = (e) => { this.toggleSide(); e.currentTarget.blur(); };
+  }
+
+  chooseView(key) {
+    if (key === 'truth') { this.viewMode = 'truth'; this.side = false; } else { this.viewMode = key; this.sideNation = key; }
+    this.afterViewChange();
+  }
+
+  toggleSide() {
+    this.side = !this.side;
+    if (this.side && this.viewMode !== 'truth') this.sideNation = this.viewMode;
+    this.afterViewChange();
+  }
+
+  cycleView() {
+    const keys = ['truth', ...this.model.nationIds.slice(0, 2)];
+    const cur = this.side ? this.sideNation : this.viewMode;
+    this.side = false;
+    this.chooseView(keys[(keys.indexOf(cur) + 1) % keys.length]);
+  }
+
+  afterViewChange() {
+    this.syncUrl();
+    if (this.view) { this.renderMaps(); this.renderPanels(); this.updateDossier(); }
+  }
+
+  syncUrl() {
+    const q = new URLSearchParams(location.search);
+    if (this.viewMode === 'truth') q.delete('view'); else q.set('view', this.viewMode);
+    if (this.side) q.set('side', '1'); else q.delete('side');
+    const qs = q.toString();
+    history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+  }
+
+  /** The nation whose belief view is the only map shown (panels follow it), or null. */
+  get lens() { return this.view && this.view.hasBeliefs && !this.side && this.viewMode !== 'truth' ? this.viewMode : null; }
+
+  /** Everything per-map for the turn now shown: [{ view, tag }] for the left and (side by side) right map. */
+  plan() {
+    const { model, view } = this;
+    if (!view.hasBeliefs) return [{ view, tag: null }];
+    const tagOf = (nid) => `${model.nationName(nid)}'s view`;
+    const bv = (nid) => beliefView(model, view, nid) || view;
+    if (this.side) return [{ view, tag: 'Truth' }, { view: bv(this.sideNation), tag: tagOf(this.sideNation) }];
+    if (this.viewMode === 'truth') return [{ view, tag: 'Truth' }];
+    return [{ view: bv(this.viewMode), tag: tagOf(this.viewMode) }];
+  }
+
+  renderMaps() {
+    const view = this.view;
+    const fog = view.hasBeliefs;
+    $('viewbar').hidden = !fog;
+    $('legend').querySelector('.lg-fog').hidden = !fog;
+    const plan = this.plan();
+    const sideOn = plan.length > 1;
+    if (sideOn) this.ensureMapB();
+    if (this.mapB) this.mapB.svg.parentNode.hidden = !sideOn;
+    $('maps').classList.toggle('side', sideOn);
+    this.tagA.hidden = !plan[0].tag;
+    this.tagA.textContent = plan[0].tag || '';
+    const effective = fog ? (this.side ? this.sideNation : this.viewMode) : 'truth';
+    for (const [key, b] of this.viewButtons) {
+      const on = key === 'truth' ? !this.side && effective === 'truth' : effective === key;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    $('v-side').setAttribute('aria-pressed', String(sideOn));
+    $('vb-note').textContent = !fog ? '' : sideOn ? 'Left: what happened. Right: what that nation believes.'
+      : plan[0].tag === 'Truth' ? '' : 'Showing only what this nation knows; the log below still tells the true story.';
+    this.mapView.render(plan[0].view);
+    this.mapView.setSelected(this.selected);
+    if (sideOn) {
+      this.mapB.setViewBox(this.mapView.view);
+      this.tagB.textContent = plan[1].tag;
+      this.mapB.render(plan[1].view);
+      this.mapB.setSelected(this.selected);
+      this.mapB.setHover(this.hover);
+    }
+    this.truthMap = plan[0].tag === 'Truth' || !fog ? this.mapView : null;
   }
 
   // ---- controls -----------------------------------------------------------
@@ -150,7 +275,9 @@ class Game {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range' && e.target.tagName !== 'SELECT') return;
       const act = { ArrowLeft: () => this.step(-1), ArrowRight: () => this.step(1), ' ': () => this.togglePlay(),
-        Home: () => this.goto(0), End: () => this.goto(this.store.latest) }[e.key];
+        Home: () => this.goto(0), End: () => this.goto(this.store.latest),
+        v: () => this.view && this.view.hasBeliefs && this.cycleView(),
+        s: () => this.view && this.view.hasBeliefs && this.toggleSide() }[e.key];
       if (!act) return;
       e.preventDefault();
       act();
@@ -266,7 +393,7 @@ class Game {
 
   render() {
     const { model, store, view } = this;
-    this.mapView.render(view);
+    this.renderMaps();
     this.renderPanels();
     this.renderLog();
     this.updateDossier();
@@ -278,7 +405,7 @@ class Game {
   renderPanels() {
     const { model, store, view } = this;
     model.nationIds.slice(0, 2).forEach((nid, i) => {
-      renderNationPanel($(`np-${i}`), { model, store, view, nid });
+      renderNationPanel($(`np-${i}`), { model, store, view, nid, lens: this.lens });
     });
   }
 
@@ -290,9 +417,16 @@ class Game {
 
   updateDossier() {
     const rid = this.hover || this.selected;
-    renderDossier($('dossier'), this.model, this.view, rid, rid && rid === this.selected, () => {
-      this.selected = null; this.mapView.setSelected(null); this.updateDossier();
-    });
+    const close = () => {
+      this.selected = null; this.mapView.setSelected(null);
+      if (this.mapB) this.mapB.setSelected(null);
+      this.updateDossier();
+    };
+    const pairs = [[$('dossier'), this.mapView]];
+    if (this.mapB && !this.mapB.svg.parentNode.hidden) pairs.push([this.dossierB, this.mapB]);
+    for (const [el, map] of pairs) {
+      renderDossier(el, this.model, map.lastView || this.view, rid, rid && rid === this.selected, close);
+    }
   }
 
   updateHeader() {
@@ -357,10 +491,10 @@ class Game {
   // ---- reveal animation -------------------------------------------------------
   /** Hide this turn's action, then show it event by event. */
   async runReveal(my) {
-    const roots = [$('mapframe'), $('log')];
+    const roots = [$('maps'), $('log')];
     const els = roots.flatMap((r) => [...r.querySelectorAll('[data-seq]')]);
     if (!els.length) return;
-    const mapSeqs = new Set([...$('mapframe').querySelectorAll('[data-seq]')].map((e) => +e.dataset.seq));
+    const mapSeqs = new Set([...$('maps').querySelectorAll('[data-seq]')].map((e) => +e.dataset.seq));
     const seqs = [...new Set(els.map((e) => +e.dataset.seq))].sort((a, b) => a - b);
     for (const e of els) e.classList.add('pending');
     this.revealing = true;
@@ -370,7 +504,7 @@ class Game {
       if (my !== this.token || !this.revealing) return;
       for (const e of els) if (+e.dataset.seq === q) e.classList.remove('pending');
       const it = this.view.items[q];
-      if (it && it.kind === 'move') this.mapView.slideMove(it, this.view, Math.max(500, step * 2.2));
+      if (it && it.kind === 'move' && this.truthMap) this.truthMap.slideMove(it, this.view, Math.max(500, step * 2.2));
       if (mapSeqs.has(q)) await sleep(step);
     }
     this.finishReveal();

@@ -52,8 +52,9 @@ const CAT = {
   move: 'fight', move_blocked: 'fight', retreat: 'fight', battle: 'fight',
   unit_destroyed: 'fight', capture: 'fight', game_over: 'fight',
   unit_built: 'econ', build_delayed: 'econ', build_lost: 'econ', income: 'econ',
+  recon: 'orders',
 };
-export const CATEGORY_TITLES = { orders: 'Orders issued', fight: 'The fighting', econ: 'Production and income' };
+export const CATEGORY_TITLES = { orders: 'Orders issued', fight: 'The fighting', econ: 'Production and income', comms: 'Messages' };
 
 export function buildTurnView(model, turn, prev) {
   const state = turn.state || {};
@@ -101,9 +102,27 @@ export function buildTurnView(model, turn, prev) {
     };
   }
 
+  // Phase 2: what each nation believes, and the messages sent. Both are absent
+  // (or {}) in fog-off games and phase 1 runs.
+  const beliefs = {};
+  if (turn.beliefs && typeof turn.beliefs === 'object') {
+    for (const id of model.nationIds) {
+      const b = turn.beliefs[id];
+      if (b && typeof b === 'object') {
+        beliefs[id] = {
+          visible: new Set(Array.isArray(b.visible) ? b.visible : []),
+          recon: new Set(Array.isArray(b.recon) ? b.recon : []),
+          enemy_units: Array.isArray(b.enemy_units) ? b.enemy_units.filter((u) => u && typeof u === 'object' && u.region) : [],
+        };
+      }
+    }
+  }
+  const messages = record.messages && typeof record.messages === 'object' ? record.messages : null;
+
   const view = {
     n: turn.turn ?? state.turn ?? 0,
     date: turn.date || state.date || '',
+    beliefs, messages, hasBeliefs: Object.keys(beliefs).length > 0,
     state, record, owners, units, unitsByRegion, unitIndex, stats,
     outcome: state.outcome || null,
     items: [],
@@ -134,6 +153,14 @@ function buildItems(model, view, events) {
     const kind = { order_set: 'order', build_started: 'build_started', unit_destroyed: 'destroyed', unit_built: 'built' }[ev.type] || ev.type;
     items.push({ seq: items.length, kind, cat: CAT[ev.type], ev, evs: [ev] });
   }
+  // Messages (fog games): one item per nation that sent one.
+  const msgs = view.messages;
+  if (msgs) {
+    for (const nid of model.nationIds) {
+      const text = typeof msgs[nid] === 'string' ? msgs[nid].trim() : '';
+      if (text) items.push({ seq: items.length, kind: 'message', cat: 'comms', ev: { type: 'message', nation: nid, text }, evs: [], nation: nid, text });
+    }
+  }
   // Captures: how many units walked in?
   for (const it of items) {
     if (it.kind !== 'capture') continue;
@@ -143,6 +170,31 @@ function buildItems(model, view, events) {
       .reduce((t, m) => t + m.units.length, 0);
   }
   return items;
+}
+
+/**
+ * What one nation sees of the turn `view` (contract 7.10): a view-shaped object
+ * a MapView can draw. Ownership is public, the nation's own units come from the
+ * true state, enemy units only from its beliefs. No action overlay.
+ */
+export function beliefView(model, view, nid) {
+  const b = view.beliefs && view.beliefs[nid];
+  if (!b) return null;
+  const foe = model.otherNation(nid);
+  const enemy = b.enemy_units.map((e) => ({
+    ...e, nation: e.nation || foe, believed: true, stale: Number(e.seen_turn) < view.n,
+  }));
+  const units = [...view.units.filter((u) => u.nation === nid), ...enemy];
+  const unitsByRegion = new Map();
+  for (const u of units) {
+    if (!unitsByRegion.has(u.region)) unitsByRegion.set(u.region, []);
+    unitsByRegion.get(u.region).push(u);
+  }
+  return {
+    ...view, units, unitsByRegion, items: [],
+    fog: { nation: nid, visible: b.visible, recon: b.recon },
+    believedEnemy: enemy,
+  };
 }
 
 /** The units a nation has in a region, grouped by type. */
@@ -222,6 +274,10 @@ export function describe(model, view, it) {
       return `${N(ev.nation)}'s ${ev.unit_type || 'unit'} at ${R(ev.region)} is held up (${ev.reason || 'delayed'}).`;
     case 'build_lost':
       return `${N(ev.nation)}'s ${ev.unit_type || 'unit'} under construction at ${R(ev.region)} was lost.`;
+    case 'recon':
+      return `${N(ev.nation)} flew a recon mission over ${R(ev.region)} (${ev.cost ?? '?'} points).`;
+    case 'message':
+      return `${N(it.nation)}: ${it.text}`;
     case 'income':
       return `${N(ev.nation)} drew ${ev.amount ?? '?'} production points.`;
     case 'game_over':

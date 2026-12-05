@@ -34,6 +34,13 @@
       <aside id="np-0" class="nation-panel"></aside>
 
       <section class="center">
+        <div class="viewbar" id="viewbar" hidden>
+          <span class="vb-h">View</span>
+          <span class="seg" role="group" aria-label="Map view" id="viewseg"></span>
+          <button type="button" class="vb-side" id="v-side" aria-pressed="false" title="Show the truth next to one nation's view (S)">Side by side</button>
+          <span class="vb-note" id="vb-note"></span>
+        </div>
+        <div class="maps" id="maps">
         <div class="mapframe" id="mapframe">
           <div class="zoom" aria-label="Map zoom">
             <button type="button" id="zin" title="Zoom in">+</button>
@@ -41,6 +48,7 @@
             <button type="button" id="zreset" title="Reset view (or double-click the map). Ctrl+wheel zooms.">&#9633;</button>
           </div>
           <aside id="dossier" class="dossier" hidden></aside>
+        </div>
         </div>
 
         <details class="legend-box">

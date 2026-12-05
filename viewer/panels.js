@@ -48,6 +48,9 @@ function stat(label, value, cls) {
 
 export function renderNationPanel(host, ctx) {
   const { model, store, view, nid } = ctx;
+  // lens: the nation whose belief view is on the map. Its opponent's hidden
+  // totals are then shown as unknown or believed, never as the true values.
+  const lens = ctx.lens && ctx.lens !== nid && view.beliefs && view.beliefs[ctx.lens] ? ctx.lens : null;
   const nation = model.nation(nid);
   const rec = (view.record.leaders || {})[nid] || null;
   const st = view.stats[nid] || {};
@@ -68,6 +71,20 @@ export function renderNationPanel(host, ctx) {
   diary.appendChild(h('p', { class: 'diary-t' + (text ? '' : ' empty') }, text || (view.n === 0 ? 'The armies stand ready.' : 'No entry this turn.')));
   host.appendChild(diary);
 
+  // Message sent to the other side this turn (fog games only)
+  if (view.messages) {
+    const m = typeof view.messages[nid] === 'string' ? view.messages[nid].trim() : '';
+    const to = model.otherNation(nid);
+    host.appendChild(h('div', { class: 'msgbox' + (m ? '' : ' none') },
+      h('div', { class: 'diary-h' }, `Message${to ? ' to ' + model.nationName(to) : ''}`),
+      h('p', { class: 'msg-t' }, m || 'No message this turn.')));
+  }
+
+  if (lens) {
+    host.appendChild(h('div', { class: 'np-belief' },
+      `Seen through ${model.nationName(lens)}'s eyes: hidden totals are not shown as fact.`));
+  }
+
   if (rec && rec.missed_deadline) {
     host.appendChild(h('div', { class: 'missed' },
       h('strong', null, 'MISSED DEADLINE'),
@@ -78,13 +95,29 @@ export function renderNationPanel(host, ctx) {
   const queueText = q.length
     ? `${q.length}: ` + q.map((b) => `${b.unit_type} (${b.turns_left})`).join(', ')
     : 'none';
-  host.appendChild(h('dl', { class: 'stats' },
-    stat('Production points', st.pp === null || st.pp === undefined ? '-' : int(st.pp)),
-    stat('Income this turn', st.income === null || st.income === undefined ? '-' : '+' + int(st.income)),
-    stat('Units alive', int(st.units)),
-    stat('Total strength', num(st.strength)),
-    stat('Regions held', int(st.regions)),
-    stat('Build queue', queueText, 'queue')));
+  let rows;
+  if (lens) {
+    const known = (view.beliefs[lens].enemy_units || []);
+    const seenSum = known.reduce((t, u) => t + (Number(u.strength) || 0), 0);
+    rows = [
+      stat('Production points', 'unknown', 'unk'),
+      stat('Income this turn', st.income === null || st.income === undefined ? '-' : '+' + int(st.income)),
+      stat('Units alive', `${known.length} known`, 'unk'),
+      stat('Total strength', `~${num(seenSum)} seen`, 'unk'),
+      stat('Regions held', int(st.regions)),
+      stat('Build queue', 'unknown', 'queue unk'),
+    ];
+  } else {
+    rows = [
+      stat('Production points', st.pp === null || st.pp === undefined ? '-' : int(st.pp)),
+      stat('Income this turn', st.income === null || st.income === undefined ? '-' : '+' + int(st.income)),
+      stat('Units alive', int(st.units)),
+      stat('Total strength', num(st.strength)),
+      stat('Regions held', int(st.regions)),
+      stat('Build queue', queueText, 'queue'),
+    ];
+  }
+  host.appendChild(h('dl', { class: 'stats' }, rows));
 
   // Tokens, cost, latency
   const u = (rec && rec.usage) || {};
@@ -136,7 +169,7 @@ function wholeGame(store, nid) {
 
 const TAGS = {
   move: 'MOVE', retreat: 'RETREAT', blocked: 'BLOCKED', battle: 'BATTLE', destroyed: 'LOST', capture: 'TAKEN',
-  order: 'ORDER', build_started: 'BUILD', built: 'BUILT', build_delayed: 'DELAY', build_lost: 'LOST', income: 'INCOME', game_over: 'END',
+  order: 'ORDER', recon: 'RECON', message: 'MSG', build_started: 'BUILD', built: 'BUILT', build_delayed: 'DELAY', build_lost: 'LOST', income: 'INCOME', game_over: 'END',
 };
 
 function unitLine(model, view, id) {
@@ -176,7 +209,7 @@ export function renderEventLog(host, model, view, opts) {
   let lastCat = null;
   let shown = 0;
   for (const it of view.items) {
-    if (!showAll && it.cat !== 'fight') continue;
+    if (!showAll && it.cat !== 'fight' && it.cat !== 'comms') continue;
     let sentence = null;
     try { sentence = describe(model, view, it); } catch (e) { sentence = null; }
     if (!sentence) continue;
@@ -187,7 +220,9 @@ export function renderEventLog(host, model, view, opts) {
     const color = it.nation || (it.ev && (it.ev.nation || it.ev.attacker || it.ev.to_owner)) || null;
     const style = color ? { '--nc': safeColor(model.nationColor(color)) } : null;
     const tick = it.tick ?? (it.ev && it.ev.tick);
-    const body = it.kind === 'battle'
+    const body = it.kind === 'message'
+      ? h('span', { class: 'msg' }, h('strong', null, `${model.nationName(it.nation)}: `), it.text)
+      : it.kind === 'battle'
       ? h('details', { class: 'ev-battle' }, h('summary', null, sentence), battleDetail(model, view, it.ev))
       : h('span', null, sentence);
     host.appendChild(h('li', { class: `ev ev-${it.kind}`, 'data-seq': it.seq, style },
@@ -212,6 +247,7 @@ export function renderDossier(host, model, view, rid, pinned, onClose) {
   const cap = model.isCapital(rid);
   const tdef = (model.catalog.terrain || {})[r.terrain] || {};
   const units = view.unitsByRegion.get(rid) || [];
+  const fog = view.fog || null;
   host.style.setProperty('--nc', safeColor(owner ? model.nationColor(owner) : '#888888'));
   host.classList.toggle('pinned', !!pinned);
 
@@ -225,18 +261,19 @@ export function renderDossier(host, model, view, rid, pinned, onClose) {
     stat('Terrain', `${r.terrain || '?'}${tdef.defense_mult ? ` (defence x${tdef.defense_mult}${tdef.rough ? ', rough' : ''})` : ''}`),
     stat('Production', r.resources && r.resources.production !== undefined ? int(r.resources.production) : '-'),
     stat('Capacity', r.capacity !== undefined ? `${r.capacity} per nation` : '-'),
+    fog ? stat('Visibility', fog.visible.has(rid) ? (fog.recon.has(rid) ? 'in sight, covered by recon' : 'in sight') : 'in the fog', fog.visible.has(rid) ? null : 'unk') : null,
     stat('Neighbours', (r.neighbors || []).map((n) => model.regionName(n)).join(', ') || '-')));
   if (units.length) {
     const rows = units.map((u) => h('tr', null,
       h('td', { class: 'mono' }, u.id),
       h('td', null, (model.nationName(u.nation).slice(0, 3)) + ' ' + (u.type || '?')),
       h('td', { class: 'num' }, `${num(u.strength)}/${model.maxStrength(u.type)}`),
-      h('td', null, orderText(model, u.order))));
+      h('td', null, u.believed ? (u.stale ? `seen T${u.seen_turn}` : 'seen now') : orderText(model, u.order))));
     host.appendChild(h('table', { class: 'dz-units' },
       h('thead', null, h('tr', null, h('th', null, 'id'), h('th', null, 'unit'), h('th', null, 'str'), h('th', null, 'order'))),
       h('tbody', null, rows)));
   } else {
-    host.appendChild(h('div', { class: 'dz-none' }, 'No units here.'));
+    host.appendChild(h('div', { class: 'dz-none' }, fog && !fog.visible.has(rid) ? 'Nothing known here (in the fog).' : 'No units here.'));
   }
 }
 

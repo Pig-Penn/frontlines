@@ -30,6 +30,9 @@ export function terrainDefs(prefix, k = 1) {
       s('g', { ...ink, 'stroke-width': 1, opacity: 0.5 },
         s('path', { d: 'M2 14L8 4L14 14' }), s('path', { d: 'M8 4L14 14H8Z', fill: INK, 'fill-opacity': 0.45 }),
         s('path', { d: 'M14 23L20 13L26 23' }), s('path', { d: 'M20 13L26 23H20Z', fill: INK, 'fill-opacity': 0.45 }))),
+    s('pattern', { id: `${prefix}-fog`, width: 9, height: 9, patternUnits: 'userSpaceOnUse', patternTransform: `rotate(45) scale(${k})` },
+      s('rect', { width: 9, height: 9, fill: '#d6cfb8', 'fill-opacity': 0.34 }),
+      s('path', { d: 'M0 4.5H9', stroke: INK, 'stroke-width': 1.1, 'stroke-opacity': 0.34 })),
     s('pattern', { id: `${prefix}-urban`, width: 8, height: 8, patternUnits: 'userSpaceOnUse', patternTransform: pt },
       s('rect', { x: 1, y: 1, width: 4.4, height: 4.4, fill: INK, opacity: 0.3 })));
 }
@@ -78,9 +81,11 @@ export class MapView {
    * @param host     element that will contain the svg
    * @param model    RunModel
    * @param geom     result of buildGeometry(map)
-   * @param handlers {onHover(rid|null), onSelect(rid|null), onBattle(seq)}
+   * @param handlers {onHover(rid|null), onSelect(rid|null), onBattle(seq), onViewChange(viewBox)}
+   * @param opts     {prefix}: id prefix for the svg patterns, unique per instance
    */
-  constructor(host, model, geom, handlers = {}) {
+  constructor(host, model, geom, handlers = {}, opts = {}) {
+    this.pid = opts.prefix || 't';
     this.host = host;
     this.model = model;
     this.geom = geom;
@@ -105,11 +110,12 @@ export class MapView {
     this.svg.style.aspectRatio = `${this.base.w} / ${this.base.h}`;
     this._applyViewBox();
 
-    this.svg.appendChild(terrainDefs('t', 0.9 * k));
+    this.svg.appendChild(terrainDefs(this.pid, 0.9 * k));
     this.svg.appendChild(s('rect', { class: 'sea', x: this.base.x - 5000, y: this.base.y - 5000, width: this.base.w + 10000, height: this.base.h + 10000 }));
     this.svg.appendChild(s('rect', { class: 'land', x: 0, y: 0, width: W, height: H }));
 
     this.gRegions = s('g', { class: 'regions' });
+    this.gFog = s('g', { class: 'fog' });
     this.gLinks = s('g', { class: 'links' });
     this.gFront = s('g', { class: 'front' });
     this.gHl = s('g', { class: 'hl' });
@@ -117,7 +123,7 @@ export class MapView {
     this.gArrows = s('g', { class: 'arrows' });
     this.gTrays = s('g', { class: 'trays' });
     this.gMarks = s('g', { class: 'marks' });
-    this.svg.append(this.gRegions, this.gLinks, this.gFront, this.gHl, this.gLabels, this.gArrows, this.gTrays, this.gMarks);
+    this.svg.append(this.gRegions, this.gFog, this.gLinks, this.gFront, this.gHl, this.gLabels, this.gArrows, this.gTrays, this.gMarks);
     this.svg.appendChild(this._neatline());
 
     const graph = this.geom.mode === 'graph';
@@ -128,11 +134,11 @@ export class MapView {
       let tint, terr = null;
       if (graph) {
         tint = s('circle', { class: 'tint', cx: c[0], cy: c[1], r: R });
-        terr = s('circle', { class: 'terr', cx: c[0], cy: c[1], r: R, fill: `url(#t-${r.terrain})` });
+        terr = s('circle', { class: 'terr', cx: c[0], cy: c[1], r: R, fill: `url(#${this.pid}-${r.terrain})` });
       } else {
         const pts = this.geom.polygons[r.id].map((p) => `${p[0]},${p[1]}`).join(' ');
         tint = s('polygon', { class: 'tint', points: pts });
-        terr = s('polygon', { class: 'terr', points: pts, fill: `url(#t-${r.terrain})` });
+        terr = s('polygon', { class: 'terr', points: pts, fill: `url(#${this.pid}-${r.terrain})` });
       }
       const g = s('g', { class: 'region', 'data-region': r.id }, tint, terr);
       this.gRegions.appendChild(g);
@@ -180,7 +186,7 @@ export class MapView {
   }
 
   _measureLabels() {
-    if (this._measured || !this.svg.isConnected) return;
+    if (this._measured || !this.svg.isConnected || !this.svg.getClientRects().length) return;
     this._measured = true;
     for (const [rid, l] of this.labelEls) {
       let w;
@@ -200,6 +206,22 @@ export class MapView {
   _applyViewBox() {
     const v = this.view;
     this.svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`);
+    if (!this._silent && this.handlers.onViewChange) this.handlers.onViewChange({ ...v });
+  }
+
+  /** Adopt another map's viewBox (zoom/pan linking) without echoing it back. */
+  setViewBox(v) {
+    this.view = { ...v };
+    this._silent = true;
+    this._applyViewBox();
+    this._silent = false;
+  }
+
+  /** Highlight a hovered region without firing the hover handler. */
+  setHover(rid) {
+    if (rid === this.hover) return;
+    this.hover = rid;
+    this._updateHighlight();
   }
 
   _toSvg(clientX, clientY) {
@@ -330,10 +352,40 @@ export class MapView {
       this.gFront.appendChild(s('path', { class: 'front-core', d, 'stroke-width': 3 * k, 'stroke-dasharray': `${7 * k} ${5 * k}` }));
     }
 
+    this._renderFog(view);
     clear(this.gArrows); clear(this.gTrays); clear(this.gMarks);
     this._renderTrays(view);
     this._renderLabels(view);
     this._renderAction(view);
+  }
+
+  /** Fog wash over regions the nation cannot see; dashed ring and mark on recon cover. */
+  _renderFog(view) {
+    const k = this.k;
+    clear(this.gFog);
+    const fog = view.fog;
+    if (!fog) return;
+    for (const r of this.model.map.regions || []) {
+      const rid = r.id;
+      if (!this.geom.centers[rid]) continue;
+      if (!fog.visible.has(rid)) {
+        const o = this._outline(rid, 'fog-wash');
+        if (o) { o.setAttribute('fill', `url(#${this.pid}-fog)`); this.gFog.appendChild(o); }
+      }
+      if (fog.recon.has(rid)) {
+        const cs = this._outline(rid, 'recon-case');
+        if (cs) { cs.setAttribute('stroke-width', 7 * k); this.gFog.appendChild(cs); }
+        const o = this._outline(rid, 'recon-ring');
+        if (o) { o.setAttribute('stroke-width', 3.6 * k); o.setAttribute('stroke-dasharray', `${6 * k} ${4 * k}`); this.gFog.appendChild(o); }
+        const c = this.geom.centers[rid];
+        const mx = c[0] + 46 * k, my = c[1] - 36 * k, d = 8 * k;
+        const mark = s('g', { class: 'recon-mark' },
+          s('path', { d: `M${mx - d} ${my}L${mx} ${my - d}L${mx + d} ${my}L${mx} ${my + d}Z`, 'stroke-width': 1 * k }),
+          s('circle', { cx: mx, cy: my, r: 1.9 * k }),
+          s('title', null, `${this.model.regionName(rid)}: covered by recon this turn`));
+        this.gFog.appendChild(mark);
+      }
+    }
   }
 
   _renderLabels(view) {
@@ -368,8 +420,13 @@ export class MapView {
       if (!c) continue;
       const blocks = [];
       for (const nid of [...new Set([...nationOrder, ...units.map((u) => u.nation)])]) {
-        const mine = units.filter((u) => u.nation === nid);
-        if (mine.length) blocks.push({ nid, types: countByType(mine), total: mine.reduce((t, u) => t + (Number(u.strength) || 0), 0), count: mine.length });
+        const all = units.filter((u) => u.nation === nid);
+        // Units last seen on an earlier turn (belief views) get their own faded block per turn.
+        const seenTurns = [...new Set(all.filter((u) => u.stale).map((u) => u.seen_turn))].sort((a, b) => b - a);
+        const groups = [{ mine: all.filter((u) => !u.stale), seen: null }, ...seenTurns.map((t) => ({ mine: all.filter((u) => u.stale && u.seen_turn === t), seen: t }))];
+        for (const { mine, seen } of groups) {
+          if (mine.length) blocks.push({ nid, seen, types: countByType(mine), total: mine.reduce((t, u) => t + (Number(u.strength) || 0), 0), count: mine.length });
+        }
       }
       if (!blocks.length) continue;
       const cw = 26 * k, ch = 17 * k, px = 32 * k, py = 25 * k, pad = 4 * k, gap = 5 * k, totH = 12 * k;
@@ -387,6 +444,8 @@ export class MapView {
       let bx = x0 + pad;
       for (const b of blocks) {
         const nc = safeColor(this.model.nationColor(b.nid));
+        const bg = s('g', { class: b.seen === null ? 'blk' : 'blk stale' });
+        tray.appendChild(bg);
         const col = counterColors(nc);
         b.types.forEach((t, i) => {
           const gx = bx + (i % b.cols) * px, gy = y0 + pad + Math.floor(i / b.cols) * py;
@@ -398,12 +457,16 @@ export class MapView {
           g.appendChild(s('rect', { class: 'bar-fill' + (frac < 0.4 ? ' low' : ''), x: 0, y: ch + 1.5 * k, width: cw * frac, height: 2.6 * k }));
           g.appendChild(s('circle', { class: 'badge', cx: cw, cy: 1 * k, r: 6.4 * k, 'stroke-width': 0.9 * k }));
           g.appendChild(s('text', { class: 'badge-n', x: cw, y: 1 * k + 3.2 * k, 'font-size': 9.5 * k, 'text-anchor': 'middle' }, String(t.count)));
-          g.appendChild(s('title', null, `${this.model.unitName(t.type)} x${t.count}, strength ${fmt(t.strength)}`));
-          tray.appendChild(g);
+          g.appendChild(s('title', null, `${this.model.unitName(t.type)} x${t.count}, strength ${fmt(t.strength)}${b.seen === null ? '' : ` (last seen turn ${b.seen})`}`));
+          if (b.seen !== null && i === 0) {
+            g.appendChild(s('rect', { class: 'seen-tag', x: -4 * k, y: -6 * k, width: 17 * k, height: 9.5 * k, rx: 2 * k, 'stroke-width': 0.8 * k }));
+            g.appendChild(s('text', { class: 'seen-n', x: 4.5 * k, y: 1.3 * k, 'font-size': 7.6 * k, 'text-anchor': 'middle' }, `T${b.seen}`));
+          }
+          bg.appendChild(g);
         });
         const ty = y0 + pad + (b.rows - 1) * py + ch + 4 * k + 8.6 * k;
-        tray.appendChild(s('text', { class: 'tot', x: bx + (b.w - 5 * k) / 2, y: ty, 'font-size': 9.6 * k, 'text-anchor': 'middle' }, fmt(b.total)));
-        tray.appendChild(s('rect', { class: 'nation-tick', x: bx, y: ty + 2 * k, width: b.w - 5 * k, height: 1.6 * k, fill: nc }));
+        bg.appendChild(s('text', { class: 'tot', x: bx + (b.w - 5 * k) / 2, y: ty, 'font-size': 9.6 * k, 'text-anchor': 'middle' }, fmt(b.total)));
+        bg.appendChild(s('rect', { class: 'nation-tick', x: bx, y: ty + 2 * k, width: b.w - 5 * k, height: 1.6 * k, fill: nc }));
         bx += b.w + gap;
       }
       this.gTrays.appendChild(tray);
@@ -611,6 +674,20 @@ export function buildLegend(el, model, h) {
     h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Terrain'),
       ['plains', 'forest', 'hills', 'mountains', 'urban'].map(tsw)),
     h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Units'), unitTypes.map(unitSw)),
+    h('div', { class: 'lg-col lg-fog', hidden: true }, h('div', { class: 'lg-h' }, 'Fog of war'),
+      row('Not visible', s('g', null,
+        s('rect', { x: 1, y: 1, width: 28, height: 16, class: 'lg-land', stroke: INK, 'stroke-width': 0.8 }),
+        s('rect', { x: 1, y: 1, width: 28, height: 16, fill: 'url(#lg-fog)' }))),
+      row('Last seen unit (turn)', s('g', null,
+        s('g', { opacity: 0.55, transform: 'translate(4 1)' },
+          s('rect', { width: 22, height: 15, rx: 1.5, fill: '#4a5a6a', stroke: INK, 'stroke-width': 1, 'stroke-dasharray': '3 2' }),
+          unitGlyph('infantry', 22, 15, '#f6efdb', 1)),
+        s('rect', { x: 0, y: 0, width: 15, height: 8.5, rx: 2, fill: PAPER, stroke: INK, 'stroke-width': 0.8 }),
+        s('text', { x: 7.5, y: 6.7, 'font-size': 7, 'text-anchor': 'middle', fill: INK, 'font-family': 'monospace', 'font-weight': 700 }, 'T7')), 30),
+      row('Recon cover', s('g', null,
+        s('rect', { x: 1, y: 1, width: 28, height: 16, class: 'lg-land', stroke: '#7a2a1c', 'stroke-width': 2, 'stroke-dasharray': '3 3' }),
+        s('path', { d: 'M22 5L27 9L22 13L17 9Z', fill: '#e8c987', stroke: INK, 'stroke-width': 0.9 }))),
+      h('div', { class: 'lg-note' }, 'Ownership and the front line are never hidden.')),
     h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Marks'),
       row('Capital', s('path', { d: starPath(15, 9, 7.5, 3.1), fill: '#8a7a5a', stroke: INK, 'stroke-width': 0.8 })),
       row('City', s('g', null, s('circle', { cx: 15, cy: 9, r: 4.4, fill: PAPER, stroke: INK, 'stroke-width': 1 }), s('circle', { cx: 15, cy: 9, r: 1.7, fill: INK }))),
