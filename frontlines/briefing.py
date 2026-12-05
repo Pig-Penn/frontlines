@@ -163,6 +163,24 @@ stockpiles and income, the enemy's income, and its stockpiles with fog off)
 on the ECONOMY line. A stage A economy game (no deposits) and an economy-off
 game get the same texts as before.
 
+Phase 4 stage C, supply lines (contracts 12.7), only when
+``supply.uses_supply`` is true (economy and supply on): ``static`` gains
+``supply`` (``True``, last) and ``supply_combat_mult`` and
+``supply_attrition`` in ``rules`` (defaults filled in; without supply in play
+both are left out even though the catalog has them). ``situation`` gains
+``cut_off`` (``{nation id: [region ids]}`` for both nations, from
+``supply.cut_off_all`` of the state, never the stored ``state.cut_off``;
+last); every ``nations`` entry's ``income``, ``manpower_income``,
+``oil_income`` and ``steel_income`` leave out that nation's cut-off regions;
+``my_units`` and ``enemy_units`` entries gain ``out_of_supply: True`` for a
+unit out of supply (absent otherwise). The texts gain one static rule line, a
+``!`` after each cut-off id in the REGIONS "Yours" and "Enemy" lists and after
+the region of an out-of-supply unit's line, and these events: ``supply_cut``
+and ``supply_restored`` (public), ``attrition`` (own only), ``unit_destroyed``
+with cause ``attrition`` (own, or with fog on the enemy's only where its
+region is in view now) and ``build_delayed`` with reason ``cut_off``. Without
+supply in play both texts and both dicts are exactly as before stage C.
+
 ``past_turn_text`` renders the "last turn" part of the briefing a nation got
 for turn k+1 (rejections, events, and with fog the recon report and the
 messages) from turn file k, through the same view and the same rendering
@@ -180,6 +198,7 @@ from typing import Callable
 from .fog import recon_coverage, update_beliefs
 from .model import (
     ECONOMY_RULE_DEFAULTS,
+    SUPPLY_RULE_DEFAULTS,
     Catalog,
     GameMap,
     GameState,
@@ -191,6 +210,7 @@ from .model import (
     uses_resources,
 )
 from .orders import MESSAGE_LIMIT
+from .supply import cut_off_all, uses_supply
 
 # With fog off, enemy units are visible, but their standing orders are not:
 # leaders decide without seeing the other side's orders. (With fog on, enemy
@@ -210,6 +230,12 @@ FOG_OWN_EVENTS = ("move_blocked", "build_delayed", "build_lost", "recon")
 # Phase 4 (contracts 10.8): shown only when they are this nation's own, fog
 # or not. They never happen with the economy off.
 ECONOMY_OWN_EVENTS = ("construction_done", "construction_lost", "rail_move", "recovery")
+# Phase 4 stage C (contracts 12.6): supply events are public (ownership is),
+# attrition is shown only to its own nation. None of them happen without
+# supply in play. A unit_destroyed with cause "attrition" is shown to the
+# enemy, under fog, only when its region is in the enemy's view now.
+SUPPLY_PUBLIC_EVENTS = ("supply_cut", "supply_restored")
+SUPPLY_OWN_EVENTS = ("attrition",)
 
 # Phase 2 rules that the fogged static text needs (catalog defaults apply).
 FOG_RULES = ("memory_turns", "recon_cost", "recon_per_turn", "recon_radius")
@@ -218,6 +244,9 @@ RIVER_RULES = ("river_attack_mult", "river_path_cost")
 # Phase 4 stage A's rules (contracts 10.2): in static["rules"] only with the
 # economy on, defaults filled in.
 ECONOMY_RULES = tuple(sorted(ECONOMY_RULE_DEFAULTS))
+# Phase 4 stage C's rules (contracts 12.1): in static["rules"] only with
+# supply in play, defaults filled in.
+SUPPLY_RULES = tuple(sorted(SUPPLY_RULE_DEFAULTS))
 # What capture does to a building, as the BUILDINGS table says it.
 _ON_CAPTURE_TEXT = {"destroy": "destroyed", "lose_level": "loses a level", "keep": "kept"}
 _COUNT_WORDS = {3: "three", 4: "four", 5: "five", 6: "six"}
@@ -263,6 +292,9 @@ def build_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
     documents = _own_documents(workspaces, nation_id)
     situation["documents"] = _document_index(documents) if settings.memory else []
     situation.update(_economy_situation(view, game_map, catalog, settings))
+    if view["cut_off"] is not None:
+        # Stage C (contracts 12.7): both nations' cut-off regions.
+        situation["cut_off"] = {nid: list(regions) for nid, regions in view["cut_off"].items()}
     return Briefing(nation_id=nation_id, turn=state.turn + 1,
                     static=static, situation=situation,
                     documents=documents, history=history)
@@ -374,6 +406,10 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
     economy = bool(settings.economy)
     resources = uses_resources(game_map, settings)
     view["resources"] = resources
+    # Stage C (contracts 12.7): cut-off regions follow from ownership, which
+    # is public, so both nations' are known. Recomputed from the owners, never
+    # read from state.cut_off. None without supply in play.
+    view["cut_off"] = cut_off_all(state, game_map) if uses_supply(settings) else None
 
     def stock(nid: str) -> dict:
         """A nation's oil and steel (stage B), None without resources."""
@@ -399,9 +435,9 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
             visible=set(game_map.regions),
             last_seen=[], recon=[],
             events=[copy.deepcopy(e) for e in events
-                    if e.get("type") in DIGEST_EVENTS
+                    if e.get("type") in DIGEST_EVENTS + SUPPLY_PUBLIC_EVENTS
                     or (e.get("type") in OWN_DIGEST_EVENTS + ECONOMY_OWN_EVENTS
-                        and e.get("nation") == nation_id)],
+                        + SUPPLY_OWN_EVENTS and e.get("nation") == nation_id)],
             messages={"received": None, "sent": None},
             buildings=own_buildings(lambda rid: True),
         )
@@ -468,7 +504,13 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
     for event in events:
         kind = event.get("type")
         own = event.get("nation") == nation_id
-        if kind in FOG_ALWAYS_EVENTS:
+        if kind == "unit_destroyed" and event.get("cause") == "attrition" and not own:
+            # Stage C (contracts 12.6): the enemy sees a unit wither only
+            # where it can see now.
+            region = event.get("region")
+            if isinstance(region, str) and region in visible:
+                digest.append(copy.deepcopy(event))
+        elif kind in FOG_ALWAYS_EVENTS + SUPPLY_PUBLIC_EVENTS:
             shown = copy.deepcopy(event)
             if kind == "game_over":
                 shown["outcome"] = _fogged_outcome(shown.get("outcome"))
@@ -483,7 +525,7 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
             region = event.get("region")
             if own or (isinstance(region, str) and region in visible):
                 digest.append(copy.deepcopy(event))
-        elif kind in FOG_OWN_EVENTS + ECONOMY_OWN_EVENTS and own:
+        elif kind in FOG_OWN_EVENTS + ECONOMY_OWN_EVENTS + SUPPLY_OWN_EVENTS and own:
             digest.append(copy.deepcopy(event))
 
     view["outcome"] = _fogged_outcome(view["outcome"])
@@ -585,6 +627,12 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
             rules[key] = _whole(catalog.rule(key))
         else:
             rules.pop(key, None)       # the catalog has them, but economy-off games do not
+    supply = uses_supply(settings)                      # stage C: supply lines
+    for key in SUPPLY_RULES:
+        if supply:
+            rules[key] = _whole(catalog.rule(key))
+        else:
+            rules.pop(key, None)       # as for the economy rules (contracts 12.1)
     terrain = {
         t.id: {"defense_mult": t.defense_mult, "rough": t.rough}
         for t in sorted(catalog.terrain.values(), key=lambda t: (t.defense_mult, t.id))
@@ -623,6 +671,8 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
         }
     if resources:
         extra["resources"] = True
+    if supply:
+        extra["supply"] = True
     return {
         "nation": nation_info(nation_id),
         "enemy": nation_info(enemy_id),
@@ -657,12 +707,24 @@ def _situation_dict(view: dict, game_map: GameMap, catalog: Catalog,
         known = catalog.units.get(unit_type)
         return known.max_strength if known is not None else None
 
+    # Stage C (contracts 12.7): {nation: its cut-off regions}, None without
+    # supply in play.
+    cut = view.get("cut_off")
+    pocket = {nid: set(regions) for nid, regions in cut.items()} if cut is not None else {}
+
     def unit_entry(unit: dict) -> dict:
-        return {
+        entry = {
             "id": unit["id"], "type": unit["type"], "region": unit["region"],
             "strength": unit["strength"], "max_strength": max_strength(unit["type"]),
             "order": unit["order"],
         }
+        if cut is not None:
+            # Out of supply: in a region its nation does not hold, or in one
+            # of its cut-off regions (supply.out_of_supply_units).
+            region, nid = unit["region"], unit["nation"]
+            if owners.get(region) != nid or region in pocket.get(nid, ()):
+                entry["out_of_supply"] = True
+        return entry
 
     my_units = [unit_entry(u) for u in view["units"] if u["nation"] == nation_id]
     enemy_units = [unit_entry(u) for u in view["units"] if u["nation"] == enemy_id]
@@ -672,12 +734,15 @@ def _situation_dict(view: dict, game_map: GameMap, catalog: Catalog,
     nations = {}
     for nid, nation in view["nations"].items():
         held = [rid for rid in owners if owners[rid] == nid]
+        # Stage C: cut-off regions pay nothing (contracts 12.5 step 8), so
+        # every income leaves them out; "regions" still counts them.
+        paying = [rid for rid in held if rid not in pocket.get(nid, ())]
         income = sum(game_map.regions[rid].resources.get("production", 0)
-                     for rid in held if rid in game_map.regions)
+                     for rid in paying if rid in game_map.regions)
         if economy:
             # Factories add to income, as far as this nation knows of them.
             income += sum(factory_production(catalog, known_buildings[rid])
-                          for rid in held if rid in known_buildings)
+                          for rid in paying if rid in known_buildings)
         nations[nid] = {
             "production_points": nation["production_points"],
             "income": income,
@@ -686,7 +751,7 @@ def _situation_dict(view: dict, game_map: GameMap, catalog: Catalog,
             "strength": nation["strength"],
             "manpower": nation.get("manpower") if economy else None,
             "manpower_income": sum(_whole(region_manpower(game_map, catalog, rid))
-                                   for rid in held if rid in game_map.regions)
+                                   for rid in paying if rid in game_map.regions)
             if economy else None,
         }
         if economy:
@@ -699,7 +764,7 @@ def _situation_dict(view: dict, game_map: GameMap, catalog: Catalog,
                 if not resources:
                     return None
                 return sum(game_map.regions[rid].resources.get(kind, 0)
-                           for rid in held if rid in game_map.regions)
+                           for rid in paying if rid in game_map.regions)
 
             nations[nid].update(
                 oil=nation.get("oil") if resources else None,
@@ -1004,6 +1069,12 @@ def _render_static(static: dict) -> str:
         add(f"- Rail: a unit moving from one rail region of yours to another, linked by "
             f"rail regions of yours, goes straight there before movement if it fits, at most "
             f"{_n(rules.get('rail_moves_per_turn'))} a turn, then holds.")
+        if static.get("supply"):
+            # Stage C (contracts 12.7): one line, numbers from the catalog.
+            add(f"- Cut off (!): not linked to its capital by its owner's regions. Units "
+                f"there fight x{_n(rules.get('supply_combat_mult'))}, lose "
+                f"{_n(rules.get('supply_attrition'))} strength a turn, never recover; no "
+                "income or building there.")
     else:
         add(f"- Your living units plus queued builds can never exceed the unit cap of "
             f"{settings['unit_cap']}.")
@@ -1296,6 +1367,11 @@ def _namers(static: dict):
     return name_of, side
 
 
+def _nation_names(static: dict) -> dict:
+    """``{nation id: display name}`` for both nations (stage C's events)."""
+    return {info["id"]: info["name"] for info in (static["nation"], static["enemy"])}
+
+
 def _ids(values) -> str:
     return " ".join(str(v) for v in values) if values else "none"
 
@@ -1368,11 +1444,14 @@ def _render_situation(static: dict, sit: dict) -> str:
         add("")
 
     owners = sit["owners"]
+    cut = sit.get("cut_off") or {}         # stage C: absent without supply in play
     add("REGIONS")
     for nid in (me, enemy):
         held = [rid for rid, owner in owners.items() if owner == nid]
         label = "Yours" if nid == me else "Enemy"
-        add(f"{label} ({len(held)}): {ids(held)}")
+        pocket = set(cut.get(nid) or ())
+        add(f"{label} ({len(held)}): "
+            f"{ids([f'{rid}!' if rid in pocket else rid for rid in held])}")
     if sit["lost"]:
         add(f"Yours at the start, now enemy: {ids(sit['lost'])}")
     if sit["gained"]:
@@ -1400,7 +1479,8 @@ def _render_situation(static: dict, sit: dict) -> str:
     add("")
 
     def unit_line(unit: dict) -> str:
-        line = (f"{unit['id']} {unit['type']} {unit['region']} "
+        mark = "!" if unit.get("out_of_supply") else ""     # stage C
+        line = (f"{unit['id']} {unit['type']} {unit['region']}{mark} "
                 f"{_s(unit['strength'])}/{_n(unit['max_strength'])}")
         order = unit.get("order")
         if order is None:
@@ -1446,7 +1526,7 @@ def _render_situation(static: dict, sit: dict) -> str:
         add("LAST TURN: none, this is the first turn.")
         return "\n".join(lines) + "\n"
     add(f"LAST TURN (turn {last['turn']})")
-    lines.extend(_last_turn_lines(last, side, name_of, fog))
+    lines.extend(_last_turn_lines(last, side, name_of, fog, _nation_names(static)))
     return "\n".join(lines) + "\n"
 
 
@@ -1540,7 +1620,8 @@ def _message_lines(sit: dict, when: str) -> list[str]:
     return lines
 
 
-def _last_turn_lines(last: dict, side, name_of, fog: bool) -> list[str]:
+def _last_turn_lines(last: dict, side, name_of, fog: bool,
+                     names: dict | None = None) -> list[str]:
     """The body of LAST TURN: a missed turn, the note, rejections, events."""
     lines: list[str] = []
     add = lines.append
@@ -1560,7 +1641,7 @@ def _last_turn_lines(last: dict, side, name_of, fog: bool) -> list[str]:
     event_lines = []
     attacks = _attacks_made(last["events"])
     for event in last["events"]:
-        line = _event_line(event, side, name_of, attacks, fog)
+        line = _event_line(event, side, name_of, attacks, fog, names)
         if line:
             event_lines.append(line)
     add("Events:" if event_lines else "Events: no fighting, captures or new units")
@@ -1580,7 +1661,8 @@ def _render_past_turn(static: dict, sit: dict, turn: int, date: str | None) -> s
     if last is None:
         return f"RECORD OF TURN {turn}{when}: no turn had been played yet.\n"
     lines = [f"RECORD OF TURN {turn}{when}, as your briefing for turn {turn + 1} showed it"]
-    lines.extend(_last_turn_lines(last, side, name_of, bool(sit.get("fog"))))
+    lines.extend(_last_turn_lines(last, side, name_of, bool(sit.get("fog")),
+                                  _nation_names(static)))
     if sit.get("fog"):
         lines.append("")
         lines.extend(_recon_lines(sit, name_of, f"at the end of turn {turn}"))
@@ -1623,8 +1705,22 @@ def _quote(text: str) -> str:
 
 
 def _event_line(event: dict, side, name_of, attacks: frozenset | set = frozenset(),
-                fog: bool = False) -> str | None:
+                fog: bool = False, names: dict | None = None) -> str | None:
     kind = event.get("type")
+    if kind in ("supply_cut", "supply_restored"):
+        # Stage C: "r17, r21 cut off from your capital", "Valmark's r09 cut
+        # off", "r17 rejoined".
+        nid = event.get("nation")
+        regions = event.get("regions")
+        listed = ", ".join(str(r) for r in regions) if isinstance(regions, list) else "?"
+        cut = kind == "supply_cut"
+        if side(nid) == "you":
+            return f"{listed} cut off from your capital." if cut else f"{listed} rejoined."
+        whose = (names or {}).get(nid) or side(nid).capitalize()
+        return f"{whose}'s {listed} {'cut off' if cut else 'rejoined'}."
+    if kind == "attrition":
+        return (f"Your {_ids(event.get('units') or [])} lost {_s(event.get('strength'))} "
+                "strength out of supply.")
     if kind == "battle":
         return _battle_line(event, side, name_of)
     if kind == "capture":
@@ -1654,6 +1750,10 @@ def _event_line(event: dict, side, name_of, attacks: frozenset | set = frozenset
     if kind == "unit_destroyed":
         if event.get("cause") == "combat":
             return None   # listed with its battle
+        if event.get("cause") == "attrition":   # stage C
+            return (f"{side(event.get('nation')).capitalize()} lost {event.get('unit')} "
+                    f"{event.get('unit_type')} in {event.get('region')}: it withered out "
+                    "of supply.")
         return (f"{side(event.get('nation')).capitalize()} lost {event.get('unit')} "
                 f"{event.get('unit_type')} in {event.get('region')}: it had to retreat and "
                 "had nowhere to go.")
@@ -1680,6 +1780,9 @@ def _event_line(event: dict, side, name_of, attacks: frozenset | set = frozenset
         return (f"Your {event.get('unit')} could not enter {event.get('to')} (full) and "
                 f"stayed in {event.get('from')}.")
     if kind == "build_delayed":
+        if event.get("reason") == "cut_off":     # stage C
+            return (f"Your {event.get('unit_type')} in {name_of(event.get('region'))} "
+                    f"waits: {event.get('region')} is cut off.")
         return (f"Your {event.get('unit_type')} in {name_of(event.get('region'))} is due "
                 "but the city is full; it waits.")
     if kind == "build_lost":

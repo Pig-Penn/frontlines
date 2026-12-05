@@ -74,6 +74,14 @@ Phase 4 stage B (oil and steel, contracts 11.4), only when
   part. The points and men reasons are stage A's.
 - Without resources in play the catalog's oil and steel are ignored, so a
   stage A game gives the same results and reasons as before.
+
+Phase 4 stage C (supply, contracts 12.4), only when ``supply.uses_supply``:
+
+- A build in a city that is cut off from the nation's capital, and a
+  construct item in a cut-off region, are rejected with ``cut_off_reason``,
+  judged on the state given (``supply.cut_off``). The check comes right after
+  ownership and before the count, points, men, oil and steel, so the item
+  spends nothing. Without supply in play nothing changes.
 """
 
 from __future__ import annotations
@@ -92,6 +100,7 @@ from .model import (
     unit_sort_key,
     uses_resources,
 )
+from .supply import cut_off, uses_supply
 
 COMMENTARY_LIMIT = 500
 MESSAGE_LIMIT = 1000
@@ -99,6 +108,11 @@ MESSAGE_LIMIT = 1000
 NO_FOG_REASON = "there is no fog of war in this game"
 NO_MESSAGES_REASON = "there are no messages in this game"
 NO_ECONOMY_REASON = "there are no buildings in this game"
+
+
+def cut_off_reason(region_id: str) -> str:
+    """Why nothing can be built in a cut-off region (contracts 12.4)."""
+    return f"{region_id} is cut off from your capital; nothing can be built there"
 
 # Bounds for echoing a rejected item back (keeps turn files and briefings small).
 _ECHO_STRING = 120
@@ -404,9 +418,12 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                          for uid in sorted(assigned, key=unit_sort_key)}
 
     resources = uses_resources(game_map, settings)    # stage B: oil and steel
+    # Stage C: the regions cut off from the capital in the state given.
+    pocket = (frozenset(cut_off(state, game_map, nation_id))
+              if uses_supply(settings) else frozenset())
     for item in builds or []:
         _check_build(state, game_map, catalog, settings, nation_id, item,
-                     valid.builds, reject, resources)
+                     valid.builds, reject, resources, pocket)
 
     # Recon after builds: each mission is paid from the points they left.
     for item in recon or []:
@@ -420,7 +437,7 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
     elif construct:
         for item in construct:
             _check_construct(state, game_map, catalog, nation_id, item, valid, reject,
-                             resources)
+                             resources, pocket)
 
     valid.message = _check_message(settings, raw.get("message"), reject)
     valid.commentary = (commentary or "").strip()[:COMMENTARY_LIMIT]
@@ -488,7 +505,8 @@ def _check_unit_order(state: GameState, game_map: GameMap, nation_id: str,
 def _check_build(state: GameState, game_map: GameMap, catalog: Catalog,
                  settings: Settings, nation_id: str, item: object,
                  accepted: list[tuple[str, str]], reject,
-                 resources: bool = False) -> None:
+                 resources: bool = False,
+                 pocket: frozenset[str] = frozenset()) -> None:
     if not isinstance(item, dict):
         reject({"builds": [_echo(item)]}, "each build must be an object with unit_type, region "
                             f"and count, got {_kind(item)}")
@@ -515,6 +533,9 @@ def _check_build(state: GameState, game_map: GameMap, catalog: Catalog,
         return
     if state.owners.get(region_id) != nation_id:
         reject(narrowed(raw_count), f"{region_id} is not a city you own")
+        return
+    if region_id in pocket:
+        reject(narrowed(raw_count), cut_off_reason(region_id))
         return
     count = 1 if raw_count is None else _whole_number(raw_count)
     if count is None:
@@ -622,12 +643,14 @@ def _check_recon(state: GameState, game_map: GameMap, catalog: Catalog,
 
 def _check_construct(state: GameState, game_map: GameMap, catalog: Catalog,
                      nation_id: str, item: object, valid: ValidOrders, reject,
-                     resources: bool = False) -> None:
+                     resources: bool = False,
+                     pocket: frozenset[str] = frozenset()) -> None:
     """One construct item (contracts 10.5), economy on. Shape, kind and
     ownership are checked before the queue, the level and the points, so a
     reason never tells anything about a region that is not the nation's.
     With resources in play, oil and then steel are checked after the points
-    (contracts 11.4)."""
+    (contracts 11.4). With supply in play a region in ``pocket`` (cut off)
+    is rejected right after ownership (contracts 12.4)."""
     if not isinstance(item, dict):
         reject({"construct": [_echo(item)]},
                "each construction must be an object with a building and a region, such as "
@@ -650,6 +673,9 @@ def _check_construct(state: GameState, game_map: GameMap, catalog: Catalog,
         return
     if state.owners.get(region_id) != nation_id:
         reject(shown, f"{region_id} is not a region you own")
+        return
+    if region_id in pocket:
+        reject(shown, cut_off_reason(region_id))
         return
     if any(queued.region == region_id for queued in state.construction_queue):
         reject(shown, f"{region_id} already has a construction under way; "
