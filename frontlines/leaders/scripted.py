@@ -187,6 +187,33 @@ from ``situation["cut_off"]`` (both nations), a unit's status from its
   the most other enemy regions off from the enemy capital (counted from the
   public owners). The aggressor, which goes for the capital first, keeps the
   enemy capital ahead of both.
+
+Technology (phase 5 stage A, contracts 13.9). Only when ``static["tech"]`` is
+present; without it nothing below runs and every decision (and random draw) is
+exactly as before phase 5. Fields, requirements and levels come from the
+briefing (``static["tech"]``, ``unit_types[x]["requires"]``/``["field"]``,
+``situation["tech"]``/``["research"]``/``["enemy_tech_min"]``).
+
+- Research: each strategy has a plan, ``TECH_PLANS``: fields in priority order
+  with a weight, ``TECH_SHARE``, the allocation as a share of its income
+  (split by weight over the fields not at their top level) and ``TECH_HOLD``,
+  the part of the income held back from spending. The
+  allocation is sent on the first turn (when none is standing) and again only
+  when the fields to fund change (one tops out) or the standing total is far
+  (``TECH_RESEND_DRIFT``) from what the plan wants now; otherwise ``research``
+  is left out and the standing allocation holds.
+- Research is paid after builds, constructions and recon, from what they
+  leave, so the leader holds ``TECH_HOLD`` of its income back from them
+  (never more than the allocation or the points): builds, recon and buildings
+  see the points minus that. Whatever they leave beyond it goes to research too,
+  up to the allocation.
+- Builds: a family is a unit type's ``field`` (cavalry, with none, is its own).
+  The family's weight is the strategy's weight for its base type (the one with
+  no requirements). Each build draws a family, then buys its best type that
+  the men, oil and steel left (and the points, when saving up is not wanted)
+  can pay for: the highest required level unlocked, else a cheaper one. A
+  type whose requirement is unmet is never bought. A turtle that sees enemy
+  armor (``enemy_tech_min``) prefers the anti-tank gun in its artillery family.
 """
 
 from __future__ import annotations
@@ -211,6 +238,21 @@ DEPOSIT_THREAT_WEIGHT = 0.5     # an own region's reinforcement need, times 1 + 
 # Supply (contracts 12.8): odds a pocket accepts to fight its way out. Low,
 # since units out of supply wither every turn they wait.
 BREAKOUT_RATIO = 0.8
+
+# Technology (contracts 13.9). TECH_SHARE: each strategy's allocation as a
+# share of its income (research takes what the builds, buildings and recon
+# leave, up to this). TECH_HOLD: the part of its income held back from them, so
+# some research is always paid; the aggressor buys units first. TECH_PLANS:
+# fields in priority order with a weight; the allocation is split by weight
+# over the fields not yet at their top level.
+TECH_SHARE = {"balanced": 1.0, "aggressor": 0.8, "turtle": 1.2}
+TECH_HOLD = {"balanced": 0.3, "aggressor": 0.2, "turtle": 0.35}
+TECH_PLANS = {
+    "balanced": (("industry", 4), ("armor", 1)),
+    "aggressor": (("armor", 3), ("infantry", 1)),
+    "turtle": (("artillery", 3), ("industry", 1)),
+}
+TECH_RESEND_DRIFT = 1.6    # re-send when the standing total is this far off the plan's
 
 
 @dataclass(frozen=True)
@@ -488,6 +530,16 @@ class _Planner:
         self.oil_left = 0
         self.steel_left = 0
 
+        # Technology (contracts 13.9); read only when the briefing has it.
+        self.tech = self.economy and bool(static.get("tech"))
+        self.tech_levels: dict[str, int] = {}
+        self.tech_open: list[str] = []         # fields below their top level, plan order
+        self.research_orders: dict | None = None   # the section to send, if any
+        self.research_alloc: dict[str, int] = {}   # the allocation in force this turn
+        self.tech_hold = 0                         # points of it held back from the builds
+        if self.tech:
+            self._setup_tech()
+
         # Supply (contracts 12.8); read only when it is in play.
         self.supply = self.economy and bool(static.get("supply"))
         self.my_cut_off: set[str] = set()
@@ -735,6 +787,8 @@ class _Planner:
         if self.economy:
             orders["construct"] = [{"building": kind, "region": r}
                                    for kind, r in self.constructions]
+        if self.tech and self.research_orders is not None:
+            orders["research"] = self.research_orders
         if self.fog:
             orders["recon"] = [{"region": r} for r in self.recon_targets]
             orders["message"] = self._message()
@@ -1136,6 +1190,8 @@ class _Planner:
         if self.resources:
             oil = sit["nations"].get(self.me, {}).get("oil") or 0
             steel = sit["nations"].get(self.me, {}).get("steel") or 0
+        if self.tech:
+            points -= min(points, self.tech_hold, sum(self.research_alloc.values()))   # paid after the builds
         queued_in: dict[str, int] = {}
         for item in sit["build_queue"]:
             queued_in[item["region"]] = queued_in.get(item["region"], 0) + 1
@@ -1153,7 +1209,11 @@ class _Planner:
             if city is None:
                 break
             options = pool
-            if self.economy:
+            if self.tech:
+                options = self._tech_options(men, oil, steel)
+                if not options:
+                    break
+            elif self.economy:
                 # Men are a limit like city room, not like money (10.10), and
                 # so are oil and steel (11.8).
                 options = [(t, w) for t, w in pool if self._men_cost(t) <= men]
@@ -1169,7 +1229,8 @@ class _Planner:
                 self.short_of_money = True
                 if cost <= points + income:
                     break   # save up for it
-                affordable = [(t, w) for t, w in options if self.types[t]["cost"] <= points]
+                affordable = (self._tech_options(men, oil, steel, points) if self.tech else
+                              [(t, w) for t, w in options if self.types[t]["cost"] <= points])
                 if not affordable:
                     break
                 self.short_of_money = False
@@ -1224,6 +1285,76 @@ class _Planner:
             return 0
         return int(info.get(resource, 0) or 0)
 
+    # -- technology (phase 5) -----------------------------------------------
+
+    def _setup_tech(self) -> None:
+        """Read the nation's levels, pick this turn's allocation and, when it
+        must be sent, the ``research`` section (see the module docstring)."""
+        sit = self.b.situation
+        own = sit.get("tech") or {}
+        fields = (self.b.static.get("tech") or {}).get("fields") or {}
+        self.tech_levels = {f: int((own.get(f) or {}).get("level", 0) or 0) for f in fields}
+        open_fields = {f for f in fields if (own.get(f) or {}).get("price") is not None}
+        plan = [(f, w) for f, w in TECH_PLANS[self.strategy] if f in open_fields]
+        self.tech_open = [f for f, _ in plan]
+        income = (sit["nations"].get(self.me, {}).get("income") or 0)
+        self.tech_hold = int(income * TECH_HOLD[self.strategy])
+        budget = income * TECH_SHARE[self.strategy]
+        total_weight = sum(w for _, w in plan)
+        wanted = {f: max(1, int(round(budget * w / total_weight))) for f, w in plan} \
+            if plan and budget >= 1 else {}
+        standing = {f: int(v) for f, v in sorted((sit.get("research") or {}).items())
+                    if f in open_fields and isinstance(v, int) and v > 0}
+        stale = any(f not in open_fields for f in (sit.get("research") or {}))
+        have, want = sum(standing.values()), sum(wanted.values())
+        send = stale or set(standing) != set(wanted) or (
+            want > 0 and (have * TECH_RESEND_DRIFT < want or want * TECH_RESEND_DRIFT < have))
+        if send:
+            self.research_orders = dict(sorted(wanted.items()))
+            self.research_alloc = dict(self.research_orders)
+        else:
+            self.research_alloc = standing
+
+    def _unlocked(self, unit_type: str) -> bool:
+        """Whether the nation has every level this unit type requires."""
+        requires = self.types[unit_type].get("requires") or {}
+        return all(self.tech_levels.get(f, 0) >= level for f, level in requires.items())
+
+    def _tech_options(self, men: int, oil: int, steel: int,
+                      points: int | None = None) -> list[tuple[str, int]]:
+        """One ``(unit type, weight)`` per family: its best unlocked type that
+        the men, oil and steel (and ``points``, when given) can pay for, the
+        highest required level first, then the dearest. The family's weight is
+        the strategy's weight for its base type; weight 0 drops the family."""
+        weights = dict(self.style.build_weights)
+        families: dict[str, list[str]] = {}
+        for t in sorted(self.types):
+            families.setdefault(self.types[t].get("field") or t, []).append(t)
+        enemy_armor = ((self.b.situation.get("enemy_tech_min") or {}).get("armor") or {}).get("level", 0)
+        options = []
+        for family in sorted(families):
+            members = families[family]
+            bases = [t for t in members if not self.types[t].get("requires")]
+            weight = weights.get(min(bases, key=lambda t: (self.types[t]["cost"], t)), 1) \
+                if bases else 1
+            if weight <= 0:
+                continue
+            ranked = sorted((t for t in members if self._unlocked(t)),
+                            key=lambda t: (-max((self.types[t].get("requires") or {}).values(),
+                                                default=0), -self.types[t]["cost"], t))
+            if (self.strategy == "turtle" and enemy_armor >= 1 and "antitank" in ranked):
+                ranked.remove("antitank")
+                ranked.insert(0, "antitank")
+            for t in ranked:
+                info = self.types[t]
+                if (self._men_cost(t) <= men
+                        and self._resource_cost(info, "oil") <= oil
+                        and self._resource_cost(info, "steel") <= steel
+                        and (points is None or info["cost"] <= points)):
+                    options.append((t, weight))
+                    break
+        return options
+
     # -- buildings (economy) ------------------------------------------------
 
     def _unit_reserve(self) -> int:
@@ -1234,7 +1365,8 @@ class _Planner:
         men_next = self.men_left + (nation.get("manpower_income") or 0)
         income = nation.get("income") or 0
         weights = dict(self.style.build_weights)
-        pool = [(t, weights.get(t, 1)) for t in sorted(self.types) if weights.get(t, 1) > 0]
+        pool = [(t, weights.get(t, 1)) for t in sorted(self.types) if weights.get(t, 1) > 0
+                and (not self.tech or self._unlocked(t))]
         total = sum(w for _, w in pool)
         if total <= 0:
             return 0
@@ -1434,6 +1566,8 @@ class _Planner:
             for kind, _ in self.constructions:
                 kinds[kind] = kinds.get(kind, 0) + 1
             parts.append("constructing " + ", ".join(f"{n} {k}" for k, n in kinds.items()))
+        if self.tech and self.research_orders:
+            parts.append("researching " + ", ".join(sorted(self.research_orders)))
         if self.recon_targets:
             parts.append("recon over " + ", ".join(
                 self.regions[r].get("name", r) for r in self.recon_targets))

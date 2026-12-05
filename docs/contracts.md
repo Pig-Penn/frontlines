@@ -3054,3 +3054,15 @@ for each new unit type; the legend lists only the types in the run's
   it, the fallback is `{"anyOf": [<the object>, {"type": "null"}],
   "description": ...}`. Checking needs one paid call, which waits for the
   owner.
+- **Scripted leaders (A3).** Each strategy has a plan (`TECH_PLANS`:
+  balanced industry 4 / armor 1, aggressor armor 3 / infantry 1, turtle
+  artillery 3 / industry 1). The allocation is `TECH_SHARE` (balanced 1.0,
+  aggressor 0.8, turtle 1.2) times income, split by weight over the
+  unfinished planned fields, and `TECH_HOLD` (0.3, 0.2, 0.35) times income
+  is kept back from builds, recon and constructions so research is really
+  paid; whatever else they leave also goes to research up to the
+  allocation. The leaders keep no state: they re-send `research` only when
+  the standing allocation funds a field the plan does not (or misses one),
+  or its total drifts more than 1.6 times from the plan. A family's best
+  type is the unlocked one with the highest required level, then the
+  dearest; a turtle that knows enemy armor 1 or more puts `antitank` first.
