@@ -4,7 +4,7 @@
 
 import { h, s, clear, int, num, money, dateLabel, titleCase, plural, safeColor, clamp } from './util.js';
 import { renderDocuments } from './documents.js';
-import { describe, orderText, outcomeSentence, CATEGORY_TITLES, countByType, buildingText } from './model.js';
+import { describe, orderText, outcomeSentence, CATEGORY_TITLES, countByType, buildingText, techFieldName } from './model.js';
 
 // ---- nation panels ----------------------------------------------------------
 
@@ -122,6 +122,7 @@ export function renderNationPanel(host, ctx) {
   }
   host.appendChild(h('dl', { class: 'stats' }, rows));
   if (view.hasEconomy) host.appendChild(economyPanel(ctx, st, !!lens));
+  if (view.hasTech) host.appendChild(techPanel(ctx, st, lens));
 
   // Tokens, cost, latency
   const u = (rec && rec.usage) || {};
@@ -210,6 +211,84 @@ function economyPanel(ctx, st, hidden) {
   return box;
 }
 
+// ---- tech panel (phase 5; only when the turn file has tech) ---------------------
+
+/** Points to reach `level` (1-based) at `date`, exactly as contracts 13.3 (whole-number percent maths). */
+function levelPrice(catalog, fieldId, level, date) {
+  const f = catalog && catalog.tech && catalog.tech.fields && catalog.tech.fields[fieldId];
+  const rec = f && Array.isArray(f.levels) ? f.levels[level - 1] : null;
+  const rules = (catalog && catalog.rules) || {};
+  const year = parseInt(String(date || '').slice(0, 4), 10);
+  if (!rec || !Number.isFinite(year)) return null;
+  const pct = (k) => Math.round(Number(rules[k]) * 100);
+  const early = pct('tech_early_mult_per_year'), late = pct('tech_late_discount_per_year'), minMult = pct('tech_min_price_mult');
+  if (![early, late, minMult].every(Number.isFinite)) return null;
+  const y = year - Number(rec.year);
+  const m = y < 0 ? 100 + early * -y : Math.max(minMult, 100 - late * y);
+  return Math.floor((Number(rec.cost) * m + 99) / 100);
+}
+
+/** The turn each level of a field was first seen, from the summaries loaded so far. */
+function reachedTurns(store, nid, field) {
+  const out = [];
+  for (let n = 0; n <= store.latest; n++) {
+    const t = store.summaries.get(n) && store.summaries.get(n).nations[nid] && store.summaries.get(n).nations[nid].tech;
+    if (!t) continue;
+    const lv = Number(t[field]) || 0;
+    while (out.length < lv) out.push(n);
+  }
+  return out;
+}
+
+function techPanel(ctx, st, lens) {
+  const { model, store, view, nid } = ctx;
+  const box = h('div', { class: 'techpanel' }, h('div', { class: 'usage-h' }, 'Technology'));
+  const fields = (model.catalog && model.catalog.tech && model.catalog.tech.fields) || {};
+  const ids = Object.keys(fields).sort();
+  if (lens) {
+    // The enemy as the lens nation believes it: only minimums it has seen.
+    const mins = (view.beliefs[lens] && view.beliefs[lens].enemy_tech_min) || {};
+    box.appendChild(h('div', { class: 'eco-unk' }, 'Only what has been seen of their units shows. Progress and research are not known.'));
+    box.appendChild(h('ul', { class: 'tech-list' }, ids.map((f) => {
+      const m = mins[f];
+      const known = m && typeof m === 'object' && Number(m.level) > 0;
+      return h('li', { class: 'tech-f' + (known ? '' : ' unk') },
+        h('span', { class: 'tech-n' }, techFieldName(model, f)),
+        h('span', { class: 'tech-lv' }, known ? `at least ${int(m.level)} (seen turn ${int(m.seen_turn)})` : 'nothing seen'));
+    })));
+    return box;
+  }
+  const tech = st.tech || {};
+  const alloc = st.research || {};
+  box.appendChild(h('ul', { class: 'tech-list' }, ids.map((f) => {
+    const t = tech[f] || {};
+    const level = Number(t.level) || 0;
+    const progress = Number(t.progress) || 0;
+    const top = (fields[f].levels || []).length;
+    const price = level < top ? levelPrice(model.catalog, f, level + 1, view.date) : null;
+    const pts = Number(alloc[f]) || 0;
+    const reached = reachedTurns(store, nid, f);
+    const bar = price
+      ? h('div', { class: 'tech-bar', title: `${progress} of ${price} towards level ${level + 1}` },
+        h('div', { class: 'tech-fill', style: { width: `${Math.min(100, Math.round((progress * 100) / price))}%` } }))
+      : null;
+    return h('li', { class: 'tech-f' },
+      h('div', { class: 'tech-t' },
+        h('span', { class: 'tech-n' }, techFieldName(model, f)),
+        h('span', { class: 'tech-lv' }, `level ${level}/${top}`),
+        h('span', { class: 'tech-a' }, pts ? `+${int(pts)} a turn` : 'idle')),
+      level >= top ? h('div', { class: 'tech-done' }, 'Complete')
+        : h('div', { class: 'tech-p' }, bar, h('span', null, price ? `${int(progress)} / ${int(price)}` : `${int(progress)} points`)),
+      reached.length ? h('div', { class: 'tech-h' }, reached.map((n, i) => `L${i + 1} turn ${n}`).join(' · ')) : null);
+  })));
+  const rs = box.appendChild(h('div', { class: 'eco-row' },
+    h('div', { class: 'eco-t' }, h('span', { class: 'eco-l' }, 'Research'),
+      h('span', { class: 'eco-v' }, int(Object.values(alloc).reduce((a, v) => a + (Number(v) || 0), 0))),
+      h('span', { class: 'eco-i' }, 'points a turn')),
+    sparkline(store, nid, view.n, 'rs', safeColor(model.nationColor(nid)))));
+  return box;
+}
+
 function wholeGame(store, nid) {
   const t = store.manifest.totals && store.manifest.totals.by_nation && store.manifest.totals.by_nation[nid];
   if (!t || typeof t !== 'object') return null;
@@ -226,7 +305,7 @@ function wholeGame(store, nid) {
 
 const TAGS = {
   move: 'MOVE', retreat: 'RETREAT', blocked: 'BLOCKED', battle: 'BATTLE', destroyed: 'LOST', capture: 'TAKEN',
-  order: 'ORDER', recon: 'RECON', message: 'MSG', build_started: 'BUILD', built: 'BUILT', construction_started: 'WORKS', construction_done: 'WORKS', construction_lost: 'LOST', rail_move: 'RAIL', recovery: 'RECOVER', build_delayed: 'DELAY', supply_cut: 'CUT OFF', supply_restored: 'REJOINED', attrition: 'ATTRITION', build_lost: 'LOST', income: 'INCOME', game_over: 'END',
+  order: 'ORDER', recon: 'RECON', message: 'MSG', build_started: 'BUILD', built: 'BUILT', construction_started: 'WORKS', construction_done: 'WORKS', construction_lost: 'LOST', rail_move: 'RAIL', recovery: 'RECOVER', build_delayed: 'DELAY', supply_cut: 'CUT OFF', supply_restored: 'REJOINED', attrition: 'ATTRITION', build_lost: 'LOST', income: 'INCOME', research_set: 'RESEARCH', research: 'RESEARCH', tech_breakthrough: 'BREAKTHROUGH', game_over: 'END',
 };
 
 function unitLine(model, view, id) {
@@ -266,7 +345,7 @@ export function renderEventLog(host, model, view, opts) {
   let lastCat = null;
   let shown = 0;
   for (const it of view.items) {
-    if (!showAll && it.cat !== 'fight' && it.cat !== 'comms') continue;
+    if (!showAll && it.cat !== 'fight' && it.cat !== 'comms' && it.cat !== 'tech') continue;
     let sentence = null;
     try { sentence = describe(model, view, it); } catch (e) { sentence = null; }
     if (!sentence) continue;

@@ -475,3 +475,21 @@ details.ev-battle summary { cursor: pointer; }
 .ev-attrition .tag { color: #6a1a10; }
 .eco-cut { font-family: var(--mono); font-size: 11px; color: var(--ink-3); margin-top: 6px; }
 .eco-cut.on { color: var(--stamp); font-weight: 700; }
+
+/* Technology (phase 5) */
+.techpanel { margin-top: 12px; }
+.tech-list { list-style: none; margin: 4px 0 0; padding: 0; }
+.tech-f { margin-bottom: 7px; font-size: 13px; }
+.tech-t { display: flex; align-items: baseline; gap: 8px; }
+.tech-n { color: var(--ink-2); min-width: 64px; }
+.tech-lv { font-family: var(--mono); font-weight: 700; }
+.tech-a { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); margin-left: auto; }
+.tech-f.unk .tech-lv { font-weight: 400; font-style: italic; color: var(--ink-3); }
+.tech-p { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); }
+.tech-bar { flex: 1; height: 7px; border: 1px solid var(--ink); background: var(--paper-2); }
+.tech-fill { height: 100%; background: var(--nc, var(--olive)); }
+.tech-done { font-family: var(--mono); font-size: 11.5px; color: var(--olive); font-weight: 700; }
+.tech-h { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); margin-top: 1px; }
+.ev-research_set .tag, .ev-research .tag { color: var(--ink-3); }
+.ev-tech_breakthrough { background: var(--paper-3); border-left: 3px solid var(--nc, var(--stamp)); padding-left: 4px; font-weight: 700; }
+.ev-tech_breakthrough .tag { color: var(--stamp); font-weight: 700; }

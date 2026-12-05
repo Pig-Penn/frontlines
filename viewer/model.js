@@ -58,8 +58,16 @@ const CAT = {
   rail_move: 'fight',
   // Supply events (phase 4 stage C); absent from runs without supply.
   supply_cut: 'fight', supply_restored: 'fight', attrition: 'fight',
+  // Research events (phase 5); absent from runs without tech.
+  research_set: 'orders', research: 'econ', tech_breakthrough: 'tech',
 };
-export const CATEGORY_TITLES = { orders: 'Orders issued', fight: 'The fighting', econ: 'Production and income', comms: 'Messages' };
+/** A tech field's display name from the run's catalog, else its id. */
+export function techFieldName(model, id) {
+  const f = model.catalog && model.catalog.tech && model.catalog.tech.fields && model.catalog.tech.fields[id];
+  return (f && typeof f.name === 'string' && f.name) || String(id);
+}
+
+export const CATEGORY_TITLES = { orders: 'Orders issued', fight: 'The fighting', econ: 'Production and income', tech: 'Breakthroughs', comms: 'Messages' };
 
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 
@@ -112,6 +120,8 @@ export function buildTurnView(model, turn, prev) {
       steel: ns.steel ?? null,
       oilIncome: ns.oil_income ?? null,
       steelIncome: ns.steel_income ?? null,
+      tech: isObj(ns.tech) ? ns.tech : null,
+      research: isObj(ns.research) ? ns.research : null,
       works: (Array.isArray(state.construction_queue) ? state.construction_queue : []).filter((b) => b && b.nation === id),
     };
   }
@@ -127,6 +137,7 @@ export function buildTurnView(model, turn, prev) {
           visible: new Set(Array.isArray(b.visible) ? b.visible : []),
           recon: new Set(Array.isArray(b.recon) ? b.recon : []),
           enemy_units: Array.isArray(b.enemy_units) ? b.enemy_units.filter((u) => u && typeof u === 'object' && u.region) : [],
+          enemy_tech_min: isObj(b.enemy_tech_min) ? b.enemy_tech_min : null,
         };
       }
     }
@@ -162,6 +173,7 @@ export function buildTurnView(model, turn, prev) {
     beliefs, messages, hasBeliefs: Object.keys(beliefs).length > 0,
     hasEconomy: !!buildings, buildings,
     hasSupply, cutOff,
+    hasTech: Object.values(stats).some((x) => x.tech),
     state, record, owners, units, unitsByRegion, unitIndex, stats,
     outcome: state.outcome || null,
     items: [],
@@ -320,6 +332,17 @@ export function describe(model, view, it) {
       const res = ev.result === 'attacker_won' ? `${a} won` : ev.result === 'defender_held' ? `${d} held` : String(ev.result || 'undecided');
       return `${a}'s ${plural(na, 'unit')} attacked ${d}'s ${plural(nd, 'unit')} at ${R(ev.region)}: ${res}.`;
     }
+    case 'research_set': {
+      const r = isObj(ev.research) ? Object.entries(ev.research).filter(([, v]) => Number(v) > 0) : [];
+      return r.length ? `${N(ev.nation)} set research: ${r.map(([f, v]) => `${techFieldName(model, f)} ${num(v, 0)}`).join(', ')} a turn.`
+        : `${N(ev.nation)} set no research.`;
+    }
+    case 'research': {
+      const r = isObj(ev.spent) ? Object.entries(ev.spent).filter(([, v]) => Number(v) > 0) : [];
+      return r.length ? `${N(ev.nation)} spent ${r.map(([f, v]) => `${num(v, 0)} on ${techFieldName(model, f)}`).join(', ')}.` : null;
+    }
+    case 'tech_breakthrough':
+      return `${N(ev.nation)} reached ${techFieldName(model, ev.field)} level ${ev.level}.`;
     case 'supply_cut':
       return `${N(ev.nation)}: ${regionList(model, ev.regions)} cut off from the capital.`;
     case 'supply_restored':

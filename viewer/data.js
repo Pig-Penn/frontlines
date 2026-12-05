@@ -33,6 +33,16 @@ export function summarizeTurn(turn) {
       nations[id].steel = ns.steel ?? null;
     }
   }
+  // Tech (phase 5), only when the turn file has it: levels and the points a turn put into research.
+  for (const id of Object.keys(state.nations || {})) {
+    const ns = state.nations[id];
+    if (ns && ns.tech && typeof ns.tech === 'object') {
+      nations[id].tech = {};
+      for (const [f, t] of Object.entries(ns.tech)) nations[id].tech[f] = Number(t && t.level) || 0;
+      nations[id].rs = Object.values(ns.research && typeof ns.research === 'object' ? ns.research : {})
+        .reduce((a, v) => a + (Number(v) || 0), 0);
+    }
+  }
   for (const u of state.units || []) {
     const n = nations[u.nation] || (nations[u.nation] = { units: 0, strength: 0, regions: 0, pp: 0 });
     n.units += 1;

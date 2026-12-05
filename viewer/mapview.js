@@ -54,6 +54,34 @@ export function unitGlyph(type, w, h, fg, k = 1) {
       return s('circle', { cx: w / 2, cy: h / 2, r: h * 0.24, fill: fg });
     case 'tank':
       return s('rect', { ...a, x: w * 0.2, y: h * 0.3, width: w * 0.6, height: h * 0.4, rx: h * 0.2 });
+    // Phase 5 types, by family: infantry-like, tank-like and gun-like.
+    case 'motorized':     // infantry X over a wheel-base line
+      return s('g', a, s('path', { d: `M${w * 0.18} ${h * 0.12}L${w * 0.82} ${h * 0.68}M${w * 0.82} ${h * 0.12}L${w * 0.18} ${h * 0.68}M${w * 0.1} ${h * 0.88}H${w * 0.9}` }));
+    case 'machinegun':    // infantry X crossed by a vertical bar (a star)
+      return s('g', a, s('path', { d: `M${w * 0.18} ${h * 0.14}L${w * 0.82} ${h * 0.86}M${w * 0.82} ${h * 0.14}L${w * 0.18} ${h * 0.86}M${w * 0.5} ${h * 0.08}V${h * 0.92}` }));
+    case 'mechanized':    // infantry X inside a tank hull
+      return s('g', a,
+        s('rect', { x: w * 0.14, y: h * 0.14, width: w * 0.72, height: h * 0.72, rx: h * 0.22 }),
+        s('path', { d: `M${w * 0.34} ${h * 0.32}L${w * 0.66} ${h * 0.68}M${w * 0.66} ${h * 0.32}L${w * 0.34} ${h * 0.68}` }));
+    case 'medium_tank':   // tank hull with a gun barrel
+      return s('g', a,
+        s('rect', { x: w * 0.14, y: h * 0.32, width: w * 0.5, height: h * 0.4, rx: h * 0.18 }),
+        s('path', { d: `M${w * 0.64} ${h * 0.46}H${w * 0.9}` }));
+    case 'heavy_tank':    // a thicker hull, double outline, barrel
+      return s('g', { ...a, 'stroke-width': 1.5 * k },
+        s('rect', { x: w * 0.1, y: h * 0.2, width: w * 0.6, height: h * 0.6, rx: h * 0.2 }),
+        s('rect', { x: w * 0.24, y: h * 0.36, width: w * 0.32, height: h * 0.28, rx: h * 0.1, fill: fg }),
+        s('path', { d: `M${w * 0.7} ${h * 0.5}H${w * 0.93}`, 'stroke-width': 2.6 * k }));
+    case 'howitzer':      // artillery disc with a barrel raised up and right
+      return s('g', a,
+        s('circle', { cx: w * 0.38, cy: h * 0.62, r: h * 0.22, fill: fg }),
+        s('path', { d: `M${w * 0.38} ${h * 0.62}L${w * 0.88} ${h * 0.14}`, 'stroke-width': 2.2 * k }));
+    case 'antitank':      // a filled wedge pointing right, like a gun shield
+      return s('path', { d: `M${w * 0.22} ${h * 0.2}L${w * 0.8} ${h * 0.5}L${w * 0.22} ${h * 0.8}Z`, fill: fg, stroke: fg, 'stroke-width': k, 'stroke-linejoin': 'round' });
+    case 'sp_gun':        // artillery disc on tracks
+      return s('g', a,
+        s('circle', { cx: w * 0.5, cy: h * 0.38, r: h * 0.2, fill: fg }),
+        s('rect', { x: w * 0.16, y: h * 0.66, width: w * 0.68, height: h * 0.22, rx: h * 0.11 }));
     default:
       return s('text', { x: w / 2, y: h * 0.72, 'text-anchor': 'middle', 'font-size': h * 0.62, fill: fg, 'font-weight': 700 },
         String(type || '?').charAt(0).toUpperCase());
