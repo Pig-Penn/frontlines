@@ -47,7 +47,9 @@ empty (a session older than that file), write the path out instead.
 - In Git Bash the same commands start with `"$FRONTLINES_PY"`.
 - `.claude/settings.json` pre-approves the test, `run`, `view` and `mapgen`
   commands when they are written in exactly this form, one command per call
-  with no `cd` in front. A `run` with a `claude:` leader always asks first.
+  with no `cd` in front. A command naming a `claude:` leader is set to prompt
+  the owner. That prompt is a backstop: the cost rule below applies whether
+  or not it appears.
 - The live Ollama test runs only when `FRONTLINES_OLLAMA_LIVE=1` is set.
 - `.claude/launch.json` defines the viewer as the `viewer` preview server.
 - Runs are written to `runs/`, which git ignores. For a throwaway run, pass
