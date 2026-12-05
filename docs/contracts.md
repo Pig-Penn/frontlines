@@ -27,7 +27,8 @@ Stage C (supply lines) is section 12.
 
 Phase 5 (technology) stage A is section 13: research, the era calendar and
 the new unit types. **With the `tech` setting off, everything behaves exactly
-as in phase 4.**
+as in phase 4.** Stage B (aviation: recon range and bombing) is
+section 14.
 
 ## 1. Ground rules
 
