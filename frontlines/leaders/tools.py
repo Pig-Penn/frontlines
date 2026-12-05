@@ -9,11 +9,19 @@ so ``ToolSession.call`` checks every argument itself and never raises: a bad
 call gives ``ToolOutcome(text="Error: ...", is_error=True)`` and changes
 nothing. Document text is the model's own writing; it only ever goes back to
 the model in tool results, labelled as its own note.
+
+``submit_orders`` passes the orders on raw, with one leniency: a top-level
+value of an orders key whose schema type is array or object (``unit_orders``,
+``builds``, ``recon``) that is a string holding JSON for a list or an object
+is replaced by the parsed value (qwen3.5:9b once sent ``unit_orders`` as such
+a string, on 2026-12-05). Strings such as ``commentary`` and ``message`` are
+never touched; everything else is left for ``validate_orders``.
 """
 
 from __future__ import annotations
 
 import copy
+import json
 from dataclasses import dataclass
 
 from ..briefing import Briefing
@@ -122,6 +130,18 @@ def _kind(value: object) -> str:
     return "an unsupported value"
 
 
+def _structured_keys(schema: dict) -> tuple[str, ...]:
+    """The keys of an object schema whose type is array or object (a type
+    may be a list such as ``["string", "null"]``), sorted."""
+    keys = []
+    for key, prop in (schema.get("properties") or {}).items():
+        kind = prop.get("type") if isinstance(prop, dict) else None
+        kinds = kind if isinstance(kind, list) else [kind]
+        if "array" in kinds or "object" in kinds:
+            keys.append(key)
+    return tuple(sorted(keys))
+
+
 class _BadCall(Exception):
     """A call the model can fix; the message is the reason."""
 
@@ -156,6 +176,7 @@ class ToolSession:
                     self._written[name] = written
         self._docs = dict(self._original)
         self._log: list[dict] = []
+        self._structured_keys = _structured_keys(orders_schema(bool(static.get("fog"))))
 
     @staticmethod
     def _limit(value: object, default: int) -> int:
@@ -223,9 +244,29 @@ class ToolSession:
         if name == "submit_orders":
             if not isinstance(args, dict):
                 raise _BadCall(f"submit_orders takes the orders object, got {_kind(args)}.")
-            return ToolOutcome(text="Orders received. Your turn is over.", orders=args)
+            return ToolOutcome(text="Orders received. Your turn is over.",
+                               orders=self._decode_strings(args))
         self._check_args(name, args)
         return getattr(self, f"_{name}")(args)
+
+    def _decode_strings(self, args: dict) -> dict:
+        """The orders with list or object sections a model sent as JSON text
+        (``"unit_orders": "[{...}]"``) parsed. Only keys whose schema type is
+        array or object are touched, and only when the string parses to a
+        list or an object; everything else stays raw for ``validate_orders``.
+        Returns a new dict; ``args`` is not changed."""
+        decoded = dict(args)
+        for key in self._structured_keys:
+            value = decoded.get(key)
+            if not isinstance(value, str):
+                continue
+            try:
+                parsed = json.loads(value)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(parsed, (list, dict)):
+                decoded[key] = parsed
+        return decoded
 
     def _check_args(self, tool: str, args: object) -> None:
         wanted = self._ARGS[tool]

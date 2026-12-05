@@ -1059,6 +1059,44 @@ def test_memory_static_dict_and_text():
     assert without == off.static_text()
 
 
+REPLY_TEXT_RULE = (
+    "- No one reads the text of your replies, and a long reply is cut off. Do not write "
+    "your reasoning or plans as reply text: put plans in your documents and act only "
+    "through tool calls.")
+WAR_PLAN_RULE = (
+    "- If you have no documents yet, start a short war plan document, and update it when "
+    "the war changes; otherwise you will not remember your plan next turn.")
+
+
+def test_memory_static_text_says_reply_text_is_unread_and_to_keep_a_war_plan(run):
+    for fog in (True, False):
+        lines = _section(memory_brief(fog=fog).static_text(), "MEMORY").splitlines()
+        assert REPLY_TEXT_RULE in lines and WAR_PLAN_RULE in lines
+        # Before the closing line about submit_orders.
+        assert lines.index(WAR_PLAN_RULE) < len(lines) - 1
+        assert lines[-1].startswith("- Your turn ends when you call submit_orders")
+        off = memory_brief(memory=False, fog=fog).static_text()
+        assert "No one reads the text of your replies" not in off
+        assert "war plan document" not in off
+    game_map, catalog, settings, turns, states = run
+    for nation in NATIONS:
+        assert "No one reads" not in brief(run, 0, nation).static_text()
+
+
+def test_memory_static_text_is_the_same_on_every_turn_of_a_run(run):
+    game_map, catalog, settings, turns, states = run
+    on = _replace(settings, memory=True)
+    for nation in NATIONS:
+        texts = set()
+        for n in range(6):
+            workspaces = ({} if n == 0 else
+                          {nation: {"war plan": {"text": f"turn {n}", "written_turn": n}}})
+            texts.add(build_briefing(states[n], game_map, catalog, on, nation,
+                                     turns[n]["record"], workspaces=workspaces).static_text())
+        assert len(texts) == 1
+        assert WAR_PLAN_RULE in texts.pop()
+
+
 def test_memory_static_limits_come_from_the_catalog():
     game_map, catalog, settings, state = _fog_scene()
     catalog.rules.update(doc_max_count=3, doc_max_chars=12345)

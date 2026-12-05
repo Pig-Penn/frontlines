@@ -668,6 +668,8 @@ def test_a_briefing_without_a_static_dict_uses_the_phase_1_format(ollama):
 from dataclasses import replace as _replace          # noqa: E402
 
 from frontlines.leaders.local import (               # noqa: E402
+    CUT_OFF_NOTE,
+    CUT_OFF_PLACEHOLDER,
     LAST_STEP_NOTE,
     LOOP_HEADROOM_TOKENS,
     REMINDER,
@@ -793,6 +795,15 @@ def test_arguments_sent_as_a_json_string_are_parsed(ollama, memory_briefing):
     assert messages[4]["content"].startswith("Error:")
 
 
+def test_orders_sections_sent_as_json_text_are_parsed(ollama, memory_briefing):
+    # qwen3.5:9b once sent unit_orders as a string holding the list (2026-12-05).
+    sent = {**ORDERS, "unit_orders": json.dumps(ORDERS["unit_orders"]),
+            "builds": json.dumps(ORDERS["builds"])}
+    script(ollama, tool_reply(call("submit_orders", sent)))
+    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    assert result.orders == ORDERS
+
+
 def test_a_reply_without_a_tool_call_gets_the_reminder(ollama, memory_briefing):
     script(ollama, reply(), tool_reply(SUBMIT))       # orders written as text first
     result = leader(ollama).take_turn(memory_briefing, 60.0)
@@ -833,13 +844,96 @@ def test_a_single_step_loop(ollama, memory_briefing):
     assert len(ollama.requests[0]["messages"]) == 2
 
 
-def test_a_truncated_reply_mid_loop(ollama, memory_briefing):
+PROSE = "SITUATION ANALYSIS\n" + "Our front is thin near r09. " * 200
+
+
+def test_a_reply_cut_off_without_a_tool_call_is_asked_again(ollama, memory_briefing):
+    # Seen in 3 of 12 turns on 2026-12-05: the reply allowance spent on prose.
+    script(ollama, tool_reply(call("write_document", {"name": "a", "text": "b"})),
+           tool_reply(content=PROSE, done_reason="length", eval_count=1536,
+                      thinking="long thoughts"),
+           tool_reply(SUBMIT))
+    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    assert result.orders == ORDERS and result.missed_deadline is False
+    assert result.steps == 3 and result.documents["a"] == "b"
+    assert result.usage["output_tokens"] == 215 + 1536 + 215
+    assert result.tool_log == [{"tool": "write_document", "name": "a"},
+                               {"tool": "submit_orders"}]
+    second, third = ollama.requests[1]["messages"], ollama.requests[2]["messages"]
+    # The cut text is not sent back: a placeholder and the note follow instead.
+    assert third[:len(second)] == second
+    assert third[len(second):] == [{"role": "assistant", "content": CUT_OFF_PLACEHOLDER},
+                                   {"role": "user", "content": CUT_OFF_NOTE}]
+    sent = json.dumps(ollama.requests[2])
+    assert "SITUATION ANALYSIS" not in sent and "long thoughts" not in sent
+    assert CUT_OFF_NOTE == ("Your reply was cut off because it was too long. Do not write "
+                            "your reasoning as text: call the tools. Call submit_orders to "
+                            "end your turn.")
+    # The context did not fill up, so it does not grow.
+    assert len({b["options"]["num_ctx"] for b in ollama.requests}) == 1
+    script(ollama, tool_reply(SUBMIT))
+    leader(ollama).take_turn(memory_briefing, 60.0)
+    assert ollama.body["options"]["num_ctx"] == ollama.requests[0]["options"]["num_ctx"]
+
+
+def test_a_cut_reply_before_the_last_step_carries_the_last_step_note(ollama, memory_briefing):
+    script(ollama, tool_reply(content=PROSE, done_reason="length", eval_count=1536),
+           tool_reply(SUBMIT))
+    result = leader(ollama, max_steps=2).take_turn(memory_briefing, 60.0)
+    assert result.orders == ORDERS and result.steps == 2
+    assert ollama.requests[1]["messages"][2:] == [
+        {"role": "assistant", "content": CUT_OFF_PLACEHOLDER},
+        {"role": "user", "content": CUT_OFF_NOTE + " " + LAST_STEP_NOTE}]
+
+
+def test_a_reply_cut_off_on_the_last_step_is_truncated(ollama, memory_briefing):
     script(ollama, tool_reply(call("write_document", {"name": "a", "text": "b"})),
            tool_reply(content='{"unit_orders": [', done_reason="length", eval_count=1536))
-    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    result = leader(ollama, max_steps=2).take_turn(memory_briefing, 60.0)
     assert_missed(result, "truncated")
-    assert result.steps == 2 and result.documents["a"] == "b"
+    assert result.steps == 2 and len(ollama.requests) == 2 and result.documents["a"] == "b"
     assert result.usage["output_tokens"] == 215 + 1536
+    script(ollama, tool_reply(content="", done_reason="length", eval_count=1536))
+    assert_missed(leader(ollama, max_steps=1).take_turn(memory_briefing, 60.0), "truncated")
+
+
+def test_cut_replies_on_every_step_end_truncated(ollama, memory_briefing):
+    script(ollama, *[tool_reply(content=PROSE, done_reason="length", eval_count=1536)
+                     for _ in range(3)])
+    result = leader(ollama, max_steps=3).take_turn(memory_briefing, 60.0)
+    assert_missed(result, "truncated")
+    assert result.steps == 3 and result.usage["output_tokens"] == 3 * 1536
+    # Only the placeholders build up, never the cut text.
+    last = ollama.requests[2]["messages"]
+    assert [m["role"] for m in last] == ["system", "user", "assistant", "user",
+                                         "assistant", "user"]
+    assert "SITUATION ANALYSIS" not in json.dumps(last)
+
+
+def test_a_cut_reply_that_holds_a_tool_call_runs_it(ollama, memory_briefing):
+    cut = tool_reply(call("write_document", {"name": "a", "text": "b"}), content=PROSE,
+                     done_reason="length", eval_count=1536)
+    script(ollama, cut, tool_reply(SUBMIT))
+    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    assert result.orders == ORDERS and result.steps == 2 and result.documents["a"] == "b"
+    messages = ollama.requests[1]["messages"]
+    assert messages[2] == cut["message"] and messages[3]["tool_name"] == "write_document"
+    # A cut submit_orders ends the turn as usual.
+    script(ollama, tool_reply(SUBMIT, content=PROSE, done_reason="length", eval_count=1536))
+    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    assert result.orders == ORDERS and result.steps == 1
+
+
+def test_a_reply_cut_off_by_a_full_context_still_ends_the_loop(ollama):
+    small = MemoryTextBriefing(4000)
+    script(ollama, tool_reply(content=PROSE, done_reason="length", prompt_eval_count=7000,
+                              eval_count=1190))
+    result = leader(ollama).take_turn(small, 60.0)
+    assert_missed(result, "truncated")
+    assert result.steps == 1 and ollama.body["options"]["num_ctx"] == 8192
+    script(ollama, tool_reply(SUBMIT))
+    leader(ollama).take_turn(small, 60.0)
+    assert ollama.body["options"]["num_ctx"] == 16384
 
 
 def test_an_http_error_on_step_two_keeps_step_ones_usage(ollama, memory_briefing):
@@ -1081,7 +1175,8 @@ def test_live_tool_loop_against_ollama(memory_briefing):
           f"tools {result.tool_log}, documents {result.documents}, miss {result.miss_reason}")
     if result.miss_reason == "truncated":
         # Seen in about one turn in four on 2026-12-05: without `format` the
-        # model may spend its whole reply allowance on prose.
+        # model may spend its whole reply allowance on prose. A cut step is
+        # now asked again, so this needs the last step cut as well.
         pytest.xfail("the model used its reply allowance on prose")
     assert result.missed_deadline is False, result.miss_reason
     assert isinstance(result.orders, dict) and 1 <= result.steps <= 5

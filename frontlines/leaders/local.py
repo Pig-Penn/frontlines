@@ -45,8 +45,15 @@ goes back as it came (only string or malformed ``arguments`` are replaced by
 an object in the echoed copy, because Ollama refuses anything else with HTTP
 400), then one ``{"role": "tool", "tool_name", "content"}`` message per call.
 A successful ``submit_orders`` ends the turn. A reply without a tool call gets
-a reminder as the next user message. Before the last step the closing note is
-appended to the last tool result (or to the reminder). The context size is
+a reminder as the next user message. A reply cut off by ``num_predict``
+(``done_reason`` ``length``) with no tool call is not a miss while steps
+remain: its text is not sent back (it would only grow the prompt); an
+assistant placeholder ``CUT_OFF_PLACEHOLDER`` and the user message
+``CUT_OFF_NOTE`` follow instead, and on the last step it is ``truncated``. A
+cut reply that holds tool calls runs them as usual. A reply cut off because
+prompt and reply filled the context is ``truncated`` at once and grows the
+context for later turns. Before the last step the closing note is appended to
+the last tool result (or to the reminder or the cut-off note). The context size is
 chosen once, before step 1, from the system prompt, the situation and the
 JSON of the tool definitions, plus the reply allowance and
 ``LOOP_HEADROOM_TOKENS``; it never changes within a turn. Each step gets the
@@ -111,6 +118,11 @@ MAX_STEPS_LIMIT = 20
 LOOP_HEADROOM_TOKENS = 2048   # room for the conversation growing within a turn
 REMINDER = "Call submit_orders to end your turn; orders written as text are not read."
 LAST_STEP_NOTE = "This is your last step: call submit_orders now."
+# A step cut off by num_predict before any tool call (playtests of 2026-12-05:
+# 3 of 12 turns spent the whole allowance on a prose analysis).
+CUT_OFF_PLACEHOLDER = "(reply cut off)"
+CUT_OFF_NOTE = ("Your reply was cut off because it was too long. Do not write your reasoning "
+                "as text: call the tools. Call submit_orders to end your turn.")
 
 START_HINT = "start it with `ollama serve` (or open the Ollama app)"
 
@@ -525,13 +537,26 @@ class OllamaLeader:
                     + LOOP_HEADROOM_TOKENS > num_ctx):
                 # The estimate was low: give later turns their full room.
                 self._grow_context(num_ctx)
+            last_is_next = steps == self.max_steps - 1
             if done_reason == "length":
                 if prompt_tokens + output_tokens >= num_ctx - PROMPT_FIT_SLACK:
                     self._grow_context(num_ctx)     # the context filled up, not num_predict
-                return finish(reason=REASON_TRUNCATED)
+                    return finish(reason=REASON_TRUNCATED)
+                if not calls:
+                    # The reply allowance ran out on prose. The cut text is not
+                    # sent back (it would only grow the prompt); a placeholder
+                    # keeps the roles alternating.
+                    if steps >= self.max_steps:
+                        return finish(reason=REASON_TRUNCATED)
+                    log.info("ollama %s for %s: step %d was cut off without a tool call; "
+                             "asking again", self.model, self.nation_id, steps)
+                    text = CUT_OFF_NOTE + (" " + LAST_STEP_NOTE if last_is_next else "")
+                    messages.append({"role": "assistant", "content": CUT_OFF_PLACEHOLDER})
+                    messages.append({"role": "user", "content": text})
+                    continue
+                # A cut reply that holds tool calls: they are complete, so run them.
 
             messages.append(_echoed(message))
-            last_is_next = steps == self.max_steps - 1
             if not calls:
                 if steps < self.max_steps:
                     text = REMINDER + (" " + LAST_STEP_NOTE if last_is_next else "")

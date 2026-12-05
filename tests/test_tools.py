@@ -213,6 +213,46 @@ def test_submit_orders_passes_the_object_through_raw():
         assert outcome.is_error and outcome.orders is None
 
 
+UNIT_ORDERS = [{"unit_ids": ["u1"], "action": "move", "target": "r09"}]
+BUILDS = [{"unit_type": "infantry", "region": "r01", "count": 1}]
+RECON = [{"region": "r29"}]
+
+
+def test_submit_orders_parses_list_sections_sent_as_json_text():
+    # qwen3.5:9b once sent unit_orders as a string holding the list (2026-12-05).
+    sent = {"unit_orders": json.dumps(UNIT_ORDERS), "builds": json.dumps(BUILDS),
+            "recon": json.dumps(RECON), "message": None, "commentary": "Push north."}
+    kept = dict(sent)
+    outcome = ToolSession(briefing()).call("submit_orders", sent)
+    assert not outcome.is_error
+    assert outcome.orders == {"unit_orders": UNIT_ORDERS, "builds": BUILDS, "recon": RECON,
+                              "message": None, "commentary": "Push north."}
+    assert sent == kept                       # the model's own object is not changed
+    # An object (not a list) parses too; validate_orders reports it.
+    outcome = ToolSession(briefing()).call("submit_orders", {"builds": '{"unit_type": "x"}'})
+    assert outcome.orders == {"builds": {"unit_type": "x"}}
+
+
+@pytest.mark.parametrize("value", ["not json", "[1, 2", "5", "true", "null", '"[]"', "",
+                                   "[" * 100_000 + "]" * 100_000])
+def test_submit_orders_leaves_strings_that_are_not_a_list_or_object(value):
+    outcome = ToolSession(briefing()).call("submit_orders", {"unit_orders": value})
+    assert not outcome.is_error and outcome.orders == {"unit_orders": value}
+
+
+def test_submit_orders_never_parses_text_fields_or_unknown_keys():
+    sent = {"unit_orders": [], "builds": [], "recon": [],
+            "commentary": json.dumps(UNIT_ORDERS), "message": '{"peace": true}',
+            "extra": "[1]"}
+    outcome = ToolSession(briefing()).call("submit_orders", sent)
+    assert outcome.orders == sent
+    # Without fog, recon is not an orders key, so it is left as it came.
+    no_fog = briefing()
+    no_fog.static["fog"] = False
+    outcome = ToolSession(no_fog).call("submit_orders", {"recon": "[]", "builds": "[]"})
+    assert outcome.orders == {"recon": "[]", "builds": []}
+
+
 # ---------------------------------------------------------------------------
 # Whatever the model sends
 # ---------------------------------------------------------------------------

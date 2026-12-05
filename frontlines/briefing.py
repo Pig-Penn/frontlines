@@ -100,7 +100,9 @@ it sees now and last turn's recon, with no memory.
 
 Phase 3, memory (contracts 8.4). ``static`` gains ``memory`` (bool) and, with
 memory on, ``doc_max_count`` and ``doc_max_chars``; the static text gains a
-MEMORY part after the fog part, and its ORDERS FORMAT says the orders object
+MEMORY part after the fog part (the limits, the tools, that reply text is not
+read and a long reply is cut off, and that a nation with no documents should
+start a short war plan), and its ORDERS FORMAT says the orders object
 is what ``submit_orders`` takes. ``situation`` gains ``documents``: ``[{"name",
 "chars", "written_turn", "first_line"}]`` sorted by name (``[]`` with memory
 off), and the text a YOUR DOCUMENTS section listing them. Document text never
@@ -877,6 +879,11 @@ def _memory_rules_lines(static: dict) -> list[str]:
         "events, your rejected orders and the messages) and submit_orders.",
         "- You have only a few steps each turn: read and write what matters, then send your "
         "orders.",
+        "- No one reads the text of your replies, and a long reply is cut off. Do not write "
+        "your reasoning or plans as reply text: put plans in your documents and act only "
+        "through tool calls.",
+        "- If you have no documents yet, start a short war plan document, and update it when "
+        "the war changes; otherwise you will not remember your plan next turn.",
         "- Your turn ends when you call submit_orders with the orders object described under "
         "ORDERS FORMAT. If you never call it, your units keep their orders and nothing is "
         "built; changes to your documents still count, unless your time runs out.",

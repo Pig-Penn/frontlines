@@ -1290,8 +1290,11 @@ def past_turn_text(state, game_map, catalog, settings, nation_id,
   catalog has them). With memory on the static text gains a MEMORY section
   after the fog section: the nation keeps up to N documents of up to M
   characters, they are its only memory from one turn to the next, the tools
-  it has (read, write, append, delete, `past_turn`, `submit_orders`), and
-  that its turn ends when it calls `submit_orders`, which takes the orders
+  it has (read, write, append, delete, `past_turn`, `submit_orders`), that
+  reply text is not read and a long reply is cut off (so plans go in
+  documents and actions in tool calls), that a nation with no documents yet
+  should start a short war plan and update it, and that its turn ends when it
+  calls `submit_orders`, which takes the orders
   object described under ORDERS FORMAT. The static text stays byte-identical
   every turn.
 - `situation` gains `documents`: a list of
@@ -1357,8 +1360,11 @@ class ToolSession:
   argument, a bad name, an unknown tool or an over-long text gives
   `ToolOutcome(text="Error: <reason>", is_error=True)` and changes nothing.
   It never raises.
-- `submit_orders` passes its arguments through raw as `orders` (it only
-  checks they are an object). The runner validates them with
+- `submit_orders` checks its arguments are an object, replaces a string
+  value of an orders key whose schema type is array or object with its parsed
+  value when it parses to a list or an object (Ollama models sometimes send a
+  section as a JSON string), and passes everything else through raw as
+  `orders`. The runner validates them with
   `validate_orders`, as with a phase 2 reply.
 - `past_turn` calls `briefing.history`; an unplayed or out-of-range turn is
   an error naming the turns that can be asked for.
@@ -1465,8 +1471,15 @@ class ToolSession:
   not change mid-turn, so the model is not reloaded. A step whose prompt did
   not fit ends the loop with `error: prompt did not fit the model's context`
   and moves later turns to the next size, as in section 6.9.2.
-- `num_predict` is the reply allowance for each step. `done_reason` `length`
-  is `truncated`.
+- `num_predict` is the reply allowance for each step. A reply cut off by
+  `num_predict` (`done_reason` `length`, the context not full) with no tool
+  call is not echoed: an assistant message `(reply cut off)` and the user
+  message "Your reply was cut off because it was too long. Do not write your
+  reasoning as text: call the tools. Call submit_orders to end your turn."
+  follow (with the last-step note when one step is left), and the loop goes
+  on. On the last step it is `truncated`. A cut reply with tool calls runs
+  them as usual. A reply cut off because prompt and reply filled the context
+  is `truncated` at once and grows the context for later turns.
 
 ### 8.10 Scripted leaders with memory
 
