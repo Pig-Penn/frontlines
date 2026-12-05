@@ -2,8 +2,10 @@
 
 A scripted leader reads only its ``Briefing`` dicts (never engine state) and
 returns a raw orders object, exactly as a model would, so its orders go
-through the same validation. It keeps no memory between turns: the same
-briefing and seed always give the same orders. Its plan's randomness comes
+through the same validation. The leader object keeps nothing between turns
+(with memory on, its only memory is the ``recon log`` document in the
+briefing, see the end of this docstring): the same briefing and seed always
+give the same orders. Its plan's randomness comes
 from ``model.rng_for(seed, briefing.turn, f"leader:{nation_id}")``; with fog
 of war on, its canned message is drawn from a second stream,
 ``f"leader:{nation_id}:talk"``, so the plan's draws are the same with fog on
@@ -59,16 +61,38 @@ what it believes instead of the truth:
 
 With fog off none of this runs: the orders are exactly phase 1's, with no
 ``recon`` or ``message`` key.
+
+Memory (phase 3, contracts 8.10). With memory and fog both on, the leader
+keeps one document, ``recon log``, and that document is all it remembers: the
+leader object itself still holds nothing between turns.
+
+- One line per recon mission, ``T<turn> <region>: <n> enemy units``: the turn
+  the mission was flown, its target, and how many enemy units the recon
+  report showed in the target and the regions it covered. The line for the
+  mission flown on turn T is written on turn T+1, when its report is in the
+  briefing. The oldest lines are dropped to stay within ``doc_max_chars``.
+- A target whose most recent line within the last 4 turns (mission turn from
+  ``turn - 4`` up to the turn before this one) shows 0 enemy units is skipped,
+  and the next candidate under the rules above is used; with none left, no
+  mission is flown. Only the target named on the line is skipped, not the
+  regions around it that the same mission saw.
+- The log is read tolerantly: a missing or empty document, or lines the
+  leader did not write, are fine; lines it cannot parse are ignored (and kept).
+- The leader returns its whole set of documents only when the log changed,
+  else ``None``. With memory or fog off it returns no documents and plays
+  exactly as before.
 """
 
 from __future__ import annotations
 
 import heapq
+import re
 from collections import deque
 from dataclasses import dataclass
 
 from ..briefing import Briefing
 from ..model import rng_for, unit_sort_key
+from ..workspace import DEFAULT_DOC_MAX_CHARS, DEFAULT_DOC_MAX_COUNT
 from .base import LeaderResult
 
 STRATEGIES = ("aggressor", "balanced", "turtle")
@@ -161,10 +185,112 @@ class ScriptedLeader:
     def take_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
         rng = rng_for(self.seed, briefing.turn, f"leader:{self.nation_id}")
         talk = None
-        if briefing.situation.get("fog"):
+        fog = bool(briefing.situation.get("fog"))
+        if fog:
             talk = rng_for(self.seed, briefing.turn, f"leader:{self.nation_id}:talk")
-        orders = _Planner(briefing, STYLES[self.strategy], self.strategy, rng, talk).plan()
-        return LeaderResult(orders=orders)
+        skip: frozenset = frozenset()
+        documents = None
+        if fog and briefing.static.get("memory"):
+            log = recon_log_text(briefing)
+            skip = empty_recon_targets(log, briefing.turn)
+            documents = _documents_with_log(briefing, log)
+        orders = _Planner(briefing, STYLES[self.strategy], self.strategy, rng, talk,
+                          skip_recon=skip).plan()
+        return LeaderResult(orders=orders, documents=documents)
+
+
+# ---------------------------------------------------------------------------
+# The recon log (memory, contracts 8.10)
+# ---------------------------------------------------------------------------
+
+RECON_LOG = "recon log"
+RECON_SKIP_TURNS = 4     # an empty finding is trusted for this many turns
+_RECON_LINE = re.compile(r"T(\d+) (r\d+): (\d+) enemy units?")
+
+
+def parse_recon_line(line: str) -> tuple[int, str, int] | None:
+    """``(mission turn, region, enemy units)`` from one log line, or None
+    for a line that is not in the log's format."""
+    match = _RECON_LINE.fullmatch(line.strip())
+    if match is None:
+        return None
+    return int(match.group(1)), match.group(2), int(match.group(3))
+
+
+def _stored_text(briefing: Briefing, name: str) -> str | None:
+    entry = briefing.documents.get(name) if isinstance(briefing.documents, dict) else None
+    if isinstance(entry, dict) and isinstance(entry.get("text"), str):
+        return entry["text"]
+    return None
+
+
+def _doc_limit(briefing: Briefing, key: str, default: int) -> int:
+    value = briefing.static.get(key)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return default
+    return value
+
+
+def recon_log_text(briefing: Briefing) -> str:
+    """The log as it stands after this turn: the stored text plus one line per
+    mission in this briefing's recon report (flown last turn), oldest lines
+    dropped to fit ``doc_max_chars``. A line already in the log is not
+    written twice."""
+    old = _stored_text(briefing, RECON_LOG) or ""
+    lines = old.split("\n") if old else []
+    known = {parsed for parsed in map(parse_recon_line, lines) if parsed is not None}
+    flown = briefing.turn - 1
+    added = []
+    for report in briefing.situation.get("recon_report") or ():
+        if not isinstance(report, dict) or not isinstance(report.get("target"), str):
+            continue
+        units = report.get("units")
+        entry = (flown, report["target"], len(units) if isinstance(units, list) else 0)
+        if parse_recon_line(f"T{entry[0]} {entry[1]}: {entry[2]} enemy units") != entry \
+                or entry in known:
+            continue    # not a region id the format can hold, or already logged
+        known.add(entry)
+        added.append(f"T{entry[0]} {entry[1]}: {entry[2]} enemy units")
+    if not added:
+        return old
+    while lines and not lines[-1].strip():
+        lines.pop()      # no blank lines between old and new entries
+    lines += added
+    max_chars = _doc_limit(briefing, "doc_max_chars", DEFAULT_DOC_MAX_CHARS)
+    while lines and len("\n".join(lines)) > max_chars:
+        lines.pop(0)
+    return "\n".join(lines)
+
+
+def empty_recon_targets(log: str, turn: int) -> frozenset:
+    """Regions whose most recent mission in the last ``RECON_SKIP_TURNS``
+    turns before ``turn`` found no enemy units. Later lines win ties."""
+    latest: dict[str, tuple[int, int]] = {}
+    for line in log.split("\n"):
+        parsed = parse_recon_line(line)
+        if parsed is None:
+            continue
+        flown, region, count = parsed
+        if not turn - RECON_SKIP_TURNS <= flown < turn:
+            continue
+        if region not in latest or flown >= latest[region][0]:
+            latest[region] = (flown, count)
+    return frozenset(r for r, (_, count) in latest.items() if count == 0)
+
+
+def _documents_with_log(briefing: Briefing, log: str) -> dict | None:
+    """The nation's whole new set of documents (contracts 8.7) with the log
+    in it, or None when the log is unchanged (or would not fit the count)."""
+    old = _stored_text(briefing, RECON_LOG)
+    if log == (old or ""):
+        return None
+    docs = {name: entry["text"] for name, entry in sorted(briefing.documents.items())
+            if isinstance(entry, dict) and isinstance(entry.get("text"), str)}
+    if RECON_LOG not in docs and len(docs) >= _doc_limit(briefing, "doc_max_count",
+                                                         DEFAULT_DOC_MAX_COUNT):
+        return None
+    docs[RECON_LOG] = log
+    return docs
 
 
 # ---------------------------------------------------------------------------
@@ -172,12 +298,14 @@ class ScriptedLeader:
 # ---------------------------------------------------------------------------
 
 class _Planner:
-    def __init__(self, briefing: Briefing, style: _Style, strategy: str, rng, talk=None):
+    def __init__(self, briefing: Briefing, style: _Style, strategy: str, rng, talk=None,
+                 skip_recon: frozenset = frozenset()):
         self.b = briefing
         self.style = style
         self.strategy = strategy
         self.rng = rng
         self.talk = talk     # message rng, fog only
+        self.skip_recon = skip_recon   # memory: targets recently found empty
         static, sit = briefing.static, briefing.situation
         self.me = static["nation"]["id"]
         self.enemy = static["enemy"]["id"]
@@ -674,6 +802,7 @@ class _Planner:
         else:
             route = self._engine_route(self.my_capital, self.enemy_capital) or []
             candidates = [r for r in route if r not in self.visible]
+        candidates = [r for r in candidates if r not in self.skip_recon]
         targets: list[str] = []
         covered: set[str] = set()
         for r in candidates:

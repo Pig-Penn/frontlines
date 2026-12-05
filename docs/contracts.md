@@ -1147,7 +1147,9 @@ the current view and last turn's recon, with no memory.
 
 ### 7.9 Scripted leaders under fog
 
-They read only the briefing, keep no memory and stay deterministic.
+They read only the briefing and stay deterministic. The leader object keeps
+nothing between turns; with memory on, its `recon log` document is its only
+memory (section 8.10).
 
 - They plan with `enemy_units` plus `last_seen`, taking `last_seen` units at
   face value (where and as strong as they were last seen).
@@ -1471,8 +1473,14 @@ both on, each keeps one document named `recon log`:
   recon report showed in the target region and its neighbours. The line for
   a mission is written on the next turn, when its report arrives. The oldest
   lines are dropped to stay within `doc_max_chars`.
-- When choosing a target, a region whose line shows 0 enemy units within the
-  last 4 turns is skipped, and the next candidate is used.
+- When choosing a target, a region whose most recent line within the last 4
+  turns (mission turn from turn - 4 to turn - 1) shows 0 enemy units is
+  skipped, and the next candidate is used; with none left, no mission is
+  flown. Only the named target is skipped, not the regions around it that the
+  same mission saw. Lines the leader cannot parse are kept and ignored.
+- The leader returns its whole set of documents (8.7) only when the log
+  changed, and returns `None` if adding the log would go over
+  `doc_max_count`.
 - With memory off, or fog off, they return no documents and play exactly as
   in phase 2.
 
