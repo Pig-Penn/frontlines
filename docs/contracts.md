@@ -1,4 +1,4 @@
-# Frontlines contracts (phases 1 to 4 and the geography step)
+# Frontlines contracts (phases 1 to 5 and the geography step)
 
 This file defines the file formats, the rules of turn resolution, and the Python
 interfaces that the parts of the project share. Code is built against this file.
@@ -23,6 +23,11 @@ texts.
 Phase 4 (economy) stage A is section 10: manpower, buildings and rail. **With
 the `economy` setting off, everything behaves exactly as before.** Stage B
 (oil and steel) is section 11; a map without deposits plays stage A's rules.
+Stage C (supply lines) is section 12.
+
+Phase 5 (technology) stage A is section 13: research, the era calendar and
+the new unit types. **With the `tech` setting off, everything behaves exactly
+as in phase 4.**
 
 ## 1. Ground rules
 
@@ -2615,3 +2620,377 @@ log shows `supply_cut`, `supply_restored` and `attrition`, and
   - `Settings.to_dict` writes `supply` whenever it is set; a `Settings` with
     supply and no economy is refused by `from_dict` and `resolve_turn`, and
     the command line never makes one.
+
+## 13. Phase 5 stage A: research, the era calendar and the new entries
+
+Plan choices 1 to 8 and 10 of `docs/phase5-plan.md`, all defaults, approved
+2026-12-05. Where the plan and this section differ, this section holds.
+
+**Tech is in play** when the economy and the new `tech` setting are both on
+(`uses_tech`, below). Everything in this section happens only then. A game
+with tech off, economy off, or begun before phase 5 (its manifest has no
+`tech` key) plays exactly as before phase 5: the same `catalog.json`, the
+same turn files byte for byte, the same briefing texts and dicts, the same
+orders schema and validation. New economy games have tech on unless given
+`--no-tech`.
+
+### 13.1 Settings and command line
+
+```python
+@dataclass
+class Settings:
+    ...                           # existing fields unchanged
+    tech: bool = False            # phase 5; needs economy
+```
+
+- `to_dict` writes `"tech": true` only when on; `from_dict` reads it when
+  present. `tech` on with economy off is refused (`ValueError`) by
+  `from_dict` and by `resolve_turn`, as supply is (12.1).
+- `run` gains `--no-tech`. Without it (and without `--no-economy`) a new game
+  has tech on; `--no-economy` turns tech off too. `run` also gains
+  `--start-date YYYY-MM` (default `1918-01`) and `--months-per-turn N`
+  (default 1, at least 1), which set the existing settings. `resume` reads
+  everything from the manifest. The first printed line names "no tech" only
+  for an economy game with tech off, as it does for supply.
+
+### 13.2 Catalog
+
+**New dataclasses** in `model.py`:
+
+```python
+@dataclass
+class TechLevel:
+    year: int                     # the level's historical year
+    cost: int                     # points, at the level's year
+    unit_bonus: float = 0.0       # added to the field's units' combat terms
+    production_bonus: float = 0.0 # added to the nation's point income
+    factory_max_level: int = 0    # 0 = no change; else the factory's max level
+
+@dataclass
+class TechField:
+    id: str
+    name: str
+    levels: list[TechLevel]       # index 0 is level 1
+
+@dataclass
+class UnitType:
+    ...                           # existing fields unchanged
+    requires: dict[str, int] = field(default_factory=dict)  # {field: level}; {} = always
+    tech_field: str | None = None # the tech field whose unit_bonus it receives;
+                                  # "field" in JSON (a dataclass attribute named
+                                  # field would shadow dataclasses.field)
+
+@dataclass
+class Catalog:
+    ...                           # existing fields unchanged
+    tech: dict[str, TechField] = field(default_factory=dict)
+
+    def for_settings(self, settings: Settings) -> "Catalog": ...
+```
+
+- `UnitType.to_dict` writes `requires` only when not empty and `field` (from
+  `tech_field`) only when set. `Catalog.to_dict` writes `tech` only when not empty, as
+  `{"fields": {id: {"name", "levels": [{"year", "cost", and each bonus key
+  only when not its default}]}}}`.
+- `from_dict` checks: every `requires` key and every `field` names a tech
+  field; a required level is from 1 to that field's number of levels; years
+  and costs are whole numbers (cost at least 1); bonuses are numbers of 0 or
+  more; `factory_max_level` a whole number of 0 or more.
+- **Tech rules** (`TECH_RULE_DEFAULTS`, its own dict, read with
+  `Catalog.rule`; numbers of 0 or more, validated with `_num`):
+
+| Rule | Default | Meaning |
+|---|---|---|
+| `tech_early_mult_per_year` | 0.3 | Price rise for each year a level is researched before its year |
+| `tech_late_discount_per_year` | 0.1 | Price fall for each year after it |
+| `tech_min_price_mult` | 0.5 | The lowest the price can fall to |
+| `tech_breakthrough_chance` | 0.5 | Chance a turn of a breakthrough once progress reaches the price |
+| `tech_certain_mult` | 1.5 | Progress at this multiple of the price makes it certain |
+
+- **Gating, in one place.** `for_settings(settings)` returns `self` when
+  `uses_tech(settings)`, and also when the catalog has no tech content (no
+  `tech`, no unit with `requires` or `field`, no tech rule). Otherwise it
+  returns a new catalog with every unit type that has a non-empty `requires`
+  removed, `requires` and `field` cleared on the rest, `tech` emptied and
+  the tech rules removed from `rules`. It is idempotent. The other units,
+  terrain, buildings and rules keep their order, so the stripped copy's
+  `to_dict` is byte-identical to the phase 4 catalog's.
+- **Where it runs.** `runner.create_run` writes `catalog.for_settings(settings)`
+  as the run's `catalog.json`. In addition, these entry points apply it to
+  the catalog they are given, first thing: `setup.initial_state`,
+  `resolve_turn`, `validate_orders`, `build_briefing`, `past_turn_text` and
+  `fog.update_beliefs`. So a caller that passes the full default catalog
+  with tech off (most tests, `make_fixture.py`) gets exactly phase 4's
+  results. (Decided while pinning this section: the alternative, raising on
+  a mismatch, would have meant editing most of the existing tests.)
+
+**The data** in `data/catalog.json`. Fields, each with three levels; the
+years are 1925, 1933 and 1940 and the costs 300, 600 and 1,000 for every
+field:
+
+| Field | Name | Level 1 | Level 2 | Level 3 |
+|---|---|---|---|---|
+| `armor` | Armor | unlocks `medium_tank` | `unit_bonus` 0.1 | unlocks `heavy_tank` |
+| `artillery` | Artillery | unlocks `howitzer` | unlocks `antitank` | unlocks `sp_gun` |
+| `industry` | Industry | `production_bonus` 0.1 | `production_bonus` 0.1, `factory_max_level` 3 | `production_bonus` 0.1 |
+| `infantry` | Infantry | unlocks `motorized` | unlocks `machinegun` | unlocks `mechanized` |
+
+Unlocks are not stored on the field: a unit type's `requires` says what it
+needs. The phase 4 units gain a `field`: `infantry` → `infantry`, `tank` →
+`armor`, `artillery` → `artillery`; `cavalry` has none. The new unit types
+(`sight` 1 for all; `field` is the field they require):
+
+| id | name | cost | build turns | attack | defense | speed | max | men | oil | steel | terrain_attack | requires |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `motorized` | Motorized infantry | 14 | 1 | 3 | 5 | 2 | 10 | 10 | 1 | 0 | none | infantry 1 |
+| `machinegun` | Machine-gun infantry | 16 | 1 | 4 | 7 | 1 | 10 | 10 | 0 | 1 | none | infantry 2 |
+| `mechanized` | Mechanized infantry | 24 | 2 | 5 | 8 | 2 | 12 | 10 | 2 | 2 | mountains 0.6 | infantry 3 |
+| `medium_tank` | Medium tank | 38 | 3 | 10 | 6 | 2 | 14 | 6 | 3 | 3 | as `tank` | armor 1 |
+| `heavy_tank` | Heavy tank | 55 | 4 | 14 | 9 | 2 | 18 | 6 | 4 | 5 | as `tank` | armor 3 |
+| `howitzer` | Heavy artillery | 26 | 2 | 10 | 1 | 1 | 6 | 6 | 0 | 2 | none | artillery 1 |
+| `antitank` | Anti-tank gun | 20 | 2 | 4 | 9 | 1 | 6 | 6 | 0 | 2 | none | artillery 2 |
+| `sp_gun` | Self-propelled gun | 40 | 3 | 12 | 3 | 2 | 8 | 6 | 2 | 3 | forest 0.8, mountains 0.6 | artillery 3 |
+
+"As `tank`" means the same `terrain_attack` record (forest 0.7, hills 0.7,
+mountains 0.4, urban 0.6). The anti-tank gun is a stat line only, a cheap
+strong defender: combat has no unit-against-unit modifiers, and stage A adds
+none.
+
+### 13.3 `frontlines/tech.py` (new)
+
+Pure functions; no randomness. All money is whole numbers: a fraction `x`
+from the catalog is used as the percentage `pct(x) = round(x * 100)`.
+
+```python
+def uses_tech(settings: Settings) -> bool: ...
+    # settings.economy and settings.tech.
+def year_of(date: str) -> int: ...
+    # The year of a "YYYY-MM" date.
+def level_price(catalog: Catalog, field_id: str, level: int, date: str) -> int: ...
+    # Points to reach `level` (1-based) at `date`. With y = year_of(date) -
+    # the level's year: m = 100 + pct(early) * (-y) when y < 0, else
+    # m = max(pct(min_mult), 100 - pct(late) * y); price = ceil(cost * m / 100),
+    # computed as (cost * m + 99) // 100.
+def next_price(catalog: Catalog, field_id: str, level: int, date: str) -> int | None: ...
+    # level_price of level + 1, or None when `level` is the top level.
+def unit_bonus(catalog: Catalog, tech: dict[str, TechState] | None, unit_type: str) -> float: ...
+    # 1 + the sum of unit_bonus over the levels reached in the unit type's
+    # field (1.0 with no field, no tech or level 0).
+def production_pct(catalog: Catalog, tech: dict[str, TechState] | None) -> int: ...
+    # 100 + the sum over every field of pct(production_bonus) of each level reached.
+def factory_max_level(catalog: Catalog, tech: dict[str, TechState] | None) -> int: ...
+    # The factory's catalog max_level, raised to the largest
+    # factory_max_level among the levels reached.
+def requirement_unmet(catalog: Catalog, tech: dict[str, TechState] | None,
+                      unit_type: str) -> tuple[str, int] | None: ...
+    # The first (field, level), in sorted field order, that the nation lacks
+    # for this unit type, or None. No tech counts as level 0 everywhere.
+```
+
+Worked prices, cost 300 and year 1925: 1918 → m 310, 930; 1923 → m 160,
+480; 1925 → 300; 1928 → m 70, 210; 1935 and later → m 50, 150. Cost 1,000
+and year 1940 in 1933: m 310, 3,100. Income: 37 points at industry 1 is
+`37 * 110 // 100` = 40. Certain: progress 450 against price 300 is certain
+(`450 * 100 >= 300 * 150`), 449 is not.
+
+### 13.4 State and turn file
+
+```python
+@dataclass
+class TechState:
+    level: int = 0
+    progress: int = 0             # points gathered towards the next level
+
+@dataclass
+class NationState:
+    ...                           # existing fields unchanged
+    tech: dict[str, TechState] | None = None    # None when tech is not in play
+    research: dict[str, int] | None = None      # standing allocation; None when not in play
+```
+
+- In the turn file `state.nations[x]` gains `tech` (`{field: {"level",
+  "progress"}}`, every catalog field) and `research` (`{field: points}`, only
+  fields above 0, `{}` when none), both written only when not None.
+  `from_dict` reads them when present; `copy()` copies them.
+- `setup.initial_state` with tech in play: every nation gets `tech` with a
+  `TechState()` for every catalog field and `research` `{}`.
+- `resolve_turn` raises `ValueError` when `uses_tech(settings)` and whether
+  the state's nations have `tech` disagree.
+
+### 13.5 Orders
+
+```json
+"research": {"armor": 10, "artillery": 0, "industry": 5, "infantry": 0}
+```
+
+- The section is optional, and `null` means the same as leaving it out:
+  **keep** the standing allocation. When it is an object, it **replaces**
+  the allocation: a field it leaves out counts as 0, so `{}` clears it.
+  Points are a whole number a turn per field.
+- Entries are checked one at a time, in sorted key order; a bad entry is
+  rejected with a reason and the rest still form the new allocation.
+  Rejected: an unknown field, a value that is not a whole number (`10.0`
+  counts as 10, as counts do elsewhere), a negative value, and a value above
+  0 for a field already at its top level. A section that is not an object
+  or null is rejected whole, and the allocation is kept. A total above the
+  nation's points is allowed: research takes only what is left.
+- `ValidOrders` gains `research: dict[str, int] | None = None`: None keeps
+  the allocation; a dict is the new allocation, only entries above 0, in
+  sorted order.
+- A build is rejected when its unit type's `requires` is not met, checked
+  right after the unit type is known: "medium_tank needs armor 1 (you have
+  armor 0)". The engine raises `ValueError` for such a build (validation
+  never accepts one).
+- `construct` of a factory may go up to `tech.factory_max_level` of the
+  nation, judged on the state the leaders saw.
+- **Schema.** `orders_schema(fog, economy=False, tech_fields=())` and
+  `tools.tool_specs(fog, economy, tech_fields=())`: with `tech_fields`
+  empty, exactly today's schemas. With the catalog's field ids (sorted)
+  they add, after `construct`, a required `research` of type
+  `["object", "null"]`, whose `properties` are every field as `{"type":
+  "integer"}`, all required, `additionalProperties: false`. A strict
+  schema cannot hold free keys, and the null lets a constrained reply keep
+  the allocation. The leaders get the field ids from `Briefing.static["tech"]`.
+  Validation also accepts an object with only some fields (missing count
+  as 0).
+- Without tech in play, a `research` key is rejected as a whole section
+  with a reason, as `construct` is without the economy.
+- A missed deadline keeps the allocation: it is state, not an order.
+
+### 13.6 Turn resolution
+
+Changes to section 5, 10.6 and 12.5, tech in play only:
+
+1. **Start of the turn.** The engine computes the **tech multipliers**:
+   `{unit id: tech.unit_bonus(...)}` for every unit whose multiplier is not
+   1.0, from its own nation's levels in the input state.
+2. **Step 1.** For each nation in sorted order: its `order_set` events;
+   then, when `research` is not None, the allocation is replaced and a
+   `research_set` event written (also when it is unchanged); then builds,
+   recon and constructions as before; then **research spending**: each field
+   in sorted order with an allocation above 0 and below its top level takes
+   `min(allocation, points left)` from `production_points` into its
+   `progress`. One `research` event (`nation`, `spent` `{field: points}`,
+   only fields that took more than 0) when anything was spent.
+3. **Movement and combat.** `run_movement_phase` gains the keyword argument
+   `tech_mult: dict[str, float] | None = None`, passed to every battle;
+   `resolve_battle` gains the same optional parameter after `out_of_supply`.
+   In `_power`, the term of a living unit whose id is in it, attack or
+   defense, assault or clash, is multiplied by its value after the river
+   factor and before the supply factor. A unit not in it has exactly its
+   old term, and with an empty or None map every number is unchanged.
+4. **Income.** The nation's point income (regions and factories, after the
+   supply rule) becomes `amount * production_pct // 100`, from the levels in
+   the state being resolved (a level won this turn counts from next turn).
+   The `income` event's `amount` and `nation.income` are that boosted
+   number; men, oil and steel are unchanged. The briefing's income forecast
+   uses the same rule.
+5. **Research (a new step, after income and before victory).**
+   `rng = rng_for(seed, <the turn number the movement stream uses>,
+   "research")`, made once. For each nation in sorted order, each field in
+   sorted order below its top level: `price = next_price(...)` at the
+   **input state's date** (the date the leaders saw, which is also the one
+   the briefing prices at). When `progress >= price`, draw
+   `rng.random()` (only then, so the draws follow that fixed order). A
+   breakthrough happens when the draw is below `tech_breakthrough_chance`
+   or `progress * 100 >= price * pct(tech_certain_mult)`. On a
+   breakthrough: level + 1, progress − price, event `tech_breakthrough`
+   (`nation`, `field`, `level`). At most one level per field per turn. A
+   field that reaches its top level has its progress set to 0 and its entry
+   removed from `research`.
+6. **Victory:** unchanged.
+
+Event order with tech in play: step 1 as above per nation, then rail moves,
+movement, supply, recovery, attrition, production, construction, `income`,
+`tech_breakthrough` events (nations sorted, fields sorted), `game_over`.
+
+New events (section 3.5), tech in play only:
+
+| Type | Fields |
+|---|---|
+| `research_set` | `nation`, `research` (the new allocation, as in the turn file) |
+| `research` | `nation`, `spent` (`{field: points}`, sorted) |
+| `tech_breakthrough` | `nation`, `field`, `level` |
+
+### 13.7 Fog
+
+- A nation always knows its own levels, progress and allocation.
+- With fog on, each nation's beliefs gain `enemy_tech_min`: `{field:
+  {"level", "seen_turn"}}`, sorted, `{}` until something is seen. For every
+  enemy unit seen in the new state (`seen_turn` equal to the state's turn),
+  each `(field, level)` of its type's `requires` raises that field's entry
+  to `level` when higher, with `seen_turn` the state's turn. Entries carry
+  over from the previous beliefs forever (levels never fall; `memory_turns`
+  does not apply). The key is written only with tech in play.
+- `research_set`, `research` and `tech_breakthrough` are shown only to their
+  own nation in the briefing's events, fog on or off.
+
+### 13.8 Briefing
+
+`Briefing.static`, only with tech in play (absent otherwise; a briefing with
+tech not in play is byte-identical to before phase 5, texts and dicts):
+
+- `tech`: `{"fields": {id: {"name", "levels": [{"year", "cost", bonus keys
+  when set}]}}}`, as in the catalog.
+- `units[x]` gains `requires` (when not empty) and `field` (when set).
+- `rules` gains the five tech rules (defaults filled in); removed otherwise.
+
+`Briefing.situation`, only with tech in play:
+
+- `tech`: `{field: {"level", "progress", "price"}}` for the own nation,
+  `price` from `next_price` at the state's date (None at the top level).
+- `research`: the own standing allocation (`{}` when none).
+- `enemy_tech_min`: with fog on, the own beliefs' `enemy_tech_min`; with fog
+  off, the enemy's actual levels as `{field: {"level", "seen_turn"}}` for
+  every field above 0, `seen_turn` the state's turn.
+- `nations[x]` `income` includes the industry bonus of that nation, as far
+  as the briefing may know it (the enemy's at its known minimum industry
+  level under fog).
+
+Text, only with tech in play. The budget for the whole phase is **at most
+400 more tokens** on a turn-1 briefing (30 regions, geography, fog, memory,
+economy and supply on, `local.estimate_prompt_tokens` of the static and
+situation texts) than the same briefing with `--no-tech`. Stage A should
+leave room for stage B's aviation lines (about 60). The format is the
+briefing part's to choose within that, keeping these contents:
+
+- Static: the tech table (field, each level's year, base cost and what it
+  gives, unlocks named by unit id); the price and breakthrough rule in one
+  line with the numbers from the catalog; that research is a standing
+  allocation paid after builds, constructions and recon; the gated unit
+  types in UNIT TYPES (a long shared terrain list may be written "as tank").
+- Situation: one TECH line with each field's level, progress against its
+  current price and allocation (fields with neither may show the level
+  alone), and the enemy's known minimums.
+- ORDERS FORMAT: the `research` section in one line (null keeps, an object
+  replaces, missing fields are 0).
+- Last turn's own `tech_breakthrough` and `research_set` events.
+
+If the budget cannot be met with these contents, the briefing part reports
+the smallest it reached and what it would cut; the coordinator brings that
+to the owner rather than cutting contents.
+
+### 13.9 Scripted leaders
+
+They read only the briefing, and change behaviour only when `static` has
+`tech`:
+
+- They set an allocation once, on their first turn, and change it only when
+  a field reaches its top level or their plan changes: **balanced** a share
+  of its income into industry, then armor; **aggressor** armor and
+  infantry, after buying units; **turtle** its spare points into artillery
+  and industry.
+- They build the best unlocked type of each family (a unit type's `field`,
+  and cavalry on its own) that their points, men, oil and steel allow, and
+  never order a build whose `requires` is unmet (scripted games stay at 0
+  rejected orders).
+- Without `tech` in `static` they behave exactly as before phase 5.
+
+### 13.10 Viewer
+
+From the turn files only: a tech panel per nation (levels, progress and
+allocation over the turns, from `state.nations[x].tech` and `research`);
+`research_set`, `research` and `tech_breakthrough` in the event log; a glyph
+for each new unit type; the legend lists only the types in the run's
+`catalog.json`. Under the belief view, the enemy's levels are the belief's
+`enemy_tech_min`. Runs without `tech` look exactly as before.

@@ -169,6 +169,21 @@ Decided with the owner on 2026-12-05 (every default of [docs/phase4-plan.md](doc
 - Stage B (oil and steel) follows the plan's choice 7; its formats are section 11 of the contracts.
 - **Supply (stage C, contracts section 12):** a region is cut off when no chain of its owner's regions joins it to the owner's capital (rivers do not block; ownership is public, so both sides know). Units out of supply fight at x0.7 (judged at the start of the turn, from what the leaders saw), do not recover and lose 1 strength a turn after movement, and are destroyed at 0. A cut-off region gives no points, men, oil or steel, and nothing can be built or constructed there; queued units and constructions there pause until it is joined again (a decision beyond plan choice 8, so a pocket gets no reinforcements or forts). A `!` marks cut-off regions in the briefing. Supply is a setting on for new economy games (`--no-supply` turns it off); economy games begun before stage C keep the stage A or B rules.
 
+### Phase 5 rules
+
+Decided with the owner on 2026-12-05 (all ten defaults of [docs/phase5-plan.md](docs/phase5-plan.md)). Stage A's exact formats are in section 13 of [docs/contracts.md](docs/contracts.md).
+
+- **Two stages.** Stage A: research, the era calendar and the new ground and industry entries. Stage B: aviation (recon, then bombing buildings). After stage A the owner gets a short report with numbers; the demo game and the go-ahead come at the end of stage B.
+- **Tech is a game setting,** on for new games but only with the economy on; `--no-tech` (or `--no-economy`) gives exactly the phase 4 game. Old runs read as tech off. A tech-off game sees the catalog with every tech-gated entry removed, so its files and briefings are byte-identical to phase 4's.
+- **The era calendar sets the pace.** Each level has a historical year. Researching it early costs 30% more for each year early; late costs 10% less for each year late, down to half price. The turn length (`--months-per-turn`) is the pace dial: at 1 month a turn a 60-turn game reaches level 1 only with steady funding, at 3 months most fields reach level 2.
+- **Funding is a standing allocation** of points a turn per field, kept until changed and across missed turns, paid from what is left after builds, constructions and recon, so it never blocks a build.
+- **Uncertainty:** once a field's progress reaches the next level's price, each turn has a 50% chance of the breakthrough, certain at 1.5 times the price; extra progress carries over.
+- **Fields,** levels 0 to 3, years 1925, 1933 and 1940, base costs 300, 600 and 1,000: infantry (motorized, machine-gun, mechanized infantry), armor (medium tank, +10% to armor units, heavy tank), artillery (heavy artillery, anti-tank gun, self-propelled gun), industry (+10% production a level, factories to level 3 at industry 2). Aviation is stage B. Old types stay buildable.
+- **The new units cost more oil and steel,** so resources bind; research costs only points.
+- **Under fog** enemy levels are hidden. Seeing an enemy unit of a gated type tells you the enemy has at least that level, remembered for the game. Breakthroughs are shown only to the nation that made them.
+- **Aviation (stage B)** has no aircraft on the map: L1 recon radius +1, L2 a `bomb` mission that knocks a level off a building, L3 two missions and unit damage.
+- **Leaders are told** the whole tech table once in the static part, and one TECH line in the situation; the viewer gets a tech panel, breakthroughs in the event log and a glyph per new unit type.
+
 ### Phase 1 findings from scripted games
 
 Scripted leaders (aggressor, balanced, turtle) are test tools, so these are observations to check against AI games before changing any rule.
@@ -315,7 +330,7 @@ The owner left these to the coordinator (2026-12-05):
 - **Phase 3 (memory) is done** (2026-12-05, owner's go-ahead the same day; plan [docs/phase3-plan.md](docs/phase3-plan.md)): a document workspace per nation, a tool loop for Claude and Ollama leaders, a recon log for scripted leaders, and the viewer's Documents panel. The demo game is `runs/phase3-demo`.
 - **The geography step is done** (2026-12-05, owner's go-ahead the same day; plan [docs/geography-plan.md](docs/geography-plan.md)): seas and coasts, rivers along region borders, impassable peaks and lakes, river rules in the engine and the briefing, and the viewer drawing it all. New games use geography maps unless given `--flat`. The demo game is `runs/geography-demo`.
 - **Phase 4 (economy) is approved** (2026-12-05, every default except that the unit cap is dropped when economy is on; [docs/phase4-plan.md](docs/phase4-plan.md)): manpower and infrastructure, then strategic resources, then supply lines and encirclement, built in three stages. Stage A (manpower and infrastructure) is built and playtested (contracts section 10, findings above). Stage B (oil and steel) is built and playtested (contracts section 11, findings above). Stage C (supply lines and encirclement) is built and playtested (contracts section 12, findings above). **Phase 4 is done** (2026-12-05): the owner left the go-ahead and the end-of-phase decisions to the coordinator (below the stage C findings). The demo game is `runs/phase4-demo`.
-- **Phase 5 (technology) is planned** (2026-12-05): the plan, with ten choices and their defaults, is [docs/phase5-plan.md](docs/phase5-plan.md). It waits for the owner's approval; no phase 5 code is written.
+- **Phase 5 (technology) is approved** (2026-12-05, all ten defaults of [docs/phase5-plan.md](docs/phase5-plan.md), no changes): research, the era calendar and the new ground and industry entries in stage A, then aviation in stage B. Stage A is being built (contracts section 13). Stage B waits for the owner's go-ahead after the stage A report.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 

@@ -1,8 +1,9 @@
 # Phase 5 plan: technology
 
-Status: **draft, waiting for the owner's approval** (2026-12-05). Nothing in
-this plan is built. Once approved, section 2 becomes section 13 of
-`docs/contracts.md` and the rules go under "Phase 5 rules" in the design doc.
+Status: **approved** by the owner on 2026-12-05 ("Approved."): all ten
+recommended defaults, no changes. Section 2 is section 13 of
+`docs/contracts.md`, where it is pinned in full and holds where the two
+differ; the rules are under "Phase 5 rules" in the design doc.
 
 Phase 5 adds technology, as the design doc describes it under "Technology":
 leaders fund fields such as armor, aviation or industry, field levels rise
