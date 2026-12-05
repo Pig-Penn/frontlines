@@ -178,11 +178,27 @@ From local-model games (`qwen3.5:9b`, thinking off, mirror, 15 turns, fog on):
 
 Known gap: unit ids come from one counter shared by both nations, so gaps between a nation's own new unit ids hint at enemy builds. Left open.
 
+### Phase 3 findings
+
+From scripted games (all 9 strategy pairs on seeds 42 and 7, 40 turns, fog on, memory on against off):
+
+- Memory changes no scripted outcome: all 18 games ended with the same result on the same turn either way. Recon logs stay small (under 800 characters of the 2,000 allowed), and aggressors keep none because they fly no recon.
+- The recon log stops re-flights of a target found empty (24 to 0 in turtle against turtle on seed 42), but most re-flying is over targets that did hold enemies, so the phase 2 finding is only partly fixed.
+
+From local-model games (`qwen3.5:9b`, thinking off, mirror, fog and memory on):
+
+- The demo (`runs/phase3-demo`, 15 turns) was a draw with no missed turns in 30 nation-turns. A turn took about 90 seconds for the pair (24 to 170 seconds per nation), against 30 to 45 in phase 2, at 1.5 model calls a turn on average.
+- Documents were used unevenly. Both nations wrote a `war_plan` early. Ardenia rewrote its plan six times as short "TURN n PLAN" notes, kept the same target (the enemy capital) throughout, and its commentary followed the plan; it read the plan once. Valmark wrote one 1,952-character plan on turn 2, ending mid-sentence, and never touched it again. No nation used `append_document`, `delete_document` or `past_turn`.
+- Rejected orders fell to 15 in the game (21 to 40 in phase 2 games). Only 3 were orders to enemy units, phase 2's main cause; 8 were recon missions beyond one a turn. This is one game, so it may be noise.
+- The loop runs in a 16,384-token context on every turn, not 8,192: the fogged briefing, the tool definitions and the loop's headroom come to 10,000 to 11,000 estimated tokens. Part of the model then runs on the CPU, which is slower but works. Measured prompts averaged 6,000 to 7,300 tokens a step, so the estimate is cautious.
+- Before two fixes, 3 of 12 nation-turns in a 6-turn game missed because the model wrote a long analysis as reply text, cut off at 1,536 tokens after about 150 seconds. A cut-off reply now gets a note and another step, and a step's reply allowance is 1,024 tokens. The prompt also says reply text is not read and plans belong in documents.
+- The model sometimes sends `unit_orders` as a string, once with the rest of the orders swallowed into it. `submit_orders` now recovers both shapes and logs any string it cannot.
+
 ## Status
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
 - **Phase 2 (hidden information) is done** (2026-12-05, owner's go-ahead the same day): fog of war, recon, messages, beliefs in each turn file, a fogged briefing, scripted leaders under fog, and the viewer's truth vs belief view. The demo games are `runs/phase2-qwen-fog` (15 turns) and `runs/phase2-demo` (final code, ended on turn 4).
-- **Phase 3 (memory) is in progress:** plan approved on 2026-12-05 ([docs/phase3-plan.md](docs/phase3-plan.md)). How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
+- **Phase 3 (memory) is built, waiting for the owner's go-ahead** (plan approved on 2026-12-05, [docs/phase3-plan.md](docs/phase3-plan.md)): a document workspace per nation, a tool loop for Claude and Ollama leaders, a recon log for scripted leaders, and the viewer's Documents panel. The demo game is `runs/phase3-demo`. How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 
 ## Build Order
 

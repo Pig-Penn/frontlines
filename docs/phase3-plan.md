@@ -1,9 +1,37 @@
 # Phase 3 plan: memory
 
-Status: **approved by the owner on 2026-12-05, with all eight defaults; in
-progress.** The contracts are section 8 of `docs/contracts.md` (the source of
-truth where this plan differs); the rules are under "Phase 3 rules" in
-`Project Brainstormings.md`.
+Status: **built on 2026-12-05; waiting for the owner's go-ahead.** Approved
+by the owner on 2026-12-05, with all eight defaults. The contracts are
+section 8 of `docs/contracts.md` (the source of truth where this plan
+differs); the rules are under "Phase 3 rules" in `Project Brainstormings.md`.
+
+**Changed since approval.** None of the eight defaults moved, but the
+reason given for choice 3 did not hold: the local loop runs in a 16,384-token
+context on every turn, not 8,192. These details changed:
+
+1. A reply with no tool call gets the reminder every time, not once.
+2. The Ollama loop's context is 16,384 tokens every turn for fogged games
+   (estimate, plus the reply allowance, plus 2,048 of headroom). Part of
+   `qwen3.5:9b` then runs on the CPU: slower, not broken.
+3. Ollama: a reply cut off by its length limit with no tool call gets a
+   placeholder and a note and the loop goes on; only a cut on the last step
+   is `truncated`. A loop step's reply allowance is 1,024 tokens (thinking
+   off), not the single call's 1,536.
+4. `submit_orders` accepts an orders section sent as a JSON string, and
+   recovers orders a model swallowed into one string (contract 8.5).
+5. The MEMORY section also says reply text is not read (plans go in
+   documents, actions in tool calls) and that a nation with no documents
+   should start a short war plan.
+6. A leader that runs out of time itself keeps no document changes, as
+   choice 5 says. The first build kept them; the phase review caught it.
+7. `LeaderResult` gained `steps`; both loops catch any unexpected error and
+   still return the documents; `make_leader` passes `max_steps` through.
+8. With memory on, ORDERS FORMAT says the object is passed to
+   `submit_orders`, and YOUR DOCUMENTS sits right after the turn header.
+
+**Demo results.** `runs/phase3-demo`: 15 turns, a draw, no missed turns,
+about 90 seconds a turn, 15 rejected orders. Findings are in
+`Project Brainstormings.md` under "Phase 3 findings".
 
 Phase 3 gives each nation a set of documents that it keeps across turns, and
 a tool loop to read and write them during its turn. The engine, the rules of
