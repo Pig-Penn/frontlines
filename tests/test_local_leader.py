@@ -235,7 +235,7 @@ def test_the_request_body(ollama, briefing):
     assert body["keep_alive"] == "10m"
     # About 10,100 characters is estimated at 4,100 tokens; with the default
     # 2,048 kept for the reply that fits 8192.
-    assert body["options"] == {"num_ctx": 8192, "num_predict": 2048, "temperature": 0.7}
+    assert body["options"] == {"num_ctx": 8192, "num_predict": 1536, "temperature": 0.7}
     # With thinking on, the default reply allowance is larger.
     leader(ollama, think=True).take_turn(briefing, 60.0)
     assert ollama.body["options"]["num_predict"] == 4096
@@ -381,13 +381,13 @@ def test_pick_context():
     assert pick_context(8193) == 16384 and pick_context(32768) == 32768
     assert pick_context(32769) is None
     assert pick_context(100, floor=16384) == 16384
-    assert estimate_prompt_tokens("x" * 2500) == 1000 + local.TEMPLATE_TOKENS
+    assert estimate_prompt_tokens("x" * 2750) == 1000 + local.TEMPLATE_TOKENS
     assert CONTEXT_SIZES == (8192, 16384, 32768)
 
 
 def test_context_is_chosen_from_the_prompt_size(ollama):
-    # 8192 holds about (8192 - 2048 - 64) * 2.5 = 15200 characters with the
-    # default 2048 output tokens.
+    # 8192 holds about (8192 - 1536 - 64) * 2.75 = 18128 characters with the
+    # default 1536 output tokens.
     leader(ollama).take_turn(TextBriefing(8000), 60.0)
     assert ollama.body["options"]["num_ctx"] == 8192
     OllamaLeader._contexts.clear()
@@ -403,7 +403,7 @@ def test_context_is_chosen_from_the_prompt_size(ollama):
 
 
 def test_a_prompt_too_big_for_any_context_is_a_miss_without_a_call(ollama):
-    result = leader(ollama).take_turn(TextBriefing(80000), 60.0)
+    result = leader(ollama).take_turn(TextBriefing(90000), 60.0)
     assert_missed(result, REASON_NO_FIT)
     assert ollama.requests == []
 

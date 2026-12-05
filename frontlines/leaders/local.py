@@ -64,14 +64,16 @@ log = logging.getLogger(__name__)
 DEFAULT_HOST = "http://127.0.0.1:11434"
 THINK_LEVELS = ("low", "medium", "high", "max")
 CONTEXT_SIZES = (8192, 16384, 32768)
-# Measured on whole prompts: about 2.9 characters per token on qwen3.5:9b.
-# 2.5 keeps the estimate about 15% high. A prompt that still does not fit is
-# refused by Ollama and moves the leader to the next context size.
-CHARS_PER_TOKEN = 2.5
+# Measured on whole prompts: about 2.9 characters per token on qwen3.5:9b
+# (2.81 to 2.97 over a fogged 15-turn game in phase 2). 2.75 keeps the
+# estimate a little high. A prompt that still does not fit is refused by
+# Ollama and moves the leader to the next context size.
+CHARS_PER_TOKEN = 2.75
 # Reply allowance when the caller gives none. Replies without thinking have
-# been 100 to 250 tokens; 2048 leaves room and lets a 30-region briefing fit
-# an 8192-token context, which runs fully on an 8 GB GPU.
-DEFAULT_OUTPUT_TOKENS = 2048
+# been 100 to 450 tokens (orders, commentary and a message); 1536 leaves room
+# and lets a fogged 30-region briefing fit an 8192-token context, which runs
+# fully on an 8 GB GPU (16384 spills part of qwen3.5:9b to the CPU).
+DEFAULT_OUTPUT_TOKENS = 1536
 DEFAULT_OUTPUT_TOKENS_THINKING = 4096
 TEMPLATE_TOKENS = 64          # chat template and role markers, roughly
 PROMPT_FIT_SLACK = 16         # a prompt_eval_count this close to num_ctx was cut
