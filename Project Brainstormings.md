@@ -394,6 +394,18 @@ Two steps were added on 2026-12-04. The phase numbers above stay as they are.
 - Islands become reachable, so maps can include them.
 - Blockade and supply by sea tie into the supply lines from phase 4.
 
+## Backlog
+
+Approved ideas that are deliberately not in the build order. Nothing here is scheduled; an item moves into the build order only when the owner says so.
+
+**3D viewer** (owner's choice, 2026-12-05): a 3D view of the war, added to the viewer as a 2D/3D switch, not a replacement.
+
+- three.js, vendored as a single ES module file under `viewer/vendor/`, with still no build step. This is the one allowed exception to the viewer's no-packages rule, and it applies only once the item is taken up.
+- Viewer only: it reads the same turn files, and the engine, leaders and file formats do not change.
+- Regions are extruded from their polygons into a low-poly board. Peaks become cones, lakes and sea flat water, rivers strips along borders. Units are simple tokens that glide along their moves between turns, with a flash where combat happens.
+- The truth vs belief view carries over: unseen regions are greyed or hazed.
+- The panels, event log and documents stay as they are.
+
 ## Cost Notes
 
 - Real cost is turns × agents × tokens. Delegation multiplies it.
