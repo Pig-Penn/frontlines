@@ -1,7 +1,8 @@
 # Phase 4 plan: economy
 
-Status: **proposed on 2026-12-05; waiting for the owner's approval.** No code
-has been written for it.
+Status: **approved by the owner on 2026-12-05**, with every default except
+choice 4: the unit cap goes when economy is on (see choice 4). Stage A is
+next.
 
 Phase 4 adds the economy from the design doc ("Economy" under Design
 Decisions): manpower, infrastructure, strategic resources and supply lines
@@ -77,7 +78,7 @@ Each choice has my recommended default. "Approve" means all ten defaults.
 | 1 | **How the phase is built** | Three stages, each built, tested with scripted games and committed before the next starts. **A:** manpower and infrastructure. **B:** strategic resources. **C:** supply and encirclement. You get a short report with numbers after A and after B. The demo game and the go-ahead come at the end of C. | One checkpoint per stage, each with its own demo and go-ahead. Slower, but you see the numbers move before I build on them. |
 | 2 | **Economy is a game setting** | On by default for new games. `--no-economy` gives exactly the phase 3 game (production points and the unit cap only). Old runs read as economy off. | Always on. Simpler, but the pinned-seed tests and the A/B playtests rely on being able to turn it off. |
 | 3 | **What manpower is** | A pool of men per nation. It grows each turn by the `manpower` of the regions the nation holds: 1 for most regions, 2 for a city, 3 for a capital, so about 19 a turn on a 30-region map. A nation starts with 60. A new unit costs men as well as points (infantry 10, cavalry 8, artillery 6, tank 6). **Recovery costs men too:** each point of strength a unit regains costs 1 man. When the pool runs short, units recover in unit-id order until it is empty. The aim is that after about turn 10 men, not points, limit the army, and spare points go to buildings. | Recovery stays free and only new units cost men. Battles then cost nothing beyond the units destroyed, and the pool binds much later. |
-| 4 | **What happens to the unit cap** | Kept as a setting (40) as a safety ceiling, so a runaway economy cannot flood the map. Manpower should keep armies below it, and I will report how often a nation reaches it. | Drop the cap when economy is on, so manpower is the only limit. Truer to the design, with a risk of very large armies late in a long game. |
+| 4 | **What happens to the unit cap** | **Owner's decision: no cap when economy is on.** Manpower and city capacity are the only limits. `unit_cap` stays in `Settings` for economy-off games, where it still applies. I will report the largest army in each playtest, as the watch for runaway growth in long games. | (The recommended default was to keep the cap of 40 as a safety ceiling; not chosen.) |
 | 5 | **Buildings** | Three kinds, built in your own regions with points, through a new `construct` order. **Factory:** 40 points over 4 turns, +2 production in that region, up to 2 levels. **Fort:** 20 points over 2 turns, multiplies the defender's power by 1.2 per level, up to 2 levels, on top of terrain. **Rail:** 10 points over 1 turn, one level. One construction per region at a time. A construction is lost if the region is captured first. **On capture:** forts are destroyed, a factory loses one level, and rail survives for the new owner. | Forts kept by the captor, which makes a captured line harder to retake. Factories untouched by capture. Bombing is not offered in either case: it needs aviation (phase 5). |
 | 6 | **What rail does** | Strategic redeployment, outside the movement ticks. Before movement, a unit with a move order that stands in your own railed region, whose target is your own railed region joined to it by your own railed regions, goes there at once. It then holds and does nothing else that turn. Each nation may move at most 4 units by rail a turn, in unit-id order, and only into free room. Rail never carries a unit into an enemy region. You get reserves that jump across the country, and the tick loop is left alone. | Rail adds 1 to a unit's speed while it moves through railed regions you own. It feels more natural, but it changes the tick loop, the riskiest code in the engine. |
 | 7 | **Strategic resources (stage B)** | Two resources, oil and steel. Each is found in about one region in six, balanced between the nations at the start, and some lie near the front. Each deposit adds 1 a turn to a stockpile. A tank costs 2 oil and 2 steel, artillery 1 steel, a factory level 2 steel. Without them those things cannot be built. This turns some regions into objectives worth taking. | Oil is also an upkeep cost: a tank burns 1 oil a turn, and a tank without oil cannot move. Sharper, but it adds a failure state that local models will often trip on. |
@@ -170,7 +171,8 @@ Validation rejects an item when: the building kind is unknown; the region is
 not the nation's; the region already has a construction under way, or is at
 the building's `max_level`; the points left after this turn's builds are
 too few. A build is also rejected when the men left are too few, checked in
-order with the points, as points are today. The `construct` section exists
+order with the points, as points are today. With economy on, the unit cap
+check on builds is not made. The `construct` section exists
 in the schema only with economy on. Without economy it is rejected as a
 whole section with a reason, as `recon` is without fog.
 
@@ -219,13 +221,16 @@ its own buildings. Enemy `manpower` is hidden, as enemy points are.
 - Static (economy on): unit costs show men, a BUILDINGS table (cost, turns,
   effect, levels, what capture does), the rail rule in one line, and each
   region's `men` value in the map list.
+- With economy on, the unit cap and its room are left out of the briefing
+  (static settings and situation), since no cap applies.
 - Situation: the `ECONOMY` line (`Points 34 (+37). Men 52 (+19).`), the
   construction queue, and buildings on each region line the nation can see.
 - An economy-off briefing is byte-identical to today's.
 
 ### 2.7 Scripted leaders
 
-They respect the men left when buying units. They spend points that their
+They respect the men left when buying units, and with economy on they read
+no unit cap room (there is none). They spend points that their
 unit builds cannot use (no men, no room) on buildings, by strategy:
 turtles build forts on the front and around the capital, balanced leaders
 build factories inland and rail between the capital and the front, and
@@ -284,7 +289,8 @@ passes, and a real game runs end to end.
 - **Stalling and spending,** after each stage: the 9 scripted pairs on seeds
   42 and 7, 60 turns, economy on against off. I report results, the turn
   each game ends, captures per game, how often a nation reaches the unit
-  cap, points left unspent, and what was built.
+  cap (economy off) or the largest army (economy on), points left unspent,
+and what was built.
 - **Briefing size:** turn-1 token estimate with economy on against off, on
   the same map, at each stage. Budget: 400 tokens at the end of the phase.
 - **Demo, after stage C:** a 15-turn `ollama:qwen3.5:9b` (thinking off)
