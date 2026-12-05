@@ -2832,7 +2832,9 @@ class NationState:
   Rejected: an unknown field, a value that is not a whole number (`10.0`
   counts as 10, as counts do elsewhere), a negative value, and a value above
   0 for a field already at its top level. A section that is not an object
-  or null is rejected whole, and the allocation is kept. A total above the
+  or null is rejected whole, and the allocation is kept. So is an object
+  whose entries are all rejected (a misspelt field does not stop all
+  research); `{}` has no entries, so it still clears. A total above the
   nation's points is allowed: research takes only what is left.
 - `ValidOrders` gains `research: dict[str, int] | None = None`: None keeps
   the allocation; a dict is the new allocation, only entries above 0, in
@@ -3066,3 +3068,11 @@ for each new unit type; the legend lists only the types in the run's
   or its total drifts more than 1.6 times from the plan. A family's best
   type is the unlocked one with the highest required level, then the
   dearest; a turtle that knows enemy armor 1 or more puts `antitank` first.
+- **Fixed after the review (A5).** An object whose entries are all
+  rejected keeps the allocation (it had cleared it). Shape recovery also
+  takes a single `{"field", "points"}` object. The viewer's price falls back
+  to `TECH_RULE_DEFAULTS` when the catalog leaves a tech rule out. Not
+  changed: the viewer rounds a rule's percentage half up where Python rounds
+  half to even, which differs only for rules such as 0.125 (none in the
+  catalog); `"research": "null"` as a string is rejected whole (the
+  allocation is kept anyway).

@@ -232,6 +232,9 @@ def _points(value: object) -> object:
 def _recover_research(value: object, fields: tuple[str, ...]) -> object:
     """``research`` in the shape ``validate_orders`` reads (see the module
     notes), or ``value`` unchanged when it cannot be recovered."""
+    if (isinstance(value, dict) and set(value) == {"field", "points"}
+            and isinstance(value["field"], str) and "field" not in fields):
+        value = [value]                      # one {field, points} object
     if isinstance(value, list) and value:   # [] is not an allocation: validation rejects it
         merged: dict = {}
         for item in value:

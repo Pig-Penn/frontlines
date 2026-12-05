@@ -505,13 +505,16 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
 
 
 def _check_research(state: GameState, catalog: Catalog, nation_id: str,
-                    research: dict, reject) -> dict[str, int]:
+                    research: dict, reject) -> dict[str, int] | None:
     """The new standing allocation (contracts 13.5): entries are checked one
     at a time in sorted key order; a bad entry is rejected and the rest still
-    count. A field left out counts as 0. Only entries above 0 are kept."""
+    count. A field left out counts as 0. Only entries above 0 are kept. When
+    the object has entries and every one is rejected, None: the allocation
+    is kept (13.11), so a misspelt field does not stop all research."""
     nation = state.nations.get(nation_id)
     tech = nation.tech if nation is not None and nation.tech is not None else {}
     allocation: dict[str, int] = {}
+    accepted = 0
     for key in sorted(research, key=lambda key: str(key)):
         value = research[key]
 
@@ -534,8 +537,11 @@ def _check_research(state: GameState, catalog: Catalog, nation_id: str,
         if points > 0 and (tech[key].level if key in tech else 0) >= len(catalog.tech[key].levels):
             reject(narrowed(), f"{key} is already at its top level")
             continue
+        accepted += 1
         if points > 0:
             allocation[key] = points
+    if research and not accepted:
+        return None
     return {fid: allocation[fid] for fid in sorted(allocation)}
 
 

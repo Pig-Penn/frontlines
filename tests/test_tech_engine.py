@@ -944,3 +944,13 @@ def test_a_game_with_tech_plays_to_the_end_with_scripted_leaders(tmp_path, capsy
     assert run_dir.read_manifest()["status"] == "finished"
     last = run_dir.read_turn(6)["state"]["nations"]
     assert all(set(n["tech"]) == set(FIELDS) for n in last.values())
+
+
+def test_a_research_object_of_only_bad_entries_keeps_the_allocation():
+    """Contracts 13.11: when every entry is rejected the section is ignored."""
+    for research in ({"Armour": 10}, {"field": "armor", "points": 10}, {"armor": -1}):
+        orders, rejections = check({"research": research})
+        assert orders.research is None, research
+        assert rejections
+    assert check({"research": {"Armour": 10, "armor": 5}})[0].research == {"armor": 5}
+    assert check({"research": {"armor": 0}})[0].research == {}

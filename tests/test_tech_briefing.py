@@ -439,6 +439,7 @@ def submitted(sess, research):
     ({"Armor": 10, "INDUSTRY": 5}, {"armor": 10, "industry": 5}),
     ('{"armor": 10}', {"armor": 10}),
     ('[{"field": "Armor", "points": "7"}]', {"armor": 7}),
+    ({"field": "armor", "points": 10}, {"armor": 10}),          # one object (review, 13.11)
 ])
 def test_research_shapes_are_recovered(sent, expected):
     assert submitted(session(), sent) == expected

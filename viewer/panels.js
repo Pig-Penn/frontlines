@@ -220,7 +220,9 @@ function levelPrice(catalog, fieldId, level, date) {
   const rules = (catalog && catalog.rules) || {};
   const year = parseInt(String(date || '').slice(0, 4), 10);
   if (!rec || !Number.isFinite(year)) return null;
-  const pct = (k) => Math.round(Number(rules[k]) * 100);
+  // Contracts 13.2: the tech rules are optional; these are TECH_RULE_DEFAULTS.
+  const defaults = { tech_early_mult_per_year: 0.3, tech_late_discount_per_year: 0.1, tech_min_price_mult: 0.5 };
+  const pct = (k) => Math.round(Number(k in rules ? rules[k] : defaults[k]) * 100);
   const early = pct('tech_early_mult_per_year'), late = pct('tech_late_discount_per_year'), minMult = pct('tech_min_price_mult');
   if (![early, late, minMult].every(Number.isFinite)) return null;
   const y = year - Number(rec.year);
