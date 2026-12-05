@@ -466,3 +466,12 @@ details.ev-battle summary { cursor: pointer; }
 .calls li { overflow-wrap: anywhere; }
 .calls li.failed { color: var(--stamp); }
 .calls-n { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); margin-top: 3px; }
+
+/* Phase 4 stage C: supply lines. Only drawn when the turn file has cut_off. */
+.cut { pointer-events: none; stroke: none; display: none; opacity: 0.8; }
+.oos { opacity: 0.45; }
+.ev-supply_cut .tag { color: var(--stamp); font-weight: 700; }
+.ev-supply_restored .tag { color: var(--olive); font-weight: 700; }
+.ev-attrition .tag { color: #6a1a10; }
+.eco-cut { font-family: var(--mono); font-size: 11px; color: var(--ink-3); margin-top: 6px; }
+.eco-cut.on { color: var(--stamp); font-weight: 700; }

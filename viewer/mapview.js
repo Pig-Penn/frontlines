@@ -116,6 +116,7 @@ export class MapView {
     this._applyViewBox();
 
     this.svg.appendChild(terrainDefs(this.pid, 0.9 * k));
+    this.svg.appendChild(this._cutDefs());
     this.svg.appendChild(s('rect', { class: 'sea', x: this.base.x - 5000, y: this.base.y - 5000, width: this.base.w + 10000, height: this.base.h + 10000 }));
     const geo = this._geography();
     if (geo.sea) this.svg.classList.add('has-sea');
@@ -153,9 +154,12 @@ export class MapView {
         tint = s('polygon', { class: 'tint', points: pts });
         terr = s('polygon', { class: 'terr', points: pts, fill: `url(#${this.pid}-${r.terrain})` });
       }
-      const g = s('g', { class: 'region', 'data-region': r.id }, tint, terr);
+      const cut = graph
+        ? s('circle', { class: 'cut', cx: c[0], cy: c[1], r: R })
+        : s('polygon', { class: 'cut', points: this.geom.polygons[r.id].map((p) => `${p[0]},${p[1]}`).join(' ') });
+      const g = s('g', { class: 'region', 'data-region': r.id }, tint, terr, cut);
       this.gRegions.appendChild(g);
-      this.regionEls.set(r.id, { g, tint });
+      this.regionEls.set(r.id, { g, tint, cut });
     }
     if (graph) {
       for (const e of this.geom.edges.values()) {
@@ -393,6 +397,18 @@ export class MapView {
     return s('polygon', { class: cls, points: pts });
   }
 
+  /** One hatch pattern per nation, drawn over regions cut off from their capital (stage C). */
+  _cutDefs() {
+    const k = this.k;
+    const defs = s('defs', null);
+    for (const nid of this.model.nationIds) {
+      defs.appendChild(s('pattern', { id: `${this.pid}-cut-${nid}`, width: 9, height: 9, patternUnits: 'userSpaceOnUse', patternTransform: `rotate(45) scale(${k})` },
+        s('path', { d: 'M0 4.5H9', stroke: '#1d1a14', 'stroke-width': 4.4, 'stroke-opacity': 0.55 }),
+        s('path', { d: 'M0 4.5H9', stroke: safeColor(this.model.nationColor(nid)), 'stroke-width': 2.6 })));
+    }
+    return defs;
+  }
+
   _updateHighlight() {
     clear(this.gHl);
     for (const [rid, cls] of [[this.hover, 'hl-hover'], [this.selected, 'hl-sel']]) {
@@ -410,6 +426,9 @@ export class MapView {
     for (const [rid, el] of this.regionEls) {
       const owner = view.owners[rid];
       el.tint.setAttribute('fill', owner ? safeColor(model.nationColor(owner)) : '#999999');
+      const isCut = !!(view.hasSupply && owner && view.cutOff.get(owner) && view.cutOff.get(owner).has(rid));
+      if (isCut) el.cut.setAttribute('fill', `url(#${this.pid}-cut-${owner})`);
+      el.cut.style.display = isCut ? '' : 'none';
     }
 
     clear(this.gFront);
@@ -556,7 +575,7 @@ export class MapView {
         const seenTurns = [...new Set(all.filter((u) => u.stale).map((u) => u.seen_turn))].sort((a, b) => b - a);
         const groups = [{ mine: all.filter((u) => !u.stale), seen: null }, ...seenTurns.map((t) => ({ mine: all.filter((u) => u.stale && u.seen_turn === t), seen: t }))];
         for (const { mine, seen } of groups) {
-          if (mine.length) blocks.push({ nid, seen, types: countByType(mine), total: mine.reduce((t, u) => t + (Number(u.strength) || 0), 0), count: mine.length });
+          if (mine.length) blocks.push({ nid, seen, types: countByType(mine, view), total: mine.reduce((t, u) => t + (Number(u.strength) || 0), 0), count: mine.length });
         }
       }
       if (!blocks.length) continue;
@@ -581,6 +600,7 @@ export class MapView {
         b.types.forEach((t, i) => {
           const gx = bx + (i % b.cols) * px, gy = y0 + pad + Math.floor(i / b.cols) * py;
           const g = s('g', { transform: `translate(${gx} ${gy})` });
+          if (t.oos && t.oos === t.count) g.setAttribute('class', 'oos');
           g.appendChild(s('rect', { class: 'counter', width: cw, height: ch, rx: 1.5 * k, fill: col.fill, 'stroke-width': 1 * k }));
           g.appendChild(unitGlyph(t.type, cw, ch, col.fg, k));
           const frac = clamp(t.strength / (t.count * this.model.maxStrength(t.type)), 0, 1);
@@ -588,7 +608,7 @@ export class MapView {
           g.appendChild(s('rect', { class: 'bar-fill' + (frac < 0.4 ? ' low' : ''), x: 0, y: ch + 1.5 * k, width: cw * frac, height: 2.6 * k }));
           g.appendChild(s('circle', { class: 'badge', cx: cw, cy: 1 * k, r: 6.4 * k, 'stroke-width': 0.9 * k }));
           g.appendChild(s('text', { class: 'badge-n', x: cw, y: 1 * k + 3.2 * k, 'font-size': 9.5 * k, 'text-anchor': 'middle' }, String(t.count)));
-          g.appendChild(s('title', null, `${this.model.unitName(t.type)} x${t.count}, strength ${fmt(t.strength)}${b.seen === null ? '' : ` (last seen turn ${b.seen})`}`));
+          g.appendChild(s('title', null, `${this.model.unitName(t.type)} x${t.count}, strength ${fmt(t.strength)}${t.oos ? (t.oos === t.count ? ', out of supply' : `, ${t.oos} out of supply`) : ''}${b.seen === null ? '' : ` (last seen turn ${b.seen})`}`));
           if (b.seen !== null && i === 0) {
             g.appendChild(s('rect', { class: 'seen-tag', x: -4 * k, y: -6 * k, width: 17 * k, height: 9.5 * k, rx: 2 * k, 'stroke-width': 0.8 * k }));
             g.appendChild(s('text', { class: 'seen-n', x: 4.5 * k, y: 1.3 * k, 'font-size': 7.6 * k, 'text-anchor': 'middle' }, `T${b.seen}`));

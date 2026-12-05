@@ -56,6 +56,8 @@ const CAT = {
   // Economy events (phase 4); absent from runs without the economy.
   construction_started: 'econ', construction_lost: 'econ', construction_done: 'econ', recovery: 'econ',
   rail_move: 'fight',
+  // Supply events (phase 4 stage C); absent from runs without supply.
+  supply_cut: 'fight', supply_restored: 'fight', attrition: 'fight',
 };
 export const CATEGORY_TITLES = { orders: 'Orders issued', fight: 'The fighting', econ: 'Production and income', comms: 'Messages' };
 
@@ -140,6 +142,16 @@ export function buildTurnView(model, turn, prev) {
         : []);
     }
   }
+  // Phase 4 stage C: regions cut off from their capital, only when the turn file has the key.
+  const hasSupply = isObj(state.cut_off);
+  const cutOff = new Map();
+  if (hasSupply) {
+    for (const id of model.nationIds) {
+      const l = state.cut_off[id];
+      cutOff.set(id, new Set(Array.isArray(l) ? l : []));
+      stats[id].cutOff = cutOff.get(id).size;
+    }
+  }
   const messages = record.messages && typeof record.messages === 'object' ? record.messages : null;
 
   const view = {
@@ -149,6 +161,7 @@ export function buildTurnView(model, turn, prev) {
     prevWorkspaces: prev && isObj(prev.workspaces) ? prev.workspaces : null,
     beliefs, messages, hasBeliefs: Object.keys(beliefs).length > 0,
     hasEconomy: !!buildings, buildings,
+    hasSupply, cutOff,
     state, record, owners, units, unitsByRegion, unitIndex, stats,
     outcome: state.outcome || null,
     items: [],
@@ -249,12 +262,20 @@ export function buildingText(model, kind, level) {
   return level === undefined || level === null ? name : `${name} ${level}`;
 }
 
-/** The units a nation has in a region, grouped by type. */
-export function countByType(units) {
+/** Whether a unit is out of supply in this view: its region is cut off from its capital, or is not its nation's. */
+export function isOutOfSupply(view, u) {
+  if (!view || !view.hasSupply) return false;
+  const cut = view.cutOff.get(u.nation);
+  return (!!cut && cut.has(u.region)) || view.owners[u.region] !== u.nation;
+}
+
+/** The units a nation has in a region, grouped by type. `oos` counts those out of supply (when `view` has supply). */
+export function countByType(units, view) {
   const out = new Map();
   for (const u of units) {
-    const e = out.get(u.type) || { type: u.type, count: 0, strength: 0 };
+    const e = out.get(u.type) || { type: u.type, count: 0, strength: 0, oos: 0 };
     e.count += 1; e.strength += Number(u.strength) || 0;
+    if (isOutOfSupply(view, u)) e.oos += 1;
     out.set(u.type, e);
   }
   const known = UNIT_ORDER.filter((t) => out.has(t)).map((t) => out.get(t));
@@ -299,9 +320,18 @@ export function describe(model, view, it) {
       const res = ev.result === 'attacker_won' ? `${a} won` : ev.result === 'defender_held' ? `${d} held` : String(ev.result || 'undecided');
       return `${a}'s ${plural(na, 'unit')} attacked ${d}'s ${plural(nd, 'unit')} at ${R(ev.region)}: ${res}.`;
     }
+    case 'supply_cut':
+      return `${N(ev.nation)}: ${regionList(model, ev.regions)} cut off from the capital.`;
+    case 'supply_restored':
+      return `${N(ev.nation)}: ${regionList(model, ev.regions)} rejoined the capital.`;
+    case 'attrition': {
+      const n = (ev.units || []).length, d = (ev.destroyed || []).length;
+      return `${N(ev.nation)}'s ${plural(n, 'unit')} out of supply lost ${num(ev.strength)} strength${d ? `; ${d} withered away` : ''}.`;
+    }
     case 'destroyed': {
       const info = view.unitIndex.get(ev.unit);
       const what = `${ev.unit_type || (info && info.type) || 'unit'} ${ev.unit}`;
+      if (ev.cause === 'attrition') return `${N(ev.nation)}'s ${what} withered out of supply at ${R(ev.region)}.`;
       const why = ev.cause === 'no_retreat' ? 'with no way to retreat' : 'in combat';
       return `${N(ev.nation)}'s ${what} was destroyed at ${R(ev.region)} ${why}.`;
     }
@@ -325,7 +355,7 @@ export function describe(model, view, it) {
     case 'built':
       return `${N(ev.nation)}'s new ${ev.unit_type || 'unit'} ${ev.unit || ''} was completed at ${R(ev.region)}.`.replace('  ', ' ');
     case 'build_delayed':
-      return `${N(ev.nation)}'s ${ev.unit_type || 'unit'} at ${R(ev.region)} is held up (${ev.reason || 'delayed'}).`;
+      return `${N(ev.nation)}'s ${ev.unit_type || 'unit'} at ${R(ev.region)} is held up (${ev.reason === 'cut_off' ? 'region cut off from the capital' : ev.reason || 'delayed'}).`;
     case 'build_lost':
       return `${N(ev.nation)}'s ${ev.unit_type || 'unit'} under construction at ${R(ev.region)} was lost.`;
     case 'recon':
@@ -349,6 +379,11 @@ export function describe(model, view, it) {
     default:
       return null;
   }
+}
+
+function regionList(model, ids) {
+  const l = (Array.isArray(ids) ? ids : []).map((r) => model.regionName(r));
+  return l.length ? l.join(', ') : 'no regions';
 }
 
 function indef(type) {

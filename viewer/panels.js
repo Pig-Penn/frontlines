@@ -199,6 +199,7 @@ function economyPanel(ctx, st, hidden) {
   box.appendChild(line('Points', st.pp, st.income, 'pp'));
   if (st.oil !== null && st.oil !== undefined) box.appendChild(line('Oil', st.oil, st.oilIncome, 'oil'));
   if (st.steel !== null && st.steel !== undefined) box.appendChild(line('Steel', st.steel, st.steelIncome, 'steel'));
+  if (view.hasSupply) box.appendChild(h('div', { class: 'eco-cut' + (st.cutOff ? ' on' : '') }, `Cut off: ${plural(st.cutOff || 0, 'region')}`));
   const works = st.works || [];
   box.appendChild(h('div', { class: 'eco-q-h' }, `Construction${works.length ? ` (${works.length})` : ''}`));
   box.appendChild(works.length
@@ -225,7 +226,7 @@ function wholeGame(store, nid) {
 
 const TAGS = {
   move: 'MOVE', retreat: 'RETREAT', blocked: 'BLOCKED', battle: 'BATTLE', destroyed: 'LOST', capture: 'TAKEN',
-  order: 'ORDER', recon: 'RECON', message: 'MSG', build_started: 'BUILD', built: 'BUILT', construction_started: 'WORKS', construction_done: 'WORKS', construction_lost: 'LOST', rail_move: 'RAIL', recovery: 'RECOVER', build_delayed: 'DELAY', build_lost: 'LOST', income: 'INCOME', game_over: 'END',
+  order: 'ORDER', recon: 'RECON', message: 'MSG', build_started: 'BUILD', built: 'BUILT', construction_started: 'WORKS', construction_done: 'WORKS', construction_lost: 'LOST', rail_move: 'RAIL', recovery: 'RECOVER', build_delayed: 'DELAY', supply_cut: 'CUT OFF', supply_restored: 'REJOINED', attrition: 'ATTRITION', build_lost: 'LOST', income: 'INCOME', game_over: 'END',
 };
 
 function unitLine(model, view, id) {
