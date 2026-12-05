@@ -4,11 +4,13 @@
 // different `view` (e.g. what one side believes) in the next phase.
 
 import { s, clear, clamp, luminance, safeColor } from './util.js';
-import { frontPath, polygonBBox } from './geometry.js';
+import { frontPath, polygonBBox, coastSegments, riverSegments } from './geometry.js';
 import { countByType } from './model.js';
 
 const INK = '#2a2118';
 const PAPER = '#efe5c8';
+const SEA = '#a9c4cc';
+const RIVER = '#3f7392';
 
 /** <defs> with one pattern per terrain. `k` scales the texture; `prefix` namespaces ids. */
 export function terrainDefs(prefix, k = 1) {
@@ -30,6 +32,9 @@ export function terrainDefs(prefix, k = 1) {
       s('g', { ...ink, 'stroke-width': 1, opacity: 0.5 },
         s('path', { d: 'M2 14L8 4L14 14' }), s('path', { d: 'M8 4L14 14H8Z', fill: INK, 'fill-opacity': 0.45 }),
         s('path', { d: 'M14 23L20 13L26 23' }), s('path', { d: 'M20 13L26 23H20Z', fill: INK, 'fill-opacity': 0.45 }))),
+    s('pattern', { id: `${prefix}-peaks`, width: 14, height: 14, patternUnits: 'userSpaceOnUse', patternTransform: pt },
+      s('rect', { width: 14, height: 14, fill: '#b3a789' }),
+      s('path', { d: 'M-1 15L15 -1M-1 8L8 -1M6 15L15 6', stroke: INK, 'stroke-width': 1.1, 'stroke-opacity': 0.5, fill: 'none' })),
     s('pattern', { id: `${prefix}-fog`, width: 9, height: 9, patternUnits: 'userSpaceOnUse', patternTransform: `rotate(45) scale(${k})` },
       s('rect', { width: 9, height: 9, fill: '#d6cfb8', 'fill-opacity': 0.34 }),
       s('path', { d: 'M0 4.5H9', stroke: INK, 'stroke-width': 1.1, 'stroke-opacity': 0.34 })),
@@ -112,10 +117,17 @@ export class MapView {
 
     this.svg.appendChild(terrainDefs(this.pid, 0.9 * k));
     this.svg.appendChild(s('rect', { class: 'sea', x: this.base.x - 5000, y: this.base.y - 5000, width: this.base.w + 10000, height: this.base.h + 10000 }));
-    this.svg.appendChild(s('rect', { class: 'land', x: 0, y: 0, width: W, height: H }));
+    const geo = this._geography();
+    if (geo.sea) this.svg.classList.add('has-sea');
+    else this.svg.appendChild(s('rect', { class: 'land', x: 0, y: 0, width: W, height: H }));
+    this.gShore = s('g', { class: 'shore' });
+    this.svg.appendChild(this.gShore);
 
     this.gRegions = s('g', { class: 'regions' });
+    this.gFeatures = s('g', { class: 'features' });
+    this.gCoast = s('g', { class: 'coast' });
     this.gFog = s('g', { class: 'fog' });
+    this.gRivers = s('g', { class: 'rivers' });
     this.gLinks = s('g', { class: 'links' });
     this.gFront = s('g', { class: 'front' });
     this.gHl = s('g', { class: 'hl' });
@@ -123,7 +135,7 @@ export class MapView {
     this.gArrows = s('g', { class: 'arrows' });
     this.gTrays = s('g', { class: 'trays' });
     this.gMarks = s('g', { class: 'marks' });
-    this.svg.append(this.gRegions, this.gFog, this.gLinks, this.gFront, this.gHl, this.gLabels, this.gArrows, this.gTrays, this.gMarks);
+    this.svg.append(this.gRegions, this.gFeatures, this.gCoast, this.gFog, this.gLinks, this.gRivers, this.gFront, this.gHl, this.gLabels, this.gArrows, this.gTrays, this.gMarks);
     this.svg.appendChild(this._neatline());
 
     const graph = this.geom.mode === 'graph';
@@ -149,7 +161,61 @@ export class MapView {
         for (const [x1, y1, x2, y2] of e.segs) this.gLinks.appendChild(s('line', { class: 'link', x1, y1, x2, y2 }));
       }
     }
+    this._buildGeography(geo);
     this._buildLabels();
+  }
+
+  /** The optional geography fields of the map; bad entries are skipped. */
+  _geography() {
+    const map = this.model.map || {};
+    const poly = this.geom.mode === 'polygon';
+    const pts = (p) => Array.isArray(p) && p.length >= 3 && p.every((q) => Array.isArray(q) && isFinite(q[0]) && isFinite(q[1]));
+    const features = (Array.isArray(map.features) ? map.features : [])
+      .filter((f) => f && (f.kind === 'peaks' || f.kind === 'lake') && pts(f.polygon));
+    const known = new Set((map.regions || []).map((r) => r.id));
+    const rivers = (Array.isArray(map.rivers) ? map.rivers : []).filter((r) => r && Array.isArray(r.borders))
+      .map((r) => ({ name: String(r.name || 'River'), borders: r.borders.filter((b) => Array.isArray(b) && known.has(b[0]) && known.has(b[1])) }))
+      .filter((r) => r.borders.length);
+    // In the fallback (graph) layout there is no land outline to put a sea around, and features are ignored.
+    return { sea: map.sea === true && poly, features: poly ? features : [], rivers };
+  }
+
+  _buildGeography(geo) {
+    const k = this.k;
+    if (geo.sea) {
+      // Shallows: a pale halo under the regions; only its outer half shows.
+      for (const r of this.model.map.regions || []) {
+        const poly = this.geom.polygons[r.id];
+        if (!poly) continue;
+        this.gShore.appendChild(s('polygon', { class: 'shore-halo', points: poly.map((p) => `${p[0]},${p[1]}`).join(' '), 'stroke-width': 16 * k }));
+      }
+      const segs = coastSegments(this.geom);
+      if (segs.length) {
+        const d = segs.map(([x1, y1, x2, y2]) => `M${fmt(x1)} ${fmt(y1)}L${fmt(x2)} ${fmt(y2)}`).join('');
+        this.gCoast.appendChild(s('path', { class: 'coast-line', d, 'stroke-width': 2.8 * k }));
+      }
+    }
+    for (const f of geo.features) {
+      const pts = f.polygon.map((p) => `${p[0]},${p[1]}`).join(' ');
+      const g = s('g', { class: `feature ${f.kind}` });
+      if (f.kind === 'lake') {
+        g.appendChild(s('polygon', { class: 'lake-shore', points: pts, 'stroke-width': 7 * k }));
+        g.appendChild(s('polygon', { class: 'lake', points: pts, 'stroke-width': 1.6 * k }));
+      } else {
+        g.appendChild(s('polygon', { class: 'peaks', points: pts, fill: `url(#${this.pid}-peaks)`, 'stroke-width': 1.8 * k }));
+      }
+      if (f.name) g.appendChild(s('title', null, String(f.name)));
+      this.gFeatures.appendChild(g);
+    }
+    for (const rv of geo.rivers) {
+      const d = rv.borders.flatMap(([a, b]) => riverSegments(this.geom, a, b))
+        .map(([x1, y1, x2, y2]) => `M${fmt(x1)} ${fmt(y1)}L${fmt(x2)} ${fmt(y2)}`).join('');
+      if (!d) continue;
+      this.gRivers.appendChild(s('g', { class: 'river' },
+        s('path', { class: 'river-case', d, 'stroke-width': 6 * k }),
+        s('path', { class: 'river-core', d, 'stroke-width': 3.2 * k }),
+        s('title', null, rv.name)));
+    }
   }
 
   _neatline() {
@@ -595,6 +661,10 @@ export class MapView {
         grp.appendChild(s('path', { class: 'shield', d: sh, fill: dCol, 'stroke-width': 1.3 * k }));
         grp.appendChild(s('path', { class: 'shield-bar', d: `M${-5 * k} ${-1 * k}H${5 * k}M0 ${-5 * k}V${6 * k}`, 'stroke-width': 1.8 * k }));
       }
+      if (ev.river === true) {
+        const wx = 15 * k, wy = -13 * k;
+        grp.appendChild(s('path', { class: 'wave', d: `M${wx - 8 * k} ${wy}q${2 * k} ${-4 * k} ${4 * k} 0t${4 * k} 0t${4 * k} 0t${4 * k} 0M${wx - 8 * k} ${wy + 4.5 * k}q${2 * k} ${-4 * k} ${4 * k} 0t${4 * k} 0t${4 * k} 0t${4 * k} 0`, 'stroke-width': 1.9 * k }));
+      }
       grp.appendChild(s('title', null, battleTitle(model, ev)));
       grp.addEventListener('click', (e) => { e.stopPropagation(); if (this.handlers.onBattle) this.handlers.onBattle(it.seq); });
       this.gMarks.appendChild(grp);
@@ -616,7 +686,7 @@ export class MapView {
 
 function battleTitle(model, ev) {
   const where = ev.kind === 'clash' ? `Clash near ${model.regionName(ev.region)}` : `Battle at ${model.regionName(ev.region)}`;
-  return `${where}: ${model.nationName(ev.attacker)} vs ${model.nationName(ev.defender)} - ${ev.result}`;
+  return `${where}: ${model.nationName(ev.attacker)} vs ${model.nationName(ev.defender)} - ${ev.result}${ev.river === true ? ' (river crossing)' : ''}`;
 }
 
 function starPath(cx, cy, ro, ri) {
@@ -669,10 +739,23 @@ export function buildLegend(el, model, h) {
   };
   const types = Object.keys((model.catalog && model.catalog.units) || {});
   const unitTypes = types.length ? types : ['infantry', 'cavalry', 'artillery', 'tank'];
+  const mp = model.map || {};
+  const geoRows = [];
+  if (Array.isArray(mp.rivers) && mp.rivers.length) {
+    geoRows.push(row('River', s('path', { d: 'M1 12Q9 4 15 9T29 6', stroke: RIVER, 'stroke-width': 3, fill: 'none', 'stroke-linecap': 'round' })));
+  }
+  const kinds = new Set((Array.isArray(mp.features) ? mp.features : []).map((f) => f && f.kind));
+  if (kinds.has('peaks')) {
+    geoRows.push(row('Peaks', s('rect', { x: 1, y: 1, width: 28, height: 16, stroke: INK, 'stroke-width': 0.8, fill: 'url(#lg-peaks)' })));
+  }
+  if (kinds.has('lake')) {
+    geoRows.push(row('Lake', s('rect', { x: 1, y: 1, width: 28, height: 16, rx: 6, fill: SEA, stroke: INK, 'stroke-width': 0.8 })));
+  }
   el.append(
     defs,
     h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Terrain'),
       ['plains', 'forest', 'hills', 'mountains', 'urban'].map(tsw)),
+    geoRows.length ? h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Geography'), geoRows) : null,
     h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Units'), unitTypes.map(unitSw)),
     h('div', { class: 'lg-col lg-fog', hidden: true }, h('div', { class: 'lg-h' }, 'Fog of war'),
       row('Not visible', s('g', null,

@@ -162,3 +162,58 @@ export function frontPath(geom, owners) {
   }
   return parts.join('');
 }
+
+/**
+ * Outer edges of the land (polygon mode only): the parts of every region's
+ * boundary that no other region shares. Returned as [x1,y1,x2,y2] segments.
+ */
+export function coastSegments(geom) {
+  if (geom.mode !== 'polygon') return [];
+  const tol = Math.max(0.6, 0.0008 * Math.max(geom.width, geom.height));
+  const ids = Object.keys(geom.polygons).sort();
+  const boxes = new Map(ids.map((id) => [id, polygonBBox(geom.polygons[id])]));
+  const near = (a, b) => a.x0 <= b.x1 + tol && b.x0 <= a.x1 + tol && a.y0 <= b.y1 + tol && b.y0 <= a.y1 + tol;
+  const out = [];
+  for (const id of ids) {
+    const A = geom.polygons[id];
+    const others = ids.filter((o) => o !== id && near(boxes.get(id), boxes.get(o)));
+    for (let i = 0; i < A.length; i++) {
+      const p1 = A[i], p2 = A[(i + 1) % A.length];
+      const dx = p2[0] - p1[0], dy = p2[1] - p1[1];
+      const len2 = dx * dx + dy * dy;
+      if (len2 < 1e-9) continue;
+      const len = Math.sqrt(len2);
+      const cover = [];
+      for (const o of others) {
+        const B = geom.polygons[o];
+        for (let j = 0; j < B.length; j++) {
+          const q1 = B[j], q2 = B[(j + 1) % B.length];
+          const d1 = Math.abs((q1[0] - p1[0]) * dy - (q1[1] - p1[1]) * dx) / len;
+          const d2 = Math.abs((q2[0] - p1[0]) * dy - (q2[1] - p1[1]) * dx) / len;
+          if (d1 > tol || d2 > tol) continue;
+          const t1 = ((q1[0] - p1[0]) * dx + (q1[1] - p1[1]) * dy) / len2;
+          const t2 = ((q2[0] - p1[0]) * dx + (q2[1] - p1[1]) * dy) / len2;
+          const lo = Math.max(0, Math.min(t1, t2)), hi = Math.min(1, Math.max(t1, t2));
+          if (hi > lo) cover.push([lo, hi]);
+        }
+      }
+      cover.sort((a, b) => a[0] - b[0]);
+      let t = 0;
+      const emit = (lo, hi) => {
+        if ((hi - lo) * len > tol) out.push([p1[0] + dx * lo, p1[1] + dy * lo, p1[0] + dx * hi, p1[1] + dy * hi]);
+      };
+      for (const [lo, hi] of cover) {
+        if (lo > t) emit(t, lo);
+        if (hi > t) t = hi;
+      }
+      if (t < 1) emit(t, 1);
+    }
+  }
+  return out;
+}
+
+/** Segments of one river border (a, b in any order); empty if the border is unknown. */
+export function riverSegments(geom, a, b) {
+  const e = geom.edges.get(a < b ? `${a}|${b}` : `${b}|${a}`);
+  return e ? e.segs : [];
+}
