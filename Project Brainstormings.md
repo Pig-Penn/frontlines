@@ -156,6 +156,18 @@ Decided with the owner on 2026-12-05 (all eight defaults of [docs/geography-plan
 - **Briefing:** a `~` before each neighbour across a river and one rule line; nothing about coasts until the naval step.
 - **Viewer:** sea and coastline, peaks and lakes, rivers along borders, legend entries.
 
+### Phase 4 rules
+
+Decided with the owner on 2026-12-05 (every default of [docs/phase4-plan.md](docs/phase4-plan.md) except that the unit cap goes when economy is on). Stage A's exact formats are in section 10 of [docs/contracts.md](docs/contracts.md).
+
+- **Economy is a game setting,** on for new games; `--no-economy` gives exactly the phase 3 game. Old runs read as economy off.
+- **Manpower:** each nation has a pool of men, starting at 60 and growing by its regions' men each turn (1 a region, 2 a city, 3 a capital). A unit costs men as well as points (infantry 10, cavalry 8, artillery 6, tank 6), and recovery costs 1 man per point of strength regained. When the pool runs dry, units recover in unit-id order until it is empty.
+- **No unit cap with economy on.** Men, points and city capacity are the only limits. Economy-off games keep the cap of 40.
+- **Buildings,** one construction per region at a time, built with points through a `construct` order: factory (40 points, 4 turns, +2 production a level, 2 levels), fort (20 points, 2 turns, defender power x1.2 a level, compounding, 2 levels), rail (10 points, 1 turn). On capture a construction is lost, forts are destroyed, a factory loses a level, rail is kept. Men and points are never refunded.
+- **Rail** moves up to 4 units a turn between a nation's own railed regions, joined by its own railed regions, before the movement ticks; a unit moved by rail then holds.
+- **Under fog,** enemy buildings are seen only in sight and remembered like units; enemy men are hidden.
+- Stage B (oil and steel) and stage C (supply and encirclement) follow the plan's choices 7 and 8; their formats are written when each starts.
+
 ### Phase 1 findings from scripted games
 
 Scripted leaders (aggressor, balanced, turtle) are test tools, so these are observations to check against AI games before changing any rule.
@@ -229,7 +241,7 @@ Known caveat: a unit sent to a distant region can follow a route that avoids a r
 - **Phase 2 (hidden information) is done** (2026-12-05, owner's go-ahead the same day): fog of war, recon, messages, beliefs in each turn file, a fogged briefing, scripted leaders under fog, and the viewer's truth vs belief view. The demo games are `runs/phase2-qwen-fog` (15 turns) and `runs/phase2-demo` (final code, ended on turn 4).
 - **Phase 3 (memory) is done** (2026-12-05, owner's go-ahead the same day; plan [docs/phase3-plan.md](docs/phase3-plan.md)): a document workspace per nation, a tool loop for Claude and Ollama leaders, a recon log for scripted leaders, and the viewer's Documents panel. The demo game is `runs/phase3-demo`.
 - **The geography step is done** (2026-12-05, owner's go-ahead the same day; plan [docs/geography-plan.md](docs/geography-plan.md)): seas and coasts, rivers along region borders, impassable peaks and lakes, river rules in the engine and the briefing, and the viewer drawing it all. New games use geography maps unless given `--flat`. The demo game is `runs/geography-demo`.
-- **Phase 4 (economy) is approved** (2026-12-05, every default except that the unit cap is dropped when economy is on; [docs/phase4-plan.md](docs/phase4-plan.md)): manpower and infrastructure, then strategic resources, then supply lines and encirclement, built in three stages. Stage A is next.
+- **Phase 4 (economy) is approved** (2026-12-05, every default except that the unit cap is dropped when economy is on; [docs/phase4-plan.md](docs/phase4-plan.md)): manpower and infrastructure, then strategic resources, then supply lines and encirclement, built in three stages. Stage A (manpower and infrastructure) is being built; its contracts are section 10 of [docs/contracts.md](docs/contracts.md).
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 

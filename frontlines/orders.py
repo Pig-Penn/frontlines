@@ -76,6 +76,7 @@ class ValidOrders:
     commentary: str = ""
     recon: list[str] = field(default_factory=list)                   # phase 2: recon targets, in order
     message: str | None = None                                       # phase 2: text for the enemy leader
+    construct: list[tuple[str, str]] = field(default_factory=list)   # phase 4: (building, region), in order
 
 
 ORDERS_JSON_SCHEMA: dict = {

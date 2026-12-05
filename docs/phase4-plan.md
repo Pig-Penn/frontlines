@@ -2,7 +2,8 @@
 
 Status: **approved by the owner on 2026-12-05**, with every default except
 choice 4: the unit cap goes when economy is on (see choice 4). Stage A is
-next.
+being built. Its contracts are section 10 of `docs/contracts.md`, which
+holds where it and section 2 below differ.
 
 Phase 4 adds the economy from the design doc ("Economy" under Design
 Decisions): manpower, infrastructure, strategic resources and supply lines

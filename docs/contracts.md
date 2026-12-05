@@ -1,4 +1,4 @@
-# Frontlines contracts (phases 1 to 3 and the geography step)
+# Frontlines contracts (phases 1 to 4 and the geography step)
 
 This file defines the file formats, the rules of turn resolution, and the Python
 interfaces that the parts of the project share. Code is built against this file.
@@ -19,6 +19,9 @@ game setting; a map file carries its own geography. **A map without the
 section 9 fields (every flat map, and every map from before the step) plays
 exactly as before**: the same turn files byte for byte and the same briefing
 texts.
+
+Phase 4 (economy) stage A is section 10: manpower, buildings and rail. **With
+the `economy` setting off, everything behaves exactly as before.**
 
 ## 1. Ground rules
 
@@ -1767,3 +1770,359 @@ leader still sees the world only through its briefing.
   the mouse is over it.
 - A battle with `river` shows a small wave mark next to the battle burst.
 - The legend gains river, peaks and lake, only when the map has them.
+
+## 10. Phase 4 stage A: manpower and infrastructure
+
+The plan is `docs/phase4-plan.md`; where it and this section differ, this
+section holds. Stages B (strategic resources) and C (supply) get their own
+sections when they start.
+
+**With the `economy` setting off, everything behaves exactly as before
+stage A**: the same turn files byte for byte, the same briefing texts and the
+same orders schema. Every key this section adds to a file is written only
+when economy is on. A run's copy of the catalog does change (it gains the
+`buildings` section, the unit `manpower` values and the economy rules), but
+nothing reads them with economy off.
+
+### 10.1 Settings
+
+```python
+@dataclass
+class Settings:
+    ...                           # existing fields unchanged
+    economy: bool = False         # phase 4: manpower, buildings, rail
+    starting_manpower: int = 60
+```
+
+`to_dict` writes `"economy": true` and `starting_manpower` only when economy
+is on. `from_dict` reads both when present (economy defaults to false, so
+every older manifest reads as economy off).
+
+With economy on, **no unit cap applies**: builds are limited by points, men
+and city capacity only. `unit_cap` stays in `Settings` and still applies in
+economy-off games. `setup.py` keeps using `unit_cap` to size and check the
+starting force in both modes, so an economy game starts with the same army as
+an economy-off game.
+
+### 10.2 Catalog
+
+- Unit types gain an optional `manpower` (whole number, 0 or more, default
+  0). `UnitType.to_dict` writes it only when above 0. Values: infantry 10,
+  cavalry 8, artillery 6, tank 6.
+- A new optional top-level section, `buildings` (default `{}`):
+
+```json
+"buildings": {
+  "factory": {"name": "Factory", "cost": 40, "build_turns": 4, "max_level": 2,
+              "production_per_level": 2, "on_capture": "lose_level"},
+  "fort":    {"name": "Fort", "cost": 20, "build_turns": 2, "max_level": 2,
+              "defense_mult_per_level": 1.2, "on_capture": "destroy"},
+  "rail":    {"name": "Rail", "cost": 10, "build_turns": 1, "max_level": 1,
+              "on_capture": "keep"}
+}
+```
+
+  `name`, `cost` (0 or more), `build_turns` (1 or more), `max_level`
+  (1 or more) and `on_capture` (`destroy`, `lose_level` or `keep`) are
+  required. `production_per_level` (whole number, default 0) and
+  `defense_mult_per_level` (number above 0, default 1.0) are optional.
+  Unknown keys are rejected so typos show up. `Catalog.to_dict` writes the
+  section only when it is not empty. The engine knows the three kinds by
+  their effect fields, not by name, except rail: the kind with the id `rail`
+  is the one rail moves use.
+- New rules, optional in a catalog, read with `Catalog.rule`
+  (`ECONOMY_RULE_DEFAULTS` in `model.py`), all whole numbers 0 or more:
+
+| Rule | Default | Meaning |
+|---|---|---|
+| `recovery_manpower_per_strength` | 1 | Men paid per point of strength regained in recovery |
+| `rail_moves_per_turn` | 4 | Units a nation may move by rail in one turn |
+| `manpower_default_capital` | 3 | A capital's men per turn when its map record has no `manpower` |
+| `manpower_default_city` | 2 | The same for a city that is not a capital |
+| `manpower_default` | 1 | The same for any other region |
+
+  `data/catalog.json` gains these rules, the `buildings` section and the
+  unit `manpower` values.
+
+```python
+@dataclass
+class BuildingType:
+    id: str; name: str; cost: int; build_turns: int; max_level: int
+    on_capture: str                       # "destroy" | "lose_level" | "keep"
+    production_per_level: int = 0
+    defense_mult_per_level: float = 1.0
+
+@dataclass
+class Catalog:
+    ...                                   # existing fields unchanged
+    buildings: dict[str, BuildingType] = field(default_factory=dict)
+
+def region_manpower(game_map: GameMap, catalog: Catalog, region_id: str) -> int: ...
+    # resources["manpower"] when the region has the key, otherwise the
+    # default rule for a capital, a city or any other region.
+def fort_multiplier(catalog: Catalog, buildings: dict[str, int]) -> float: ...
+    # The product over the region's building kinds of
+    # defense_mult_per_level ** level (1.0 for none). `buildings` is one
+    # region's {kind: level}.
+def factory_production(catalog: Catalog, buildings: dict[str, int]) -> int: ...
+    # The sum over the region's kinds of production_per_level * level.
+```
+
+### 10.3 Map
+
+A region's men come from `resources.manpower` (the field already accepts any
+key with a whole number 0 or more). `generate_map` gains
+`economy: bool = False`. With `economy=False` the map is byte for byte as
+before. With `economy=True` every region gets `resources.manpower`: 3 for a
+capital, 2 for another city, 1 otherwise. Stage A draws nothing random; the
+seed string `"mapgen-eco:{seed}:{regions}"` is reserved for stage B's
+deposits, so stage A maps keep their bytes when stage B lands.
+
+### 10.4 State
+
+```python
+@dataclass
+class NationState:
+    production_points: int
+    income: int = 0
+    manpower: int | None = None           # None when economy is off
+    manpower_income: int | None = None
+
+@dataclass
+class ConstructionItem:
+    nation: str; building: str; region: str; turns_left: int
+
+@dataclass
+class GameState:
+    ...                                   # existing fields unchanged
+    economy: bool = False                 # whether the economy keys are written
+    buildings: dict[str, dict[str, int]] = field(default_factory=dict)
+        # region id -> {building kind: level}; only levels above 0, and only
+        # regions with a building
+    construction_queue: list[ConstructionItem] = field(default_factory=list)
+```
+
+- `NationState.to_dict` writes `manpower` and `manpower_income` only when
+  they are not `None`.
+- `GameState.to_dict` writes `buildings` (regions in id order, kinds in id
+  order) and `construction_queue` (queue order) only when `economy` is true.
+  `from_dict` sets `economy` true when the `buildings` key is present.
+  `copy()` copies all three.
+- `setup.initial_state` with economy on: each nation starts with
+  `manpower = settings.starting_manpower` and `manpower_income = 0` (as
+  `income` is 0 on turn 0), `economy = True`, no buildings and an empty
+  construction queue.
+- A building belongs to the region, not to a nation: it serves whoever holds
+  the region.
+
+In the turn file, economy on:
+
+```json
+"nations": {"ardenia": {"production_points": 23, "income": 31,
+                        "manpower": 52, "manpower_income": 19}},
+"buildings": {"r05": {"factory": 1, "rail": 1}, "r09": {"fort": 2}},
+"construction_queue": [
+  {"nation": "ardenia", "building": "factory", "region": "r05", "turns_left": 3}
+]
+```
+
+### 10.5 Orders
+
+```json
+"construct": [{"building": "factory", "region": "r05"}]
+```
+
+- `ValidOrders` gains `construct: list[tuple[str, str]]` (building kind,
+  region), in the order given, default empty.
+- `orders_schema(fog: bool, economy: bool = False)`. With economy on the
+  schema gains a required `construct` property: an array of objects
+  `{"building": string, "region": string}` (`additionalProperties: false`,
+  both required), with no length, count or range keywords. With economy off
+  the schema is exactly as before. The Claude and Ollama leaders and
+  `leaders/tools.py` pass `static.get("economy", False)`. A missing or `null`
+  `construct` in a raw reply means none, and `submit_orders` shape recovery
+  parses it when sent as a string, like the other array sections.
+- **Spending order.** The engine pays builds, then recon, then
+  constructions, and validation checks points in that same order: each
+  accepted item lowers what is left for the next.
+- **Builds, economy on:** a unit costs its `manpower` in men as well as its
+  points, checked in order with the points (a build with `count` 3 that can
+  pay for 2 accepts 2 and rejects 1, whichever runs short). The unit cap
+  check is not made.
+- **A construct item is rejected when:** it is not an object with string
+  `building` and `region`; the building kind is unknown; the region is not
+  the nation's; the region already has a construction in the queue, or an
+  earlier item of this same orders object for the region (one construction
+  per region at a time, of any kind); the region's level of that kind is at
+  `max_level`; the points left are too few. The rejection's `order` is the
+  item.
+- **Economy off:** a `construct` section that is present and not empty is
+  rejected as a whole, with a reason, as `recon` is without fog.
+- Men and points are never refunded: not for `build_lost`, not for
+  `construction_lost`.
+
+### 10.6 Turn resolution, economy on
+
+Changes to section 5. With economy off none of these happen.
+
+1. **Apply orders.** `build_started` gains `manpower` (men paid, per unit),
+   and the men are taken with the points. After recon, each construction is
+   paid and added to the end of `construction_queue` with `turns_left` =
+   `build_turns` (`construction_started`).
+2. **Rail moves (new step, after step 1 and before movement).** For each
+   nation in sorted order, its units in unit-id order: a unit qualifies when
+   its order is `move`, it stands in a region its nation owns that has rail,
+   and its target is a different region its nation owns that has rail and is
+   reachable from the unit's region through regions its nation owns that
+   have rail (neighbour steps; rivers do not matter). It moves straight to
+   the target if the target holds fewer units than its capacity at that
+   moment, until the nation has moved `rail_moves_per_turn` units. Its order
+   becomes `hold`, so the movement ticks leave it in place; it can still
+   defend. A qualifying unit that does not fit, or comes after the limit,
+   keeps its order and moves normally in the ticks. Events: one `rail_move`
+   per nation per distinct (from, to), `units` sorted by id, ordered by
+   their first unit id. `run_movement_phase`'s signature is unchanged.
+3. **Movement and combat.** Unchanged, except: in an assault, the defender's
+   power is also multiplied by `fort_multiplier` of the assaulted region's
+   buildings at the start of the tick, after the terrain `defense_mult`.
+   `resolve_battle` gains one optional parameter, `fort_mult: float = 1.0`,
+   after `river_crossers`. Clashes ignore forts.
+4. **Capture effects** happen in the movement phase as each capture is
+   applied: a construction in the queue for that region is removed
+   (`construction_lost`, right after the `capture` event), then each
+   building follows its `on_capture`: `destroy` removes it, `lose_level`
+   lowers it by one (removed at 0), `keep` leaves it. The `capture` event
+   gains `buildings_lost`, `{kind: levels lost}` sorted by kind, only when
+   something was destroyed or lowered. A capture with no buildings or only
+   kept ones has no `buildings_lost` key.
+5. **Recovery.** As today, each eligible unit in unit-id order regains
+   `g = min(recovery_per_turn, max_strength - strength)`, but it pays for it
+   from its nation's pool. In tenths of strength: `t = round(g * 10)`, and
+   regaining `t` tenths costs `ceil(t * r / 10)` men, where
+   `r = recovery_manpower_per_strength`, computed in whole numbers as
+   `(t * r + 9) // 10`. If the pool can pay that, the unit regains `t`
+   tenths. If not, it regains the largest `t' < t` whose cost the pool can
+   pay (`t' = (pool * 10) // r`, which is 0 for an empty pool), and pays
+   that cost. With `r` 0 recovery is free. Example with `r` 1 and a
+   recovery of 1.0: a unit at 6.5 of 10 regains 1.0 for 1 man; a unit at
+   9.5 regains 0.5 for 1 man; with the pool at 0 neither regains anything.
+   One `recovery` event per nation that paid any men: `nation`, `strength`
+   (total regained, 1 decimal) and `manpower` (men paid).
+6. **Production.** Units as today. Then the construction queue, in queue
+   order: each item counts down by one (items queued this turn included).
+   At zero the region's level of that kind goes up by one
+   (`construction_done`, with the new `level`) and the item leaves the
+   queue. A construction whose region its nation no longer owns cannot be
+   in the queue here, because capture removed it.
+7. **Income.** Points: the sum over held regions of `resources.production`
+   plus `factory_production` of the region's buildings. Men: the sum over
+   held regions of `region_manpower`. Both are added to the pools and stored
+   in `income` and `manpower_income`. The `income` event gains `manpower`.
+
+New events (section 3.5), economy on only:
+
+| Type | Fields |
+|---|---|
+| `construction_started` | `nation`, `building`, `region`, `cost` |
+| `rail_move` | `nation`, `units` (ids), `from`, `to` |
+| `construction_lost` | `nation`, `building`, `region` |
+| `recovery` | `nation`, `strength`, `manpower` |
+| `construction_done` | `nation`, `building`, `region`, `level` |
+
+Changed events: `build_started` gains `manpower`; `capture` gains
+`buildings_lost` (as above); `income` gains `manpower`. In step 1 a nation's
+events run `order_set`, `build_started`, `recon`, then
+`construction_started`, before the next nation's.
+
+### 10.7 Fog
+
+With fog and economy on, each nation's beliefs gain `buildings`:
+
+```json
+"buildings": [
+  {"region": "r21", "buildings": {"fort": 2}, "seen_turn": 7}
+]
+```
+
+- Sorted by region id, for regions the nation does not own. For a region
+  visible now: an entry with what is there now and `seen_turn` = this
+  state's turn, or no entry when there is nothing. For a region not visible
+  now: the previous entry, unchanged, unless the region is now the nation's
+  or `state.turn - seen_turn > memory_turns`.
+- The key is absent with economy off, so economy-off beliefs keep their
+  bytes. A nation always knows its own regions' buildings, from `state`.
+- Enemy `manpower` is hidden, as enemy points are.
+  `update_beliefs` takes the economy flag from its `settings` argument; its
+  signature is unchanged.
+
+### 10.8 Briefing
+
+`Briefing.static`, keys added or changed (every new key below is present
+only with economy on, except `economy` itself):
+
+- `economy`: bool, always present, after `memory`.
+- `settings.unit_cap`: `None` with economy on.
+- `rules`: with economy on, the five economy rules, defaults filled in;
+  with economy off they are left out even if the catalog has them.
+- `unit_types[x].manpower`: men per unit.
+- `buildings`: `{kind: {"name", "cost", "build_turns", "max_level",
+  "on_capture", "production_per_level", "defense_mult_per_level"}}`, ordered
+  by cost then id.
+- `regions[x].manpower`: the region's men per turn (`region_manpower`).
+
+`Briefing.situation`:
+
+- `economy`: bool, always present.
+- `unit_cap`: `None` with economy on.
+- `nations[x]` gains `manpower` (`None` for the enemy with fog on) and
+  `manpower_income` (public, computed from the regions held, like
+  `income`). `income` adds `factory_production` of the buildings the nation
+  knows of in those regions.
+- `buildings`: `{region id: {kind: level}}`, regions in id order, for every
+  region whose buildings the nation knows: all of its own; every enemy
+  region with fog off; with fog on, the enemy regions in its beliefs.
+- `buildings_seen`: `{region id: seen_turn}` for the enemy entries taken
+  from beliefs (fog on); `{}` otherwise.
+- `construction_queue`: `[{"building", "region", "turns_left", "ready_turn",
+  "level"}]`, this nation's queue in order; `ready_turn` as for
+  `build_queue`, `level` the level it will reach.
+
+Text, economy on:
+
+- Static: unit costs show men; a BUILDINGS table (cost, turns, effect,
+  levels, what capture does); one rail rule line; one recovery line saying
+  what men it costs; each region's `men` in the MAP list; the unit cap is
+  not mentioned.
+- Situation: an `ECONOMY` line (`Points 34 (+37). Men 52 (+19).`), the
+  construction queue, buildings on each region line the nation knows
+  (`fort 2`, `factory 1`, `rail`, with `seen turn N` for an old sighting),
+  no unit cap line. Own `construction_done`, `construction_lost`,
+  `rail_move` and `recovery` events appear in last turn's events, and a
+  capture's `buildings_lost` is named.
+- The orders section shows the `construct` format.
+- An economy-off briefing is byte-identical to before.
+
+### 10.9 Command line and runner
+
+`run` and `mapgen` gain `--no-economy`. Without it a new game has economy on
+and its map is generated with `economy=True`. With it the game and the map
+are exactly as before stage A. `resume` reads the settings from the
+manifest.
+
+### 10.10 Scripted leaders
+
+They read only the briefing. With economy on they read `unit_cap` as
+`None` (no cap), respect the men left when buying units, and spend points
+their unit builds cannot use (no men, no room) on buildings by strategy:
+turtles build forts on the front and around the capital, balanced leaders
+build factories inland and rail between the capital and the front,
+aggressors build little but rail. They send reserves to a threatened front
+region by rail. Their attack odds include the fort multiplier of a region
+whose buildings they know.
+
+### 10.11 Viewer
+
+A small mark per building on each region (fort, factory, rail, with the
+level). An economy panel per nation: men, points, their income over time,
+and the construction queue. Rail moves are drawn as a line from origin to
+target. The viewer works unchanged on runs without the economy keys.
