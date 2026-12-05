@@ -59,6 +59,21 @@ Phase 4 stage A (economy, contracts 10.5) adds ``construct``:
 - A construct item's rejection echoes the item itself (bounded, as above).
   An unknown region gets its own reason; checks that read the queue, the
   level and the points come after the ownership check.
+
+Phase 4 stage B (oil and steel, contracts 11.4), only when
+``model.uses_resources`` is true (economy on and a map with deposits):
+
+- A build also costs its unit type's ``oil`` and ``steel`` per unit, and a
+  construction its building's, checked in order with points and men: each
+  accepted item lowers the stock left for the next (builds, then
+  constructions; recon costs neither). A count that can pay for fewer units
+  accepts what it can.
+- A rejection names the first of points, men, oil and steel that the next
+  unit could not pay for: "not enough oil (needs 2, has 1)", where "needs" is
+  one unit's or one level's cost and "has" what is left after the accepted
+  part. The points and men reasons are stage A's.
+- Without resources in play the catalog's oil and steel are ignored, so a
+  stage A game gives the same results and reasons as before.
 """
 
 from __future__ import annotations
@@ -68,7 +83,15 @@ import math
 import re
 from dataclasses import dataclass, field
 
-from .model import Catalog, GameMap, GameState, Settings, UnitOrder, unit_sort_key
+from .model import (
+    Catalog,
+    GameMap,
+    GameState,
+    Settings,
+    UnitOrder,
+    unit_sort_key,
+    uses_resources,
+)
 
 COMMENTARY_LIMIT = 500
 MESSAGE_LIMIT = 1000
@@ -380,9 +403,10 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
     valid.unit_orders = {uid: assigned[uid]
                          for uid in sorted(assigned, key=unit_sort_key)}
 
+    resources = uses_resources(game_map, settings)    # stage B: oil and steel
     for item in builds or []:
         _check_build(state, game_map, catalog, settings, nation_id, item,
-                     valid.builds, reject)
+                     valid.builds, reject, resources)
 
     # Recon after builds: each mission is paid from the points they left.
     for item in recon or []:
@@ -395,7 +419,8 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                f"{NO_ECONOMY_REASON}; the whole construct section was ignored")
     elif construct:
         for item in construct:
-            _check_construct(state, game_map, catalog, nation_id, item, valid, reject)
+            _check_construct(state, game_map, catalog, nation_id, item, valid, reject,
+                             resources)
 
     valid.message = _check_message(settings, raw.get("message"), reject)
     valid.commentary = (commentary or "").strip()[:COMMENTARY_LIMIT]
@@ -462,7 +487,8 @@ def _check_unit_order(state: GameState, game_map: GameMap, nation_id: str,
 
 def _check_build(state: GameState, game_map: GameMap, catalog: Catalog,
                  settings: Settings, nation_id: str, item: object,
-                 accepted: list[tuple[str, str]], reject) -> None:
+                 accepted: list[tuple[str, str]], reject,
+                 resources: bool = False) -> None:
     if not isinstance(item, dict):
         reject({"builds": [_echo(item)]}, "each build must be an object with unit_type, region "
                             f"and count, got {_kind(item)}")
@@ -510,16 +536,29 @@ def _check_build(state: GameState, game_map: GameMap, catalog: Catalog,
             - sum(catalog.units[t].manpower for t, _ in accepted)
         by_points = count if cost <= 0 else max(0, points_left) // cost
         by_men = count if men <= 0 else max(0, men_left) // men
-        take = min(count, by_points, by_men)
+        limits = [by_points, by_men]
+        stock: list[tuple[int, int]] = []
+        if resources:
+            # Stage B: oil and steel too, per unit (contracts 11.4).
+            stock = _stock_left(nation, catalog.units[unit_type],
+                                sum(catalog.units[t].oil for t, _ in accepted),
+                                sum(catalog.units[t].steel for t, _ in accepted))
+            limits += [count if needs <= 0 else max(0, left) // needs
+                       for needs, left in stock]
+        take = min([count] + limits)
         accepted.extend((unit_type, region_id) for _ in range(take))
         if take == count:
             return
-        if by_points <= by_men:
+        short = limits.index(take)    # the first of points, men, oil, steel to run out
+        if short == 0:
             reason = (f"not enough production points: {unit_type} costs {cost}, "
                       f"you have {max(0, points_left - take * cost)} left")
-        else:
+        elif short == 1:
             reason = (f"not enough men: {unit_type} needs {men}, "
                       f"you have {max(0, men_left - take * men)} left")
+        else:
+            needs, left = stock[short - 2]
+            reason = _resource_reason(("oil", "steel")[short - 2], needs, left - take * needs)
         reject(narrowed(count - take), reason)
         return
     used = (len(state.units_of(nation_id))
@@ -582,10 +621,13 @@ def _check_recon(state: GameState, game_map: GameMap, catalog: Catalog,
 
 
 def _check_construct(state: GameState, game_map: GameMap, catalog: Catalog,
-                     nation_id: str, item: object, valid: ValidOrders, reject) -> None:
+                     nation_id: str, item: object, valid: ValidOrders, reject,
+                     resources: bool = False) -> None:
     """One construct item (contracts 10.5), economy on. Shape, kind and
     ownership are checked before the queue, the level and the points, so a
-    reason never tells anything about a region that is not the nation's."""
+    reason never tells anything about a region that is not the nation's.
+    With resources in play, oil and then steel are checked after the points
+    (contracts 11.4)."""
     if not isinstance(item, dict):
         reject({"construct": [_echo(item)]},
                "each construction must be an object with a building and a region, such as "
@@ -632,7 +674,31 @@ def _check_construct(state: GameState, game_map: GameMap, catalog: Catalog,
         reject(shown, f"not enough production points: a {building_id} costs {building.cost}, "
                       f"you have {max(0, points_left)} left after builds and recon")
         return
+    if resources:
+        spent_oil = (sum(catalog.units[t].oil for t, _ in valid.builds)
+                     + sum(catalog.buildings[b].oil for b, _ in valid.construct))
+        spent_steel = (sum(catalog.units[t].steel for t, _ in valid.builds)
+                       + sum(catalog.buildings[b].steel for b, _ in valid.construct))
+        for name, (needs, left) in zip(("oil", "steel"),
+                                       _stock_left(nation, building, spent_oil, spent_steel)):
+            if needs > 0 and left < needs:
+                reject(shown, _resource_reason(name, needs, left))
+                return
     valid.construct.append((building_id, region_id))
+
+
+def _stock_left(nation, kind, spent_oil: int, spent_steel: int) -> list[tuple[int, int]]:
+    """``[(oil needed, oil left), (steel needed, steel left)]`` for one unit or
+    one level of ``kind``, after what the accepted items spent (stage B). A
+    stockpile that is missing counts as empty."""
+    oil = (nation.oil or 0) if nation is not None else 0
+    steel = (nation.steel or 0) if nation is not None else 0
+    return [(int(kind.oil), oil - spent_oil), (int(kind.steel), steel - spent_steel)]
+
+
+def _resource_reason(name: str, needs: int, left: int) -> str:
+    """The reason for a resource that ran short (contracts 11.4)."""
+    return f"not enough {name} (needs {needs}, has {max(0, left)})"
 
 
 def _check_message(settings: Settings, message: object, reject) -> str | None:

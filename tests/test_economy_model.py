@@ -248,7 +248,7 @@ def test_generate_map_economy_off_is_identical(seed, geography):
 
 @pytest.mark.parametrize("geography", [False, True])
 @pytest.mark.parametrize("seed", [1, 7, 42])
-def test_generate_map_economy_only_adds_manpower(seed, geography):
+def test_generate_map_economy_only_adds_manpower_and_deposits(seed, geography):
     base = generate_map(seed, 30, geography=geography).to_dict()
     eco = generate_map(seed, 30, geography=geography, economy=True)
     capitals = {n.capital for n in eco.nations}
@@ -258,6 +258,8 @@ def test_generate_map_economy_only_adds_manpower(seed, geography):
     data = eco.to_dict()
     for record in data["regions"]:
         del record["resources"]["manpower"]
+        record["resources"].pop("oil", None)
+        record["resources"].pop("steel", None)
     assert dumps(data) == dumps(base)
     GameMap.from_dict(eco.to_dict()).validate()
 

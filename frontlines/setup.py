@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .model import Catalog, GameMap, GameState, NationState, Settings, add_months
+from .model import Catalog, GameMap, GameState, NationState, Settings, add_months, uses_resources
 
 # The default deployment: the capital garrison is all infantry, and the field
 # force cycles through FIELD_MIX so both sides start with a few guns, horse
@@ -52,6 +52,13 @@ def initial_state(game_map: GameMap, catalog: Catalog, settings: Settings) -> Ga
         for nation in state.nations.values():
             nation.manpower = settings.starting_manpower
             nation.manpower_income = 0
+        if uses_resources(game_map, settings):
+            # Phase 4 stage B (contracts 11.3): oil and steel to spend.
+            for nation in state.nations.values():
+                nation.oil = settings.starting_oil
+                nation.steel = settings.starting_steel
+                nation.oil_income = 0
+                nation.steel_income = 0
 
     if game_map.starting_units is not None:
         _deploy_listed(state, game_map, catalog, settings)

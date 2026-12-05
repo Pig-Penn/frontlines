@@ -807,6 +807,39 @@ def _attempt_geo(rng: random.Random, n: int, width: float, height: float,
     return game_map
 
 
+def _place_deposits(game_map: GameMap, seed: int, regions: int) -> None:
+    """Oil and steel deposits (contracts 11.1), drawn from their own
+    generator after the map is final. Per nation and resource,
+    ``max(1, (regions + 6) // 12)`` deposits of 1 on its starting regions:
+    never a capital, at most one kind per region, and the first on a border
+    region when it has one free. Oil before steel, nations in id order,
+    candidates sorted by region id before each draw."""
+    rng = random.Random(f"mapgen-eco:{seed}:{regions}")
+    count = max(1, (regions + 6) // 12)
+    capitals = {nation.capital for nation in game_map.nations}
+    for resource in ("oil", "steel"):
+        for nation in sorted(game_map.nations, key=lambda n: n.id):
+            def free(border_only: bool) -> list[str]:
+                found = []
+                for rid in sorted(game_map.regions):
+                    region = game_map.regions[rid]
+                    if (region.owner != nation.id or rid in capitals
+                            or "oil" in region.resources
+                            or "steel" in region.resources):
+                        continue
+                    if border_only and not any(
+                            game_map.regions[n].owner != nation.id
+                            for n in region.neighbors):
+                        continue
+                    found.append(rid)
+                return found
+            for index in range(count):
+                candidates = free(border_only=(index == 0)) or free(False)
+                if not candidates:
+                    break
+                game_map.regions[rng.choice(candidates)].resources[resource] = 1
+
+
 # ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
@@ -821,8 +854,9 @@ def generate_map(seed: int, regions: int = 30, width: float = 1000.0,
     With ``geography`` the map is one continent in a sea, with impassable
     peaks and lakes and a few rivers (contracts section 9.7). With ``economy``
     every region also gets ``resources.manpower`` (contracts 10.3): 3 for a
-    capital, 2 for another city, 1 otherwise. Nothing is drawn at random, so
-    the map is otherwise the same as without it."""
+    capital, 2 for another city, 1 otherwise, and oil and steel deposits are
+    placed (contracts 11.1) from a separate generator, so nothing else on the
+    map changes."""
     if nations is None:
         nations = DEFAULT_NATIONS
     if len(nations) != 2:
@@ -853,6 +887,7 @@ def generate_map(seed: int, regions: int = 30, width: float = 1000.0,
             for region_id, region in result.regions.items():
                 region.resources["manpower"] = (
                     3 if region_id in capitals else 2 if region.city else 1)
+            _place_deposits(result, seed, regions)
         return result
     raise ValueError(
         f"could not generate a fair map for seed {seed} with {regions} regions "

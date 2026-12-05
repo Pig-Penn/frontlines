@@ -6,7 +6,8 @@
    "max_level": 2,
    "name": "Factory",
    "on_capture": "lose_level",
-   "production_per_level": 2
+   "production_per_level": 2,
+   "steel": 2
   },
   "fort": {
    "build_turns": 2,
@@ -81,6 +82,7 @@
    "name": "Artillery",
    "sight": 1,
    "speed": 1,
+   "steel": 1,
    "terrain_attack": {}
   },
   "cavalry": {
@@ -119,8 +121,10 @@
    "manpower": 6,
    "max_strength": 12,
    "name": "Tank",
+   "oil": 2,
    "sight": 1,
    "speed": 2,
+   "steel": 2,
    "terrain_attack": {
     "forest": 0.7,
     "hills": 0.7,

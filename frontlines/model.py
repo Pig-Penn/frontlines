@@ -101,7 +101,7 @@ ECONOMY_RULE_DEFAULTS = {
 BUILDING_CAPTURE_MODES = ("destroy", "lose_level", "keep")
 _BUILDING_KEYS = frozenset((
     "name", "cost", "build_turns", "max_level", "on_capture",
-    "production_per_level", "defense_mult_per_level",
+    "production_per_level", "defense_mult_per_level", "oil", "steel",
 ))
 
 _UNIT_ID = re.compile(r"u([0-9]+)")
@@ -610,6 +610,8 @@ class UnitType:
     terrain_attack: dict[str, float]
     sight: int = 1            # phase 2: regions seen, in steps from the unit's own
     manpower: int = 0         # phase 4: men a build costs (0 = free)
+    oil: int = 0              # phase 4 stage B: oil a build costs
+    steel: int = 0            # phase 4 stage B: steel a build costs
 
     def to_dict(self) -> dict:
         """The catalog record. The id is the key it is stored under."""
@@ -626,6 +628,10 @@ class UnitType:
         }
         if self.manpower > 0:
             data["manpower"] = self.manpower
+        if self.oil > 0:
+            data["oil"] = self.oil
+        if self.steel > 0:
+            data["steel"] = self.steel
         return data
 
     @classmethod
@@ -653,6 +659,8 @@ class UnitType:
             terrain_attack=terrain_attack,
             sight=_int(data.get("sight", 1), f"{what} sight", 0),
             manpower=_int(data.get("manpower", 0), f"{what} manpower", 0),
+            oil=_int(data.get("oil", 0), f"{what} oil", 0),
+            steel=_int(data.get("steel", 0), f"{what} steel", 0),
         )
 
 
@@ -687,6 +695,8 @@ class BuildingType:
     on_capture: str                       # "destroy" | "lose_level" | "keep"
     production_per_level: int = 0
     defense_mult_per_level: float = 1.0
+    oil: int = 0                          # phase 4 stage B: oil one construction costs
+    steel: int = 0
 
     def to_dict(self) -> dict:
         """The catalog record. The id is the key it is stored under."""
@@ -701,6 +711,10 @@ class BuildingType:
             data["production_per_level"] = self.production_per_level
         if self.defense_mult_per_level != 1.0:
             data["defense_mult_per_level"] = self.defense_mult_per_level
+        if self.oil > 0:
+            data["oil"] = self.oil
+        if self.steel > 0:
+            data["steel"] = self.steel
         return data
 
     @classmethod
@@ -730,6 +744,8 @@ class BuildingType:
             production_per_level=_int(
                 data.get("production_per_level", 0), f"{what} production_per_level", 0),
             defense_mult_per_level=defense,
+            oil=_int(data.get("oil", 0), f"{what} oil", 0),
+            steel=_int(data.get("steel", 0), f"{what} steel", 0),
         )
 
 
@@ -838,6 +854,8 @@ class Settings:
     memory: bool = False      # phase 3: documents kept across turns, the tool loop
     economy: bool = False     # phase 4: manpower, buildings, rail
     starting_manpower: int = 60
+    starting_oil: int = 4         # phase 4 stage B: written with the economy
+    starting_steel: int = 4
 
     def to_dict(self) -> dict:
         data = {
@@ -859,6 +877,8 @@ class Settings:
         if self.economy:
             data["economy"] = True
             data["starting_manpower"] = self.starting_manpower
+            data["starting_oil"] = self.starting_oil
+            data["starting_steel"] = self.starting_steel
         return data
 
     @classmethod
@@ -891,6 +911,12 @@ class Settings:
         if "starting_manpower" in data:
             settings.starting_manpower = _int(
                 data["starting_manpower"], "settings starting_manpower", 0)
+        if "starting_oil" in data:
+            settings.starting_oil = _int(
+                data["starting_oil"], "settings starting_oil", 0)
+        if "starting_steel" in data:
+            settings.starting_steel = _int(
+                data["starting_steel"], "settings starting_steel", 0)
         return settings
 
 
@@ -1001,12 +1027,23 @@ class ConstructionItem:
         )
 
 
+def _opt_int(data: dict, key: str, what: str, minimum: int | None = None) -> int | None:
+    """An optional whole number: ``None`` when the key is absent or null."""
+    if data.get(key) is None:
+        return None
+    return _int(data[key], f"{what} {key}", minimum)
+
+
 @dataclass
 class NationState:
     production_points: int
     income: int = 0
     manpower: int | None = None           # phase 4: None when economy is off
     manpower_income: int | None = None
+    oil: int | None = None                # phase 4 stage B: None unless resources are in play
+    steel: int | None = None
+    oil_income: int | None = None
+    steel_income: int | None = None
 
     def to_dict(self) -> dict:
         data = {"production_points": self.production_points, "income": self.income}
@@ -1014,6 +1051,9 @@ class NationState:
             data["manpower"] = self.manpower
         if self.manpower_income is not None:
             data["manpower_income"] = self.manpower_income
+        for key in ("oil", "steel", "oil_income", "steel_income"):
+            if getattr(self, key) is not None:
+                data[key] = getattr(self, key)
         return data
 
     @classmethod
@@ -1029,6 +1069,10 @@ class NationState:
             manpower_income=(None if data.get("manpower_income") is None
                              else _int(data["manpower_income"],
                                        f"{what} manpower_income")),
+            oil=_opt_int(data, "oil", what, 0),
+            steel=_opt_int(data, "steel", what, 0),
+            oil_income=_opt_int(data, "oil_income", what),
+            steel_income=_opt_int(data, "steel_income", what),
         )
 
 
@@ -1213,6 +1257,15 @@ def region_manpower(game_map: GameMap, catalog: Catalog, region_id: str) -> int:
     if region.city:
         return catalog.rule("manpower_default_city")
     return catalog.rule("manpower_default")
+
+
+def uses_resources(game_map: GameMap, settings: Settings) -> bool:
+    """Whether oil and steel are in play (contracts 11): the economy is on
+    and some region has an ``oil`` or ``steel`` deposit."""
+    if not settings.economy:
+        return False
+    return any("oil" in region.resources or "steel" in region.resources
+               for region in game_map.regions.values())
 
 
 def fort_multiplier(catalog: Catalog, buildings: dict[str, int]) -> float:

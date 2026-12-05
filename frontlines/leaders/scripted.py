@@ -131,6 +131,34 @@ and every decision (and random draw) is exactly as before.
 - Attack odds multiply the defenders' power by the fort multiplier
   (``defense_mult_per_level ** level`` over the kinds in the static
   ``buildings`` table) of a target whose buildings the situation shows.
+
+Oil and steel (phase 4 stage B, contracts 11.8). Only when the economy is on
+and ``static["resources"]`` is true; otherwise nothing below runs and every
+decision (and random draw) is exactly as in stage A. Costs come from the
+static ``unit_types[x]`` and ``buildings[x]`` ``oil``/``steel``, deposits from
+``regions[x]`` ``oil``/``steel``, stockpiles from the nation's ``oil`` and
+``steel`` in the situation; a missing key reads as 0.
+
+- Builds: oil and steel are counted down per unit like men. The type is drawn
+  only among the types the men, oil and steel left can all pay for, and builds
+  stop when there are none. Like men, being short of them is not being short
+  of money.
+- Constructions are paid from the oil and steel the builds left (a factory
+  costs steel); an item they cannot pay is skipped, as one the points cannot.
+- Deposits (a region's ``oil + steel``):
+  - Attack targets: a deposit region's believed defence counts for
+    ``1 / (1 + DEPOSIT_TARGET_DISCOUNT * deposit)`` of itself, and its
+    distance to the enemy capital as ``DEPOSIT_TARGET_HOPS`` hop less (but
+    never less than 1, so never level with the capital), in both target
+    orders (distance first, or weakness first). Ties go to the larger
+    deposit, then by id as before.
+  - Defenders: when reserves reinforce, an own region's need
+    ``(threat + 1) / (defence + 1)`` is multiplied by
+    ``1 + DEPOSIT_THREAT_WEIGHT * deposit``. The threat itself (and so which
+    regions count as threatened, and who holds the border) is unchanged.
+  - Turtle forts: border regions with a deposit come first in its wish list
+    (most threatened first among them), then the other border regions as
+    before, then the capital and its neighbours.
 """
 
 from __future__ import annotations
@@ -146,6 +174,11 @@ from ..workspace import DEFAULT_DOC_MAX_CHARS, DEFAULT_DOC_MAX_COUNT
 from .base import LeaderResult
 
 STRATEGIES = ("aggressor", "balanced", "turtle")
+
+# Oil and steel (contracts 11.8): how much a deposit is worth to the planner.
+DEPOSIT_TARGET_DISCOUNT = 0.5   # a deposit target's defence counts 1 / (1 + 0.5 * deposit)
+DEPOSIT_TARGET_HOPS = 1         # ... and it counts as this many hops nearer the enemy capital
+DEPOSIT_THREAT_WEIGHT = 0.5     # an own region's reinforcement need, times 1 + 0.5 * deposit
 
 
 @dataclass(frozen=True)
@@ -418,6 +451,11 @@ class _Planner:
             self.railed = {r for r in self.my_regions
                            if (self.known_buildings.get(r) or {}).get("rail", 0) > 0}
 
+        # Oil and steel (contracts 11.8); read only when they are in play.
+        self.resources = self.economy and bool(static.get("resources"))
+        self.oil_left = 0
+        self.steel_left = 0
+
     # -- beliefs (fog of war) -----------------------------------------------
 
     def _believed_enemy_units(self) -> list[dict]:
@@ -688,7 +726,16 @@ class _Planner:
             theirs = nations.get(self.enemy, {}).get("strength", 0)
         return mine >= self.style.advantage * max(theirs, 0.1)
 
-    def _attack(self, free: set[str]) -> None:
+    def _deposit(self, region_id: str) -> int:
+        """The oil and steel a region yields a turn (contracts 11.7); 0 when
+        resources are not in play."""
+        if not self.resources:
+            return 0
+        info = self.regions.get(region_id) or {}
+        return int(info.get("oil", 0) or 0) + int(info.get("steel", 0) or 0)
+
+    def _attack_targets(self) -> list[str]:
+        """Enemy regions next to the border, in the order attacks are tried."""
         targets = sorted({n for r in self.border for n in self.regions[r]["neighbors"]
                           if n in self.enemy_regions})
         if self.style.retake_only:
@@ -700,11 +747,27 @@ class _Planner:
         def weakness(t: str) -> float:
             return sum(self._defense_value(u, t) for u in self.enemy_in.get(t, []))
 
-        if toward_capital:
+        if self.resources:
+            # Deposits make a target worth more (contracts 11.8).
+            def key(t: str) -> tuple:
+                deposit = self._deposit(t)
+                weak = weakness(t) / (1 + DEPOSIT_TARGET_DISCOUNT * deposit)
+                dist = self.dist_enemy_capital.get(t, 99)
+                if deposit > 0 and dist > 1:
+                    # Never level with the enemy capital itself.
+                    dist = max(1, dist - DEPOSIT_TARGET_HOPS)
+                if toward_capital:
+                    return (dist, weak, -deposit, t)
+                return (weak, dist, -deposit, t)
+            targets.sort(key=key)
+        elif toward_capital:
             targets.sort(key=lambda t: (self.dist_enemy_capital.get(t, 99), weakness(t), t))
         else:
             targets.sort(key=lambda t: (weakness(t), self.dist_enemy_capital.get(t, 99), t))
+        return targets
 
+    def _attack(self, free: set[str]) -> None:
+        targets = self._attack_targets()
         best = None   # (odds, target, force) of the best jammed attack not made
         for target in targets:
             origins = [n for n in self.regions[target]["neighbors"]
@@ -823,11 +886,14 @@ class _Planner:
                           for uid in self.mine_in.get(r, []))
                    for r in threatened}
         threat = {r: self._enemy_threat(r) for r in threatened}
+        # A deposit makes a region more worth defending (contracts 11.8);
+        # 1 for every region when resources are not in play.
+        weight = {r: 1 + DEPOSIT_THREAT_WEIGHT * self._deposit(r) for r in threatened}
         for uid in ids:
             here = self.units[uid]["region"]
 
             def need(r: str) -> tuple:
-                return (-(threat[r] + 1) / (defense[r] + 1),
+                return (-(threat[r] + 1) * weight[r] / (defense[r] + 1),
                         self.dist_my_capital.get(r, 99), r)
 
             options = sorted((r for r in threatened if r == here or self._room(r) > 0), key=need)
@@ -903,6 +969,10 @@ class _Planner:
         men = 0
         if self.economy:
             men = sit["nations"].get(self.me, {}).get("manpower") or 0
+        oil = steel = 0
+        if self.resources:
+            oil = sit["nations"].get(self.me, {}).get("oil") or 0
+            steel = sit["nations"].get(self.me, {}).get("steel") or 0
         queued_in: dict[str, int] = {}
         for item in sit["build_queue"]:
             queued_in[item["region"]] = queued_in.get(item["region"], 0) + 1
@@ -920,8 +990,13 @@ class _Planner:
                 break
             options = pool
             if self.economy:
-                # Men are a limit like city room, not like money (10.10).
+                # Men are a limit like city room, not like money (10.10), and
+                # so are oil and steel (11.8).
                 options = [(t, w) for t, w in pool if self._men_cost(t) <= men]
+                if self.resources:
+                    options = [(t, w) for t, w in options
+                               if self._resource_cost(self.types[t], "oil") <= oil
+                               and self._resource_cost(self.types[t], "steel") <= steel]
                 if not options:
                     break
             choice = self._weighted(options)
@@ -939,11 +1014,16 @@ class _Planner:
             points -= cost
             if self.economy:
                 men -= self._men_cost(choice)
+            if self.resources:
+                oil -= self._resource_cost(self.types[choice], "oil")
+                steel -= self._resource_cost(self.types[choice], "steel")
             room -= 1
             space[city] -= 1
             bought.append((choice, city))
         self.points_left = points
         self.men_left = men
+        self.oil_left = oil
+        self.steel_left = steel
         merged: list[dict] = []
         for unit_type, city in bought:
             if merged and merged[-1]["unit_type"] == unit_type and merged[-1]["region"] == city:
@@ -971,6 +1051,14 @@ class _Planner:
 
     def _men_cost(self, unit_type: str) -> int:
         return int(self.types[unit_type].get("manpower", 0) or 0)
+
+    @staticmethod
+    def _resource_cost(info, resource: str) -> int:
+        """The ``oil`` or ``steel`` a unit type or building kind costs, from
+        its static table entry (contracts 11.7); 0 when it has none."""
+        if not isinstance(info, dict):
+            return 0
+        return int(info.get(resource, 0) or 0)
 
     # -- buildings (economy) ------------------------------------------------
 
@@ -1022,6 +1110,10 @@ class _Planner:
         main = self._main_front()
         if self.strategy == "turtle":
             regions = list(by_threat)
+            if self.resources:
+                # Deposit regions on the border first (contracts 11.8).
+                regions = ([r for r in by_threat if self._deposit(r) > 0]
+                           + [r for r in by_threat if self._deposit(r) <= 0])
             if self.owners.get(self.my_capital) == self.me:
                 regions.append(self.my_capital)
                 regions += sorted(n for n in self.regions[self.my_capital]["neighbors"]
@@ -1053,6 +1145,7 @@ class _Planner:
         budget = self.points_left - spent - self._unit_reserve()
         busy = {item.get("region") for item in self.b.situation.get("construction_queue") or ()
                 if isinstance(item, dict)}
+        oil, steel = self.oil_left, self.steel_left   # what the builds left (11.8)
         chosen: list[tuple[str, str]] = []
         for kind, r in self._construction_wishes():
             info = self.building_types.get(kind)
@@ -1063,6 +1156,13 @@ class _Planner:
             cost = info.get("cost", 0)
             if cost > budget:
                 continue
+            if self.resources:
+                need_oil = self._resource_cost(info, "oil")
+                need_steel = self._resource_cost(info, "steel")
+                if need_oil > oil or need_steel > steel:
+                    continue
+                oil -= need_oil
+                steel -= need_steel
             budget -= cost
             busy.add(r)
             chosen.append((kind, r))

@@ -148,6 +148,21 @@ REGIONS, and this nation's own ``construction_done``, ``construction_lost``,
 ``rail_move`` and ``recovery`` events (never the enemy's) plus a capture's
 ``buildings_lost``. With the economy off both texts are exactly as before.
 
+Phase 4 stage B, oil and steel (contracts 11.7), only when
+``model.uses_resources`` is true (economy on and a map with deposits):
+``static`` gains ``resources`` (``True``, last), ``oil`` and ``steel`` on
+each ``unit_types`` and ``buildings`` entry (their costs) and on each
+``regions`` entry (its deposit, 0 for none). Every ``situation["nations"]``
+entry gains ``oil`` and ``steel`` (None for the enemy under fog) and
+``oil_income`` and ``steel_income`` (public, from the deposits of the regions
+held now); with the economy on and no deposits the four are None, and with
+the economy off they are absent. The texts gain an ``oil/steel`` column in
+the unit and building tables, ``; oil`` or ``; steel 2`` at the end of a MAP
+line with a deposit, one rule line on deposits, and oil and steel (own
+stockpiles and income, the enemy's income, and its stockpiles with fog off)
+on the ECONOMY line. A stage A economy game (no deposits) and an economy-off
+game get the same texts as before.
+
 ``past_turn_text`` renders the "last turn" part of the briefing a nation got
 for turn k+1 (rejections, events, and with fog the recon report and the
 messages) from turn file k, through the same view and the same rendering
@@ -173,6 +188,7 @@ from .model import (
     factory_production,
     region_manpower,
     unit_sort_key,
+    uses_resources,
 )
 from .orders import MESSAGE_LIMIT
 
@@ -356,6 +372,14 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
                                if item.nation == nation_id] if settings.economy else [],
     }
     economy = bool(settings.economy)
+    resources = uses_resources(game_map, settings)
+    view["resources"] = resources
+
+    def stock(nid: str) -> dict:
+        """A nation's oil and steel (stage B), None without resources."""
+        nation = state.nations[nid]
+        return {"oil": nation.oil if resources else None,
+                "steel": nation.steel if resources else None}
 
     def own_buildings(keep) -> dict:
         return {rid: dict(kinds) for rid, kinds in state.buildings.items()
@@ -368,7 +392,8 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
         for nid in sorted(state.nations):
             nations[nid] = {"production_points": state.nations[nid].production_points,
                             **totals([u for u in units if u["nation"] == nid]),
-                            "manpower": state.nations[nid].manpower if economy else None}
+                            "manpower": state.nations[nid].manpower if economy else None,
+                            **stock(nid)}
         view.update(
             units=units, nations=nations,
             visible=set(game_map.regions),
@@ -406,10 +431,12 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
         if nid == nation_id:
             nations[nid] = {"production_points": state.nations[nid].production_points,
                             **totals(mine),
-                            "manpower": state.nations[nid].manpower if economy else None}
+                            "manpower": state.nations[nid].manpower if economy else None,
+                            **stock(nid)}
         else:
+            # The enemy's stockpiles are hidden like its points (contracts 11.6).
             nations[nid] = {"production_points": None, "units": None, "strength": None,
-                            "manpower": None}
+                            "manpower": None, "oil": None, "steel": None}
 
     # Buildings: this nation's own regions exactly; enemy regions only as its
     # beliefs saw them (contracts 10.7, 10.8).
@@ -526,6 +553,7 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
     """Everything that stays the same for the whole run. Takes no state."""
     enemy_id = game_map.enemy_of(nation_id)
     economy = bool(settings.economy)
+    resources = uses_resources(game_map, settings)      # stage B: oil and steel
     capitals = {nation.capital: nation.id for nation in game_map.nations}
 
     def nation_info(nid: str) -> dict:
@@ -544,6 +572,8 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
             unit_types[unit.id]["sight"] = unit.sight
         if economy:
             unit_types[unit.id]["manpower"] = unit.manpower
+        if resources:
+            unit_types[unit.id].update(oil=unit.oil, steel=unit.steel)
     rivers = bool(game_map.rivers)
     rules = dict(catalog.rules)
     if settings.fog:
@@ -578,15 +608,21 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
                 key=_region_key)
         if economy:
             regions[region_id]["manpower"] = _whole(region_manpower(game_map, catalog, region_id))
+        if resources:
+            regions[region_id].update(oil=region.resources.get("oil", 0),
+                                      steel=region.resources.get("steel", 0))
     extra: dict = {"economy": economy}
     if economy:
         extra["buildings"] = {
             b.id: {"name": b.name, "cost": b.cost, "build_turns": b.build_turns,
                    "max_level": b.max_level, "on_capture": b.on_capture,
                    "production_per_level": b.production_per_level,
-                   "defense_mult_per_level": b.defense_mult_per_level}
+                   "defense_mult_per_level": b.defense_mult_per_level,
+                   **({"oil": b.oil, "steel": b.steel} if resources else {})}
             for b in sorted(catalog.buildings.values(), key=lambda b: (b.cost, b.id))
         }
+    if resources:
+        extra["resources"] = True
     return {
         "nation": nation_info(nation_id),
         "enemy": nation_info(enemy_id),
@@ -653,6 +689,22 @@ def _situation_dict(view: dict, game_map: GameMap, catalog: Catalog,
                                    for rid in held if rid in game_map.regions)
             if economy else None,
         }
+        if economy:
+            # Stage B (contracts 11.7): stockpiles as far as they are known,
+            # and income from the deposits held, which is public. None
+            # without resources; absent with the economy off.
+            resources = bool(view.get("resources"))
+
+            def deposits(kind: str):
+                if not resources:
+                    return None
+                return sum(game_map.regions[rid].resources.get(kind, 0)
+                           for rid in held if rid in game_map.regions)
+
+            nations[nid].update(
+                oil=nation.get("oil") if resources else None,
+                steel=nation.get("steel") if resources else None,
+                oil_income=deposits("oil"), steel_income=deposits("steel"))
 
     region_ids = sorted(owners, key=_region_key)
     lost = [rid for rid in region_ids if rid in game_map.regions
@@ -818,6 +870,7 @@ def _render_static(static: dict) -> str:
     fog = bool(static.get("fog"))
     memory = bool(static.get("memory"))
     economy = bool(static.get("economy"))
+    resources = bool(static.get("resources"))       # stage B: oil and steel
     buildings = static.get("buildings") or {}
 
     def name_of(rid: str) -> str:
@@ -930,8 +983,9 @@ def _render_static(static: dict) -> str:
     add(recovery)
     add("")
     add("BUILDING AND INCOME")
+    paid = " (points, men, oil, steel)" if resources else " (points and men)"
     add("- Builds are one-shot, only in cities you own. The full cost"
-        + (" (points and men)" if economy else "") + " is paid when the order is accepted; "
+        + (paid if economy else "") + " is paid when the order is accepted; "
         "unspent points carry over.")
     add("- A unit ordered on turn T appears in its city at the end of turn "
         "T + build_turns - 1, at full strength with a hold order, and can take orders "
@@ -941,6 +995,9 @@ def _render_static(static: dict) -> str:
     if economy:
         add("- Income: at the end of each turn you gain the production and men of every "
             "region you hold, plus its factories.")
+        if resources:
+            add("- Deposits: a MAP line ending in oil or steel yields 1 of it a turn (or the "
+                "number given) to its holder.")
         add("- Construct (BUILDINGS): one level at a time per region you own, paid when "
             "ordered; ready at the end of turn T + turns - 1. A building serves whoever holds "
             "its region; capture ends a construction.")
@@ -967,7 +1024,8 @@ def _render_static(static: dict) -> str:
     if fog:
         lines.extend(_fog_rules_lines(rules))
         if economy:
-            lines.append("- Enemy men are hidden; enemy buildings show where you see or "
+            hidden = "men, oil and steel are" if static.get("resources") else "men are"
+            lines.append(f"- Enemy {hidden} hidden; enemy buildings show where you see or "
                          "last saw them; enemy income counts only factories you know of.")
         add("")
     if memory:
@@ -975,12 +1033,13 @@ def _render_static(static: dict) -> str:
         add("")
 
     add("UNIT TYPES (strength scales a unit's power; max is full strength)")
-    head = ["type", "cost"] + (["men"] if economy else []) + [
-        "build turns", "attack", "defense", "speed"]
+    head = ["type", "cost"] + (["men"] if economy else []) + (
+        ["oil/steel"] if resources else []) + ["build turns", "attack", "defense", "speed"]
     rows = [head + (["sight"] if fog else []) + ["max", "attack multiplier by terrain"]]
     for type_id, info in units.items():
         mults = ", ".join(f"{t} {_n(m)}" for t, m in info["terrain_attack"].items())
-        row = [type_id, _n(info["cost"])] + ([_n(info.get("manpower"))] if economy else []) + [
+        row = [type_id, _n(info["cost"])] + ([_n(info.get("manpower"))] if economy else []) + (
+            [_oil_steel(info)] if resources else []) + [
             _n(info["build_turns"]), _n(info["attack"]), _n(info["defense"]), _n(info["speed"])]
         if fog:
             row.append(_n(info.get("sight")))
@@ -989,11 +1048,13 @@ def _render_static(static: dict) -> str:
     add("")
     if economy:
         add("BUILDINGS")
-        rows = [["building", "cost", "turns", "levels", "per level", "if captured"]]
+        rows = [["building", "cost"] + (["oil/steel"] if resources else [])
+                + ["turns", "levels", "per level", "if captured"]]
         for kind, info in buildings.items():
-            rows.append([kind, _n(info["cost"]), _n(info["build_turns"]),
-                         _n(info["max_level"]), _building_effect(kind, info),
-                         _ON_CAPTURE_TEXT.get(info["on_capture"], str(info["on_capture"]))])
+            rows.append([kind, _n(info["cost"])] + ([_oil_steel(info)] if resources else [])
+                        + [_n(info["build_turns"]),
+                           _n(info["max_level"]), _building_effect(kind, info),
+                           _ON_CAPTURE_TEXT.get(info["on_capture"], str(info["on_capture"]))])
         lines.extend(_table(rows))
         add("")
     add("TERRAIN")
@@ -1024,7 +1085,8 @@ def _render_static(static: dict) -> str:
             parts.append("city")
         across = set(info.get("river_neighbors") or ())
         borders = " ".join(f"~{n}" if n in across else n for n in info["neighbors"])
-        add(f"{rid} {info['name']}: {', '.join(parts)}; borders {borders}")
+        add(f"{rid} {info['name']}: {', '.join(parts)}; borders {borders}"
+            + (_deposit_text(info) if resources else ""))
     add("")
 
     move_target = regions[me["capital"]]["neighbors"][0] if regions.get(me["capital"], {}).get(
@@ -1056,7 +1118,8 @@ def _render_static(static: dict) -> str:
         "last order counts. [] changes nothing.")
     if economy:
         add("- builds: unit_type from the table, region a city you own, count how many. Builds "
-            "are checked in the order given, each spending points and men. [] builds nothing.")
+            f"are checked in the order given, each spending points and men"
+            f"{', oil and steel' if static.get('resources') else ''}. [] builds nothing.")
     else:
         add("- builds: unit_type from the table, region a city you own, count how many. Builds "
             "are checked in the order given, each spending points. [] builds nothing.")
@@ -1149,6 +1212,23 @@ def _default_men(region: dict, rules: dict):
     if region.get("city"):
         return rules.get("manpower_default_city")
     return rules.get("manpower_default")
+
+
+def _oil_steel(info: dict) -> str:
+    """The oil/steel cost column (stage B): ``2/2``, ``0/1``, or ``-`` for none."""
+    oil, steel = info.get("oil") or 0, info.get("steel") or 0
+    return f"{_n(oil)}/{_n(steel)}" if oil or steel else "-"
+
+
+def _deposit_text(region: dict) -> str:
+    """The end of a MAP line with a deposit (stage B): ``; oil``, or
+    ``; steel 2`` for one that yields more than 1."""
+    parts = []
+    for kind in ("oil", "steel"):
+        amount = region.get(kind) or 0
+        if amount > 0:
+            parts.append(kind if amount == 1 else f"{kind} {_n(amount)}")
+    return "; " + ", ".join(parts) if parts else ""
 
 
 def _fort_combat_lines(static: dict) -> list[str]:
@@ -1258,7 +1338,7 @@ def _render_situation(static: dict, sit: dict) -> str:
     economy = bool(sit.get("economy"))
     if economy or cap is None:
         if economy:
-            lines.append(_economy_line(sit, me, enemy))
+            lines.append(_economy_line(sit, me, enemy, bool(static.get("resources"))))
     elif cap["room"] >= 0:
         add(f"Unit cap {cap['cap']}: you have {cap['units']} units and {cap['queued']} "
             f"queued; you may order {cap['room']} more.")
@@ -1389,17 +1469,29 @@ def _document_lines(static: dict, documents: list) -> list[str]:
     return lines
 
 
-def _economy_line(sit: dict, me: str, enemy: str) -> str:
+def _economy_line(sit: dict, me: str, enemy: str, resources: bool = False) -> str:
     """ECONOMY (phase 4): own points and men with their income, and the
-    enemy's men as far as they are known."""
+    enemy's men as far as they are known. With resources (stage B) also own
+    oil and steel with their income, and the enemy's oil and steel income
+    (with its stockpiles when they are known)."""
     def pool(value) -> str:
         return "unknown" if value is None else str(value)
 
     mine = sit["nations"].get(me) or {}
     theirs = sit["nations"].get(enemy) or {}
-    return (f"ECONOMY: Points {pool(mine.get('production_points'))} (+{mine.get('income')}). "
-            f"Men {pool(mine.get('manpower'))} (+{mine.get('manpower_income')}). "
-            f"Enemy men {pool(theirs.get('manpower'))} (+{theirs.get('manpower_income')}).")
+    line = (f"ECONOMY: Points {pool(mine.get('production_points'))} (+{mine.get('income')}). "
+            f"Men {pool(mine.get('manpower'))} (+{mine.get('manpower_income')}). ")
+    if resources:
+        line += (f"Oil {pool(mine.get('oil'))} (+{mine.get('oil_income')}). "
+                 f"Steel {pool(mine.get('steel'))} (+{mine.get('steel_income')}). ")
+    line += f"Enemy men {pool(theirs.get('manpower'))} (+{theirs.get('manpower_income')})"
+    if resources:
+        for kind in ("oil", "steel"):
+            income = theirs.get(f"{kind}_income")
+            stock = theirs.get(kind)
+            line += (f", {kind} +{income}" if stock is None
+                     else f", {kind} {stock} (+{income})")
+    return line + "."
 
 
 def _building_lines(static: dict, sit: dict, name_of) -> list[str]:

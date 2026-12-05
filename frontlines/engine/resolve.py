@@ -78,6 +78,7 @@ from frontlines.model import (
     region_manpower,
     rng_for,
     unit_sort_key,
+    uses_resources,
 )
 
 RAIL = "rail"   # the building kind rail moves use (contracts 10.2)
@@ -108,10 +109,19 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
             f"the settings have economy {'on' if economy else 'off'} but the state "
             f"has it {'on' if state.economy else 'off'}")
 
+    resources = uses_resources(game_map, settings)
+    stocked = [nation.oil is not None and nation.steel is not None
+               for nation in state.nations.values()]
+    if not all(flag == resources for flag in stocked):
+        raise ValueError(
+            f"the map and settings have oil and steel {'in' if resources else 'out of'} "
+            f"play but the state's stockpiles say otherwise")
+
     new = state.copy()
     events: list[dict] = []
 
-    _apply_orders(new, game_map, catalog, settings, orders, events)   # step 1
+    _apply_orders(new, game_map, catalog, settings, orders, events,   # step 1
+                  resources)
     if economy:
         _rail_moves(new, game_map, catalog, events)                   # rail (10.6)
     movement_events, fought = run_movement_phase(                     # step 2
@@ -124,7 +134,7 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
     _produce(new, game_map, catalog, events)                          # step 4
     if economy:
         _advance_construction(new, events)
-    _collect_income(new, game_map, catalog, economy, events)          # step 5
+    _collect_income(new, game_map, catalog, economy, resources, events)  # step 5
     new_turn = state.turn + 1
     _check_victory(new, game_map, settings, new_turn, events)         # step 6
     new.turn = new_turn                                               # step 7
@@ -138,7 +148,7 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
 
 def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                   settings: Settings, orders: dict[str, ValidOrders | None],
-                  events: list[dict]) -> None:
+                  events: list[dict], resources: bool = False) -> None:
     for nation_id in sorted(state.nations):
         valid = orders.get(nation_id)
         if valid is None:
@@ -187,6 +197,8 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                 raise ValueError(
                     f"'{nation_id}' cannot pay {men} men for {unit_type}: "
                     f"it has {nation.manpower or 0}")
+            oil, steel = _resource_costs(catalog.units[unit_type], nation, nation_id,
+                                         unit_type, resources)
             nation.production_points -= cost
             state.build_queue.append(BuildItem(
                 nation=nation_id, unit_type=unit_type, region=region_id,
@@ -196,13 +208,35 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
             if settings.economy:
                 nation.manpower = (nation.manpower or 0) - men
                 event["manpower"] = men
+            if resources:
+                nation.oil -= oil
+                nation.steel -= steel
+                event["oil"] = oil
+                event["steel"] = steel
             events.append(event)
 
         # Recon (phase 2): paid after the builds, one event per mission.
         _pay_recon(state, game_map, catalog, settings, nation_id, valid.recon, events)
 
         # Constructions (phase 4): paid after recon, one event per item.
-        _pay_constructions(state, catalog, settings, nation_id, valid.construct, events)
+        _pay_constructions(state, catalog, settings, nation_id, valid.construct, events,
+                           resources)
+
+
+def _resource_costs(kind, nation, nation_id: str, what: str,
+                    resources: bool) -> tuple[int, int]:
+    """The oil and steel one build or construction costs (0, 0 when resources
+    are not in play). Raises ValueError when the nation cannot pay, oil first."""
+    if not resources:
+        return 0, 0
+    oil, steel = int(kind.oil), int(kind.steel)
+    if oil > nation.oil:
+        raise ValueError(
+            f"'{nation_id}' cannot pay {oil} oil for {what}: it has {nation.oil}")
+    if steel > nation.steel:
+        raise ValueError(
+            f"'{nation_id}' cannot pay {steel} steel for {what}: it has {nation.steel}")
+    return oil, steel
 
 
 def _pay_recon(state: GameState, game_map: GameMap, catalog: Catalog, settings: Settings,
@@ -231,7 +265,7 @@ def _pay_recon(state: GameState, game_map: GameMap, catalog: Catalog, settings: 
 
 def _pay_constructions(state: GameState, catalog: Catalog, settings: Settings,
                        nation_id: str, items: list[tuple[str, str]],
-                       events: list[dict]) -> None:
+                       events: list[dict], resources: bool = False) -> None:
     if not items:
         return
     if not settings.economy:
@@ -253,12 +287,19 @@ def _pay_constructions(state: GameState, catalog: Catalog, settings: Settings,
             raise ValueError(
                 f"'{nation_id}' cannot pay {cost} for a {kind}: "
                 f"it has {nation.production_points} production points")
+        oil, steel = _resource_costs(building, nation, nation_id, f"a {kind}", resources)
         nation.production_points -= cost
         state.construction_queue.append(ConstructionItem(
             nation=nation_id, building=kind, region=region_id,
             turns_left=building.build_turns))
-        events.append({"type": "construction_started", "nation": nation_id,
-                       "building": kind, "region": region_id, "cost": cost})
+        event = {"type": "construction_started", "nation": nation_id,
+                 "building": kind, "region": region_id, "cost": cost}
+        if resources:
+            nation.oil -= oil
+            nation.steel -= steel
+            event["oil"] = oil
+            event["steel"] = steel
+        events.append(event)
 
 
 # ---------------------------------------------------------------------------
@@ -435,7 +476,7 @@ def _advance_construction(state: GameState, events: list[dict]) -> None:
 # ---------------------------------------------------------------------------
 
 def _collect_income(state: GameState, game_map: GameMap, catalog: Catalog,
-                    economy: bool, events: list[dict]) -> None:
+                    economy: bool, resources: bool, events: list[dict]) -> None:
     for nation_id in sorted(state.nations):
         held = [region_id for region_id in sorted(state.owners)
                 if state.owners[region_id] == nation_id and region_id in game_map.regions]
@@ -453,6 +494,17 @@ def _collect_income(state: GameState, game_map: GameMap, catalog: Catalog,
             event["manpower"] = men
             nation.manpower = (nation.manpower or 0) + men
             nation.manpower_income = men
+            if resources:
+                oil = sum(game_map.regions[region_id].resources.get("oil", 0)
+                          for region_id in held)
+                steel = sum(game_map.regions[region_id].resources.get("steel", 0)
+                            for region_id in held)
+                event["oil"] = oil
+                event["steel"] = steel
+                nation.oil = (nation.oil or 0) + oil
+                nation.steel = (nation.steel or 0) + steel
+                nation.oil_income = oil
+                nation.steel_income = steel
         nation.production_points += amount
         nation.income = amount
         events.append(event)

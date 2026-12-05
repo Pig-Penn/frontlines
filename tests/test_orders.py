@@ -944,3 +944,192 @@ def test_economy_schemas_are_plain():
     for schema in (ORDERS_JSON_SCHEMA_ECONOMY, ORDERS_JSON_SCHEMA_FOG_ECONOMY):
         walk(schema)
         json.dumps(schema)
+
+
+# ---------------------------------------------------------------------------
+# Phase 4 stage B: oil and steel (contracts 11.4)
+# ---------------------------------------------------------------------------
+
+def deposit_map(run):
+    """The fixture map with two deposits, so oil and steel are in play."""
+    game_map = copy.deepcopy(run[0])
+    game_map.regions["r06"].resources["oil"] = 1
+    game_map.regions["r03"].resources["steel"] = 1
+    return game_map
+
+
+def res_state(run, oil=20, steel=20, points=500, men=500, **kw):
+    state = eco_state(run, points=points, men=men, **kw)
+    for nation in state.nations.values():
+        nation.oil, nation.steel, nation.oil_income, nation.steel_income = oil, steel, 0, 0
+    return state
+
+
+def res_check(run, raw, state, fog=False):
+    return validate_orders(state, deposit_map(run), run[1], economic(run, fog=fog),
+                           "ardenia", raw)
+
+
+def test_resource_costs_are_ignored_without_deposits(run):
+    # A stage A game: the tank's oil and steel cost nothing, the reasons are stage A's.
+    state = eco_state(run, points=60, men=100)
+    valid, rejections = check(run, {"builds": [build("tank", "r05", 3)]},
+                              state=state, settings=economic(run))
+    assert valid.builds == [("tank", "r05")] * 2
+    assert rejections == [{"order": build("tank", "r05", 1),
+                           "reason": "not enough production points: tank costs 30, "
+                                     "you have 0 left"}]
+
+
+def test_builds_accepted_while_oil_and_steel_last(run):
+    valid, rejections = res_check(run, {"builds": [build("tank", "r05", 2),
+                                                   build("artillery", "r10", 2)]},
+                                  res_state(run, oil=4, steel=6))
+    assert rejections == []
+    assert valid.builds == [("tank", "r05")] * 2 + [("artillery", "r10")] * 2
+
+
+def test_a_build_count_is_cut_to_the_oil(run):
+    # Tanks need 2 oil each: 5 oil pays for 2 of 3; points, men and steel would pay for 3.
+    valid, rejections = res_check(run, {"builds": [build("tank", "r05", 3)]},
+                                  res_state(run, oil=5))
+    assert valid.builds == [("tank", "r05")] * 2
+    assert rejections == [{"order": build("tank", "r05", 1),
+                           "reason": "not enough oil (needs 2, has 1)"}]
+
+
+def test_a_build_count_is_cut_to_the_steel(run):
+    valid, rejections = res_check(run, {"builds": [build("tank", "r05", 2)]},
+                                  res_state(run, steel=3))
+    assert valid.builds == [("tank", "r05")]
+    assert rejections == [{"order": build("tank", "r05", 1),
+                           "reason": "not enough steel (needs 2, has 1)"}]
+
+
+def test_artillery_then_a_tank_share_the_steel(run):
+    valid, rejections = res_check(run, {"builds": [build("artillery", "r05", 1),
+                                                   build("tank", "r05", 1),
+                                                   build("infantry", "r05", 1)]},
+                                  res_state(run, steel=2))
+    assert valid.builds == [("artillery", "r05"), ("infantry", "r05")]
+    assert rejections == [{"order": build("tank", "r05", 1),
+                           "reason": "not enough steel (needs 2, has 1)"}]
+
+
+@pytest.mark.parametrize("stock, named", [
+    # Everything short for the second tank: points are named first.
+    (dict(points=50, men=10, oil=3, steel=3), "not enough production points: tank costs 30, "
+                                              "you have 20 left"),
+    (dict(men=10, oil=3, steel=3), "not enough men: tank needs 6, you have 4 left"),
+    (dict(oil=3, steel=3), "not enough oil (needs 2, has 1)"),
+    (dict(steel=3), "not enough steel (needs 2, has 1)"),
+    # Points could pay for one more tank, oil for none: oil ran out first.
+    (dict(points=70, oil=2), "not enough oil (needs 2, has 0)"),
+])
+def test_the_first_of_points_men_oil_steel_that_runs_short_is_named(run, stock, named):
+    valid, rejections = res_check(run, {"builds": [build("tank", "r05", 3)]},
+                                  res_state(run, **stock))
+    assert len(valid.builds) == 1
+    assert rejections == [{"order": build("tank", "r05", 2), "reason": named}]
+
+
+def test_constructions_are_limited_by_steel(run):
+    # Factories need 2 steel each; forts and rail none.
+    raw = {"construct": [site("factory", "r05"), site("factory", "r10"), site("fort", "r06")]}
+    valid, rejections = res_check(run, raw, res_state(run, steel=3))
+    assert valid.construct == [("factory", "r05"), ("fort", "r06")]
+    assert rejections == [{"order": site("factory", "r10"),
+                           "reason": "not enough steel (needs 2, has 1)"}]
+
+
+def test_constructions_pay_steel_after_the_builds(run):
+    raw = {"builds": [build("tank", "r05", 1)], "construct": [site("factory", "r05")]}
+    valid, rejections = res_check(run, raw, res_state(run, steel=3))
+    assert valid.builds == [("tank", "r05")] and valid.construct == []
+    assert rejections == [{"order": site("factory", "r05"),
+                           "reason": "not enough steel (needs 2, has 1)"}]
+
+
+def test_a_construction_short_of_points_and_steel_names_the_points(run):
+    raw = {"construct": [site("factory", "r05")]}
+    valid, rejections = res_check(run, raw, res_state(run, points=30, steel=0))
+    assert valid.construct == []
+    assert rejections[0]["reason"].startswith("not enough production points")
+
+
+def test_a_missing_stockpile_counts_as_empty(run):
+    # Only a state that disagrees with its map; validation rejects, never raises.
+    state = res_state(run)
+    state.nations["ardenia"].oil = None
+    valid, rejections = res_check(run, {"builds": [build("tank", "r05", 1)]}, state)
+    assert valid.builds == [] and rejections[0]["reason"] == "not enough oil (needs 2, has 0)"
+
+
+def test_resources_fuzz_validated_orders_always_resolve():
+    """Random orders on a generated map with deposits and small stockpiles,
+    validated for both nations and resolved, turn after turn: the engine
+    never raises on what validation accepted (it raises on an unpayable
+    order), and the oil and steel limits are actually exercised."""
+    from frontlines.engine.resolve import resolve_turn
+    from frontlines.mapgen import generate_map
+    from frontlines.model import load_default_catalog, uses_resources
+    from frontlines.setup import initial_state
+
+    catalog = load_default_catalog()
+    rng = random.Random(11)
+    seen = {"tank": 0, "artillery": 0, "factory": 0, "oil": 0, "steel": 0}
+    for seed in range(4):
+        game_map = generate_map(seed, 16, economy=True)
+        settings = Settings(seed=seed, economy=True, fog=bool(seed % 2), max_turns=30,
+                            starting_oil=rng.randrange(5), starting_steel=rng.randrange(5))
+        assert uses_resources(game_map, settings)
+        state = initial_state(game_map, catalog, settings)
+        regions = sorted(game_map.regions)
+        for _ in range(8):
+            orders = {}
+            for nation in sorted(state.nations):
+                state.nations[nation].production_points += rng.randrange(200)
+                kinds = sorted(catalog.units) + ["tank", "tank"]       # tanks more often
+                raw = {
+                    "builds": [build(rng.choice(kinds), rng.choice(regions),
+                                     rng.randrange(1, 4))
+                               for _ in range(rng.randrange(5))],
+                    "construct": [site(rng.choice(sorted(catalog.buildings)),
+                                       rng.choice(regions))
+                                  for _ in range(rng.randrange(5))],
+                }
+                valid, rejections = validate_orders(state, game_map, catalog, settings,
+                                                    nation, raw)
+                for unit_type, _ in valid.builds:
+                    seen[unit_type] = seen.get(unit_type, 0) + 1
+                seen["factory"] += sum(1 for kind, _ in valid.construct if kind == "factory")
+                for rejection in rejections:
+                    for kind in ("oil", "steel"):
+                        seen[kind] += rejection["reason"].startswith(f"not enough {kind}")
+                orders[nation] = valid
+            state = resolve_turn(state, game_map, catalog, settings, orders).state
+            for nation in state.nations.values():
+                assert nation.oil >= 0 and nation.steel >= 0
+            if state.status != "running":
+                break
+    assert all(seen[key] > 0 for key in ("tank", "artillery", "factory", "oil", "steel")), seen
+
+
+def test_a_construction_names_oil_before_steel(run):
+    # No building in the catalog costs oil, so give the fort both.
+    from frontlines.model import Catalog
+
+    catalog = Catalog.from_dict(run[1].to_dict())
+    catalog.buildings["fort"].oil = catalog.buildings["fort"].steel = 1
+    state = res_state(run, oil=0, steel=0)
+    valid, rejections = validate_orders(state, deposit_map(run), catalog, economic(run),
+                                        "ardenia", {"construct": [site("fort", "r06")]})
+    assert valid.construct == []
+    assert rejections == [{"order": site("fort", "r06"),
+                           "reason": "not enough oil (needs 1, has 0)"}]
+    state = res_state(run, oil=1, steel=0)
+    valid, rejections = validate_orders(state, deposit_map(run), catalog, economic(run),
+                                        "ardenia", {"construct": [site("fort", "r06"),
+                                                                  site("fort", "r05")]})
+    assert valid.construct == [] and [r["reason"] for r in rejections] == [
+        "not enough steel (needs 1, has 0)"] * 2

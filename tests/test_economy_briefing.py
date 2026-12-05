@@ -273,12 +273,14 @@ def test_situation_dict_with_the_economy_under_fog():
     assert sit["economy"] is True and sit["unit_cap"] is None
     # Ardenia's income: production 6 plus its r01 factory (2). Valmark's: 6 plus
     # the one factory level Ardenia saw in r05, not the two there now.
+    # No deposits on this map: stage B's four keys are there, all None (11.7).
+    no_resources = {"oil": None, "steel": None, "oil_income": None, "steel_income": None}
     assert sit["nations"][A] == {"production_points": 30, "income": 8, "regions": 3,
                                  "units": 1, "strength": 8.0, "manpower": 52,
-                                 "manpower_income": 5}
+                                 "manpower_income": 5, **no_resources}
     assert sit["nations"][V] == {"production_points": None, "income": 8, "regions": 3,
                                  "units": None, "strength": None, "manpower": None,
-                                 "manpower_income": 6}
+                                 "manpower_income": 6, **no_resources}
     assert sit["buildings"] == {"r01": {"factory": 1, "rail": 1}, "r02": {"fort": 1},
                                 "r04": {"fort": 2}, "r05": {"factory": 1}}
     assert sit["buildings_seen"] == {"r04": 4, "r05": 2}
@@ -422,9 +424,14 @@ def test_past_turn_text_tells_the_economy_events_the_same_way():
 # ---------------------------------------------------------------------------
 
 def _turn_one(seed: int, economy: bool, fog: bool = True, memory: bool = True,
-              geography: bool = True):
+              geography: bool = True, deposits: bool = True):
     catalog = load_default_catalog()
     game_map = generate_map(seed, 30, economy=economy, geography=geography)
+    if not deposits:
+        # The same map on stage A's rules: no oil or steel deposits.
+        for region in game_map.regions.values():
+            region.resources.pop("oil", None)
+            region.resources.pop("steel", None)
     settings = Settings(seed=seed, fog=fog, memory=memory, economy=economy)
     state = initial_state(game_map, catalog, settings)
     beliefs = update_beliefs(None, state, game_map, catalog, settings, [])
@@ -436,15 +443,19 @@ def _turn_one(seed: int, economy: bool, fog: bool = True, memory: bool = True,
 @pytest.mark.parametrize("geography", [True, False])
 @pytest.mark.parametrize("fog, memory", [(True, True), (False, False)])
 def test_the_economy_adds_little_to_a_turn_one_briefing(fog, memory, geography):
-    """Phase 4's budget is 400 more tokens at the end of the phase; stage A
-    is about 290 by chars / 4 (about 425 by the Ollama leader's deliberately
-    high estimate) on a 30-region map, over budget and reported to the owner.
-    This bound catches growth, not the budget."""
+    """Phase 4's budget is about 600 more tokens by the Ollama leader's
+    deliberately high estimate at the end of the phase. On a 30-region map
+    stage A adds about 425 and stage B (oil and steel) about 120 more, so the
+    economy adds about 545 with fog and memory (about 500 without). These
+    bounds catch growth."""
     off = _turn_one(42, False, fog, memory, geography)
     on = _turn_one(42, True, fog, memory, geography)
     added = sum(map(len, on)) - sum(map(len, off))
-    assert 0 < added < 1_200
-    assert estimate_prompt_tokens(*on) - estimate_prompt_tokens(*off) < 440
+    assert 0 < added < 1_550
+    assert estimate_prompt_tokens(*on) - estimate_prompt_tokens(*off) < 570
+    # Stage B over the same game on stage A's rules (contracts 11.7: about 120).
+    stage_a = _turn_one(42, True, fog, memory, geography, deposits=False)
+    assert 0 < estimate_prompt_tokens(*on) - estimate_prompt_tokens(*stage_a) <= 135
 
 
 class _Quiet:
