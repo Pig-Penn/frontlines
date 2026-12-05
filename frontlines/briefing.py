@@ -1071,10 +1071,10 @@ def _render_static(static: dict) -> str:
             f"{_n(rules.get('rail_moves_per_turn'))} a turn, then holds.")
         if static.get("supply"):
             # Stage C (contracts 12.7): one line, numbers from the catalog.
-            add(f"- Cut off (!): not linked to its capital by its owner's regions. Units "
+            add(f"- Cut off (!): no own path to its capital. Units "
                 f"there fight x{_n(rules.get('supply_combat_mult'))}, lose "
                 f"{_n(rules.get('supply_attrition'))} strength a turn, never recover; no "
-                "income or building there.")
+                "income or building.")
     else:
         add(f"- Your living units plus queued builds can never exceed the unit cap of "
             f"{settings['unit_cap']}.")

@@ -26,8 +26,8 @@ from frontlines.supply import uses_supply
 from test_briefing import A, V, _record, _section
 from test_resources_briefing import res_scene
 
-CUT_LINE = ("- Cut off (!): not linked to its capital by its owner's regions. Units there "
-            "fight x0.7, lose 1 strength a turn, never recover; no income or building there.")
+CUT_LINE = ("- Cut off (!): no own path to its capital. Units there "
+            "fight x0.7, lose 1 strength a turn, never recover; no income or building.")
 
 
 def pocket_scene(fog=True, supply=True):

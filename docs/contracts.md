@@ -2523,10 +2523,12 @@ cause.
 Text, only when supply is in play:
 
 - Static: one rule line, with the numbers from the catalog, in the rules
-  part near the economy lines: `Cut off (!): not linked to its capital by
-  its owner's regions. Units there fight x0.7, lose 1 strength a turn,
-  never recover; no income or building there.` Budget: at most about 60
-  tokens (Ollama estimate) on a turn-1 briefing; measured and reported.
+  part near the economy lines: `Cut off (!): no own path to its capital.
+  Units there fight x0.7, lose 1 strength a turn, never recover; no income
+  or building.` It costs about 47 tokens (Ollama estimate) on a turn-1
+  briefing; the first wording (58 tokens) put the phase 11 over its 600,
+  and the owner left the choice to the coordinator, who took this one
+  (2026-12-05).
 - Situation: in REGIONS, a `!` right after each cut-off id in the "Yours"
   and "Enemy" lists (`r17!`); a unit line whose unit is out of supply has
   `!` right after its region id. Own `attrition` events and the public
