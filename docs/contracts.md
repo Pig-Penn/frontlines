@@ -2304,3 +2304,272 @@ regions on the border first.
 Deposit icons (oil, steel) on regions, from the map; the economy panel
 shows oil and steel with their income over time. Runs without deposits look
 as before.
+
+## 12. Phase 4 stage C: supply lines and encirclement
+
+Plan choice 8, the default. Where `docs/phase4-plan.md` and this section
+differ, this section holds.
+
+**Supply is in play** when the economy and the new `supply` setting are both
+on (`uses_supply`, below). Everything in this section happens only then. A
+game with supply off, economy off, or begun before stage C (its manifest has
+no `supply` key) plays exactly as before stage C: the same turn files byte
+for byte, the same briefing texts and the same orders and validation. New
+economy games have supply on unless given `--no-supply`.
+
+### 12.1 Settings, catalog and command line
+
+```python
+@dataclass
+class Settings:
+    ...                           # existing fields unchanged
+    supply: bool = False          # phase 4 stage C; needs economy
+```
+
+- `to_dict` writes `"supply": true` only when on (after the economy keys);
+  `from_dict` reads it when present. A manifest with `supply` true and
+  economy off is refused (`ValueError`), and so is such a `Settings` given to
+  `resolve_turn`.
+- Two new rules, optional in a catalog, read with `Catalog.rule`
+  (`SUPPLY_RULE_DEFAULTS` in `model.py`, its own dict, not part of
+  `ECONOMY_RULE_DEFAULTS`); both are numbers 0 or more, validated with
+  `_num`:
+
+| Rule | Default | Meaning |
+|---|---|---|
+| `supply_combat_mult` | 0.7 | Multiplies the attack or defense term of each out-of-supply unit in a battle |
+| `supply_attrition` | 1.0 | Strength an out-of-supply unit loses at the end of each turn |
+
+  `data/catalog.json` gains both. They appear in the briefing's `rules`
+  only when supply is in play, and are removed from it otherwise, even when
+  the catalog has them.
+- `run` gains `--no-supply`. Without it (and without `--no-economy`) a new
+  game has supply on. `--no-economy` turns supply off too. `resume` reads
+  the setting from the manifest. The first printed line names "no supply"
+  only for an economy game with supply off. `mapgen` is unchanged: supply
+  needs nothing on the map.
+
+### 12.2 `frontlines/supply.py` (new)
+
+Pure functions of a state and a map; no randomness, no catalog.
+
+```python
+def uses_supply(settings: Settings) -> bool: ...
+    # settings.economy and settings.supply.
+def connected(state: GameState, game_map: GameMap, nation_id: str) -> set[str]: ...
+    # The regions nation_id owns that are joined to its capital by a chain
+    # of neighbouring regions it owns (state.owners, map neighbours; rivers
+    # do not matter; peaks and lakes are not regions, so they never join
+    # anything). The capital itself is included. Empty when the nation does
+    # not own its capital.
+def cut_off(state: GameState, game_map: GameMap, nation_id: str) -> list[str]: ...
+    # The regions nation_id owns that are not in connected(), sorted (plain
+    # string order, as the turn file sorts region ids).
+def cut_off_all(state: GameState, game_map: GameMap) -> dict[str, list[str]]: ...
+    # {nation id: cut_off(...)} for every nation in state.nations, in sorted
+    # nation order; a nation with nothing cut off has [].
+def out_of_supply_units(state: GameState, game_map: GameMap) -> frozenset[str]: ...
+    # Ids of the units whose region is not in connected() of their own
+    # nation. This also covers a unit standing in a region its nation does
+    # not own.
+```
+
+The one definition used everywhere: **a region is cut off** for its owner
+when it is in `cut_off`; **a unit is out of supply** when its region is not
+in `connected` of its nation. No generated map starts with a cut-off region
+(checked over 800 maps, geography on and off, before stage C was built).
+
+### 12.3 State and turn file
+
+```python
+@dataclass
+class GameState:
+    ...                           # existing fields unchanged
+    supply: bool = False          # whether the cut_off key is written
+    cut_off: dict[str, list[str]] = field(default_factory=dict)
+```
+
+- `to_dict` writes `"cut_off"` (nations in sorted order, each a sorted
+  list, `[]` when none) only when `supply` is true, after
+  `construction_queue`. `from_dict` sets `supply` true when the key is
+  present and reads it. `copy()` copies both.
+- `setup.initial_state` with supply in play: `supply = True` and `cut_off`
+  from `cut_off_all` (every list empty on a generated map).
+- The engine **recomputes** cut-off regions from `owners` whenever it needs
+  them and never reads the stored value; `resolve_turn` stores
+  `cut_off_all` of the final state, so a turn file's `cut_off` always
+  matches its `owners`. It is written so the viewer needs no graph code.
+- `resolve_turn` raises `ValueError` when `uses_supply(settings)` and
+  `state.supply` disagree, as it does for the economy.
+
+```json
+"cut_off": {"ardenia": [], "valmark": ["r17", "r21"]}
+```
+
+### 12.4 Orders
+
+Validation judges supply on the state it is given (the state the leaders
+saw), economy and supply on:
+
+- A build in a city that is cut off is rejected: "r17 is cut off from your
+  capital; nothing can be built there". Checked after ownership and before
+  points, men, oil and steel, so the item spends nothing.
+- A construct item in a cut-off region is rejected with the same reason
+  (checked after ownership, before queue, level and points).
+- The orders schema is unchanged.
+
+### 12.5 Turn resolution
+
+Changes to section 5 and to 10.6, supply in play only:
+
+1. **Start of the turn.** Before step 1, the engine takes
+   `out_of_supply_units` of the input state: the **combat set**. It is
+   fixed for the whole turn (units keep their status as they move; units
+   built this turn are not in it).
+2. **Step 1 and rail moves:** unchanged. (A pocket cannot rail out and
+   nothing can rail in: a rail chain is owned regions, so it never leaves
+   the connected set or a pocket.)
+3. **Movement and combat:** `run_movement_phase` gains one optional
+   keyword argument, `out_of_supply: frozenset[str] = frozenset()`, passed
+   on to every battle. `resolve_battle` gains one optional parameter after
+   `fort_mult`: `out_of_supply: frozenset[str] = frozenset()`. In `_power`,
+   the term of each living unit whose id is in it, attack or defense, in an
+   assault or a clash, is multiplied by `supply_combat_mult`, last among
+   that unit's own factors (after the river factor for an attacker) and
+   before the side's flank, terrain and fort multipliers. A unit not in the
+   set has exactly the term it had before stage C, and with an empty set
+   every number is unchanged.
+4. **After movement:** the engine computes `cut_off_all` of the state after
+   movement (the **end set**; owners do not change after this, so it is
+   also what the turn file stores). For each nation in sorted order:
+   `supply_cut` with the regions it owns that are cut off now and were not
+   cut off (or not its own) at the start of the turn, then
+   `supply_restored` with the regions it owns that were cut off at the
+   start and are connected now. Each event is written only when its list
+   is not empty.
+5. **Recovery:** a unit out of supply after movement does not recover (and
+   pays no men). Everything else as in 10.6 step 5.
+6. **Attrition (new step, right after recovery).** Each unit out of supply
+   after movement, in unit-id order, loses `supply_attrition` strength
+   (computed in tenths, like damage: `round(supply_attrition * 10)` tenths,
+   no lower than 0). Fighting this turn does not exempt it. A unit at 0 is
+   destroyed. Events: per nation in sorted order, one `attrition` event if
+   any of its units lost strength, then one `unit_destroyed` with `cause`
+   `"attrition"` per destroyed unit in unit-id order (with `region` and
+   `unit_type`, no `tick`). With `supply_attrition` 0 there is no event.
+7. **Production:** a build queue item whose city is cut off after movement
+   does not count down and is not built; it writes `build_delayed` with
+   `reason` `"cut_off"` every turn it waits. A construction queue item
+   whose region is cut off after movement does not count down and writes
+   nothing. Both resume when the region is joined again. Items captured
+   away are lost as before.
+8. **Income:** regions cut off after movement give nothing: no
+   `production`, no factory production, no men, no oil, no steel. The
+   `income` event's fields are unchanged; only the sums are smaller.
+9. **Victory:** unchanged.
+
+Event order with supply in play: every nation's step-1 events, `rail_move`
+events, movement events, then `supply_cut` / `supply_restored` (nations
+sorted, cut before restored), `recovery`, `attrition` with its
+`unit_destroyed` events (nations sorted), unit production (including
+`build_delayed` with reason `cut_off`), `construction_done`, `income`,
+`game_over`.
+
+New events (section 3.5), supply in play only:
+
+| Type | Fields |
+|---|---|
+| `supply_cut` | `nation`, `regions` (ids, sorted) |
+| `supply_restored` | `nation`, `regions` (ids, sorted) |
+| `attrition` | `nation`, `units` (ids that lost strength, sorted by id), `strength` (total lost, 1 decimal), `destroyed` (ids, sorted, possibly empty) |
+
+Changed: `unit_destroyed` may have `cause` `"attrition"` (no `tick`);
+`build_delayed` may have `reason` `"cut_off"`.
+
+### 12.6 Fog
+
+Unchanged rules. Ownership is public (7.1), so both nations can work out
+both nations' cut-off regions, and the briefing shows them. `supply_cut` and
+`supply_restored` are public events. `attrition` is shown only to its own
+nation. A `unit_destroyed` with cause `attrition` is shown to its own
+nation, and to the enemy only when the region is visible to the enemy in the
+new state. `fog.update_beliefs` already drops a destroyed unit whatever the
+cause.
+
+### 12.7 Briefing
+
+`Briefing.static`, only when supply is in play (keys absent otherwise):
+
+- `supply`: `true`.
+- `rules` gains `supply_combat_mult` and `supply_attrition` (defaults filled
+  in); with supply not in play both are removed, even if the catalog has
+  them.
+
+`Briefing.situation`, only when supply is in play (absent otherwise):
+
+- `cut_off`: `{nation id: [region ids]}` for both nations, from
+  `cut_off_all` of the state the briefing describes.
+- `nations[x]` `income`, `manpower_income`, `oil_income` and
+  `steel_income` leave out that nation's cut-off regions, so they say what
+  the engine will pay if nothing changes.
+- `my_units[x]` and `enemy_units[x]` gain `out_of_supply: true` for a unit
+  out of supply (key absent otherwise).
+
+Text, only when supply is in play:
+
+- Static: one rule line, with the numbers from the catalog, in the rules
+  part near the economy lines: `Cut off (!): not linked to its capital by
+  its owner's regions. Units there fight x0.7, lose 1 strength a turn,
+  never recover; no income or building there.` Budget: at most about 60
+  tokens (Ollama estimate) on a turn-1 briefing; measured and reported.
+- Situation: in REGIONS, a `!` right after each cut-off id in the "Yours"
+  and "Enemy" lists (`r17!`); a unit line whose unit is out of supply has
+  `!` right after its region id. Own `attrition` events and the public
+  `supply_cut` / `supply_restored` events appear in last turn's events
+  ("r17, r21 cut off from your capital", "Valmark's r09 cut off",
+  "r17 rejoined"), and a `unit_destroyed` with cause `attrition` reads
+  "withered out of supply".
+- Nothing else changes; a briefing with supply not in play is
+  byte-identical to before stage C.
+
+### 12.8 Scripted leaders
+
+They read only the briefing, and only when `static` has `supply`:
+
+- They never order a build or a construction in a region of theirs listed
+  in `situation["cut_off"]` (so scripted games stay at 0 rejected orders).
+- Their units out of supply try to break out: each moves toward the nearest
+  own region that is not cut off, or attacks the adjacent enemy region on
+  that path when the odds allow; with no way out they hold.
+- Aggressors and balanced leaders score an enemy region in
+  `situation["cut_off"]` higher as an attack target (its defenders fight at
+  x0.7 and wither), and score an attack that would cut enemy regions off
+  higher when they can tell cheaply (an enemy region whose loss leaves
+  other enemy regions without a path to the enemy capital).
+- Without `supply` in `static` they behave exactly as before stage C.
+
+### 12.9 Viewer
+
+From the turn file's `cut_off` (truth view) or the same key in a belief
+view (ownership is public, so it is the same): cut-off regions are hatched
+in their owner's colour, and out-of-supply units (a unit whose region is in
+its nation's list, or not owned by its nation) are drawn dimmed. The event
+log shows `supply_cut`, `supply_restored` and `attrition`, and
+`unit_destroyed` with cause `attrition` as "withered". Runs without the
+`cut_off` key look exactly as before.
+
+### 12.10 Decisions made for stage C
+
+- **Older economy runs keep stage A or B rules.** Their manifests have no
+  `supply` key, so supply is off when they resume; their turn files, as
+  before, have no `cut_off`.
+- **Pockets pause their queues.** Plan choice 8 says a cut-off city cannot
+  build. Stage C also refuses new constructions in a cut-off region and
+  pauses queued units and constructions there until it is joined again, so
+  a pocket gets no reinforcements or forts. Nothing queued is lost by being
+  cut off.
+- **Income is judged after movement,** with recovery and attrition, so a
+  region cut off this turn pays nothing this turn. Orders are judged on the
+  state the leaders saw.
+- **Out of supply in battle uses the start-of-turn status,** the same for
+  attack and defense, in assaults and clashes.

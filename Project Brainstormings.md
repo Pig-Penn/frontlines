@@ -166,7 +166,8 @@ Decided with the owner on 2026-12-05 (every default of [docs/phase4-plan.md](doc
 - **Buildings,** one construction per region at a time, built with points through a `construct` order: factory (40 points, 4 turns, +2 production a level, 2 levels), fort (20 points, 2 turns, defender power x1.2 a level, compounding, 2 levels), rail (10 points, 1 turn). On capture a construction is lost, forts are destroyed, a factory loses a level, rail is kept. Men and points are never refunded.
 - **Rail** moves up to 4 units a turn between a nation's own railed regions, joined by its own railed regions, before the movement ticks; a unit moved by rail then holds.
 - **Under fog,** enemy buildings are seen only in sight and remembered like units; enemy men are hidden.
-- Stage B (oil and steel) and stage C (supply and encirclement) follow the plan's choices 7 and 8; their formats are written when each starts.
+- Stage B (oil and steel) follows the plan's choice 7; its formats are section 11 of the contracts.
+- **Supply (stage C, contracts section 12):** a region is cut off when no chain of its owner's regions joins it to the owner's capital (rivers do not block; ownership is public, so both sides know). Units out of supply fight at x0.7 (judged at the start of the turn, from what the leaders saw), do not recover and lose 1 strength a turn after movement, and are destroyed at 0. A cut-off region gives no points, men, oil or steel, and nothing can be built or constructed there; queued units and constructions there pause until it is joined again (a decision beyond plan choice 8, so a pocket gets no reinforcements or forts). A `!` marks cut-off regions in the briefing. Supply is a setting on for new economy games (`--no-supply` turns it off); economy games begun before stage C keep the stage A or B rules.
 
 ### Phase 1 findings from scripted games
 
