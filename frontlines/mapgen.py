@@ -9,13 +9,14 @@ validity check the generator is re-seeded with an attempt counter appended
 
 from __future__ import annotations
 
+import heapq
 import json
 import math
 import random
 from collections import deque
 from pathlib import Path
 
-from .model import GameMap, NationDef, Region
+from .model import Feature, GameMap, NationDef, Region, River
 
 MAX_ATTEMPTS = 60
 LLOYD_ROUNDS = 2
@@ -279,27 +280,43 @@ def _attempt(rng: random.Random, n: int, width: float, height: float,
         return None
 
     centers = [_area_centroid(cell)[1] for cell in cells]
+    built = _populate(rng, n, width, height, nations, cells, adj, centers)
+    return None if built is None else built[0]
 
-    # Split along a wandering north-south boundary.
-    amp = rng.uniform(0.04, 0.10)
-    phases = [rng.uniform(0, 2 * math.pi) for _ in range(2)]
-    freqs = [rng.uniform(1.0, 1.6), rng.uniform(2.0, 3.0)]
-    shifts = [rng.uniform(0.5, 1.0), rng.uniform(0.2, 0.5)]
 
-    def score(index: int) -> float:
-        x, y = centers[index]
-        wander = sum(s * math.sin(2 * math.pi * f * y / height + p)
-                     for s, f, p in zip(shifts, freqs, phases))
-        return x / width + amp * wander
+def _populate(rng: random.Random, n: int, width: float, height: float,
+              nations: list[dict], cells: list[list[Point]],
+              adj: list[list[int]], centers: list[Point],
+              elevation=None, moisture=None, side=None):
+    """Everything after the cells and their neighbours are known: the split,
+    capitals, terrain, cities, production and names. Returns
+    ``(map, ids, used_names)`` or None when a check fails. The geography
+    generator passes its own elevation and moisture fields and its own
+    split (``side``, 0 or 1 for each region)."""
+    if side is None:
+        # Split along a wandering north-south boundary.
+        amp = rng.uniform(0.04, 0.10)
+        phases = [rng.uniform(0, 2 * math.pi) for _ in range(2)]
+        freqs = [rng.uniform(1.0, 1.6), rng.uniform(2.0, 3.0)]
+        shifts = [rng.uniform(0.5, 1.0), rng.uniform(0.2, 0.5)]
 
-    order = sorted(range(n), key=lambda i: (score(i), i))
-    west_count = n // 2 if n % 2 == 0 else n // 2 + rng.randint(0, 1)
-    side = [0] * n                       # 0 = west nation, 1 = east nation
-    for i in order[west_count:]:
-        side[i] = 1
-    groups = [{i for i in range(n) if side[i] == k} for k in (0, 1)]
-    if not all(_connected(adj, g) for g in groups):
-        return None
+        def score(index: int) -> float:
+            x, y = centers[index]
+            wander = sum(s * math.sin(2 * math.pi * f * y / height + p)
+                         for s, f, p in zip(shifts, freqs, phases))
+            return x / width + amp * wander
+
+        order = sorted(range(n), key=lambda i: (score(i), i))
+        west_count = n // 2 if n % 2 == 0 else n // 2 + rng.randint(0, 1)
+        side = [0] * n                       # 0 = west nation, 1 = east nation
+        for i in order[west_count:]:
+            side[i] = 1
+        groups = [{i for i in range(n) if side[i] == k} for k in (0, 1)]
+        if not all(_connected(adj, g) for g in groups):
+            return None
+    else:
+        side = list(side)
+        groups = [{i for i in range(n) if side[i] == k} for k in (0, 1)]
 
     # Capitals: deep inside own territory, equally far from the front.
     depth = [_bfs(adj, sorted(groups[1 - k])) for k in (0, 1)]
@@ -319,8 +336,10 @@ def _attempt(rng: random.Random, n: int, width: float, height: float,
         return None
 
     # Terrain from two smooth noise fields, by rank so the mix is steady.
-    elevation = _make_field(rng, width, height)
-    moisture = _make_field(rng, width, height)
+    if elevation is None:
+        elevation = _make_field(rng, width, height)
+    if moisture is None:
+        moisture = _make_field(rng, width, height)
     by_elev = sorted(range(n), key=lambda i: (-elevation(*centers[i]), i))
     mountains = max(1, round(0.08 * n))
     hills = round(0.22 * n)
@@ -444,13 +463,337 @@ def _attempt(rng: random.Random, n: int, width: float, height: float,
             center=(round(cx, 1) + 0.0, round(cy, 1) + 0.0),
             polygon=polygon,
         )
-    return GameMap(
+    game_map = GameMap(
         name="", seed=None, width=width, height=height,
         nations=[NationDef(id=nations[k]["id"], name=nations[k]["name"],
                            color=nations[k]["color"], capital=ids[capitals[k]])
                  for k in (0, 1)],
         regions=regions,
     )
+    return game_map, ids, used
+
+
+# ---------------------------------------------------------------------------
+# Geography: coasts, impassable features, rivers (contracts section 9.7)
+# ---------------------------------------------------------------------------
+
+GEO_LAND_SHARE = 0.40       # share of all cells that are land or features
+GEO_FALLOFF = 1.2           # how hard the land score drops towards the edges
+SNAP = 0.05                 # vertices closer than this are the same vertex
+RIVER_MIN, RIVER_MAX = 3, 6
+
+
+def _noise_field(rng: random.Random, width: float, height: float, count: int,
+                 low: float, high: float):
+    """A sum of ``count`` sine waves with wavelengths low..high of the larger
+    side; rougher than ``_make_field`` so coasts get bays and peninsulas."""
+    waves = []
+    for _ in range(count):
+        wavelength = rng.uniform(low, high) * max(width, height)
+        angle = rng.uniform(0, math.pi)
+        waves.append((math.cos(angle) * 2 * math.pi / wavelength,
+                      math.sin(angle) * 2 * math.pi / wavelength,
+                      rng.uniform(0, 2 * math.pi), rng.uniform(0.5, 1.0)))
+
+    def field(x: float, y: float) -> float:
+        return sum(a * math.sin(kx * x + ky * y + ph) for kx, ky, ph, a in waves)
+
+    return field
+
+
+def _on_border(cell: list[Point], width: float, height: float) -> bool:
+    return any(x <= 1e-6 or y <= 1e-6 or x >= width - 1e-6 or y >= height - 1e-6
+               for x, y in cell)
+
+
+def _rounded(cell: list[Point]) -> list[Point]:
+    polygon: list[Point] = []
+    for x, y in cell:
+        point = (round(x, 1) + 0.0, round(y, 1) + 0.0)
+        if not polygon or point != polygon[-1]:
+            polygon.append(point)
+    if len(polygon) > 1 and polygon[0] == polygon[-1]:
+        polygon.pop()
+    return polygon
+
+
+def _pick_features(land: set[int], adj_all: list[list[int]], count: int,
+                   elev: list[float], wet: list[float]):
+    """Choose ``count`` land cells as features: (peaks, lakes) index lists.
+    Peaks cluster into ranges on high ground; lakes sit on wet low ground
+    away from the coast. Removing them never disconnects the land."""
+    lake_count = count // 3
+    peak_count = count - lake_count
+    removed: list[int] = []
+    peaks: list[int] = []
+    lakes: list[int] = []
+
+    def take(order: list[int], into: list[int]) -> bool:
+        for cand in order:
+            if cand in removed:
+                continue
+            if _connected(adj_all, land - set(removed) - {cand}):
+                removed.append(cand)
+                into.append(cand)
+                return True
+        return False
+
+    for _ in range(peak_count):
+        def peak_rank(i):
+            near = any(j in peaks for j in adj_all[i])
+            return (-(elev[i] + (0.6 if near else 0.0)), i)
+        if not take(sorted(land, key=peak_rank), peaks):
+            return None
+    for _ in range(lake_count):
+        def lake_rank(i):
+            inland = all(j in land for j in adj_all[i])
+            return (-(wet[i] - elev[i] + (1.0 if inland else 0.0)), i)
+        if not take(sorted(land, key=lake_rank), lakes):
+            return None
+    return peaks, lakes
+
+
+def _land_split(rng: random.Random, n: int, adj: list[list[int]],
+                centers: list[Point]) -> list[int] | None:
+    """Two connected halves of an irregular landmass. The two ends of the
+    land (its farthest-apart pair of regions) anchor the nations; regions are
+    ranked by how much nearer they are to one end than the other, plus noise
+    so the front wanders. Nation 0 anchors on the western end. A few noise
+    draws are tried until both halves are connected."""
+    first = rng.randrange(n)
+    from_first = _bfs(adj, [first])
+    end_a = max(range(n), key=lambda i: (from_first[i], -i))
+    dist_a = _bfs(adj, [end_a])
+    end_b = max(range(n), key=lambda i: (dist_a[i], -i))
+    if centers[end_b][0] < centers[end_a][0]:
+        end_a, end_b = end_b, end_a
+        dist_a = _bfs(adj, [end_a])
+    dist_b = _bfs(adj, [end_b])
+    west = n // 2 if n % 2 == 0 else n // 2 + rng.randint(0, 1)
+    for jitter in (0.6, 1.0, 0.3, 0.0):
+        rank = sorted(range(n), key=lambda i: (
+            dist_a[i] - dist_b[i] + rng.uniform(-jitter, jitter), i))
+        side = [1] * n
+        for i in rank[:west]:
+            side[i] = 0
+        if all(_connected(adj, {i for i in range(n) if side[i] == k})
+               for k in (0, 1)):
+            return side
+    return None
+
+
+def _build_rivers(rng: random.Random, n: int, cells: list[list[Point]],
+                  land: set[int], region_cells: list[int],
+                  lake_cells: list[int], peak_cells: list[int],
+                  radj: list[list[int]], terrain: list[str], elevation):
+    """Rivers along region borders, downhill to the coast or a lake.
+    ``region_cells[k]`` is the cell index of region k. Returns a list of
+    border lists, each border a pair of region indices (low, high), or None."""
+    verts: list[Point] = []
+    grid: dict[tuple[int, int], list[int]] = {}
+
+    def snap(p: Point) -> int:
+        kx, ky = int(math.floor(p[0] / SNAP)), int(math.floor(p[1] / SNAP))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for v in grid.get((kx + dx, ky + dy), ()):
+                    if math.hypot(verts[v][0] - p[0], verts[v][1] - p[1]) < SNAP:
+                        return v
+        verts.append(p)
+        grid.setdefault((kx, ky), []).append(len(verts) - 1)
+        return len(verts) - 1
+
+    cell_verts: list[list[int]] = []
+    for cell in cells:
+        ring: list[int] = []
+        for p in cell:
+            v = snap(p)
+            if not ring or ring[-1] != v:
+                ring.append(v)
+        if len(ring) > 1 and ring[0] == ring[-1]:
+            ring.pop()
+        cell_verts.append(ring)
+
+    terminal: set[int] = set()
+    lake_set = set(lake_cells)
+    for i in range(len(cells)):
+        if i not in land or i in lake_set:
+            terminal.update(cell_verts[i])
+
+    owners: dict[tuple[int, int], list[int]] = {}
+    for k, ci in enumerate(region_cells):
+        ring = cell_verts[ci]
+        for t in range(len(ring)):
+            a, b = ring[t], ring[(t + 1) % len(ring)]
+            if a != b:
+                owners.setdefault((min(a, b), max(a, b)), []).append(k)
+    graph: dict[int, list[tuple[int, tuple[int, int]]]] = {}
+    for (a, b) in sorted(owners):
+        pair = owners[(a, b)]
+        if len(pair) == 2:
+            lo, hi = min(pair), max(pair)
+            if hi in radj[lo]:
+                graph.setdefault(a, []).append((b, (lo, hi)))
+                graph.setdefault(b, []).append((a, (lo, hi)))
+    elev = {v: elevation(*verts[v]) for v in graph}
+
+    starts: set[int] = set()
+    for ci in peak_cells:
+        starts.update(cell_verts[ci])
+    for k, ci in enumerate(region_cells):
+        if terrain[k] in ("mountains", "hills"):
+            starts.update(cell_verts[ci])
+    starts = {v for v in starts if v in graph and v not in terminal}
+    ordered = sorted(starts, key=lambda v: (-elev[v], v))
+    ordered = ordered[:max(12, len(ordered) * 2 // 3)]
+    rng.shuffle(ordered)
+    # Last resort: any inland vertex, highest first.
+    anywhere = sorted((v for v in graph if v not in terminal),
+                      key=lambda v: (-elev[v], v))
+
+    required = 2 if n >= 20 else 1
+    target = max(required, round(0.09 * n))
+    used_edges: set[tuple[int, int]] = set()
+    used_verts: set[int] = set()
+    rivers: list[list[tuple[int, int]]] = []
+
+    def trace(start: int):
+        path: list[tuple[int, int]] = []
+        seen = [start]
+        cur = start
+        while len(path) < RIVER_MAX:
+            options = [(nxt, pair) for nxt, pair in graph.get(cur, [])
+                       if pair not in used_edges and pair not in path
+                       and nxt not in seen and elev[nxt] < elev[cur]]
+            if not options:
+                break
+            options.sort(key=lambda o: (elev[o[0]], o[0]))
+            pick = options[0] if rng.random() < 0.7 else rng.choice(options)
+            path.append(pick[1])
+            seen.append(pick[0])
+            cur = pick[0]
+            if cur in terminal:
+                return path, seen, True
+        return path, seen, False
+
+    for strict, pool in ((True, ordered), (False, ordered), (False, anywhere)):
+        for start in pool:
+            if len(rivers) >= target:
+                break
+            if start in used_verts:
+                continue
+            path, seen, reached = trace(start)
+            if len(path) < RIVER_MIN or (strict and not reached):
+                continue
+            rivers.append(path)
+            used_edges.update(path)
+            used_verts.update(seen)
+    if len(rivers) < required:
+        return None
+    return rivers
+
+
+def _attempt_geo(rng: random.Random, n: int, width: float, height: float,
+                 nations: list[dict]) -> GameMap | None:
+    feature_total = max(1, n // 10)
+    land_total = n + feature_total
+    m = math.ceil(land_total / GEO_LAND_SHARE)
+
+    sites = _scatter(rng, m, width, height)
+    for _ in range(LLOYD_ROUNDS):
+        cells = _voronoi(sites, width, height)
+        sites = [_area_centroid(cell)[1] for cell in cells]
+    sites.sort()
+    cells = _voronoi(sites, width, height)
+    threshold = 0.06 * math.sqrt(width * height / m)
+    adj_all: list[list[int]] = [[] for _ in range(m)]
+    for i in range(m):
+        for j in range(i + 1, m):
+            if _shared_edge(sites, cells, i, j) > threshold:
+                adj_all[i].append(j)
+                adj_all[j].append(i)
+    centers = [_area_centroid(cell)[1] for cell in cells]
+    border = [_on_border(cell, width, height) for cell in cells]
+
+    # Land: grow one continent from the best cell, always taking the
+    # best-scoring neighbour, so the coast follows the noise.
+    noise = _noise_field(rng, width, height, 5, 0.15, 0.45)
+
+    def land_score(i: int) -> float:
+        x, y = centers[i]
+        dx, dy = (x / width - 0.5) / 0.5, (y / height - 0.5) / 0.5
+        return 1.3 * noise(x, y) - GEO_FALLOFF * (dx * dx + dy * dy)
+
+    scores = [land_score(i) for i in range(m)]
+    inner = [i for i in range(m) if not border[i]]
+    if not inner:
+        return None
+    heap = [(-scores[max(inner, key=lambda i: (scores[i], -i))],
+             max(inner, key=lambda i: (scores[i], -i)))]
+    land: set[int] = set()
+    queued = {heap[0][1]}
+    while heap and len(land) < land_total:
+        _, i = heapq.heappop(heap)
+        land.add(i)
+        for j in adj_all[i]:
+            if j not in queued and not border[j]:
+                queued.add(j)
+                heapq.heappush(heap, (-scores[j], j))
+    if len(land) < land_total:
+        return None
+
+    elevation = _make_field(rng, width, height)
+    moisture = _make_field(rng, width, height)
+    elev = [elevation(*c) for c in centers]
+    wet = [moisture(*c) for c in centers]
+    picked = _pick_features(land, adj_all, feature_total, elev, wet)
+    if picked is None:
+        return None
+    peak_cells, lake_cells = picked
+
+    region_cells = sorted(land - set(peak_cells) - set(lake_cells))
+    index = {ci: k for k, ci in enumerate(region_cells)}
+    radj = [[index[j] for j in adj_all[ci] if j in index] for ci in region_cells]
+    if min(_bfs(radj, [0])) < 0:
+        return None
+    side = _land_split(rng, n, radj, [centers[ci] for ci in region_cells])
+    if side is None:
+        return None
+    built = _populate(rng, n, width, height, nations,
+                      [cells[ci] for ci in region_cells], radj,
+                      [centers[ci] for ci in region_cells],
+                      elevation=elevation, moisture=moisture, side=side)
+    if built is None:
+        return None
+    game_map, ids, used = built
+
+    # The front must be wide enough to fight over.
+    front = sum(1 for k in range(n) for j in radj[k] if j > k
+                and game_map.regions[ids[k]].owner != game_map.regions[ids[j]].owner)
+    if front < max(3, n // 10):
+        return None
+
+    terrain = [game_map.regions[i].terrain for i in ids]
+    paths = _build_rivers(rng, n, cells, land, region_cells, lake_cells,
+                          peak_cells, radj, terrain, elevation)
+    if paths is None:
+        return None
+    rivers = [River(name=_place_name(rng, used),
+                    borders=[(ids[lo], ids[hi]) for lo, hi in path])
+              for path in paths]
+    features = []
+    for ci in peak_cells:
+        features.append(Feature("peaks", _place_name(rng, used) + " Peaks",
+                                _rounded(cells[ci])))
+    for ci in lake_cells:
+        features.append(Feature("lake", "Lake " + _place_name(rng, used),
+                                _rounded(cells[ci])))
+    if any(len(f.polygon) < 3 for f in features):
+        return None
+    game_map.sea = True
+    game_map.rivers = rivers
+    game_map.features = features
+    return game_map
 
 
 # ---------------------------------------------------------------------------
@@ -459,8 +802,12 @@ def _attempt(rng: random.Random, n: int, width: float, height: float,
 
 def generate_map(seed: int, regions: int = 30, width: float = 1000.0,
                  height: float = 700.0,
-                 nations: list[dict] | None = None) -> GameMap:
-    """Generate a fair two-nation map. Same arguments, same map."""
+                 nations: list[dict] | None = None,
+                 geography: bool = False) -> GameMap:
+    """Generate a fair two-nation map. Same arguments, same map.
+
+    With ``geography`` the map is one continent in a sea, with impassable
+    peaks and lakes and a few rivers (contracts section 9.7)."""
     if nations is None:
         nations = DEFAULT_NATIONS
     if len(nations) != 2:
@@ -471,10 +818,11 @@ def generate_map(seed: int, regions: int = 30, width: float = 1000.0,
         raise ValueError("width and height must be positive")
     terrain_names = _catalog_terrain()
 
-    base = f"mapgen:{seed}:{regions}"
+    base = f"mapgen-geo:{seed}:{regions}" if geography else f"mapgen:{seed}:{regions}"
+    make = _attempt_geo if geography else _attempt
     for attempt in range(MAX_ATTEMPTS):
         rng = random.Random(base if attempt == 0 else f"{base}:{attempt}")
-        result = _attempt(rng, regions, width, height, nations)
+        result = make(rng, regions, width, height, nations)
         if result is None:
             continue
         if any(r.terrain not in terrain_names for r in result.regions.values()):

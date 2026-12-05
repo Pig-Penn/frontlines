@@ -347,3 +347,130 @@ def test_ids_are_ordered_by_site_x():
     # Sites are sorted by x; centroids differ slightly but the trend holds.
     assert xs[0] < xs[-1]
     assert sum(1 for a, b in zip(xs, xs[1:]) if a <= b + 60) >= len(xs) - 3
+
+
+# ---------------------------------------------------------------------------
+# Flat maps are unchanged by the geography step
+# ---------------------------------------------------------------------------
+
+# sha256 of json.dumps(to_dict(), sort_keys=True), taken before geography.
+FLAT_HASHES = {
+    (1, 30): "9a9dd1c40a1346702260410510fed1a14f9598518f4cbe7a2842ea4f368cf080",
+    (42, 30): "bf45559d78e3f667fc284f3eb1cd8bfa702b8054f39b8cb336831d6f32eb4bcb",
+    (7, 12): "baf48f38baf4c1f82447d093819343896b116fe45248def12274cb643251594c",
+    (3, 60): "7d506d54d0f6e98025293273f90a0bd69e4836ed98188422c31ce5419f3139aa",
+    (5, 120): "22003d82a34ceed45070f5d2a8688afe5bbd987501adaa46275b0021e305f069",
+}
+
+
+@pytest.mark.parametrize("seed,n", sorted(FLAT_HASHES))
+def test_flat_map_is_unchanged(seed, n):
+    import hashlib
+    text = json.dumps(generate_map(seed, n).to_dict(), sort_keys=True)
+    assert hashlib.sha256(text.encode()).hexdigest() == FLAT_HASHES[(seed, n)]
+    assert generate_map(seed, n, geography=False).to_dict() == \
+        generate_map(seed, n).to_dict()
+
+
+# ---------------------------------------------------------------------------
+# Geography maps
+# ---------------------------------------------------------------------------
+
+GEO_SEEDS = list(range(12))
+_geo_cache: dict[tuple, GameMap] = {}
+
+
+def geo(seed: int, n: int = 30) -> GameMap:
+    if (seed, n) not in _geo_cache:
+        _geo_cache[(seed, n)] = generate_map(seed, n, geography=True)
+    return _geo_cache[(seed, n)]
+
+
+def front_width(m: GameMap) -> int:
+    return sum(1 for r in m.regions.values() for q in r.neighbors
+               if q > r.id and m.regions[q].owner != r.owner)
+
+
+GEO_CASES = [(s, 30) for s in GEO_SEEDS] + [(1, 60), (2, 60), (1, 100), (8, 12)]
+
+
+@pytest.mark.parametrize("seed,n", GEO_CASES)
+def test_geo_map_is_valid(seed, n):
+    m = geo(seed, n)
+    m.validate()
+    assert GameMap.from_dict(m.to_dict()) == m
+    assert len(m.regions) == n
+    assert m.sea is True
+    assert m.name == f"Seed {seed}"
+    # The whole land is one piece, and so is each nation.
+    assert len(bfs(m, [next(iter(m.regions))])) == n
+    for k in (0, 1):
+        own = territory(m, m.nations[k].id)
+        assert len(bfs(m, [m.nations[k].capital], own)) == len(own)
+    assert front_width(m) >= max(3, n // 10)
+    assert abs(sum(r.resources["production"] for r in m.regions.values()
+                   if r.owner == m.nations[0].id)
+               - sum(r.resources["production"] for r in m.regions.values()
+                     if r.owner == m.nations[1].id)) <= 0.10 * 6 * n
+
+
+@pytest.mark.parametrize("seed,n", GEO_CASES)
+def test_geo_features(seed, n):
+    m = geo(seed, n)
+    assert len(m.features) == max(1, n // 10)
+    assert {f.kind for f in m.features} <= {"peaks", "lake"}
+    assert any(f.kind == "peaks" for f in m.features)
+    assert len({f.name for f in m.features}) == len(m.features)
+    region_polys = {tuple(r.polygon) for r in m.regions.values()}
+    for f in m.features:
+        assert len(f.polygon) >= 3
+        assert tuple(f.polygon) not in region_polys
+        assert area(f.polygon) > 0
+
+
+@pytest.mark.parametrize("seed,n", GEO_CASES)
+def test_geo_rivers(seed, n):
+    m = geo(seed, n)
+    low = 2 if n >= 20 else 1
+    assert low <= len(m.rivers) <= max(low, round(0.09 * n))
+    if n == 30:
+        assert 2 <= len(m.rivers) <= 3
+    seen = set()
+    for river in m.rivers:
+        assert 3 <= len(river.borders) <= 6
+        for a, b in river.borders:
+            assert a < b
+            assert b in m.regions[a].neighbors
+            assert (a, b) not in seen
+            seen.add((a, b))
+    names = [r.name for r in m.rivers] + [f.name for f in m.features]
+    assert len(set(names)) == len(names)
+
+
+@pytest.mark.parametrize("seed", [0, 5, 11])
+def test_geo_deterministic(seed):
+    first = generate_map(seed, 30, geography=True).to_dict()
+    second = generate_map(seed, 30, geography=True).to_dict()
+    assert json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True)
+
+
+def test_geo_differs_from_flat_and_between_seeds():
+    assert geo(1).to_dict() != get(1).to_dict()
+    assert len({json.dumps(geo(s).to_dict(), sort_keys=True)
+                for s in GEO_SEEDS}) == len(GEO_SEEDS)
+
+
+def test_geo_land_does_not_touch_the_edge():
+    for seed in GEO_SEEDS:
+        m = geo(seed)
+        for r in m.regions.values():
+            for x, y in r.polygon:
+                assert 0.0 < x < m.width and 0.0 < y < m.height
+
+
+@pytest.mark.parametrize("seed", range(12, 40))
+def test_geo_sweep(seed):
+    m = generate_map(seed, 30, geography=True)
+    m.validate()
+    assert 2 <= len(m.rivers) <= 3 and len(m.features) == 3
+    assert front_width(m) >= 3
