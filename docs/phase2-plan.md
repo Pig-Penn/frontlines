@@ -1,6 +1,7 @@
 # Phase 2 plan: hidden information
 
-Status: **approved by the owner on 2026-12-04**, with all six defaults. The
+Status: **built on 2026-12-05, waiting for the owner's go-ahead.** Approved by
+the owner on 2026-12-04, with all six defaults. The
 contracts are in section 7 of `docs/contracts.md`; the rules are under "Phase
 2 rules" in `Project Brainstormings.md`. One change since approval: with fog
 off, AI leaders keep the phase 1 orders schema (`orders_schema(fog)`), so a

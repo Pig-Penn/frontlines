@@ -147,10 +147,28 @@ Scripted leaders (aggressor, balanced, turtle) are test tools, so these are obse
 - Thinking depends on the model: `gemma4:e4b` with thinking on gave valid orders in one call (about 2,000 tokens, under 90 seconds), while `qwen3.5:9b` with thinking on used all 8,192 reply tokens without answering.
 - The briefing measured about 3,900 tokens on turn 1 and 4,700 by turn 15 on a 30-region map.
 
+### Phase 2 findings
+
+From scripted games (6 matchups, 4 seeds each, 60 turns, fog on against fog off):
+
+- Fog barely changes scripted play: every game ended with the same result on the same turn. Scripted leaders only attack regions next to their own units, and those are always in sight.
+- Recon is flown mostly by turtles and losing sides whose cities are full. Spending every spare point on recon starved the turtle's builds, so scripted leaders now fly it only with points their builds cannot use.
+- Scripted leaders re-fly the same recon target every other turn, because an empty finding is not remembered.
+- The phase 1 capital stall is unchanged: a fully garrisoned capital still stalls a won war.
+
+From local-model games (`qwen3.5:9b`, thinking off, mirror, 15 turns, fog on):
+
+- Two games ran with no missed turns, at about 43 seconds a turn for the pair, and both ended in draws.
+- Prompts were 4,200 to 6,000 tokens, at 2.8 to 3.0 characters per token. The local leader's estimate and reply allowance were retuned so a fogged briefing stays in an 8,192-token context, fully on the 8 GB GPU; a 16,384 context spilled part of the model to the CPU.
+- The model flies recon almost every turn, usually over the enemy capital. It rarely sends messages (7 in the demo game), and they are boasts about an imminent capital assault rather than deception.
+- It often gives orders to enemy unit ids it sees in the briefing: 21 to 40 rejected orders a game, against 5 in the phase 1 game.
+
+Known gap: unit ids come from one counter shared by both nations, so gaps between a nation's own new unit ids hint at enemy builds. Left open.
+
 ## Status
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
-- **Phase 2 (hidden information) is in progress** since 2026-12-04; its plan was approved that day. How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
+- **Phase 2 (hidden information) is built** (2026-12-05) and waiting for the owner's go-ahead: fog of war, recon, messages, beliefs in each turn file, a fogged briefing, scripted leaders under fog, and the viewer's truth vs belief view. The demo game is `runs/phase2-qwen-fog`. How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 
 ## Build Order
 
