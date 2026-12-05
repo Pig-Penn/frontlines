@@ -1,6 +1,6 @@
 # Phase 2 plan: hidden information
 
-Status: **built on 2026-12-05, waiting for the owner's go-ahead.** Approved by
+Status: **done.** Built on 2026-12-05 and accepted by the owner the same day. Approved by
 the owner on 2026-12-04, with all six defaults. The contracts are in section 7
 of `docs/contracts.md` (the source of truth where this plan differs); the
 rules are under "Phase 2 rules" in `Project Brainstormings.md`.
