@@ -1,6 +1,6 @@
 # Phase 3 plan: memory
 
-Status: **built on 2026-12-05; waiting for the owner's go-ahead.** Approved
+Status: **done on 2026-12-05** (built and given the owner's go-ahead the same day). Approved
 by the owner on 2026-12-05, with all eight defaults. The contracts are
 section 8 of `docs/contracts.md` (the source of truth where this plan
 differs); the rules are under "Phase 3 rules" in `Project Brainstormings.md`.
