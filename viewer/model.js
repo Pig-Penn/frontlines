@@ -56,6 +56,8 @@ const CAT = {
 };
 export const CATEGORY_TITLES = { orders: 'Orders issued', fight: 'The fighting', econ: 'Production and income', comms: 'Messages' };
 
+const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+
 export function buildTurnView(model, turn, prev) {
   const state = turn.state || {};
   const record = turn.record || {};
@@ -122,6 +124,8 @@ export function buildTurnView(model, turn, prev) {
   const view = {
     n: turn.turn ?? state.turn ?? 0,
     date: turn.date || state.date || '',
+    workspaces: isObj(turn.workspaces) ? turn.workspaces : null,
+    prevWorkspaces: prev && isObj(prev.workspaces) ? prev.workspaces : null,
     beliefs, messages, hasBeliefs: Object.keys(beliefs).length > 0,
     state, record, owners, units, unitsByRegion, unitIndex, stats,
     outcome: state.outcome || null,

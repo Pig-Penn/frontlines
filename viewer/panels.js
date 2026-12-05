@@ -3,6 +3,7 @@
 // DOM calls (never innerHTML) because names and commentary are model-written.
 
 import { h, s, clear, int, num, money, dateLabel, titleCase, plural, safeColor, clamp } from './util.js';
+import { renderDocuments } from './documents.js';
 import { describe, orderText, outcomeSentence, CATEGORY_TITLES, countByType } from './model.js';
 
 // ---- nation panels ----------------------------------------------------------
@@ -90,6 +91,8 @@ export function renderNationPanel(host, ctx) {
       h('strong', null, 'MISSED DEADLINE'),
       h('span', null, rec.miss_reason ? String(rec.miss_reason) : 'no reason given')));
   }
+
+  renderDocuments(host, ctx, rec);
 
   const q = st.queue || [];
   const queueText = q.length

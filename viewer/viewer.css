@@ -392,3 +392,37 @@ details.ev-battle summary { cursor: pointer; }
 .maps.side .dossier .stats.small { font-size: 11.5px; gap: 1px 8px; }
 .maps.side .dossier .stats.small dd { font-size: 11px; }
 .maps.side .dz-units { font-size: 10px; }
+
+/* ---- Documents panel (phase 3 memory) ---- */
+.docs { margin: 0 0 10px; padding: 8px 10px 10px; background: var(--paper-2); border: 1px solid var(--rule); border-left: 5px solid var(--nc); }
+.docs-h { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 4px; }
+.doc-list { list-style: none; margin: 0; padding: 0; }
+.doc-list li { margin: 0; }
+.doc-row {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 2px 8px; align-items: baseline; width: 100%; text-align: left;
+  background: none; border: 0; border-bottom: 1px dotted var(--rule); padding: 3px 2px; cursor: pointer; color: var(--ink); font: inherit;
+}
+.doc-row:hover, .doc-row.open { background: var(--paper-3); }
+.doc-name { font-family: var(--mono); font-size: 12.5px; font-weight: 700; overflow-wrap: anywhere; }
+.doc-meta { font-family: var(--mono); font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+.doc-mark { font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.1em; padding: 0 4px; border: 1px solid var(--ink-3); color: var(--ink-3); min-width: 3.4em; text-align: center; }
+.doc-mark.new { color: var(--olive); border-color: var(--olive); }
+.doc-mark.changed { color: #8a5a10; border-color: #8a5a10; }
+.doc-mark.deleted { color: var(--stamp); border-color: var(--stamp); }
+.doc-row.deleted .doc-name { text-decoration: line-through; }
+.doc-none { font-style: italic; color: var(--ink-3); font-size: 13px; }
+.doc-view { margin: 4px 0 6px; display: grid; gap: 6px; }
+.doc-view.two { grid-template-columns: 1fr 1fr; }
+.doc-pane-h { font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); }
+.doc-text {
+  margin: 0; padding: 6px 8px; background: var(--paper); border: 1px solid var(--rule); font-family: var(--mono); font-size: 12px; line-height: 1.45;
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto;
+}
+.doc-text .dl { display: block; }
+.doc-text .dl.add { background: rgba(76, 90, 46, 0.22); }
+.doc-text .dl.del { background: rgba(168, 40, 27, 0.18); }
+.calls { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--ink-3); }
+.calls ol { margin: 0; padding-left: 20px; font-size: 13px; }
+.calls li { overflow-wrap: anywhere; }
+.calls li.failed { color: var(--stamp); }
+.calls-n { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); margin-top: 3px; }
