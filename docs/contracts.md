@@ -2601,9 +2601,15 @@ log shows `supply_cut`, `supply_restored` and `attrition`, and
     attacking the adjacent enemy region nearer supply when the odds reach
     0.8 (`BREAKOUT_RATIO`, all strategies), else they hold. Enemy units seen
     or remembered in a cut-off region count as out of supply in their odds.
-    Aggressors keep the enemy capital first among targets, then enemy
-    pockets, then regions whose loss cuts enemy regions off. A breakout and
+    A leader heading for the enemy capital (aggressors always, balanced
+    leaders when they have the advantage) keeps it first among targets, then
+    enemy pockets, then regions whose loss cuts enemy regions off. A turn
+    with a breakout counts as a turn with an attack, so the occasional probe
+    attack on a stuck front does not follow it. A breakout and
     an attack from supplied land on one region are a single attack, up to
     its capacity.
   - The supply rules appear in the briefing's `rules` as whole numbers when
     they are whole (`supply_attrition` 1), like the economy rules.
+  - `Settings.to_dict` writes `supply` whenever it is set; a `Settings` with
+    supply and no economy is refused by `from_dict` and `resolve_turn`, and
+    the command line never makes one.
