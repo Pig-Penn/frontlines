@@ -3081,3 +3081,150 @@ for each new unit type; the legend lists only the types in the run's
   half to even, which differs only for rules such as 0.125 (none in the
   catalog); `"research": "null"` as a string is rejected whole (the
   allocation is kept anyway).
+
+## 14. Phase 5 stage B: aviation
+
+Plan choice 9, the default; the owner gave the go-ahead for stage B on
+2026-12-05, leaving the stage A decisions as they were. Where
+`docs/phase5-plan.md` and this section differ, this section holds.
+Everything here happens only with tech in play (13). A tech-off game is
+unchanged, and so is a tech game begun in stage A: its `catalog.json` has no
+`aviation` field, and every rule below keys off that field being in the
+run's catalog.
+
+There are no aircraft on the map. Aviation is a fifth tech field whose
+levels improve missions.
+
+### 14.1 Catalog
+
+- A new field `aviation` ("Aviation"), years 1925, 1933 and 1940, costs
+  300, 600 and 1,000, like the others. New optional `TechLevel` keys (each
+  level's value adds to those below it, like the other bonuses; default 0):
+  - `recon_radius_bonus` (int): level 1 has 1.
+  - `bomb_missions` (int): level 2 has 1, level 3 has 1 more (2 in all).
+  - `bomb_unit_damage` (number): level 3 has 1.0.
+- New tech rules in `TECH_RULE_DEFAULTS` (numbers, validated as the others):
+  `bomb_cost` 15 and `bomb_range` 3.
+- `for_settings` with tech off removes them like every tech rule.
+- `tech.py` gains:
+
+```python
+def recon_radius(catalog: Catalog, tech: dict[str, TechState] | None) -> int: ...
+    # int(rule recon_radius) + the sum of recon_radius_bonus over every field's levels reached.
+def bomb_missions(catalog: Catalog, tech: dict[str, TechState] | None) -> int: ...
+    # The sum of bomb_missions over the levels reached (0 without aviation).
+def bomb_unit_damage(catalog: Catalog, tech: dict[str, TechState] | None) -> float: ...
+    # The sum of bomb_unit_damage over the levels reached.
+def region_distance(game_map: GameMap, sources: set[str], target: str) -> int | None: ...
+    # Fewest neighbour steps from any region in sources to target, over map
+    # regions (any owner; peaks and lakes are not regions); 0 when target is
+    # in sources; None when unreachable.
+```
+
+### 14.2 Orders
+
+```json
+"bomb": [{"region": "r17"}]
+```
+
+- The section is a list, like `recon`. It exists in the schema only with
+  tech in play: `orders_schema` and `tool_specs` add, with `tech_fields`, a
+  required `bomb` array of `{"region": string}` objects (all required,
+  `additionalProperties: false`) right after `recon` when fog is on, after
+  `builds` when fog is off; `[]` means none. It does not depend on the
+  catalog having `aviation`: a nation without aviation 2 is told so by
+  validation.
+- Without tech in play a `bomb` key is rejected as a whole section, as
+  `research` is.
+- Each item is checked in order: it must be an object with a region id
+  string on the map; the nation must have at least one bomb mission
+  (`bomb_missions` of its levels, else "bombing needs aviation 2 (you have
+  aviation N)"); at most `bomb_missions` items are accepted a turn; the
+  region must be owned by the enemy in the state the leader saw; it must be
+  at most `bomb_range` steps (`region_distance`) from a region the nation
+  owns; a region already accepted this turn is rejected; and `bomb_cost`
+  points must be left after builds and recon. Rejected items cost nothing.
+  The target need not have a building (under fog the leader may not know):
+  the mission is flown and hits nothing.
+- `ValidOrders` gains `bomb: list[str]` (region ids, in order, default
+  empty). A missed deadline flies nothing.
+- Points are spent in step 1 in the order builds, recon, bombing,
+  constructions, research; validation checks constructions against the
+  points left after bombing too.
+
+### 14.3 Turn resolution
+
+1. **Step 1.** After the nation's recon and before its constructions, each
+   accepted mission pays `bomb_cost` and is flown at once, on the state as it
+   stands (before movement):
+   - **Buildings:** the first building present in the order factory, rail,
+     fort loses one level (a level that reaches 0 removes the key; an empty
+     region dict is removed from `state.buildings`). A construction under
+     way there is not touched.
+   - **Units (aviation 3):** each unit in the region owned by the region's
+     owner loses `bomb_unit_damage` strength (tenths, as attrition: no more
+     than it has). A unit at 0 is destroyed (`unit_destroyed`, `cause`
+     `"bombing"`, `region`, `unit_type`, no `tick`), right after the
+     `bombing` event.
+   - Event `bombing`: `nation` (the bomber), `target` (the region's owner),
+     `region`, `building` (kind hit or null), `level` (its new level, 0 when
+     removed, or null), `units` (ids that lost strength, sorted, `[]`),
+     `strength` (total lost, 1 decimal).
+   - The engine raises `ValueError` for a mission validation would refuse.
+2. **Recon radius.** A recon mission covers `tech.recon_radius` of the
+   nation's levels in the input state. With tech in play the `recon` event
+   gains `radius`. `fog.recon_coverage` gains an optional `radius: int |
+   None = None` (None: the catalog rule), and `update_beliefs` uses each
+   recon event's `radius` when present, so a radius changes nothing in games
+   without it.
+3. Nothing else changes. Event order in step 1 per nation: `order_set`,
+   `research_set`, builds, recon, `bombing` events (each with its
+   `unit_destroyed`), constructions, `research`.
+
+### 14.4 Fog
+
+- A `bombing` event is shown to both nations (the bomber and the bombed side
+  both know where it fell and what it hit). A `unit_destroyed` with cause
+  `bombing` is shown to both as well.
+- The bombed nation's `enemy_tech_min` learns from it: aviation at least 2
+  for a bombing, at least 3 for a bombing that damaged units (`seen_turn`
+  the turn of the state). Recon gives nothing away.
+- The bomber's beliefs about the region's buildings update as if the region
+  were in sight for buildings only (it sees the result of its own bombing).
+  A building belief entry for that region becomes the true buildings there.
+
+### 14.5 Briefing
+
+The budget is the phase's: at most 400 tokens more than `--no-tech` on the
+turn-1 briefing of 13.8 (stage A used 342). Contents, tech in play and the
+catalog having `aviation`:
+
+- Static: aviation in the RESEARCH table (`recon radius +1 | bombing (1 a
+  turn) | 2 a turn, units -1`); one rule for bombing (cost, range, what it
+  hits and the order factory, rail, fort); `bomb` in ORDERS FORMAT (one
+  line, and the key count).
+- `static["rules"]` gains `bomb_cost` and `bomb_range`.
+- Situation: nothing new except that the TECH line includes aviation, and
+  last turn's events show `bombing` ("Valmark bombed your r07: factory now
+  1"; "You bombed r17: rail destroyed"; "...: nothing to hit") and
+  `unit_destroyed` with cause `bombing`.
+
+### 14.6 Scripted leaders
+
+- `TECH_PLANS` gain aviation where it fits the strategy (the coordinator
+  leaves the exact weights to the part, recorded in 14.8): balanced and
+  aggressor fund it after their first field; turtle does not.
+- With bomb missions available and points left after builds, they bomb the
+  enemy region in range with the best target they know of: a factory first,
+  then rail, then a region holding enemy units (aviation 3), never a region
+  they believe has nothing; at most one mission a turn unless aviation 3.
+- 0 rejected orders, and no change without tech in play.
+
+### 14.7 Viewer
+
+`bombing` in the event log, a bomb mark on the region in the turn it fell
+(truth view, and in a nation's belief view when that nation sees the event),
+`unit_destroyed` with cause `bombing` as "bombed", and aviation in the tech
+panel like any field.
+
+### 14.8 Decisions made while building stage B
