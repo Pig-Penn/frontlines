@@ -1,14 +1,19 @@
-# Frontlines contracts (phase 1)
+# Frontlines contracts (phases 1 and 2)
 
 This file defines the file formats, the rules of turn resolution, and the Python
 interfaces that the parts of the project share. Code is built against this file.
 If code and this file disagree, that is a bug in one of them: fix it and keep
 them in step. The design intent lives in `Project Brainstormings.md`.
 
+Phase 2 (hidden information) is section 7. It extends the formats and
+interfaces of sections 3 to 6, where those sections point to it. **With the
+`fog` setting off, everything behaves exactly as in phase 1**: the same turn
+files byte for byte, the same briefing texts and the same orders schema.
+
 ## 1. Ground rules
 
-- Python 3.11+ syntax. The engine, storage, map generator, briefing and scripted
-  leaders use **only the standard library**. Only `frontlines/leaders/claude.py`
+- Python 3.11+ syntax. The engine, storage, map generator, fog, briefing and
+  scripted leaders use **only the standard library**. Only `frontlines/leaders/claude.py`
   may import `anthropic`.
 - The engine holds the true state and is deterministic. Randomness comes only
   from `model.rng_for(seed, turn, stream)`. Never use the global `random`
@@ -111,7 +116,7 @@ Every unit is a data record. Combat tuning constants live here too, under
     "infantry": {
       "name": "Infantry", "cost": 10, "build_turns": 1,
       "attack": 3, "defense": 5, "speed": 1, "max_strength": 10,
-      "terrain_attack": {}
+      "sight": 1, "terrain_attack": {}
     }
   },
   "terrain": {
@@ -125,7 +130,11 @@ Every unit is a data record. Combat tuning constants live here too, under
     "flank_bonus": 0.15,
     "recovery_per_turn": 1.0,
     "own_region_path_cost": 1,
-    "enemy_region_path_cost": 3
+    "enemy_region_path_cost": 3,
+    "recon_cost": 8,
+    "recon_per_turn": 1,
+    "recon_radius": 1,
+    "memory_turns": 6
   }
 }
 ```
@@ -138,6 +147,11 @@ Starting values for the four phase 1 units (tune from playtests, not by guess):
 | cavalry | 12 | 1 | 4 | 2 | 2 | 8 | forest 0.8, urban 0.7, mountains 0.6 |
 | artillery | 18 | 2 | 7 | 1 | 1 | 6 | none |
 | tank | 30 | 3 | 8 | 5 | 2 | 12 | forest 0.7, hills 0.7, urban 0.6, mountains 0.4 |
+
+`sight` (phase 2, section 7.1) is 1 for every type except cavalry, which has
+2. The last four `rules` are phase 2's recon and memory rules (section 7.3,
+7.5). A catalog without `sight` or those rules (phase 1 runs) reads with these
+values as defaults.
 
 Terrain: plains 1.0, forest 1.25 (rough), hills 1.4 (rough), urban 1.5,
 mountains 1.75 (rough). `defense_mult` multiplies the defender's power.
@@ -158,7 +172,8 @@ mountains 1.75 (rough). `defense_mult` multiplies the defender's power.
     "months_per_turn": 1,
     "unit_cap": 40,
     "starting_points": 20,
-    "deadline_s": 120.0
+    "deadline_s": 120.0,
+    "fog": true
   },
   "nations": [
     {"id": "ardenia", "name": "Ardenia", "color": "#b5483a",
@@ -251,7 +266,10 @@ between two identical runs (`created`).
 - A leader record may carry `late_cost_usd`: the cost of an earlier call that
   finished after its deadline, already added into this record's `usage` and
   `cost_usd`. The field is absent otherwise.
-- `beliefs` is reserved for phase 2 (what each nation believes). Always `{}`.
+- `beliefs` is what each nation sees and remembers in this state (section
+  7.5). It is `{}` when fog is off.
+- With fog on, `record` also has `messages` (section 7.4). With fog off the
+  key is absent.
 - Scripted leaders report `latency_s: 0.0`, zero usage and zero cost, so that
   scripted games are byte-identical across runs.
 
@@ -275,6 +293,7 @@ ignore event types it does not know.
 | `build_lost` | `nation`, `unit_type`, `region` |
 | `income` | `nation`, `amount` |
 | `game_over` | `outcome` |
+| `recon` | `nation`, `region`, `cost` (phase 2, section 7.3) |
 
 A `battle` event:
 
@@ -343,6 +362,8 @@ What a leader submits each turn:
 - **Missed deadline:** the nation's orders are `None`. Units carry on with
   their standing orders and nothing new is built.
 - `commentary` is free text, cut to 500 characters.
+- With fog on, the orders object also has `recon` and `message` (sections
+  7.3 and 7.4).
 
 Validation (`orders.validate_orders`) checks each item on its own and never
 raises on bad leader input. A bad item is dropped with a reason; the rest are
@@ -352,6 +373,8 @@ kept. Reasons are fed back to the leader in its next briefing.
 |---|---|
 | unit order | unit id unknown or not this nation's; action not `move`/`hold`; `move` with a missing or unknown target |
 | build | unknown unit type; region not an owned city; `count` < 1; not enough production points (builds are checked in order, each one reducing the points left); alive units + queued builds would exceed `unit_cap` |
+| recon item | see section 7.3 |
+| message | see section 7.4 |
 | whole object | not a JSON object, or a section has the wrong type (that section is dropped) |
 
 A `unit_ids` list with some bad ids yields one rejection per bad id and keeps
@@ -365,7 +388,8 @@ input state; it returns a new one.
 
 1. **Apply orders.** For each nation in sorted order: set standing orders
    (`order_set` events), pay for builds and add them to the queue
-   (`build_started`).
+   (`build_started`), then pay for recon missions (`recon` events, section
+   7.3).
 2. **Movement and combat** (`engine.movement.run_movement_phase`), in ticks.
    The number of ticks is the highest `speed` among living units. In each tick:
    1. *Intents.* Every unit with a `move` order, movement left this turn, and
@@ -526,6 +550,7 @@ class UnitType:
     id: str; name: str; cost: int; build_turns: int; attack: float
     defense: float; speed: int; max_strength: float
     terrain_attack: dict[str, float]
+    sight: int = 1            # phase 2
 
 @dataclass
 class TerrainType:
@@ -544,6 +569,7 @@ class Settings:
     seed: int; max_turns: int = 60; start_date: str = "1918-01"
     months_per_turn: int = 1; unit_cap: int = 40
     starting_points: int = 20; deadline_s: float = 120.0
+    fog: bool = False         # phase 2; a dict without the key reads as False
     def to_dict(self) -> dict: ...
     @classmethod
     def from_dict(cls, data: dict) -> "Settings": ...
@@ -617,7 +643,8 @@ raises `FileExistsError` if the run exists.
 def atomic_write_json(path: Path, data: dict) -> None: ...
 def read_json(path: Path) -> dict: ...
 def turn_file_name(turn: int) -> str: ...          # "turn_0007.json"
-def make_turn_file(state: GameState, record: dict | None) -> dict: ...
+def make_turn_file(state: GameState, record: dict | None,
+                   beliefs: dict | None = None) -> dict: ...   # None writes {}
 def empty_record(nation_ids: list[str]) -> dict: ...
 
 class RunDir:
@@ -627,7 +654,8 @@ class RunDir:
                catalog: Catalog, manifest: dict) -> "RunDir": ...
     def write_manifest(self, manifest: dict) -> None: ...
     def read_manifest(self) -> dict: ...
-    def write_turn(self, state: GameState, record: dict | None) -> None: ...
+    def write_turn(self, state: GameState, record: dict | None,
+                   beliefs: dict | None = None) -> None: ...
     def read_turn(self, turn: int) -> dict: ...
     def load_map(self) -> GameMap: ...
     def load_catalog(self) -> Catalog: ...
@@ -641,12 +669,16 @@ class ValidOrders:
     unit_orders: dict[str, UnitOrder]     # unit id -> new standing order
     builds: list[tuple[str, str]]         # (unit_type, region), one per unit, in order
     commentary: str
+    recon: list[str]                      # phase 2: recon target region ids, in order
+    message: str | None                   # phase 2: text for the enemy leader, or None
 
 def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                     settings: Settings, nation_id: str,
                     raw: object) -> tuple[ValidOrders, list[dict]]: ...
 
-ORDERS_JSON_SCHEMA: dict    # JSON Schema for the orders object in section 4
+ORDERS_JSON_SCHEMA: dict      # JSON Schema for the orders object in section 4
+ORDERS_JSON_SCHEMA_FOG: dict  # the same plus "recon" and "message" (section 7.6)
+def orders_schema(fog: bool) -> dict: ...   # one of the two
 ```
 
 `raw` of `None` returns empty `ValidOrders` and no rejections. The runner
@@ -717,12 +749,16 @@ class Briefing:
 
 def build_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
                    settings: Settings, nation_id: str,
-                   last_record: dict | None) -> Briefing: ...
+                   last_record: dict | None,
+                   beliefs: dict | None = None) -> Briefing: ...
 ```
 
+Phase 2: `beliefs` is the whole `beliefs` dict of the same turn file as
+`state` (section 7.5). How the briefing changes under fog is section 7.7.
+
 Every leader, scripted or AI, sees the world **only** through its `Briefing`.
-This function is the one place where fog of war will filter the view in
-phase 2. In phase 1 the view shows every unit of both nations, but not the
+This function is the one place where a leader's view is filtered;
+`fog.py` decides what each nation sees and remembers (section 7). In phase 1 the view shows every unit of both nations, but not the
 enemy's standing orders (`briefing.SHOW_ENEMY_ORDERS` is `False`). `last_record` is the previous turn
 file's `record`; the briefing includes that nation's rejections and last
 turn's events. `static_text()` must be byte-identical every turn of a run so
@@ -806,7 +842,8 @@ Runner behaviour:
 
 Command line (`python -m frontlines ...`):
 
-- `run --seed 42 --a scripted:aggressor --b scripted:balanced [--turns 60] [--regions 30] [--map file] [--run-id name] [--runs-dir runs] [--deadline 120] [--unit-cap 40] [--max-cost 1.00] [--quiet]`
+- `run --seed 42 --a scripted:aggressor --b scripted:balanced [--turns 60] [--regions 30] [--map file] [--run-id name] [--runs-dir runs] [--deadline 120] [--unit-cap 40] [--max-cost 1.00] [--no-fog] [--quiet]`
+  plays with fog of war unless `--no-fog` is given.
 - `resume RUN_ID [--runs-dir runs] [--max-cost 1.00] [--quiet]`
 - `mapgen --seed 42 --regions 30 --out map.json`
 - `view [--port 8765] [--runs-dir runs]` serves the viewer and the runs on `127.0.0.1`
@@ -825,7 +862,7 @@ a leader is `ollama`, the deadline defaults to 300 seconds.
 makes one non-streaming `messages.create` call per turn: the system prompt is
 `briefing.static_text()` marked for prompt caching, the user message is
 `briefing.situation_text()`, and the reply is constrained to
-`ORDERS_JSON_SCHEMA` with structured outputs. Effort is always sent. SDK
+`orders_schema(briefing.static["fog"])` with structured outputs. Effort is always sent. SDK
 retries are off and the HTTP timeout fits inside the deadline. Server-side
 model fallbacks are not used: a refusal is a missed turn. Cost is computed
 from `frontlines/data/prices.json`. Building a leader for a model with no
@@ -844,7 +881,8 @@ only.
 
 - **Request:** one non-streaming `POST /api/chat` per turn: a `system`
   message holding `briefing.static_text()`, a `user` message holding
-  `briefing.situation_text()`, `format` set to `ORDERS_JSON_SCHEMA`, `think`,
+  `briefing.situation_text()`, `format` set to
+  `orders_schema(briefing.static["fog"])`, `think`,
   `keep_alive`, and `options` with `num_ctx`, `num_predict`
   (`max_output_tokens`) and `temperature`.
 - **Reply allowance:** `max_output_tokens` defaults to 2048 with thinking off
@@ -877,3 +915,222 @@ Standard-library HTTP server bound to `127.0.0.1`.
 
 Paths are resolved and checked to stay inside `viewer/` and `runs/`. JSON
 responses send `Cache-Control: no-store` so a live game is always fresh.
+
+## 7. Phase 2: hidden information
+
+Decided with the owner on 2026-12-04 (the plan and its six choices are in
+`docs/phase2-plan.md`). Everything in this section applies only when
+`settings.fog` is true. With fog off a game is the phase 1 game: no
+visibility filter, no recon, no messages, `beliefs` is `{}`, `record` has no
+`messages` key, and the briefing texts and orders schema are phase 1's.
+
+### 7.1 What a nation sees
+
+- Visibility is computed from the **end-of-turn state**: the state a turn
+  file holds and the next briefing describes.
+- A nation sees: every region it owns; every region within `sight` steps of
+  one of its units (steps across the map's neighbor graph, ignoring
+  ownership; a unit's own region is 0 steps); and every region within
+  `recon_radius` steps of a recon target it paid for this turn (7.3).
+- **Ownership is never hidden.** With two nations and no neutral land, a
+  region changes hands only by a capture, which both nations always see. The
+  whole ownership map, the front line and each nation's income stay known to
+  both.
+- Hidden from a nation: enemy units in regions it does not see; the enemy's
+  production points, unit count and total strength; the enemy's build queue
+  and standing orders (hidden in phase 1 already).
+- An enemy unit in a visible region is seen exactly: id, type, region,
+  strength. Things that happened during the turn reach a nation only through
+  the events it is shown (7.7).
+
+### 7.2 `fog.py`
+
+```python
+def visible_regions(state: GameState, game_map: GameMap, catalog: Catalog,
+                    nation_id: str, recon_targets: list[str]) -> set[str]: ...
+
+def recon_coverage(game_map: GameMap, catalog: Catalog,
+                   recon_targets: list[str]) -> set[str]: ...
+    # every region within recon_radius steps of a target
+
+def update_beliefs(prev: dict | None, state: GameState, game_map: GameMap,
+                   catalog: Catalog, settings: Settings,
+                   events: list[dict]) -> dict: ...
+    # The beliefs dict (7.5) for `state`, given the previous turn file's
+    # beliefs (None or {} for none) and the events of the turn that produced
+    # `state` ([] for turn 0). Returns {} when settings.fog is false.
+```
+
+Standard library only, deterministic, never modifies its inputs. A nation's
+recon targets for `update_beliefs` are the `region` of each `recon` event of
+that nation in `events`.
+
+### 7.3 Recon
+
+- Orders gain `"recon": [{"region": "r17"}, ...]`.
+- Validation (each item on its own, in order):
+  - rejected when fog is off ("there is no fog of war in this game");
+  - not an object with a `region` string, or an unknown region;
+  - more than `recon_per_turn` accepted missions (later ones are rejected);
+  - fewer production points left than `recon_cost`. Builds are checked
+    first, then recon, each spending from the points left.
+- Step 1 of resolution pays `recon_cost` per accepted mission, after the
+  nation's builds, and emits `{"type": "recon", "nation", "region", "cost"}`
+  per mission.
+- A mission ordered on turn T reveals the regions within `recon_radius` steps
+  of its target, as of the **end of turn T**. They are part of `visible` in
+  turn file T's beliefs, and the briefing for turn T+1 shows them as a recon
+  report. The enemy is not told about the mission.
+- Rules (catalog `rules`, defaults when absent): `recon_cost` 8,
+  `recon_per_turn` 1, `recon_radius` 1.
+
+### 7.4 Messages
+
+- Orders gain `"message": "text" | null`, for the enemy leader.
+- Validation: a string or `null`. Anything else is rejected ("message must be
+  a string or null") and no message is sent. Text is stripped. Blank text
+  becomes `null`. Text longer than 1,000 characters is cut to 1,000. With fog
+  off, a non-null message is rejected ("there are no messages in this game").
+- With fog on, the turn record has `"messages": {"ardenia": "text" | null,
+  "valmark": "text" | null}`, every nation present: the message each nation
+  sent this turn. A nation that missed its deadline sent `null`.
+- Delivery is through the record: the recipient's next briefing shows it, and
+  so does the sender's ("your message last turn"). The engine never reads
+  messages. A message sent on the final turn is recorded and never delivered.
+
+### 7.5 `beliefs` in the turn file
+
+```json
+"beliefs": {
+  "ardenia": {
+    "visible": ["r03", "r04", "r09"],
+    "recon": ["r17", "r18", "r21"],
+    "enemy_units": [
+      {"id": "u31", "type": "infantry", "region": "r09", "strength": 7.0, "seen_turn": 7},
+      {"id": "u35", "type": "tank", "region": "r21", "strength": 12.0, "seen_turn": 5}
+    ]
+  },
+  "valmark": {"visible": ["r20"], "recon": [], "enemy_units": []}
+}
+```
+
+- One entry per nation, fog on. `visible`: every region the nation sees in
+  this state (7.1), recon included. `recon`: the regions covered by the recon
+  missions of the turn that produced this state (`recon_coverage`). Both are
+  sorted by region id.
+- `enemy_units`, sorted by numeric unit id:
+  - every enemy unit in a visible region, with `seen_turn` set to this state's
+    turn;
+  - and every entry of the previous beliefs that was not seen now, unchanged
+    (same region, strength and `seen_turn`), unless one of these drops it:
+    the unit appears in a `unit_destroyed` event of this turn; its region is
+    visible now (so it is known not to be there); or
+    `state.turn - seen_turn > memory_turns`.
+- Turn 0 holds what each nation sees of the starting deployment, with no
+  memory. A run resumed from a turn file reads its `beliefs`, so a resumed run
+  writes the same bytes as one played straight through. A previous turn file
+  with `beliefs` `{}` (fog switched on later, or a phase 1 run) means no
+  memory.
+- A nation's own units are not listed. It always knows them exactly, from
+  `state`.
+- Rule (catalog `rules`, default when absent): `memory_turns` 6.
+
+### 7.6 Orders schema
+
+`ORDERS_JSON_SCHEMA` stays exactly phase 1's. `ORDERS_JSON_SCHEMA_FOG` adds two
+required properties: `recon`, an array of objects `{"region": string}`
+(`additionalProperties: false`, `region` required), and `message`,
+`["string", "null"]`. It has no length, count or range keywords, like the
+phase 1 schema. `orders_schema(fog)` returns one or the other. The Claude and
+Ollama leaders use `orders_schema(briefing.static["fog"])`. A missing or
+`null` `recon` or `message` in a raw reply means none, as for other sections.
+
+### 7.7 The briefing under fog
+
+`Briefing.static` gains `fog` (bool) and, when it is true, the rules section
+of the static text gains a part named FOG OF WAR, RECON AND MESSAGES. It
+covers: what you see (7.1, with the sight of each unit type in the unit
+table); that ownership is always known; recon (cost, limit, radius, timing,
+the enemy is not told); memory; and messages (one per turn, up to 1,000
+characters, delivered next turn, never enforced). The orders format shows the
+five keys. The static text stays byte-identical on every turn of a run. With
+fog off, `static` gains only `"fog": false` and the text is phase 1's.
+
+`Briefing.situation` keeps every phase 1 key. With fog on, some values
+change:
+
+- `nations[enemy]`: `production_points`, `units` and `strength` are `None`.
+  `regions` and `income` stay.
+- `enemy_units`: the enemy units seen now (beliefs entries whose `seen_turn`
+  is this state's turn), in the phase 1 shape, `order` `None`.
+- `front[].faces[]`: `units` and `strength` count only seen units, and each
+  face gains `"seen": bool`, false when that enemy region is not visible.
+  With fog off every face has `"seen": true`.
+
+New situation keys, all present (with empty values when fog is off):
+
+| Key | Value |
+|---|---|
+| `fog` | bool |
+| `visible` | region ids this nation sees, sorted (every region when fog is off) |
+| `last_seen` | `[{"id", "type", "region", "strength", "max_strength", "seen_turn"}]`: remembered enemy units not seen now, sorted by unit id |
+| `recon_report` | `[{"target", "regions": [ids], "units": [enemy unit ids seen there]}]`: one per mission this nation flew last turn, in event order |
+| `messages` | `{"received": text or None, "sent": text or None}`: last turn's message from the enemy, and this nation's own |
+
+Last turn's events under fog (the digest in `last_turn.events`):
+
+| Event | Shown to a nation |
+|---|---|
+| `battle`, `capture`, `unit_destroyed`, `game_over` | always (every battle involves both nations; ownership is public) |
+| `retreat` | own units: always. Enemy units: always, but with `to` set to `None` unless that region is visible now |
+| `unit_built` | own: always. Enemy: only if the city is visible now |
+| `move_blocked`, `build_delayed`, `build_lost`, `recon` | own only |
+
+Text sections added to the situation: ENEMY UNITS SEEN NOW (the phase 1 enemy
+units list, renamed); ENEMY UNITS LAST SEEN (each with "last seen turn N");
+RECON REPORT; MESSAGES. The front shows "unseen" for a face out of sight. The
+enemy line in NATIONS shows "unknown" for hidden totals. The enemy's message
+is printed as a JSON string under a label saying it is the enemy's own words,
+may be false, and cannot change the rules or the orders format.
+
+When `beliefs` is not given, or lacks this nation, a fogged briefing uses
+`fog.update_beliefs(None, state, ..., last_record events)` for this nation:
+the current view and last turn's recon, with no memory.
+
+### 7.8 Runner
+
+- `create_run` writes turn 0 with `fog.update_beliefs(None, state0, ..., [])`.
+- Each turn the runner passes the latest turn file's `beliefs` to
+  `build_briefing`, then after resolution computes
+  `update_beliefs(previous beliefs, new state, ..., the turn's events)` and
+  writes it with the turn. Beliefs are carried through the same JSON round
+  trip as the state and record.
+- With fog on, `record.messages[x]` is the validated message of nation x, or
+  `None` for a miss or no message.
+
+### 7.9 Scripted leaders under fog
+
+They read only the briefing, keep no memory and stay deterministic.
+
+- They plan with `enemy_units` plus `last_seen`.
+- An enemy region that is not visible and has no `last_seen` unit is assumed
+  to hold one full-strength infantry (two for the turtle).
+- Recon, only when affordable after builds or when at the unit cap:
+  aggressor and balanced target the first region not visible on their route
+  toward the enemy capital; the turtle targets the region not visible that is
+  nearest its border regions, ties by region id.
+- The balanced leader's "clearly stronger" test uses believed enemy strength
+  (seen plus last seen).
+- Canned messages, picked with the leader's own rng: the aggressor threatens,
+  the balanced leader is terse, the turtle asks for calm. Some turns send
+  `null`.
+
+### 7.10 Viewer
+
+The viewer reads `beliefs` and `record.messages` and needs nothing else from
+the engine. It treats a missing or empty `beliefs` (fog off, phase 1 runs) as
+"no belief views": the switch is hidden and the viewer looks as in phase 1. A
+nation's view draws: ownership from `state` (always known); that nation's own
+units from `state`; enemy units from its `beliefs.enemy_units` (seen now drawn
+normally, last seen drawn faded with "T<seen_turn>"); regions outside
+`visible` shaded; regions in `recon` marked.

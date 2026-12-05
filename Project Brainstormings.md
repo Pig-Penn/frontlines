@@ -118,6 +118,19 @@ Decided on 2026-12-04 when planning phase 1. The exact file formats, resolution 
 
 - **Local models, early:** a simple local-model leader was pulled forward from phase 6 on 2026-12-04, so games can be played before Claude credentials are set up. It talks to Ollama, makes one call per turn like the Claude leader, and costs nothing. Subordinates on local models and command points remain phase 6 work.
 
+### Phase 2 rules
+
+Decided with the owner on 2026-12-04. The exact formats are in section 7 of [docs/contracts.md](docs/contracts.md); the plan is [docs/phase2-plan.md](docs/phase2-plan.md).
+
+- **Fog is a game setting,** on by default for new games (`--no-fog` turns it off). With fog off a game is the phase 1 game.
+- **Sight:** each unit sees its own region and the regions next to it; cavalry sees two regions out. A region with none of your units sees nothing beyond itself, so a gap in a line is a blind spot.
+- **Ownership is never hidden:** with two nations and no neutral land, both always know who holds every region, so the front line and each side's income are public.
+- **Hidden:** enemy units out of sight, and the enemy's production points, unit count and total strength. Units in sight are seen exactly.
+- **Recon:** one mission per turn for 8 production points, revealing the target region and every region next to it, accurately, in the next briefing. The enemy is not told.
+- **Memory:** the engine remembers where enemy units were last seen, for up to 6 turns, until leaders get their own memory in phase 3.
+- **Messages:** one free-text message per turn, up to 1,000 characters, delivered at the start of the next turn. A briefing shows the message received and the one sent last turn. Scripted leaders send short canned messages.
+- **Viewer:** opens on the true map, with a switch to each side's view and a side-by-side mode.
+
 ### Phase 1 findings from scripted games
 
 Scripted leaders (aggressor, balanced, turtle) are test tools, so these are observations to check against AI games before changing any rule.
@@ -137,7 +150,7 @@ Scripted leaders (aggressor, balanced, turtle) are test tools, so these are obse
 ## Status
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
-- **Next:** phase 2, hidden information. How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
+- **Phase 2 (hidden information) is in progress** since 2026-12-04; its plan was approved that day. How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 
 ## Build Order
 
