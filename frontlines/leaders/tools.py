@@ -30,6 +30,23 @@ Phase 4 stage A: ``tool_specs(fog, economy)`` gives ``submit_orders`` the
 schema ``orders_schema(fog, economy)``, and a session takes the economy flag
 from ``briefing.static["economy"]`` (absent means off), so ``construct`` is
 recovered like the other array sections.
+
+Phase 5 stage A: ``tool_specs(fog, economy, tech_fields)`` gives
+``submit_orders`` the schema ``orders_schema(fog, economy, tech_fields)``
+(the nullable ``research`` object), and a session takes the field ids from
+``briefing.static["tech"]["fields"]`` (``tech_fields_of``; none without
+tech). ``research`` is then decoded from a JSON string like the other
+sections, and these shapes are recovered (contracts 13.5 accepts an object
+of whole numbers): a list of ``{"field", "points"}`` objects, or of
+one-key ``{field: points}`` objects, becomes one object (an empty list
+does not: it would clear the allocation, where ``[]`` elsewhere changes
+nothing); a string holding a
+whole number (``"10"``, ``"10.0"``) becomes that number; a key that names a
+field in other letter case (``"Armor"``) becomes the field id. A list that
+is not entirely of those shapes, a field named twice, two keys that fold to
+the same field, and every other value are passed on as they came, for
+``validate_orders`` to reject. ``true``/``false`` are never turned into
+numbers.
 """
 
 from __future__ import annotations
@@ -100,16 +117,29 @@ def _specs_without_orders() -> list[dict]:
     ]
 
 
-def tool_specs(fog: bool, economy: bool = False) -> list[dict]:
+def tech_fields_of(static: object) -> tuple[str, ...]:
+    """The research field ids of a briefing's ``static``, sorted; ``()``
+    without tech (no ``tech`` key, or one that cannot be read)."""
+    tech = static.get("tech") if isinstance(static, dict) else None
+    fields = tech.get("fields") if isinstance(tech, dict) else None
+    if not isinstance(fields, dict):
+        return ()
+    return tuple(sorted(f for f in fields if isinstance(f, str)))
+
+
+def tool_specs(fog: bool, economy: bool = False,
+               tech_fields: tuple[str, ...] | list[str] = ()) -> list[dict]:
     """``[{"name", "description", "input_schema"}]`` in ``TOOL_NAMES`` order,
     the same on every call (a fresh copy each time). ``submit_orders`` takes
-    ``orders_schema(fog, economy)``."""
+    ``orders_schema(fog, economy, tech_fields)``; with no ``tech_fields``
+    the specs are exactly as before phase 5."""
     specs = copy.deepcopy(_specs_without_orders())   # the name schema is shared within
     specs.append({
         "name": "submit_orders",
         "description": "Send your orders for this turn and end your turn. Takes the orders "
                        "object described under ORDERS FORMAT. Call it exactly once, last.",
-        "input_schema": copy.deepcopy(orders_schema(bool(fog), bool(economy))),
+        "input_schema": copy.deepcopy(orders_schema(bool(fog), bool(economy),
+                                                    tuple(tech_fields))),
     })
     return specs
 
@@ -182,6 +212,55 @@ def _leading_value(value: str) -> object:
         return None
 
 
+def _points(value: object) -> object:
+    """A research value with a whole number written as a string (``"10"``,
+    ``" 10.0 "``) as that number; anything else as it came."""
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        number = float(text)
+    except ValueError:
+        return value
+    return int(number) if number.is_integer() else value
+
+
+def _recover_research(value: object, fields: tuple[str, ...]) -> object:
+    """``research`` in the shape ``validate_orders`` reads (see the module
+    notes), or ``value`` unchanged when it cannot be recovered."""
+    if isinstance(value, list) and value:   # [] is not an allocation: validation rejects it
+        merged: dict = {}
+        for item in value:
+            if not isinstance(item, dict):
+                return value
+            if set(item) == {"field", "points"} and isinstance(item["field"], str):
+                key, points = item["field"], item["points"]
+            elif len(item) == 1 and "field" not in item:
+                key, points = next(iter(item.items()))
+            else:
+                return value
+            if key in merged:
+                return value
+            merged[key] = points
+        value = merged
+    if not isinstance(value, dict):
+        return value
+    by_fold = {field.casefold(): field for field in fields}
+    recovered: dict = {}
+    for key, points in value.items():
+        name = key
+        if isinstance(key, str) and key not in fields:
+            name = by_fold.get(key.strip().casefold(), key)
+        if name in recovered:
+            return value                     # two keys for one field: leave it to validation
+        recovered[name] = _points(points)
+    return recovered
+
+
 class _BadCall(Exception):
     """A call the model can fix; the message is the reason."""
 
@@ -216,8 +295,10 @@ class ToolSession:
                     self._written[name] = written
         self._docs = dict(self._original)
         self._log: list[dict] = []
+        self._tech_fields = tech_fields_of(static)
         self._structured_keys = _structured_keys(
-            orders_schema(bool(static.get("fog")), bool(static.get("economy", False))))
+            orders_schema(bool(static.get("fog")), bool(static.get("economy", False)),
+                          self._tech_fields))
 
     @staticmethod
     def _limit(value: object, default: int) -> int:
@@ -298,9 +379,16 @@ class ToolSession:
         for ``validate_orders``. Returns a new dict; ``args`` is not changed.
         Never raises."""
         try:
-            return self._decode_keys(args, True)
+            decoded = self._decode_keys(args, True)
         except Exception:                     # leniency must never end the turn
             return dict(args)
+        if self._tech_fields and "research" in decoded:
+            try:
+                decoded["research"] = _recover_research(decoded["research"],
+                                                        self._tech_fields)
+            except Exception:
+                pass
+        return decoded
 
     def _decode_keys(self, args: dict, allow_whole: bool) -> dict:
         decoded = dict(args)

@@ -61,17 +61,17 @@ def test_the_default_catalog_has_the_contract_units():
         "antitank", "artillery", "cavalry", "heavy_tank", "howitzer", "infantry",
         "machinegun", "mechanized", "medium_tank", "motorized", "sp_gun", "tank"]
     assert {uid: (unit.requires, unit.tech_field) for uid, unit in CATALOG.units.items()} == {
-        "antitank": ({"artillery": 2}, None),
+        "antitank": ({"artillery": 2}, "artillery"),
         "artillery": ({}, "artillery"),
         "cavalry": ({}, None),
-        "heavy_tank": ({"armor": 3}, None),
-        "howitzer": ({"artillery": 1}, None),
+        "heavy_tank": ({"armor": 3}, "armor"),
+        "howitzer": ({"artillery": 1}, "artillery"),
         "infantry": ({}, "infantry"),
-        "machinegun": ({"infantry": 2}, None),
-        "mechanized": ({"infantry": 3}, None),
-        "medium_tank": ({"armor": 1}, None),
-        "motorized": ({"infantry": 1}, None),
-        "sp_gun": ({"artillery": 3}, None),
+        "machinegun": ({"infantry": 2}, "infantry"),
+        "mechanized": ({"infantry": 3}, "infantry"),
+        "medium_tank": ({"armor": 1}, "armor"),
+        "motorized": ({"infantry": 1}, "infantry"),
+        "sp_gun": ({"artillery": 3}, "artillery"),
         "tank": ({}, "armor"),
     }
     stats = {
@@ -338,7 +338,8 @@ def test_unit_bonus():
     assert tech.unit_bonus(CATALOG, {"armor": TechState(1, 0)}, "tank") == 1.0
     assert tech.unit_bonus(CATALOG, {"armor": TechState(3, 0)}, "tank") == pytest.approx(1.1)
     assert tech.unit_bonus(CATALOG, levels, "cavalry") == 1.0          # no field
-    assert tech.unit_bonus(CATALOG, levels, "medium_tank") == 1.0      # no field of its own
+    assert tech.unit_bonus(CATALOG, levels, "medium_tank") == pytest.approx(1.1)
+    assert tech.unit_bonus(CATALOG, levels, "heavy_tank") == pytest.approx(1.1)
     assert tech.unit_bonus(CATALOG, levels, "infantry") == 1.0         # no bonus in the field
     assert tech.unit_bonus(CATALOG, None, "tank") == 1.0
     assert tech.unit_bonus(CATALOG, {}, "tank") == 1.0

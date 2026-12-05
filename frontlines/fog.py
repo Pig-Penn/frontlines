@@ -38,6 +38,15 @@ out of view, kept unchanged until the region becomes the nation's or the
 sighting is more than ``memory_turns`` old. A region in view with nothing in
 it has no entry (and so drops an earlier one). Unreadable earlier entries are
 dropped, as for units. With the economy off the key is absent.
+
+Phase 5 stage A (contracts 13.7): with tech in play (``tech.uses_tech``),
+each nation's beliefs gain ``enemy_tech_min``, ``{field: {"level",
+"seen_turn"}}`` sorted by field, ``{}`` until something is seen. Every enemy
+unit seen in the new state raises each field its type ``requires`` to that
+level when higher, with ``seen_turn`` the state's turn. Earlier entries carry
+over forever (``memory_turns`` does not apply) and never fall; an unreadable
+one, or one for a field the catalog does not have, is dropped. Without tech
+in play the key is absent.
 """
 
 from __future__ import annotations
@@ -45,6 +54,7 @@ from __future__ import annotations
 import copy
 
 from .model import Catalog, GameMap, GameState, Settings, unit_sort_key
+from .tech import uses_tech
 
 
 def _within(game_map: GameMap, start: str, steps: int) -> set[str]:
@@ -172,7 +182,37 @@ def update_beliefs(prev: dict | None, state: GameState, game_map: GameMap,
             previous = previous.get("buildings") if isinstance(previous, dict) else None
             beliefs[nation_id]["buildings"] = _building_beliefs(
                 previous, state, game_map, nation_id, visible, memory)
+        if uses_tech(settings):
+            previous = prev.get(nation_id)
+            previous = previous.get("enemy_tech_min") if isinstance(previous, dict) else None
+            seen_now = [entry.get("type") for entry in beliefs[nation_id]["enemy_units"]
+                        if entry["seen_turn"] == state.turn
+                        and isinstance(entry.get("type"), str)]
+            beliefs[nation_id]["enemy_tech_min"] = _tech_minimums(
+                previous, catalog, seen_now, state.turn)
     return beliefs
+
+
+def _tech_minimums(previous: object, catalog: Catalog, seen_types: list[str],
+                   turn: int) -> dict:
+    """``beliefs[nation]["enemy_tech_min"]`` (contracts 13.7): the earlier
+    minimums, raised by what the enemy unit types seen now require."""
+    known: dict[str, dict] = {}
+    if isinstance(previous, dict):
+        for field_id in sorted(f for f in previous if isinstance(f, str)):
+            entry = previous[field_id]
+            if field_id not in catalog.tech or not isinstance(entry, dict):
+                continue
+            level, seen_turn = entry.get("level"), entry.get("seen_turn")
+            if (isinstance(level, int) and not isinstance(level, bool) and level > 0
+                    and isinstance(seen_turn, int) and not isinstance(seen_turn, bool)):
+                known[field_id] = {"level": level, "seen_turn": seen_turn}
+    for unit_type in seen_types:
+        record = catalog.units.get(unit_type)
+        for field_id, level in sorted((record.requires if record is not None else {}).items()):
+            if field_id in catalog.tech and level > known.get(field_id, {}).get("level", 0):
+                known[field_id] = {"level": level, "seen_turn": turn}
+    return {field_id: known[field_id] for field_id in sorted(known)}
 
 
 def _building_beliefs(previous: object, state: GameState, game_map: GameMap,

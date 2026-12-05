@@ -2932,7 +2932,7 @@ tech not in play is byte-identical to before phase 5, texts and dicts):
 
 - `tech`: `{"fields": {id: {"name", "levels": [{"year", "cost", bonus keys
   when set}]}}}`, as in the catalog.
-- `units[x]` gains `requires` (when not empty) and `field` (when set).
+- `unit_types[x]` gains `requires` (when not empty) and `field` (when set).
 - `rules` gains the five tech rules (defaults filled in); removed otherwise.
 
 `Briefing.situation`, only with tech in play:
@@ -2980,7 +2980,8 @@ They read only the briefing, and change behaviour only when `static` has
   of its income into industry, then armor; **aggressor** armor and
   infantry, after buying units; **turtle** its spare points into artillery
   and industry.
-- They build the best unlocked type of each family (a unit type's `field`,
+- They build the best unlocked type of each family (a unit type's `field` in
+  `static["unit_types"]`,
   and cavalry on its own) that their points, men, oil and steel allow, and
   never order a build whose `requires` is unmet (scripted games stay at 0
   rejected orders).
@@ -3026,3 +3027,30 @@ for each new unit type; the legend lists only the types in the run's
   file, `catalog.json`, briefing text and dict and the four orders schemas,
   were byte-identical to the code before phase 5, and so were pre-phase-5
   runs resumed with the new code.
+- **Each new unit type's `field` is the field it requires** (the A1 catalog
+  had left it out, so armor 2 missed medium and heavy tanks; fixed when A2
+  landed).
+- **Briefing (A2).** In tech games UNIT TYPES is written one type per line
+  with single spaces (the padded table alone would cost about 307 tokens);
+  a terrain list equal to an earlier type's is written `as <type>`. The
+  RESEARCH table states years and costs once when every field shares them;
+  a unit-bonus cell names the units whose `field` matches. The TECH line
+  shows a field with no progress and no allocation as its level alone, the
+  next price once after the list ("each" when shared), and `top` at the top
+  level. The `research` spending event stays in the dict for its own nation
+  with no text line. The enemy's income under fog uses its known minimum
+  levels. An equal `enemy_tech_min` level keeps its first `seen_turn`.
+  Shape recovery for `research` (only with tech fields in the static)
+  accepts a list of `{field, points}` or one-key objects, whole-number
+  strings and other letter case; an empty list, a field named twice and
+  booleans pass through for validation to reject. New helpers:
+  `tools.tech_fields_of(static)`, `briefing.TECH_RULES`,
+  `local.ollama_tools(fog, economy=False, tech_fields=())`.
+- **Measured:** a turn-1 briefing with tech costs 342 more tokens than with
+  `--no-tech` (static 302, situation 39), so about 58 are left for stage B.
+- **Open: Claude's strict schema.** The structured-outputs docs show type
+  arrays such as `["string", "null"]` but do not say whether
+  `["object", "null"]` with `properties` is accepted. If a live call refuses
+  it, the fallback is `{"anyOf": [<the object>, {"type": "null"}],
+  "description": ...}`. Checking needs one paid call, which waits for the
+  owner.

@@ -8,8 +8,10 @@ With memory off, each turn sends exactly one non-streaming
   ``user`` message holding ``briefing.situation_text()``.
 - ``format``: ``orders.orders_schema(fog, economy)`` (phase 1's schema with
   fog off, the one with ``recon`` and ``message`` with fog on; ``construct``
-  is added with the economy on), so the reply is one JSON object. A
-  ``construct`` in the reply is passed on raw, like the other sections.
+  is added with the economy on, and the nullable ``research`` object with
+  tech in play: the briefing's ``static["tech"]`` field ids, sorted), so the
+  reply is one JSON object. A ``construct`` or ``research`` in the reply is
+  passed on raw, like the other sections.
 - ``think``: from the constructor (default ``False``: these models otherwise
   think at length). If the server refuses the field for a model that cannot
   think, the turn is retried once without it and it is never sent again.
@@ -39,7 +41,7 @@ call counts against the deadline too.
 Memory on (``briefing.static["memory"]``, contracts 8.6 and 8.9): the turn is
 a tool loop of up to ``max_steps`` ``/api/chat`` calls. Every request holds the
 system and situation messages, the conversation so far and ``tools`` (the
-``tools.tool_specs(fog, economy)`` definitions as Ollama functions), and **no
+``tools.tool_specs(fog, economy, tech_fields)`` definitions as Ollama functions), and **no
 ``format``**: Ollama ignores the tools when both are sent. The tool calls of a
 reply run in order through one ``tools.ToolSession``; the assistant message
 goes back as it came (only string or malformed ``arguments`` are replaced by
@@ -89,7 +91,7 @@ from urllib.parse import urlsplit
 from ..briefing import Briefing
 from ..orders import orders_schema
 from .base import LeaderResult, _zero_usage
-from .tools import ToolSession, tool_specs
+from .tools import ToolSession, tech_fields_of, tool_specs
 
 log = logging.getLogger(__name__)
 
@@ -155,12 +157,19 @@ def _economy(briefing: Briefing) -> bool:
     return isinstance(static, dict) and bool(static.get("economy", False))
 
 
-def ollama_tools(fog: bool, economy: bool = False) -> list[dict]:
-    """``tools.tool_specs(fog, economy)`` as Ollama function definitions, in order."""
+def _tech_fields(briefing: Briefing) -> tuple[str, ...]:
+    """The research field ids (``static["tech"]``), sorted; ``()`` without tech."""
+    return tech_fields_of(getattr(briefing, "static", None))
+
+
+def ollama_tools(fog: bool, economy: bool = False,
+                 tech_fields: tuple[str, ...] | list[str] = ()) -> list[dict]:
+    """``tools.tool_specs(fog, economy, tech_fields)`` as Ollama function
+    definitions, in order."""
     return [{"type": "function",
              "function": {"name": spec["name"], "description": spec["description"],
                           "parameters": spec["input_schema"]}}
-            for spec in tool_specs(fog, economy)]
+            for spec in tool_specs(fog, economy, tech_fields)]
 
 
 def request_budget(deadline_s: float) -> float | None:
@@ -323,7 +332,7 @@ class OllamaLeader:
                 {"role": "system", "content": briefing.static_text()},
                 {"role": "user", "content": briefing.situation_text()},
             ],
-            "format": orders_schema(_fog(briefing), _economy(briefing)),
+            "format": orders_schema(_fog(briefing), _economy(briefing), _tech_fields(briefing)),
             "stream": False,
             "options": {
                 "num_ctx": num_ctx,
@@ -487,7 +496,7 @@ class OllamaLeader:
             except Exception as err:
                 log.warning("ollama %s: briefing could not be rendered: %r", self.model, err)
                 return finish(reason=f"error: {type(err).__name__}")
-            tools = ollama_tools(_fog(briefing), _economy(briefing))
+            tools = ollama_tools(_fog(briefing), _economy(briefing), _tech_fields(briefing))
             tools_json = json.dumps(tools)
             # Chosen once for the whole turn: changing num_ctx mid-turn reloads the model.
             allowance = self.loop_output_tokens()

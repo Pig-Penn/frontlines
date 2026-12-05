@@ -181,6 +181,29 @@ with cause ``attrition`` (own, or with fog on the enemy's only where its
 region is in view now) and ``build_delayed`` with reason ``cut_off``. Without
 supply in play both texts and both dicts are exactly as before stage C.
 
+Phase 5 stage A, research (contracts 13.7, 13.8), only when
+``tech.uses_tech`` is true (economy and tech on); the catalog is first passed
+through ``Catalog.for_settings``, so without tech nothing below exists and
+both texts and dicts are exactly as before phase 5. ``static`` gains ``tech``
+(``{"fields": {id: {"name", "levels"}}}`` as in the catalog, last), each
+``unit_types`` entry's ``requires`` (when not empty) and ``field`` (when
+set), and the five tech rules in ``rules`` (defaults filled in).
+``situation`` gains, last: ``tech`` (``{field: {"level", "progress",
+"price"}}``, the own nation's, ``price`` the next level's at the state's
+date, None at the top), ``research`` (the own standing allocation) and
+``enemy_tech_min`` (with fog on the beliefs' minimums; with fog off the
+enemy's actual levels above 0, ``seen_turn`` the state's turn); every
+``nations`` entry's ``income`` is boosted by ``tech.production_pct`` of the
+levels this nation knows (its own; the enemy's actual ones with fog off, its
+known minimums under fog). The texts gain: UNIT TYPES written one type a
+line with single spaces (and a terrain list shared with an earlier type as
+"as <type>"), a RESEARCH table (each field's levels and what they give,
+years and base costs once when every field shares them), one research rule
+line, ``research`` in ORDERS FORMAT, a TECH line after ECONOMY, and this
+nation's own ``research_set`` and ``tech_breakthrough`` events (the
+``research`` spending event is kept in the dict without a line); all three
+research events are shown only to their own nation, fog on or off.
+
 ``past_turn_text`` renders the "last turn" part of the briefing a nation got
 for turn k+1 (rejections, events, and with fog the recon report and the
 messages) from turn file k, through the same view and the same rendering
@@ -199,10 +222,12 @@ from .fog import recon_coverage, update_beliefs
 from .model import (
     ECONOMY_RULE_DEFAULTS,
     SUPPLY_RULE_DEFAULTS,
+    TECH_RULE_DEFAULTS,
     Catalog,
     GameMap,
     GameState,
     Settings,
+    TechState,
     add_months,
     factory_production,
     region_manpower,
@@ -211,6 +236,7 @@ from .model import (
 )
 from .orders import MESSAGE_LIMIT
 from .supply import cut_off_all, uses_supply
+from .tech import next_price, production_pct, uses_tech
 
 # With fog off, enemy units are visible, but their standing orders are not:
 # leaders decide without seeing the other side's orders. (With fog on, enemy
@@ -236,6 +262,9 @@ ECONOMY_OWN_EVENTS = ("construction_done", "construction_lost", "rail_move", "re
 # enemy, under fog, only when its region is in the enemy's view now.
 SUPPLY_PUBLIC_EVENTS = ("supply_cut", "supply_restored")
 SUPPLY_OWN_EVENTS = ("attrition",)
+# Phase 5 stage A (contracts 13.7): research events are shown only to their
+# own nation, fog on or off. They happen only with tech in play.
+TECH_OWN_EVENTS = ("research_set", "research", "tech_breakthrough")
 
 # Phase 2 rules that the fogged static text needs (catalog defaults apply).
 FOG_RULES = ("memory_turns", "recon_cost", "recon_per_turn", "recon_radius")
@@ -247,9 +276,12 @@ ECONOMY_RULES = tuple(sorted(ECONOMY_RULE_DEFAULTS))
 # Phase 4 stage C's rules (contracts 12.1): in static["rules"] only with
 # supply in play, defaults filled in.
 SUPPLY_RULES = tuple(sorted(SUPPLY_RULE_DEFAULTS))
+# Phase 5 stage A's rules (contracts 13.2): in static["rules"] only with tech
+# in play, defaults filled in.
+TECH_RULES = tuple(sorted(TECH_RULE_DEFAULTS))
 # What capture does to a building, as the BUILDINGS table says it.
 _ON_CAPTURE_TEXT = {"destroy": "destroyed", "lose_level": "loses a level", "keep": "kept"}
-_COUNT_WORDS = {3: "three", 4: "four", 5: "five", 6: "six"}
+_COUNT_WORDS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven"}
 
 # Caps on how much of last turn is printed (the dicts keep everything).
 _TEXT_REJECTIONS = 30
@@ -296,6 +328,8 @@ def build_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
     if view["cut_off"] is not None:
         # Stage C (contracts 12.7): both nations' cut-off regions.
         situation["cut_off"] = {nid: list(regions) for nid, regions in view["cut_off"].items()}
+    if view["tech"] is not None:
+        situation.update(_tech_situation(view, catalog))     # phase 5 (contracts 13.8)
     return Briefing(nation_id=nation_id, turn=state.turn + 1,
                     static=static, situation=situation,
                     documents=documents, history=history)
@@ -412,6 +446,23 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
     # is public, so both nations' are known. Recomputed from the owners, never
     # read from state.cut_off. None without supply in play.
     view["cut_off"] = cut_off_all(state, game_map) if uses_supply(settings) else None
+    # Phase 5 (contracts 13.7, 13.8): this nation's own levels, progress and
+    # allocation, and the enemy's levels as far as they are known
+    # (``enemy_tech_min``: the actual levels above 0 with fog off, the
+    # beliefs' minimums with fog on). All None without tech in play.
+    tech_on = uses_tech(settings)
+    own_nation = state.nations.get(nation_id)
+    own_tech = own_nation.tech if own_nation is not None else None
+    view["tech"] = ({fid: TechState(level=own_tech[fid].level, progress=own_tech[fid].progress)
+                     for fid in sorted(own_tech)}
+                    if tech_on and own_tech is not None else None)
+    view["research"] = None
+    if view["tech"] is not None:
+        allocation = own_nation.research or {}
+        view["research"] = {fid: allocation[fid] for fid in sorted(allocation)}
+    view["enemy_tech_min"] = None
+    own_events = (OWN_DIGEST_EVENTS + ECONOMY_OWN_EVENTS + SUPPLY_OWN_EVENTS
+                  + (TECH_OWN_EVENTS if tech_on else ()))
 
     def stock(nid: str) -> dict:
         """A nation's oil and steel (stage B), None without resources."""
@@ -438,11 +489,15 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
             last_seen=[], recon=[],
             events=[copy.deepcopy(e) for e in events
                     if e.get("type") in DIGEST_EVENTS + SUPPLY_PUBLIC_EVENTS
-                    or (e.get("type") in OWN_DIGEST_EVENTS + ECONOMY_OWN_EVENTS
-                        + SUPPLY_OWN_EVENTS and e.get("nation") == nation_id)],
+                    or (e.get("type") in own_events and e.get("nation") == nation_id)],
             messages={"received": None, "sent": None},
             buildings=own_buildings(lambda rid: True),
         )
+        if view["tech"] is not None:
+            enemy_tech = state.nations[enemy_id].tech if enemy_id in state.nations else None
+            view["enemy_tech_min"] = {
+                fid: {"level": enemy_tech[fid].level, "seen_turn": state.turn}
+                for fid in sorted(enemy_tech or {}) if enemy_tech[fid].level > 0}
         return view
 
     # Fog on. What this nation believes; with no beliefs for it, what it sees
@@ -529,8 +584,12 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
                 digest.append(copy.deepcopy(event))
         elif kind in FOG_OWN_EVENTS + ECONOMY_OWN_EVENTS + SUPPLY_OWN_EVENTS and own:
             digest.append(copy.deepcopy(event))
+        elif tech_on and kind in TECH_OWN_EVENTS and own:
+            digest.append(copy.deepcopy(event))
 
     view["outcome"] = _fogged_outcome(view["outcome"])
+    if view["tech"] is not None:
+        view["enemy_tech_min"] = _tech_minimums(entry.get("enemy_tech_min"), catalog)
 
     sent = record.get("messages")
     sent = sent if isinstance(sent, dict) else {}
@@ -546,6 +605,25 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
         buildings=buildings, buildings_seen=buildings_seen,
     )
     return view
+
+
+def _tech_minimums(entries: object, catalog: Catalog) -> dict:
+    """The readable part of ``beliefs.enemy_tech_min`` (phase 5): entries for
+    catalog fields with a whole-number level above 0 and ``seen_turn``,
+    sorted by field. Others (only possible in a hand-edited file) are
+    skipped."""
+    if not isinstance(entries, dict):
+        return {}
+    minimums = {}
+    for fid in sorted(f for f in entries if isinstance(f, str) and f in catalog.tech):
+        entry = entries[fid]
+        if not isinstance(entry, dict):
+            continue
+        level, seen = entry.get("level"), entry.get("seen_turn")
+        if (isinstance(level, int) and not isinstance(level, bool) and level > 0
+                and isinstance(seen, int) and not isinstance(seen, bool)):
+            minimums[fid] = {"level": level, "seen_turn": seen}
+    return minimums
 
 
 def _building_entry_ok(entry: object) -> bool:
@@ -598,6 +676,7 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
     enemy_id = game_map.enemy_of(nation_id)
     economy = bool(settings.economy)
     resources = uses_resources(game_map, settings)      # stage B: oil and steel
+    tech = uses_tech(settings)                          # phase 5: research
     capitals = {nation.capital: nation.id for nation in game_map.nations}
 
     def nation_info(nid: str) -> dict:
@@ -618,6 +697,13 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
             unit_types[unit.id]["manpower"] = unit.manpower
         if resources:
             unit_types[unit.id].update(oil=unit.oil, steel=unit.steel)
+        if tech:
+            # Phase 5 (contracts 13.8): what the type needs and its field.
+            if unit.requires:
+                unit_types[unit.id]["requires"] = {f: unit.requires[f]
+                                                   for f in sorted(unit.requires)}
+            if unit.tech_field is not None:
+                unit_types[unit.id]["field"] = unit.tech_field
     rivers = bool(game_map.rivers)
     rules = dict(catalog.rules)
     if settings.fog:
@@ -635,6 +721,11 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
             rules[key] = _whole(catalog.rule(key))
         else:
             rules.pop(key, None)       # as for the economy rules (contracts 12.1)
+    for key in TECH_RULES:
+        if tech:
+            rules[key] = _whole(catalog.rule(key))
+        else:
+            rules.pop(key, None)       # contracts 13.8
     terrain = {
         t.id: {"defense_mult": t.defense_mult, "rough": t.rough}
         for t in sorted(catalog.terrain.values(), key=lambda t: (t.defense_mult, t.id))
@@ -675,6 +766,9 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
         extra["resources"] = True
     if supply:
         extra["supply"] = True
+    if tech:
+        extra["tech"] = {"fields": {fid: catalog.tech[fid].to_dict()
+                                    for fid in sorted(catalog.tech)}}
     return {
         "nation": nation_info(nation_id),
         "enemy": nation_info(enemy_id),
@@ -745,6 +839,13 @@ def _situation_dict(view: dict, game_map: GameMap, catalog: Catalog,
             # Factories add to income, as far as this nation knows of them.
             income += sum(factory_production(catalog, known_buildings[rid])
                           for rid in paying if rid in known_buildings)
+        if view.get("tech") is not None:
+            # Phase 5 (contracts 13.6 step 4, 13.8): the industry bonus, from
+            # this nation's own levels or the enemy's known minimums.
+            levels = view["tech"] if nid == nation_id else {
+                fid: TechState(level=entry["level"])
+                for fid, entry in (view.get("enemy_tech_min") or {}).items()}
+            income = income * production_pct(catalog, levels) // 100
         nations[nid] = {
             "production_points": nation["production_points"],
             "income": income,
@@ -884,6 +985,21 @@ def _economy_situation(view: dict, game_map: GameMap, catalog: Catalog,
     }
 
 
+def _tech_situation(view: dict, catalog: Catalog) -> dict:
+    """The situation's phase 5 keys (contracts 13.8), last; only with tech in
+    play. ``price`` is the next level's at the state's date, None at the top
+    level."""
+    tech = view["tech"]
+    return {
+        "tech": {fid: {"level": tech[fid].level, "progress": tech[fid].progress,
+                       "price": next_price(catalog, fid, tech[fid].level, view["date"])
+                       if fid in catalog.tech else None}
+                 for fid in sorted(tech)},
+        "research": dict(view["research"] or {}),
+        "enemy_tech_min": copy.deepcopy(view["enemy_tech_min"] or {}),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Rendering helpers
 # ---------------------------------------------------------------------------
@@ -939,6 +1055,7 @@ def _render_static(static: dict) -> str:
     economy = bool(static.get("economy"))
     resources = bool(static.get("resources"))       # stage B: oil and steel
     buildings = static.get("buildings") or {}
+    tech = static.get("tech")                       # phase 5: research
 
     def name_of(rid: str) -> str:
         return regions[rid]["name"] if rid in regions else rid
@@ -1077,6 +1194,8 @@ def _render_static(static: dict) -> str:
                 f"there fight x{_n(rules.get('supply_combat_mult'))}, lose "
                 f"{_n(rules.get('supply_attrition'))} strength a turn, never recover; no "
                 "income or building.")
+        if tech:
+            add(_research_rule_line(rules))
     else:
         add(f"- Your living units plus queued builds can never exceed the unit cap of "
             f"{settings['unit_cap']}.")
@@ -1106,10 +1225,12 @@ def _render_static(static: dict) -> str:
         add("")
 
     add("UNIT TYPES (strength scales a unit's power; max is full strength)")
+    if tech:
+        lines.extend(_compact_unit_lines(units, economy, resources, fog))
     head = ["type", "cost"] + (["men"] if economy else []) + (
         ["oil/steel"] if resources else []) + ["build turns", "attack", "defense", "speed"]
     rows = [head + (["sight"] if fog else []) + ["max", "attack multiplier by terrain"]]
-    for type_id, info in units.items():
+    for type_id, info in units.items() if not tech else ():
         mults = ", ".join(f"{t} {_n(m)}" for t, m in info["terrain_attack"].items())
         row = [type_id, _n(info["cost"])] + ([_n(info.get("manpower"))] if economy else []) + (
             [_oil_steel(info)] if resources else []) + [
@@ -1117,7 +1238,8 @@ def _render_static(static: dict) -> str:
         if fog:
             row.append(_n(info.get("sight")))
         rows.append(row + [_n(info["max_strength"]), mults or "none"])
-    lines.extend(_table(rows))
+    if not tech:
+        lines.extend(_table(rows))
     add("")
     if economy:
         add("BUILDINGS")
@@ -1129,6 +1251,9 @@ def _render_static(static: dict) -> str:
                            _n(info["max_level"]), _building_effect(kind, info),
                            _ON_CAPTURE_TEXT.get(info["on_capture"], str(info["on_capture"]))])
         lines.extend(_table(rows))
+        add("")
+    if tech:
+        lines.extend(_research_table_lines(tech, units))
         add("")
     add("TERRAIN")
     rows = [["terrain", "defense multiplier", "rough"]]
@@ -1166,7 +1291,7 @@ def _render_static(static: dict) -> str:
         "neighbors") else me["capital"]
     cheapest = next(iter(units), "infantry")
     add("ORDERS FORMAT")
-    keys = _COUNT_WORDS[3 + (2 if fog else 0) + (1 if economy else 0)]
+    keys = _COUNT_WORDS[3 + (2 if fog else 0) + (1 if economy else 0) + (1 if tech else 0)]
     if memory:
         add(f"The orders object you pass to submit_orders has exactly these {keys} keys "
             "(the ids here are only an example):")
@@ -1183,6 +1308,8 @@ def _render_static(static: dict) -> str:
     if economy:
         add(' "construct": [{"building": "' + next(iter(buildings), "fort") + '", "region": "'
             + me["capital"] + '"}],')
+    if tech:
+        add(' "research": ' + _research_example(tech) + ',')
     if fog:
         add(' "message": null,')
     add(' "commentary": "One or two sentences on what you are doing and why."}')
@@ -1200,6 +1327,9 @@ def _render_static(static: dict) -> str:
         add("- recon: target region ids. [] flies none.")
     if economy:
         add("- construct: a building and a region you own, one level each. [] builds none.")
+    if tech:
+        add("- research: points a turn per field; null keeps your allocation, an object "
+            "replaces it, missing fields are 0.")
     if fog:
         add("- message: text for the enemy leader, or null.")
         add("- commentary: a short note for the war diary, up to 500 characters; the enemy "
@@ -1207,6 +1337,95 @@ def _render_static(static: dict) -> str:
     else:
         add("- commentary: a short note for the war diary, up to 500 characters.")
     return "\n".join(lines) + "\n"
+
+
+def _compact_unit_lines(units: dict, economy: bool, resources: bool, fog: bool) -> list[str]:
+    """UNIT TYPES with tech in play (phase 5): the same columns, one type per
+    line with single spaces (the padded table would cost about 300 tokens
+    more for the eight researched types), and a terrain list shared with an
+    earlier type written "as <type>"."""
+    head = (["type", "cost"] + (["men"] if economy else []) + (["oil/steel"] if resources else [])
+            + ["build_turns", "attack", "defense", "speed"] + (["sight"] if fog else [])
+            + ["max", "attack multiplier by terrain"])
+    lines = [" ".join(head)]
+    seen: list[tuple[str, dict]] = []
+    for type_id, info in units.items():
+        mults = info["terrain_attack"]
+        text = ", ".join(f"{t} {_n(m)}" for t, m in mults.items()) or "none"
+        same = next((other for other, record in seen if record == mults), None)
+        if mults and same is not None and len(text) > len(f"as {same}"):
+            text = f"as {same}"
+        if mults:
+            seen.append((type_id, mults))
+        row = [type_id, _n(info["cost"])] + ([_n(info.get("manpower"))] if economy else []) + (
+            [_oil_steel(info)] if resources else []) + [
+            _n(info["build_turns"]), _n(info["attack"]), _n(info["defense"]), _n(info["speed"])]
+        if fog:
+            row.append(_n(info.get("sight")))
+        lines.append(" ".join(row + [_n(info["max_strength"]), text]))
+    return lines
+
+
+def _level_effect(field_id: str, index: int, level: dict, units: dict) -> str:
+    """What reaching level ``index`` of a field gives (phase 5): the unit
+    types it unlocks by id, then its bonuses."""
+    parts = []
+    for type_id, info in units.items():
+        needs = info.get("requires") or {}
+        if needs.get(field_id) == index:
+            others = [f"{f} {needs[f]}" for f in needs if f != field_id]
+            parts.append(type_id + (f" (with {', '.join(others)})" if others else ""))
+    if level.get("unit_bonus"):
+        members = [t for t, info in units.items() if info.get("field") == field_id]
+        parts.append(f"+{_pct(level['unit_bonus'])}% power: {' '.join(members) or 'none'}")
+    if level.get("production_bonus"):
+        parts.append(f"income +{_pct(level['production_bonus'])}%")
+    if level.get("factory_max_level"):
+        parts.append(f"factories to level {_n(level['factory_max_level'])}")
+    return ", ".join(parts) or "nothing"
+
+
+def _research_table_lines(tech: dict, units: dict) -> list[str]:
+    """RESEARCH (phase 5): each field's levels with what they give. When every
+    field's levels share the same years and base costs, those are stated
+    once in the heading; otherwise each level names its own."""
+    fields = tech.get("fields") or {}
+    shapes = {tuple((lv.get("year"), lv.get("cost")) for lv in info.get("levels") or [])
+              for info in fields.values()}
+    shared = next(iter(shapes)) if len(shapes) == 1 else None
+    if shared:
+        years = "/".join(_n(year) for year, _ in shared)
+        costs = "/".join(_n(cost) for _, cost in shared)
+        numbers = "/".join(str(i) for i in range(1, len(shared) + 1))
+        lines = [f"RESEARCH (levels {numbers} of each field: year {years}, base cost {costs})"]
+    else:
+        lines = ["RESEARCH (each level: year, base cost, what it gives)"]
+    for field_id, info in fields.items():
+        cells = []
+        for index, level in enumerate(info.get("levels") or [], start=1):
+            effect = _level_effect(field_id, index, level, units)
+            cells.append(effect if shared else
+                         f"{_n(level.get('year'))} {_n(level.get('cost'))} {effect}")
+        lines.append(f"{field_id}: {' | '.join(cells)}")
+    return lines
+
+
+def _research_rule_line(rules: dict) -> str:
+    """The one rule line on research (phase 5), numbers from the catalog."""
+    return (f"- Research: your allocation (points a turn per field) stands until replaced "
+            f"and is paid after builds, constructions and recon. Price: base cost "
+            f"+{_pct(rules.get('tech_early_mult_per_year', 0))}%/year before the level's "
+            f"year, -{_pct(rules.get('tech_late_discount_per_year', 0))}%/year after, min "
+            f"{_pct(rules.get('tech_min_price_mult', 0))}%. Progress >= price: "
+            f"{_pct(rules.get('tech_breakthrough_chance', 0))}% a turn to gain it, sure at "
+            f"{_pct(rules.get('tech_certain_mult', 0))}%.")
+
+
+def _research_example(tech: dict) -> str:
+    """The ORDERS FORMAT example of ``research`` (phase 5): 10 points a turn
+    for the first field (the others left out, so 0)."""
+    fields = list((tech.get("fields") or {}).keys())
+    return json.dumps({fields[0]: 10} if fields else {})
 
 
 def _fog_rules_lines(rules: dict) -> list[str]:
@@ -1417,6 +1636,8 @@ def _render_situation(static: dict, sit: dict) -> str:
     if economy or cap is None:
         if economy:
             lines.append(_economy_line(sit, me, enemy, bool(static.get("resources"))))
+        if isinstance(sit.get("tech"), dict):
+            lines.append(_tech_line(sit, fog))
     elif cap["room"] >= 0:
         add(f"Unit cap {cap['cap']}: you have {cap['units']} units and {cap['queued']} "
             f"queued; you may order {cap['room']} more.")
@@ -1576,6 +1797,46 @@ def _economy_line(sit: dict, me: str, enemy: str, resources: bool = False) -> st
     return line + "."
 
 
+def _tech_line(sit: dict, fog: bool) -> str:
+    """TECH (phase 5): each field's level, then progress against the next
+    level's price and the points a turn allocated when there are any;
+    "top" at the last level. Fields with neither show the level alone, and
+    their next price after the list (once when they share it); the legend
+    is shown only when some field has more than its level. Then the enemy's
+    levels as far as known."""
+    research = sit.get("research") or {}
+    parts, bare_prices = [], []
+    for fid, info in sit["tech"].items():
+        level, progress, price = info.get("level"), info.get("progress"), info.get("price")
+        points = research.get(fid, 0)
+        if price is None:
+            parts.append(f"{fid} {level} top")
+        elif progress or points:
+            parts.append(f"{fid} {level} {progress}/{price}" + (f" +{points}" if points else ""))
+        else:
+            parts.append(f"{fid} {level}")
+            bare_prices.append((fid, price))
+    legend = " (level progress/price +points a turn)" if len(bare_prices) < len(parts) else ""
+    line = f"TECH{legend}: " + ", ".join(parts)
+    if bare_prices:
+        prices = {price for _, price in bare_prices}
+        if len(bare_prices) == 1:
+            line += f"; {bare_prices[0][0]} next level {bare_prices[0][1]}"
+        elif len(prices) == 1:
+            line += f"; next level {bare_prices[0][1]} each"
+        else:
+            line += "; next level " + ", ".join(f"{fid} {price}" for fid, price in bare_prices)
+    known = sit.get("enemy_tech_min") or {}
+    if fog:
+        seen = ", ".join(f"{fid} {e.get('level')} (turn {e.get('seen_turn')})"
+                         for fid, e in known.items())
+        line += f". Enemy at least (units seen): {seen or 'none'}."
+    else:
+        line += ". Enemy: " + (", ".join(f"{fid} {e.get('level')}" for fid, e in known.items())
+                               or "all 0") + "."
+    return line
+
+
 def _building_lines(static: dict, sit: dict, name_of) -> list[str]:
     """The buildings this nation knows of (phase 4), one line per region,
     with the turn of an old sighting."""
@@ -1720,6 +1981,12 @@ def _event_line(event: dict, side, name_of, attacks: frozenset | set = frozenset
             return f"{listed} cut off from your capital." if cut else f"{listed} rejoined."
         whose = (names or {}).get(nid) or side(nid).capitalize()
         return f"{whose}'s {listed} {'cut off' if cut else 'rejoined'}."
+    if kind == "research_set":       # phase 5, own only
+        research = event.get("research")
+        listed = ", ".join(f"{fid} {points}" for fid, points in research.items())             if isinstance(research, dict) and research else "nothing"
+        return f"Your research allocation is now {listed} a turn."
+    if kind == "tech_breakthrough":  # phase 5, own only
+        return f"Breakthrough: you reached {event.get('field')} {event.get('level')}."
     if kind == "attrition":
         return (f"Your {_ids(event.get('units') or [])} lost {_s(event.get('strength'))} "
                 "strength out of supply.")
