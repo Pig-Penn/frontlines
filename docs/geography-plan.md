@@ -1,6 +1,26 @@
 # Geography step plan: coasts, rivers, impassable land
 
-Status: **approved by the owner on 2026-12-05, with all eight defaults; in progress.** The
+Status: **built on 2026-12-05; waiting for the owner's go-ahead.** Approved
+by the owner on 2026-12-05, with all eight defaults.
+
+**Changed since approval.** None of the eight defaults moved. These details
+changed, and section 9 of `docs/contracts.md` has them:
+
+1. A move to an adjacent region always goes straight there, across a river or
+   not. Without it, the extra route cost made a detour tie with the crossing
+   and win the tie-break, so a river assault could not be ordered at all.
+   The briefing's river line says so. As a side effect a long route can avoid
+   a river and still cross one on its last step; that is rare and accepted.
+2. The generator grows the continent from one cell, splits the land between
+   the two regions farthest apart (the west-east split left a nation in two
+   pieces on most irregular coasts), lets a river end inland when it cannot
+   reach the coast, and adds sites on very small maps.
+3. Rivers are drawn wider than first built, with a pale casing, so they show
+   on both nations' colours.
+
+**Demo results.** `runs/geography-demo`: 15 turns, a draw, no missed turns,
+about 95 seconds a turn, 11 rejected orders. Findings are in
+`Project Brainstormings.md` under "Geography findings". The
 step sits between phases 3 and 4 in the build order of
 `Project Brainstormings.md` ("Geography step"). The contracts
 in section 2 are copied into a new section 9 of `docs/contracts.md`, which becomes

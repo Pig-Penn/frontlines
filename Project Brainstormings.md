@@ -206,12 +206,29 @@ From local-model games (`qwen3.5:9b`, thinking off, mirror, fog and memory on):
 - Before two fixes, 3 of 12 nation-turns in a 6-turn game missed because the model wrote a long analysis as reply text, cut off at 1,536 tokens after about 150 seconds. A cut-off reply now gets a note and another step, and a step's reply allowance is 1,024 tokens. The prompt also says reply text is not read and plans belong in documents.
 - The model sometimes sends `unit_orders` as a string, once with the rest of the orders swallowed into it. `submit_orders` now recovers both shapes and logs any string it cannot.
 
+### Geography findings
+
+From the generator: every map generated over 200 seeds at 8 to 12 and 30 regions and 30 to 50 seeds at 50 to 120 regions, in 1.2 to 4 attempts on average (at most 20). A 30-region map averages 3 peak ranges or lakes, 2 to 3 rivers (10 river borders), a front about 5 borders wide, and about 1.4 river borders on the front.
+
+From scripted games (all 9 strategy pairs on seeds 42 and 7, 60 turns, fog and memory on, geography against `--flat`):
+
+- Geography does not make wars stall more: 7 of 18 games were decided either way. It changes which ones: on seed 42 two balanced leaders now finish on turn 18 instead of drawing, while aggressor against balanced or turtle now draws. About one assault in five crosses a river.
+- A briefing on a 30-region geography map is about 50 tokens longer (the rule line and the `~` marks).
+
+From the local-model demo (`runs/geography-demo`, `qwen3.5:9b`, thinking off, mirror, 15 turns, fog and memory on):
+
+- A draw with no missed turns in 30 nation-turns, about 95 seconds a turn for the pair (as in phase 3), 1.9 model calls a turn, and 11 rejected orders, none caused by geography (mostly a second recon mission in one turn).
+- The front became ragged rather than a line: Valmark took Ardenia's west coast while Ardenia pushed into the south and east.
+- Ardenia made 9 of its 16 assaults across rivers, so the model did not avoid them. Valmark's commentary twice spoke of "pushing across the river", which shows it read the marks, but its attacks never crossed one. No document mentioned a river or a peak.
+
+Known caveat: a unit sent to a distant region can follow a route that avoids a river and still cross one on its last step (contracts 9.4). It is rare and left as it is.
+
 ## Status
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
 - **Phase 2 (hidden information) is done** (2026-12-05, owner's go-ahead the same day): fog of war, recon, messages, beliefs in each turn file, a fogged briefing, scripted leaders under fog, and the viewer's truth vs belief view. The demo games are `runs/phase2-qwen-fog` (15 turns) and `runs/phase2-demo` (final code, ended on turn 4).
 - **Phase 3 (memory) is done** (2026-12-05, owner's go-ahead the same day; plan [docs/phase3-plan.md](docs/phase3-plan.md)): a document workspace per nation, a tool loop for Claude and Ollama leaders, a recon log for scripted leaders, and the viewer's Documents panel. The demo game is `runs/phase3-demo`.
-- **The geography step is in progress** (plan approved on 2026-12-05, [docs/geography-plan.md](docs/geography-plan.md)): seas and coasts, rivers along region borders, impassable peaks and lakes.
+- **The geography step is built, waiting for the owner's go-ahead** (plan approved on 2026-12-05, [docs/geography-plan.md](docs/geography-plan.md)): seas and coasts, rivers along region borders, impassable peaks and lakes, river rules in the engine and the briefing, and the viewer drawing it all. New games use geography maps unless given `--flat`. The demo game is `runs/geography-demo`.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 
