@@ -3284,3 +3284,12 @@ panel like any field.
 - **Measured:** the turn-1 briefing with tech now costs 398 tokens more than
   `--no-tech` (static 358, situation 39), within the 400 budget with 2 to
   spare; a stage A catalog still costs 342.
+- **Scripted leaders (B3).** `TECH_PLANS` are balanced industry 4, aviation
+  2, armor 1 and aggressor armor 3, aviation 2, infantry 1 (aviation only
+  when the catalog has it; turtle none). With aviation in the catalog the
+  orders always carry `bomb` (`[]` below aviation 2). Targets: enemy regions
+  within `bomb_range` of an own region, a known factory first, then rail,
+  then (aviation 3) a region with enemy units seen or remembered; ties go to
+  the nearest, then by id; forts and regions believed empty are never
+  bombed. Missions are paid from what builds and recon leave, and
+  construction budgeting counts them.

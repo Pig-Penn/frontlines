@@ -249,8 +249,8 @@ BREAKOUT_RATIO = 0.8
 TECH_SHARE = {"balanced": 0.9, "aggressor": 0.7, "turtle": 0.9}
 TECH_HOLD = {"balanced": 0.0, "aggressor": 0.0, "turtle": 0.0}
 TECH_PLANS = {
-    "balanced": (("industry", 4), ("armor", 1)),
-    "aggressor": (("armor", 3), ("infantry", 1)),
+    "balanced": (("industry", 4), ("aviation", 2), ("armor", 1)),
+    "aggressor": (("armor", 3), ("aviation", 2), ("infantry", 1)),
     "turtle": (("artillery", 3), ("industry", 1)),
 }
 TECH_RESEND_DRIFT = 1.6    # re-send when the standing total is this far off the plan's
@@ -538,7 +538,10 @@ class _Planner:
         self.research_orders: dict | None = None   # the section to send, if any
         self.research_alloc: dict[str, int] = {}   # the allocation in force this turn
         self.tech_hold = 0                         # points of it held back from the builds
+        self.aviation = False                      # stage B: the catalog has the aviation field
+        self.bomb_targets: list[str] = []          # this turn's bombing missions
         if self.tech:
+            self.aviation = "aviation" in ((static.get("tech") or {}).get("fields") or {})
             self._setup_tech()
 
         # Supply (contracts 12.8); read only when it is in play.
@@ -778,6 +781,8 @@ class _Planner:
         builds = self._builds()
         if self.fog:
             self.recon_targets = self._recon()
+        if self.aviation:
+            self.bomb_targets = self._bombs()
         if self.economy:
             self.constructions = self._constructions()
         orders = {
@@ -790,6 +795,8 @@ class _Planner:
                                    for kind, r in self.constructions]
         if self.tech and self.research_orders is not None:
             orders["research"] = self.research_orders
+        if self.aviation:
+            orders["bomb"] = [{"region": r} for r in self.bomb_targets]
         if self.fog:
             orders["recon"] = [{"region": r} for r in self.recon_targets]
             orders["message"] = self._message()
@@ -1318,6 +1325,51 @@ class _Planner:
         else:
             self.research_alloc = standing
 
+    def _bombs(self) -> list[str]:
+        """This turn's bombing missions (contracts 14.6): paid from the points
+        the builds and recon left; targets are enemy regions within
+        ``bomb_range`` steps of an own region, the best known first: a
+        factory, then rail, then (units are damaged) a region with enemy units
+        seen or last seen. A region believed empty is never a target."""
+        if self.short_of_money:
+            return []
+        fields = self.b.static["tech"]["fields"]
+        own = self.b.situation.get("tech") or {}
+        level = int((own.get("aviation") or {}).get("level", 0) or 0)
+        levels = fields["aviation"]["levels"][:level]
+        missions = sum(int(l.get("bomb_missions", 0) or 0) for l in levels)
+        hits_units = sum(float(l.get("bomb_unit_damage", 0) or 0) for l in levels) > 0
+        cost = int(self.rules.get("bomb_cost", 15))
+        reach = int(self.rules.get("bomb_range", 3))
+        points = self.points_left - int(self.rules.get("recon_cost", 8)) * len(self.recon_targets)
+        if missions <= 0 or cost <= 0 or not self.my_regions:
+            return []
+        dist = self._multi_hops(self.my_regions)
+        sit = self.b.situation
+        seen = {u["region"] for u in sit.get("enemy_units") or ()}
+        seen |= {u["region"] for u in sit.get("last_seen") or ()}
+        wishes = []
+        for r in sorted(self.enemy_regions):
+            if dist.get(r, 99) > reach:
+                continue
+            known = self.known_buildings.get(r) or {}
+            if known.get("factory", 0) > 0:
+                rank = 0
+            elif known.get("rail", 0) > 0:
+                rank = 1
+            elif hits_units and r in seen:
+                rank = 2
+            else:
+                continue
+            wishes.append((rank, dist[r], r))
+        targets = []
+        for _, _, r in sorted(wishes):
+            if len(targets) >= missions or points < cost:
+                break
+            targets.append(r)
+            points -= cost
+        return targets
+
     def _unlocked(self, unit_type: str) -> bool:
         """Whether the nation has every level this unit type requires."""
         requires = self.types[unit_type].get("requires") or {}
@@ -1442,6 +1494,7 @@ class _Planner:
         if self.short_of_money or not self.building_types:
             return []
         spent = int(self.rules.get("recon_cost", 8)) * len(self.recon_targets)
+        spent += int(self.rules.get("bomb_cost", 0)) * len(self.bomb_targets)
         budget = self.points_left - spent - self._unit_reserve()
         busy = {item.get("region") for item in self.b.situation.get("construction_queue") or ()
                 if isinstance(item, dict)}
@@ -1569,6 +1622,8 @@ class _Planner:
             for kind, _ in self.constructions:
                 kinds[kind] = kinds.get(kind, 0) + 1
             parts.append("constructing " + ", ".join(f"{n} {k}" for k, n in kinds.items()))
+        if self.bomb_targets:
+            parts.append("bombing " + ", ".join(self.bomb_targets))
         if self.tech and self.research_orders:
             parts.append("researching " + ", ".join(sorted(self.research_orders)))
         if self.recon_targets:

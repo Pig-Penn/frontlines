@@ -90,7 +90,7 @@ def test_it_re_sends_when_a_field_tops_out(strategy):
     later.situation["research"] = standing
     later.situation["tech"][first].update(level=3, price=None)
     research = orders_of(strategy, later)["research"]
-    assert first not in research and set(research) == set(plan[1:])
+    assert first not in research and set(research) == {plan[1]}   # focus on the next field
     # With every planned field finished there is nothing to fund.
     for f in plan:
         later.situation["tech"][f].update(level=3, price=None)
