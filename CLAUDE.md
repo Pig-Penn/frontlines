@@ -126,7 +126,12 @@ runs/                  game output, one directory per run (git-ignored)
   coordinator and its subagents. Change only the files your task owns, stage
   files by explicit path (never `git add -A` or `git add .`), and leave
   uncommitted files outside your task alone.
-- Work is committed on `main`. The remote `origin` is the public repository
+- **Commit without asking.** The owner does not want any session to wait for
+  permission to commit. When a piece of work is finished and the tests pass,
+  commit it on `main` yourself; never end a turn by asking whether to commit.
+  A subagent leaves the commit to the session that delegated to it, unless
+  its brief says otherwise.
+- The remote `origin` is the public repository
   `github.com/Pig-Penn/frontlines`. After each commit on `main`, the session
   that made it runs `git push origin main`, so CI tests it. Subagents never
   push. Never force-push, and never push any other ref.
