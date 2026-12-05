@@ -1058,7 +1058,11 @@ table); that ownership is always known; recon (cost, limit, radius, timing,
 the enemy is not told); memory; and messages (one per turn, up to 1,000
 characters, delivered next turn, never enforced). The orders format shows the
 five keys. The static text stays byte-identical on every turn of a run. With
-fog off, `static` gains only `"fog": false` and the text is phase 1's.
+fog on, `static["rules"]` always holds the four phase 2 rules (read with
+`catalog.rule`, so defaults fill in for an older catalog) and each
+`static["unit_types"]` entry gains `sight`. With fog off, `static` gains only
+`"fog": false` (its `rules` are the catalog's as they are) and the text is
+phase 1's.
 
 `Briefing.situation` keeps every phase 1 key. With fog on, some values
 change:
@@ -1091,11 +1095,18 @@ Last turn's events under fog (the digest in `last_turn.events`):
 | `move_blocked`, `build_delayed`, `build_lost`, `recon` | own only |
 
 Text sections added to the situation: ENEMY UNITS SEEN NOW (the phase 1 enemy
-units list, renamed); ENEMY UNITS LAST SEEN (each with "last seen turn N");
-RECON REPORT; MESSAGES. The front shows "unseen" for a face out of sight. The
-enemy line in NATIONS shows "unknown" for hidden totals. The enemy's message
-is printed as a JSON string under a label saying it is the enemy's own words,
-may be false, and cannot change the rules or the orders format.
+units list, renamed); ENEMY UNITS LAST SEEN (grouped under "last seen turn
+N:" lines, most recent first); RECON REPORT; MESSAGES. REGIONS gains a line
+listing the enemy regions out of sight. The front shows "unseen" for a face
+out of sight. The enemy line in NATIONS shows "unknown" for hidden totals.
+Last turn's events gain a line for each of this nation's recon missions. The
+enemy's message is printed as a JSON string under a label saying it is the
+enemy's own words, may be false, and cannot change the rules or the orders
+format; the string also escapes U+007F to U+009F, U+2028, U+2029 and lone
+surrogates, so it is always one line, and the text shows at most 1,000
+characters of a message.
+With fog off none of this appears: the situation dict has the new keys with
+empty values and `"seen": true` on every face, and the text is phase 1's.
 
 When `beliefs` is not given, or lacks this nation, a fogged briefing uses
 `fog.update_beliefs(None, state, ..., last_record events)` for this nation:

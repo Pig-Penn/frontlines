@@ -324,6 +324,8 @@ class _Planner:
         nations = self.b.situation["nations"]
         mine = nations.get(self.me, {}).get("strength", 0)
         theirs = nations.get(self.enemy, {}).get("strength", 0)
+        if theirs is None:   # hidden by fog of war: never "clearly stronger"
+            return False
         return mine >= self.style.advantage * max(theirs, 0.1)
 
     def _attack(self, free: set[str]) -> None:
