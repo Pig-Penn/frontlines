@@ -4,3 +4,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 *.tmp
+*.egg-info/
+
+# Claude Code: personal and per-session files
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/

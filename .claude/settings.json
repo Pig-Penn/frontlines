@@ -1,0 +1,37 @@
+{
+  "env": {
+    "FRONTLINES_PY": "C:\\Users\\pigpe\\.venvs\\frontlines\\Scripts\\python.exe"
+  },
+  "permissions": {
+    "allow": [
+      "PowerShell(& $env:FRONTLINES_PY -m pytest *)",
+      "PowerShell(& $env:FRONTLINES_PY -m frontlines run *)",
+      "PowerShell(& $env:FRONTLINES_PY -m frontlines view *)",
+      "PowerShell(& $env:FRONTLINES_PY -m frontlines mapgen *)",
+      "PowerShell(git status *)",
+      "PowerShell(git log *)",
+      "PowerShell(git diff *)",
+      "PowerShell(git show *)",
+      "PowerShell(gh run list *)",
+      "PowerShell(gh run view *)",
+      "PowerShell(gh run watch *)",
+      "Bash(\"$FRONTLINES_PY\" -m pytest *)",
+      "Bash(\"$FRONTLINES_PY\" -m frontlines run *)",
+      "Bash(\"$FRONTLINES_PY\" -m frontlines view *)",
+      "Bash(\"$FRONTLINES_PY\" -m frontlines mapgen *)",
+      "Bash(git status *)",
+      "Bash(git log *)",
+      "Bash(git diff *)",
+      "Bash(git show *)",
+      "Bash(gh run list *)",
+      "Bash(gh run view *)",
+      "Bash(gh run watch *)"
+    ],
+    "ask": [
+      "PowerShell(& $env:FRONTLINES_PY -m frontlines run * claude:claude-*)",
+      "PowerShell(*claude:claude-*)",
+      "Bash(\"$FRONTLINES_PY\" -m frontlines run * claude:claude-*)",
+      "Bash(*claude:claude-*)"
+    ]
+  }
+}

@@ -1,0 +1,69 @@
+# Frontlines
+
+[![tests](https://github.com/Pig-Penn/frontlines/actions/workflows/tests.yml/badge.svg)](https://github.com/Pig-Penn/frontlines/actions/workflows/tests.yml)
+
+A turn-based war simulation where every strategic decision is made by an AI
+leader running each nation. A deterministic engine resolves the turns, and a
+browser viewer replays the war from the files the engine writes.
+
+It is built one phase at a time. The current phase and what works today are
+in the Status section of [Project Brainstormings.md](Project%20Brainstormings.md).
+
+## Running it
+
+Requires Python 3.11 or later. The engine uses only the standard library, so
+a plain `python` can play scripted and local-model games. The tests need
+`pytest`, and Claude leaders need the `anthropic` SDK:
+
+```powershell
+python -m pip install pytest anthropic
+```
+
+Run everything from the repository root. Play a game between two scripted
+leaders (free, a few seconds):
+
+```powershell
+python -m frontlines run --seed 42 --a scripted:aggressor --b scripted:balanced --turns 15
+```
+
+Watch it, and any other run, at <http://127.0.0.1:8765>:
+
+```powershell
+python -m frontlines view
+```
+
+Run the tests:
+
+```powershell
+python -m pytest -q
+```
+
+## Who can lead a nation
+
+| Leader | Spec | Cost |
+|---|---|---|
+| Scripted: `aggressor`, `balanced`, `turtle` | `scripted:balanced` | free |
+| A local model through [Ollama](https://ollama.com) | `ollama:qwen3.5:9b`, or `ollama:gemma4:e4b@on` to turn thinking on | free |
+| A Claude model | `claude:claude-haiku-5-5`, or `claude:claude-haiku-5-5@high` to set effort | billed per token; cap a run with `--max-cost` |
+
+`--a` leads the map's first nation and `--b` the second.
+`python -m frontlines run --help` lists every option.
+
+## Documents
+
+| File | What it holds |
+|---|---|
+| [Project Brainstormings.md](Project%20Brainstormings.md) | The design: decisions, each phase's rules, findings from playtests, status and build order |
+| [docs/contracts.md](docs/contracts.md) | File formats, the rules of turn resolution, and the Python interfaces |
+| [docs/coordinator.md](docs/coordinator.md) | How the build is coordinated and delegated |
+| [CLAUDE.md](CLAUDE.md) | Standing instructions for Claude sessions working in this repository |
+
+## Layout
+
+| Folder | What it holds |
+|---|---|
+| `frontlines/` | The engine, the leaders, the command line and the viewer's local server |
+| `viewer/` | The browser viewer (plain JavaScript modules, no build step) |
+| `tests/` | The test suite and a hand-written sample run |
+| `docs/` | Contracts, coordination notes and phase plans |
+| `runs/` | Games you have played, one folder each (not tracked by git) |

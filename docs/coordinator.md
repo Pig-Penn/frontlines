@@ -33,7 +33,8 @@ polish.
 - Check current documentation before using any library, and use the
   `claude-api` skill for Claude API code. Never ask the owner to paste an API
   key; check for existing credentials first.
-- Commit after each working part.
+- Commit after each working part, then push `main` so CI tests it (see
+  `CLAUDE.md`).
 
 ## Model and effort for subagents
 
@@ -71,14 +72,9 @@ starting the next phase.
 
 ## Practical notes (learned in phase 1)
 
-- Python interpreter with every dependency (pytest, `anthropic`):
-  `C:\Users\pigpe\.venvs\frontlines\Scripts\python.exe`, outside the project.
-  Plain `python` lacks the SDK.
-- Tests: `& "C:\Users\pigpe\.venvs\frontlines\Scripts\python.exe" -m pytest -q`
-  from the project root. The live Ollama test runs only with
-  `FRONTLINES_OLLAMA_LIVE=1`.
-- Viewer: `python -m frontlines view` (with the venv interpreter), then
-  `http://127.0.0.1:8765`.
+- The interpreter, the test command, the viewer and the pinned-seed tests are
+  covered in `CLAUDE.md` at the project root, which every session and
+  subagent loads.
 - Ollama runs at `http://127.0.0.1:11434` with `qwen3.5:9b`, `gemma4:e4b`,
   `gemma4:12b` and `qwen3.8:27b` installed. The GPU is a GTX 1070 with 8 GB,
   and the owner's machine is often busy with other work, so judge local-model
@@ -87,5 +83,3 @@ starting the next phase.
 - The folder is not synced by OneDrive despite its path.
 - High-effort subagents often read and plan for 10 to 20 minutes before their
   first file appears; that is not a stall.
-- Several engine tests pin scripted outcomes for specific seeds. A rules or
-  catalog change will need new seeds there.

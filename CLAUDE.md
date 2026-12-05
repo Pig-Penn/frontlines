@@ -1,0 +1,141 @@
+# Frontlines
+
+A turn-based war simulation in which an AI leader runs each nation. A
+deterministic Python engine resolves each turn and writes one state file per
+turn; a browser viewer replays those files. It is a personal sandbox: a war
+that runs and is fun to watch matters more than polish.
+
+## Where things are decided
+
+| Question | Source of truth |
+|---|---|
+| Design intent, each phase's rules, findings, current status, build order | `Project Brainstormings.md` |
+| File formats, turn resolution, pinned Python interfaces | `docs/contracts.md` |
+| How work is run: delegation, model and effort per kind of work, owner checkpoints, notes on this machine | `docs/coordinator.md` |
+| The phase in progress | `docs/phase<N>-plan.md` |
+
+This file does not restate them. For the current phase, read the Status
+section of `Project Brainstormings.md`. When you delegate, take the model and
+effort from the table in `docs/coordinator.md`.
+
+Whoever integrates a change (the coordinator, or a session working alone)
+keeps the Commands and Layout sections below current. A subagent does not edit
+this file; it reports the new module or command instead.
+
+## Commands
+
+Run from the project root, in PowerShell. Plain `python` lacks pytest and the
+`anthropic` SDK; always use the project's interpreter, which lives outside the
+repository at `C:\Users\pigpe\.venvs\frontlines\Scripts\python.exe`.
+`.claude/settings.json` puts that path in `FRONTLINES_PY`. If the variable is
+empty (a session older than that file), write the path out instead.
+
+```powershell
+& $env:FRONTLINES_PY -m pytest -q                        # whole suite, about a minute
+& $env:FRONTLINES_PY -m pytest -q tests/test_combat.py   # one file
+
+# A free, deterministic game between scripted leaders
+& $env:FRONTLINES_PY -m frontlines run --seed 42 --a scripted:aggressor --b scripted:balanced --turns 15
+
+# A free game on local models (Ollama must be running)
+& $env:FRONTLINES_PY -m frontlines run --seed 42 --a ollama:qwen3.5:9b --b ollama:qwen3.5:9b --turns 15
+
+& $env:FRONTLINES_PY -m frontlines view                  # viewer at http://127.0.0.1:8765
+& $env:FRONTLINES_PY -m frontlines --help                # run, resume, mapgen, view
+```
+
+- In Git Bash the same commands start with `"$FRONTLINES_PY"`.
+- `.claude/settings.json` pre-approves the test, `run`, `view` and `mapgen`
+  commands when they are written in exactly this form, one command per call
+  with no `cd` in front. A `run` with a `claude:` leader always asks first.
+- The live Ollama test runs only when `FRONTLINES_OLLAMA_LIVE=1` is set.
+- `.claude/launch.json` defines the viewer as the `viewer` preview server.
+- Runs are written to `runs/`, which git ignores. For a throwaway run, pass
+  `--runs-dir` pointing somewhere outside the project.
+
+## Layout
+
+```
+frontlines/            Python package, run as `python -m frontlines`
+  model.py             map, catalog, settings and game state dataclasses
+  setup.py             the state a game starts from
+  mapgen.py            seeded map generator
+  orders.py            validation of a leader's orders, and the orders JSON schema
+  briefing.py          what a leader is told each turn
+  engine/              turn resolution: resolve.py, movement.py, combat.py
+  leaders/             base.py (interface), scripted.py, claude.py, local.py (Ollama)
+  runner.py            creates a run and plays it turn by turn
+  storage.py           reads and writes the files of a run
+  server.py            read-only local HTTP server for the viewer
+  cli.py               the command line
+  data/                catalog.json (units, terrain, tuning), prices.json (Claude prices)
+viewer/                browser viewer: plain ES modules, no build step, no packages
+tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py
+docs/                  contracts, coordination notes, phase plans
+runs/                  game output, one directory per run (git-ignored)
+```
+
+## Rules that hold in every phase
+
+- **Contracts before code.** Shared formats and interfaces are defined in
+  `docs/contracts.md` first, and signatures pinned there are not renamed or
+  dropped. If code and docs disagree, one of them has a bug: fix it in the
+  same change. Record a small design decision in the design doc; bring the
+  owner anything that changes a documented decision, adds real cost, or
+  changes how the game feels to watch.
+- **Standard library only.** The one exception is `frontlines/leaders/claude.py`,
+  which may import `anthropic`, and `make_leader` imports it lazily so other
+  games never load it.
+- **The engine is deterministic.** Randomness comes only from
+  `model.rng_for(seed, turn, stream)`. No global `random` state, no wall-clock
+  time, no unsorted dict or set iteration where it could change an outcome.
+  The same state and orders must give byte-identical turn files.
+- **All JSON goes through `storage.atomic_write_json`**, because the viewer
+  reads a run while it is being played.
+- **A leader sees the world only through its `Briefing`.** `build_briefing` is
+  the only place a leader's view is filtered, and `static_text()` is
+  byte-identical on every turn of a run so providers can cache it.
+- **A leader never raises for a model-side problem.** It returns a missed
+  deadline with a reason.
+- **Units, terrain and tuning constants are data** in
+  `frontlines/data/catalog.json`, not code.
+- **Scripted leaders keep working**, so the engine can always be tested for
+  free and deterministically.
+- **The viewer depends only on the run files.** It never uses `innerHTML`,
+  because names, commentary and messages are written by models, and it
+  ignores event types it does not know.
+
+## Cost and credentials
+
+- Claude leaders cost the owner real money. Use the cheapest Claude model for
+  development runs, and ask before any run on a stronger model or longer than
+  a short test game. Scripted leaders and local models through Ollama are
+  free; use them freely.
+- A Claude model needs an entry in `frontlines/data/prices.json` before it can
+  play. Check the current price page before adding one.
+- Never ask the owner to paste an API key. Check for existing credentials
+  first, and say so if there are none.
+- Check current documentation before using a library, and use the
+  `claude-api` skill for Claude API code.
+
+## Working in this checkout
+
+- More than one session may be working here at once, usually a phase
+  coordinator and its subagents. Change only the files your task owns, stage
+  files by explicit path (never `git add -A` or `git add .`), and leave
+  uncommitted files outside your task alone.
+- Work is committed on `main`. The remote `origin` is the public repository
+  `github.com/Pig-Penn/frontlines`. After each commit on `main`, the session
+  that made it runs `git push origin main`, so CI tests it. Subagents never
+  push. Never force-push, and never push any other ref.
+- CI (`.github/workflows/tests.yml`) runs the suite on Windows and Linux with
+  Python 3.11 and 3.15. Check it with `gh run list --limit 3`. A red run is a
+  failing test: report it and fix it.
+- The repository is public. Never commit a secret, an API key or the owner's
+  email address. Commits use the GitHub no-reply address in this repository's
+  git config; do not change it.
+- Several engine tests pin scripted outcomes for specific seeds. A change to
+  the rules or the catalog will need new seeds there; that is expected, not a
+  regression to work around.
+- A failing test while another session is mid-change may not be yours. Check
+  `git status` before you start fixing.
