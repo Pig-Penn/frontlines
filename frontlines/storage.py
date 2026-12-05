@@ -1,7 +1,12 @@
-"""Reading and writing the files of a run (docs/contracts.md sections 1, 3, 6.3)."""
+"""Reading and writing the files of a run (docs/contracts.md sections 1, 3, 6.3).
+
+A turn file's ``beliefs`` (phase 2, section 7.5) is written as given; ``None``
+writes ``{}``, which is what every fog-off turn file holds.
+"""
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import threading
@@ -80,9 +85,10 @@ def empty_record(nation_ids: list[str]) -> dict:
     }
 
 
-def make_turn_file(state: GameState, record: dict | None) -> dict:
+def make_turn_file(state: GameState, record: dict | None,
+                   beliefs: dict | None = None) -> dict:
     """The contents of the turn file for ``state`` (contracts 3.4). With no
-    record, an empty one is used."""
+    record, an empty one is used; with no beliefs, ``{}``."""
     if record is None:
         record = empty_record(sorted(state.nations))
     return {
@@ -92,7 +98,7 @@ def make_turn_file(state: GameState, record: dict | None) -> dict:
         "date": state.date,
         "state": state.to_dict(),
         "record": record,
-        "beliefs": {},
+        "beliefs": {} if beliefs is None else copy.deepcopy(beliefs),
     }
 
 
@@ -146,10 +152,12 @@ class RunDir:
         check_format(manifest, RUN_FORMAT, f"run manifest {self.manifest_path}")
         return manifest
 
-    def write_turn(self, state: GameState, record: dict | None) -> None:
+    def write_turn(self, state: GameState, record: dict | None,
+                   beliefs: dict | None = None) -> None:
         """Write the turn file for ``state.turn``."""
         self.turns_path.mkdir(parents=True, exist_ok=True)
-        atomic_write_json(self.turn_path(state.turn), make_turn_file(state, record))
+        atomic_write_json(self.turn_path(state.turn),
+                          make_turn_file(state, record, beliefs))
 
     def read_turn(self, turn: int) -> dict:
         """The whole turn file as a dict. Its ``state`` loads with

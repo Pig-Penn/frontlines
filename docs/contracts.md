@@ -327,6 +327,9 @@ Event conventions (the fixture in `tests/fixtures/sample_run/` shows each):
   `{"type": "move", "target": "r09"}`). Events are ordered by nation, then by
   their first unit id.
 - `build_started`: one event per unit, so a build with `count` 2 gives two.
+- `recon` (phase 2): one event per mission, in the order given. Step 1 runs
+  nation by nation, so a nation's `recon` events come right after its own
+  `build_started` events and before the next nation's `order_set` events.
 - Within a tick the order is: clash battles; friendly `move` and
   `move_blocked`; assault battles in region-id order, each followed by its
   `unit_destroyed` events; the winners' `move` events, each region's followed
@@ -993,7 +996,8 @@ that nation in `events`.
   off, a non-null message is rejected ("there are no messages in this game").
 - With fog on, the turn record has `"messages": {"ardenia": "text" | null,
   "valmark": "text" | null}`, every nation present: the message each nation
-  sent this turn. A nation that missed its deadline sent `null`.
+  sent this turn. A nation that missed its deadline sent `null`. Turn 0's
+  record is the empty one and has no `messages`.
 - Delivery is through the record: the recipient's next briefing shows it, and
   so does the sender's ("your message last turn"). The engine never reads
   messages. A message sent on the final turn is recorded and never delivered.

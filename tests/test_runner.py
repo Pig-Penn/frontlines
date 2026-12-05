@@ -21,6 +21,7 @@ from frontlines.model import GameState, Settings, load_default_catalog
 from frontlines.runner import create_run, json_safe, run_game
 from frontlines.setup import initial_state
 from frontlines.storage import RunDir, make_turn_file, read_json
+from frontlines.fog import recon_coverage, update_beliefs
 
 A, B = "ardenia", "valmark"
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "sample_run"
@@ -34,10 +35,11 @@ ZERO_ROW = {"cost_usd": 0.0, **ZERO_USAGE}        # one nation's entry in manife
 # ---------------------------------------------------------------------------
 
 def new_run(root: Path, name: str = "game", seed: int = 5, regions: int = 8, turns: int = 6,
-            deadline: float = 120.0, a: str = "turtle", b: str = "turtle") -> RunDir:
+            deadline: float = 120.0, a: str = "turtle", b: str = "turtle",
+            fog: bool = False) -> RunDir:
     game_map = generate_map(seed, regions)
     assert [nation.id for nation in game_map.nations] == [A, B]
-    settings = Settings(seed=seed, max_turns=turns, deadline_s=deadline)
+    settings = Settings(seed=seed, max_turns=turns, deadline_s=deadline, fog=fog)
     specs = {A: {"kind": "scripted", "strategy": a}, B: {"kind": "scripted", "strategy": b}}
     return create_run(root, name, game_map, load_default_catalog(), settings, specs)
 
@@ -1098,3 +1100,136 @@ def test_a_manifest_from_before_these_fields_still_resumes(tmp_path):
         "cost_usd": pytest.approx(0.06), "input_tokens": 600, "output_tokens": 60,
         # the cache counts of the turns played before the fields existed are not known
         "cache_read_input_tokens": 200, "cache_creation_input_tokens": 20}
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: beliefs and messages (contracts 7.8)
+# ---------------------------------------------------------------------------
+
+def scout(briefing, deadline_s):
+    """Flies recon over the enemy capital and says which turn it is."""
+    return LeaderResult(orders={
+        "unit_orders": [], "builds": [], "commentary": "looking",
+        "recon": [{"region": briefing.static["enemy"]["capital"]}],
+        "message": f"  turn {briefing.turn}  ",
+    })
+
+
+def test_create_run_with_fog_writes_turn_zero_beliefs(tmp_path):
+    run_dir = new_run(tmp_path, fog=True)
+    turn = run_dir.read_turn(0)
+    state = GameState.from_dict(turn["state"])
+    expected = update_beliefs(None, state, run_dir.load_map(), run_dir.load_catalog(),
+                              Settings.from_dict(run_dir.read_manifest()["settings"]), [])
+    assert turn["beliefs"] == expected
+    assert sorted(turn["beliefs"]) == [A, B]
+    for nation_id in (A, B):
+        beliefs = turn["beliefs"][nation_id]
+        assert beliefs["recon"] == []
+        assert all(entry["seen_turn"] == 0 for entry in beliefs["enemy_units"])
+        assert all(state.units[entry["id"]].nation != nation_id
+                   for entry in beliefs["enemy_units"])
+    assert run_dir.read_manifest()["settings"]["fog"] is True
+    assert "messages" not in turn["record"]          # turn 0's record is the empty one
+
+
+def test_fog_on_pays_recon_records_messages_and_writes_beliefs(tmp_path):
+    run_dir = new_run(tmp_path, turns=4, fog=True)
+    game_map, catalog = run_dir.load_map(), run_dir.load_catalog()
+
+    def quiet_then_broken(briefing, deadline_s):
+        if briefing.turn == 2:
+            raise RuntimeError("down")
+        return LeaderResult(orders={"unit_orders": [], "builds": [], "commentary": "",
+                                    "message": "   "})
+
+    manifest = run_game(run_dir, {A: FakeLeader(scout), B: FakeLeader(quiet_then_broken)})
+    assert manifest["status"] == "finished"
+    capital_b = game_map.nation(B).capital
+    for number in range(1, 5):
+        turn = run_dir.read_turn(number)
+        record = turn["record"]
+        assert record["messages"] == {A: f"turn {number}", B: None}
+        recon = [e for e in record["events"] if e["type"] == "recon"]
+        assert recon == [{"type": "recon", "nation": A, "region": capital_b, "cost": 8}]
+        assert record["rejections"][A] == []
+        beliefs = turn["beliefs"]
+        expected_recon = sorted(recon_coverage(game_map, catalog, [capital_b]))
+        assert beliefs[A]["recon"] == expected_recon
+        assert set(expected_recon) <= set(beliefs[A]["visible"])
+        assert beliefs[B]["recon"] == []
+        state = GameState.from_dict(turn["state"])
+        previous = GameState.from_dict(run_dir.read_turn(number - 1)["state"])
+        income = {e["nation"]: e["amount"] for e in record["events"] if e["type"] == "income"}
+        if state.status == "running":
+            assert state.nations[A].production_points == \
+                previous.nations[A].production_points - 8 + income[A]
+    assert leader_record(run_dir, 2, B)["miss_reason"].startswith("error: RuntimeError")
+
+
+def test_the_briefing_gets_the_latest_turn_files_beliefs(tmp_path, monkeypatch):
+    import frontlines.runner as runner_module
+    real = runner_module.build_briefing
+    seen = []
+
+    def spy(state, game_map, catalog, settings, nation_id, last_record, beliefs=None):
+        seen.append((state.turn, nation_id, beliefs))
+        return real(state, game_map, catalog, settings, nation_id, last_record,
+                    beliefs=beliefs)
+
+    monkeypatch.setattr(runner_module, "build_briefing", spy)
+    run_dir = new_run(tmp_path, turns=3, fog=True)
+    run_game(run_dir, {A: FakeLeader(scout), B: FakeLeader()})
+    assert [(turn, nation_id) for turn, nation_id, _ in seen] == [
+        (0, A), (0, B), (1, A), (1, B), (2, A), (2, B)]
+    for turn, _, beliefs in seen:
+        assert beliefs == run_dir.read_turn(turn)["beliefs"] and beliefs
+
+
+def test_fog_off_has_no_messages_and_no_beliefs(tmp_path, monkeypatch):
+    import frontlines.runner as runner_module
+    real = runner_module.build_briefing
+    seen = []
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("beliefs"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(runner_module, "build_briefing", spy)
+    run_dir = new_run(tmp_path, turns=2)
+    run_game(run_dir, {A: FakeLeader(scout), B: FakeLeader()})
+    assert seen == [{}, {}, {}, {}]
+    for number in range(3):
+        turn = run_dir.read_turn(number)
+        assert turn["beliefs"] == {}
+        assert "messages" not in turn["record"]
+    record = run_dir.read_turn(1)["record"]
+    assert not [e for e in record["events"] if e["type"] == "recon"]
+    assert [r["reason"] for r in record["rejections"][A]] == [
+        "there is no fog of war in this game", "there are no messages in this game"]
+    assert "fog" not in run_dir.read_manifest()["settings"]
+
+
+def test_a_fogged_run_resumed_mid_game_writes_the_same_files(tmp_path):
+    game = dict(seed=3, regions=10, turns=8, a="balanced", b="aggressor", fog=True)
+
+    def leaders():
+        return {A: FakeLeader(scout), B: FakeLeader()}
+
+    whole = new_run(tmp_path / "one", **game)
+    run_game(whole, leaders())
+    broken = new_run(tmp_path / "two", **game)
+
+    def interrupt(turn):
+        if turn["turn"] == 3:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_game(broken, leaders(), on_turn=interrupt)
+    assert broken.read_manifest()["latest_turn"] == 3
+    run_game(broken, leaders())
+    names = [path.name for path in turn_files(whole)]
+    assert len(names) == 9
+    assert [path.name for path in turn_files(broken)] == names
+    for name in names:
+        assert (broken.turns_path / name).read_bytes() == (whole.turns_path / name).read_bytes()

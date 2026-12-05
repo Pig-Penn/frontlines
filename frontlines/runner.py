@@ -44,6 +44,20 @@ Choices made where the contract is silent:
   (``null`` for none). ``run_game`` takes the limit from its argument each
   time it is called; the command line's ``resume`` passes the stored one on.
 
+Fog of war (phase 2, contracts 7.8):
+
+- Turn 0's beliefs are ``fog.update_beliefs(None, state0, ..., [])``. Each
+  turn the latest turn file's ``beliefs`` go to ``build_briefing``, and after
+  resolution ``update_beliefs(those beliefs, new state, ..., the turn's
+  events)`` is written with the new turn. The beliefs carried on are the ones
+  read back from the turn file's JSON, like the state and the record, so a
+  resumed run writes the same bytes as one played straight through.
+- With fog on, the record gets ``messages``: each nation's validated message,
+  or ``None`` for a miss or no message. With fog off the key is absent and
+  beliefs are ``{}``.
+- With fog off, ``RunDir.write_turn`` is called exactly as in phase 1
+  (without ``beliefs``), so code that wraps it sees no change.
+
 When a game stops early the manifest ``status`` is ``aborted`` and
 ``abort_reason`` says why in a sentence (it is ``null`` otherwise, and cleared
 when the run is resumed). A game is stopped when:
@@ -71,6 +85,7 @@ from typing import Callable
 
 from .briefing import build_briefing
 from .engine.resolve import resolve_turn
+from .fog import update_beliefs
 from .leaders.base import Leader, LeaderResult
 from .model import FORMAT_VERSION, RUN_FORMAT, Catalog, GameMap, GameState, Settings
 from .orders import ValidOrders, validate_orders
@@ -144,10 +159,11 @@ def create_run(runs_root: Path, run_id: str, game_map: GameMap, catalog: Catalog
         "max_cost_usd": None,
         "totals": _empty_totals(nation_ids),
     }
+    beliefs = update_beliefs(None, state, game_map, catalog, settings, [])
     existed = [path.exists() for path in (run_dir.path, run_dir.turns_path,
                                           run_dir.turn_path(0))]
     try:
-        run_dir.write_turn(state, None)
+        _write_turn(run_dir, state, None, beliefs)
         return RunDir.create(Path(runs_root), run_id, game_map, catalog, manifest)
     except BaseException:
         # Leave nothing half-made behind (only what this call itself added).
@@ -161,6 +177,15 @@ def create_run(runs_root: Path, run_id: str, game_map: GameMap, catalog: Catalog
         except OSError:
             pass
         raise
+
+
+def _write_turn(run_dir: RunDir, state: GameState, record: dict | None,
+                beliefs: dict) -> None:
+    """Write a turn file. Fog off (no beliefs) makes phase 1's exact call."""
+    if beliefs:
+        run_dir.write_turn(state, record, beliefs)
+    else:
+        run_dir.write_turn(state, record)
 
 
 # ---------------------------------------------------------------------------
@@ -441,12 +466,15 @@ def _add_to_totals(totals: dict, spend: dict) -> None:
 # Playing
 # ---------------------------------------------------------------------------
 
-def _play_turn(state: GameState, last_record: dict | None, game_map: GameMap,
-               catalog: Catalog, settings: Settings, nation_ids: list[str],
-               leaders: dict[str, Leader], calls: _LeaderCalls) -> tuple[GameState, dict]:
-    """Play one turn. Returns the new state and the turn's record."""
+def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
+               game_map: GameMap, catalog: Catalog, settings: Settings,
+               nation_ids: list[str], leaders: dict[str, Leader],
+               calls: _LeaderCalls) -> tuple[GameState, dict, dict]:
+    """Play one turn. Returns the new state, the turn's record and the new
+    state's beliefs."""
     briefings = {
-        nation_id: build_briefing(state, game_map, catalog, settings, nation_id, last_record)
+        nation_id: build_briefing(state, game_map, catalog, settings, nation_id,
+                                  last_record, beliefs=beliefs)
         for nation_id in nation_ids
     }
     answers = calls.ask(briefings, settings.deadline_s)
@@ -455,6 +483,7 @@ def _play_turn(state: GameState, last_record: dict | None, game_map: GameMap,
     raw_orders: dict[str, object] = {}
     rejections: dict[str, list[dict]] = {}
     leader_records: dict[str, dict] = {}
+    messages: dict[str, str | None] = {}
     for nation_id in nation_ids:
         raw, entry = _leader_turn(leaders[nation_id], answers.get(nation_id),
                                   settings.deadline_s)
@@ -476,6 +505,8 @@ def _play_turn(state: GameState, last_record: dict | None, game_map: GameMap,
             orders[nation_id] = valid
             rejections[nation_id] = rejected
             entry["commentary"] = valid.commentary
+        valid_now = orders[nation_id]
+        messages[nation_id] = valid_now.message if valid_now is not None else None
         # What this nation's timed-out calls of earlier turns turned out to
         # cost, now that they have returned.
         late = calls.take_late(nation_id)
@@ -487,13 +518,18 @@ def _play_turn(state: GameState, last_record: dict | None, game_map: GameMap,
         leader_records[nation_id] = entry
 
     result = resolve_turn(state, game_map, catalog, settings, orders)
-    record = json_safe({
+    record = {
         "events": result.events,
         "orders": raw_orders,
         "rejections": rejections,
         "leaders": leader_records,
-    })
-    return result.state, record
+    }
+    if settings.fog:
+        record["messages"] = messages
+    record = json_safe(record)
+    new_beliefs = update_beliefs(beliefs, result.state, game_map, catalog, settings,
+                                 result.events)
+    return result.state, record, new_beliefs
 
 
 def _money(amount: float) -> str:
@@ -533,6 +569,8 @@ def run_game(run_dir: RunDir, leaders: dict[str, Leader],
     if state.turn != latest:
         raise ValueError(f"turn file {run_dir.turn_path(latest)} holds turn {state.turn}")
     last_record = turn_file.get("record")
+    beliefs = turn_file.get("beliefs")
+    beliefs = beliefs if isinstance(beliefs, dict) else {}
 
     if state.status != "running":
         # Nothing left to play. Only repair a manifest that missed the news.
@@ -588,17 +626,19 @@ def run_game(run_dir: RunDir, leaders: dict[str, Leader],
             run_dir.write_manifest(manifest)
 
         while manifest["status"] == "running":
-            new_state, record = _play_turn(state, last_record, game_map, catalog,
-                                           settings, nation_ids, leaders, calls)
+            new_state, record, new_beliefs = _play_turn(
+                state, last_record, beliefs, game_map, catalog, settings,
+                nation_ids, leaders, calls)
             # What a reader of the file will see; strict, so NaN can never slip in.
             turn_file = json.loads(json.dumps(
-                make_turn_file(new_state, record),
+                make_turn_file(new_state, record, new_beliefs),
                 sort_keys=True, ensure_ascii=False, allow_nan=False))
 
             # The turn file first: the viewer learns of it from the manifest.
-            run_dir.write_turn(new_state, record)
+            _write_turn(run_dir, new_state, record, new_beliefs)
             state = GameState.from_dict(turn_file["state"])
             last_record = turn_file["record"]
+            beliefs = turn_file["beliefs"]
             _add_to_totals(totals, last_record["leaders"])
             for nation_id in nation_ids:
                 entry = last_record["leaders"][nation_id]

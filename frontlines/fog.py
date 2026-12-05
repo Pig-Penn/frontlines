@@ -1,0 +1,160 @@
+"""Fog of war: what each nation sees and remembers (docs/contracts.md section 7).
+
+``fog.py`` decides what each nation sees and remembers; ``briefing.py`` is
+still the one place where a leader's view is filtered, using what this module
+computes. Standard library only. Every function is deterministic and leaves
+its inputs alone: it reads ``state``, ``game_map``, ``catalog`` and ``prev``
+and builds new lists and dicts.
+
+- ``visible_regions``: every region a nation owns, every region within the
+  ``sight`` of one of its units (steps across the map's neighbor graph,
+  ignoring ownership; a unit's own region is 0 steps), and every region
+  within ``recon_radius`` steps of a recon target it paid for.
+- ``recon_coverage``: the regions within ``recon_radius`` steps of the
+  targets.
+- ``update_beliefs``: the ``beliefs`` dict of a turn file (contracts 7.5),
+  computed from the previous turn file's beliefs, the new state and the
+  events of the turn that produced it.
+
+Choices made where section 7 is silent:
+
+- Region ids in ``visible`` and ``recon`` are sorted as plain strings, as the
+  engine sorts them everywhere else (``r100`` sorts before ``r11``; the maps
+  in use number regions with two digits up to 99, where the two orders
+  agree).
+- A unit type missing from the catalog (never the case in a valid game) has
+  sight 1. A recon target that is not a region on the map covers nothing.
+- An entry carried over from the previous beliefs is copied as it was, with
+  no field changed. An entry that cannot be read (not an object, no valid
+  unit id, no region string, no whole-number ``seen_turn``) is dropped rather than raising: it
+  can only come from a hand-edited file, and losing a memory is harmless.
+- "Enemy" is every nation other than the one whose beliefs these are.
+"""
+
+from __future__ import annotations
+
+import copy
+
+from .model import Catalog, GameMap, GameState, Settings, unit_sort_key
+
+
+def _within(game_map: GameMap, start: str, steps: int) -> set[str]:
+    """Every region at most ``steps`` steps from ``start`` (``start`` included)."""
+    if start not in game_map.regions or steps < 0:
+        return set()
+    reached = {start}
+    frontier = [start]
+    for _ in range(steps):
+        following = []
+        for region_id in frontier:
+            for neighbor in sorted(game_map.regions[region_id].neighbors):
+                if neighbor not in reached and neighbor in game_map.regions:
+                    reached.add(neighbor)
+                    following.append(neighbor)
+        if not following:
+            break
+        frontier = following
+    return reached
+
+
+def recon_coverage(game_map: GameMap, catalog: Catalog,
+                   recon_targets: list[str]) -> set[str]:
+    """Every region within ``recon_radius`` steps of one of the targets."""
+    radius = int(catalog.rule("recon_radius"))
+    covered: set[str] = set()
+    for target in recon_targets:
+        if isinstance(target, str):
+            covered |= _within(game_map, target, radius)
+    return covered
+
+
+def visible_regions(state: GameState, game_map: GameMap, catalog: Catalog,
+                    nation_id: str, recon_targets: list[str]) -> set[str]:
+    """The regions ``nation_id`` sees in ``state`` (contracts 7.1)."""
+    visible = {region_id for region_id, owner in state.owners.items()
+               if owner == nation_id and region_id in game_map.regions}
+    looked: set[tuple[str, int]] = set()
+    for unit in state.units_of(nation_id):
+        unit_type = catalog.units.get(unit.type)
+        sight = unit_type.sight if unit_type is not None else 1
+        if (unit.region, sight) in looked:
+            continue
+        looked.add((unit.region, sight))
+        visible |= _within(game_map, unit.region, sight)
+    visible |= recon_coverage(game_map, catalog, recon_targets)
+    return visible
+
+
+def _recon_targets(events: list[dict], nation_id: str) -> list[str]:
+    """The regions this nation flew recon over, in event order."""
+    return [event.get("region") for event in events
+            if isinstance(event, dict) and event.get("type") == "recon"
+            and event.get("nation") == nation_id and isinstance(event.get("region"), str)]
+
+
+def _readable_entry(entry: object) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    unit_id = entry.get("id")
+    seen_turn = entry.get("seen_turn")
+    if not isinstance(unit_id, str) or not isinstance(entry.get("region"), str) \
+            or isinstance(seen_turn, bool) or not isinstance(seen_turn, int):
+        return False
+    try:
+        unit_sort_key(unit_id)
+    except ValueError:
+        return False
+    return True
+
+
+def update_beliefs(prev: dict | None, state: GameState, game_map: GameMap,
+                   catalog: Catalog, settings: Settings,
+                   events: list[dict]) -> dict:
+    """The beliefs dict (contracts 7.5) for ``state``.
+
+    ``prev`` is the previous turn file's ``beliefs`` (None or ``{}`` for no
+    memory); ``events`` are the events of the turn that produced ``state``
+    (``[]`` for turn 0). Returns ``{}`` when ``settings.fog`` is false."""
+    if not settings.fog:
+        return {}
+    prev = prev if isinstance(prev, dict) else {}
+    events = events if isinstance(events, list) else []
+    memory = int(catalog.rule("memory_turns"))
+    destroyed = {event.get("unit") for event in events
+                 if isinstance(event, dict) and event.get("type") == "unit_destroyed"
+                 and isinstance(event.get("unit"), str)}
+
+    beliefs: dict[str, dict] = {}
+    for nation_id in sorted(state.nations):
+        targets = _recon_targets(events, nation_id)
+        recon = recon_coverage(game_map, catalog, targets)
+        visible = visible_regions(state, game_map, catalog, nation_id, targets)
+
+        known: dict[str, dict] = {}
+        for unit_id in sorted(state.units, key=unit_sort_key):
+            unit = state.units[unit_id]
+            if unit.nation != nation_id and unit.region in visible:
+                known[unit_id] = {
+                    "id": unit.id, "type": unit.type, "region": unit.region,
+                    "strength": float(unit.strength), "seen_turn": state.turn,
+                }
+
+        earlier = prev.get(nation_id)
+        earlier = earlier.get("enemy_units") if isinstance(earlier, dict) else None
+        for entry in earlier if isinstance(earlier, list) else []:
+            if not _readable_entry(entry):
+                continue
+            unit_id = entry["id"]
+            if (unit_id in known                         # seen now: the fresh entry wins
+                    or unit_id in destroyed               # its destruction was seen
+                    or entry.get("region") in visible     # its region is in view without it
+                    or state.turn - entry["seen_turn"] > memory):   # too old
+                continue
+            known[unit_id] = copy.deepcopy(entry)
+
+        beliefs[nation_id] = {
+            "visible": sorted(visible),
+            "recon": sorted(recon),
+            "enemy_units": [known[unit_id] for unit_id in sorted(known, key=unit_sort_key)],
+        }
+    return beliefs

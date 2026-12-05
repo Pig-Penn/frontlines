@@ -5,7 +5,9 @@ Each turn sends exactly one non-streaming ``POST /api/chat`` request:
 - ``messages``: a ``system`` message holding ``briefing.static_text()``
   (byte-identical every turn, so Ollama can reuse its prompt cache) and a
   ``user`` message holding ``briefing.situation_text()``.
-- ``format``: ``orders.ORDERS_JSON_SCHEMA``, so the reply is one JSON object.
+- ``format``: ``orders.orders_schema(fog)`` (phase 1's schema with fog off,
+  the one with ``recon`` and ``message`` with fog on), so the reply is one
+  JSON object.
 - ``think``: from the constructor (default ``False``: these models otherwise
   think at length). If the server refuses the field for a model that cannot
   think, the turn is retried once without it and it is never sent again.
@@ -54,7 +56,7 @@ import time
 from urllib.parse import urlsplit
 
 from ..briefing import Briefing
-from ..orders import ORDERS_JSON_SCHEMA
+from ..orders import orders_schema
 from .base import LeaderResult, _zero_usage
 
 log = logging.getLogger(__name__)
@@ -81,6 +83,12 @@ REASON_INVALID = "invalid_output"
 REASON_NO_FIT = "error: prompt did not fit the model's context"
 
 START_HINT = "start it with `ollama serve` (or open the Ollama app)"
+
+
+def _fog(briefing: Briefing) -> bool:
+    """Whether the game has fog of war (the briefing's static ``fog``)."""
+    static = getattr(briefing, "static", None)
+    return isinstance(static, dict) and bool(static.get("fog"))
 
 
 def request_budget(deadline_s: float) -> float | None:
@@ -226,7 +234,7 @@ class OllamaLeader:
                 {"role": "system", "content": briefing.static_text()},
                 {"role": "user", "content": briefing.situation_text()},
             ],
-            "format": ORDERS_JSON_SCHEMA,
+            "format": orders_schema(_fog(briefing)),
             "stream": False,
             "options": {
                 "num_ctx": num_ctx,
@@ -240,7 +248,7 @@ class OllamaLeader:
         return body
 
     def take_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
-        started = time.monotonic()
+        started = time.perf_counter()
         budget = request_budget(deadline_s)
         if budget is None:
             return LeaderResult(orders=None, missed_deadline=True, miss_reason=REASON_TIMEOUT)
@@ -261,7 +269,7 @@ class OllamaLeader:
         retried = False
         while True:
             body = self.request(briefing, num_ctx)
-            remaining = ends_at - time.monotonic()
+            remaining = ends_at - time.perf_counter()
             if remaining <= 0:
                 return self._missed(REASON_TIMEOUT, started)
             try:
@@ -285,7 +293,7 @@ class OllamaLeader:
                 continue
             return self._http_error(status, message, num_ctx, started)
 
-        latency = time.monotonic() - started
+        latency = time.perf_counter() - started
         try:
             reply = json.loads(raw)
             if not isinstance(reply, dict):
@@ -348,7 +356,7 @@ class OllamaLeader:
 
     def _missed(self, reason: str, started: float) -> LeaderResult:
         return LeaderResult(orders=None, missed_deadline=True, miss_reason=reason,
-                            latency_s=time.monotonic() - started, usage=_zero_usage(),
+                            latency_s=time.perf_counter() - started, usage=_zero_usage(),
                             cost_usd=0.0)
 
     # -- HTTP ---------------------------------------------------------------

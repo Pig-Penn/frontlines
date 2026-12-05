@@ -25,7 +25,7 @@ from frontlines.leaders.claude import (
     request_timeout,
 )
 from frontlines.model import GameState, Settings
-from frontlines.orders import ORDERS_JSON_SCHEMA
+from frontlines.orders import ORDERS_JSON_SCHEMA, ORDERS_JSON_SCHEMA_FOG
 from frontlines.storage import RunDir
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "sample_run"
@@ -512,3 +512,27 @@ def test_a_price_entry_that_is_not_a_rate_card_does_not_count(monkeypatch):
     monkeypatch.setattr(claude_module, "_default_prices", lambda: broken)
     with pytest.raises(ValueError, match="no prices for model 'claude-odd-1'"):
         ClaudeLeader("claude-odd-1", "ardenia", client=Server(ok(message())).client())
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: the schema follows the fog setting (contracts 6.9.1, 7.6)
+# ---------------------------------------------------------------------------
+
+def fogged_copy(briefing, fog):
+    from dataclasses import replace
+    return replace(briefing, static={**briefing.static, "fog": fog})
+
+
+@pytest.mark.parametrize("fog, schema", [(True, ORDERS_JSON_SCHEMA_FOG),
+                                         (False, ORDERS_JSON_SCHEMA)])
+def test_the_schema_follows_the_briefings_fog_setting(briefing, fog, schema):
+    server = Server(ok(message()))
+    leader_for(server).take_turn(fogged_copy(briefing, fog), 120.0)
+    assert server.body["output_config"]["format"] == {"type": "json_schema", "schema": schema}
+
+
+def test_a_briefing_without_fog_uses_the_phase_1_schema(briefing):
+    assert "fog" not in briefing.static or briefing.static["fog"] is False
+    server = Server(ok(message()))
+    leader_for(server).take_turn(briefing, 120.0)
+    assert server.body["output_config"]["format"]["schema"] == ORDERS_JSON_SCHEMA

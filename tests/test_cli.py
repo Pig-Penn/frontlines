@@ -51,7 +51,8 @@ def test_run_plays_a_scripted_game_and_reports_it(tmp_path, capsys):
     manifest = run_dir.read_manifest()
     assert manifest["status"] == "finished"
     assert manifest["run_id"] == "seed3-aggressor-vs-balanced"
-    assert manifest["settings"] == Settings(seed=3, max_turns=6).to_dict()
+    # Fog of war is on unless --no-fog is given (contracts 6.9, phase 2).
+    assert manifest["settings"] == Settings(seed=3, max_turns=6, fog=True).to_dict()
     # --a leads the map's first nation, --b the second.
     game_map = run_dir.load_map()
     assert game_map.to_dict() == generate_map(3, 10).to_dict()
@@ -321,12 +322,12 @@ def test_a_leader_that_cannot_be_built_is_a_one_line_error(tmp_path, capsys, mon
 # resume
 # ---------------------------------------------------------------------------
 
-def interrupted_run(runs: Path, run_id: str = "paused") -> RunDir:
+def interrupted_run(runs: Path, run_id: str = "paused", fog: bool = False) -> RunDir:
     game_map = generate_map(3, 10)
     specs = {A: {"kind": "scripted", "strategy": "balanced"},
              B: {"kind": "scripted", "strategy": "aggressor"}}
     run_dir = create_run(runs, run_id, game_map, load_default_catalog(),
-                         Settings(seed=3, max_turns=12), specs)
+                         Settings(seed=3, max_turns=12, fog=fog), specs)
 
     def stop(turn):
         if turn["turn"] == 2:
@@ -803,3 +804,58 @@ def test_one_region_is_not_regions(tmp_path, capsys):
     assert "final: 1 region, 1 unit, strength" in out
     assert "final: 29 regions, 40 units, strength" in out
     assert "1 regions" not in out and "1 units" not in out
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: fog of war on the command line
+# ---------------------------------------------------------------------------
+
+def test_run_plays_with_fog_unless_told_not_to(tmp_path, capsys):
+    runs = tmp_path / "runs"
+    assert main(run_args(runs, "--run-id", "fogged")) == 0
+    out, _ = capsys.readouterr()
+    assert out.splitlines()[0].endswith("up to 6 turns, fog of war")
+    fogged = RunDir(runs / "fogged")
+    assert fogged.read_manifest()["settings"]["fog"] is True
+    assert sorted(fogged.read_turn(0)["beliefs"]) == [A, B]
+    assert "messages" in fogged.read_turn(1)["record"]
+
+    assert main(run_args(runs, "--run-id", "clear", "--no-fog")) == 0
+    out, _ = capsys.readouterr()
+    assert out.splitlines()[0].endswith("up to 6 turns, no fog")
+    clear = RunDir(runs / "clear")
+    assert clear.read_manifest()["settings"] == Settings(seed=3, max_turns=6).to_dict()
+    for path in sorted(clear.turns_path.iterdir()):
+        turn = read_json(path)
+        assert turn["beliefs"] == {} and "messages" not in turn["record"]
+
+
+def test_no_fog_plays_the_phase_1_game(tmp_path, capsys):
+    """--no-fog writes the same turn files as a run made with fog off in code."""
+    runs = tmp_path / "runs"
+    assert main(run_args(runs, "--run-id", "clear", "--no-fog", "--quiet")) == 0
+    capsys.readouterr()
+    game_map = generate_map(3, 10)
+    specs = {game_map.nations[0].id: {"kind": "scripted", "strategy": "aggressor"},
+             game_map.nations[1].id: {"kind": "scripted", "strategy": "balanced"}}
+    direct = create_run(tmp_path / "direct", "game", game_map, load_default_catalog(),
+                        Settings(seed=3, max_turns=6), specs)
+    run_game(direct, {n: make_leader(s, n, 3) for n, s in specs.items()})
+    clear = RunDir(runs / "clear")
+    names = [path.name for path in sorted(direct.turns_path.iterdir())]
+    assert [path.name for path in sorted(clear.turns_path.iterdir())] == names
+    for name in names:
+        assert (clear.turns_path / name).read_bytes() == (direct.turns_path / name).read_bytes()
+
+
+@pytest.mark.parametrize("fog", [True, False])
+def test_resume_keeps_the_stored_fog_setting(tmp_path, capsys, fog):
+    run_dir = interrupted_run(tmp_path, fog=fog)
+    assert main(["resume", "paused", "--runs-dir", str(tmp_path)]) == 0
+    out, _ = capsys.readouterr()
+    assert ("fog of war" if fog else "no fog") in out.splitlines()[0]
+    manifest = run_dir.read_manifest()
+    assert manifest["settings"].get("fog", False) is fog
+    last = run_dir.read_turn(manifest["latest_turn"])
+    assert bool(last["beliefs"]) is fog
+    assert ("messages" in last["record"]) is fog

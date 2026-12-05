@@ -48,9 +48,10 @@ GAMES = [
 ]
 
 
-def play(root: Path, game: Game, on_turn=None, run_id: str = "game") -> tuple[RunDir, dict]:
+def play(root: Path, game: Game, on_turn=None, run_id: str = "game",
+         fog: bool = False) -> tuple[RunDir, dict]:
     game_map = generate_map(game.seed, game.regions)
-    settings = Settings(seed=game.seed, max_turns=game.turns, unit_cap=game.unit_cap)
+    settings = Settings(seed=game.seed, max_turns=game.turns, unit_cap=game.unit_cap, fog=fog)
     first, second = (nation.id for nation in game_map.nations)
     specs = {first: {"kind": "scripted", "strategy": game.a},
              second: {"kind": "scripted", "strategy": game.b}}
@@ -300,3 +301,80 @@ def test_events_of_a_real_game_have_the_fixtures_fields(played):
     for key, fields in seen.items():
         if key in wanted:
             assert fields == wanted[key], key
+
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: whole games with fog of war on
+# ---------------------------------------------------------------------------
+
+# (game, the turn after which it is interrupted): both stops come after the
+# first remembered enemy unit, so the resumed run must carry memory over.
+FOG_GAMES = [(GAMES[0], 5), (GAMES[2], 7)]
+
+
+def check_beliefs(run_dir: RunDir, turn_file: dict) -> int:
+    """Check one fogged turn file's beliefs against its state. Returns how
+    many remembered (not seen now) enemy units it holds."""
+    game_map = run_dir.load_map()
+    state = GameState.from_dict(turn_file["state"])
+    beliefs = turn_file["beliefs"]
+    assert sorted(beliefs) == sorted(state.nations)
+    remembered = 0
+    for nation_id, view in beliefs.items():
+        visible = set(view["visible"])
+        assert view["visible"] == sorted(visible) and view["recon"] == sorted(view["recon"])
+        assert set(view["recon"]) <= visible <= set(game_map.regions)
+        assert {r for r, owner in state.owners.items() if owner == nation_id} <= visible
+        for unit in state.units_of(nation_id):
+            assert unit.region in visible
+        ids = [entry["id"] for entry in view["enemy_units"]]
+        assert ids == sorted(ids, key=unit_sort_key) and len(set(ids)) == len(ids)
+        seen_now = {entry["id"] for entry in view["enemy_units"]
+                    if entry["seen_turn"] == state.turn}
+        actual = {unit.id for unit in state.units.values()
+                  if unit.nation != nation_id and unit.region in visible}
+        assert seen_now == actual
+        for entry in view["enemy_units"]:
+            assert state.turn - entry["seen_turn"] <= 6
+            if entry["seen_turn"] == state.turn:
+                unit = state.units[entry["id"]]
+                assert (entry["type"], entry["region"], entry["strength"]) ==                     (unit.type, unit.region, unit.strength)
+            else:
+                remembered += 1
+                assert entry["region"] not in visible
+    return remembered
+
+
+@pytest.mark.parametrize("game, stop", FOG_GAMES, ids=[game.name for game, _ in FOG_GAMES])
+def test_a_fogged_game_is_byte_identical_twice_and_after_a_resume(game, stop, tmp_path):
+    first_dir, first_manifest = play(tmp_path / "one", game, fog=True)
+    second_dir, _ = play(tmp_path / "two", game, fog=True)
+    assert first_manifest["settings"]["fog"] is True
+    names = [path.name for path in sorted(first_dir.turns_path.iterdir())]
+    assert len(names) > stop + 1
+    assert [path.name for path in sorted(second_dir.turns_path.iterdir())] == names
+    for name in names:
+        assert (first_dir.turns_path / name).read_bytes() ==             (second_dir.turns_path / name).read_bytes(), name
+
+    def interrupt(turn_file):
+        if turn_file["turn"] == stop:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        play(tmp_path / "three", game, on_turn=interrupt, fog=True)
+    broken = RunDir(tmp_path / "three" / "game")
+    assert broken.read_manifest()["latest_turn"] == stop
+    run_game(broken, {n["id"]: make_leader(n["leader"], n["id"], game.seed)
+                      for n in broken.read_manifest()["nations"]})
+    assert [path.name for path in sorted(broken.turns_path.iterdir())] == names
+    for name in names:
+        assert (broken.turns_path / name).read_bytes() ==             (first_dir.turns_path / name).read_bytes(), name
+
+    # The beliefs are right in every file, and memory was really used before
+    # the stop point, so the resume had something to carry.
+    remembered = [check_beliefs(first_dir, read_json(first_dir.turns_path / name))
+                  for name in names]
+    assert sum(remembered[:stop + 1]) > 0
+    for name in names[1:]:
+        assert set(read_json(first_dir.turns_path / name)["record"]["messages"]) ==             set(first_dir.load_map().nations[i].id for i in (0, 1))

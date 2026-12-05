@@ -6,8 +6,12 @@
   "damage_scale": 0.35,
   "enemy_region_path_cost": 3,
   "flank_bonus": 0.15,
+  "memory_turns": 6,
   "own_region_path_cost": 1,
   "random_spread": 0.15,
+  "recon_cost": 8,
+  "recon_per_turn": 1,
+  "recon_radius": 1,
   "recovery_per_turn": 1.0
  },
  "terrain": {
@@ -40,6 +44,7 @@
    "defense": 1,
    "max_strength": 6,
    "name": "Artillery",
+   "sight": 1,
    "speed": 1,
    "terrain_attack": {}
   },
@@ -50,6 +55,7 @@
    "defense": 2,
    "max_strength": 8,
    "name": "Cavalry",
+   "sight": 2,
    "speed": 2,
    "terrain_attack": {
     "forest": 0.8,
@@ -64,6 +70,7 @@
    "defense": 5,
    "max_strength": 10,
    "name": "Infantry",
+   "sight": 1,
    "speed": 1,
    "terrain_attack": {}
   },
@@ -74,6 +81,7 @@
    "defense": 5,
    "max_strength": 12,
    "name": "Tank",
+   "sight": 1,
    "speed": 2,
    "terrain_attack": {
     "forest": 0.7,

@@ -6,6 +6,20 @@ sections 3.1 (map), 3.2 (catalog), 3.3 (settings) and 3.4 (state).
 Number policy: a unit's ``strength`` is always a float (``10.0``). Every other
 number is kept exactly as it was read, so a file written from a loaded object
 has the same numbers as the file it came from.
+
+Phase 2 (contracts section 7) adds three things here, each read so that phase
+1 files load and write back unchanged:
+
+- ``UnitType.sight`` (default 1 when a catalog record has none). It is always
+  written, so a phase 1 catalog gains it on its next write; the shipped
+  catalog has it.
+- The recon and memory rules (``PHASE2_RULE_DEFAULTS``). They are optional:
+  ``Catalog.rule(key)`` falls back to the default when a catalog lacks one,
+  and the default is never put into ``Catalog.rules``, so a phase 1 catalog
+  round-trips unchanged. When present they must be whole numbers, 0 or more
+  (production points are whole numbers, so a recon cost must be too).
+- ``Settings.fog`` (default False). ``Settings.to_dict`` writes it only when
+  it is true, so a fog-off manifest is byte-identical to phase 1's.
 """
 
 from __future__ import annotations
@@ -37,6 +51,14 @@ RULE_KEYS = (
     "own_region_path_cost",
     "enemy_region_path_cost",
 )
+
+# Phase 2's rules (contracts 3.2, 7.3, 7.5): optional, with these defaults.
+PHASE2_RULE_DEFAULTS = {
+    "recon_cost": 8,
+    "recon_per_turn": 1,
+    "recon_radius": 1,
+    "memory_turns": 6,
+}
 
 _UNIT_ID = re.compile(r"u([0-9]+)")
 _DATE = re.compile(r"([0-9]{4})-([0-9]{2})")
@@ -426,6 +448,7 @@ class UnitType:
     speed: int
     max_strength: float
     terrain_attack: dict[str, float]
+    sight: int = 1            # phase 2: regions seen, in steps from the unit's own
 
     def to_dict(self) -> dict:
         """The catalog record. The id is the key it is stored under."""
@@ -437,6 +460,7 @@ class UnitType:
             "defense": self.defense,
             "speed": self.speed,
             "max_strength": self.max_strength,
+            "sight": self.sight,
             "terrain_attack": dict(self.terrain_attack),
         }
 
@@ -463,6 +487,7 @@ class UnitType:
             speed=_int(_get(data, "speed", what), f"{what} speed", 1),
             max_strength=max_strength,
             terrain_attack=terrain_attack,
+            sight=_int(data.get("sight", 1), f"{what} sight", 0),
         )
 
 
@@ -502,6 +527,15 @@ class Catalog:
             "rules": dict(self.rules),
         }
 
+    def rule(self, key: str):
+        """A rule's value. Phase 2's rules fall back to their defaults
+        (``PHASE2_RULE_DEFAULTS``) when this catalog does not define them."""
+        if key in self.rules:
+            return self.rules[key]
+        if key in PHASE2_RULE_DEFAULTS:
+            return PHASE2_RULE_DEFAULTS[key]
+        raise KeyError(f"the catalog has no rule '{key}'")
+
     @classmethod
     def from_dict(cls, data: dict) -> "Catalog":
         check_format(data, CATALOG_FORMAT, "catalog")
@@ -533,6 +567,9 @@ class Catalog:
         for key in RULE_KEYS:
             if key not in rules:
                 raise ValueError(f"catalog rules is missing required field '{key}'")
+        for key in PHASE2_RULE_DEFAULTS:
+            if key in rules:
+                _int(rules[key], f"rule '{key}'", 0)
         return cls(units=units, terrain=terrain, rules=rules)
 
 
@@ -549,9 +586,10 @@ class Settings:
     unit_cap: int = 40
     starting_points: int = 20
     deadline_s: float = 120.0
+    fog: bool = False         # phase 2: fog of war, recon and messages
 
     def to_dict(self) -> dict:
-        return {
+        data = {
             "seed": self.seed,
             "max_turns": self.max_turns,
             "start_date": self.start_date,
@@ -560,6 +598,10 @@ class Settings:
             "starting_points": self.starting_points,
             "deadline_s": self.deadline_s,
         }
+        # Written only when on, so a fog-off manifest is phase 1's, byte for byte.
+        if self.fog:
+            data["fog"] = True
+        return data
 
     @classmethod
     def from_dict(cls, data: dict) -> "Settings":
@@ -582,6 +624,8 @@ class Settings:
                 data["starting_points"], "settings starting_points", 0)
         if "deadline_s" in data:
             settings.deadline_s = _num(data["deadline_s"], "settings deadline_s", 0)
+        if "fog" in data:
+            settings.fog = _bool(data["fog"], "settings fog")
         return settings
 
 

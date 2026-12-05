@@ -32,7 +32,7 @@ from frontlines.leaders.local import (
     request_budget,
 )
 from frontlines.model import GameState, Settings
-from frontlines.orders import ORDERS_JSON_SCHEMA
+from frontlines.orders import ORDERS_JSON_SCHEMA, ORDERS_JSON_SCHEMA_FOG
 from frontlines.storage import RunDir
 
 PROJECT = Path(__file__).resolve().parent.parent
@@ -640,3 +640,21 @@ def test_live_turn_against_ollama(briefing):
     print(f"\nlive: {result.latency_s:.1f}s, prompt {result.usage['input_tokens']}, "
           f"output {result.usage['output_tokens']}, {len(valid.unit_orders)} unit orders, "
           f"{len(valid.builds)} builds, {len(rejected)} rejected: {valid.commentary!r}")
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: the format follows the fog setting (contracts 6.9.2, 7.6)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("fog, schema", [(True, ORDERS_JSON_SCHEMA_FOG),
+                                         (False, ORDERS_JSON_SCHEMA)])
+def test_the_format_follows_the_briefings_fog_setting(ollama, briefing, fog, schema):
+    from dataclasses import replace
+    fogged = replace(briefing, static={**briefing.static, "fog": fog})
+    leader(ollama).take_turn(fogged, 60.0)
+    assert ollama.body["format"] == schema
+
+
+def test_a_briefing_without_a_static_dict_uses_the_phase_1_format(ollama):
+    leader(ollama).take_turn(SMALL, 60.0)
+    assert ollama.body["format"] == ORDERS_JSON_SCHEMA

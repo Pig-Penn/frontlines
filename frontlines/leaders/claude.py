@@ -8,7 +8,8 @@ Each turn sends exactly one ``messages.create`` request:
 - ``messages``: one user turn holding ``briefing.situation_text()``.
 - ``output_config``: the effort level from the constructor (always sent: the
   default differs between models) and a JSON-schema output format built from
-  ``orders.ORDERS_JSON_SCHEMA``, so the reply is one JSON object.
+  ``orders.orders_schema(fog)`` (phase 1's schema with fog off, the one
+  with ``recon`` and ``message`` with fog on), so the reply is one JSON object.
 - ``thinking``: ``{"type": "adaptive"}``, accepted by Claude Haiku 5.5,
   Sonnet 5.5, Opus 5.5 and Fable 5.2. No disabled thinking, thinking budget,
   sampling parameters, prefill, betas or server-side fallbacks: each of those
@@ -38,7 +39,7 @@ from pathlib import Path
 import anthropic
 
 from ..briefing import Briefing
-from ..orders import ORDERS_JSON_SCHEMA
+from ..orders import orders_schema
 from .base import LeaderResult, _zero_usage
 
 log = logging.getLogger(__name__)
@@ -56,6 +57,12 @@ BAD_CREDENTIALS_MESSAGE = ("No usable Anthropic credentials for the Claude leade
 
 USAGE_FIELDS = ("input_tokens", "output_tokens",
                 "cache_read_input_tokens", "cache_creation_input_tokens")
+
+
+def _fog(briefing: Briefing) -> bool:
+    """Whether the game has fog of war (the briefing's static ``fog``)."""
+    static = getattr(briefing, "static", None)
+    return isinstance(static, dict) and bool(static.get("fog"))
 
 
 class MissingCredentialsError(ValueError):
@@ -170,7 +177,8 @@ class ClaudeLeader:
             "thinking": {"type": "adaptive"},
             "output_config": {
                 "effort": self.effort,
-                "format": {"type": "json_schema", "schema": ORDERS_JSON_SCHEMA},
+                "format": {"type": "json_schema",
+                           "schema": orders_schema(_fog(briefing))},
             },
             "timeout": timeout,
         }
@@ -180,12 +188,12 @@ class ClaudeLeader:
         if timeout is None:
             return LeaderResult(orders=None, missed_deadline=True, miss_reason="timeout")
         kwargs = self.request(briefing, timeout)
-        started = time.monotonic()
+        started = time.perf_counter()
         try:
             response = self._client.messages.create(**kwargs)
         except anthropic.AnthropicError as err:
-            return self._missed(_error_reason(err, self.model), time.monotonic() - started)
-        latency = time.monotonic() - started
+            return self._missed(_error_reason(err, self.model), time.perf_counter() - started)
+        latency = time.perf_counter() - started
         usage = _usage_of(response)
         cost = cost_usd(self.model, usage)
 

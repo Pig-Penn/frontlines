@@ -103,7 +103,8 @@ class Briefing:
 
 def build_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
                    settings: Settings, nation_id: str,
-                   last_record: dict | None) -> Briefing:
+                   last_record: dict | None,
+                   beliefs: dict | None = None) -> Briefing:
     view = _nation_view(state, game_map, nation_id, last_record)
     static = _static_dict(game_map, catalog, settings, nation_id)
     situation = _situation_dict(view, state, game_map, catalog, settings, nation_id)

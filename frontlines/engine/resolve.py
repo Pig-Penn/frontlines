@@ -1,4 +1,4 @@
-"""Turn resolution (docs/contracts.md section 5, steps 1 to 7, and 6.6).
+"""Turn resolution (docs/contracts.md section 5, steps 1 to 7, 6.6 and 7.3).
 
 ``resolve_turn`` takes the state after N turns and each nation's validated
 orders, and returns the state after N+1 turns with the ordered list of events
@@ -16,6 +16,14 @@ Choices made where section 5 is silent:
   a later item for another city is still built.
 - The era ends when the new turn number reaches ``max_turns`` (``>=``, so a
   run whose limit was lowered still ends).
+- Recon (phase 2): each nation's accepted missions are paid at the end of its
+  part of step 1, so a nation's events in step 1 run ``order_set``,
+  ``build_started``, then one ``recon`` per mission in the order given, before
+  the next nation's. The engine only takes the points and records the event;
+  what a mission reveals is worked out by ``fog.update_beliefs`` from these
+  events. Recon given in a game with fog off, beyond ``recon_per_turn``, to an
+  unknown region or unpaid for raises ``ValueError`` (validation never
+  accepts such orders).
 """
 
 from __future__ import annotations
@@ -60,7 +68,7 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
     new = state.copy()
     events: list[dict] = []
 
-    _apply_orders(new, catalog, orders, events)                       # step 1
+    _apply_orders(new, game_map, catalog, settings, orders, events)   # step 1
     movement_events, fought = run_movement_phase(                     # step 2
         new, game_map, catalog, rng_for(settings.seed, state.turn + 1, "movement"))
     events.extend(movement_events)
@@ -78,8 +86,9 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
 # Step 1: apply orders
 # ---------------------------------------------------------------------------
 
-def _apply_orders(state: GameState, catalog: Catalog,
-                  orders: dict[str, ValidOrders | None], events: list[dict]) -> None:
+def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
+                  settings: Settings, orders: dict[str, ValidOrders | None],
+                  events: list[dict]) -> None:
     for nation_id in sorted(state.nations):
         valid = orders.get(nation_id)
         if valid is None:
@@ -128,6 +137,33 @@ def _apply_orders(state: GameState, catalog: Catalog,
                 turns_left=catalog.units[unit_type].build_turns))
             events.append({"type": "build_started", "nation": nation_id,
                            "unit_type": unit_type, "region": region_id, "cost": cost})
+
+        # Recon (phase 2): paid after the builds, one event per mission.
+        _pay_recon(state, game_map, catalog, settings, nation_id, valid.recon, events)
+
+
+def _pay_recon(state: GameState, game_map: GameMap, catalog: Catalog, settings: Settings,
+               nation_id: str, targets: list[str], events: list[dict]) -> None:
+    if not targets:
+        return
+    if not settings.fog:
+        raise ValueError(f"'{nation_id}' ordered recon in a game without fog of war")
+    limit = int(catalog.rule("recon_per_turn"))
+    if len(targets) > limit:
+        raise ValueError(
+            f"'{nation_id}' ordered {len(targets)} recon missions; the limit is {limit}")
+    cost = int(catalog.rule("recon_cost"))
+    nation = state.nations[nation_id]
+    for region_id in targets:
+        if region_id not in game_map.regions:
+            raise ValueError(f"recon of unknown region '{region_id}'")
+        if cost > nation.production_points:
+            raise ValueError(
+                f"'{nation_id}' cannot pay {cost} for recon: "
+                f"it has {nation.production_points} production points")
+        nation.production_points -= cost
+        events.append({"type": "recon", "nation": nation_id, "region": region_id,
+                       "cost": cost})
 
 
 # ---------------------------------------------------------------------------

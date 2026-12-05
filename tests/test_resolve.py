@@ -809,3 +809,92 @@ def test_events_written_by_resolve_have_the_fixtures_fields():
 def wanted_outcome_keys() -> set[str]:
     final = json.loads((FIXTURE / "turns" / "turn_0005.json").read_text(encoding="utf-8"))
     return set(final["state"]["outcome"])
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: recon is paid in step 1 (contracts 5 step 1, 7.3)
+# ---------------------------------------------------------------------------
+
+FOG_SETTINGS = Settings(seed=7, fog=True)
+
+
+def test_recon_is_paid_after_builds_and_reported_in_order():
+    game_map = line_map()
+    state = make_state(game_map, [U("u1", A, "infantry", "r01"), U("u2", B, "infantry", "r04")],
+                       points=(30, 30))
+    raw_a = {"unit_orders": [{"unit_ids": ["u1"], "action": "move", "target": "r02"}],
+             "builds": [{"unit_type": "infantry", "region": "r01", "count": 1}],
+             "recon": [{"region": "r05"}]}
+    raw_b = {"builds": [{"unit_type": "infantry", "region": "r04", "count": 1}],
+             "recon": [{"region": "r02"}]}
+    orders = {A: orders_for(state, game_map, A, raw_a, settings=FOG_SETTINGS),
+              B: orders_for(state, game_map, B, raw_b, settings=FOG_SETTINGS)}
+    result = resolve_turn(state, game_map, CALM, FOG_SETTINGS, orders)
+    step1 = [event for event in result.events
+             if event["type"] in ("order_set", "build_started", "recon")]
+    assert step1 == [
+        {"type": "order_set", "nation": A, "units": ["u1"],
+         "order": {"type": "move", "target": "r02"}},
+        {"type": "build_started", "nation": A, "unit_type": "infantry", "region": "r01",
+         "cost": 10},
+        {"type": "recon", "nation": A, "region": "r05", "cost": 8},
+        {"type": "build_started", "nation": B, "unit_type": "infantry", "region": "r04",
+         "cost": 10},
+        {"type": "recon", "nation": B, "region": "r02", "cost": 8},
+    ]
+    assert result.events[:len(step1)] == step1        # all of step 1 comes first
+    income = {e["nation"]: e["amount"] for e in of_type(result.events, "income")}
+    assert result.state.nations[A].production_points == 30 - 10 - 8 + income[A]
+    assert result.state.nations[B].production_points == 30 - 10 - 8 + income[B]
+    assert state.nations[A].production_points == 30   # the input state is untouched
+
+
+def test_recon_cost_comes_from_the_catalog_or_its_default():
+    game_map = line_map()
+    state = make_state(game_map, [U("u1", A, "infantry", "r01")], points=(20, 20))
+    cheap = catalog_with(random_spread=0.0, recon_cost=3)
+    valid = orders_for(state, game_map, A, {"recon": [{"region": "r04"}]}, catalog=cheap,
+                       settings=FOG_SETTINGS)
+    result = resolve_turn(state, game_map, cheap, FOG_SETTINGS, {A: valid})
+    assert of_type(result.events, "recon") == [
+        {"type": "recon", "nation": A, "region": "r04", "cost": 3}]
+
+    bare = catalog_with(random_spread=0.0)
+    del bare.rules["recon_cost"]
+    result = resolve_turn(state, game_map, bare, FOG_SETTINGS,
+                          {A: ValidOrders(recon=["r04"])})
+    assert of_type(result.events, "recon")[0]["cost"] == 8
+
+
+def test_a_missed_turn_flies_no_recon():
+    game_map = line_map()
+    state = make_state(game_map, [U("u1", A, "infantry", "r01")], points=(20, 20))
+    result = resolve_turn(state, game_map, CALM, FOG_SETTINGS, {A: None, B: None})
+    assert of_type(result.events, "recon") == []
+
+
+def test_recon_that_does_not_fit_raises():
+    game_map = line_map()
+    state = make_state(game_map, [U("u1", A, "infantry", "r01")], points=(5, 20))
+    with pytest.raises(ValueError, match="without fog"):
+        resolve_turn(state, game_map, CALM, SETTINGS, {B: ValidOrders(recon=["r01"])})
+    with pytest.raises(ValueError, match="cannot pay"):
+        resolve_turn(state, game_map, CALM, FOG_SETTINGS, {A: ValidOrders(recon=["r04"])})
+    with pytest.raises(ValueError, match="unknown region"):
+        resolve_turn(state, game_map, CALM, FOG_SETTINGS, {B: ValidOrders(recon=["r99"])})
+    with pytest.raises(ValueError, match="limit"):
+        resolve_turn(state, game_map, CALM, FOG_SETTINGS,
+                     {B: ValidOrders(recon=["r01", "r02"])})
+    assert state.nations[A].production_points == 5
+
+
+def test_fog_alone_changes_nothing_in_resolution():
+    """The engine plays a fogged turn exactly like a fog-off one when no recon is flown."""
+    game_map = line_map()
+    state = make_state(game_map, [U("u1", A, "infantry", "r02", move="r03"),
+                                  U("u2", B, "infantry", "r03")], points=(20, 20))
+    orders = {A: ValidOrders(builds=[("infantry", "r01")]), B: None}
+    plain = resolve_turn(state, game_map, CALM, SETTINGS, orders)
+    fogged = resolve_turn(state, game_map, CALM, FOG_SETTINGS, orders)
+    assert plain.events == fogged.events
+    assert plain.state.to_dict() == fogged.state.to_dict()

@@ -1,5 +1,7 @@
+import copy
 import json
 import random
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -10,7 +12,14 @@ from frontlines.model import (
     Settings,
     UnitOrder,
 )
-from frontlines.orders import ORDERS_JSON_SCHEMA, ValidOrders, validate_orders
+from frontlines.orders import (
+    MESSAGE_LIMIT,
+    ORDERS_JSON_SCHEMA,
+    ORDERS_JSON_SCHEMA_FOG,
+    ValidOrders,
+    orders_schema,
+    validate_orders,
+)
 from frontlines.storage import RunDir
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "sample_run"
@@ -467,3 +476,235 @@ def test_schema_is_plain():
     json.dumps(ORDERS_JSON_SCHEMA)
     item = ORDERS_JSON_SCHEMA["properties"]["unit_orders"]["items"]
     assert item["properties"]["target"]["type"] == ["string", "null"]
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: recon and message (contracts 7.3, 7.4, 7.6)
+# ---------------------------------------------------------------------------
+
+def fogged(run) -> Settings:
+    return replace(run[2], fog=True)
+
+
+def recon(*regions):
+    return [{"region": region} for region in regions]
+
+
+def test_new_fields_default_to_empty():
+    assert ValidOrders().recon == [] and ValidOrders().message is None
+    assert ValidOrders({}, [], "") == ValidOrders()
+
+
+def test_recon_accepted_with_fog(run):
+    valid, rejections = check(run, {"recon": recon("r08")}, settings=fogged(run))
+    assert rejections == []
+    assert valid.recon == ["r08"]
+
+
+def test_recon_rejected_with_fog_off(run):
+    valid, rejections = check(run, {"recon": recon("r08") + ["junk"]})
+    assert valid.recon == []
+    assert rejections == [
+        {"order": {"region": "r08"}, "reason": "there is no fog of war in this game"},
+        {"order": {"recon": ["junk"]}, "reason": "there is no fog of war in this game"},
+    ]
+
+
+def test_empty_or_missing_recon_is_fine_with_fog_off(run):
+    for raw in ({}, {"recon": None}, {"recon": []}, {"message": None}, {"message": "  "}):
+        assert check(run, raw) == (ValidOrders(), []), raw
+
+
+def test_missing_sections_are_fine_with_fog(run):
+    for raw in ({}, {"recon": None, "message": None}, {"recon": []}):
+        assert check(run, raw, settings=fogged(run)) == (ValidOrders(), []), raw
+
+
+def test_too_many_recon_missions(run):
+    valid, rejections = check(run, {"recon": recon("r08", "r09", "r10")},
+                              settings=fogged(run))
+    assert valid.recon == ["r08"]
+    assert [r["order"] for r in rejections] == [{"region": "r09"}, {"region": "r10"}]
+    assert all("at most 1 recon mission a turn" in r["reason"] for r in rejections)
+
+
+def test_recon_per_turn_comes_from_the_catalog(run):
+    game_map, catalog, settings, _, states = run
+    catalog = copy.deepcopy(catalog)
+    catalog.rules["recon_per_turn"] = 2
+    valid, rejections = validate_orders(states[0], game_map, catalog, replace(settings, fog=True),
+                                        "ardenia", {"recon": recon("r08", "r08", "r09")})
+    assert valid.recon == ["r08", "r08"]     # two missions over one region: both flown, both paid
+    assert len(rejections) == 1 and "at most 2 recon missions a turn" in rejections[0]["reason"]
+
+
+def test_recon_unknown_region_and_malformed_items(run):
+    raw = {"recon": [{"region": "r99"}, "r08", {"region": 8}, {}, None, {"region": "r08"}]}
+    valid, rejections = check(run, raw, settings=fogged(run))
+    assert valid.recon == ["r08"]
+    assert [r["order"] for r in rejections] == [
+        {"region": "r99"}, {"recon": ["r08"]}, {"region": 8}, {"region": None},
+        {"recon": [None]}]
+    assert rejections[0]["reason"] == "r99 is not a region on the map"
+    assert "must be an object with a region id" in rejections[1]["reason"]
+    assert "needs a region id string" in rejections[2]["reason"]
+
+
+def test_recon_section_of_the_wrong_type_is_dropped(run):
+    for settings in (run[2], fogged(run)):
+        valid, rejections = check(run, {"recon": {"region": "r08"}}, settings=settings)
+        assert valid.recon == []
+        assert rejections == [{"order": {"recon": {"region": "r08"}},
+                               "reason": "recon must be a list, got an object; "
+                                         "the whole section was ignored"}]
+
+
+def test_recon_is_paid_from_the_points_builds_leave(run):
+    # Ardenia has 20 points in state 0. Infantry costs 10, recon 8.
+    assert run[4][0].nations["ardenia"].production_points == 20
+    raw = {"builds": [build("infantry", "r05")], "recon": recon("r08")}
+    valid, rejections = check(run, raw, settings=fogged(run))
+    assert rejections == [] and valid.recon == ["r08"]
+    assert valid.builds == [("infantry", "r05")]
+
+    raw = {"recon": recon("r08"), "builds": [build("infantry", "r05", 2)]}
+    valid, rejections = check(run, raw, settings=fogged(run))
+    assert valid.builds == [("infantry", "r05"), ("infantry", "r05")]
+    assert valid.recon == []
+    assert rejections == [{"order": {"region": "r08"},
+                           "reason": "not enough production points: a recon mission "
+                                     "costs 8, you have 0 left after builds"}]
+
+
+def test_second_recon_is_paid_after_the_first(run):
+    game_map, catalog, settings, _, states = run
+    catalog = copy.deepcopy(catalog)
+    catalog.rules["recon_per_turn"] = 3
+    valid, rejections = validate_orders(states[0], game_map, catalog, replace(settings, fog=True),
+                                        "ardenia", {"recon": recon("r08", "r09", "r10")})
+    assert valid.recon == ["r08", "r09"]     # 20 points: 8 + 8, then 4 left
+    assert rejections[0]["reason"].endswith("costs 8, you have 4 left after builds")
+
+
+def test_recon_cost_defaults_when_the_catalog_lacks_it(run):
+    game_map, catalog, settings, _, states = run
+    catalog = copy.deepcopy(catalog)
+    for key in ("recon_cost", "recon_per_turn", "recon_radius", "memory_turns"):
+        del catalog.rules[key]
+    raw = {"builds": [build("infantry", "r05")], "recon": recon("r08", "r09")}
+    valid, rejections = validate_orders(states[0], game_map, catalog, replace(settings, fog=True),
+                                        "ardenia", raw)
+    assert valid.recon == ["r08"] and len(rejections) == 1
+
+
+def test_message_with_fog(run):
+    valid, rejections = check(run, {"message": "  We come in peace.  "}, settings=fogged(run))
+    assert rejections == [] and valid.message == "We come in peace."
+    for blank in ("", "   ", "\n\t", None):
+        valid, rejections = check(run, {"message": blank}, settings=fogged(run))
+        assert rejections == [] and valid.message is None
+
+
+def test_message_is_cut(run):
+    valid, rejections = check(run, {"message": "y" * 5000}, settings=fogged(run))
+    assert rejections == [] and valid.message == "y" * MESSAGE_LIMIT
+    assert MESSAGE_LIMIT == 1000
+
+
+def test_message_must_be_a_string(run):
+    for settings in (run[2], fogged(run)):
+        for bad in (5, ["hi"], {"text": "hi"}, True):
+            valid, rejections = check(run, {"message": bad}, settings=settings)
+            assert valid.message is None
+            assert len(rejections) == 1
+            assert rejections[0]["order"] == {"message": bad}
+            assert rejections[0]["reason"].startswith("message must be a string or null")
+
+
+def test_message_rejected_with_fog_off(run):
+    valid, rejections = check(run, {"message": "  Surrender.  "})
+    assert valid.message is None
+    assert rejections == [{"order": {"message": "Surrender."},
+                           "reason": "there are no messages in this game"}]
+
+
+def test_a_rejected_message_leaves_the_rest(run):
+    raw = {"builds": [build("infantry", "r05")], "message": 7, "commentary": "ok",
+           "recon": recon("r08")}
+    valid, rejections = check(run, raw, settings=fogged(run))
+    assert valid.builds == [("infantry", "r05")] and valid.recon == ["r08"]
+    assert valid.commentary == "ok" and valid.message is None
+    assert len(rejections) == 1
+
+
+def test_fog_fuzz_never_raises(run):
+    game_map, catalog, settings, _, states = run
+    rng = random.Random(4321)
+    for i in range(2000):
+        raw = _shaped_junk(rng)
+        if isinstance(raw, dict):
+            raw["recon"] = rng.choice([
+                [{"region": rng.choice(["r05", "r08", "r99", _junk(rng, 2)])}
+                 for _ in range(rng.randint(0, 3))],
+                _junk(rng, 1), None])
+            raw["message"] = rng.choice(["hello", " ", "z" * 3000, _junk(rng, 2), None])
+        state = states[i % 5]
+        nation = ("ardenia", "valmark")[i % 2]
+        fog = bool(i % 3)
+        valid, rejections = validate_orders(state, game_map, catalog,
+                                            replace(settings, fog=fog), nation, raw)
+        json.dumps(rejections, allow_nan=False)
+        for rejection in rejections:
+            assert isinstance(rejection["order"], dict) and rejection["reason"]
+        spent = (sum(catalog.units[t].cost for t, _ in valid.builds)
+                 + catalog.rule("recon_cost") * len(valid.recon))
+        assert spent <= state.nations[nation].production_points
+        assert len(valid.recon) <= catalog.rule("recon_per_turn")
+        assert all(region in game_map.regions for region in valid.recon)
+        assert valid.message is None or (isinstance(valid.message, str)
+                                         and 0 < len(valid.message) <= MESSAGE_LIMIT)
+        if not fog:
+            assert valid.recon == [] and valid.message is None
+
+
+def test_phase_1_schema_is_unchanged():
+    assert list(ORDERS_JSON_SCHEMA["properties"]) == ["unit_orders", "builds", "commentary"]
+    assert ORDERS_JSON_SCHEMA["required"] == ["unit_orders", "builds", "commentary"]
+    assert orders_schema(False) is ORDERS_JSON_SCHEMA
+    assert orders_schema(True) is ORDERS_JSON_SCHEMA_FOG
+
+
+def test_fog_schema_adds_recon_and_message():
+    schema = ORDERS_JSON_SCHEMA_FOG
+    assert list(schema["properties"]) == ["unit_orders", "builds", "recon", "message",
+                                          "commentary"]
+    assert schema["required"] == list(schema["properties"])
+    for key in ("unit_orders", "builds", "commentary"):
+        assert schema["properties"][key] == ORDERS_JSON_SCHEMA["properties"][key]
+    item = schema["properties"]["recon"]["items"]
+    assert schema["properties"]["recon"]["type"] == "array"
+    assert item["properties"]["region"]["type"] == "string"
+    assert item["required"] == ["region"] and item["additionalProperties"] is False
+    assert schema["properties"]["message"]["type"] == ["string", "null"]
+    # Building it left phase 1's schema alone.
+    assert schema["properties"]["unit_orders"] is not ORDERS_JSON_SCHEMA["properties"]["unit_orders"]
+
+
+def test_fog_schema_is_plain():
+    banned = {"minLength", "maxLength", "minItems", "maxItems", "minimum", "maximum",
+              "exclusiveMinimum", "exclusiveMaximum", "pattern", "multipleOf"}
+
+    def walk(node):
+        if isinstance(node, dict):
+            assert not banned & set(node), node
+            if node.get("type") == "object":
+                assert node["additionalProperties"] is False
+                assert sorted(node["required"]) == sorted(node["properties"])
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(ORDERS_JSON_SCHEMA_FOG)
+    json.dumps(ORDERS_JSON_SCHEMA_FOG)

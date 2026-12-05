@@ -274,7 +274,13 @@ def test_default_catalog_has_the_contract_values():
         "recovery_per_turn": 1.0,
         "own_region_path_cost": 1,
         "enemy_region_path_cost": 3,
+        "recon_cost": 8,
+        "recon_per_turn": 1,
+        "recon_radius": 1,
+        "memory_turns": 6,
     }
+    assert {uid: u.sight for uid, u in catalog.units.items()} == {
+        "infantry": 1, "cavalry": 2, "artillery": 1, "tank": 1}
 
 
 def test_catalog_round_trip():
@@ -547,3 +553,74 @@ def test_shipped_maps_have_valid_nation_colors():
     GameMap.from_dict(_json.loads(fixture.read_text(encoding="utf-8"))).validate()
     generate_map(42, 30).validate()
     assert all(len(nation["color"]) == 7 for nation in DEFAULT_NATIONS)
+
+
+# --- phase 2: sight, recon rules, fog setting --------------------------------
+
+def phase1_catalog_dict() -> dict:
+    """The shipped catalog as phase 1 wrote it: no sight, no recon rules."""
+    data = load_default_catalog().to_dict()
+    for record in data["units"].values():
+        del record["sight"]
+    for key in model.PHASE2_RULE_DEFAULTS:
+        del data["rules"][key]
+    return data
+
+
+def test_a_phase_1_catalog_reads_with_the_phase_2_defaults():
+    catalog = Catalog.from_dict(phase1_catalog_dict())
+    assert all(unit.sight == 1 for unit in catalog.units.values())
+    assert set(catalog.rules) == set(model.RULE_KEYS)      # defaults are not injected
+    assert {key: catalog.rule(key) for key in model.PHASE2_RULE_DEFAULTS} == {
+        "recon_cost": 8, "recon_per_turn": 1, "recon_radius": 1, "memory_turns": 6}
+    assert catalog.rule("battle_rounds") == 4
+    with pytest.raises(KeyError):
+        catalog.rule("no_such_rule")
+
+
+def test_a_phase_1_catalog_keeps_its_rules_on_a_round_trip():
+    data = phase1_catalog_dict()
+    written = Catalog.from_dict(data).to_dict()
+    assert written["rules"] == data["rules"]
+    # sight is always written, so the only change is sight 1 on every unit.
+    for uid, record in written["units"].items():
+        assert record.pop("sight") == 1
+        assert record == data["units"][uid]
+
+
+def test_catalog_rules_override_the_defaults():
+    data = load_default_catalog().to_dict()
+    data["rules"]["recon_cost"] = 5
+    data["units"]["tank"]["sight"] = 3
+    catalog = Catalog.from_dict(data)
+    assert catalog.rule("recon_cost") == 5
+    assert catalog.units["tank"].sight == 3
+    assert catalog.to_dict() == data
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda d: d["units"]["tank"].update(sight=-1), "sight"),
+    (lambda d: d["units"]["tank"].update(sight=1.5), "sight"),
+    (lambda d: d["units"]["tank"].update(sight="2"), "sight"),
+    (lambda d: d["rules"].update(recon_cost=8.5), "recon_cost"),
+    (lambda d: d["rules"].update(recon_per_turn=-1), "recon_per_turn"),
+    (lambda d: d["rules"].update(memory_turns=True), "memory_turns"),
+])
+def test_phase_2_catalog_fields_are_checked(change, message):
+    data = load_default_catalog().to_dict()
+    change(data)
+    with pytest.raises(ValueError, match=message):
+        Catalog.from_dict(data)
+
+
+def test_settings_fog():
+    assert Settings(seed=1).fog is False
+    assert "fog" not in Settings(seed=1).to_dict()            # phase 1's manifest exactly
+    assert Settings(seed=1, fog=True).to_dict()["fog"] is True
+    assert Settings.from_dict(Settings(seed=1, fog=True).to_dict()) == Settings(seed=1, fog=True)
+    assert Settings.from_dict({"seed": 1}).fog is False
+    assert Settings.from_dict({"seed": 1, "fog": False}).fog is False
+    with pytest.raises(ValueError, match="fog"):
+        Settings.from_dict({"seed": 1, "fog": "yes"})
+    with pytest.raises(ValueError, match="fog"):
+        Settings.from_dict({"seed": 1, "fog": 1})

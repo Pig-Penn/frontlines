@@ -618,3 +618,44 @@ def test_make_fixture_reproduces_the_committed_files(tmp_path):
     (built / "turns" / "turn_0009.json").write_text("{}", encoding="utf-8")
     make_fixture.build(tmp_path)
     assert snapshot(built) == first
+
+
+# --- phase 2: beliefs in the turn file ------------------------------------------
+
+BELIEFS = {
+    "ardenia": {"visible": ["r05", "r06"], "recon": [],
+                "enemy_units": [{"id": "u9", "type": "tank", "region": "r06",
+                                 "strength": 7.0, "seen_turn": 0}]},
+    "valmark": {"visible": ["r08"], "recon": ["r07", "r08"], "enemy_units": []},
+}
+
+
+def test_make_turn_file_holds_the_beliefs_given():
+    state = sample_state()
+    assert make_turn_file(state, None, None)["beliefs"] == {}
+    data = make_turn_file(state, None, BELIEFS)
+    assert data["beliefs"] == BELIEFS
+    # A copy: changing the turn file's dict leaves the caller's alone.
+    data["beliefs"]["ardenia"]["visible"].append("r99")
+    assert BELIEFS["ardenia"]["visible"] == ["r05", "r06"]
+
+
+def test_write_turn_with_beliefs(tmp_path):
+    game_map, catalog = make_fixture.build_map(), load_default_catalog()
+    run_dir = RunDir.create(tmp_path, "fog", game_map, catalog, manifest_for("fog"))
+    state = sample_state()
+    run_dir.write_turn(state, None, BELIEFS)
+    loaded = run_dir.read_turn(0)
+    assert loaded["beliefs"] == BELIEFS
+    assert loaded == make_turn_file(state, None, BELIEFS)
+    path = run_dir.turn_path(0)
+    before = path.read_bytes()
+    run_dir.write_turn(GameState.from_dict(loaded["state"]), loaded["record"],
+                       loaded["beliefs"])
+    assert path.read_bytes() == before
+    # No beliefs (fog off) writes {} and the same bytes as a phase 1 call.
+    run_dir.write_turn(state, None, None)
+    plain = path.read_bytes()
+    run_dir.write_turn(state, None)
+    assert path.read_bytes() == plain
+    assert run_dir.read_turn(0)["beliefs"] == {}
