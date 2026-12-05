@@ -585,13 +585,16 @@ def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
         valid_now = orders[nation_id]
         messages[nation_id] = valid_now.message if valid_now is not None else None
         if new_workspaces is not None:
-            # Only an answer in hand at the deadline counts; a late one never does.
+            # Only an answer in hand at the deadline counts; a late one never does,
+            # nor one whose leader ran out of time itself (its HTTP timeout ends
+            # just before the deadline): a leader cut off by time keeps nothing.
             answer = answers.get(nation_id)
             result = answer[1] if answer is not None and answer[0] == "ok" \
                 and isinstance(answer[1], LeaderResult) else None
             previous = _workspace_of(workspaces, nation_id)
             new_workspaces[nation_id] = copy.deepcopy(previous)
-            docs = result.documents if result is not None else None
+            docs = result.documents if result is not None \
+                and result.miss_reason != "timeout" else None
             if docs is not None:
                 try:
                     checked = check_documents(docs, limits)

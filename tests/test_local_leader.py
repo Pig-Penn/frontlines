@@ -842,7 +842,35 @@ def test_a_single_step_loop(ollama, memory_briefing):
     script(ollama, tool_reply(SUBMIT))
     result = leader(ollama, max_steps=1).take_turn(memory_briefing, 60.0)
     assert result.orders == ORDERS and result.steps == 1
-    assert len(ollama.requests[0]["messages"]) == 2
+    sent = ollama.requests[0]["messages"]
+    assert len(sent) == 2
+    # No tool result or reminder will carry the last-step note, so the situation does.
+    assert sent[1]["content"] == memory_briefing.situation_text() + "\n\n" + local.LAST_STEP_NOTE
+
+
+def test_a_bug_in_the_loop_keeps_the_documents(ollama, memory_briefing, monkeypatch):
+    script(ollama, tool_reply(call("write_document", {"name": "plan", "text": "hold"})),
+           tool_reply(SUBMIT))
+    real = local._usage_of
+    seen = []
+
+    def broken(reply):
+        seen.append(reply)
+        if len(seen) == 2:
+            raise KeyError("boom")
+        return real(reply)
+
+    monkeypatch.setattr(local, "_usage_of", broken)
+    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    assert result.missed_deadline is True and result.miss_reason == "error: KeyError"
+    assert result.documents["plan"] == "hold" and result.steps == 2
+
+
+def test_arguments_nested_too_deep_do_not_raise(ollama, memory_briefing):
+    deep = "[" * 200_000 + "]" * 200_000
+    script(ollama, tool_reply(call("submit_orders", deep)), tool_reply(SUBMIT))
+    result = leader(ollama).take_turn(memory_briefing, 60.0)
+    assert result.orders == ORDERS and result.steps == 2
 
 
 PROSE = "SITUATION ANALYSIS\n" + "Our front is thin near r09. " * 200

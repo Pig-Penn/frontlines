@@ -469,132 +469,138 @@ class OllamaLeader:
                                 cost_usd=0.0, documents=session.documents(),
                                 tool_log=session.log(), steps=steps)
 
-        budget = request_budget(deadline_s)
-        if budget is None:
-            return finish(reason=REASON_TIMEOUT)
-        ends_at = started + budget
         try:
-            system, user = briefing.static_text(), briefing.situation_text()
-        except Exception as err:
-            log.warning("ollama %s: briefing could not be rendered: %r", self.model, err)
-            return finish(reason=f"error: {type(err).__name__}")
-        tools = ollama_tools(_fog(briefing))
-        tools_json = json.dumps(tools)
-        # Chosen once for the whole turn: changing num_ctx mid-turn reloads the model.
-        allowance = self.loop_output_tokens()
-        num_ctx = self.context_for(system, user, tools_json, headroom=LOOP_HEADROOM_TOKENS,
-                                   output=allowance)
-        if num_ctx is None:
-            log.warning("ollama %s: prompt of about %d tokens plus %d for the reply and %d of "
-                        "loop headroom fits none of %s", self.model,
-                        estimate_prompt_tokens(system, user, tools_json),
-                        allowance, LOOP_HEADROOM_TOKENS, CONTEXT_SIZES)
-            return finish(reason=REASON_NO_FIT)
-
-        messages: list[dict] = [{"role": "system", "content": system},
-                                {"role": "user", "content": user}]
-        retried = False
-        while steps < self.max_steps:
-            remaining = ends_at - time.perf_counter()
-            if remaining <= 0:
+            budget = request_budget(deadline_s)
+            if budget is None:
                 return finish(reason=REASON_TIMEOUT)
-            body = self.loop_request(messages, tools, num_ctx)
-            step_started = time.perf_counter()
+            ends_at = started + budget
             try:
-                status, raw = self._http("POST", "/api/chat",
-                                         json.dumps(body).encode("utf-8"), remaining)
-            except (_Aborted, TimeoutError, socket.timeout):
-                steps += 1
-                log.warning("ollama %s: no reply within %.1fs (step %d)", self.model,
-                            remaining, steps)
-                return finish(reason=REASON_TIMEOUT)
-            except (OSError, http.client.HTTPException) as err:
-                steps += 1
-                log.warning("ollama %s: request to %s failed: %r", self.model, self.host, err)
-                return finish(reason=f"error: cannot reach Ollama at {self.host}")
-            if status != 200:
-                message = _error_message(raw)
-                if (status == 400 and self._send_think and not retried
-                        and "think" in message.lower()):
-                    # Not a step: the request never reached the model.
-                    log.warning("ollama %s refused the think field (%s); retrying without it",
-                                self.model, message)
-                    self._send_think = False
-                    retried = True
-                    continue
-                steps += 1
-                return finish(reason=self._http_error_reason(status, message, num_ctx))
-            steps += 1
-            try:
-                reply = json.loads(raw)
-                if not isinstance(reply, dict):
-                    raise ValueError("not an object")
-            except ValueError:
-                log.warning("ollama %s: reply is not JSON: %r", self.model, raw[:200])
-                return finish(reason="error: Ollama sent an unreadable reply")
-            step_usage = _usage_of(reply)
-            usage["input_tokens"] += step_usage["input_tokens"]
-            usage["output_tokens"] += step_usage["output_tokens"]
-            prompt_tokens = step_usage["input_tokens"]
-            output_tokens = step_usage["output_tokens"]
-            done_reason = reply.get("done_reason")
-            message = reply.get("message") if isinstance(reply.get("message"), dict) else None
-            calls = _tool_calls(message)
-            thinking = message.get("thinking") if message else None
-            log.info("ollama %s for %s: step %d/%d, num_ctx %d, prompt %d (cached %s), "
-                     "output %d%s, done_reason %s, %.1fs, tools [%s]",
-                     self.model, self.nation_id, steps, self.max_steps, num_ctx, prompt_tokens,
-                     reply.get("prompt_eval_cached_count", "?"), output_tokens,
-                     f" (thinking {len(thinking)} chars)" if isinstance(thinking, str) and thinking
-                     else "", done_reason, time.perf_counter() - step_started,
-                     ", ".join(str(name)[:40] for name, _ in calls))
-
-            if prompt_tokens and prompt_tokens >= num_ctx - PROMPT_FIT_SLACK:
-                log.warning("ollama %s: prompt_eval_count %d is at the context limit %d; the "
-                            "prompt was cut", self.model, prompt_tokens, num_ctx)
-                self._grow_context(num_ctx)
+                system, user = briefing.static_text(), briefing.situation_text()
+            except Exception as err:
+                log.warning("ollama %s: briefing could not be rendered: %r", self.model, err)
+                return finish(reason=f"error: {type(err).__name__}")
+            tools = ollama_tools(_fog(briefing))
+            tools_json = json.dumps(tools)
+            # Chosen once for the whole turn: changing num_ctx mid-turn reloads the model.
+            allowance = self.loop_output_tokens()
+            num_ctx = self.context_for(system, user, tools_json, headroom=LOOP_HEADROOM_TOKENS,
+                                       output=allowance)
+            if num_ctx is None:
+                log.warning("ollama %s: prompt of about %d tokens plus %d for the reply and %d of "
+                            "loop headroom fits none of %s", self.model,
+                            estimate_prompt_tokens(system, user, tools_json),
+                            allowance, LOOP_HEADROOM_TOKENS, CONTEXT_SIZES)
                 return finish(reason=REASON_NO_FIT)
-            if (steps == 1 and prompt_tokens and prompt_tokens + allowance
-                    + LOOP_HEADROOM_TOKENS > num_ctx):
-                # The estimate was low: give later turns their full room.
-                self._grow_context(num_ctx)
-            last_is_next = steps == self.max_steps - 1
-            if done_reason == "length":
-                if prompt_tokens + output_tokens >= num_ctx - PROMPT_FIT_SLACK:
-                    self._grow_context(num_ctx)     # the context filled up, not num_predict
-                    return finish(reason=REASON_TRUNCATED)
-                if not calls:
-                    # The reply allowance ran out on prose. The cut text is not
-                    # sent back (it would only grow the prompt); a placeholder
-                    # keeps the roles alternating.
-                    if steps >= self.max_steps:
-                        return finish(reason=REASON_TRUNCATED)
-                    log.info("ollama %s for %s: step %d was cut off without a tool call; "
-                             "asking again", self.model, self.nation_id, steps)
-                    text = CUT_OFF_NOTE + (" " + LAST_STEP_NOTE if last_is_next else "")
-                    messages.append({"role": "assistant", "content": CUT_OFF_PLACEHOLDER})
-                    messages.append({"role": "user", "content": text})
-                    continue
-                # A cut reply that holds tool calls: they are complete, so run them.
 
-            messages.append(_echoed(message))
-            if not calls:
-                if steps < self.max_steps:
-                    text = REMINDER + (" " + LAST_STEP_NOTE if last_is_next else "")
-                    messages.append({"role": "user", "content": text})
-                continue
-            results: list[dict] = []
-            for name, args in calls:
-                outcome = session.call(name, args)
-                if outcome.orders is not None:
-                    return finish(orders=outcome.orders)   # later calls are skipped
-                results.append({"role": "tool",
-                                "tool_name": name if isinstance(name, str) else "",
-                                "content": outcome.text})
-            if last_is_next:
-                results[-1]["content"] += "\n\n" + LAST_STEP_NOTE
-            messages.extend(results)
-        return finish(reason=REASON_NO_ORDERS)
+            if self.max_steps == 1:      # no tool result or reminder will carry the note
+                user = user + "\n\n" + LAST_STEP_NOTE
+            messages: list[dict] = [{"role": "system", "content": system},
+                                    {"role": "user", "content": user}]
+            retried = False
+            while steps < self.max_steps:
+                remaining = ends_at - time.perf_counter()
+                if remaining <= 0:
+                    return finish(reason=REASON_TIMEOUT)
+                body = self.loop_request(messages, tools, num_ctx)
+                step_started = time.perf_counter()
+                try:
+                    status, raw = self._http("POST", "/api/chat",
+                                             json.dumps(body).encode("utf-8"), remaining)
+                except (_Aborted, TimeoutError, socket.timeout):
+                    steps += 1
+                    log.warning("ollama %s: no reply within %.1fs (step %d)", self.model,
+                                remaining, steps)
+                    return finish(reason=REASON_TIMEOUT)
+                except (OSError, http.client.HTTPException) as err:
+                    steps += 1
+                    log.warning("ollama %s: request to %s failed: %r", self.model, self.host, err)
+                    return finish(reason=f"error: cannot reach Ollama at {self.host}")
+                if status != 200:
+                    message = _error_message(raw)
+                    if (status == 400 and self._send_think and not retried
+                            and "think" in message.lower()):
+                        # Not a step: the request never reached the model.
+                        log.warning("ollama %s refused the think field (%s); retrying without it",
+                                    self.model, message)
+                        self._send_think = False
+                        retried = True
+                        continue
+                    steps += 1
+                    return finish(reason=self._http_error_reason(status, message, num_ctx))
+                steps += 1
+                try:
+                    reply = json.loads(raw)
+                    if not isinstance(reply, dict):
+                        raise ValueError("not an object")
+                except (ValueError, RecursionError):
+                    log.warning("ollama %s: reply is not JSON: %r", self.model, raw[:200])
+                    return finish(reason="error: Ollama sent an unreadable reply")
+                step_usage = _usage_of(reply)
+                usage["input_tokens"] += step_usage["input_tokens"]
+                usage["output_tokens"] += step_usage["output_tokens"]
+                prompt_tokens = step_usage["input_tokens"]
+                output_tokens = step_usage["output_tokens"]
+                done_reason = reply.get("done_reason")
+                message = reply.get("message") if isinstance(reply.get("message"), dict) else None
+                calls = _tool_calls(message)
+                thinking = message.get("thinking") if message else None
+                log.info("ollama %s for %s: step %d/%d, num_ctx %d, prompt %d (cached %s), "
+                         "output %d%s, done_reason %s, %.1fs, tools [%s]",
+                         self.model, self.nation_id, steps, self.max_steps, num_ctx, prompt_tokens,
+                         reply.get("prompt_eval_cached_count", "?"), output_tokens,
+                         f" (thinking {len(thinking)} chars)" if isinstance(thinking, str) and thinking
+                         else "", done_reason, time.perf_counter() - step_started,
+                         ", ".join(str(name)[:40] for name, _ in calls))
+
+                if prompt_tokens and prompt_tokens >= num_ctx - PROMPT_FIT_SLACK:
+                    log.warning("ollama %s: prompt_eval_count %d is at the context limit %d; the "
+                                "prompt was cut", self.model, prompt_tokens, num_ctx)
+                    self._grow_context(num_ctx)
+                    return finish(reason=REASON_NO_FIT)
+                if (steps == 1 and prompt_tokens and prompt_tokens + allowance
+                        + LOOP_HEADROOM_TOKENS > num_ctx):
+                    # The estimate was low: give later turns their full room.
+                    self._grow_context(num_ctx)
+                last_is_next = steps == self.max_steps - 1
+                if done_reason == "length":
+                    if prompt_tokens + output_tokens >= num_ctx - PROMPT_FIT_SLACK:
+                        self._grow_context(num_ctx)     # the context filled up, not num_predict
+                        return finish(reason=REASON_TRUNCATED)
+                    if not calls:
+                        # The reply allowance ran out on prose. The cut text is not
+                        # sent back (it would only grow the prompt); a placeholder
+                        # keeps the roles alternating.
+                        if steps >= self.max_steps:
+                            return finish(reason=REASON_TRUNCATED)
+                        log.info("ollama %s for %s: step %d was cut off without a tool call; "
+                                 "asking again", self.model, self.nation_id, steps)
+                        text = CUT_OFF_NOTE + (" " + LAST_STEP_NOTE if last_is_next else "")
+                        messages.append({"role": "assistant", "content": CUT_OFF_PLACEHOLDER})
+                        messages.append({"role": "user", "content": text})
+                        continue
+                    # A cut reply that holds tool calls: they are complete, so run them.
+
+                messages.append(_echoed(message))
+                if not calls:
+                    if steps < self.max_steps:
+                        text = REMINDER + (" " + LAST_STEP_NOTE if last_is_next else "")
+                        messages.append({"role": "user", "content": text})
+                    continue
+                results: list[dict] = []
+                for name, args in calls:
+                    outcome = session.call(name, args)
+                    if outcome.orders is not None:
+                        return finish(orders=outcome.orders)   # later calls are skipped
+                    results.append({"role": "tool",
+                                    "tool_name": name if isinstance(name, str) else "",
+                                    "content": outcome.text})
+                if last_is_next:
+                    results[-1]["content"] += "\n\n" + LAST_STEP_NOTE
+                messages.extend(results)
+            return finish(reason=REASON_NO_ORDERS)
+        except Exception as exc:     # a bug here must not lose the turn's documents
+            log.exception("ollama %s: tool loop failed for %s", self.model, self.nation_id)
+            return finish(reason=f"error: {type(exc).__name__}")
 
     # -- misses ---------------------------------------------------------------
 
@@ -700,7 +706,7 @@ def _parse_arguments(arguments: object) -> object:
     if isinstance(arguments, str):
         try:
             return json.loads(arguments)
-        except ValueError:
+        except (ValueError, RecursionError):
             return arguments
     return arguments
 

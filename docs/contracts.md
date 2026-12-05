@@ -1418,7 +1418,7 @@ class ToolSession:
   is your last step: call submit_orders now."
 - **Outcome:** a successful `submit_orders` gives
   `LeaderResult(orders=...)`. Otherwise the turn is a miss with reason
-  `no_orders` (steps used up or the model stopped calling tools),
+  `no_orders` (the steps ran out without a successful `submit_orders`),
   `refusal`, `truncated`, `timeout` or `error: ...`, as for the single call.
   Either way the result carries `documents=session.documents()` and
   `tool_log=session.log()`.
@@ -1431,8 +1431,12 @@ class ToolSession:
   calls made). The defaults keep
   every existing leader working.
 - With memory on, the runner applies `documents` from any answer that came
-  back before the deadline as a `LeaderResult`, whether it missed or not:
-  it checks them with `workspace.check_documents` and stores
+  back before the deadline as a `LeaderResult`, whether it missed or not,
+  except a miss with reason `timeout` (the leader's own request timeout,
+  which ends just before the deadline): a leader cut off by time keeps
+  nothing from that turn, as the plan's decision 5 says. Its `steps` and
+  `tool_calls` are still recorded. The runner
+  checks the documents with `workspace.check_documents` and stores
   `workspace.stamp(previous, docs, turn)`. If the check fails, the workspace
   is left unchanged and the nation gets a rejection
   `{"order": {"documents": "..."}, "reason": <the check's sentence>}`. A
@@ -1481,7 +1485,13 @@ class ToolSession:
   entries are dropped from the copy. `ToolSession` still gets the original
   arguments. Each tool result goes back as
   `{"role": "tool", "tool_name": ..., "content": ...}`; the last-step note is
-  appended to the last tool result's content (or to the reminder).
+  appended to the last tool result's content (or to the reminder or the
+  cut-off note). With `max_steps` 1 it is appended to the situation, after a
+  blank line.
+- The loop is wrapped like the Claude loop: an unexpected exception ends the
+  turn as `error: <ExceptionType>` and still returns the documents and tool
+  log. A reply or tool-call arguments too deeply nested to parse count as
+  unreadable, not as an exception.
 - The context size is chosen once per turn, before the first step: the
   estimate of the system prompt, the situation and the tool definitions, plus
   the reply allowance, plus 2,048 tokens of headroom for the loop. It does

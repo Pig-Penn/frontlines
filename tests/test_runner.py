@@ -1359,7 +1359,7 @@ def test_bad_documents_are_rejected_and_change_nothing(tmp_path, documents, word
 
 
 def test_documents_from_a_miss_in_time_count_but_not_from_a_timeout_or_error(tmp_path):
-    run_dir = memory_run(tmp_path, turns=4, deadline=0.6)
+    run_dir = memory_run(tmp_path, turns=5, deadline=0.6)
     release = threading.Event()
 
     def leader(briefing, deadline_s):
@@ -1372,6 +1372,10 @@ def test_documents_from_a_miss_in_time_count_but_not_from_a_timeout_or_error(tmp
             return hold(documents={"plan": "late"}, steps=2)
         if briefing.turn == 3:
             raise RuntimeError("down")
+        if briefing.turn == 4:                                # the leader's own timeout
+            return LeaderResult(orders=None, missed_deadline=True, miss_reason="timeout",
+                                documents={"plan": "own timeout"}, steps=2,
+                                tool_log=[{"tool": "write_document", "name": "plan"}])
         return hold()
 
     def stop_waiting(turn_file):
@@ -1390,6 +1394,9 @@ def test_documents_from_a_miss_in_time_count_but_not_from_a_timeout_or_error(tmp
     raised = turns[3]["record"]["leaders"][A]
     assert raised["miss_reason"].startswith("error: RuntimeError")
     assert (raised["steps"], raised["tool_calls"]) == (0, [])
+    own = turns[4]["record"]["leaders"][A]
+    assert own["miss_reason"] == "timeout" and own["steps"] == 2
+    assert own["tool_calls"] == [{"tool": "write_document", "name": "plan"}]
     for turn in turns[2:]:
         assert turn["workspaces"][A] == {"plan": {"text": "from a miss", "written_turn": 1}}
 
