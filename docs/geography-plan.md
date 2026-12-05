@@ -1,7 +1,7 @@
 # Geography step plan: coasts, rivers, impassable land
 
-Status: **built on 2026-12-05; waiting for the owner's go-ahead.** Approved
-by the owner on 2026-12-05, with all eight defaults.
+Status: **done.** Built on 2026-12-05, and given the owner's go-ahead the
+same day. Approved by the owner on 2026-12-05, with all eight defaults.
 
 **Changed since approval.** None of the eight defaults moved. These details
 changed, and section 9 of `docs/contracts.md` has them:
