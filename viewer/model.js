@@ -59,6 +59,7 @@ const CAT = {
   // Supply events (phase 4 stage C); absent from runs without supply.
   supply_cut: 'fight', supply_restored: 'fight', attrition: 'fight',
   // Research events (phase 5); absent from runs without tech.
+  bombing: 'fight',
   research_set: 'orders', research: 'econ', tech_breakthrough: 'tech',
 };
 /** A tech field's display name from the run's catalog, else its id. */
@@ -332,6 +333,17 @@ export function describe(model, view, it) {
       const res = ev.result === 'attacker_won' ? `${a} won` : ev.result === 'defender_held' ? `${d} held` : String(ev.result || 'undecided');
       return `${a}'s ${plural(na, 'unit')} attacked ${d}'s ${plural(nd, 'unit')} at ${R(ev.region)}: ${res}.`;
     }
+    case 'bombing': {
+      const where = R(ev.region);
+      let hit;
+      if (ev.building) {
+        const b = buildingText(model, ev.building).toLowerCase();
+        hit = Number(ev.level) > 0 ? `${b} now level ${ev.level}` : `${b} destroyed`;
+      } else hit = 'nothing to hit';
+      const u = Array.isArray(ev.units) ? ev.units.length : 0;
+      const dmg = u ? `; ${plural(u, 'unit')} hit for ${num(ev.strength)} strength` : '';
+      return `${N(ev.nation)} bombed ${where}${ev.target ? ` (${N(ev.target)})` : ''}: ${hit}${dmg}.`;
+    }
     case 'research_set': {
       const r = isObj(ev.research) ? Object.entries(ev.research).filter(([, v]) => Number(v) > 0) : [];
       return r.length ? `${N(ev.nation)} set research: ${r.map(([f, v]) => `${techFieldName(model, f)} ${num(v, 0)}`).join(', ')} a turn.`
@@ -354,6 +366,7 @@ export function describe(model, view, it) {
     case 'destroyed': {
       const info = view.unitIndex.get(ev.unit);
       const what = `${ev.unit_type || (info && info.type) || 'unit'} ${ev.unit}`;
+      if (ev.cause === 'bombing') return `${N(ev.nation)}'s ${what} was bombed out of existence at ${R(ev.region)}.`;
       if (ev.cause === 'attrition') return `${N(ev.nation)}'s ${what} withered out of supply at ${R(ev.region)}.`;
       const why = ev.cause === 'no_retreat' ? 'with no way to retreat' : 'in combat';
       return `${N(ev.nation)}'s ${what} was destroyed at ${R(ev.region)} ${why}.`;

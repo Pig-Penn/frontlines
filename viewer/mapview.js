@@ -472,7 +472,34 @@ export class MapView {
     this._renderBuildings(view);
     this._renderDeposits(view);
     this._renderLabels(view);
+    this._renderBombs(view);
     this._renderAction(view);
+  }
+
+  /** A bomb mark on each region bombed this turn; from the turn's events, so belief views get it too. */
+  _renderBombs(view) {
+    const k = this.k;
+    const evs = view.record && Array.isArray(view.record.events) ? view.record.events : [];
+    const seen = new Map();
+    for (const ev of evs) {
+      if (!ev || ev.type !== 'bombing' || !this.geom.centers[ev.region]) continue;
+      const e = seen.get(ev.region) || [];
+      e.push(ev);
+      seen.set(ev.region, e);
+    }
+    for (const [rid, list] of seen) {
+      const c = this.geom.centers[rid];
+      const g = s('g', { class: 'bomb-mark', transform: `translate(${c[0] - 46 * k} ${c[1] - 34 * k})` });
+      let d = '';
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4, r = (i % 2 ? 6.5 : 10) * k;
+        d += `${i ? 'L' : 'M'}${(Math.cos(a) * r).toFixed(2)} ${(Math.sin(a) * r).toFixed(2)}`;
+      }
+      g.appendChild(s('path', { d: d + 'Z', 'stroke-width': 1 * k }));
+      g.appendChild(s('circle', { cx: 0, cy: 0, r: 2.6 * k }));
+      g.appendChild(s('title', null, list.map((ev) => `${this.model.nationName(ev.nation)} bombed ${this.model.regionName(rid)}`).join(', ')));
+      this.gMarks.appendChild(g);
+    }
   }
 
   /** Fog wash over regions the nation cannot see; dashed ring and mark on recon cover. */

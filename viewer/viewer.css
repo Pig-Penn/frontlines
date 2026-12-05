@@ -493,3 +493,9 @@ details.ev-battle summary { cursor: pointer; }
 .ev-research_set .tag, .ev-research .tag { color: var(--ink-3); }
 .ev-tech_breakthrough { background: var(--paper-3); border-left: 3px solid var(--nc, var(--stamp)); padding-left: 4px; font-weight: 700; }
 .ev-tech_breakthrough .tag { color: var(--stamp); font-weight: 700; }
+
+/* Bombing (phase 5 stage B) */
+.bomb-mark { pointer-events: none; }
+.bomb-mark path { fill: var(--stamp); stroke: var(--ink); stroke-linejoin: round; }
+.bomb-mark circle { fill: var(--ink); }
+.ev-bombing .tag { color: var(--stamp); font-weight: 700; }
