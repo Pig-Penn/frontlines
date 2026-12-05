@@ -89,6 +89,21 @@ GEOGRAPHY_RULE_DEFAULTS = {
     "river_path_cost": 1,
 }
 
+# Phase 4 stage A's rules (contracts 10.2): optional, with these defaults.
+ECONOMY_RULE_DEFAULTS = {
+    "recovery_manpower_per_strength": 1,
+    "rail_moves_per_turn": 4,
+    "manpower_default_capital": 3,
+    "manpower_default_city": 2,
+    "manpower_default": 1,
+}
+
+BUILDING_CAPTURE_MODES = ("destroy", "lose_level", "keep")
+_BUILDING_KEYS = frozenset((
+    "name", "cost", "build_turns", "max_level", "on_capture",
+    "production_per_level", "defense_mult_per_level",
+))
+
 _UNIT_ID = re.compile(r"u([0-9]+)")
 _DATE = re.compile(r"([0-9]{4})-([0-9]{2})")
 _HEX_COLOR = re.compile(r"#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})")
@@ -594,10 +609,11 @@ class UnitType:
     max_strength: float
     terrain_attack: dict[str, float]
     sight: int = 1            # phase 2: regions seen, in steps from the unit's own
+    manpower: int = 0         # phase 4: men a build costs (0 = free)
 
     def to_dict(self) -> dict:
         """The catalog record. The id is the key it is stored under."""
-        return {
+        data = {
             "name": self.name,
             "cost": self.cost,
             "build_turns": self.build_turns,
@@ -608,6 +624,9 @@ class UnitType:
             "sight": self.sight,
             "terrain_attack": dict(self.terrain_attack),
         }
+        if self.manpower > 0:
+            data["manpower"] = self.manpower
+        return data
 
     @classmethod
     def from_dict(cls, unit_id: str, data: dict) -> "UnitType":
@@ -633,6 +652,7 @@ class UnitType:
             max_strength=max_strength,
             terrain_attack=terrain_attack,
             sight=_int(data.get("sight", 1), f"{what} sight", 0),
+            manpower=_int(data.get("manpower", 0), f"{what} manpower", 0),
         )
 
 
@@ -658,24 +678,86 @@ class TerrainType:
 
 
 @dataclass
+class BuildingType:
+    id: str
+    name: str
+    cost: int
+    build_turns: int
+    max_level: int
+    on_capture: str                       # "destroy" | "lose_level" | "keep"
+    production_per_level: int = 0
+    defense_mult_per_level: float = 1.0
+
+    def to_dict(self) -> dict:
+        """The catalog record. The id is the key it is stored under."""
+        data = {
+            "name": self.name,
+            "cost": self.cost,
+            "build_turns": self.build_turns,
+            "max_level": self.max_level,
+            "on_capture": self.on_capture,
+        }
+        if self.production_per_level:
+            data["production_per_level"] = self.production_per_level
+        if self.defense_mult_per_level != 1.0:
+            data["defense_mult_per_level"] = self.defense_mult_per_level
+        return data
+
+    @classmethod
+    def from_dict(cls, building_id: str, data: dict) -> "BuildingType":
+        what = f"building '{building_id}'"
+        data = _obj(data, what)
+        for key in sorted(data):
+            if key not in _BUILDING_KEYS:
+                raise ValueError(f"{what} has unknown field '{key}'")
+        on_capture = _str(_get(data, "on_capture", what), f"{what} on_capture")
+        if on_capture not in BUILDING_CAPTURE_MODES:
+            raise ValueError(
+                f"{what} on_capture must be one of "
+                f"{', '.join(BUILDING_CAPTURE_MODES)}, got {on_capture!r}")
+        defense = _num(data.get("defense_mult_per_level", 1.0),
+                       f"{what} defense_mult_per_level")
+        if defense <= 0:
+            raise ValueError(
+                f"{what} defense_mult_per_level must be above 0, got {defense}")
+        return cls(
+            id=building_id,
+            name=_str(_get(data, "name", what), f"{what} name"),
+            cost=_int(_get(data, "cost", what), f"{what} cost", 0),
+            build_turns=_int(_get(data, "build_turns", what), f"{what} build_turns", 1),
+            max_level=_int(_get(data, "max_level", what), f"{what} max_level", 1),
+            on_capture=on_capture,
+            production_per_level=_int(
+                data.get("production_per_level", 0), f"{what} production_per_level", 0),
+            defense_mult_per_level=defense,
+        )
+
+
+@dataclass
 class Catalog:
     units: dict[str, UnitType]
     terrain: dict[str, TerrainType]
     rules: dict[str, float]
+    buildings: dict[str, BuildingType] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
-        return {
+        data = {
             "format": CATALOG_FORMAT,
             "version": FORMAT_VERSION,
             "units": {unit_id: unit.to_dict() for unit_id, unit in self.units.items()},
             "terrain": {tid: terrain.to_dict() for tid, terrain in self.terrain.items()},
             "rules": dict(self.rules),
         }
+        # Written only when there are buildings (phase 4).
+        if self.buildings:
+            data["buildings"] = {
+                bid: building.to_dict() for bid, building in self.buildings.items()}
+        return data
 
     def rule(self, key: str):
         """A rule's value. Phase 2's, phase 3's and the river rules fall back
         to their defaults (``PHASE2_RULE_DEFAULTS``, ``PHASE3_RULE_DEFAULTS``,
-        ``GEOGRAPHY_RULE_DEFAULTS``) when this catalog does not define them."""
+        ``GEOGRAPHY_RULE_DEFAULTS``, ``ECONOMY_RULE_DEFAULTS``) when this catalog does not define them."""
         if key in self.rules:
             return self.rules[key]
         if key in PHASE2_RULE_DEFAULTS:
@@ -684,6 +766,8 @@ class Catalog:
             return PHASE3_RULE_DEFAULTS[key]
         if key in GEOGRAPHY_RULE_DEFAULTS:
             return GEOGRAPHY_RULE_DEFAULTS[key]
+        if key in ECONOMY_RULE_DEFAULTS:
+            return ECONOMY_RULE_DEFAULTS[key]
         raise KeyError(f"the catalog has no rule '{key}'")
 
     @classmethod
@@ -726,7 +810,15 @@ class Catalog:
         for key in GEOGRAPHY_RULE_DEFAULTS:
             if key in rules:
                 _num(rules[key], f"rule '{key}'", 0)
-        return cls(units=units, terrain=terrain, rules=rules)
+        for key in ECONOMY_RULE_DEFAULTS:
+            if key in rules:
+                _int(rules[key], f"rule '{key}'", 0)
+        raw_buildings = _obj(data.get("buildings", {}), "catalog buildings")
+        buildings = {
+            _str(bid, "building id"): BuildingType.from_dict(bid, record)
+            for bid, record in raw_buildings.items()
+        }
+        return cls(units=units, terrain=terrain, rules=rules, buildings=buildings)
 
 
 # ---------------------------------------------------------------------------
@@ -744,6 +836,8 @@ class Settings:
     deadline_s: float = 120.0
     fog: bool = False         # phase 2: fog of war, recon and messages
     memory: bool = False      # phase 3: documents kept across turns, the tool loop
+    economy: bool = False     # phase 4: manpower, buildings, rail
+    starting_manpower: int = 60
 
     def to_dict(self) -> dict:
         data = {
@@ -761,6 +855,10 @@ class Settings:
         # The same for memory: a memory-off manifest is phase 2's.
         if self.memory:
             data["memory"] = True
+        # And for the economy (phase 4): off is phase 3's manifest.
+        if self.economy:
+            data["economy"] = True
+            data["starting_manpower"] = self.starting_manpower
         return data
 
     @classmethod
@@ -788,6 +886,11 @@ class Settings:
             settings.fog = _bool(data["fog"], "settings fog")
         if "memory" in data:
             settings.memory = _bool(data["memory"], "settings memory")
+        if "economy" in data:
+            settings.economy = _bool(data["economy"], "settings economy")
+        if "starting_manpower" in data:
+            settings.starting_manpower = _int(
+                data["starting_manpower"], "settings starting_manpower", 0)
         return settings
 
 
@@ -876,12 +979,42 @@ class BuildItem:
 
 
 @dataclass
+class ConstructionItem:
+    nation: str
+    building: str
+    region: str
+    turns_left: int
+
+    def to_dict(self) -> dict:
+        return {"nation": self.nation, "building": self.building,
+                "region": self.region, "turns_left": self.turns_left}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ConstructionItem":
+        what = "construction queue item"
+        data = _obj(data, what)
+        return cls(
+            nation=_str(_get(data, "nation", what), f"{what} nation"),
+            building=_str(_get(data, "building", what), f"{what} building"),
+            region=_str(_get(data, "region", what), f"{what} region"),
+            turns_left=_int(_get(data, "turns_left", what), f"{what} turns_left", 0),
+        )
+
+
+@dataclass
 class NationState:
     production_points: int
     income: int = 0
+    manpower: int | None = None           # phase 4: None when economy is off
+    manpower_income: int | None = None
 
     def to_dict(self) -> dict:
-        return {"production_points": self.production_points, "income": self.income}
+        data = {"production_points": self.production_points, "income": self.income}
+        if self.manpower is not None:
+            data["manpower"] = self.manpower
+        if self.manpower_income is not None:
+            data["manpower_income"] = self.manpower_income
+        return data
 
     @classmethod
     def from_dict(cls, data: dict) -> "NationState":
@@ -891,6 +1024,11 @@ class NationState:
             production_points=_int(
                 _get(data, "production_points", what), f"{what} production_points"),
             income=_int(data.get("income", 0), f"{what} income"),
+            manpower=(None if data.get("manpower") is None
+                      else _int(data["manpower"], f"{what} manpower", 0)),
+            manpower_income=(None if data.get("manpower_income") is None
+                             else _int(data["manpower_income"],
+                                       f"{what} manpower_income")),
         )
 
 
@@ -905,6 +1043,9 @@ class GameState:
     units: dict[str, Unit]            # keyed by id (a sorted list in JSON)
     build_queue: list[BuildItem]
     next_unit_seq: int
+    economy: bool = False             # phase 4: whether the economy keys are written
+    buildings: dict[str, dict[str, int]] = field(default_factory=dict)
+    construction_queue: list[ConstructionItem] = field(default_factory=list)
 
     def copy(self) -> "GameState":
         """A deep copy: nothing in the result is shared with this state."""
@@ -921,6 +1062,9 @@ class GameState:
             },
             build_queue=[replace(item) for item in self.build_queue],
             next_unit_seq=self.next_unit_seq,
+            economy=self.economy,
+            buildings={rid: dict(kinds) for rid, kinds in self.buildings.items()},
+            construction_queue=[replace(item) for item in self.construction_queue],
         )
 
     def units_in(self, region_id: str, nation_id: str | None = None) -> list[Unit]:
@@ -960,7 +1104,7 @@ class GameState:
 
     def to_dict(self) -> dict:
         ordered = sorted(self.units.values(), key=lambda unit: unit_sort_key(unit.id))
-        return {
+        data = {
             "turn": self.turn,
             "date": self.date,
             "status": self.status,
@@ -971,6 +1115,16 @@ class GameState:
             "build_queue": [item.to_dict() for item in self.build_queue],
             "next_unit_seq": self.next_unit_seq,
         }
+        # Written only with the economy on, so an economy-off turn file is
+        # phase 3's, byte for byte.
+        if self.economy:
+            data["buildings"] = {
+                rid: {kind: self.buildings[rid][kind] for kind in sorted(self.buildings[rid])}
+                for rid in sorted(self.buildings)
+            }
+            data["construction_queue"] = [
+                item.to_dict() for item in self.construction_queue]
+        return data
 
     @classmethod
     def from_dict(cls, data: dict) -> "GameState":
@@ -997,6 +1151,24 @@ class GameState:
             if unit.id in units:
                 raise ValueError(f"the state has two units with the id '{unit.id}'")
             units[unit.id] = unit
+        economy = "buildings" in data
+        buildings: dict[str, dict[str, int]] = {}
+        construction_queue: list[ConstructionItem] = []
+        if economy:
+            raw_buildings = _obj(data["buildings"], "state buildings")
+            for region_id in sorted(raw_buildings):
+                kinds = _obj(raw_buildings[region_id],
+                             f"state buildings '{region_id}'")
+                buildings[region_id] = {
+                    _str(kind, f"state buildings '{region_id}' kind"):
+                        _int(kinds[kind], f"state buildings '{region_id}'.{kind}", 1)
+                    for kind in sorted(kinds)
+                }
+            construction_queue = [
+                ConstructionItem.from_dict(item)
+                for item in _list(data.get("construction_queue", []),
+                                  "state construction_queue")
+            ]
         return cls(
             turn=_int(_get(data, "turn", what), "state turn", 0),
             date=date,
@@ -1011,6 +1183,9 @@ class GameState:
                 for item in _list(_get(data, "build_queue", what), "state build_queue")
             ],
             next_unit_seq=_int(_get(data, "next_unit_seq", what), "state next_unit_seq", 1),
+            economy=economy,
+            buildings=buildings,
+            construction_queue=construction_queue,
         )
 
 
@@ -1024,6 +1199,42 @@ def unit_sort_key(unit_id: str) -> int:
     if match is None:
         raise ValueError(f"not a unit id: {unit_id!r} (expected 'u' and a number)")
     return int(match.group(1))
+
+
+def region_manpower(game_map: GameMap, catalog: Catalog, region_id: str) -> int:
+    """Men a region yields each turn: its ``resources["manpower"]`` when it
+    has the key, otherwise the default rule for a capital, a city or any
+    other region (contracts 10.2)."""
+    region = game_map.regions[region_id]
+    if "manpower" in region.resources:
+        return region.resources["manpower"]
+    if any(nation.capital == region_id for nation in game_map.nations):
+        return catalog.rule("manpower_default_capital")
+    if region.city:
+        return catalog.rule("manpower_default_city")
+    return catalog.rule("manpower_default")
+
+
+def fort_multiplier(catalog: Catalog, buildings: dict[str, int]) -> float:
+    """The defence multiplier one region's buildings give: the product of
+    ``defense_mult_per_level ** level`` over its kinds (1.0 for none)."""
+    result = 1.0
+    for kind in sorted(buildings):
+        building = catalog.buildings.get(kind)
+        if building is not None:
+            result *= building.defense_mult_per_level ** buildings[kind]
+    return result
+
+
+def factory_production(catalog: Catalog, buildings: dict[str, int]) -> int:
+    """Production points one region's buildings add: the sum of
+    ``production_per_level * level`` over its kinds."""
+    total = 0
+    for kind in sorted(buildings):
+        building = catalog.buildings.get(kind)
+        if building is not None:
+            total += building.production_per_level * buildings[kind]
+    return total
 
 
 def rng_for(seed: int, turn: int, stream: str) -> random.Random:

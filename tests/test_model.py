@@ -284,6 +284,11 @@ def test_default_catalog_has_the_contract_values():
         "doc_max_chars": 2000,
         "river_attack_mult": 0.7,
         "river_path_cost": 1,
+        "recovery_manpower_per_strength": 1,
+        "rail_moves_per_turn": 4,
+        "manpower_default_capital": 3,
+        "manpower_default_city": 2,
+        "manpower_default": 1,
     }
     assert {uid: u.sight for uid, u in catalog.units.items()} == {
         "infantry": 1, "cavalry": 2, "artillery": 1, "tank": 1}
@@ -566,10 +571,12 @@ def test_shipped_maps_have_valid_nation_colors():
 def phase1_catalog_dict() -> dict:
     """The shipped catalog as phase 1 wrote it: no sight, no recon rules."""
     data = load_default_catalog().to_dict()
+    del data["buildings"]
     for record in data["units"].values():
         del record["sight"]
+        del record["manpower"]
     for key in (*model.PHASE2_RULE_DEFAULTS, *model.PHASE3_RULE_DEFAULTS,
-                *model.GEOGRAPHY_RULE_DEFAULTS):
+                *model.GEOGRAPHY_RULE_DEFAULTS, *model.ECONOMY_RULE_DEFAULTS):
         del data["rules"][key]
     return data
 

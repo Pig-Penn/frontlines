@@ -814,11 +814,15 @@ def _attempt_geo(rng: random.Random, n: int, width: float, height: float,
 def generate_map(seed: int, regions: int = 30, width: float = 1000.0,
                  height: float = 700.0,
                  nations: list[dict] | None = None,
-                 geography: bool = False) -> GameMap:
+                 geography: bool = False,
+                 economy: bool = False) -> GameMap:
     """Generate a fair two-nation map. Same arguments, same map.
 
     With ``geography`` the map is one continent in a sea, with impassable
-    peaks and lakes and a few rivers (contracts section 9.7)."""
+    peaks and lakes and a few rivers (contracts section 9.7). With ``economy``
+    every region also gets ``resources.manpower`` (contracts 10.3): 3 for a
+    capital, 2 for another city, 1 otherwise. Nothing is drawn at random, so
+    the map is otherwise the same as without it."""
     if nations is None:
         nations = DEFAULT_NATIONS
     if len(nations) != 2:
@@ -844,6 +848,11 @@ def generate_map(seed: int, regions: int = 30, width: float = 1000.0,
             result.validate()
         except ValueError:
             continue
+        if economy:
+            capitals = {nation.capital for nation in result.nations}
+            for region_id, region in result.regions.items():
+                region.resources["manpower"] = (
+                    3 if region_id in capitals else 2 if region.city else 1)
         return result
     raise ValueError(
         f"could not generate a fair map for seed {seed} with {regions} regions "

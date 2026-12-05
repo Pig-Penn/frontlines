@@ -1,4 +1,29 @@
 {
+ "buildings": {
+  "factory": {
+   "build_turns": 4,
+   "cost": 40,
+   "max_level": 2,
+   "name": "Factory",
+   "on_capture": "lose_level",
+   "production_per_level": 2
+  },
+  "fort": {
+   "build_turns": 2,
+   "cost": 20,
+   "defense_mult_per_level": 1.2,
+   "max_level": 2,
+   "name": "Fort",
+   "on_capture": "destroy"
+  },
+  "rail": {
+   "build_turns": 1,
+   "cost": 10,
+   "max_level": 1,
+   "name": "Rail",
+   "on_capture": "keep"
+  }
+ },
  "format": "frontlines.catalog",
  "rules": {
   "battle_rounds": 4,
@@ -8,12 +33,17 @@
   "doc_max_count": 8,
   "enemy_region_path_cost": 3,
   "flank_bonus": 0.15,
+  "manpower_default": 1,
+  "manpower_default_capital": 3,
+  "manpower_default_city": 2,
   "memory_turns": 6,
   "own_region_path_cost": 1,
+  "rail_moves_per_turn": 4,
   "random_spread": 0.15,
   "recon_cost": 8,
   "recon_per_turn": 1,
   "recon_radius": 1,
+  "recovery_manpower_per_strength": 1,
   "recovery_per_turn": 1.0,
   "river_attack_mult": 0.7,
   "river_path_cost": 1
@@ -46,6 +76,7 @@
    "build_turns": 2,
    "cost": 18,
    "defense": 1,
+   "manpower": 6,
    "max_strength": 6,
    "name": "Artillery",
    "sight": 1,
@@ -57,6 +88,7 @@
    "build_turns": 1,
    "cost": 12,
    "defense": 2,
+   "manpower": 8,
    "max_strength": 8,
    "name": "Cavalry",
    "sight": 2,
@@ -72,6 +104,7 @@
    "build_turns": 1,
    "cost": 10,
    "defense": 5,
+   "manpower": 10,
    "max_strength": 10,
    "name": "Infantry",
    "sight": 1,
@@ -83,6 +116,7 @@
    "build_turns": 3,
    "cost": 30,
    "defense": 5,
+   "manpower": 6,
    "max_strength": 12,
    "name": "Tank",
    "sight": 1,

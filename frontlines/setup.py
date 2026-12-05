@@ -46,6 +46,12 @@ def initial_state(game_map: GameMap, catalog: Catalog, settings: Settings) -> Ga
         build_queue=[],
         next_unit_seq=1,
     )
+    if settings.economy:
+        # Phase 4 (contracts 10.4): men to spend, and nothing built yet.
+        state.economy = True
+        for nation in state.nations.values():
+            nation.manpower = settings.starting_manpower
+            nation.manpower_income = 0
 
     if game_map.starting_units is not None:
         _deploy_listed(state, game_map, catalog, settings)
