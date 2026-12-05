@@ -693,11 +693,22 @@ def _build_rivers(rng: random.Random, n: int, cells: list[list[Point]],
     return rivers
 
 
+def _grid_interior(m: int, width: float, height: float) -> int:
+    """Cells of a jittered grid of m sites that do not touch the border."""
+    cols = max(1, round(math.sqrt(m * width / height)))
+    rows = max(1, math.ceil(m / cols))
+    return max(0, cols - 2) * max(0, rows - 2)
+
+
 def _attempt_geo(rng: random.Random, n: int, width: float, height: float,
                  nations: list[dict]) -> GameMap | None:
     feature_total = max(1, n // 10)
     land_total = n + feature_total
     m = math.ceil(land_total / GEO_LAND_SHARE)
+    # Land may not touch the map edge, so the jittered grid must have enough
+    # interior cells; small maps get more sites (larger maps are unchanged).
+    while _grid_interior(m, width, height) < land_total:
+        m += 1
 
     sites = _scatter(rng, m, width, height)
     for _ in range(LLOYD_ROUNDS):

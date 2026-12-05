@@ -504,8 +504,8 @@ owns costs `own_region_path_cost`; entering an enemy region costs
 list of region ids. Ownership is read at the moment of the call, so a route
 can change between ticks. Any enemy region on the route is attacked. A leader
 that wants exact control orders one adjacent region at a time: a goal next to
-the start is always reached in one step, whatever the costs. Without rivers
-that step is always the cheapest route anyway. Crossing a river adds
+the start is always reached in one step, whatever the costs. Without rivers,
+and with path costs above 0, that step is always the cheapest route anyway. Crossing a river adds
 `river_path_cost` (section 9.4).
 
 ### 5.2 Battle math
@@ -1646,7 +1646,12 @@ Two new `rules`, with these defaults when a catalog lacks them (older runs):
   straight there in one step, across a river or not. Without this rule a
   route round a river could cost the same as the crossing and win the
   tie-break, so a leader could not order a river assault at all. On a map
-  without rivers it never changes a route.
+  without rivers (and path costs above 0) it never changes a route.
+- Because the route is recomputed every tick, a unit moving to a distant
+  goal can follow a route that avoids a river and still cross one on its
+  last step, when the goal becomes adjacent. This is accepted: it is rare
+  (about 1 pair of regions in 100 on 30-region maps) and every alternative
+  tie-break changes routes on maps without rivers.
 - **Assaults (section 5.2):** attacker power is the sum over attackers of
   `attack * frac * terrain_attack * river`, where `river` is
   `river_attack_mult` if that unit's origin region and the target share a
@@ -1679,8 +1684,8 @@ existing rule.
 
 - In the MAP section, a neighbour across a river is written with a `~`
   before its id: `r07 Fenmark: forest, prod 2, cap 4; borders r03 ~r08 r11`.
-- One line, the last of the MOVEMENT rules, present only when the map has
-  rivers, with the numbers taken from the catalog: "A ~ marks a border on a
+- One line in the MOVEMENT rules, after the pathing line and before the
+  capacity line, present only when the map has rivers, with the numbers taken from the catalog: "A ~ marks a border on a
   river. Units attacking across a river have their attack multiplied by 0.7.
   A route that crosses a river costs 1 more. A unit ordered to an adjacent
   region always goes straight there, across a river or not."

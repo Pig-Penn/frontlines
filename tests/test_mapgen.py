@@ -474,3 +474,23 @@ def test_geo_sweep(seed):
     m.validate()
     assert 2 <= len(m.rivers) <= 3 and len(m.features) == 3
     assert front_width(m) >= 3
+
+
+@pytest.mark.parametrize("n", [8, 9, 10, 11])
+def test_small_geography_maps_generate_reliably(n):
+    for seed in range(15):
+        m = generate_map(seed, n, geography=True)
+        assert len(m.regions) == n and m.sea and m.rivers
+
+
+GEO_HASHES = {
+    (42, 30): "eb5e52e1f8ce0c3c2f3700e50dd132a5727dd0957f81e039b504a7d135eddb23",
+    (7, 60): "a3561f6972162a6ff321aaf0e471332551c40142180bfd22d6ff6adf856530b2",
+}
+
+
+@pytest.mark.parametrize("seed,n", sorted(GEO_HASHES))
+def test_geography_map_is_pinned_across_platforms(seed, n):
+    import hashlib
+    text = json.dumps(generate_map(seed, n, geography=True).to_dict(), sort_keys=True)
+    assert hashlib.sha256(text.encode()).hexdigest() == GEO_HASHES[(seed, n)]

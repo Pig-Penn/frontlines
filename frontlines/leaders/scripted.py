@@ -428,10 +428,12 @@ class _Planner:
         return (a, b) in self.river_borders or (b, a) in self.river_borders
 
     def _engine_route(self, start: str, goal: str) -> list[str] | None:
-        """The route the engine will take (contracts 5.1, 9.4): cheapest by
-        path cost, entering across a river costing ``river_path_cost`` more,
-        ties to the lexicographically smallest list of region ids. A goal
-        next to ``start`` is always entered directly, as in the engine."""
+        """A route that mirrors the engine's ``find_path`` (contracts 5.1,
+        9.4): cheapest by path cost, entering across a river costing
+        ``river_path_cost`` more, ties to the lexicographically smallest list
+        of region ids. The engine recomputes its route every tick, so this is
+        a forecast, not a promise. A goal next to ``start`` is always entered
+        directly, as in the engine."""
         own_cost = self.rules.get("own_region_path_cost", 1)
         enemy_cost = self.rules.get("enemy_region_path_cost", 3)
         river_cost = self.rules.get("river_path_cost", 0)

@@ -169,7 +169,7 @@ export class MapView {
   _geography() {
     const map = this.model.map || {};
     const poly = this.geom.mode === 'polygon';
-    const pts = (p) => Array.isArray(p) && p.length >= 3 && p.every((q) => Array.isArray(q) && isFinite(q[0]) && isFinite(q[1]));
+    const pts = (p) => Array.isArray(p) && p.length >= 3 && p.every((q) => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1]));
     const features = (Array.isArray(map.features) ? map.features : [])
       .filter((f) => f && (f.kind === 'peaks' || f.kind === 'lake') && pts(f.polygon));
     const known = new Set((map.regions || []).map((r) => r.id));
