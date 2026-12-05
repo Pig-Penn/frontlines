@@ -276,13 +276,33 @@ The same 9 scripted pairs on seeds 42 and 7, 60 turns, fog, memory and geography
 - **Briefing:** stage B adds about 131 tokens (Ollama estimate) to a turn-1 briefing with fog and memory; the phase now adds about 555 of its 600.
 - **Review:** no bugs. Stage A and economy-off games were checked byte-identical to the code before stage B (turn files, briefings, scripted orders), resumes match, and a fuzz of 40 seeds found no accepted order the engine refuses. Fixed: the viewer drew deposits in economy-off games played on a map with deposits. Known and left: a run begun before stage B on a hand-written economy map that already had `oil` or `steel` keys cannot be resumed (the engine refuses the state); no such run exists.
 
+### Phase 4 stage C findings
+
+The same 9 scripted pairs on seeds 42 and 7, 60 turns, fog, memory and geography on, now with supply lines (2026-12-05), against stage B (`--no-supply` plays exactly stage B), stage A and economy off:
+
+| | Economy off | Stage A | Stage B | Stage C |
+|---|---|---|---|---|
+| Draws | 11 of 18 | 11 of 18 | 11 of 18 | 11 of 18 |
+| Average turn the game ended | 43.1 | 41.6 | 43.5 | 46.8 |
+| Captures per game | 51.0 | 43.8 | 48.4 | 31.4 |
+| Largest army | 40 (the cap) | 106 | 114 | 104 |
+| Points left unspent, average | 333 | 126 | 117 | 155 |
+| Rejected orders | 0 | 0 | 0 | 0 |
+
+- **Pockets form in most games.** 15 of 18 games had at least one; only the turtle mirrors and seed 7 turtle-vs-balanced had none. Across the 18 games there were 87 `supply_cut` events covering 188 regions. The largest pocket held 13 regions, and 55 regions were rejoined.
+- **Pockets fall.** 127 regions were captured while cut off. 40 units withered to nothing, and attrition took 624 strength in all. 72 queued builds waited in cut-off cities.
+- **Supply slows the war down.** Captures per game fell by a third. The seed 7 aggressor games, which ended on turns 5 to 8 in every earlier stage, now last 25 to 60 turns (aggressor mirror: a capital win on turn 5 became a draw at 60). The cause is the aggressor's turn-1 rush: it takes regions deep in enemy land while the enemy retakes the region they hang from, so the spearhead is cut off at once and withers. Two results changed against stage B, one each way: the seed 42 balanced mirror went from a draw to a win on turn 20 (14 units withered in pockets), and the seed 7 aggressor mirror from a win to a draw. Three more wins came later (seed 42 aggressor mirror on turn 27 instead of 15, seed 7 aggressor-vs-balanced on turn 41 instead of 8, aggressor-vs-turtle on turn 25 instead of 5), and two came sooner.
+- **Oil and steel still do not bind** (stockpiles averaged 60 oil and 49 steel), and turtles still hoard points (250 to 480 unspent on average in their games).
+- **Briefing:** stage C adds 57 tokens (Ollama estimate, texts only) to a turn-1 briefing with fog and memory, all from its one rule line. The phase now adds 611 against the 600 budget, 11 over. Nothing was cut; the owner decides.
+- **Review:** a fresh review found no bugs. With supply off (economy off, `--no-supply`, or a manifest from before stage C) 90 game pairs and every briefing text and dict were byte-identical to the code before stage C. Resumes match, turn files are the same under different hash seeds, a fuzz of about 8,800 turns found no accepted order the engine refuses, and fogged briefings show attrition only to its own side. Its notes on wording are recorded in contracts 12.10.
+
 ## Status
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
 - **Phase 2 (hidden information) is done** (2026-12-05, owner's go-ahead the same day): fog of war, recon, messages, beliefs in each turn file, a fogged briefing, scripted leaders under fog, and the viewer's truth vs belief view. The demo games are `runs/phase2-qwen-fog` (15 turns) and `runs/phase2-demo` (final code, ended on turn 4).
 - **Phase 3 (memory) is done** (2026-12-05, owner's go-ahead the same day; plan [docs/phase3-plan.md](docs/phase3-plan.md)): a document workspace per nation, a tool loop for Claude and Ollama leaders, a recon log for scripted leaders, and the viewer's Documents panel. The demo game is `runs/phase3-demo`.
 - **The geography step is done** (2026-12-05, owner's go-ahead the same day; plan [docs/geography-plan.md](docs/geography-plan.md)): seas and coasts, rivers along region borders, impassable peaks and lakes, river rules in the engine and the briefing, and the viewer drawing it all. New games use geography maps unless given `--flat`. The demo game is `runs/geography-demo`.
-- **Phase 4 (economy) is approved** (2026-12-05, every default except that the unit cap is dropped when economy is on; [docs/phase4-plan.md](docs/phase4-plan.md)): manpower and infrastructure, then strategic resources, then supply lines and encirclement, built in three stages. Stage A (manpower and infrastructure) is built and playtested (contracts section 10, findings above). Stage B (oil and steel) is built and playtested (contracts section 11, findings above). Stage C (supply lines and encirclement) is next.
+- **Phase 4 (economy) is approved** (2026-12-05, every default except that the unit cap is dropped when economy is on; [docs/phase4-plan.md](docs/phase4-plan.md)): manpower and infrastructure, then strategic resources, then supply lines and encirclement, built in three stages. Stage A (manpower and infrastructure) is built and playtested (contracts section 10, findings above). Stage B (oil and steel) is built and playtested (contracts section 11, findings above). Stage C (supply lines and encirclement) is built and playtested (contracts section 12, findings above). The end-of-phase demo is `runs/phase4-demo`; the owner's go-ahead is awaited.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 
