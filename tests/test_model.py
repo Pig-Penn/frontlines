@@ -289,6 +289,8 @@ def test_default_catalog_has_the_contract_values():
         "manpower_default_capital": 3,
         "manpower_default_city": 2,
         "manpower_default": 1,
+        "supply_combat_mult": 0.7,
+        "supply_attrition": 1.0,
     }
     assert {uid: u.sight for uid, u in catalog.units.items()} == {
         "infantry": 1, "cavalry": 2, "artillery": 1, "tank": 1}
@@ -576,7 +578,8 @@ def phase1_catalog_dict() -> dict:
         del record["sight"]
         del record["manpower"]
     for key in (*model.PHASE2_RULE_DEFAULTS, *model.PHASE3_RULE_DEFAULTS,
-                *model.GEOGRAPHY_RULE_DEFAULTS, *model.ECONOMY_RULE_DEFAULTS):
+                *model.GEOGRAPHY_RULE_DEFAULTS, *model.ECONOMY_RULE_DEFAULTS,
+                *model.SUPPLY_RULE_DEFAULTS):
         del data["rules"][key]
     return data
 

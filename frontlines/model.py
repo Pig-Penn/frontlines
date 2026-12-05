@@ -34,6 +34,12 @@ Geography (contracts section 9) adds three optional map fields: ``sea``,
 differs from its default, so a flat map is written byte for byte as before.
 It also adds two river rules (``GEOGRAPHY_RULE_DEFAULTS``, contracts 9.3):
 optional, read with ``Catalog.rule``, numbers of 0 or more when present.
+
+Phase 4 stage C (contracts 12.1, 12.3) adds ``Settings.supply`` (written only
+when on; refused without the economy), its two rules
+(``SUPPLY_RULE_DEFAULTS``: optional, numbers of 0 or more) and
+``GameState.supply`` / ``GameState.cut_off`` (the ``cut_off`` key is written
+only when supply is on). The graph code is in ``supply.py``.
 """
 
 from __future__ import annotations
@@ -96,6 +102,12 @@ ECONOMY_RULE_DEFAULTS = {
     "manpower_default_capital": 3,
     "manpower_default_city": 2,
     "manpower_default": 1,
+}
+
+# Phase 4 stage C's rules (contracts 12.1): optional, with these defaults.
+SUPPLY_RULE_DEFAULTS = {
+    "supply_combat_mult": 0.7,
+    "supply_attrition": 1.0,
 }
 
 BUILDING_CAPTURE_MODES = ("destroy", "lose_level", "keep")
@@ -771,9 +783,11 @@ class Catalog:
         return data
 
     def rule(self, key: str):
-        """A rule's value. Phase 2's, phase 3's and the river rules fall back
-        to their defaults (``PHASE2_RULE_DEFAULTS``, ``PHASE3_RULE_DEFAULTS``,
-        ``GEOGRAPHY_RULE_DEFAULTS``, ``ECONOMY_RULE_DEFAULTS``) when this catalog does not define them."""
+        """A rule's value. Phase 2's, phase 3's, the river, economy and
+        supply rules fall back to their defaults (``PHASE2_RULE_DEFAULTS``,
+        ``PHASE3_RULE_DEFAULTS``, ``GEOGRAPHY_RULE_DEFAULTS``,
+        ``ECONOMY_RULE_DEFAULTS``, ``SUPPLY_RULE_DEFAULTS``) when this catalog
+        does not define them."""
         if key in self.rules:
             return self.rules[key]
         if key in PHASE2_RULE_DEFAULTS:
@@ -784,6 +798,8 @@ class Catalog:
             return GEOGRAPHY_RULE_DEFAULTS[key]
         if key in ECONOMY_RULE_DEFAULTS:
             return ECONOMY_RULE_DEFAULTS[key]
+        if key in SUPPLY_RULE_DEFAULTS:
+            return SUPPLY_RULE_DEFAULTS[key]
         raise KeyError(f"the catalog has no rule '{key}'")
 
     @classmethod
@@ -829,6 +845,9 @@ class Catalog:
         for key in ECONOMY_RULE_DEFAULTS:
             if key in rules:
                 _int(rules[key], f"rule '{key}'", 0)
+        for key in SUPPLY_RULE_DEFAULTS:
+            if key in rules:
+                _num(rules[key], f"rule '{key}'", 0)
         raw_buildings = _obj(data.get("buildings", {}), "catalog buildings")
         buildings = {
             _str(bid, "building id"): BuildingType.from_dict(bid, record)
@@ -856,6 +875,7 @@ class Settings:
     starting_manpower: int = 60
     starting_oil: int = 4         # phase 4 stage B: written with the economy
     starting_steel: int = 4
+    supply: bool = False          # phase 4 stage C: supply lines; needs economy
 
     def to_dict(self) -> dict:
         data = {
@@ -879,12 +899,16 @@ class Settings:
             data["starting_manpower"] = self.starting_manpower
             data["starting_oil"] = self.starting_oil
             data["starting_steel"] = self.starting_steel
+        # Supply (phase 4 stage C) likewise: off is stage B's manifest.
+        if self.supply:
+            data["supply"] = True
         return data
 
     @classmethod
     def from_dict(cls, data: dict) -> "Settings":
         """Read the manifest's ``settings`` object. Only ``seed`` is required;
-        the rest fall back to the defaults. Unknown keys are ignored."""
+        the rest fall back to the defaults. Unknown keys are ignored. Supply
+        on with the economy off is refused (contracts 12.1)."""
         data = _obj(data, "settings")
         settings = cls(seed=_int(_get(data, "seed", "settings"), "settings seed"))
         if "max_turns" in data:
@@ -917,6 +941,10 @@ class Settings:
         if "starting_steel" in data:
             settings.starting_steel = _int(
                 data["starting_steel"], "settings starting_steel", 0)
+        if "supply" in data:
+            settings.supply = _bool(data["supply"], "settings supply")
+        if settings.supply and not settings.economy:
+            raise ValueError("settings supply needs the economy on")
         return settings
 
 
@@ -1090,6 +1118,9 @@ class GameState:
     economy: bool = False             # phase 4: whether the economy keys are written
     buildings: dict[str, dict[str, int]] = field(default_factory=dict)
     construction_queue: list[ConstructionItem] = field(default_factory=list)
+    supply: bool = False              # phase 4 stage C: whether cut_off is written
+    cut_off: dict[str, list[str]] = field(default_factory=dict)
+        # nation id -> its owned regions not linked to its capital (supply.py)
 
     def copy(self) -> "GameState":
         """A deep copy: nothing in the result is shared with this state."""
@@ -1109,6 +1140,8 @@ class GameState:
             economy=self.economy,
             buildings={rid: dict(kinds) for rid, kinds in self.buildings.items()},
             construction_queue=[replace(item) for item in self.construction_queue],
+            supply=self.supply,
+            cut_off={nid: list(regions) for nid, regions in self.cut_off.items()},
         )
 
     def units_in(self, region_id: str, nation_id: str | None = None) -> list[Unit]:
@@ -1168,6 +1201,11 @@ class GameState:
             }
             data["construction_queue"] = [
                 item.to_dict() for item in self.construction_queue]
+        # Written only with supply on (stage C), so other turn files keep
+        # stage B's bytes.
+        if self.supply:
+            data["cut_off"] = {
+                nid: sorted(self.cut_off[nid]) for nid in sorted(self.cut_off)}
         return data
 
     @classmethod
@@ -1213,6 +1251,15 @@ class GameState:
                 for item in _list(data.get("construction_queue", []),
                                   "state construction_queue")
             ]
+        supply = "cut_off" in data
+        cut_off: dict[str, list[str]] = {}
+        if supply:
+            raw_cut_off = _obj(data["cut_off"], "state cut_off")
+            for nation_id in sorted(raw_cut_off):
+                cut_off[_str(nation_id, "state cut_off nation")] = sorted(
+                    _str(region_id, f"state cut_off '{nation_id}' region")
+                    for region_id in _list(raw_cut_off[nation_id],
+                                           f"state cut_off '{nation_id}'"))
         return cls(
             turn=_int(_get(data, "turn", what), "state turn", 0),
             date=date,
@@ -1230,6 +1277,8 @@ class GameState:
             economy=economy,
             buildings=buildings,
             construction_queue=construction_queue,
+            supply=supply,
+            cut_off=cut_off,
         )
 
 

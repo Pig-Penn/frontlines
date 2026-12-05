@@ -47,7 +47,9 @@
   "recovery_manpower_per_strength": 1,
   "recovery_per_turn": 1.0,
   "river_attack_mult": 0.7,
-  "river_path_cost": 1
+  "river_path_cost": 1,
+  "supply_attrition": 1.0,
+  "supply_combat_mult": 0.7
  },
  "terrain": {
   "forest": {

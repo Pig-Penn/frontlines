@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .model import Catalog, GameMap, GameState, NationState, Settings, add_months, uses_resources
+from .supply import cut_off_all, uses_supply
 
 # The default deployment: the capital garrison is all infantry, and the field
 # force cycles through FIELD_MIX so both sides start with a few guns, horse
@@ -59,6 +60,11 @@ def initial_state(game_map: GameMap, catalog: Catalog, settings: Settings) -> Ga
                 nation.steel = settings.starting_steel
                 nation.oil_income = 0
                 nation.steel_income = 0
+
+    if uses_supply(settings):
+        # Phase 4 stage C (contracts 12.3): every list empty on a generated map.
+        state.supply = True
+        state.cut_off = cut_off_all(state, game_map)
 
     if game_map.starting_units is not None:
         _deploy_listed(state, game_map, catalog, settings)

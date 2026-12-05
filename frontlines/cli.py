@@ -40,6 +40,11 @@ are exactly as before phase 4. ``run --map FILE`` keeps the file as it is
 either way (regions without men get the catalog's defaults). ``resume`` keeps
 the run's setting. The first line printed names "no economy" only when the
 economy is off.
+
+An economy game also has supply lines and encirclement (phase 4 stage C;
+contracts 12.1) unless ``run --no-supply`` is given; ``--no-economy`` turns
+supply off too, and ``resume`` keeps the run's setting. The first line
+printed names "no supply" only for an economy game with supply off.
 """
 
 from __future__ import annotations
@@ -427,7 +432,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
             raise CliError(f"cannot generate a map: {exc}") from None
     settings = Settings(seed=args.seed, max_turns=args.turns, unit_cap=args.unit_cap,
                         deadline_s=float(deadline), fog=not args.no_fog,
-                        memory=not args.no_memory, economy=not args.no_economy)
+                        memory=not args.no_memory, economy=not args.no_economy,
+                        supply=not args.no_economy and not args.no_supply)
     first, second = game_map.nations[0], game_map.nations[1]
     specs = {first.id: spec_a, second.id: spec_b}
     leaders = _make_leaders(specs, args.seed)
@@ -459,6 +465,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
              + ("fog of war" if settings.fog else "no fog")
              + ("" if settings.memory else ", no memory")
              + ("" if settings.economy else ", no economy")
+             + (", no supply" if settings.economy and not settings.supply else "")
              + (f", cost limit {_money(args.max_cost)}" if args.max_cost is not None else "")
              + (f", deadline {deadline:g}s a turn (the default with a local model)"
                 if local and args.deadline is None else ""))
@@ -503,8 +510,9 @@ def _cmd_resume(args: argparse.Namespace) -> int:
         fog = ", fog of war" if settings.fog else ", no fog"
         memory = "" if settings.memory else ", no memory"
         economy = "" if settings.economy else ", no economy"
+        supply = ", no supply" if settings.economy and not settings.supply else ""
         _say(f"Resuming run {args.run_id} after turn {latest} "
-             f"(up to {settings.max_turns} turns{fog}{memory}{economy}{limit})")
+             f"(up to {settings.max_turns} turns{fog}{memory}{economy}{supply}{limit})")
     return _play(run_dir, runs_dir, leaders, max_cost, args.quiet)
 
 
@@ -546,10 +554,12 @@ def build_parser() -> argparse.ArgumentParser:
     run = commands.add_parser(
         "run", help="play a new game",
         description="Play a new game. Fog of war, memory (documents each nation keeps "
-                    "across turns, used by AI leaders through tools) and the economy "
-                    "(men, buildings, rail) are on unless --no-fog, --no-memory or "
-                    "--no-economy is given. A generated map has coasts, rivers, peaks and "
-                    "lakes unless --flat is given.")
+                    "across turns, used by AI leaders through tools), the economy "
+                    "(men, buildings, rail, oil and steel) and supply lines (regions cut "
+                    "off from their capital) are on unless --no-fog, --no-memory, "
+                    "--no-economy or --no-supply is given; --no-economy turns supply off "
+                    "too. A generated map has coasts, rivers, peaks and lakes unless "
+                    "--flat is given.")
     run.add_argument("--seed", type=int, required=True, help="seed for the map and the battles")
     run.add_argument("--a", required=True, metavar="SPEC",
                      help="leader of the map's first nation: scripted:<strategy> "
@@ -585,13 +595,16 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--no-economy", action="store_true",
                      help="play without the economy: no men, buildings or rail, and the "
                           "unit cap applies (phase 3 rules)")
+    run.add_argument("--no-supply", action="store_true",
+                     help="play the economy without supply lines and encirclement "
+                          "(stage B rules)")
     run.add_argument("--quiet", action="store_true", help="do not print a line per turn")
     run.set_defaults(handler=_cmd_run)
 
     resume = commands.add_parser(
         "resume", help="continue a part-played or aborted game",
         description="Continue a part-played or aborted game with the settings it was "
-                    "started with (fog, memory, economy, leaders).")
+                    "started with (fog, memory, economy, supply, leaders).")
     resume.add_argument("run_id", metavar="RUN_ID")
     resume.add_argument("--runs-dir", default="runs", metavar="DIR")
     resume.add_argument("--max-cost", type=float, metavar="USD",

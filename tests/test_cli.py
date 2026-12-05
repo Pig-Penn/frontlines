@@ -1105,6 +1105,89 @@ def test_resume_keeps_the_stored_economy_setting(tmp_path, capsys, quiet_leaders
     assert quiet_leaders[-1][A].briefings[0].static["economy"] is economy
 
 
+def test_run_plays_with_supply_unless_told_not_to(tmp_path, capsys, quiet_leaders):
+    runs = tmp_path / "runs"
+    base = ["run", "--seed", "3", "--a", "scripted:turtle", "--b", "scripted:turtle",
+            "--regions", "10", "--turns", "1", "--runs-dir", str(runs)]
+    assert main(base + ["--run-id", "supplied"]) == 0
+    out, _ = capsys.readouterr()
+    assert out.splitlines()[0].endswith("up to 1 turns, fog of war")
+    supplied = RunDir(runs / "supplied")
+    settings = supplied.read_manifest()["settings"]
+    assert settings["economy"] is True and settings["supply"] is True
+    assert supplied.read_turn(0)["state"]["cut_off"] == {A: [], B: []}
+
+    assert main(base + ["--run-id", "unsupplied", "--no-supply"]) == 0
+    out, _ = capsys.readouterr()
+    assert out.splitlines()[0].endswith("up to 1 turns, fog of war, no supply")
+    unsupplied = RunDir(runs / "unsupplied")
+    settings = unsupplied.read_manifest()["settings"]
+    assert settings["economy"] is True and "supply" not in settings
+    assert "cut_off" not in unsupplied.read_turn(0)["state"]
+    # Supply changes nothing on turn 0 but the one key.
+    with_key = supplied.read_turn(0)["state"]
+    del with_key["cut_off"]
+    assert with_key == unsupplied.read_turn(0)["state"]
+    assert supplied.load_map().to_dict() == unsupplied.load_map().to_dict()
+
+    for extra in (["--no-economy"], ["--no-economy", "--no-supply"]):
+        run_id = "plain" + str(len(extra))
+        assert main(base + ["--run-id", run_id] + extra) == 0
+        out, _ = capsys.readouterr()
+        assert out.splitlines()[0].endswith("up to 1 turns, fog of war, no economy")
+        plain = RunDir(runs / run_id)
+        settings = plain.read_manifest()["settings"]
+        assert "supply" not in settings and "economy" not in settings
+        assert "cut_off" not in plain.read_turn(0)["state"]
+
+
+@pytest.mark.parametrize("supply", [True, False])
+def test_resume_keeps_the_stored_supply_setting(tmp_path, capsys, quiet_leaders, supply):
+    game_map = generate_map(3, 10, economy=True)
+    specs = {A: {"kind": "scripted", "strategy": "balanced"},
+             B: {"kind": "scripted", "strategy": "aggressor"}}
+    run_dir = create_run(tmp_path, "paused", game_map, load_default_catalog(),
+                         Settings(seed=3, max_turns=2, fog=True, economy=True,
+                                  supply=supply), specs)
+
+    def stop(turn):
+        if turn["turn"] == 1:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_game(run_dir, {n: _QuietLeader() for n in specs}, on_turn=stop)
+    assert main(["resume", "paused", "--runs-dir", str(tmp_path)]) == 0
+    out, _ = capsys.readouterr()
+    first = out.splitlines()[0]
+    assert ("no supply" in first) is not supply and "no economy" not in first
+    manifest = run_dir.read_manifest()
+    assert manifest["settings"].get("supply", False) is supply
+    assert manifest["latest_turn"] == 2
+
+
+def test_resume_refuses_supply_without_the_economy(tmp_path, capsys, quiet_leaders):
+    game_map = generate_map(3, 10)
+    specs = {A: {"kind": "scripted", "strategy": "balanced"},
+             B: {"kind": "scripted", "strategy": "aggressor"}}
+    run_dir = create_run(tmp_path, "odd", game_map, load_default_catalog(),
+                         Settings(seed=3, max_turns=2), specs)
+    manifest = run_dir.read_manifest()
+    manifest["settings"]["supply"] = True
+    run_dir.manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    assert main(["resume", "odd", "--runs-dir", str(tmp_path)]) == 1
+    _, err = capsys.readouterr()
+    assert "supply" in err
+
+
+def test_help_mentions_no_supply(capsys):
+    assert main(["run", "--help"]) == 0
+    out, _ = capsys.readouterr()
+    assert "--no-supply" in out and out.isascii()
+    assert main(["mapgen", "--help"]) == 0
+    out, _ = capsys.readouterr()
+    assert "--no-supply" not in out
+
+
 def test_mapgen_writes_men_unless_no_economy(tmp_path, capsys):
     with_men, without = tmp_path / "a.json", tmp_path / "b.json"
     assert main(["mapgen", "--seed", "21", "--regions", "12", "--out", str(with_men)]) == 0
