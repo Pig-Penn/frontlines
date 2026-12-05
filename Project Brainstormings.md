@@ -131,6 +131,19 @@ Decided with the owner on 2026-12-04. The exact formats are in section 7 of [doc
 - **Messages:** one free-text message per turn, up to 1,000 characters, delivered at the start of the next turn. A briefing shows the message received and the one sent last turn. Scripted leaders send short canned messages.
 - **Viewer:** opens on the true map, with a switch to each side's view and a side-by-side mode.
 
+### Phase 3 rules
+
+Decided with the owner on 2026-12-05 (all eight defaults of [docs/phase3-plan.md](docs/phase3-plan.md)). The exact formats are in section 8 of [docs/contracts.md](docs/contracts.md).
+
+- **Memory is a game setting,** on by default for new games (`--no-memory` turns it off). With memory off a game is the phase 2 game.
+- **Documents:** each nation keeps up to 8 documents of up to 2,000 characters, stored in every turn file. They are its only memory from one turn to the next; the enemy never sees them.
+- **Tool loop:** every AI leader, Claude or local, plays a turn in up to 6 model calls (5 on Ollama), using tools to read, write, append and delete documents and to look back at its own view of an earlier turn. The turn ends when it calls `submit_orders`. There is no `query_region`: the briefing already shows everything the nation can see.
+- **Briefing:** lists the nation's documents (name, size, turn last written, first line). Full text comes through `read_document`.
+- **Missed turns:** document changes count if the leader returned before the deadline, even without orders. A leader cut off at the deadline keeps nothing from that turn.
+- **Engine memory stays:** the 6-turn "last seen" memory of enemy units from phase 2 is kept; documents come on top of it.
+- **Scripted leaders** under fog keep a "recon log" document and skip a recon target found empty in the last 4 turns.
+- **Viewer:** a Documents panel per nation shows what changed each turn and the turn's tool calls.
+
 ### Phase 1 findings from scripted games
 
 Scripted leaders (aggressor, balanced, turtle) are test tools, so these are observations to check against AI games before changing any rule.
@@ -169,7 +182,7 @@ Known gap: unit ids come from one counter shared by both nations, so gaps betwee
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
 - **Phase 2 (hidden information) is done** (2026-12-05, owner's go-ahead the same day): fog of war, recon, messages, beliefs in each turn file, a fogged briefing, scripted leaders under fog, and the viewer's truth vs belief view. The demo games are `runs/phase2-qwen-fog` (15 turns) and `runs/phase2-demo` (final code, ended on turn 4).
-- **Phase 3 (memory) is planned** (2026-12-05) and waiting for the owner's approval: [docs/phase3-plan.md](docs/phase3-plan.md). How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
+- **Phase 3 (memory) is in progress:** plan approved on 2026-12-05 ([docs/phase3-plan.md](docs/phase3-plan.md)). How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 
 ## Build Order
 

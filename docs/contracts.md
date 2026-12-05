@@ -1,4 +1,4 @@
-# Frontlines contracts (phases 1 and 2)
+# Frontlines contracts (phases 1 to 3)
 
 This file defines the file formats, the rules of turn resolution, and the Python
 interfaces that the parts of the project share. Code is built against this file.
@@ -9,6 +9,10 @@ Phase 2 (hidden information) is section 7. It extends the formats and
 interfaces of sections 3 to 6, where those sections point to it. **With the
 `fog` setting off, everything behaves exactly as in phase 1**: the same turn
 files byte for byte, the same briefing texts and the same orders schema.
+
+Phase 3 (memory) is section 8: a document workspace per nation and the tool
+loop. **With the `memory` setting off, everything behaves exactly as in
+phase 2.**
 
 ## 1. Ground rules
 
@@ -150,7 +154,8 @@ Starting values for the four phase 1 units (tune from playtests, not by guess):
 
 `sight` (phase 2, section 7.1) is 1 for every type except cavalry, which has
 2. The last four `rules` are phase 2's recon and memory rules (section 7.3,
-7.5). A catalog without `sight` or those rules (phase 1 runs) reads with these
+7.5). Phase 3 adds `doc_max_count` (8) and `doc_max_chars` (2000), the
+document limits of section 8.1. A catalog without `sight` or those rules (phase 1 runs) reads with these
 values as defaults.
 
 Terrain: plains 1.0, forest 1.25 (rough), hills 1.4 (rough), urban 1.5,
@@ -270,6 +275,9 @@ between two identical runs (`created`).
   7.5). It is `{}` when fog is off.
 - With fog on, `record` also has `messages` (section 7.4). With fog off the
   key is absent.
+- With memory on (phase 3), the turn file also has `workspaces` (section
+  8.2), and each leader record has `steps` and `tool_calls` (section 8.7).
+  With memory off those keys are absent.
 - Scripted leaders report `latency_s: 0.0`, zero usage and zero cost, so that
   scripted games are byte-identical across runs.
 
@@ -647,7 +655,9 @@ def atomic_write_json(path: Path, data: dict) -> None: ...
 def read_json(path: Path) -> dict: ...
 def turn_file_name(turn: int) -> str: ...          # "turn_0007.json"
 def make_turn_file(state: GameState, record: dict | None,
-                   beliefs: dict | None = None) -> dict: ...   # None writes {}
+                   beliefs: dict | None = None,
+                   workspaces: dict | None = None) -> dict: ...
+    # beliefs None writes {}; workspaces None writes no key (section 8.2)
 def empty_record(nation_ids: list[str]) -> dict: ...
 
 class RunDir:
@@ -658,7 +668,8 @@ class RunDir:
     def write_manifest(self, manifest: dict) -> None: ...
     def read_manifest(self) -> dict: ...
     def write_turn(self, state: GameState, record: dict | None,
-                   beliefs: dict | None = None) -> None: ...
+                   beliefs: dict | None = None,
+                   workspaces: dict | None = None) -> None: ...
     def read_turn(self, turn: int) -> dict: ...
     def load_map(self) -> GameMap: ...
     def load_catalog(self) -> Catalog: ...
@@ -757,7 +768,8 @@ def build_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
 ```
 
 Phase 2: `beliefs` is the whole `beliefs` dict of the same turn file as
-`state` (section 7.5). How the briefing changes under fog is section 7.7.
+`state` (section 7.5). Phase 3 adds `workspaces` and `history` and the
+`Briefing` fields `documents` and `history` (section 8.4). How the briefing changes under fog is section 7.7.
 
 Every leader, scripted or AI, sees the world **only** through its `Briefing`.
 This function is the one place where a leader's view is filtered;
@@ -774,12 +786,14 @@ it can be cached by the model provider.
 class LeaderResult:
     orders: dict | None            # raw orders object (section 4), or None
     missed_deadline: bool = False
-    miss_reason: str | None = None  # "timeout" | "refusal" | "truncated" | "invalid_output" | "error: ..."
+    miss_reason: str | None = None  # "timeout" | "refusal" | "truncated" | "invalid_output" | "no_orders" | "error: ..."
     latency_s: float = 0.0
     usage: dict = field(default_factory=lambda: {
         "input_tokens": 0, "output_tokens": 0,
         "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0})
     cost_usd: float = 0.0
+    documents: dict | None = None      # phase 3: new name -> text, or None (section 8.7)
+    tool_log: list[dict] | None = None # phase 3: the turn's tool calls
 
 class Leader(Protocol):
     kind: str                      # "scripted" | "claude" | ...
@@ -1163,3 +1177,292 @@ nation's view draws: ownership from `state` (always known); that nation's own
 units from `state`; enemy units from its `beliefs.enemy_units` (seen now drawn
 normally, last seen drawn faded with "T<seen_turn>"); regions outside
 `visible` shaded; regions in `recon` marked.
+
+## 8. Phase 3: memory
+
+Approved by the owner on 2026-12-05 with all eight defaults of
+`docs/phase3-plan.md`. **With the `memory` setting off, everything behaves
+exactly as in phase 2**: the same turn files byte for byte, the same briefing
+texts, and one model call per AI leader per turn.
+
+### 8.1 Documents and `workspace.py`
+
+- A nation's workspace maps document names to
+  `{"text": str, "written_turn": int}`. `written_turn` is the turn (the one
+  being played) on which the text last changed.
+- **Names:** after trimming spaces, 1 to 40 characters from letters, digits,
+  space and `-_.'()`. No other characters, no control characters. Names are
+  compared exactly (case matters). A name is never used as a file path:
+  documents live only inside turn files.
+- **Text:** a string of at most `doc_max_chars` characters. Control
+  characters other than newline and tab are removed. Empty text is allowed.
+- **Limits** are catalog rules: `doc_max_count` (8) and `doc_max_chars`
+  (2000). A catalog without them (older runs) reads with these values.
+- New module `frontlines/workspace.py`, standard library only:
+
+```python
+DEFAULT_DOC_MAX_COUNT = 8
+DEFAULT_DOC_MAX_CHARS = 2000
+
+def doc_limits(catalog_rules: dict) -> tuple[int, int]: ...   # (max_count, max_chars)
+def check_name(name: object) -> str: ...        # the trimmed name; ValueError with a reason
+def clean_text(text: object) -> str: ...        # control characters removed; ValueError if not a string
+def apply_write(docs: dict[str, str], name, text, limits) -> dict[str, str]: ...
+def apply_append(docs: dict[str, str], name, text, limits) -> dict[str, str]: ...
+def apply_delete(docs: dict[str, str], name) -> dict[str, str]: ...
+def check_documents(docs: object, limits) -> dict[str, str]: ...   # a whole name -> text dict
+def stamp(previous: dict, docs: dict[str, str], turn: int) -> dict: ...
+```
+
+  The `apply_*` functions work on plain `{name: text}` dicts and return a new
+  dict; they raise `ValueError` with a sentence a model can act on (bad name,
+  text too long, too many documents, no such document). `apply_append` creates
+  the document if it is missing and otherwise adds the text on a new line.
+  `check_documents` validates a whole dict and raises `ValueError` on the
+  first problem. `stamp(previous, docs, turn)` builds the stored workspace:
+  a document whose text is unchanged from `previous` keeps its
+  `written_turn`; a new or changed one gets `turn`. The result is sorted by
+  name.
+
+### 8.2 `workspaces` in the turn file
+
+```json
+"workspaces": {
+  "ardenia": {
+    "enemy notes": {"text": "T9: Valmark threatened our capital.", "written_turn": 9},
+    "war plan": {"text": "Take r29 from the north-west...", "written_turn": 11}
+  },
+  "valmark": {}
+}
+```
+
+- Turn file N holds each nation's workspace after turn N: exactly what its
+  briefing for turn N+1 shows. Turn 0 holds an empty workspace per nation.
+- **With memory on** the key is present in every turn file, with every
+  nation. **With memory off** the key is absent, so turn files are phase 2's.
+  Readers treat a missing key as `{}` for every nation.
+- `storage.make_turn_file(state, record, beliefs=None, workspaces=None)` and
+  `RunDir.write_turn(state, record, beliefs=None, workspaces=None)`: `None`
+  writes no `workspaces` key (beliefs keep their phase 2 rule: `None` writes
+  `{}`).
+- Workspaces go through the same JSON round trip as the state, so a resumed
+  run is byte-identical to one played straight through.
+
+### 8.3 Settings, catalog and command line
+
+- `Settings` gains `memory: bool = False`, stored in the manifest; a manifest
+  without the key reads as memory off. The dataclass default stays off so the
+  pinned seeds and existing tests do not move.
+- Catalog `rules` gain `doc_max_count` 8 and `doc_max_chars` 2000 (the test
+  fixture's catalog copy is regenerated once).
+- `run` plays with memory unless `--no-memory` is given. `resume` keeps the
+  run's setting.
+- Manifest leader objects for `claude` and `ollama` may carry `max_steps`
+  (an integer from 1 to 20).
+
+### 8.4 The briefing with memory
+
+```python
+@dataclass
+class Briefing:
+    ...                                   # phase 1 and 2 fields unchanged
+    documents: dict = field(default_factory=dict)   # own workspace, name -> {"text", "written_turn"}
+    history: Callable[[int], str | None] | None = None
+
+def build_briefing(state, game_map, catalog, settings, nation_id, last_record,
+                   beliefs=None, workspaces=None, history=None) -> Briefing: ...
+
+def past_turn_text(state, game_map, catalog, settings, nation_id,
+                   record, beliefs=None) -> str: ...
+```
+
+- `workspaces` is the turn file's whole `workspaces` dict; the briefing keeps
+  only the nation's own entry as `Briefing.documents`. `history` is passed
+  through untouched (see below).
+- `static` gains `memory` (bool) and, with memory on, `doc_max_count` and
+  `doc_max_chars`. With memory on the static text gains a MEMORY section
+  after the fog section: the nation keeps up to N documents of up to M
+  characters, they are its only memory from one turn to the next, the tools
+  it has (read, write, append, delete, `past_turn`, `submit_orders`), and
+  that its turn ends when it calls `submit_orders`, which takes the orders
+  object described under ORDERS FORMAT. The static text stays byte-identical
+  every turn.
+- `situation` gains `documents`: a list of
+  `{"name", "chars", "written_turn", "first_line"}` sorted by name, where
+  `first_line` is the first non-blank line cut to 80 characters. It is `[]`
+  with memory off. With memory on the text gains a YOUR DOCUMENTS section
+  listing them, or "(none yet)". The document text itself is never in the
+  briefing.
+- With memory off the static and situation **texts** are exactly phase 2's;
+  the dicts gain `memory: false` and `documents: []`.
+- `past_turn_text(...)` is the nation's own view of the turn that produced
+  `state`: given turn file k's `state`, `record` and `beliefs`, it renders
+  the same "last turn" sections (events, rejections, messages) that the
+  briefing for turn k+1 showed that nation, under a heading naming turn k
+  and its date. It filters exactly as `build_briefing` does, so it can never
+  show more than the nation saw then.
+- The runner builds `history` per nation: `history(k)` reads turn file k and
+  returns `past_turn_text` for it, or `None` when k is not a played turn
+  (k < 1 or k past the latest turn file). It only reads files that are
+  complete, so it is safe to call from a leader's thread.
+
+### 8.5 Tools (`frontlines/leaders/tools.py`)
+
+Provider-neutral and standard library only. The Claude and Ollama leaders
+translate it to their wire formats and run the loop; this module defines and
+executes the tools.
+
+```python
+TOOL_NAMES = ("read_document", "write_document", "append_document",
+              "delete_document", "past_turn", "submit_orders")
+
+def tool_specs(fog: bool) -> list[dict]: ...
+    # [{"name", "description", "input_schema"}] in TOOL_NAMES order, the same
+    # every call. submit_orders' input_schema is orders_schema(fog). Every
+    # object schema has additionalProperties false and all properties required.
+
+@dataclass
+class ToolOutcome:
+    text: str                 # what goes back to the model
+    is_error: bool = False
+    orders: dict | None = None   # set only by a successful submit_orders
+
+class ToolSession:
+    def __init__(self, briefing: Briefing): ...
+    def call(self, name: str, args: object) -> ToolOutcome: ...
+    def documents(self) -> dict[str, str] | None: ...   # working copy, or None if unchanged
+    def log(self) -> list[dict]: ...
+```
+
+- Inputs: `read_document {name}`, `write_document {name, text}`,
+  `append_document {name, text}`, `delete_document {name}`,
+  `past_turn {turn}` (an integer), `submit_orders` (the orders object).
+- The session works on a copy of `briefing.documents` (texts only), so a
+  write reads back changed within the turn. Limits come from
+  `briefing.static`.
+- Every argument is checked in code: a missing, extra or wrongly typed
+  argument, a bad name, an unknown tool or an over-long text gives
+  `ToolOutcome(text="Error: <reason>", is_error=True)` and changes nothing.
+  It never raises.
+- `submit_orders` passes its arguments through raw as `orders` (it only
+  checks they are an object). The runner validates them with
+  `validate_orders`, as with a phase 2 reply.
+- `past_turn` calls `briefing.history`; an unplayed or out-of-range turn is
+  an error naming the turns that can be asked for.
+- Results that quote a document say it is the nation's own note and when it
+  was last written. A past turn's text is labelled as the record of turn k;
+  an enemy message inside it keeps the phase 2 quoting and warning.
+- `log()` lists every call in order as
+  `{"tool": name}` plus `"name"` (document tools, when the name argument was
+  a string; cut to 40 characters) or `"turn"` (`past_turn`, when an integer),
+  plus `"error": true` for a failed call. An unknown tool name is logged cut
+  to 40 characters.
+
+### 8.6 The loop (Claude and Ollama leaders, memory on)
+
+- A leader plays the loop when `briefing.static["memory"]` is true, and
+  makes phase 2's single call otherwise.
+- **Steps:** at most `max_steps` model calls per turn (default 6 for Claude,
+  5 for Ollama). Each call gets the time left before the leader's deadline.
+  Usage and cost are summed over every call made, including a failed one;
+  `latency_s` is the whole loop.
+- Each turn's conversation starts fresh: system prompt (the static text),
+  then one user message (the situation text). Documents are the only memory
+  between turns.
+- The tools of a reply run in order through one `ToolSession`. Calls after a
+  successful `submit_orders` are ignored and the turn ends without another
+  model call. If a failed `submit_orders` is followed by more steps, the
+  model sees the error and may try again.
+- A reply with no tool call gets one reminder as the next user message:
+  "Call submit_orders to end your turn." A second such reply ends the loop.
+- When only one step is left, the tool results carry a closing note: "This
+  is your last step: call submit_orders now."
+- **Outcome:** a successful `submit_orders` gives
+  `LeaderResult(orders=...)`. Otherwise the turn is a miss with reason
+  `no_orders` (steps used up or the model stopped calling tools),
+  `refusal`, `truncated`, `timeout` or `error: ...`, as for the single call.
+  Either way the result carries `documents=session.documents()` and
+  `tool_log=session.log()`.
+
+### 8.7 What a leader returns, and what the runner keeps
+
+- `LeaderResult` gains `documents: dict[str, str] | None = None` (the
+  nation's whole new set of documents as name -> text, or `None` for
+  unchanged) and `tool_log: list[dict] | None = None`. The defaults keep
+  every existing leader working.
+- With memory on, the runner applies `documents` from any answer that came
+  back before the deadline as a `LeaderResult`, whether it missed or not:
+  it checks them with `workspace.check_documents` and stores
+  `workspace.stamp(previous, docs, turn)`. If the check fails, the workspace
+  is left unchanged and the nation gets a rejection
+  `{"order": {"documents": "..."}, "reason": <the check's sentence>}`. A
+  timeout, an exception or a late result leaves the workspace unchanged. With
+  memory off `documents` is ignored.
+- With memory on, every `record.leaders[x]` gains `steps` (model calls made;
+  0 for scripted leaders) and `tool_calls` (the leader's `tool_log`, made
+  JSON-safe; `[]` when it returned none). With memory off neither key exists.
+- `create_run` writes turn 0 with an empty workspace per nation when memory
+  is on. `run_game` reads the latest turn file's `workspaces` when resuming.
+
+### 8.8 Claude leader with memory
+
+- `tools`: `tool_specs(fog)` in order, each with `"strict": true`.
+  `tool_choice` `{"type": "auto"}`, never forced (forced choice is a 400 on
+  several current models). No `output_config.format` in the loop; effort and
+  adaptive thinking as in the single call.
+- System prompt: the static text, marked for caching, as now. Top-level
+  `cache_control: {"type": "ephemeral"}` caches the growing conversation
+  within the turn.
+- Every reply's `content` goes back into the conversation unchanged
+  (thinking blocks included). All tool results of a reply go back in one user
+  message, each with `is_error` when it failed; the last-step note is a text
+  block after them.
+- Stop reasons: `refusal` and `max_tokens` (or
+  `model_context_window_exceeded`) end the loop as misses. Prices, credential
+  checks, retries off and the timeout fitted to the time left are as in
+  section 6.9.1.
+
+### 8.9 Ollama leader with memory
+
+- `/api/chat` with `tools` (`{"type": "function", "function": {"name",
+  "description", "parameters"}}`), **no `format`** (Ollama ignores the tools
+  when both are sent; checked on 2026-12-05), `think` as configured, and
+  `options` as now. Each reply's message goes back unchanged; each tool
+  result goes back as `{"role": "tool", "tool_name": ..., "content": ...}`.
+- The context size is chosen once per turn, before the first step: the
+  estimate of the system prompt, the situation and the tool definitions, plus
+  the reply allowance, plus 2,048 tokens of headroom for the loop. It does
+  not change mid-turn, so the model is not reloaded. A step whose prompt did
+  not fit ends the loop with `error: prompt did not fit the model's context`
+  and moves later turns to the next size, as in section 6.9.2.
+- `num_predict` is the reply allowance for each step. `done_reason` `length`
+  is `truncated`.
+
+### 8.10 Scripted leaders with memory
+
+They read only the briefing and stay deterministic. With memory and fog
+both on, each keeps one document named `recon log`:
+
+- One line per recon mission, `T<turn> <region>: <n> enemy units`, where
+  `<turn>` is the turn the mission was flown and `<n>` the enemy units the
+  recon report showed in the target region and its neighbours. The line for
+  a mission is written on the next turn, when its report arrives. The oldest
+  lines are dropped to stay within `doc_max_chars`.
+- When choosing a target, a region whose line shows 0 enemy units within the
+  last 4 turns is skipped, and the next candidate is used.
+- With memory off, or fog off, they return no documents and play exactly as
+  in phase 2.
+
+### 8.11 Viewer
+
+- The viewer reads `workspaces` and `record.leaders[x].tool_calls` and needs
+  nothing else from the engine. A missing `workspaces` key (memory off, older
+  runs) hides the Documents panel, and the viewer looks as in phase 2.
+- A Documents panel per nation shows that nation's documents at the
+  current turn, marking each as new, changed or deleted against the previous
+  turn file, with its `written_turn`. Opening a document shows its full text,
+  and for a changed one the previous text beside it. Under the list, the
+  turn's tool calls in order, in plain words. In the truth view both nations'
+  panels are shown; in a nation's view only its own.
+- Document text is written by models: it is shown with `textContent`, never
+  `innerHTML`, like commentary and messages.

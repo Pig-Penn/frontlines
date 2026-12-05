@@ -80,6 +80,11 @@ starting the next phase.
   and the owner's machine is often busy with other work, so judge local-model
   speed with that in mind. `qwen3.5:9b` with thinking off and `gemma4:e4b`
   with thinking on both work as leaders.
+- The owner cleared the local models for use on 2026-12-05 except one they
+  called too powerful, taken to be `qwen3.8:27b` (17.7 GB, larger than the
+  GPU). Use `qwen3.5:9b`, `gemma4:e4b` and `gemma4:12b`.
+- Ollama ignores `tools` when `format` is also sent (checked 2026-12-05), so
+  a tool loop sends no `format` and checks tool arguments in code.
 - The folder is not synced by OneDrive despite its path.
 - High-effort subagents often read and plan for 10 to 20 minutes before their
   first file appears; that is not a stall.

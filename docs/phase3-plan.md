@@ -1,9 +1,9 @@
 # Phase 3 plan: memory
 
-Status: **written on 2026-12-05, waiting for the owner's approval.** Once
-approved, the contracts go into a new section 8 of `docs/contracts.md` (the
-source of truth where this plan differs) and the rules go under "Phase 3
-rules" in `Project Brainstormings.md`.
+Status: **approved by the owner on 2026-12-05, with all eight defaults; in
+progress.** The contracts are section 8 of `docs/contracts.md` (the source of
+truth where this plan differs); the rules are under "Phase 3 rules" in
+`Project Brainstormings.md`.
 
 Phase 3 gives each nation a set of documents that it keeps across turns, and
 a tool loop to read and write them during its turn. The engine, the rules of
