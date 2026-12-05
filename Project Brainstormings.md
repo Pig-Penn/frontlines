@@ -323,6 +323,36 @@ The owner left these to the coordinator (2026-12-05):
 - **Manpower and buildings (stage A):** no rule change. The hoarding is the scripted turtle running out of things to buy, not a rule fault. Armies of up to about 104 units are the growth the owner accepted when the unit cap went.
 - **Open for later:** the local model ignores the economy in the demo (no constructions, no rail, 361 points unspent). The viewer's hatching and dimming had not been seen in a browser when the phase closed. The browser pane needs approval in the desktop app, and the owner was working remotely; the event log and data were checked under Node.
 
+### Phase 5 stage A findings
+
+The 9 scripted pairs on seeds 42 and 7, 60 turns from 1918-01, fog, memory, geography, economy and supply on, tech on against `--no-tech`, at 1 and at 3 months a turn (2026-12-05). `--no-tech` plays exactly phase 4 stage C, and its games are the same at both turn lengths (only the dates differ), so it is one column. "First leaders" is the scripted research behaviour as first built; "final" is after the review (contracts 13.11).
+
+| | No tech | Tech, first leaders, 1 month | Tech, final, 1 month | Tech, final, 3 months |
+|---|---|---|---|---|
+| Draws | 11 of 18 | 12 of 18 | 14 of 18 | 14 of 18 |
+| Average turn the game ended | 46.8 | 44.4 | 51.3 | 51.3 |
+| Captures per game | 31.4 | 25.9 | 24.6 | 24.7 |
+| Largest army | 104 | 115 | 112 | 112 |
+| Units built per game | 96.6 | 75.4 | 93.9 | 94.2 |
+| Construction points per game | 553 | 69 | 468 | 515 |
+| Research, share of income | 0 | 53% | 33% | 33% |
+| Points left unspent, average | 155 | 36 | 48 | 47 |
+| Oil / steel stockpile, average | 60 / 49 | 65 / 59 | 72 / 62 | 72 / 62 |
+| Breakthroughs (games with one) | - | 22 (12) | 19 (13) | 43 (15) |
+| New-type units built (18 games) | - | 10 medium tanks | 0 | 1 medium tank |
+| Rejected orders | 0 | 0 | 0 | 0 |
+
+- **Technology does not snowball, because it barely arrives.** No breakthrough came before turn 26. At 1 month a turn the 19 breakthroughs came on turns 37 to 58, all level 1; at 3 months the 43 came on turns 26 to 59, with a single level 2 (turtle artillery, turn 59). Only one decisive game in all 36 tech games had any level when it ended. Levels follow the region lead rather than create it: the side that holds more land earns more and so researches more. Industry works as specified (income +10%, rounded down).
+- **The results that changed come from the leaders' spending, not from levels.** With the final leaders three wins became draws and none went the other way (seed 42 balanced mirror; seed 7 aggressor against balanced and against turtle), and four wins came at another turn. Every changed game diverges on turn 1, when part of the income starts going to research. The first leaders held 20 to 35% of income back from builds for research: builds fell by a fifth, buildings by seven-eighths, turtles collapsed early and 5 of 18 results flipped. The review also found that they saved up for the best unlocked type and never got there, because research drained the leftovers (no howitzer was built after 69 artillery breakthroughs). Both were fixed: research now takes only what builds, recon and constructions leave, as plan choice 4 intends.
+- **The calendar paces as intended at 1 month and too slowly at 3 months.** At 1 month a funded main field reached level 1 in most 60-turn games (aggressor armor 7 of 8, balanced industry 7 of 10, turtle artillery 5 of 10), and no level 2. At 3 months, level 1 came in nearly every funded main field, but the game ends in 1933-01, so level 2 (year 1933) is priced early on every turn (1,140 points in 1930, still 780 at the end) and was reached once, not "in most fields".
+- **The new catalog is hardly seen in scripted games.** Levels come late, cities are full by then, and one medium tank was built in 36 games. So oil and steel still do not bind; stockpiles rose. Points no longer pile up: research takes what was hoarded (unspent points 155 → 48).
+- **Short games research almost nothing.** In 15-turn games from 1930 at 6 months a turn (the plan's demo calendar), the scripted leaders paid 5 to 9% of their income into research, because a growing army spends nearly everything early, and no game reached a level, though level 1 costs 150 points then. Over 60 turns research takes 33%.
+- **Briefing:** tech adds 342 tokens (Ollama estimate, texts only) to a turn-1 briefing with fog and memory: static 302, situation 39. The budget is 400; about 58 are left for stage B. UNIT TYPES is written one type per line in tech games, because the padded table alone would cost about 307 tokens.
+- **Tech off is phase 4.** 24 tech-off games of 60 turns (four fog and economy combinations), with every turn file, `catalog.json`, briefing text and dict and the orders schemas, and pre-phase-5 runs resumed with the new code, were byte-identical to the code before phase 5, checked after every part. The review added 43 more games and 978 entry-point comparisons.
+- **Review:** a fresh review played 144 tech games with 0 rejected orders and `static_text()` unchanged on every turn, fuzzed about 27,000 turns with no accepted order the engine refused, made 5,076 fog perturbations with no leak, and found turn files identical under three hash seeds. Besides the scripted bug above, it found that a `research` object of only misspelt fields cleared the allocation (now it is kept) and that a single `{field, points}` object was not recovered (now it is).
+- **Local model:** `qwen3.5:9b` sent valid `research` objects in both the tool loop and the constrained format, with no rejections, but put 10 points on every field, probably copying the example's 10.
+- **Open:** whether Claude's strict schema accepts `research` as `["object", "null"]` needs one paid call (contracts 13.11 gives the fallback).
+
 ## Status
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
@@ -330,7 +360,7 @@ The owner left these to the coordinator (2026-12-05):
 - **Phase 3 (memory) is done** (2026-12-05, owner's go-ahead the same day; plan [docs/phase3-plan.md](docs/phase3-plan.md)): a document workspace per nation, a tool loop for Claude and Ollama leaders, a recon log for scripted leaders, and the viewer's Documents panel. The demo game is `runs/phase3-demo`.
 - **The geography step is done** (2026-12-05, owner's go-ahead the same day; plan [docs/geography-plan.md](docs/geography-plan.md)): seas and coasts, rivers along region borders, impassable peaks and lakes, river rules in the engine and the briefing, and the viewer drawing it all. New games use geography maps unless given `--flat`. The demo game is `runs/geography-demo`.
 - **Phase 4 (economy) is approved** (2026-12-05, every default except that the unit cap is dropped when economy is on; [docs/phase4-plan.md](docs/phase4-plan.md)): manpower and infrastructure, then strategic resources, then supply lines and encirclement, built in three stages. Stage A (manpower and infrastructure) is built and playtested (contracts section 10, findings above). Stage B (oil and steel) is built and playtested (contracts section 11, findings above). Stage C (supply lines and encirclement) is built and playtested (contracts section 12, findings above). **Phase 4 is done** (2026-12-05): the owner left the go-ahead and the end-of-phase decisions to the coordinator (below the stage C findings). The demo game is `runs/phase4-demo`.
-- **Phase 5 (technology) is approved** (2026-12-05, all ten defaults of [docs/phase5-plan.md](docs/phase5-plan.md), no changes): research, the era calendar and the new ground and industry entries in stage A, then aviation in stage B. Stage A is being built (contracts section 13). Stage B waits for the owner's go-ahead after the stage A report.
+- **Phase 5 (technology) is approved** (2026-12-05, all ten defaults of [docs/phase5-plan.md](docs/phase5-plan.md), no changes): research, the era calendar and the new ground and industry entries in stage A, then aviation in stage B. Stage A is built and playtested (contracts section 13, findings above). Stage B waits for the owner's go-ahead after the stage A report.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 
