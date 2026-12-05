@@ -1,0 +1,282 @@
+"""Tests for frontlines/leaders/tools.py (docs/contracts.md 8.5)."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from frontlines.briefing import Briefing
+from frontlines.leaders.tools import TOOL_NAMES, ToolOutcome, ToolSession, tool_specs
+from frontlines.orders import orders_schema
+
+# Keywords that Claude's strict tool use refuses (or that only the code may
+# enforce, as in the orders schema).
+CONSTRAINT_KEYWORDS = {"minLength", "maxLength", "minimum", "maximum", "exclusiveMinimum",
+                       "exclusiveMaximum", "multipleOf", "pattern", "minItems", "maxItems",
+                       "uniqueItems", "minProperties", "maxProperties", "format"}
+
+
+def briefing(documents=None, turn=5, history=None, max_count=3, max_chars=50,
+             memory=True) -> Briefing:
+    static = {"fog": True, "memory": memory}
+    if memory:
+        static.update(doc_max_count=max_count, doc_max_chars=max_chars)
+    if documents is None:
+        documents = {"plan": {"text": "Take r20.\nThen r29.", "written_turn": 3},
+                     "notes": {"text": "", "written_turn": 4}}
+    return Briefing(nation_id="ardenia", turn=turn, static=static, situation={},
+                    documents=documents, history=history)
+
+
+def history_of(texts: dict):
+    calls = []
+
+    def history(turn):
+        calls.append(turn)
+        return texts.get(turn)
+    history.calls = calls
+    return history
+
+
+# ---------------------------------------------------------------------------
+# Specs
+# ---------------------------------------------------------------------------
+
+def test_tool_names_and_spec_order():
+    assert TOOL_NAMES == ("read_document", "write_document", "append_document",
+                          "delete_document", "past_turn", "submit_orders")
+    for fog in (True, False):
+        specs = tool_specs(fog)
+        assert [spec["name"] for spec in specs] == list(TOOL_NAMES)
+        assert all(list(spec) == ["name", "description", "input_schema"] for spec in specs)
+        assert specs[-1]["input_schema"] == orders_schema(fog)
+
+
+def test_specs_are_the_same_every_call_and_a_fresh_copy():
+    first = tool_specs(True)
+    text = json.dumps(first, sort_keys=False)
+    first[0]["input_schema"]["properties"]["name"]["type"] = "integer"
+    first[-1]["input_schema"]["properties"].clear()
+    assert json.dumps(tool_specs(True), sort_keys=False) == text
+    assert orders_schema(True)["properties"]          # the shared schema is untouched
+
+
+def _walk(schema, path="schema"):
+    yield path, schema
+    if isinstance(schema, dict):
+        for key, value in schema.items():
+            yield from _walk(value, f"{path}.{key}")
+    elif isinstance(schema, list):
+        for i, value in enumerate(schema):
+            yield from _walk(value, f"{path}[{i}]")
+
+
+@pytest.mark.parametrize("fog", [True, False])
+def test_specs_suit_strict_tool_use_and_ollama(fog):
+    for spec in tool_specs(fog):
+        assert isinstance(spec["description"], str) and 20 < len(spec["description"]) < 300
+        schema = spec["input_schema"]
+        assert schema["type"] == "object"
+        json.dumps(schema, allow_nan=False)
+        for path, node in _walk(schema):
+            if not isinstance(node, dict):
+                continue
+            assert not CONSTRAINT_KEYWORDS & set(node), path
+            if node.get("type") == "object" or "properties" in node:
+                assert node.get("additionalProperties") is False, path
+                assert node.get("required") == list(node.get("properties", {})), path
+
+
+# ---------------------------------------------------------------------------
+# Documents
+# ---------------------------------------------------------------------------
+
+def test_read_document_labels_it_as_the_nations_own_note():
+    session = ToolSession(briefing())
+    outcome = session.call("read_document", {"name": "plan"})
+    assert outcome == ToolOutcome(
+        text='Your own note "plan", last written on turn 3 (19 of 50 characters):\n'
+             "Take r20.\nThen r29.")
+    assert session.call("read_document", {"name": " notes "}).text.endswith(":\n(empty)")
+
+
+def test_read_a_missing_document_lists_the_ones_there_are():
+    outcome = ToolSession(briefing()).call("read_document", {"name": "Plan"})
+    assert outcome.is_error
+    assert outcome.text == ('Error: you have no document named "Plan". '
+                            'Your documents: "notes", "plan".')
+
+
+def test_writes_read_back_within_the_turn_and_documents_returns_them():
+    stored = briefing().documents
+    original = json.dumps(stored, sort_keys=True)
+    session = ToolSession(briefing())
+    assert session.documents() is None
+    outcome = session.call("write_document", {"name": "plan", "text": "Hold."})
+    assert not outcome.is_error
+    assert outcome.text == 'Replaced "plan" (5 of 50 characters). You have 2 of 3 documents.'
+    read = session.call("read_document", {"name": "plan"})
+    assert read.text == ('Your own note "plan", written earlier this turn '
+                         '(5 of 50 characters):\nHold.')
+    assert session.call("append_document", {"name": "log", "text": "T5 a"}).text == \
+        'Created "log" (now 4 of 50 characters). You have 3 of 3 documents.'
+    assert session.call("append_document", {"name": "log", "text": "T5 b"}).text == \
+        'Added to "log" (now 9 of 50 characters). You have 3 of 3 documents.'
+    assert session.call("delete_document", {"name": "notes"}).text == \
+        'Deleted "notes". You have 2 of 3 documents.'
+    assert session.documents() == {"log": "T5 a\nT5 b", "plan": "Hold."}
+    assert list(session.documents()) == ["log", "plan"]
+    assert json.dumps(briefing().documents, sort_keys=True) == original
+
+
+def test_a_change_undone_in_the_same_turn_counts_as_unchanged():
+    session = ToolSession(briefing())
+    session.call("write_document", {"name": "extra", "text": "x"})
+    session.call("delete_document", {"name": "extra"})
+    session.call("write_document", {"name": "plan", "text": "Take r20.\nThen r29."})
+    assert session.documents() is None
+
+
+def test_limits_come_from_the_briefing_static():
+    session = ToolSession(briefing(max_count=2, max_chars=10))
+    outcome = session.call("write_document", {"name": "third", "text": "x"})
+    assert outcome.is_error and "already have 2 documents" in outcome.text
+    outcome = session.call("write_document", {"name": "plan", "text": "x" * 11})
+    assert outcome.is_error and "at most 10" in outcome.text
+    assert session.documents() is None
+    # Without memory limits in the static (memory off), the defaults apply.
+    session = ToolSession(briefing(memory=False, documents={}))
+    assert not session.call("write_document", {"name": "a", "text": "x" * 2000}).is_error
+    assert session.call("write_document", {"name": "a", "text": "x" * 2001}).is_error
+
+
+def test_malformed_stored_documents_are_left_out_of_the_working_copy():
+    docs = {"good": {"text": "ok", "written_turn": 1}, "bad": "junk",
+            "worse": {"text": 5, "written_turn": 1}, 7: {"text": "x", "written_turn": 1}}
+    session = ToolSession(briefing(documents=docs))
+    assert session.call("read_document", {"name": "bad"}).is_error
+    session.call("append_document", {"name": "good", "text": "more"})
+    assert session.documents() == {"good": "ok\nmore"}
+
+
+# ---------------------------------------------------------------------------
+# past_turn and submit_orders
+# ---------------------------------------------------------------------------
+
+def test_past_turn_returns_the_history_text():
+    history = history_of({2: "RECORD OF TURN 2 (1918-02), as your briefing for turn 3 showed it\n"})
+    session = ToolSession(briefing(history=history))
+    outcome = session.call("past_turn", {"turn": 2})
+    assert outcome == ToolOutcome(text=history(2))
+    assert history.calls[0] == 2
+
+
+@pytest.mark.parametrize("turn", [0, -1, 5, 6, 10**30])
+def test_past_turn_out_of_range_names_the_turns_there_are(turn):
+    history = history_of({})
+    outcome = ToolSession(briefing(history=history)).call("past_turn", {"turn": turn})
+    assert outcome.is_error and outcome.text.endswith("you can ask for turns 1 to 4.")
+    assert history.calls == []
+
+
+def test_past_turn_on_turn_one_and_two():
+    outcome = ToolSession(briefing(turn=1, history=history_of({}))).call("past_turn", {"turn": 1})
+    assert outcome.is_error and "no turn has been played yet" in outcome.text
+    outcome = ToolSession(briefing(turn=2, history=history_of({}))).call("past_turn", {"turn": 2})
+    assert outcome.is_error and outcome.text.endswith("you can ask for turn 1.")
+
+
+def test_past_turn_without_a_usable_history_is_an_error():
+    def broken(turn):
+        raise OSError("disk gone")
+
+    for history in (None, broken, history_of({}), lambda turn: 42):
+        outcome = ToolSession(briefing(history=history)).call("past_turn", {"turn": 3})
+        assert outcome.is_error and "not available" in outcome.text
+
+
+@pytest.mark.parametrize("turn", [True, False, 2.0, "2", None, [2]])
+def test_past_turn_needs_a_whole_number(turn):
+    history = history_of({2: "x", 1: "y"})
+    outcome = ToolSession(briefing(history=history)).call("past_turn", {"turn": turn})
+    assert outcome.is_error and history.calls == []
+
+
+def test_submit_orders_passes_the_object_through_raw():
+    orders = {"unit_orders": "not even a list", "extra": [1, {"x": None}]}
+    outcome = ToolSession(briefing()).call("submit_orders", orders)
+    assert outcome.orders == orders and not outcome.is_error
+    assert outcome.text == "Orders received. Your turn is over."
+    for bad in (None, [], "orders", 5):
+        outcome = ToolSession(briefing()).call("submit_orders", bad)
+        assert outcome.is_error and outcome.orders is None
+
+
+# ---------------------------------------------------------------------------
+# Whatever the model sends
+# ---------------------------------------------------------------------------
+
+class Unprintable:
+    def __repr__(self):
+        raise RuntimeError("no repr")
+
+
+JUNK_CALLS = [
+    (None, {}), (5, {"name": "plan"}), ("", {}), ("x" * 10_000, {}), (["read_document"], {}),
+    ({"name": "read_document"}, {}), (Unprintable(), {}), ("READ_DOCUMENT", {"name": "plan"}),
+    ("read_document", None), ("read_document", []), ("read_document", "plan"),
+    ("read_document", {}), ("read_document", {"name": None}), ("read_document", {"name": 5}),
+    ("read_document", {"name": "plan", "text": "x"}), ("read_document", {7: "x", "name": "plan"}),
+    ("read_document", {"name": "../../etc/passwd"}),
+    ("write_document", {"text": "no name"}), ("write_document", {"name": "plan"}),
+    ("write_document", {"name": "plan", "text": None}),
+    ("write_document", {"name": "plan", "text": ["a"]}),
+    ("write_document", {"name": "", "text": "x"}),
+    ("write_document", {"name": "x" * 41, "text": "x"}),
+    ("write_document", {"name": "plan", "text": "x" * 1_000_000}),
+    ("write_document", {"name": "new", "text": "x", "mode": "w"}),
+    ("append_document", {"name": "plan", "text": "x" * 49}),
+    ("delete_document", {"name": "nope"}), ("delete_document", {"name": "plan", "x": 1}),
+    ("past_turn", {}), ("past_turn", {"turn": 2, "name": "plan"}), ("past_turn", Unprintable()),
+    ("submit_orders", None),
+]
+
+
+@pytest.mark.parametrize("name, args", JUNK_CALLS, ids=[str(i) for i in range(len(JUNK_CALLS))])
+def test_a_bad_call_is_an_error_and_changes_nothing(name, args):
+    session = ToolSession(briefing(history=history_of({2: "record"})))
+    outcome = session.call(name, args)
+    assert isinstance(outcome, ToolOutcome)
+    assert outcome.is_error and outcome.text.startswith("Error: ") and outcome.orders is None
+    assert len(outcome.text) < 400
+    assert session.documents() is None
+    log = session.log()
+    assert len(log) == 1 and log[0]["error"] is True
+    assert isinstance(log[0]["tool"], str) and len(log[0]["tool"]) <= 40
+    json.dumps(log)
+
+
+def test_the_log_lists_every_call_in_order():
+    session = ToolSession(briefing(history=history_of({2: "record"})))
+    long_name = "n" * 60
+    session.call("read_document", {"name": "plan"})
+    session.call("write_document", {"name": long_name, "text": "x"})
+    session.call("write_document", {"name": 7, "text": "x"})
+    session.call("past_turn", {"turn": 2})
+    session.call("past_turn", {"turn": "2"})
+    session.call("t" * 60, {"name": "plan"})
+    session.call(None, None)
+    session.call("submit_orders", {})
+    assert session.log() == [
+        {"tool": "read_document", "name": "plan"},
+        {"tool": "write_document", "name": "n" * 40, "error": True},
+        {"tool": "write_document", "error": True},
+        {"tool": "past_turn", "turn": 2},
+        {"tool": "past_turn", "error": True},
+        {"tool": "t" * 40, "error": True},
+        {"tool": "None", "error": True},
+        {"tool": "submit_orders"},
+    ]
+    session.log().clear()
+    assert len(session.log()) == 8                  # log() returns a copy

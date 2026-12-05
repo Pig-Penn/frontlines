@@ -4,6 +4,8 @@
   "battle_rounds": 4,
   "break_threshold": 0.5,
   "damage_scale": 0.35,
+  "doc_max_chars": 2000,
+  "doc_max_count": 8,
   "enemy_region_path_cost": 3,
   "flank_bonus": 0.15,
   "memory_turns": 6,

@@ -1233,3 +1233,328 @@ def test_a_fogged_run_resumed_mid_game_writes_the_same_files(tmp_path):
     assert [path.name for path in turn_files(broken)] == names
     for name in names:
         assert (broken.turns_path / name).read_bytes() == (whole.turns_path / name).read_bytes()
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: memory (contracts 8.2, 8.4, 8.7)
+# ---------------------------------------------------------------------------
+
+from frontlines.briefing import past_turn_text  # noqa: E402
+
+
+def memory_run(root: Path, name: str = "game", fog: bool = True, **game) -> RunDir:
+    game_map = generate_map(game.pop("seed", 5), game.pop("regions", 8))
+    seed = game_map.seed if game_map.seed is not None else 5
+    settings = Settings(seed=seed, max_turns=game.pop("turns", 6),
+                        deadline_s=game.pop("deadline", 120.0), fog=fog, memory=True)
+    specs = {A: {"kind": "scripted", "strategy": game.pop("a", "turtle")},
+             B: {"kind": "scripted", "strategy": game.pop("b", "turtle")}}
+    assert not game
+    return create_run(root, name, game_map, load_default_catalog(), settings, specs)
+
+
+def diarist(briefing, deadline_s):
+    """Keeps a diary: appends a line each turn, rewrites its plan on even
+    turns only, deletes a scratch note on turn 3. Deterministic, so a resumed
+    run must match one played straight through."""
+    docs = {name: entry["text"] for name, entry in briefing.documents.items()}
+    turn = briefing.turn
+    docs["diary"] = (docs.get("diary", "") + f"\nT{turn}").strip("\n")
+    if turn % 2 == 0:
+        docs["plan"] = f"plan written on turn {turn}"
+    if turn == 1:
+        docs["scratch"] = "temporary"
+    if turn == 3:
+        docs.pop("scratch", None)
+    log = [{"tool": "read_document", "name": "diary"}, {"tool": "write_document",
+                                                         "name": "diary"},
+           {"tool": "submit_orders"}]
+    return hold(f"turn {turn}", documents=docs, tool_log=log, steps=3)
+
+
+def test_create_run_with_memory_writes_empty_workspaces(tmp_path):
+    run_dir = memory_run(tmp_path)
+    assert run_dir.read_manifest()["settings"]["memory"] is True
+    assert run_dir.read_turn(0)["workspaces"] == {A: {}, B: {}}
+
+
+def test_memory_off_writes_no_memory_keys(tmp_path):
+    run_dir = new_run(tmp_path, turns=3, fog=True)
+    run_game(run_dir, {A: FakeLeader(diarist), B: FakeLeader()})
+    assert "memory" not in run_dir.read_manifest()["settings"]
+    for turn in all_turns(run_dir):
+        assert "workspaces" not in turn
+        for entry in turn["record"]["leaders"].values():
+            assert "steps" not in entry and "tool_calls" not in entry
+        assert all(r["order"] != {"documents": "..."}
+                   for rows in turn["record"]["rejections"].values() for r in rows)
+
+
+def test_documents_are_checked_stamped_and_carried(tmp_path):
+    run_dir = memory_run(tmp_path, turns=4)
+    a, b = FakeLeader(diarist), FakeLeader()
+    run_game(run_dir, {A: a, B: b})
+    workspaces = [turn["workspaces"] for turn in all_turns(run_dir)]
+    assert workspaces[1] == {A: {"diary": {"text": "T1", "written_turn": 1},
+                                 "scratch": {"text": "temporary", "written_turn": 1}},
+                             B: {}}
+    assert workspaces[2][A] == {"diary": {"text": "T1\nT2", "written_turn": 2},
+                                "plan": {"text": "plan written on turn 2", "written_turn": 2},
+                                "scratch": {"text": "temporary", "written_turn": 1}}
+    assert workspaces[3][A] == {"diary": {"text": "T1\nT2\nT3", "written_turn": 3},
+                                "plan": {"text": "plan written on turn 2", "written_turn": 2}}
+    assert workspaces[4][A]["plan"] == {"text": "plan written on turn 4", "written_turn": 4}
+    # Each briefing shows the workspace of the turn file before it.
+    for turn in range(1, 5):
+        assert a.briefings[turn].documents == workspaces[turn - 1][A]
+        assert b.briefings[turn].documents == {}
+        assert [d["name"] for d in a.briefings[turn].situation["documents"]] == \
+            sorted(workspaces[turn - 1][A])
+    entry = leader_record(run_dir, 2, A)
+    assert entry["steps"] == 3
+    assert entry["tool_calls"] == [{"tool": "read_document", "name": "diary"},
+                                   {"tool": "write_document", "name": "diary"},
+                                   {"tool": "submit_orders"}]
+    assert leader_record(run_dir, 2, B)["steps"] == 0
+    assert leader_record(run_dir, 2, B)["tool_calls"] == []
+
+
+def test_none_keeps_the_workspace_and_an_empty_dict_clears_it(tmp_path):
+    run_dir = memory_run(tmp_path, turns=3)
+
+    def leader(briefing, deadline_s):
+        if briefing.turn == 1:
+            return hold(documents={"keep": "me"})
+        if briefing.turn == 2:
+            return hold()                                   # documents None: unchanged
+        return hold(documents={})
+
+    run_game(run_dir, {A: FakeLeader(leader), B: FakeLeader()})
+    assert run_dir.read_turn(2)["workspaces"][A] == {"keep": {"text": "me", "written_turn": 1}}
+    assert run_dir.read_turn(3)["workspaces"][A] == {}
+
+
+@pytest.mark.parametrize("documents, words", [
+    ({"a/b": "x"}, "not allowed"),
+    ({"a": "x" * 2001}, "at most 2,000"),
+    ({f"d{i}": "" for i in range(9)}, "more than the 8"),
+    ("not a dict", "object"),
+    ({"a": 5}, "string"),
+])
+def test_bad_documents_are_rejected_and_change_nothing(tmp_path, documents, words):
+    run_dir = memory_run(tmp_path, turns=2)
+
+    def leader(briefing, deadline_s):
+        if briefing.turn == 1:
+            return hold(documents={"keep": "me"})
+        return hold(documents=documents)
+
+    run_game(run_dir, {A: FakeLeader(leader), B: FakeLeader()})
+    turn = run_dir.read_turn(2)
+    assert turn["workspaces"][A] == {"keep": {"text": "me", "written_turn": 1}}
+    rejection = turn["record"]["rejections"][A][-1]
+    assert rejection["order"] == {"documents": "..."}
+    assert words in rejection["reason"]
+    assert turn["record"]["orders"][A] is not None       # the orders still count
+
+
+def test_documents_from_a_miss_in_time_count_but_not_from_a_timeout_or_error(tmp_path):
+    run_dir = memory_run(tmp_path, turns=4, deadline=0.6)
+    release = threading.Event()
+
+    def leader(briefing, deadline_s):
+        if briefing.turn == 1:
+            return LeaderResult(orders=None, missed_deadline=True, miss_reason="no_orders",
+                                documents={"plan": "from a miss"}, steps=5,
+                                tool_log=[{"tool": "write_document", "name": "plan"}])
+        if briefing.turn == 2:
+            release.wait(5)                                   # past the deadline
+            return hold(documents={"plan": "late"}, steps=2)
+        if briefing.turn == 3:
+            raise RuntimeError("down")
+        return hold()
+
+    def stop_waiting(turn_file):
+        if turn_file["turn"] == 2:
+            release.set()
+
+    run_game(run_dir, {A: FakeLeader(leader), B: FakeLeader()}, on_turn=stop_waiting)
+    turns = all_turns(run_dir)
+    assert turns[1]["workspaces"][A] == {"plan": {"text": "from a miss", "written_turn": 1}}
+    first = turns[1]["record"]["leaders"][A]
+    assert first["miss_reason"] == "no_orders" and first["steps"] == 5
+    assert first["tool_calls"] == [{"tool": "write_document", "name": "plan"}]
+    timed_out = turns[2]["record"]["leaders"][A]
+    assert timed_out["miss_reason"] == "timeout"
+    assert (timed_out["steps"], timed_out["tool_calls"]) == (0, [])
+    raised = turns[3]["record"]["leaders"][A]
+    assert raised["miss_reason"].startswith("error: RuntimeError")
+    assert (raised["steps"], raised["tool_calls"]) == (0, [])
+    for turn in turns[2:]:
+        assert turn["workspaces"][A] == {"plan": {"text": "from a miss", "written_turn": 1}}
+
+
+def test_junk_steps_and_tool_logs_are_stored_safely(tmp_path):
+    run_dir = memory_run(tmp_path, turns=3)
+    junk = {1: (True, "not a list"), 2: (-4, [{"tool": "x", "n": float("nan")}, ("a", 1)]),
+            3: (2.5, None)}
+
+    def leader(briefing, deadline_s):
+        steps, log = junk[briefing.turn]
+        return hold(steps=steps, tool_log=log)
+
+    run_game(run_dir, {A: FakeLeader(leader), B: FakeLeader()})
+    for path in turn_files(run_dir):
+        strict_loads(path.read_text(encoding="utf-8"))
+    records = [leader_record(run_dir, n, A) for n in (1, 2, 3)]
+    assert [r["steps"] for r in records] == [0, 0, 0]
+    assert records[0]["tool_calls"] == [] and records[2]["tool_calls"] == []
+    assert records[1]["tool_calls"] == [{"tool": "x", "n": "nan"}, ["a", 1]]
+
+
+def test_history_gives_each_nation_its_own_past_turns(tmp_path):
+    run_dir = memory_run(tmp_path, turns=5, a="aggressor", b="balanced", seed=3, regions=10)
+    seen = {}
+
+    def leader(briefing, deadline_s):
+        seen[briefing.turn] = {k: briefing.history(k) for k in range(-1, briefing.turn + 2)}
+        return hold()
+
+    scripted = scripted_leaders(run_dir)
+    run_game(run_dir, {A: FakeLeader(leader), B: scripted[B]})
+    game_map, catalog = run_dir.load_map(), run_dir.load_catalog()
+    settings = Settings.from_dict(run_dir.read_manifest()["settings"])
+    for turn, answers in seen.items():
+        for k, text in answers.items():
+            if 1 <= k < turn:
+                data = run_dir.read_turn(k)
+                assert text == past_turn_text(
+                    GameState.from_dict(data["state"]), game_map, catalog, settings, A,
+                    data["record"], beliefs=data["beliefs"])
+                assert text.startswith(f"RECORD OF TURN {k} (")
+            else:
+                assert text is None, (turn, k)
+    assert seen[1] == {k: None for k in range(-1, 3)}
+
+
+def test_a_history_never_reaches_past_the_turn_it_was_made_for(tmp_path):
+    run_dir = memory_run(tmp_path, turns=4)
+    a = FakeLeader()
+    run_game(run_dir, {A: a, B: FakeLeader()})
+    history = a.briefings[2].history          # made while turn 2 was played
+    assert history(1) is not None
+    assert history(2) is None and history(3) is None    # those files exist now
+    assert history(True) is None and history("1") is None
+
+
+def test_a_history_with_an_unreadable_file_gives_none(tmp_path):
+    run_dir = memory_run(tmp_path, turns=3)
+    a = FakeLeader()
+    run_game(run_dir, {A: a, B: FakeLeader()})
+    run_dir.turn_path(1).write_text("{not json", encoding="utf-8")
+    assert a.briefings[3].history(1) is None
+    assert a.briefings[3].history(2) is not None
+
+
+def test_the_briefing_gets_the_workspaces_of_the_latest_turn_file(tmp_path, monkeypatch):
+    import frontlines.runner as runner_module
+    real = runner_module.build_briefing
+    seen = []
+
+    def spy(*args, **kwargs):
+        seen.append((args[0].turn, args[4], kwargs.get("workspaces"), kwargs.get("history")))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(runner_module, "build_briefing", spy)
+    run_dir = memory_run(tmp_path, turns=3)
+    run_game(run_dir, {A: FakeLeader(diarist), B: FakeLeader()})
+    assert [(turn, nation) for turn, nation, _, _ in seen] == [
+        (0, A), (0, B), (1, A), (1, B), (2, A), (2, B)]
+    for turn, _, workspaces, history in seen:
+        assert workspaces == run_dir.read_turn(turn)["workspaces"]
+        assert callable(history)
+
+
+@pytest.mark.parametrize("fog", [True, False])
+def test_a_memory_run_resumed_mid_game_writes_the_same_files(tmp_path, fog):
+    game = dict(seed=3, regions=10, turns=8, a="balanced", b="turtle", fog=fog)
+
+    def leaders(run_dir):
+        return {A: FakeLeader(diarist), B: scripted_leaders(run_dir)[B]}
+
+    whole = memory_run(tmp_path / "one", **game)
+    run_game(whole, leaders(whole))
+    broken = memory_run(tmp_path / "two", **game)
+
+    def interrupt(turn):
+        if turn["turn"] == 3:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_game(broken, leaders(broken), on_turn=interrupt)
+    assert broken.read_manifest()["latest_turn"] == 3
+    run_game(broken, leaders(broken))
+    names = [path.name for path in turn_files(whole)]
+    assert len(names) == 9
+    assert [path.name for path in turn_files(broken)] == names
+    for name in names:
+        assert (broken.turns_path / name).read_bytes() == (whole.turns_path / name).read_bytes()
+    assert whole.read_turn(len(names) - 1)["workspaces"][A]["diary"]["text"].startswith("T1\nT2")
+
+
+def test_a_scripted_memory_game_resumed_mid_game_writes_the_same_files(tmp_path):
+    game = dict(seed=3, regions=10, turns=10, a="balanced", b="aggressor")
+    whole = memory_run(tmp_path / "one", **game)
+    run_game(whole, scripted_leaders(whole))
+    broken = memory_run(tmp_path / "two", **game)
+
+    def interrupt(turn):
+        if turn["turn"] == 4:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_game(broken, scripted_leaders(broken), on_turn=interrupt)
+    stopped = broken.read_manifest()
+    assert stopped["status"] == "aborted" and stopped["latest_turn"] == 4
+    run_game(broken, scripted_leaders(broken))
+    names = [path.name for path in turn_files(whole)]
+    assert len(names) > 5                          # the resume really played on
+    assert [path.name for path in turn_files(broken)] == names
+    for name in names:
+        assert (broken.turns_path / name).read_bytes() == (whole.turns_path / name).read_bytes()
+    for turn in all_turns(whole):
+        assert set(turn["workspaces"]) == {A, B}
+        for entry in turn["record"]["leaders"].values():
+            assert entry["steps"] == 0 and entry["tool_calls"] == []
+
+
+def test_a_memory_run_reads_a_turn_file_without_workspaces_as_empty(tmp_path):
+    run_dir = memory_run(tmp_path, turns=2)
+    turn0 = run_dir.read_turn(0)
+    del turn0["workspaces"]
+    from frontlines.storage import atomic_write_json
+    atomic_write_json(run_dir.turn_path(0), turn0)
+    a = FakeLeader()
+    run_game(run_dir, {A: a, B: FakeLeader()})
+    assert a.briefings[1].documents == {}
+    assert run_dir.read_turn(1)["workspaces"] == {A: {}, B: {}}
+
+
+@pytest.mark.parametrize("kind, module, cls", [("claude", "frontlines.leaders.claude",
+                                                "ClaudeLeader"),
+                                               ("ollama", "frontlines.leaders.local",
+                                                "OllamaLeader")])
+def test_make_leader_passes_max_steps_through(monkeypatch, kind, module, cls):
+    import importlib
+    made = {}
+
+    class Recorder:
+        def __init__(self, model, nation_id, **options):
+            made.update(model=model, nation_id=nation_id, **options)
+
+    monkeypatch.setattr(importlib.import_module(module), cls, Recorder)
+    make_leader({"kind": kind, "model": "m", "max_steps": 4}, A, 1)
+    assert made == {"model": "m", "nation_id": A, "max_steps": 4}
+    made.clear()
+    make_leader({"kind": kind, "model": "m"}, A, 1)
+    assert made == {"model": "m", "nation_id": A}

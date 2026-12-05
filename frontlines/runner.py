@@ -58,6 +58,30 @@ Fog of war (phase 2, contracts 7.8):
 - With fog off, ``RunDir.write_turn`` is called exactly as in phase 1
   (without ``beliefs``), so code that wraps it sees no change.
 
+Memory (phase 3, contracts 8.4 and 8.7), only when ``settings.memory`` is on:
+
+- Every turn file holds ``workspaces``, one entry per nation; turn 0 holds an
+  empty workspace each. The workspaces carried into the next turn are the ones
+  read back from the turn file, like the beliefs, so a resumed run writes the
+  same bytes.
+- Each briefing gets the latest turn file's ``workspaces`` and a ``history``
+  function for its nation: ``history(k)`` reads turn file k and returns
+  ``briefing.past_turn_text`` for it, or ``None`` unless 1 <= k <= the latest
+  turn written before the turn being played. It reads only files that were
+  complete when the turn began (writes are atomic), so a leader's thread may
+  call it while the runner waits; it returns ``None`` if a file cannot be read.
+- ``documents`` from a ``LeaderResult`` that came back in time, missed or not,
+  are checked with ``workspace.check_documents`` and stored with
+  ``workspace.stamp``. If the check fails the workspace stays as it was and
+  the nation gets a rejection ``{"order": {"documents": "..."}, "reason"}``
+  after any order rejections. A timeout, an exception or a late result never
+  changes the workspace.
+- Each leader record gains ``steps`` (``LeaderResult.steps``; 0 when the
+  leader timed out, raised or returned something else) and ``tool_calls``
+  (its ``tool_log`` made JSON-safe; ``[]`` when there is none).
+- With memory off, ``build_briefing``, ``RunDir.write_turn`` and
+  ``make_turn_file`` are called exactly as in phase 2.
+
 When a game stops early the manifest ``status`` is ``aborted`` and
 ``abort_reason`` says why in a sentence (it is ``null`` otherwise, and cleared
 when the run is resumed). A game is stopped when:
@@ -74,6 +98,7 @@ when the run is resumed). A game is stopped when:
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import queue
@@ -83,7 +108,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from .briefing import build_briefing
+from .briefing import build_briefing, past_turn_text
 from .engine.resolve import resolve_turn
 from .fog import update_beliefs
 from .leaders.base import Leader, LeaderResult
@@ -91,6 +116,7 @@ from .model import FORMAT_VERSION, RUN_FORMAT, Catalog, GameMap, GameState, Sett
 from .orders import ValidOrders, validate_orders
 from .setup import initial_state
 from .storage import RunDir, make_turn_file
+from .workspace import check_documents, doc_limits, stamp
 
 USAGE_KEYS = ("input_tokens", "output_tokens",
               "cache_read_input_tokens", "cache_creation_input_tokens")
@@ -160,10 +186,11 @@ def create_run(runs_root: Path, run_id: str, game_map: GameMap, catalog: Catalog
         "totals": _empty_totals(nation_ids),
     }
     beliefs = update_beliefs(None, state, game_map, catalog, settings, [])
+    workspaces = {nation_id: {} for nation_id in nation_ids} if settings.memory else None
     existed = [path.exists() for path in (run_dir.path, run_dir.turns_path,
                                           run_dir.turn_path(0))]
     try:
-        _write_turn(run_dir, state, None, beliefs)
+        _write_turn(run_dir, state, None, beliefs, workspaces)
         return RunDir.create(Path(runs_root), run_id, game_map, catalog, manifest)
     except BaseException:
         # Leave nothing half-made behind (only what this call itself added).
@@ -180,9 +207,12 @@ def create_run(runs_root: Path, run_id: str, game_map: GameMap, catalog: Catalog
 
 
 def _write_turn(run_dir: RunDir, state: GameState, record: dict | None,
-                beliefs: dict) -> None:
-    """Write a turn file. Fog off (no beliefs) makes phase 1's exact call."""
-    if beliefs:
+                beliefs: dict, workspaces: dict | None = None) -> None:
+    """Write a turn file. Fog off (no beliefs) makes phase 1's exact call;
+    memory off (no workspaces) phase 2's."""
+    if workspaces is not None:
+        run_dir.write_turn(state, record, beliefs, workspaces)
+    elif beliefs:
         run_dir.write_turn(state, record, beliefs)
     else:
         run_dir.write_turn(state, record)
@@ -466,18 +496,65 @@ def _add_to_totals(totals: dict, spend: dict) -> None:
 # Playing
 # ---------------------------------------------------------------------------
 
+def _history(run_dir: RunDir, game_map: GameMap, catalog: Catalog, settings: Settings,
+             nation_id: str, last_turn: int) -> Callable[[int], str | None]:
+    """``history(k)`` for one nation's briefing: its own record of turn k, read
+    from turn file k, or None unless 1 <= k <= ``last_turn``. Safe to call
+    from a leader's thread: it reads only turn files that were complete when
+    the turn began, changes nothing and never raises."""
+    def history(turn: int) -> str | None:
+        if isinstance(turn, bool) or not isinstance(turn, int) or not 1 <= turn <= last_turn:
+            return None
+        try:
+            data = run_dir.read_turn(turn)
+            state = GameState.from_dict(data.get("state"))
+            if state.turn != turn:
+                return None
+            beliefs = data.get("beliefs")
+            return past_turn_text(state, game_map, catalog, settings, nation_id,
+                                  data.get("record"),
+                                  beliefs=beliefs if isinstance(beliefs, dict) else {})
+        except Exception:
+            return None
+    return history
+
+
+def _workspace_of(workspaces: dict | None, nation_id: str) -> dict:
+    own = workspaces.get(nation_id) if isinstance(workspaces, dict) else None
+    return own if isinstance(own, dict) else {}
+
+
+def _steps(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return 0
+    return value
+
+
 def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
                game_map: GameMap, catalog: Catalog, settings: Settings,
                nation_ids: list[str], leaders: dict[str, Leader],
-               calls: _LeaderCalls) -> tuple[GameState, dict, dict]:
-    """Play one turn. Returns the new state, the turn's record and the new
-    state's beliefs."""
-    briefings = {
-        nation_id: build_briefing(state, game_map, catalog, settings, nation_id,
-                                  last_record, beliefs=beliefs)
-        for nation_id in nation_ids
-    }
+               calls: _LeaderCalls, workspaces: dict | None = None,
+               run_dir: RunDir | None = None) -> tuple[GameState, dict, dict, dict | None]:
+    """Play one turn. Returns the new state, the turn's record, the new
+    state's beliefs and (memory on) the new workspaces, else None."""
+    if settings.memory:
+        briefings = {
+            nation_id: build_briefing(
+                state, game_map, catalog, settings, nation_id, last_record,
+                beliefs=beliefs, workspaces=workspaces,
+                history=None if run_dir is None else _history(
+                    run_dir, game_map, catalog, settings, nation_id, state.turn))
+            for nation_id in nation_ids
+        }
+    else:
+        briefings = {
+            nation_id: build_briefing(state, game_map, catalog, settings, nation_id,
+                                      last_record, beliefs=beliefs)
+            for nation_id in nation_ids
+        }
     answers = calls.ask(briefings, settings.deadline_s)
+    limits = doc_limits({key: catalog.rule(key) for key in ("doc_max_count", "doc_max_chars")})
+    new_workspaces: dict | None = {} if settings.memory else None
 
     orders: dict[str, ValidOrders | None] = {}
     raw_orders: dict[str, object] = {}
@@ -507,6 +584,29 @@ def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
             entry["commentary"] = valid.commentary
         valid_now = orders[nation_id]
         messages[nation_id] = valid_now.message if valid_now is not None else None
+        if new_workspaces is not None:
+            # Only an answer in hand at the deadline counts; a late one never does.
+            answer = answers.get(nation_id)
+            result = answer[1] if answer is not None and answer[0] == "ok" \
+                and isinstance(answer[1], LeaderResult) else None
+            previous = _workspace_of(workspaces, nation_id)
+            new_workspaces[nation_id] = copy.deepcopy(previous)
+            docs = result.documents if result is not None else None
+            if docs is not None:
+                try:
+                    checked = check_documents(docs, limits)
+                except Exception as exc:   # ValueError, or anything odd a leader sent
+                    reason = str(exc) if isinstance(exc, ValueError) else \
+                        f"your documents could not be checked ({type(exc).__name__})"
+                    rejections[nation_id].append({
+                        "order": {"documents": "..."},
+                        "reason": _one_line(reason),
+                    })
+                else:
+                    new_workspaces[nation_id] = stamp(previous, checked, state.turn + 1)
+            entry["steps"] = _steps(result.steps) if result is not None else 0
+            log = result.tool_log if result is not None else None
+            entry["tool_calls"] = json_safe(log) if isinstance(log, list) else []
         # What this nation's timed-out calls of earlier turns turned out to
         # cost, now that they have returned.
         late = calls.take_late(nation_id)
@@ -529,7 +629,9 @@ def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
     record = json_safe(record)
     new_beliefs = update_beliefs(beliefs, result.state, game_map, catalog, settings,
                                  result.events)
-    return result.state, record, new_beliefs
+    if new_workspaces is not None:
+        new_workspaces = json_safe(new_workspaces)
+    return result.state, record, new_beliefs, new_workspaces
 
 
 def _money(amount: float) -> str:
@@ -571,6 +673,13 @@ def run_game(run_dir: RunDir, leaders: dict[str, Leader],
     last_record = turn_file.get("record")
     beliefs = turn_file.get("beliefs")
     beliefs = beliefs if isinstance(beliefs, dict) else {}
+    workspaces = None
+    if settings.memory:
+        # A missing key (a run whose memory was switched on later) is empty.
+        stored_workspaces = turn_file.get("workspaces")
+        stored_workspaces = stored_workspaces if isinstance(stored_workspaces, dict) else {}
+        workspaces = {nation_id: _workspace_of(stored_workspaces, nation_id)
+                      for nation_id in nation_ids}
 
     if state.status != "running":
         # Nothing left to play. Only repair a manifest that missed the news.
@@ -626,19 +735,24 @@ def run_game(run_dir: RunDir, leaders: dict[str, Leader],
             run_dir.write_manifest(manifest)
 
         while manifest["status"] == "running":
-            new_state, record, new_beliefs = _play_turn(
+            new_state, record, new_beliefs, new_workspaces = _play_turn(
                 state, last_record, beliefs, game_map, catalog, settings,
-                nation_ids, leaders, calls)
+                nation_ids, leaders, calls, workspaces, run_dir)
             # What a reader of the file will see; strict, so NaN can never slip in.
+            if new_workspaces is None:
+                made = make_turn_file(new_state, record, new_beliefs)
+            else:
+                made = make_turn_file(new_state, record, new_beliefs, new_workspaces)
             turn_file = json.loads(json.dumps(
-                make_turn_file(new_state, record, new_beliefs),
-                sort_keys=True, ensure_ascii=False, allow_nan=False))
+                made, sort_keys=True, ensure_ascii=False, allow_nan=False))
 
             # The turn file first: the viewer learns of it from the manifest.
-            _write_turn(run_dir, new_state, record, new_beliefs)
+            _write_turn(run_dir, new_state, record, new_beliefs, new_workspaces)
             state = GameState.from_dict(turn_file["state"])
             last_record = turn_file["record"]
             beliefs = turn_file["beliefs"]
+            if new_workspaces is not None:
+                workspaces = turn_file["workspaces"]
             _add_to_totals(totals, last_record["leaders"])
             for nation_id in nation_ids:
                 entry = last_record["leaders"][nation_id]

@@ -1,0 +1,309 @@
+"""The tools a leader uses during its turn when memory is on (docs/contracts.md 8.5).
+
+Provider-neutral and standard library only. ``tool_specs`` defines the tools;
+the Claude and Ollama leaders translate them to their wire formats and run
+the loop. ``ToolSession`` executes the calls of one turn.
+
+A model's arguments may not match the schemas (Ollama does not enforce them),
+so ``ToolSession.call`` checks every argument itself and never raises: a bad
+call gives ``ToolOutcome(text="Error: ...", is_error=True)`` and changes
+nothing. Document text is the model's own writing; it only ever goes back to
+the model in tool results, labelled as its own note.
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass
+
+from ..briefing import Briefing
+from ..orders import orders_schema
+from ..workspace import (
+    DEFAULT_DOC_MAX_CHARS,
+    DEFAULT_DOC_MAX_COUNT,
+    apply_append,
+    apply_delete,
+    apply_write,
+    check_name,
+)
+
+TOOL_NAMES = ("read_document", "write_document", "append_document",
+              "delete_document", "past_turn", "submit_orders")
+
+_LOG_CHARS = 40       # longest name or tool name kept in the log
+_SHOW_CHARS = 40      # longest unknown tool name quoted back in an error
+
+_NAME_PROPERTY = {
+    "type": "string",
+    "description": "The document's name: 1 to 40 letters, digits, spaces and - _ . ' ( ). "
+                   "Names are case-sensitive.",
+}
+
+
+def _object(properties: dict) -> dict:
+    return {"type": "object", "properties": properties,
+            "required": list(properties), "additionalProperties": False}
+
+
+def _specs_without_orders() -> list[dict]:
+    return [
+        {"name": "read_document",
+         "description": "Show the full text of one of your documents. Your briefing lists "
+                        "them by name with their first line.",
+         "input_schema": _object({"name": _NAME_PROPERTY})},
+        {"name": "write_document",
+         "description": "Create a document, or replace the whole text of an existing one. "
+                        "Documents are your only memory from one turn to the next.",
+         "input_schema": _object({
+             "name": _NAME_PROPERTY,
+             "text": {"type": "string", "description": "The complete new text."}})},
+        {"name": "append_document",
+         "description": "Add text on a new line at the end of a document, creating it if "
+                        "it does not exist. Good for logs.",
+         "input_schema": _object({
+             "name": _NAME_PROPERTY,
+             "text": {"type": "string", "description": "The text to add."}})},
+        {"name": "delete_document",
+         "description": "Delete one of your documents.",
+         "input_schema": _object({"name": _NAME_PROPERTY})},
+        {"name": "past_turn",
+         "description": "Show what your briefing told you about an earlier turn: its "
+                        "events, your rejected orders and the messages.",
+         "input_schema": _object({
+             "turn": {"type": "integer",
+                      "description": "A turn already played, from 1 to last turn."}})},
+    ]
+
+
+def tool_specs(fog: bool) -> list[dict]:
+    """``[{"name", "description", "input_schema"}]`` in ``TOOL_NAMES`` order,
+    the same on every call (a fresh copy each time)."""
+    specs = copy.deepcopy(_specs_without_orders())   # the name schema is shared within
+    specs.append({
+        "name": "submit_orders",
+        "description": "Send your orders for this turn and end your turn. Takes the orders "
+                       "object described under ORDERS FORMAT. Call it exactly once, last.",
+        "input_schema": copy.deepcopy(orders_schema(bool(fog))),
+    })
+    return specs
+
+
+@dataclass
+class ToolOutcome:
+    text: str                    # what goes back to the model
+    is_error: bool = False
+    orders: dict | None = None   # set only by a successful submit_orders
+
+
+def _quoted(name: str) -> str:
+    return f'"{name}"'
+
+
+def _shown(value: object) -> str:
+    """A short, printable rendering of something the model sent."""
+    text = value if isinstance(value, str) else repr(value)
+    text = text if len(text) <= _SHOW_CHARS else text[:_SHOW_CHARS] + "..."
+    return "".join(ch if ch.isprintable() else "?" for ch in text)
+
+
+def _kind(value: object) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true/false"
+    if isinstance(value, (int, float)):
+        return "a number"
+    if isinstance(value, str):
+        return "a string"
+    if isinstance(value, (list, tuple)):
+        return "a list"
+    if isinstance(value, dict):
+        return "an object"
+    return "an unsupported value"
+
+
+class _BadCall(Exception):
+    """A call the model can fix; the message is the reason."""
+
+
+class ToolSession:
+    """One turn's tool calls, on a working copy of the nation's documents."""
+
+    _ARGS = {
+        "read_document": ("name",),
+        "write_document": ("name", "text"),
+        "append_document": ("name", "text"),
+        "delete_document": ("name",),
+        "past_turn": ("turn",),
+    }
+
+    def __init__(self, briefing: Briefing):
+        self._turn = briefing.turn
+        self._history = getattr(briefing, "history", None)
+        static = briefing.static if isinstance(briefing.static, dict) else {}
+        self._limits = (self._limit(static.get("doc_max_count"), DEFAULT_DOC_MAX_COUNT),
+                        self._limit(static.get("doc_max_chars"), DEFAULT_DOC_MAX_CHARS))
+        stored = getattr(briefing, "documents", None)
+        stored = stored if isinstance(stored, dict) else {}
+        self._original: dict[str, str] = {}
+        self._written: dict[str, int] = {}
+        for name in sorted(n for n in stored if isinstance(n, str)):
+            entry = stored[name]
+            if isinstance(entry, dict) and isinstance(entry.get("text"), str):
+                self._original[name] = entry["text"]
+                written = entry.get("written_turn")
+                if isinstance(written, int) and not isinstance(written, bool):
+                    self._written[name] = written
+        self._docs = dict(self._original)
+        self._log: list[dict] = []
+
+    @staticmethod
+    def _limit(value: object, default: int) -> int:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            return default
+        return value
+
+    # -- public -----------------------------------------------------------
+
+    def call(self, name: str, args: object) -> ToolOutcome:
+        """Run one tool call. Never raises."""
+        try:
+            entry = self._log_entry(name, args)
+        except Exception:                    # e.g. a name whose repr fails
+            entry = {"tool": "?"}
+        self._log.append(entry)
+        try:
+            outcome = self._call(name, args)
+        except _BadCall as exc:
+            outcome = ToolOutcome(text=f"Error: {exc}", is_error=True)
+        except ValueError as exc:            # a workspace rule: its sentence is for the model
+            outcome = ToolOutcome(text=f"Error: {exc}.", is_error=True)
+        except Exception as exc:             # a bug here must not end the turn
+            outcome = ToolOutcome(
+                text=f"Error: the tool failed ({type(exc).__name__}); try something else.",
+                is_error=True)
+        if outcome.is_error:
+            entry["error"] = True
+        return outcome
+
+    def documents(self) -> dict[str, str] | None:
+        """The working copy as ``{name: text}`` sorted by name, or None if it
+        is the same as at the start of the turn."""
+        if self._docs == self._original:
+            return None
+        return {name: self._docs[name] for name in sorted(self._docs)}
+
+    def log(self) -> list[dict]:
+        return [dict(entry) for entry in self._log]
+
+    # -- the tools ----------------------------------------------------------
+
+    @staticmethod
+    def _log_entry(name: object, args: object) -> dict:
+        if isinstance(name, str) and name in TOOL_NAMES:
+            entry: dict = {"tool": name}
+        else:
+            text = name if isinstance(name, str) else repr(name)
+            entry = {"tool": text[:_LOG_CHARS]}
+            return entry
+        if isinstance(args, dict):
+            if name in ("read_document", "write_document", "append_document",
+                        "delete_document") and isinstance(args.get("name"), str):
+                entry["name"] = args["name"][:_LOG_CHARS]
+            elif name == "past_turn":
+                turn = args.get("turn")
+                if isinstance(turn, int) and not isinstance(turn, bool):
+                    entry["turn"] = turn
+        return entry
+
+    def _call(self, name: object, args: object) -> ToolOutcome:
+        if not isinstance(name, str) or name not in TOOL_NAMES:
+            raise _BadCall(f"there is no tool named {_shown(name)}. The tools are: "
+                           + ", ".join(TOOL_NAMES) + ".")
+        if name == "submit_orders":
+            if not isinstance(args, dict):
+                raise _BadCall(f"submit_orders takes the orders object, got {_kind(args)}.")
+            return ToolOutcome(text="Orders received. Your turn is over.", orders=args)
+        self._check_args(name, args)
+        return getattr(self, f"_{name}")(args)
+
+    def _check_args(self, tool: str, args: object) -> None:
+        wanted = self._ARGS[tool]
+        listed = ", ".join(wanted)
+        if not isinstance(args, dict):
+            raise _BadCall(f"{tool} takes an object with {listed}; got {_kind(args)}.")
+        extra = sorted(_shown(key) for key in args if key not in wanted)
+        if extra:
+            raise _BadCall(f"{tool} takes only {listed}; remove {', '.join(extra)}.")
+        missing = [key for key in wanted if key not in args]
+        if missing:
+            raise _BadCall(f"{tool} needs {', '.join(missing)}.")
+        for key in wanted:
+            value = args[key]
+            if key == "turn":
+                if isinstance(value, bool) or not isinstance(value, int):
+                    raise _BadCall(f"turn must be a whole number, got {_kind(value)}.")
+            elif not isinstance(value, str):
+                raise _BadCall(f"{key} must be a string, got {_kind(value)}.")
+
+    def _count(self) -> str:
+        return f"You have {len(self._docs)} of {self._limits[0]} documents."
+
+    def _read_document(self, args: dict) -> ToolOutcome:
+        name = check_name(args["name"])
+        if name not in self._docs:
+            names = ", ".join(_quoted(n) for n in sorted(self._docs)) or "none"
+            raise _BadCall(f"you have no document named {_quoted(name)}. "
+                           f"Your documents: {names}.")
+        text = self._docs[name]
+        written = self._written.get(name)
+        when = ("written earlier this turn" if written == self._turn
+                else f"last written on turn {written}" if written is not None
+                else "of unknown date")
+        return ToolOutcome(
+            text=f"Your own note {_quoted(name)}, {when} ({len(text):,} of "
+                 f"{self._limits[1]:,} characters):\n" + (text if text else "(empty)"))
+
+    def _write_document(self, args: dict) -> ToolOutcome:
+        name = check_name(args["name"])
+        existed = name in self._docs
+        self._docs = apply_write(self._docs, name, args["text"], self._limits)
+        self._written[name] = self._turn
+        verb = "Replaced" if existed else "Created"
+        return ToolOutcome(text=f"{verb} {_quoted(name)} ({len(self._docs[name]):,} of "
+                                f"{self._limits[1]:,} characters). {self._count()}")
+
+    def _append_document(self, args: dict) -> ToolOutcome:
+        name = check_name(args["name"])
+        existed = name in self._docs
+        self._docs = apply_append(self._docs, name, args["text"], self._limits)
+        self._written[name] = self._turn
+        verb = "Added to" if existed else "Created"
+        return ToolOutcome(text=f"{verb} {_quoted(name)} (now {len(self._docs[name]):,} of "
+                                f"{self._limits[1]:,} characters). {self._count()}")
+
+    def _delete_document(self, args: dict) -> ToolOutcome:
+        name = check_name(args["name"])
+        self._docs = apply_delete(self._docs, name)
+        self._written.pop(name, None)
+        return ToolOutcome(text=f"Deleted {_quoted(name)}. {self._count()}")
+
+    def _past_turn(self, args: dict) -> ToolOutcome:
+        turn = args["turn"]
+        last = self._turn - 1
+        if last < 1:
+            raise _BadCall("no turn has been played yet, so there is no past turn to show.")
+        allowed = "turn 1" if last == 1 else f"turns 1 to {last}"
+        if not 1 <= turn <= last:
+            raise _BadCall(f"turn {turn} has not been played or is out of range; you can ask "
+                           f"for {allowed}.")
+        text = None
+        if callable(self._history):
+            try:
+                text = self._history(turn)
+            except Exception:
+                text = None
+        if not isinstance(text, str):
+            raise _BadCall(f"the record of turn {turn} is not available; you can ask for "
+                           f"{allowed}.")
+        return ToolOutcome(text=text)

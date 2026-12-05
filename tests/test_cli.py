@@ -51,8 +51,9 @@ def test_run_plays_a_scripted_game_and_reports_it(tmp_path, capsys):
     manifest = run_dir.read_manifest()
     assert manifest["status"] == "finished"
     assert manifest["run_id"] == "seed3-aggressor-vs-balanced"
-    # Fog of war is on unless --no-fog is given (contracts 6.9, phase 2).
-    assert manifest["settings"] == Settings(seed=3, max_turns=6, fog=True).to_dict()
+    # Fog of war is on unless --no-fog is given (contracts 6.9, phase 2), and
+    # memory unless --no-memory is given (contracts 8.3, phase 3).
+    assert manifest["settings"] == Settings(seed=3, max_turns=6, fog=True, memory=True).to_dict()
     # --a leads the map's first nation, --b the second.
     game_map = run_dir.load_map()
     assert game_map.to_dict() == generate_map(3, 10).to_dict()
@@ -824,16 +825,18 @@ def test_run_plays_with_fog_unless_told_not_to(tmp_path, capsys):
     out, _ = capsys.readouterr()
     assert out.splitlines()[0].endswith("up to 6 turns, no fog")
     clear = RunDir(runs / "clear")
-    assert clear.read_manifest()["settings"] == Settings(seed=3, max_turns=6).to_dict()
+    assert clear.read_manifest()["settings"] == Settings(seed=3, max_turns=6,
+                                                         memory=True).to_dict()
     for path in sorted(clear.turns_path.iterdir()):
         turn = read_json(path)
         assert turn["beliefs"] == {} and "messages" not in turn["record"]
 
 
 def test_no_fog_plays_the_phase_1_game(tmp_path, capsys):
-    """--no-fog writes the same turn files as a run made with fog off in code."""
+    """--no-fog (with --no-memory) writes the same turn files as a run made
+    with fog and memory off in code."""
     runs = tmp_path / "runs"
-    assert main(run_args(runs, "--run-id", "clear", "--no-fog", "--quiet")) == 0
+    assert main(run_args(runs, "--run-id", "clear", "--no-fog", "--no-memory", "--quiet")) == 0
     capsys.readouterr()
     game_map = generate_map(3, 10)
     specs = {game_map.nations[0].id: {"kind": "scripted", "strategy": "aggressor"},
@@ -859,3 +862,78 @@ def test_resume_keeps_the_stored_fog_setting(tmp_path, capsys, fog):
     last = run_dir.read_turn(manifest["latest_turn"])
     assert bool(last["beliefs"]) is fog
     assert ("messages" in last["record"]) is fog
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: memory on the command line (contracts 8.3)
+# ---------------------------------------------------------------------------
+
+def test_run_plays_with_memory_unless_told_not_to(tmp_path, capsys):
+    runs = tmp_path / "runs"
+    assert main(run_args(runs, "--run-id", "kept")) == 0
+    out, _ = capsys.readouterr()
+    assert "memory" not in out.splitlines()[0]
+    kept = RunDir(runs / "kept")
+    assert kept.read_manifest()["settings"]["memory"] is True
+    for path in sorted(kept.turns_path.iterdir()):
+        turn = read_json(path)
+        assert sorted(turn["workspaces"]) == [A, B]
+        for entry in turn["record"]["leaders"].values():
+            assert entry["steps"] == 0 and entry["tool_calls"] == []
+
+    assert main(run_args(runs, "--run-id", "forgetful", "--no-memory")) == 0
+    out, _ = capsys.readouterr()
+    assert out.splitlines()[0].endswith("up to 6 turns, fog of war, no memory")
+    forgetful = RunDir(runs / "forgetful")
+    assert "memory" not in forgetful.read_manifest()["settings"]
+    for path in sorted(forgetful.turns_path.iterdir()):
+        turn = read_json(path)
+        assert "workspaces" not in turn
+        assert all("steps" not in e for e in turn["record"]["leaders"].values())
+
+
+def test_no_memory_plays_the_phase_2_game(tmp_path, capsys):
+    """--no-memory writes the same turn files as a fogged run made in code."""
+    runs = tmp_path / "runs"
+    assert main(run_args(runs, "--run-id", "fog", "--no-memory", "--quiet")) == 0
+    capsys.readouterr()
+    game_map = generate_map(3, 10)
+    specs = {game_map.nations[0].id: {"kind": "scripted", "strategy": "aggressor"},
+             game_map.nations[1].id: {"kind": "scripted", "strategy": "balanced"}}
+    direct = create_run(tmp_path / "direct", "game", game_map, load_default_catalog(),
+                        Settings(seed=3, max_turns=6, fog=True), specs)
+    run_game(direct, {n: make_leader(s, n, 3) for n, s in specs.items()})
+    names = [path.name for path in sorted(direct.turns_path.iterdir())]
+    played = RunDir(runs / "fog")
+    assert [path.name for path in sorted(played.turns_path.iterdir())] == names
+    for name in names:
+        assert (played.turns_path / name).read_bytes() == (direct.turns_path / name).read_bytes()
+
+
+@pytest.mark.parametrize("memory", [True, False])
+def test_resume_keeps_the_stored_memory_setting(tmp_path, capsys, memory):
+    game_map = generate_map(3, 10)
+    specs = {A: {"kind": "scripted", "strategy": "balanced"},
+             B: {"kind": "scripted", "strategy": "aggressor"}}
+    run_dir = create_run(tmp_path, "paused", game_map, load_default_catalog(),
+                         Settings(seed=3, max_turns=12, fog=True, memory=memory), specs)
+
+    def stop(turn):
+        if turn["turn"] == 2:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_game(run_dir, {n: make_leader(s, n, 3) for n, s in specs.items()}, on_turn=stop)
+    assert main(["resume", "paused", "--runs-dir", str(tmp_path)]) == 0
+    out, _ = capsys.readouterr()
+    assert ("no memory" in out.splitlines()[0]) is not memory
+    manifest = run_dir.read_manifest()
+    assert manifest["settings"].get("memory", False) is memory
+    last = run_dir.read_turn(manifest["latest_turn"])
+    assert ("workspaces" in last) is memory
+
+
+def test_help_mentions_no_memory(capsys):
+    assert main(["run", "--help"]) == 0
+    out, _ = capsys.readouterr()
+    assert "--no-memory" in out and "memory" in out and out.isascii()

@@ -278,6 +278,8 @@ def test_default_catalog_has_the_contract_values():
         "recon_per_turn": 1,
         "recon_radius": 1,
         "memory_turns": 6,
+        "doc_max_count": 8,
+        "doc_max_chars": 2000,
     }
     assert {uid: u.sight for uid, u in catalog.units.items()} == {
         "infantry": 1, "cavalry": 2, "artillery": 1, "tank": 1}
@@ -562,7 +564,7 @@ def phase1_catalog_dict() -> dict:
     data = load_default_catalog().to_dict()
     for record in data["units"].values():
         del record["sight"]
-    for key in model.PHASE2_RULE_DEFAULTS:
+    for key in (*model.PHASE2_RULE_DEFAULTS, *model.PHASE3_RULE_DEFAULTS):
         del data["rules"][key]
     return data
 
@@ -624,3 +626,38 @@ def test_settings_fog():
         Settings.from_dict({"seed": 1, "fog": "yes"})
     with pytest.raises(ValueError, match="fog"):
         Settings.from_dict({"seed": 1, "fog": 1})
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: memory setting and document limits (contracts 8.3)
+# ---------------------------------------------------------------------------
+
+def test_settings_memory():
+    assert Settings(seed=1).memory is False
+    assert "memory" not in Settings(seed=1).to_dict()         # phase 2's manifest exactly
+    assert Settings(seed=1, memory=True).to_dict()["memory"] is True
+    on = Settings(seed=1, fog=True, memory=True)
+    assert Settings.from_dict(on.to_dict()) == on
+    assert Settings.from_dict({"seed": 1}).memory is False
+    assert Settings.from_dict({"seed": 1, "memory": False}).memory is False
+    with pytest.raises(ValueError, match="memory"):
+        Settings.from_dict({"seed": 1, "memory": 1})
+
+
+def test_document_limits_are_catalog_rules_with_defaults():
+    catalog = load_default_catalog()
+    assert (catalog.rule("doc_max_count"), catalog.rule("doc_max_chars")) == (8, 2000)
+    older = Catalog.from_dict(phase1_catalog_dict())
+    assert "doc_max_count" not in older.rules                 # defaults are not injected
+    assert {key: older.rule(key) for key in model.PHASE3_RULE_DEFAULTS} == {
+        "doc_max_count": 8, "doc_max_chars": 2000}
+    assert Catalog.from_dict(older.to_dict()) == older       # round-trips unchanged
+
+
+@pytest.mark.parametrize("key", ["doc_max_count", "doc_max_chars"])
+@pytest.mark.parametrize("value", [0, -1, 2.5, True, "8"])
+def test_document_limits_must_be_whole_numbers_of_one_or_more(key, value):
+    data = load_default_catalog().to_dict()
+    data["rules"][key] = value
+    with pytest.raises(ValueError, match=key):
+        Catalog.from_dict(data)

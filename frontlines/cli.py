@@ -22,8 +22,11 @@ with 1. Either way the reason is printed.
 The cost limit of a run is kept in its manifest: ``resume`` uses it unless
 ``--max-cost`` gives another.
 
-``run`` plays with fog of war (phase 2) unless ``--no-fog`` is given.
-``resume`` keeps the fog setting stored in the run's manifest.
+``run`` plays with fog of war (phase 2) unless ``--no-fog`` is given, and
+with memory (phase 3: documents kept across turns, AI leaders play a short
+tool loop) unless ``--no-memory`` is given. ``resume`` keeps the fog and
+memory settings stored in the run's manifest. The first line printed names
+"no memory" only when memory is off.
 """
 
 from __future__ import annotations
@@ -409,7 +412,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
         except ValueError as exc:
             raise CliError(f"cannot generate a map: {exc}") from None
     settings = Settings(seed=args.seed, max_turns=args.turns, unit_cap=args.unit_cap,
-                        deadline_s=float(deadline), fog=not args.no_fog)
+                        deadline_s=float(deadline), fog=not args.no_fog,
+                        memory=not args.no_memory)
     first, second = game_map.nations[0], game_map.nations[1]
     specs = {first.id: spec_a, second.id: spec_b}
     leaders = _make_leaders(specs, args.seed)
@@ -439,6 +443,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
              f"{second.name} ({_spec_text(spec_b)}), map {game_map.name!r} with "
              f"{len(game_map.regions)} regions, up to {args.turns} turns, "
              + ("fog of war" if settings.fog else "no fog")
+             + ("" if settings.memory else ", no memory")
              + (f", cost limit {_money(args.max_cost)}" if args.max_cost is not None else "")
              + (f", deadline {deadline:g}s a turn (the default with a local model)"
                 if local and args.deadline is None else ""))
@@ -481,8 +486,9 @@ def _cmd_resume(args: argparse.Namespace) -> int:
         if max_cost is not None:
             limit = f", cost limit {_money(max_cost)}" + (" kept from before" if kept else "")
         fog = ", fog of war" if settings.fog else ", no fog"
+        memory = "" if settings.memory else ", no memory"
         _say(f"Resuming run {args.run_id} after turn {latest} "
-             f"(up to {settings.max_turns} turns{fog}{limit})")
+             f"(up to {settings.max_turns} turns{fog}{memory}{limit})")
     return _play(run_dir, runs_dir, leaders, max_cost, args.quiet)
 
 
@@ -520,7 +526,11 @@ def build_parser() -> argparse.ArgumentParser:
         prog=_PROG, description="Frontlines: a turn-based war run by AI leaders.")
     commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
 
-    run = commands.add_parser("run", help="play a new game")
+    run = commands.add_parser(
+        "run", help="play a new game",
+        description="Play a new game. Fog of war and memory (documents each nation keeps "
+                    "across turns, used by AI leaders through tools) are on unless "
+                    "--no-fog or --no-memory is given.")
     run.add_argument("--seed", type=int, required=True, help="seed for the map and the battles")
     run.add_argument("--a", required=True, metavar="SPEC",
                      help="leader of the map's first nation: scripted:<strategy> "
@@ -546,10 +556,16 @@ def build_parser() -> argparse.ArgumentParser:
                           "(kept with the run and used again by resume)")
     run.add_argument("--no-fog", action="store_true",
                      help="play without fog of war: both sides see everything (phase 1 rules)")
+    run.add_argument("--no-memory", action="store_true",
+                     help="play without memory: no documents kept across turns, and AI "
+                          "leaders make one call a turn (phase 2 rules)")
     run.add_argument("--quiet", action="store_true", help="do not print a line per turn")
     run.set_defaults(handler=_cmd_run)
 
-    resume = commands.add_parser("resume", help="continue a part-played or aborted game")
+    resume = commands.add_parser(
+        "resume", help="continue a part-played or aborted game",
+        description="Continue a part-played or aborted game with the settings it was "
+                    "started with (fog, memory, leaders).")
     resume.add_argument("run_id", metavar="RUN_ID")
     resume.add_argument("--runs-dir", default="runs", metavar="DIR")
     resume.add_argument("--max-cost", type=float, metavar="USD",

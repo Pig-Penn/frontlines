@@ -659,3 +659,29 @@ def test_write_turn_with_beliefs(tmp_path):
     run_dir.write_turn(state, None)
     assert path.read_bytes() == plain
     assert run_dir.read_turn(0)["beliefs"] == {}
+
+
+# --- phase 3: workspaces (contracts 8.2) -------------------------------------
+
+def test_make_turn_file_writes_workspaces_only_when_given():
+    state = sample_state()
+    assert "workspaces" not in make_turn_file(state, None)
+    assert "workspaces" not in make_turn_file(state, None, {"x": {}})
+    workspaces = {"ardenia": {"plan": {"text": "go", "written_turn": 1}}, "valmark": {}}
+    made = make_turn_file(state, None, None, workspaces)
+    assert made["workspaces"] == workspaces and made["beliefs"] == {}
+    workspaces["ardenia"]["plan"]["text"] = "changed"
+    assert made["workspaces"]["ardenia"]["plan"]["text"] == "go"      # a copy
+    assert make_turn_file(state, None, workspaces={})["workspaces"] == {}
+
+
+def test_write_turn_round_trips_workspaces(tmp_path):
+    game_map, catalog = make_fixture.build_map(), load_default_catalog()
+    run_dir = RunDir.create(tmp_path, "mem", game_map, catalog, manifest_for("mem"))
+    state = sample_state()
+    workspaces = {"ardenia": {"nötes": {"text": "line 1\nline 2 — \"q\"",
+                                             "written_turn": 3}}, "valmark": {}}
+    run_dir.write_turn(state, None, None, workspaces)
+    assert run_dir.read_turn(0)["workspaces"] == workspaces
+    run_dir.write_turn(state, None)
+    assert "workspaces" not in run_dir.read_turn(0)

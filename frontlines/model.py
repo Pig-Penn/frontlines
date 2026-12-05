@@ -20,6 +20,14 @@ Phase 2 (contracts section 7) adds three things here, each read so that phase
   (production points are whole numbers, so a recon cost must be too).
 - ``Settings.fog`` (default False). ``Settings.to_dict`` writes it only when
   it is true, so a fog-off manifest is byte-identical to phase 1's.
+
+Phase 3 (contracts section 8) adds, in the same way:
+
+- The document limits ``doc_max_count`` and ``doc_max_chars``
+  (``PHASE3_RULE_DEFAULTS``, from ``workspace.py``): optional, read with
+  ``Catalog.rule``, whole numbers of 1 or more when present.
+- ``Settings.memory`` (default False), written only when true, so a manifest
+  without it reads as memory off and a memory-off manifest is phase 2's.
 """
 
 from __future__ import annotations
@@ -31,6 +39,8 @@ import random
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
+
+from .workspace import DEFAULT_DOC_MAX_CHARS, DEFAULT_DOC_MAX_COUNT
 
 MAP_FORMAT = "frontlines.map"
 CATALOG_FORMAT = "frontlines.catalog"
@@ -58,6 +68,12 @@ PHASE2_RULE_DEFAULTS = {
     "recon_per_turn": 1,
     "recon_radius": 1,
     "memory_turns": 6,
+}
+
+# Phase 3's rules (contracts 8.1, 8.3): optional, with these defaults.
+PHASE3_RULE_DEFAULTS = {
+    "doc_max_count": DEFAULT_DOC_MAX_COUNT,
+    "doc_max_chars": DEFAULT_DOC_MAX_CHARS,
 }
 
 _UNIT_ID = re.compile(r"u([0-9]+)")
@@ -528,12 +544,15 @@ class Catalog:
         }
 
     def rule(self, key: str):
-        """A rule's value. Phase 2's rules fall back to their defaults
-        (``PHASE2_RULE_DEFAULTS``) when this catalog does not define them."""
+        """A rule's value. Phase 2's and phase 3's rules fall back to their
+        defaults (``PHASE2_RULE_DEFAULTS``, ``PHASE3_RULE_DEFAULTS``) when this
+        catalog does not define them."""
         if key in self.rules:
             return self.rules[key]
         if key in PHASE2_RULE_DEFAULTS:
             return PHASE2_RULE_DEFAULTS[key]
+        if key in PHASE3_RULE_DEFAULTS:
+            return PHASE3_RULE_DEFAULTS[key]
         raise KeyError(f"the catalog has no rule '{key}'")
 
     @classmethod
@@ -570,6 +589,9 @@ class Catalog:
         for key in PHASE2_RULE_DEFAULTS:
             if key in rules:
                 _int(rules[key], f"rule '{key}'", 0)
+        for key in PHASE3_RULE_DEFAULTS:
+            if key in rules:
+                _int(rules[key], f"rule '{key}'", 1)
         return cls(units=units, terrain=terrain, rules=rules)
 
 
@@ -587,6 +609,7 @@ class Settings:
     starting_points: int = 20
     deadline_s: float = 120.0
     fog: bool = False         # phase 2: fog of war, recon and messages
+    memory: bool = False      # phase 3: documents kept across turns, the tool loop
 
     def to_dict(self) -> dict:
         data = {
@@ -601,6 +624,9 @@ class Settings:
         # Written only when on, so a fog-off manifest is phase 1's, byte for byte.
         if self.fog:
             data["fog"] = True
+        # The same for memory: a memory-off manifest is phase 2's.
+        if self.memory:
+            data["memory"] = True
         return data
 
     @classmethod
@@ -626,6 +652,8 @@ class Settings:
             settings.deadline_s = _num(data["deadline_s"], "settings deadline_s", 0)
         if "fog" in data:
             settings.fog = _bool(data["fog"], "settings fog")
+        if "memory" in data:
+            settings.memory = _bool(data["memory"], "settings memory")
         return settings
 
 

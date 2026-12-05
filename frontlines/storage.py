@@ -1,7 +1,9 @@
 """Reading and writing the files of a run (docs/contracts.md sections 1, 3, 6.3).
 
 A turn file's ``beliefs`` (phase 2, section 7.5) is written as given; ``None``
-writes ``{}``, which is what every fog-off turn file holds.
+writes ``{}``, which is what every fog-off turn file holds. Its
+``workspaces`` (phase 3, section 8.2) is written as given, and ``None`` writes
+no key at all, so a memory-off turn file is phase 2's.
 """
 
 from __future__ import annotations
@@ -86,12 +88,14 @@ def empty_record(nation_ids: list[str]) -> dict:
 
 
 def make_turn_file(state: GameState, record: dict | None,
-                   beliefs: dict | None = None) -> dict:
+                   beliefs: dict | None = None,
+                   workspaces: dict | None = None) -> dict:
     """The contents of the turn file for ``state`` (contracts 3.4). With no
-    record, an empty one is used; with no beliefs, ``{}``."""
+    record, an empty one is used; with no beliefs, ``{}``; with no
+    workspaces, no ``workspaces`` key."""
     if record is None:
         record = empty_record(sorted(state.nations))
-    return {
+    data = {
         "format": TURN_FORMAT,
         "version": FORMAT_VERSION,
         "turn": state.turn,
@@ -100,6 +104,9 @@ def make_turn_file(state: GameState, record: dict | None,
         "record": record,
         "beliefs": {} if beliefs is None else copy.deepcopy(beliefs),
     }
+    if workspaces is not None:
+        data["workspaces"] = copy.deepcopy(workspaces)
+    return data
 
 
 class RunDir:
@@ -153,11 +160,12 @@ class RunDir:
         return manifest
 
     def write_turn(self, state: GameState, record: dict | None,
-                   beliefs: dict | None = None) -> None:
+                   beliefs: dict | None = None,
+                   workspaces: dict | None = None) -> None:
         """Write the turn file for ``state.turn``."""
         self.turns_path.mkdir(parents=True, exist_ok=True)
         atomic_write_json(self.turn_path(state.turn),
-                          make_turn_file(state, record, beliefs))
+                          make_turn_file(state, record, beliefs, workspaces))
 
     def read_turn(self, turn: int) -> dict:
         """The whole turn file as a dict. Its ``state`` loads with
