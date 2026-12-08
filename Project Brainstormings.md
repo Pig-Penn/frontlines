@@ -393,9 +393,9 @@ Settled by the coordinator on 2026-12-08, except the first, which changed an app
 
   - **Chosen: a grant of 20 points a turn, all to the field with the largest allocation** (ties to the field with the most progress, then by id). It does not grow with land, so it does not favour the side that is ahead. It did not disturb the war: at most 1 of 18 results changed on any calendar, and units built stayed within 4% of today's. A default 1918 game at 1 month a turn stays slow, as the design doc intends.
   - **As built,** the same 72 scripted games gave 30 / 30 / 5, 88 / 21 / 34, 37 / 7 / 22 and 106 / 7 / 70: the experiment's grant of 20, with more level 2s (84 against 61), because the points stay in one field.
-  - It also answers the local model's even spread, by giving one field the whole grant.
+  - **Local model** (`runs/grant-demo`, 2026-12-08: `qwen3.5:9b` mirror, 15 turns from 1930-01 at 6 months a turn, seed 42, a draw): both sides reached a level, against one level in the phase 5 demo on the same settings. Valmark paid for artillery and got it on turn 7. Ardenia cleared its allocation and still got infantry 1 on turn 12, almost all from the grant. Neither built a new unit type: all 23 units built were infantry, and Ardenia ended with 349 points unspent. This time neither leader spread its points over every field, so whether the grant helps that habit is still untested.
   - **What it does not fix:** no scripted game bombed under any option, and new types stay a small share of what is built (at most 5% on any calendar at grant 20), partly because cities are full when a level arrives.
-- **`qwen3.5:9b` spreads its research over every field:** no prompt change now. The grant rule above would handle it better than more text.
+- **`qwen3.5:9b` spreads its research over every field:** no prompt change now. The grant rule above should handle it better than more text (not yet seen in a game).
 - **Claude's strict schema and `research`:** still unchecked. This machine has no Anthropic credentials (checked 2026-12-08). It is checked in the first approved live Haiku run.
 - **A bomber learns the ids of the units it hit:** kept, as a damage report.
 - **Briefing budget:** stays at 400 tokens for the phase (398 used), so there is no longer research example. The grant's one sentence later took it to 415.
