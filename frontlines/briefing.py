@@ -220,6 +220,41 @@ to both nations, fog on or off; the RECON REPORT covers each mission's
 for turn k+1 (rejections, events, and with fog the recon report and the
 messages) from turn file k, through the same view and the same rendering
 code, under a heading naming turn k and its date.
+
+The naval step (contracts 15.7, 15.8), only with navy in play
+(``naval.uses_navy``); otherwise both texts and both dicts are exactly phase
+5's, whether or not the map has sea zones. ``static`` gains, last: ``navy``
+(``True``), ``ship_types`` (``{id: {"name", "cost", "manpower", "oil",
+"steel" (with resources), "build_turns", "attack", "speed", "max_strength",
+"carries"}}`` by cost then id) and ``sea_zones`` (``{id: {"name",
+"neighbors", "coast"}}``); ``buildings["port"]`` has ``coastal: True`` (no
+other building has the key) and ``rules`` gains ``landing_attack_mult`` and
+``ship_recovery``. ``situation`` gains, last:
+
+    my_ships      [{"id", "type", "zone", "strength", "max_strength",
+                    "order": {"type": "hold"} | {"type": "move", "target"}}],
+                  by ship id
+    enemy_ships   [{"id", "type", "zone", "strength", "max_strength",
+                    "seen_turn"}], by ship id: one list for the ships in view
+                  (seen_turn is turn - 1) and, with fog on, the remembered
+                  ones; with fog off all of them, in view
+    sea_control   {zone: nation id}, the controlled zones in view only
+    visible_zones the zones in view, sorted; all of them with fog off
+    ports         [{"region", "zones", "units", "places", "reach", "targets"}],
+                  this nation's ports: the zones beside it, its own units in
+                  the region (who can land), the places of its transports in
+                  those zones, the zones those can reach this turn (any coast
+                  there but the enemy capital can be landed on) and the enemy
+                  regions among them, {region: the zone the first transport
+                  that can would sail to, where an escort belongs}
+
+A ``recon_report`` entry for a sea zone has no regions or units, but ``ships``
+(the enemy ships there). ``build_queue`` entries may name a ship type. Naval
+events are filtered by ``_sea_event``; an own ``fleet_order_set`` is kept in
+the dict without a line. The texts gain the ships under UNIT TYPES, a SEA
+ZONES part after MAP (zones, then the rules), ``land`` and ``fleet`` in ORDERS
+FORMAT and a SEA part after YOUR UNITS. To pay for part of it, BUILDINGS and
+TERRAIN are written without padding and MAP lines without the word "borders".
 """
 
 from __future__ import annotations
@@ -233,6 +268,7 @@ from typing import Callable
 from .fog import event_radius, recon_coverage, update_beliefs
 from .model import (
     ECONOMY_RULE_DEFAULTS,
+    NAVAL_RULE_DEFAULTS,
     SUPPLY_RULE_DEFAULTS,
     TECH_RULE_DEFAULTS,
     Catalog,
@@ -243,9 +279,11 @@ from .model import (
     add_months,
     factory_production,
     region_manpower,
+    ship_sort_key,
     unit_sort_key,
     uses_resources,
 )
+from .naval import PORT, _landing_zone, is_transport, is_warship, uses_navy
 from .orders import MESSAGE_LIMIT
 from .supply import cut_off_all, uses_supply
 from .tech import next_price, production_pct, uses_tech
@@ -281,6 +319,12 @@ TECH_OWN_EVENTS = ("research_set", "research", "tech_breakthrough")
 # or off (its unit_destroyed events are public already).
 TECH_PUBLIC_EVENTS = ("bombing",)
 
+# The naval step (contracts 15.7), navy in play only: shown when they are this
+# nation's own. Of the enemy's, ``_sea_event`` lets through what is public or in
+# view; its orders and its cancelled landings never are, fog on or off.
+NAVAL_EVENTS = ("fleet_order_set", "ship_move", "sea_battle", "ship_sunk", "ship_retreat",
+                "landing", "landing_cancelled", "ship_built")
+
 # Phase 2 rules that the fogged static text needs (catalog defaults apply).
 FOG_RULES = ("memory_turns", "recon_cost", "recon_per_turn", "recon_radius")
 # River rules a map with rivers needs (contracts 9.3; catalog defaults apply).
@@ -298,9 +342,13 @@ TECH_RULES = tuple(sorted(TECH_RULE_DEFAULTS))
 # static["rules"] only when the catalog has aviation (stage A runs: never).
 AVIATION_RULES = ("bomb_cost", "bomb_range")
 AVIATION = "aviation"
+# The naval step's rules (contracts 15.2): in static["rules"] only with navy in
+# play, defaults filled in.
+NAVAL_RULES = tuple(sorted(NAVAL_RULE_DEFAULTS))
 # What capture does to a building, as the BUILDINGS table says it.
 _ON_CAPTURE_TEXT = {"destroy": "destroyed", "lose_level": "loses a level", "keep": "kept"}
-_COUNT_WORDS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}
+_COUNT_WORDS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight",
+                9: "nine"}
 
 # Caps on how much of last turn is printed (the dicts keep everything).
 _TEXT_REJECTIONS = 30
@@ -349,6 +397,8 @@ def build_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
         situation["cut_off"] = {nid: list(regions) for nid, regions in view["cut_off"].items()}
     if view["tech"] is not None:
         situation.update(_tech_situation(view, catalog))     # phase 5 (contracts 13.8)
+    if view["ships"] is not None:
+        situation.update(_naval_situation(view, game_map, catalog, nation_id))
     return Briefing(nation_id=nation_id, turn=state.turn + 1,
                     static=static, situation=situation,
                     documents=documents, history=history)
@@ -365,6 +415,8 @@ def past_turn_text(state: GameState, game_map: GameMap, catalog: Catalog,
     view = _nation_view(state, game_map, catalog, settings, nation_id, record, beliefs)
     static = _static_dict(game_map, catalog, settings, nation_id)
     situation = _situation_dict(view, game_map, catalog, settings, nation_id)
+    if view["ships"] is not None:
+        situation.update(_naval_situation(view, game_map, catalog, nation_id))
     turn = state.turn
     try:
         date = add_months(settings.start_date, (turn - 1) * settings.months_per_turn)
@@ -481,6 +533,19 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
         allocation = own_nation.research or {}
         view["research"] = {fid: allocation[fid] for fid in sorted(allocation)}
     view["enemy_tech_min"] = None
+    # The naval step (contracts 15.7, 15.8): ``ships`` is this nation's own,
+    # exactly, ``enemy_ships`` the enemy's as far as they are known (all of
+    # them with fog off, the beliefs' with fog on) and ``visible_zones`` the
+    # zones in view. Everything the briefing says about the sea comes from
+    # these three. All None without navy in play.
+    navy = uses_navy(settings) and state.ships is not None
+    view["ships"] = view["enemy_ships"] = view["visible_zones"] = None
+    if navy:
+        view["ships"] = [
+            {"id": ship.id, "type": ship.type, "zone": ship.zone, "strength": ship.strength,
+             "order": ship.order.to_dict()}
+            for ship in sorted(state.ships_of(nation_id), key=lambda s: ship_sort_key(s.id))]
+    attacks = _attacks_made(events) if navy else set()
     own_events = (OWN_DIGEST_EVENTS + ECONOMY_OWN_EVENTS + SUPPLY_OWN_EVENTS
                   + (TECH_OWN_EVENTS if tech_on else ()))
 
@@ -495,6 +560,13 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
                 if kinds and keep(rid)} if economy else {}
 
     if not settings.fog:
+        if navy:
+            view["visible_zones"] = set(game_map.sea_zones)
+            view["enemy_ships"] = [
+                {"id": ship.id, "type": ship.type, "zone": ship.zone,
+                 "strength": ship.strength, "seen_turn": state.turn}
+                for ship in sorted(state.ships.values(), key=lambda s: ship_sort_key(s.id))
+                if ship.nation != nation_id]
         units = [own_unit(u, u.nation == nation_id or SHOW_ENEMY_ORDERS)
                  for u in sorted(state.units.values(), key=lambda unit: unit_sort_key(unit.id))]
         nations = {}
@@ -510,7 +582,10 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
             events=[copy.deepcopy(e) for e in events
                     if e.get("type") in DIGEST_EVENTS + SUPPLY_PUBLIC_EVENTS
                     + (TECH_PUBLIC_EVENTS if tech_on else ())
-                    or (e.get("type") in own_events and e.get("nation") == nation_id)],
+                    or (e.get("type") in own_events and e.get("nation") == nation_id)
+                    or (navy and e.get("type") in NAVAL_EVENTS
+                        and (e.get("nation") == nation_id or e.get("type") not in
+                             ("fleet_order_set", "landing_cancelled")))],
             messages={"received": None, "sent": None},
             buildings=own_buildings(lambda rid: True),
         )
@@ -537,6 +612,17 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
                  "strength": e["strength"], "order": None}
                 for e in known if e["seen_turn"] == state.turn]
     last_seen = [copy.deepcopy(e) for e in known if e["seen_turn"] < state.turn]
+
+    if navy:
+        zones = entry.get("visible_zones")
+        view["visible_zones"] = ({z for z in zones if isinstance(z, str)}
+                                 if isinstance(zones, list) else set()) & set(game_map.sea_zones)
+        ships = entry.get("enemy_ships")
+        view["enemy_ships"] = sorted(
+            ({key: e[key] for key in ("id", "type", "zone", "strength", "seen_turn")}
+             for e in (ships if isinstance(ships, list) else [])
+             if _belief_entry_ok(e, "zone", ship_sort_key)),
+            key=lambda e: ship_sort_key(e["id"]))
 
     mine = [own_unit(u, True) for u in state.units_of(nation_id)]
     units = sorted(mine + seen_now, key=lambda u: unit_sort_key(u["id"]))
@@ -574,6 +660,12 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
     for event in events:
         if event.get("type") == "recon" and event.get("nation") == nation_id \
                 and isinstance(event.get("region"), str):
+            if navy and event["region"] in game_map.sea_zones:
+                # A mission over a sea zone shows that zone alone (15.7).
+                recon.append({"target": event["region"], "regions": [], "ships": [
+                    ship["id"] for ship in view["enemy_ships"]
+                    if ship["zone"] == event["region"] and ship["seen_turn"] == state.turn]})
+                continue
             covered = recon_coverage(game_map, catalog, [event["region"]],
                                      event_radius(event))
             recon.append({"target": event["region"],
@@ -610,6 +702,10 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
             digest.append(copy.deepcopy(event))
         elif tech_on and kind in TECH_PUBLIC_EVENTS:
             digest.append(copy.deepcopy(event))
+        elif navy and kind in NAVAL_EVENTS:
+            shown = _sea_event(event, own, visible, view["visible_zones"], attacks)
+            if shown is not None:
+                digest.append(shown)
 
     view["outcome"] = _fogged_outcome(view["outcome"])
     if view["tech"] is not None:
@@ -629,6 +725,38 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
         buildings=buildings, buildings_seen=buildings_seen,
     )
     return view
+
+
+def _sea_event(event: dict, own: bool, visible: set[str], zones: set[str],
+               attacks: set[tuple]) -> dict | None:
+    """What a nation is shown, under fog, of one naval event (contracts 15.7):
+    its own in full; every sea battle (both sides fought it) and every ship
+    sunk; of an enemy move or a new ship only one that ended in a zone in view;
+    of an enemy landing only an assault (a ferry behind the lines is a hidden
+    move). The enemy's orders and cancelled landings are never shown. A place
+    the nation cannot see now (where an enemy ship came from or fell back to,
+    the port that built it) is None, as a land retreat's ``to`` is."""
+    kind = event.get("type")
+    shown = copy.deepcopy(event)
+    if own or kind in ("sea_battle", "ship_sunk"):
+        return shown
+
+    def hide(key: str, seen: set[str]) -> None:
+        if not (isinstance(event.get(key), str) and event[key] in seen):
+            shown[key] = None
+
+    if kind == "ship_retreat":
+        hide("to", zones)
+        return shown
+    if kind == "ship_move":
+        hide("from", zones)
+        return shown if event.get("to") in zones else None
+    if kind == "ship_built":
+        hide("region", visible)
+        return shown if event.get("zone") in zones else None
+    if kind == "landing":
+        return shown if (event.get("nation"), event.get("to"), 1) in attacks else None
+    return None
 
 
 def _tech_minimums(entries: object, catalog: Catalog) -> dict:
@@ -660,19 +788,20 @@ def _building_entry_ok(entry: object) -> bool:
             and isinstance(seen_turn, int) and not isinstance(seen_turn, bool))
 
 
-def _belief_entry_ok(entry: object) -> bool:
-    """A readable ``beliefs.enemy_units`` entry. Others (only possible in a
+def _belief_entry_ok(entry: object, place: str = "region", sort_key=unit_sort_key) -> bool:
+    """A readable ``beliefs.enemy_units`` entry (or, with ``place`` "zone" and
+    ``ship_sort_key``, an ``enemy_ships`` one). Others (only possible in a
     hand-edited file) are skipped."""
     if not isinstance(entry, dict):
         return False
     unit_id, strength, seen_turn = entry.get("id"), entry.get("strength"), entry.get("seen_turn")
     if not (isinstance(unit_id, str) and isinstance(entry.get("type"), str)
-            and isinstance(entry.get("region"), str)
+            and isinstance(entry.get(place), str)
             and isinstance(strength, (int, float)) and not isinstance(strength, bool)
             and isinstance(seen_turn, int) and not isinstance(seen_turn, bool)):
         return False
     try:
-        unit_sort_key(unit_id)
+        sort_key(unit_id)
     except ValueError:
         return False
     return True
@@ -751,6 +880,12 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
             rules[key] = _whole(catalog.rule(key))
         else:
             rules.pop(key, None)       # contracts 13.8; a stage A run has no bomb rules
+    navy = uses_navy(settings)                          # the naval step (contracts 15.8)
+    for key in NAVAL_RULES:
+        if navy:
+            rules[key] = _whole(catalog.rule(key))
+        else:
+            rules.pop(key, None)
     if not rules.get("research_grant"):
         rules.pop("research_grant", None)      # runs begun before the grant (13.12)
     terrain = {
@@ -786,7 +921,8 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
                    "max_level": b.max_level, "on_capture": b.on_capture,
                    "production_per_level": b.production_per_level,
                    "defense_mult_per_level": b.defense_mult_per_level,
-                   **({"oil": b.oil, "steel": b.steel} if resources else {})}
+                   **({"oil": b.oil, "steel": b.steel} if resources else {}),
+                   **({"coastal": True} if navy and b.coastal else {})}
             for b in sorted(catalog.buildings.values(), key=lambda b: (b.cost, b.id))
         }
     if resources:
@@ -796,6 +932,19 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
     if tech:
         extra["tech"] = {"fields": {fid: catalog.tech[fid].to_dict()
                                     for fid in sorted(catalog.tech)}}
+    if navy:
+        extra["navy"] = True
+        extra["ship_types"] = {
+            s.id: {"name": s.name, "cost": s.cost, "manpower": s.manpower,
+                   **({"oil": s.oil, "steel": s.steel} if resources else {}),
+                   "build_turns": s.build_turns, "attack": s.attack, "speed": s.speed,
+                   "max_strength": s.max_strength, "carries": s.carries}
+            for s in sorted(catalog.ships.values(), key=lambda s: (s.cost, s.id))}
+        extra["sea_zones"] = {
+            zid: {"name": game_map.sea_zones[zid].name,
+                  "neighbors": sorted(game_map.sea_zones[zid].neighbors, key=_region_key),
+                  "coast": sorted(game_map.sea_zones[zid].coast, key=_region_key)}
+            for zid in sorted(game_map.sea_zones, key=_region_key)}
     return {
         "nation": nation_info(nation_id),
         "enemy": nation_info(enemy_id),
@@ -960,7 +1109,8 @@ def _situation_dict(view: dict, game_map: GameMap, catalog: Catalog,
         for e in view["last_seen"]]
     recon_report = [
         {"target": mission["target"], "regions": list(mission["regions"]),
-         "units": [u["id"] for u in enemy_units if u["region"] in mission["regions"]]}
+         "units": [u["id"] for u in enemy_units if u["region"] in mission["regions"]],
+         **({"ships": list(mission["ships"])} if "ships" in mission else {})}
         for mission in view["recon"]]
 
     return {
@@ -1027,6 +1177,70 @@ def _tech_situation(view: dict, catalog: Catalog) -> dict:
     }
 
 
+def _naval_situation(view: dict, game_map: GameMap, catalog: Catalog,
+                     nation_id: str) -> dict:
+    """The situation's naval keys (contracts 15.8), last; only with navy in
+    play. Built from the view alone: who controls a zone in view follows from
+    the warships this nation knows to be there now."""
+    enemy_id = game_map.enemy_of(nation_id)
+    enemy_capital = game_map.nation(enemy_id).capital
+    zones = view["visible_zones"]
+
+    def entry(ship: dict, **more) -> dict:
+        kind = catalog.ships.get(ship["type"])
+        return {"id": ship["id"], "type": ship["type"], "zone": ship["zone"],
+                "strength": ship["strength"],
+                "max_strength": kind.max_strength if kind is not None else None, **more}
+
+    warships: dict[str, set[str]] = {}
+    for nid, ships in ((nation_id, view["ships"]), (enemy_id, view["enemy_ships"])):
+        for ship in ships:
+            if (is_warship(catalog, ship["type"]) and ship["zone"] in zones
+                    and ship.get("seen_turn", view["turn"]) == view["turn"]):
+                warships.setdefault(ship["zone"], set()).add(nid)
+
+    ports = []
+    for rid in sorted(view["buildings"], key=_region_key):
+        if view["owners"].get(rid) != nation_id or not view["buildings"][rid].get(PORT):
+            continue
+        beside = game_map.zones_of(rid)
+        transports = [ship for ship in view["ships"] if ship["zone"] in beside
+                      and is_transport(catalog, ship["type"])]
+        targets = {}
+        for target in sorted(view["owners"], key=_region_key):
+            if view["owners"][target] != enemy_id or target == enemy_capital:
+                continue
+            for ship in transports:              # the first that can, as in plan_landing
+                zone = _landing_zone(game_map, ship["zone"], game_map.zones_of(target),
+                                     catalog.ships[ship["type"]].speed)
+                if zone is not None:
+                    targets[target] = zone
+                    break
+        ports.append({
+            "region": rid, "zones": beside,
+            "units": [u["id"] for u in view["units"]
+                      if u["nation"] == nation_id and u["region"] == rid],
+            "places": sum(catalog.ships[ship["type"]].carries for ship in transports),
+            "reach": sorted({zid for ship in transports for zid in game_map.sea_zones
+                             if _in_reach(game_map, catalog, ship, zid)}, key=_region_key),
+            "targets": targets})
+    return {
+        "my_ships": [entry(ship, order=ship["order"]) for ship in view["ships"]],
+        "enemy_ships": [entry(ship, seen_turn=ship["seen_turn"])
+                        for ship in view["enemy_ships"]],
+        "sea_control": {zid: min(warships[zid]) for zid in sorted(warships, key=_region_key)
+                        if len(warships[zid]) == 1},
+        "visible_zones": sorted(zones, key=_region_key),
+        "ports": ports,
+    }
+
+
+def _in_reach(game_map: GameMap, catalog: Catalog, ship: dict, zone_id: str) -> bool:
+    """Whether the ship can be in the zone this turn."""
+    path = game_map.zone_path(ship["zone"], zone_id)
+    return path is not None and len(path) <= catalog.ships[ship["type"]].speed
+
+
 # ---------------------------------------------------------------------------
 # Rendering helpers
 # ---------------------------------------------------------------------------
@@ -1084,6 +1298,7 @@ def _render_static(static: dict) -> str:
     buildings = static.get("buildings") or {}
     tech = static.get("tech")                       # phase 5: research
     aviation = _has_aviation(static)                # stage B: bombing
+    navy = bool(static.get("navy"))                 # the naval step
 
     def name_of(rid: str) -> str:
         return regions[rid]["name"] if rid in regions else rid
@@ -1112,7 +1327,8 @@ def _render_static(static: dict) -> str:
     add("HOW A TURN IS RESOLVED")
     add("Both leaders send orders at the same time without seeing each other's. Then, in "
         "this order: 1. orders are applied (new unit orders replace old ones; builds are "
-        "paid for and queued); 2. movement and combat; 3. recovery; 4. production; "
+        "paid for and queued); 2. " + ("ships, then land " if navy else "")
+        + "movement and combat; 3. recovery; 4. production; "
         "5. income; 6. victory check.")
     add("")
     add("ORDERS ARE STANDING")
@@ -1196,7 +1412,8 @@ def _render_static(static: dict) -> str:
     add("")
     add("BUILDING AND INCOME")
     paid = " (points, men, oil, steel)" if resources else " (points and men)"
-    add("- Builds are one-shot, only in cities you own. The full cost"
+    add("- Builds are one-shot, only in cities you own"
+        + (" (ships: your ports)" if navy else "") + ". The full cost"
         + (paid if economy else "") + " is paid when the order is accepted; "
         "unspent points carry over.")
     add("- A unit ordered on turn T appears in its city at the end of turn "
@@ -1225,7 +1442,7 @@ def _render_static(static: dict) -> str:
         if tech:
             add(_research_rule_line(rules, aviation))
         if aviation:
-            add(_bombing_rule_line(rules, fog))
+            add(_bombing_rule_line(rules, fog, navy))
     else:
         add(f"- Your living units plus queued builds can never exceed the unit cap of "
             f"{settings['unit_cap']}.")
@@ -1249,6 +1466,9 @@ def _render_static(static: dict) -> str:
             hidden = "men, oil and steel are" if static.get("resources") else "men are"
             lines.append(f"- Enemy {hidden} hidden; enemy buildings show where you see or "
                          "last saw them; enemy income counts only factories you know of.")
+        if navy:
+            add("- At sea you see only zones beside your ports or with your ships, and a zone "
+                "you send recon to.")
         add("")
     if memory:
         lines.extend(_memory_rules_lines(static))
@@ -1270,6 +1490,8 @@ def _render_static(static: dict) -> str:
         rows.append(row + [_n(info["max_strength"]), mults or "none"])
     if not tech:
         lines.extend(_table(rows))
+    if navy:
+        lines.extend(_ship_type_lines(static))
     add("")
     if economy:
         add("BUILDINGS")
@@ -1280,7 +1502,7 @@ def _render_static(static: dict) -> str:
                         + [_n(info["build_turns"]),
                            _n(info["max_level"]), _building_effect(kind, info),
                            _ON_CAPTURE_TEXT.get(info["on_capture"], str(info["on_capture"]))])
-        lines.extend(_table(rows))
+        lines.extend(_packed(rows) if navy else _table(rows))
         add("")
     if tech:
         lines.extend(_research_table_lines(tech, units, aviation))
@@ -1289,11 +1511,13 @@ def _render_static(static: dict) -> str:
     rows = [["terrain", "defense multiplier", "rough"]]
     for terrain_id, info in terrain.items():
         rows.append([terrain_id, _n(info["defense_mult"]), "yes" if info["rough"] else "no"])
-    lines.extend(_table(rows))
+    lines.extend(_packed(rows) if navy else _table(rows))
     add("")
 
     add(f"MAP: {len(regions)} regions. id name: terrain, production, capacity, city or "
         "capital; borders (neighboring regions)")
+    # With navy in play the word is in the heading only (about 85 tokens less).
+    borders_word = "" if navy else "borders "
     if economy:
         # Men per turn: the default for the region's kind, stated once, and
         # "men N" on the lines of regions that differ from it.
@@ -1313,16 +1537,19 @@ def _render_static(static: dict) -> str:
             parts.append("city")
         across = set(info.get("river_neighbors") or ())
         borders = " ".join(f"~{n}" if n in across else n for n in info["neighbors"])
-        add(f"{rid} {info['name']}: {', '.join(parts)}; borders {borders}"
+        add(f"{rid} {info['name']}: {', '.join(parts)}; {borders_word}{borders}"
             + (_deposit_text(info) if resources else ""))
     add("")
+    if navy:
+        lines.extend(_sea_lines(static))
+        add("")
 
     move_target = regions[me["capital"]]["neighbors"][0] if regions.get(me["capital"], {}).get(
         "neighbors") else me["capital"]
     cheapest = next(iter(units), "infantry")
     add("ORDERS FORMAT")
     keys = _COUNT_WORDS[3 + (2 if fog else 0) + (1 if economy else 0) + (1 if tech else 0)
-                        + (1 if aviation else 0)]
+                        + (1 if aviation else 0) + (1 if navy else 0)]
     if memory:
         add(f"The orders object you pass to submit_orders has exactly these {keys} keys "
             "(the ids here are only an example):")
@@ -1331,7 +1558,14 @@ def _render_static(static: dict) -> str:
             "(the ids here are only an example):")
     add('{"unit_orders": [{"unit_ids": ["u1", "u4"], "action": "move", "target": "'
         + move_target + '"},')
-    add('                 {"unit_ids": ["u7"], "action": "hold", "target": null}],')
+    if navy:
+        # The landing takes the place of the hold, which the line below explains.
+        add(' {"unit_ids": ["u7"], "action": "land", "target": "'
+            + _landing_example(static) + '"}],')
+        add(' "fleet": [{"ship_ids": ["n1"], "action": "move", "target": "'
+            + next(iter(static["sea_zones"]), "s01") + '"}],')
+    else:
+        add('                 {"unit_ids": ["u7"], "action": "hold", "target": null}],')
     add(' "builds": [{"unit_type": "' + cheapest + '", "region": "' + me["capital"]
         + '", "count": 2}],')
     if fog:
@@ -1347,11 +1581,14 @@ def _render_static(static: dict) -> str:
     if fog:
         add(' "message": null,')
     add(' "commentary": "One or two sentences on what you are doing and why."}')
-    add('- unit_orders: "move" needs a target region id; "hold" takes target null. Use the '
+    add(('- unit_orders, fleet: "move" and "land" need a target region id (ships: a zone id)'
+         if navy else '- unit_orders: "move" needs a target region id')
+        + '; "hold" takes target null. Use the '
         "ids of your own units exactly as listed. If a unit is listed more than once, the "
         "last order counts. [] changes nothing.")
     if economy:
-        add("- builds: unit_type from the table, region a city you own, count how many. Builds "
+        add("- builds: unit_type from the table, region a city "
+            + ("(ships: a port) " if navy else "") + "you own, count how many. Builds "
             f"are checked in the order given, each spending points"
             f"{', men, oil and steel' if static.get('resources') else ' and men'}. [] builds nothing.")
     else:
@@ -1405,6 +1642,72 @@ def _compact_unit_lines(units: dict, economy: bool, resources: bool, fog: bool,
             row.append(_n(info.get("sight")))
         lines.append(" ".join(row + [_n(info["max_strength"]), text]))
     return lines
+
+
+def _packed(rows: list[list[str]]) -> list[str]:
+    """A table with single spaces instead of padding (the naval step: about 90
+    tokens less for BUILDINGS and TERRAIN), a comma before a cell that follows
+    one of several words."""
+    lines = []
+    for row in rows:
+        text = row[0]
+        for before, cell in zip(row, row[1:]):
+            text += (", " if " " in before else " ") + cell
+        lines.append(text)
+    return lines
+
+
+def _ship_type_lines(static: dict) -> list[str]:
+    """The ship types (the naval step), under UNIT TYPES and in its columns."""
+    resources, fog = bool(static.get("resources")), bool(static.get("fog"))
+    lines = ["Ships (speed in zones):"]
+    for type_id, info in static["ship_types"].items():
+        row = [type_id, _n(info["cost"]), _n(info["manpower"])] + (
+            [_oil_steel(info)] if resources else []) + [
+            _n(info["build_turns"]), _amount(info["attack"]), "-", _n(info["speed"])] + (
+            ["-"] if fog else []) + [_amount(info["max_strength"])]
+        if info["carries"]:
+            row.append(f"carries {_plural(info['carries'], 'unit')}")
+        lines.append(" ".join(row))
+    return lines
+
+
+def _sea_lines(static: dict) -> list[str]:
+    """SEA (the naval step, contracts 15.8): the zones with their coasts, then
+    the rules of ships, landings and supply by sea."""
+    rules = static["rules"]
+    lines = ["SEA ZONES (neighboring zones; coast regions)"]
+    for zid, info in static["sea_zones"].items():
+        lines.append(f"{zid} {info['name']}: {' '.join(info['neighbors'])}; "
+                     f"{' '.join(info['coast'])}")
+    reach = sorted({info["speed"] for info in static["ship_types"].values() if info["carries"]})
+    reach = f"at most {_n(reach[0])} away" if len(reach) == 1 else "within its speed"
+    lines.append(
+        "- Opposing fleets in one zone fight; warships shield transports; the loser falls back. "
+        "Ships beside your ports that did not fight regain "
+        f"{_amount(rules.get('ship_recovery'))} a turn. You control a zone where only you have "
+        "warships.")
+    lines.append(
+        '- "land": a unit at your port crosses to any coast but the enemy capital and attacks '
+        f"at x{_n(rules.get('landing_attack_mult'))}, all in one turn. Do not move the "
+        'transport yourself: when one is beside the port, "land" sails it to '
+        f"the target's nearest zone, {reach}. Escort it: move warships to that zone too; an enemy warship "
+        "there cancels the landing unless beaten.")
+    lines.append(
+        "- Supply also crosses zones the enemy does not control, from a port in supply to any "
+        "coast with your port or transport.")
+    return lines
+
+
+def _landing_example(static: dict) -> str:
+    """The region ORDERS FORMAT lands on: a coast region that is no capital,
+    so the example is never a landing the rules forbid, and one beside the
+    enemy capital when there is one."""
+    coast = {rid for info in static["sea_zones"].values() for rid in info["coast"]}
+    regions = static["regions"]
+    nearby = (regions.get(static["enemy"]["capital"]) or {}).get("neighbors") or []
+    return next((rid for rid in [*nearby, *regions]
+                 if rid in coast and regions[rid]["capital_of"] is None), "r01")
 
 
 def _has_aviation(static: dict) -> bool:
@@ -1501,14 +1804,15 @@ def _research_rule_line(rules: dict, aviation: bool = False) -> str:
             f"{_pct(rules.get('tech_certain_mult', 0))}%.")
 
 
-def _bombing_rule_line(rules: dict, fog: bool = True) -> str:
+def _bombing_rule_line(rules: dict, fog: bool = True, navy: bool = False) -> str:
     """The one rule line on bombing (stage B, contracts 14.5), numbers from
     the catalog. Without fog there is no recon, so it is paid after builds."""
     reach = rules.get("bomb_range")
     return (f"- Bombing: {_n(rules.get('bomb_cost'))} points a mission, "
             f"after {'recon' if fog else 'builds'}, on an "
             f"enemy region within {_plural(reach, 'step') if isinstance(reach, int) else _n(reach)}"
-            " of yours: the first of its factory, rail, fort loses a level; its units as "
+            f" of yours: the first of its factory, rail, {'port, ' if navy else ''}fort loses "
+            "a level; its units as "
             "RESEARCH says.")
 
 
@@ -1647,6 +1951,8 @@ def _building_effect(kind: str, info: dict) -> str:
         parts.append(f"defense x{_n(info['defense_mult_per_level'])}")
     if kind == "rail":
         parts.append("rail")
+    if info.get("coastal"):
+        parts.append("ships, landings; coast only")
     return ", ".join(parts) or "none"
 
 
@@ -1741,7 +2047,10 @@ def _render_situation(static: dict, sit: dict) -> str:
     if not sit["build_queue"]:
         add("empty")
     for item in sit["build_queue"]:
-        if item["turns_left"] <= 0:
+        if item["turns_left"] <= 0 and item["unit_type"] in (static.get("ship_types") or {}):
+            add(f"- {item['unit_type']} in {name_of(item['region'])}: due, waiting: the region "
+                "is cut off")
+        elif item["turns_left"] <= 0:
             add(f"- {item['unit_type']} in {name_of(item['region'])}: due, waiting for room "
                 "(tries again at the end of this turn)")
         else:
@@ -1809,6 +2118,9 @@ def _render_situation(static: dict, sit: dict) -> str:
     for unit in sit["my_units"]:
         add(unit_line(unit))
     add("")
+    if "my_ships" in sit:
+        lines.extend(_sea_situation_lines(static, sit))
+        add("")
     hidden = any(u.get("order") is None for u in sit["enemy_units"])
     add(("ENEMY UNITS SEEN NOW" if fog else "ENEMY UNITS")
         + " (id type region strength/max" + ("" if hidden or fog else " order") + ")")
@@ -1840,8 +2152,62 @@ def _render_situation(static: dict, sit: dict) -> str:
         add("LAST TURN: none, this is the first turn.")
         return "\n".join(lines) + "\n"
     add(f"LAST TURN (turn {last['turn']})")
-    lines.extend(_last_turn_lines(last, side, name_of, fog, _nation_names(static)))
+    lines.extend(_last_turn_lines(last, side, name_of, fog, _nation_names(static),
+                                  static.get("ship_types")))
     return "\n".join(lines) + "\n"
+
+
+def _sea_situation_lines(static: dict, sit: dict) -> list[str]:
+    """SEA (the naval step, contracts 15.8): what can land from each own port,
+    then one line per zone that holds something known. The zones in sight are
+    those beside the ports and with own ships named here, and the RECON
+    REPORT's. A ship shows its strength when damaged, its order when it moves
+    and, when it is out of sight, the turn it was seen."""
+    me = static["nation"]["id"]
+    now = sit["turn"] - 1
+
+    def ship_text(ship: dict) -> str:
+        text = f"{ship['id']} {ship['type']}"
+        if ship["strength"] != ship["max_strength"]:
+            text += f" {_s(ship['strength'])}/{_amount(ship['max_strength'])}"
+        order = ship.get("order") or {}
+        if order.get("type") == "move":
+            text += f" moving to {order.get('target')}"
+        if ship.get("seen_turn", now) < now:
+            text += f" (seen turn {ship['seen_turn']})"
+        return text
+
+    lines = ["SEA"]
+    for port in sit["ports"]:
+        line = f"Port {port['region']} (beside {' '.join(port['zones'])}): "
+        by_zone: dict[str, list[str]] = {}
+        for rid, zid in port["targets"].items():
+            by_zone.setdefault(zid, []).append(rid)
+        coast = ", ".join(f"{' '.join(by_zone[zid])} (escort {zid})" for zid in sorted(by_zone))
+        if not port["places"]:
+            line += f"none can land until a transport is in {' or '.join(port['zones'])}"
+        elif not coast:
+            line += "no enemy coast in reach"
+        elif not port["units"]:
+            line += f"no unit there; {port['places']} could land on enemy {coast}"
+        else:
+            few = f"{port['places']} of " if port["places"] < len(port["units"]) else ""
+            line += f"{few}{_ids(port['units'])} can land now on enemy {coast}"
+        lines.append(line)
+    if not sit["ports"]:
+        lines.append("You have no port")
+    for zid in static["sea_zones"]:
+        sides = []
+        for label, ships in (("your", sit["my_ships"]), ("enemy", sit["enemy_ships"])):
+            here = [ship_text(ship) for ship in ships if ship["zone"] == zid]
+            if here:
+                sides.append(f"{label} {', '.join(here)}")
+        if sides:
+            holder = sit["sea_control"].get(zid)
+            control = ("" if holder is None else " (you control)" if holder == me
+                       else " (enemy controls)")
+            lines.append(f"{zid}{control}: {'; '.join(sides)}")
+    return lines
 
 
 def _document_lines(static: dict, documents: list) -> list[str]:
@@ -1956,7 +2322,10 @@ def _recon_lines(sit: dict, name_of, when: str) -> list[str]:
         lines.append("none")
     for report in sit["recon_report"]:
         lines.append(f"Over {name_of(report['target'])} {when}: saw "
-                     f"{_ids(report['regions'])}; enemy units there: {_ids(report['units'])}")
+                     f"{_ids(report['regions'])}; enemy units there: {_ids(report['units'])}"
+                     if "ships" not in report else
+                     f"Over sea zone {report['target']} {when}: enemy ships there: "
+                     f"{_ids(report['ships'])}")
     return lines
 
 
@@ -1977,8 +2346,9 @@ def _message_lines(sit: dict, when: str) -> list[str]:
 
 
 def _last_turn_lines(last: dict, side, name_of, fog: bool,
-                     names: dict | None = None) -> list[str]:
-    """The body of LAST TURN: a missed turn, the note, rejections, events."""
+                     names: dict | None = None, ships: dict | None = None) -> list[str]:
+    """The body of LAST TURN: a missed turn, the note, rejections, events.
+    ``ships`` is the static ``ship_types``, None without navy in play."""
     lines: list[str] = []
     add = lines.append
     if last["missed_deadline"]:
@@ -1997,7 +2367,9 @@ def _last_turn_lines(last: dict, side, name_of, fog: bool,
     event_lines = []
     attacks = _attacks_made(last["events"])
     for event in last["events"]:
-        line = _event_line(event, side, name_of, attacks, fog, names)
+        line = (_event_line(event, side, name_of, attacks, fog, names)
+                if ships is None or event.get("unit_type") not in ships
+                else _ship_build_line(event, name_of))
         if line:
             event_lines.append(line)
     add("Events:" if event_lines else "Events: no fighting, captures or new units")
@@ -2018,7 +2390,7 @@ def _render_past_turn(static: dict, sit: dict, turn: int, date: str | None) -> s
         return f"RECORD OF TURN {turn}{when}: no turn had been played yet.\n"
     lines = [f"RECORD OF TURN {turn}{when}, as your briefing for turn {turn + 1} showed it"]
     lines.extend(_last_turn_lines(last, side, name_of, bool(sit.get("fog")),
-                                  _nation_names(static)))
+                                  _nation_names(static), static.get("ship_types")))
     if sit.get("fog"):
         lines.append("")
         lines.extend(_recon_lines(sit, name_of, f"at the end of turn {turn}"))
@@ -2083,6 +2455,8 @@ def _event_line(event: dict, side, name_of, attacks: frozenset | set = frozenset
     if kind == "attrition":
         return (f"Your {_ids(event.get('units') or [])} lost {_s(event.get('strength'))} "
                 "strength out of supply.")
+    if kind in NAVAL_EVENTS:         # the naval step
+        return _naval_line(event, side)
     if kind == "bombing":            # stage B, shown to both nations
         return _bombing_line(event, side, name_of, names)
     if kind == "battle":
@@ -2162,6 +2536,71 @@ def _event_line(event: dict, side, name_of, attacks: frozenset | set = frozenset
     return None
 
 
+def _ship_build_line(event: dict, name_of) -> str | None:
+    """``build_delayed`` and ``build_lost`` of a ship (the naval step), which
+    needs a port and not a city, and waits only for supply."""
+    what = f"Your {event.get('unit_type')} in {name_of(event.get('region'))}"
+    if event.get("type") == "build_delayed":
+        return f"{what} waits: {event.get('region')} is cut off."
+    if event.get("type") == "build_lost":
+        return f"{what} was lost: the region is no longer yours."
+    return None
+
+
+def _naval_line(event: dict, side) -> str | None:
+    """One line for a naval event (contracts 15.8). An own ``fleet_order_set``
+    has none: SEA shows each ship's order. A ship sunk in battle is listed
+    with it, as units are."""
+    kind = event.get("type")
+    mine = side(event.get("nation")) == "you"
+    whose = "Your" if mine else "Enemy"
+    ships = _ids(event.get("ships") or [])
+    if kind == "ship_move":
+        start = event.get("from")
+        return f"{whose} {ships} sailed{f' from {start}' if start else ''} to {event.get('to')}."
+    if kind == "ship_retreat":
+        return (f"{whose} {ships} fell back from {event.get('from')} "
+                + (f"to {event['to']}." if event.get("to") else "out of sight."))
+    if kind == "ship_sunk":
+        if event.get("cause") == "combat":
+            return None
+        return (f"{whose} {event.get('ship')} {event.get('ship_type')} was sunk in "
+                f"{event.get('zone')}: it had to fall back and had nowhere to go.")
+    if kind == "ship_built":
+        place = f" from {event['region']}" if event.get("region") else ""
+        return (f"{whose} new {event.get('ship_type')} {event.get('ship')} appeared in "
+                f"{event.get('zone')}{place}.")
+    if kind in ("landing", "landing_cancelled"):
+        units = _ids(event.get("units") or [])
+        if kind == "landing":
+            return (f"{whose} {units} crossed by sea from {event.get('from')} to land on "
+                    f"{event.get('to')} (carried by {event.get('ship')} to {event.get('zone')}).")
+        ship, reason = event.get("ship"), event.get("reason")
+        reason = {"transport_sunk": f"{ship} was sunk",
+                  "driven_off": f"{ship} was driven off",
+                  "contested": f"an enemy warship was still in {event.get('zone')}",
+                  "no_port": f"you no longer had a port in {event.get('from')}"
+                  }.get(reason, reason)
+        return (f"{whose} landing of {units} on {event.get('to')} was cancelled: {reason}. "
+                f"They stayed in {event.get('from')}.")
+    if kind == "sea_battle":
+        fleets = event.get("ships") if isinstance(event.get("ships"), dict) else {}
+        losses = event.get("losses") if isinstance(event.get("losses"), dict) else {}
+        nations = sorted(fleets, key=lambda nid: (side(nid) != "you", str(nid)))
+        winner = event.get("winner")
+        result = f"{side(winner)} won" if winner else "a draw"
+        lost, sunk = [], []
+        for nid in nations:
+            info = losses.get(nid) if isinstance(losses.get(nid), dict) else {}
+            lost.append(f"{side(nid)} {_s(info.get('strength_lost', 0))}")
+            sunk.extend(str(ship) for ship in info.get("destroyed") or [])
+        return (f"Sea battle in {event.get('zone')}: "
+                + " against ".join(f"{side(nid)} ({_ids(fleets[nid])})" for nid in nations)
+                + f"; {result}. Strength lost: {', '.join(lost)}."
+                + (f" Sunk: {' '.join(sunk)}." if sunk else ""))
+    return None
+
+
 def _bombing_line(event: dict, side, name_of, names: dict | None = None) -> str:
     """A ``bombing`` event (stage B, contracts 14.5): "You bombed r17 Halden:
     rail destroyed." for the bomber, "Valmark bombed your r07 Brenn: factory
@@ -2215,5 +2654,7 @@ def _battle_line(event: dict, side, name_of) -> str:
         event.get("result"), f"{event.get('result')} after {rounds_text}")
     subject = "You" if attacker == "you" else "The enemy"
     across = " across the river" if event.get("river") else ""
+    if event.get("landing_units"):                # the naval step
+        across += f" (landing from the sea: {_ids(event['landing_units'])})"
     return (f"{name_of(event.get('region'))}: {subject} assaulted{across} from {origins} with "
             f"{att_units} against {def_units}; {result}.{tail}")

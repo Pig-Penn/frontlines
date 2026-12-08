@@ -13,7 +13,8 @@ one ``messages.create`` request:
   one with ``recon`` and ``message`` with fog on, plus ``construct`` with the
   economy on and, with tech in play, the nullable ``research`` object (from
   the field ids of ``static["tech"]``, sorted) and the ``bomb`` array
-  (phase 5 stage B, after ``recon``, or ``builds`` without fog), so the
+  (phase 5 stage B, after ``recon``, or ``builds`` without fog) and, with
+  navy in play (``static["navy"]``), ``fleet`` and the action ``land``, so the
   reply is one JSON object.
 - ``thinking``: ``{"type": "adaptive"}``, accepted by Claude Haiku 5.5,
   Sonnet 5.5, Opus 5.5 and Fable 5.2. No disabled thinking, thinking budget,
@@ -33,7 +34,7 @@ With memory on the leader plays a turn as a tool loop of at most ``max_steps``
 calls (contracts 8.6 and 8.8). Every call carries the same ``system``,
 ``thinking`` and effort as above, plus:
 
-- ``tools``: ``tools.tool_specs(fog, economy, tech_fields)`` in ``TOOL_NAMES`` order, each with
+- ``tools``: ``tools.tool_specs(fog, economy, tech_fields, navy)`` in ``TOOL_NAMES`` order, each with
   ``"strict": true``, and ``tool_choice`` ``{"type": "auto"}`` (a forced
   choice is a 400 on several current models). No ``output_config.format``:
   orders arrive only as ``submit_orders`` arguments.
@@ -71,7 +72,7 @@ import anthropic
 from ..briefing import Briefing
 from ..orders import orders_schema
 from .base import LeaderResult, _zero_usage
-from .tools import ToolSession, tech_fields_of, tool_specs
+from .tools import ToolSession, navy_of, tech_fields_of, tool_specs
 
 log = logging.getLogger(__name__)
 
@@ -115,6 +116,11 @@ def _economy(briefing: Briefing) -> bool:
 def _tech_fields(briefing: Briefing) -> tuple[str, ...]:
     """The research field ids (``static["tech"]``), sorted; ``()`` without tech."""
     return tech_fields_of(getattr(briefing, "static", None))
+
+
+def _navy(briefing: Briefing) -> bool:
+    """Whether navy is in play (the briefing's static ``navy``)."""
+    return navy_of(getattr(briefing, "static", None))
 
 
 class MissingCredentialsError(ValueError):
@@ -236,7 +242,7 @@ class ClaudeLeader:
                 "effort": self.effort,
                 "format": {"type": "json_schema",
                            "schema": orders_schema(_fog(briefing), _economy(briefing),
-                                                   _tech_fields(briefing))},
+                                                   _tech_fields(briefing), _navy(briefing))},
             },
             "timeout": timeout,
         }
@@ -321,7 +327,7 @@ class ClaudeLeader:
             # must be byte-identical on every step for the cache to hold.
             tools = [{**spec, "strict": True}
                      for spec in tool_specs(_fog(briefing), _economy(briefing),
-                                            _tech_fields(briefing))]
+                                            _tech_fields(briefing), _navy(briefing))]
             first: str | list = briefing.situation_text()
             if self.max_steps == 1:      # no tool results will carry the note
                 first = [{"type": "text", "text": first},

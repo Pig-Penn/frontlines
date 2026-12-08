@@ -63,13 +63,25 @@ Phase 5 stage B (contracts 14.3.2, 14.4), with tech in play:
   for buildings only (never for units or ``visible``): the entry becomes the
   region's buildings in the new state, or is dropped when nothing is left
   there or the region is no longer the enemy's.
+
+The naval step (contracts 15.7), with navy in play (``naval.uses_navy``); the
+two keys are absent otherwise:
+
+- ``visible_zones`` (sorted) is every sea zone the nation sees: where it has a
+  ship, beside its ports, and where it flew recon this turn. An own coast
+  without a port sees no zone, and a zone never shows its neighbours.
+- ``enemy_ships``, ``[{"id", "type", "zone", "strength", "seen_turn"}]`` by
+  ship id, is kept and dropped by the rules of ``enemy_units``, with
+  ``ship_sunk`` in place of ``unit_destroyed``.
+- A recon event that names a zone covers that zone and no region.
 """
 
 from __future__ import annotations
 
 import copy
 
-from .model import Catalog, GameMap, GameState, Settings, unit_sort_key
+from .model import Catalog, GameMap, GameState, Settings, ship_sort_key, unit_sort_key
+from .naval import port_zones, uses_navy
 from .tech import uses_tech
 
 
@@ -122,6 +134,19 @@ def visible_regions(state: GameState, game_map: GameMap, catalog: Catalog,
     return visible
 
 
+def visible_zones(state: GameState, game_map: GameMap, nation_id: str,
+                  recon_targets: list[str]) -> set[str]:
+    """The sea zones ``nation_id`` sees in ``state`` (contracts 15.7): those
+    with a ship of its own, those beside its ports and the recon targets that
+    are zones. Empty without navy in play."""
+    if state.ships is None:
+        return set()
+    visible = {ship.zone for ship in state.ships_of(nation_id)}
+    visible |= port_zones(state, game_map, nation_id)
+    visible |= {target for target in recon_targets if isinstance(target, str)}
+    return visible & set(game_map.sea_zones)
+
+
 def _recon_targets(events: list[dict], nation_id: str) -> list[str]:
     """The regions this nation flew recon over, in event order."""
     return [event.get("region") for event in events
@@ -172,16 +197,18 @@ def _bombings(events: list[dict]) -> list[dict]:
             and isinstance(event.get("nation"), str) and isinstance(event.get("region"), str)]
 
 
-def _readable_entry(entry: object) -> bool:
+def _readable_entry(entry: object, place: str = "region", sort_key=unit_sort_key) -> bool:
+    """Whether an earlier ``enemy_units`` entry can be read; with ``place``
+    "zone" and ``ship_sort_key``, an ``enemy_ships`` entry."""
     if not isinstance(entry, dict):
         return False
     unit_id = entry.get("id")
     seen_turn = entry.get("seen_turn")
-    if not isinstance(unit_id, str) or not isinstance(entry.get("region"), str) \
+    if not isinstance(unit_id, str) or not isinstance(entry.get(place), str) \
             or isinstance(seen_turn, bool) or not isinstance(seen_turn, int):
         return False
     try:
-        unit_sort_key(unit_id)
+        sort_key(unit_id)
     except ValueError:
         return False
     return True
@@ -254,7 +281,37 @@ def update_beliefs(prev: dict | None, state: GameState, game_map: GameMap,
             beliefs[nation_id]["enemy_tech_min"] = _tech_minimums(
                 previous, catalog, seen_now, state.turn,
                 _bombing_levels(catalog, events, nation_id))
+        if uses_navy(settings):
+            previous = prev.get(nation_id)
+            previous = previous.get("enemy_ships") if isinstance(previous, dict) else None
+            zones = visible_zones(state, game_map, nation_id,
+                                  _recon_targets(events, nation_id))
+            beliefs[nation_id]["visible_zones"] = sorted(zones)
+            beliefs[nation_id]["enemy_ships"] = _ship_beliefs(
+                previous, state, nation_id, zones, events, memory)
     return beliefs
+
+
+def _ship_beliefs(previous: object, state: GameState, nation_id: str, zones: set[str],
+                  events: list[dict], memory: int) -> list[dict]:
+    """``beliefs[nation]["enemy_ships"]`` (contracts 15.7): the enemy ships in
+    the ``zones`` in view, and the earlier sightings that still stand."""
+    known: dict[str, dict] = {}
+    for ship in (state.ships or {}).values():
+        if ship.nation != nation_id and ship.zone in zones:
+            known[ship.id] = {"id": ship.id, "type": ship.type, "zone": ship.zone,
+                              "strength": float(ship.strength), "seen_turn": state.turn}
+    sunk = {event.get("ship") for event in events
+            if isinstance(event, dict) and event.get("type") == "ship_sunk"
+            and isinstance(event.get("ship"), str)}
+    for entry in previous if isinstance(previous, list) else []:
+        if not _readable_entry(entry, "zone", ship_sort_key):
+            continue
+        if (entry["id"] in known or entry["id"] in sunk or entry["zone"] in zones
+                or state.turn - entry["seen_turn"] > memory):
+            continue
+        known[entry["id"]] = copy.deepcopy(entry)
+    return [known[ship_id] for ship_id in sorted(known, key=ship_sort_key)]
 
 
 def _bombing_levels(catalog: Catalog, events: list[dict],

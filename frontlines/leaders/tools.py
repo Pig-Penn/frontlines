@@ -52,6 +52,11 @@ Phase 5 stage B: the schema (and so ``tool_specs``) has the ``bomb`` array
 whenever it has ``research`` (contracts 14.2). Like ``recon``, ``bomb`` gets
 only the leniency above (a JSON string is parsed); its items are passed on
 as they came, for ``validate_orders`` to check.
+
+The naval step (contracts 15.5, 15.8): ``tool_specs(..., navy)`` gives
+``submit_orders`` the schema with ``fleet`` and the action ``land``, and a
+session takes the flag from ``briefing.static["navy"]`` (``navy_of``; absent
+means off), so ``fleet`` is recovered from a JSON string as ``unit_orders`` is.
 """
 
 from __future__ import annotations
@@ -132,20 +137,28 @@ def tech_fields_of(static: object) -> tuple[str, ...]:
     return tuple(sorted(f for f in fields if isinstance(f, str)))
 
 
+def navy_of(static: object) -> bool:
+    """Whether a briefing's ``static`` has navy in play (``navy``; absent
+    means off)."""
+    return isinstance(static, dict) and bool(static.get("navy", False))
+
+
 def tool_specs(fog: bool, economy: bool = False,
-               tech_fields: tuple[str, ...] | list[str] = ()) -> list[dict]:
+               tech_fields: tuple[str, ...] | list[str] = (),
+               navy: bool = False) -> list[dict]:
     """``[{"name", "description", "input_schema"}]`` in ``TOOL_NAMES`` order,
     the same on every call (a fresh copy each time). ``submit_orders`` takes
     ``orders_schema(fog, economy, tech_fields)`` (with ``tech_fields``, the
     nullable ``research`` object and the ``bomb`` array, placed as there);
-    with no ``tech_fields`` the specs are exactly as before phase 5."""
+    with no ``tech_fields`` the specs are exactly as before phase 5. With
+    ``navy`` the schema also has ``fleet`` and the action ``land`` (15.5)."""
     specs = copy.deepcopy(_specs_without_orders())   # the name schema is shared within
     specs.append({
         "name": "submit_orders",
         "description": "Send your orders for this turn and end your turn. Takes the orders "
                        "object described under ORDERS FORMAT. Call it exactly once, last.",
         "input_schema": copy.deepcopy(orders_schema(bool(fog), bool(economy),
-                                                    tuple(tech_fields))),
+                                                    tuple(tech_fields), bool(navy))),
     })
     return specs
 
@@ -307,7 +320,7 @@ class ToolSession:
         self._tech_fields = tech_fields_of(static)
         self._structured_keys = _structured_keys(
             orders_schema(bool(static.get("fog")), bool(static.get("economy", False)),
-                          self._tech_fields))
+                          self._tech_fields, navy_of(static)))
 
     @staticmethod
     def _limit(value: object, default: int) -> int:

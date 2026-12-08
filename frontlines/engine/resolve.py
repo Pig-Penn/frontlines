@@ -155,6 +155,8 @@ with it off no naval code runs and every step is exactly as before:
   ``supply_restored``, right after ``construction_done``.
 - Ship recovery follows attrition; a ship in the production queue appears in
   the first of its region's zones.
+- A recon target may be a sea zone (contracts 15.7). Its ``recon`` event has
+  the zone's id as ``region`` and never a ``radius``: it shows that zone alone.
 """
 
 from __future__ import annotations
@@ -630,7 +632,10 @@ def _pay_recon(state: GameState, game_map: GameMap, catalog: Catalog, settings: 
     radius = (recon_radius(catalog, nation.tech)
               if tech_on and "aviation" in catalog.tech else None)
     for region_id in targets:
-        if region_id not in game_map.regions:
+        # With navy in play a mission may go to a sea zone, and shows it alone
+        # (contracts 15.7): its event has no radius.
+        zone = state.ships is not None and region_id in game_map.sea_zones
+        if region_id not in game_map.regions and not zone:
             raise ValueError(f"recon of unknown region '{region_id}'")
         if cost > nation.production_points:
             raise ValueError(
@@ -639,7 +644,7 @@ def _pay_recon(state: GameState, game_map: GameMap, catalog: Catalog, settings: 
         nation.production_points -= cost
         event = {"type": "recon", "nation": nation_id, "region": region_id,
                  "cost": cost}
-        if radius is not None:
+        if radius is not None and not zone:
             event["radius"] = radius
         events.append(event)
 

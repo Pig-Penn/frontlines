@@ -3653,7 +3653,9 @@ the target.
   rules of 7.5, with `ship_sunk` in place of `unit_destroyed`. Written only with
   navy in play.
 - Events for a nation: its own always; `sea_battle`, with its `ship_sunk` and
-  `ship_retreat`, and `landing` to both sides; an enemy `ship_move` or
+  `ship_retreat`, to both sides; an enemy `landing` when it was an assault on
+  the nation's region (with fog on, a ferry between the enemy's own regions
+  stays hidden); an enemy `ship_move` or
   `ship_built` only when the zone it ended in is visible in the new state. The
   enemy's `fleet_order_set` and `landing_cancelled` are never shown.
 - Supply status stays public (12.6), though it can hint at a hidden fleet.
@@ -3739,3 +3741,26 @@ would cut.
   unit in the same orders in force. A ship build checks ownership before the
   port, so an enemy port is not given away. Without navy, `land` gets the old
   "action must be..." reason.
+- **Fog (A3).** A place out of sight in an enemy event is null:
+  `ship_retreat.to`, `ship_move.from`, `ship_built.region`. The `recon` event of
+  a zone never has `radius`. `enemy_ships` is one list for seen and remembered
+  ships, told apart by `seen_turn`. `visible_zones` is every zone with fog off.
+  Ship ids come from one counter for both nations, as unit ids do, so a gap
+  hints at an enemy build. New: `fog.visible_zones(state, game_map, nation_id,
+  recon_targets)`.
+- **Briefing (A3).** `static` gains `navy`, `ship_types`, `sea_zones` (`{id:
+  {name, neighbors, coast}}`), `buildings["port"]["coastal"]` and the two rules.
+  `situation` gains `my_ships`, `enemy_ships`, `sea_control` (zones in view),
+  `visible_zones` and `ports`: for each own port `region`, `zones`, `units` (own
+  units there), `places` (free places on transports beside it), `reach` (zones
+  they can reach this turn) and `targets` (`{enemy coast region: the zone the
+  transport will sail to}`, so the zone to escort to). A zone in `recon_report`
+  is `{"target", "regions": [], "units": [], "ships": [ids]}`. Own
+  `fleet_order_set` events have no text line. New: `tool_specs(..., navy=False)`,
+  `ollama_tools(..., navy=False)`, `tools.navy_of(static)`.
+- **Measured (A3):** navy adds 446 tokens to the turn-1 briefing on seed 42, and
+  421 to 496 over seeds 1 to 60. That is inside the 500 and misses the aim of
+  400, so stage B needs cuts (zone names are about 40 tokens) or a bigger
+  budget. In navy games BUILDINGS, TERRAIN and MAP are written more tightly.
+- **Local model (A3):** `qwen3.5:9b` moves its fleet with valid orders but gave
+  no `land` order and built no ship in any sample, also after two rewordings.

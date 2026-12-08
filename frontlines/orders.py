@@ -121,6 +121,9 @@ The naval step (contracts 15.5), only when ``naval.uses_navy``:
   men, oil and steel are checked in order with the units.
 - A ``coastal`` building is rejected inland, right after the ownership check.
 - ``orders_schema(..., navy=True)`` adds ``land`` and a required ``fleet``.
+- A ``recon`` item may name a sea zone (15.7), at the same cost and within the
+  same limit. Without navy a zone id gets the reason an unknown region gets,
+  even on a map that has zones.
 """
 
 from __future__ import annotations
@@ -387,6 +390,9 @@ def _navy_schema(base: dict) -> dict:
                     "additionalProperties": False,
                 },
             }
+        elif key == "recon":
+            prop["items"]["properties"]["region"]["description"] = (
+                "Region or sea zone id to reconnoitre, such as \"r17\" or \"s03\".")
         elif key == "builds":
             prop["description"] = ("One-shot builds, checked in order. Units only in cities "
                                    "you own, ships only in regions you own with a port.")
@@ -980,8 +986,10 @@ def _check_recon(state: GameState, game_map: GameMap, catalog: Catalog,
         reject(narrowed, 'a recon mission needs a region id string, such as "r17", '
                          f"got {_kind(region_id)}")
         return
-    if region_id not in game_map.regions:
-        reject(narrowed, f"{_show(region_id)} is not a region on the map")
+    navy = uses_navy(settings)
+    if region_id not in game_map.regions and not (navy and region_id in game_map.sea_zones):
+        reject(narrowed, f"{_show(region_id)} is not a region "
+                         f"{'or a sea zone ' if navy else ''}on the map")
         return
     limit = int(catalog.rule("recon_per_turn"))
     if len(accepted) >= limit:
