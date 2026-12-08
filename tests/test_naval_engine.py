@@ -201,10 +201,11 @@ def test_sunk_ships_leave_the_game_and_come_right_after_their_battle():
 
 def test_the_naval_stream_draws_for_the_first_nation_first():
     state = world(ships=[S("n1", B, "destroyer", "s03"), S("n2", A, "battleship", "s03")],
-                  turn=4)
+                  turn=5)
     result = play(state, catalog=FULL)
-    rng = rng_for(NAVY.seed, 5, "naval")
+    rng = rng_for(NAVY.seed, 6, "naval")
     mine, theirs = rng.uniform(0.85, 1.15), rng.uniform(0.85, 1.15)
+    assert abs(mine - theirs) > 0.1          # else swapped draws would round alike
     hit = [round(14 * 0.35 * mine, 1), round(5 * 0.35 * theirs, 1)]
     n1, n2 = 10.0 - hit[0], 25.0 - hit[1]
     assert n1 > 0 and n1 != 5.1
@@ -254,6 +255,13 @@ def test_a_retreat_goes_towards_the_nearest_port():
     assert where(beaten(ports=("r08",)).state)["n1"] == "s02"          # not its own port
     state = beaten(ports=())
     assert where(state.state)["n1"] == "s02"                           # no port: the first id
+
+
+def test_a_beaten_fleet_holds_instead_of_sailing_on():
+    state = world(ships=[S("n1", A, "destroyer", "s01", move="s05"), S("n2", B, "battleship", "s03")])
+    result = play(state)
+    assert kinds(result.events, "ship_retreat")[0]["ships"] == ["n1"]
+    assert result.state.ships["n1"].order == UnitOrder("hold")
 
 
 def test_a_retreat_can_go_away_from_the_first_id():
@@ -320,9 +328,22 @@ def test_an_undefended_landing_takes_the_region():
         {"type": "capture", "region": "r07", "from_owner": B, "to_owner": A, "tick": 1}]
 
 
+def test_a_loaded_transport_in_its_landing_zone_drops_its_old_order():
+    state = port_state()
+    state.ships["n1"].zone = "s02"
+    state.ships["n1"].order = UnitOrder("move", "s05")
+    events, going, _ = run_naval_phase(state, MAP, CALM, random.Random(1),
+                                       {"u3": ("r03", "n1", "s02")})
+    assert going == {"u3": "r03"} and where(state) == {"n1": "s02"}
+    assert state.ships["n1"].order == UnitOrder("hold")
+
+
 def test_a_landing_is_one_shot():
-    result = play(port_state(extra=[U("u9", B, "infantry", "r07"), U("u10", B, "infantry", "r07")]),
+    # The cavalry gives the turn a second tick, in which a lander must not try again.
+    result = play(port_state(extra=[U("u9", B, "infantry", "r07"), U("u10", B, "infantry", "r07"),
+                                    U("u11", A, "cavalry", "r01")]),
                   {"unit_orders": [land(["u3"], "r07")]})
+    assert len(kinds(result.events, "battle")) == 1
     assert result.state.units["u3"].region == "r02"               # beaten off: back in port
     assert result.state.units["u3"].order == UnitOrder("hold")
     again = play(result.state, {})

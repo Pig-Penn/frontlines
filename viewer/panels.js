@@ -35,8 +35,13 @@ function leaderLine(leader, rec) {
 
 function describeOrder(model, o) {
   if (!o || typeof o !== 'object') return String(o);
-  if (o.action === 'move' || o.action === 'hold') {
+  if (Array.isArray(o.ship_ids) && (o.action === 'move' || o.action === 'hold')) {
+    const ids = o.ship_ids.join(', ');
+    return o.action === 'move' ? `Sail ${ids} to ${model.zoneName(o.target)}` : `Hold ${ids}`;
+  }
+  if (o.action === 'move' || o.action === 'hold' || o.action === 'land') {
     const ids = Array.isArray(o.unit_ids) ? o.unit_ids.join(', ') : '?';
+    if (o.action === 'land') return `Land ${ids} at ${model.regionName(o.target)}`;
     return o.action === 'move' ? `Move ${ids} to ${model.regionName(o.target)}` : `Hold ${ids}`;
   }
   if (o.unit_type) return `Build ${o.count ?? 1} ${o.unit_type} at ${model.regionName(o.region)}`;

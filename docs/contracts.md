@@ -3385,6 +3385,7 @@ class GameMap:
 
 - `sea_zones` is optional and written only when not empty, as a list sorted by
   id. `center` and `polygons` are optional, for hand-written maps.
+  The viewer draws nothing at sea for a zone without `polygons`, ships included.
 - `validate()` with zones: ids are `s` and digits and unique, neighbours exist
   and are symmetric with no zone its own neighbour, every `coast` region exists
   and the list is not empty, polygons have at least 3 points, and the zones are
@@ -3771,4 +3772,6 @@ would cut.
   bought from what the units leave; only a leader that lands, with 12 units and
   no weaker army, may buy one missing ship first, for at most half its points.
 - **Viewer (A5).** Everything naval is drawn only when the turn's state has
-  `ships`.
+  `ships`. The `move` events of units that land are not drawn or listed, since the
+  `landing` events (one per ship) already say it. In a belief view the event log
+  still tells the true story, as on land.

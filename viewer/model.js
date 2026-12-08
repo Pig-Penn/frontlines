@@ -227,14 +227,22 @@ function buildItems(model, view, events) {
   const items = [];
   const groups = new Map();
   const groupKinds = { move: 'move', retreat: 'retreat', move_blocked: 'blocked' };
+  // A landing's units then "move" from their port to the target. The landing events (one per ship) already say so,
+  // so those moves get their own group, which is not drawn or listed.
+  const landed = new Set();
+  for (const ev of events) {
+    if (ev && ev.type === 'landing' && Array.isArray(ev.units)) for (const u of ev.units) landed.add(`${u}|${ev.from}|${ev.to}`);
+  }
   for (const ev of events) {
     if (!ev || typeof ev.type !== 'string' || !CAT[ev.type]) continue; // unknown types are ignored
     const gk = groupKinds[ev.type];
     if (gk) {
-      const key = `${gk}|${ev.nation}|${ev.from}|${ev.to}|${ev.tick}`;
+      const viaLanding = gk === 'move' && landed.has(`${ev.unit}|${ev.from}|${ev.to}`);
+      const key = `${gk}|${ev.nation}|${ev.from}|${ev.to}|${ev.tick}|${viaLanding}`;
       let it = groups.get(key);
       if (!it) {
         it = { seq: items.length, kind: gk, cat: 'fight', ev, evs: [], units: [], nation: ev.nation, from: ev.from, to: ev.to, tick: ev.tick, reason: ev.reason };
+        if (viaLanding) it.viaLanding = true;
         groups.set(key, it);
         items.push(it);
       }
@@ -251,14 +259,6 @@ function buildItems(model, view, events) {
     for (const nid of model.nationIds) {
       const text = typeof msgs[nid] === 'string' ? msgs[nid].trim() : '';
       if (text) items.push({ seq: items.length, kind: 'message', cat: 'comms', ev: { type: 'message', nation: nid, text }, evs: [], nation: nid, text });
-    }
-  }
-  // A landing's units then "move" from their port to the target: the landing already says so, so those moves are not drawn or listed again.
-  for (const ln of items) {
-    if (ln.kind !== 'landing') continue;
-    const landed = new Set(Array.isArray(ln.ev.units) ? ln.ev.units : []);
-    for (const m of items) {
-      if (m.kind === 'move' && m.nation === ln.ev.nation && m.from === ln.ev.from && m.to === ln.ev.to && m.units.length && m.units.every((u) => landed.has(u))) m.viaLanding = true;
     }
   }
   // Captures: how many units walked in?
@@ -528,7 +528,7 @@ export function describe(model, view, it) {
       return `${N(ev.nation)}'s new ${t} ${ev.ship || ''} was launched at ${R(ev.region)}${ev.zone ? ` into ${model.zoneName(ev.zone)}` : ''}.`.replace('  ', ' ');
     }
     case 'recon':
-      return `${N(ev.nation)} flew a recon mission over ${R(ev.region)} (${ev.cost ?? '?'} points).`;
+      return `${N(ev.nation)} flew a recon mission over ${model.zones.has(ev.region) ? model.zoneName(ev.region) : R(ev.region)} (${ev.cost ?? '?'} points).`;
     case 'message':
       return `${N(it.nation)}: ${it.text}`;
     case 'income':
