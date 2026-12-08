@@ -71,8 +71,9 @@ frontlines/            Python package, run as `python -m frontlines`
   workspace.py         a nation's documents: names, limits and edits (phase 3)
   supply.py            which regions are cut off from their capital (phase 4 stage C)
   tech.py              research prices, bonuses and unit requirements (phase 5)
+  naval.py             ports, control of the sea, matching landings to transports (naval step)
   briefing.py          what a leader is told each turn
-  engine/              turn resolution: resolve.py, movement.py, combat.py
+  engine/              turn resolution: resolve.py, naval_phase.py, movement.py, combat.py
   leaders/             base.py (interface), scripted.py, claude.py, local.py (Ollama),
                        tools.py (the memory tools and ToolSession, phase 3)
   runner.py            creates a run and plays it turn by turn

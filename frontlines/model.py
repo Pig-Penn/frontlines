@@ -40,6 +40,16 @@ when on; refused without the economy), its two rules
 (``SUPPLY_RULE_DEFAULTS``: optional, numbers of 0 or more) and
 ``GameState.supply`` / ``GameState.cut_off`` (the ``cut_off`` key is written
 only when supply is on). The graph code is in ``supply.py``.
+
+The naval step (contracts 15.2, 15.3) adds ``Settings.navy`` (written only
+when on; refused without the economy and supply), ``ShipType`` and
+``Catalog.ships``, ``BuildingType.coastal``, two rules
+(``NAVAL_RULE_DEFAULTS``) and ``Ship`` with ``GameState.ships``,
+``next_ship_seq`` and ``sea_control`` (all three written only when ``ships``
+is not None). ``sea_control`` is stored the way ``cut_off`` is: the setup and
+the engine fill it in for the turn file, and no rule ever reads it.
+``Catalog.buildable`` looks up what a queue item's ``unit_type`` names, a unit
+type or a ship type.
 """
 
 from __future__ import annotations
@@ -124,13 +134,21 @@ TECH_RULE_DEFAULTS = {
     "research_grant": 0,
 }
 
+# The naval step's rules (contracts 15.2): optional, with these defaults.
+NAVAL_RULE_DEFAULTS = {
+    "landing_attack_mult": 0.5,
+    "ship_recovery": 2.0,
+}
+
 BUILDING_CAPTURE_MODES = ("destroy", "lose_level", "keep")
 _BUILDING_KEYS = frozenset((
     "name", "cost", "build_turns", "max_level", "on_capture",
     "production_per_level", "defense_mult_per_level", "oil", "steel",
+    "coastal",
 ))
 
 _UNIT_ID = re.compile(r"u([0-9]+)")
+_SHIP_ID = re.compile(r"n([0-9]+)")
 _DATE = re.compile(r"([0-9]{4})-([0-9]{2})")
 _ZONE_ID = re.compile(r"s[0-9]+")
 _HEX_COLOR = re.compile(r"#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})")
@@ -877,6 +895,7 @@ class BuildingType:
     defense_mult_per_level: float = 1.0
     oil: int = 0                          # phase 4 stage B: oil one construction costs
     steel: int = 0
+    coastal: bool = False                 # naval step: only in a region on a zone's coast
 
     def to_dict(self) -> dict:
         """The catalog record. The id is the key it is stored under."""
@@ -895,6 +914,8 @@ class BuildingType:
             data["oil"] = self.oil
         if self.steel > 0:
             data["steel"] = self.steel
+        if self.coastal:
+            data["coastal"] = True
         return data
 
     @classmethod
@@ -926,6 +947,74 @@ class BuildingType:
             defense_mult_per_level=defense,
             oil=_int(data.get("oil", 0), f"{what} oil", 0),
             steel=_int(data.get("steel", 0), f"{what} steel", 0),
+            coastal=_bool(data.get("coastal", False), f"{what} coastal"),
+        )
+
+
+_SHIP_KEYS = frozenset((
+    "name", "cost", "manpower", "oil", "steel", "build_turns", "attack",
+    "max_strength", "speed", "carries", "starting"))
+
+
+@dataclass
+class ShipType:
+    """A kind of ship (contracts 15.2). One with ``attack`` above 0 is a
+    warship; one with ``carries`` above 0 is a transport."""
+    id: str
+    name: str
+    cost: int
+    manpower: int
+    oil: int
+    steel: int
+    build_turns: int
+    attack: float                      # 0 = not a warship
+    max_strength: float
+    speed: int                         # zones a turn
+    carries: int = 0                   # units it can land
+    starting: int = 0                  # how many each nation starts with
+
+    def to_dict(self) -> dict:
+        """The catalog record. The id is the key it is stored under."""
+        data = {
+            "name": self.name,
+            "cost": self.cost,
+            "manpower": self.manpower,
+            "oil": self.oil,
+            "steel": self.steel,
+            "build_turns": self.build_turns,
+            "attack": self.attack,
+            "max_strength": self.max_strength,
+            "speed": self.speed,
+        }
+        if self.carries:
+            data["carries"] = self.carries
+        if self.starting:
+            data["starting"] = self.starting
+        return data
+
+    @classmethod
+    def from_dict(cls, ship_id: str, data: dict) -> "ShipType":
+        what = f"ship type '{ship_id}'"
+        data = _obj(data, what)
+        for key in sorted(data):
+            if key not in _SHIP_KEYS:
+                raise ValueError(f"{what} has unknown field '{key}'")
+        max_strength = _num(_get(data, "max_strength", what), f"{what} max_strength")
+        if max_strength <= 0:
+            raise ValueError(f"{what} max_strength must be above 0, got {max_strength}")
+        return cls(
+            id=ship_id,
+            name=_str(_get(data, "name", what), f"{what} name"),
+            cost=_int(_get(data, "cost", what), f"{what} cost", 0),
+            manpower=_int(_get(data, "manpower", what), f"{what} manpower", 0),
+            oil=_int(_get(data, "oil", what), f"{what} oil", 0),
+            steel=_int(_get(data, "steel", what), f"{what} steel", 0),
+            build_turns=_int(_get(data, "build_turns", what), f"{what} build_turns", 1),
+            attack=_num(_get(data, "attack", what), f"{what} attack", 0),
+            max_strength=max_strength,
+            speed=_int(_get(data, "speed", what), f"{what} speed", 1),
+            carries=_int(data.get("carries", 0), f"{what} carries", 0),
+            starting=_int(data.get("starting", 0), f"{what} starting", 0),
         )
 
 
@@ -1016,6 +1105,7 @@ class Catalog:
     rules: dict[str, float]
     buildings: dict[str, BuildingType] = field(default_factory=dict)
     tech: dict[str, TechField] = field(default_factory=dict)   # phase 5
+    ships: dict[str, ShipType] = field(default_factory=dict)   # naval step
 
     def to_dict(self) -> dict:
         data = {
@@ -1033,7 +1123,15 @@ class Catalog:
         if self.tech:
             data["tech"] = {"fields": {
                 fid: tech_field.to_dict() for fid, tech_field in self.tech.items()}}
+        # Written only when there are ship types (naval step).
+        if self.ships:
+            data["ships"] = {sid: ship.to_dict() for sid, ship in self.ships.items()}
         return data
+
+    def buildable(self, type_id: str) -> "UnitType | ShipType | None":
+        """What a build order's or a queue item's ``unit_type`` names: a unit
+        type, else a ship type (contracts 15.6), else None."""
+        return self.units.get(type_id) or self.ships.get(type_id)
 
     def has_tech_content(self) -> bool:
         """Whether this catalog holds anything phase 5 added (contracts 13.2)."""
@@ -1043,32 +1141,57 @@ class Catalog:
                    for unit in self.units.values())
             or any(key in self.rules for key in TECH_RULE_DEFAULTS))
 
+    def has_navy_content(self) -> bool:
+        """Whether this catalog holds anything the naval step added (15.2)."""
+        return bool(
+            self.ships
+            or any(building.coastal for building in self.buildings.values())
+            or any(key in self.rules for key in NAVAL_RULE_DEFAULTS))
+
     def for_settings(self, settings: "Settings") -> "Catalog":
-        """The catalog a game with these settings plays by (contracts 13.2).
-        Returns ``self`` when tech is in play or when there is nothing to
-        strip; otherwise a copy without the phase 5 content, whose
-        ``to_dict`` is the phase 4 catalog's. Idempotent."""
-        if (settings.economy and settings.tech) or not self.has_tech_content():
+        """The catalog a game with these settings plays by (contracts 13.2,
+        15.2). Without tech in play the phase 5 content is removed, and
+        without navy in play the naval step's, each independently of the
+        other. Returns ``self`` when there is nothing to strip, otherwise a
+        copy, whose ``to_dict`` is the earlier phase's catalog. Idempotent."""
+        no_tech = (not (settings.economy and settings.tech)
+                   and self.has_tech_content())
+        # naval.uses_navy, written out because naval.py imports this module.
+        no_navy = (not (settings.economy and settings.supply and settings.navy)
+                   and self.has_navy_content())
+        if not no_tech and not no_navy:
             return self
+        units = {uid: replace(unit, requires=dict(unit.requires),
+                              terrain_attack=dict(unit.terrain_attack))
+                 for uid, unit in self.units.items()}
+        rules = dict(self.rules)
+        buildings = {bid: replace(building) for bid, building in self.buildings.items()}
+        tech = {fid: replace(tech_field, levels=[replace(level) for level in tech_field.levels])
+                for fid, tech_field in self.tech.items()}
+        ships = {sid: replace(ship) for sid, ship in self.ships.items()}
+        if no_tech:
+            units = {uid: replace(unit, tech_field=None)
+                     for uid, unit in units.items() if not unit.requires}
+            rules = {key: value for key, value in rules.items()
+                     if key not in TECH_RULE_DEFAULTS}
+            tech = {}
+        if no_navy:
+            buildings = {bid: building for bid, building in buildings.items()
+                         if not building.coastal}
+            rules = {key: value for key, value in rules.items()
+                     if key not in NAVAL_RULE_DEFAULTS}
+            ships = {}
         return Catalog(
-            units={
-                unit_id: replace(unit, requires={}, tech_field=None,
-                                 terrain_attack=dict(unit.terrain_attack))
-                for unit_id, unit in self.units.items() if not unit.requires},
+            units=units,
             terrain={tid: replace(terrain) for tid, terrain in self.terrain.items()},
-            rules={key: value for key, value in self.rules.items()
-                   if key not in TECH_RULE_DEFAULTS},
-            buildings={bid: replace(building)
-                       for bid, building in self.buildings.items()},
-            tech={},
-        )
+            rules=rules, buildings=buildings, tech=tech, ships=ships)
 
     def rule(self, key: str):
-        """A rule's value. Phase 2's, phase 3's, the river, economy and
-        supply and tech rules fall back to their defaults (``PHASE2_RULE_DEFAULTS``,
+        """A rule's value. Phase 2's, phase 3's, the river, economy,
+        supply, tech and naval rules fall back to their defaults (``PHASE2_RULE_DEFAULTS``,
         ``PHASE3_RULE_DEFAULTS``, ``GEOGRAPHY_RULE_DEFAULTS``,
         ``ECONOMY_RULE_DEFAULTS``, ``SUPPLY_RULE_DEFAULTS``,
-        ``TECH_RULE_DEFAULTS``) when this catalog
+        ``TECH_RULE_DEFAULTS``, ``NAVAL_RULE_DEFAULTS``) when this catalog
         does not define them."""
         if key in self.rules:
             return self.rules[key]
@@ -1084,6 +1207,8 @@ class Catalog:
             return SUPPLY_RULE_DEFAULTS[key]
         if key in TECH_RULE_DEFAULTS:
             return TECH_RULE_DEFAULTS[key]
+        if key in NAVAL_RULE_DEFAULTS:
+            return NAVAL_RULE_DEFAULTS[key]
         raise KeyError(f"the catalog has no rule '{key}'")
 
     @classmethod
@@ -1135,6 +1260,9 @@ class Catalog:
         for key in TECH_RULE_DEFAULTS:
             if key in rules:
                 _num(rules[key], f"rule '{key}'", 0)
+        for key in NAVAL_RULE_DEFAULTS:
+            if key in rules:
+                _num(rules[key], f"rule '{key}'", 0)
         if "research_grant" in rules:
             _int(rules["research_grant"], "rule 'research_grant'", 0)
         raw_buildings = _obj(data.get("buildings", {}), "catalog buildings")
@@ -1161,8 +1289,17 @@ class Catalog:
                     raise ValueError(
                         f"{what} requires {fid} level {unit.requires[fid]}, but "
                         f"the field has {len(tech[fid].levels)} levels")
+        ships = {
+            _str(sid, "ship type id"): ShipType.from_dict(sid, record)
+            for sid, record in _obj(data.get("ships", {}), "catalog ships").items()
+        }
+        for sid in sorted(ships):
+            if sid in units:
+                raise ValueError(
+                    f"ship type '{sid}' has the id of a unit type; one id cannot "
+                    f"name both")
         return cls(units=units, terrain=terrain, rules=rules, buildings=buildings,
-                   tech=tech)
+                   tech=tech, ships=ships)
 
 
 # ---------------------------------------------------------------------------
@@ -1186,6 +1323,7 @@ class Settings:
     starting_steel: int = 4
     supply: bool = False          # phase 4 stage C: supply lines; needs economy
     tech: bool = False            # phase 5: research; needs economy
+    navy: bool = False            # naval step: ships, ports; needs economy and supply
 
     def to_dict(self) -> dict:
         data = {
@@ -1215,13 +1353,17 @@ class Settings:
         # And tech (phase 5): off is phase 4's manifest.
         if self.tech:
             data["tech"] = True
+        # And navy (naval step): off is phase 5's manifest.
+        if self.navy:
+            data["navy"] = True
         return data
 
     @classmethod
     def from_dict(cls, data: dict) -> "Settings":
         """Read the manifest's ``settings`` object. Only ``seed`` is required;
         the rest fall back to the defaults. Unknown keys are ignored. Supply
-        on with the economy off is refused (contracts 12.1)."""
+        on with the economy off is refused (contracts 12.1), and so is navy
+        without the economy or without supply (15.2)."""
         data = _obj(data, "settings")
         settings = cls(seed=_int(_get(data, "seed", "settings"), "settings seed"))
         if "max_turns" in data:
@@ -1262,6 +1404,10 @@ class Settings:
             settings.tech = _bool(data["tech"], "settings tech")
         if settings.tech and not settings.economy:
             raise ValueError("settings tech needs the economy on")
+        if "navy" in data:
+            settings.navy = _bool(data["navy"], "settings navy")
+        if settings.navy and not (settings.economy and settings.supply):
+            raise ValueError("settings navy needs the economy and supply on")
         return settings
 
 
@@ -1327,9 +1473,46 @@ class Unit:
 
 
 @dataclass
+class Ship:
+    """A ship at sea (contracts 15.3). Never in ``GameState.units``; its
+    ``order`` is ``hold`` or ``move`` with a zone as target."""
+    id: str                            # "n1", "n2", ...
+    nation: str
+    type: str
+    zone: str
+    strength: float
+    order: UnitOrder
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "nation": self.nation,
+            "type": self.type,
+            "zone": self.zone,
+            "strength": float(self.strength),
+            "order": self.order.to_dict(),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Ship":
+        data = _obj(data, "ship")
+        ship_id = _str(_get(data, "id", "ship"), "ship id")
+        ship_sort_key(ship_id)
+        what = f"ship '{ship_id}'"
+        return cls(
+            id=ship_id,
+            nation=_str(_get(data, "nation", what), f"{what} nation"),
+            type=_str(_get(data, "type", what), f"{what} type"),
+            zone=_str(_get(data, "zone", what), f"{what} zone"),
+            strength=float(_num(_get(data, "strength", what), f"{what} strength", 0)),
+            order=UnitOrder.from_dict(_get(data, "order", what)),
+        )
+
+
+@dataclass
 class BuildItem:
     nation: str
-    unit_type: str
+    unit_type: str            # a unit type's id, or a ship type's (Catalog.buildable)
     region: str
     turns_left: int
 
@@ -1477,6 +1660,11 @@ class GameState:
     supply: bool = False              # phase 4 stage C: whether cut_off is written
     cut_off: dict[str, list[str]] = field(default_factory=dict)
         # nation id -> its owned regions not linked to its capital (supply.py)
+    ships: dict[str, Ship] | None = None       # naval step: None when navy is not in play
+    next_ship_seq: int = 1
+    sea_control: dict[str, str] = field(default_factory=dict)
+        # zone id -> the nation controlling it (naval.sea_control), for the
+        # turn file only: recomputed by whoever needs it, never read
 
     def copy(self) -> "GameState":
         """A deep copy: nothing in the result is shared with this state."""
@@ -1498,6 +1686,11 @@ class GameState:
             construction_queue=[replace(item) for item in self.construction_queue],
             supply=self.supply,
             cut_off={nid: list(regions) for nid, regions in self.cut_off.items()},
+            ships=(None if self.ships is None else {
+                sid: replace(ship, order=replace(ship.order))
+                for sid, ship in self.ships.items()}),
+            next_ship_seq=self.next_ship_seq,
+            sea_control=dict(self.sea_control),
         )
 
     def units_in(self, region_id: str, nation_id: str | None = None) -> list[Unit]:
@@ -1535,6 +1728,41 @@ class GameState:
         self.units[unit.id] = unit
         return unit
 
+    def ships_in(self, zone_id: str, nation_id: str | None = None) -> list[Ship]:
+        """Ships in a sea zone, optionally one nation's only, sorted by id.
+        Empty when navy is not in play."""
+        found = [ship for ship in (self.ships or {}).values()
+                 if ship.zone == zone_id
+                 and (nation_id is None or ship.nation == nation_id)]
+        found.sort(key=lambda ship: ship_sort_key(ship.id))
+        return found
+
+    def ships_of(self, nation_id: str) -> list[Ship]:
+        """All of a nation's ships, sorted by id. Empty without navy."""
+        found = [ship for ship in (self.ships or {}).values() if ship.nation == nation_id]
+        found.sort(key=lambda ship: ship_sort_key(ship.id))
+        return found
+
+    def new_ship(self, nation_id: str, ship_type: str, zone_id: str,
+                 catalog: Catalog) -> Ship:
+        """Create a ship at full strength with a hold order, give it the next
+        ship id and add it to ``ships``."""
+        if self.ships is None:
+            raise ValueError("there are no ships in a game without navy")
+        if ship_type not in catalog.ships:
+            raise ValueError(f"unknown ship type '{ship_type}'")
+        ship = Ship(
+            id=f"n{self.next_ship_seq}",
+            nation=nation_id,
+            type=ship_type,
+            zone=zone_id,
+            strength=round(float(catalog.ships[ship_type].max_strength), 1),
+            order=UnitOrder("hold"),
+        )
+        self.next_ship_seq += 1
+        self.ships[ship.id] = ship
+        return ship
+
     def to_dict(self) -> dict:
         ordered = sorted(self.units.values(), key=lambda unit: unit_sort_key(unit.id))
         data = {
@@ -1562,6 +1790,14 @@ class GameState:
         if self.supply:
             data["cut_off"] = {
                 nid: sorted(self.cut_off[nid]) for nid in sorted(self.cut_off)}
+        # Written only with navy in play, so other turn files keep phase 5's bytes.
+        if self.ships is not None:
+            data["ships"] = [
+                ship.to_dict() for ship in sorted(
+                    self.ships.values(), key=lambda ship: ship_sort_key(ship.id))]
+            data["next_ship_seq"] = self.next_ship_seq
+            data["sea_control"] = {
+                zid: self.sea_control[zid] for zid in sorted(self.sea_control)}
         return data
 
     @classmethod
@@ -1616,6 +1852,23 @@ class GameState:
                     _str(region_id, f"state cut_off '{nation_id}' region")
                     for region_id in _list(raw_cut_off[nation_id],
                                            f"state cut_off '{nation_id}'"))
+        ships: dict[str, Ship] | None = None
+        next_ship_seq = 1
+        sea_control: dict[str, str] = {}
+        if "ships" in data:
+            ships = {}
+            for ship in sorted((Ship.from_dict(item)
+                                for item in _list(data["ships"], "state ships")),
+                               key=lambda ship: ship_sort_key(ship.id)):
+                if ship.id in ships:
+                    raise ValueError(f"the state has two ships with the id '{ship.id}'")
+                ships[ship.id] = ship
+            next_ship_seq = _int(_get(data, "next_ship_seq", what), "state next_ship_seq", 1)
+            raw_control = _obj(data.get("sea_control", {}), "state sea_control")
+            sea_control = {
+                _str(zone_id, "state sea_control zone"):
+                    _str(raw_control[zone_id], f"state sea_control '{zone_id}'")
+                for zone_id in sorted(raw_control)}
         return cls(
             turn=_int(_get(data, "turn", what), "state turn", 0),
             date=date,
@@ -1635,6 +1888,9 @@ class GameState:
             construction_queue=construction_queue,
             supply=supply,
             cut_off=cut_off,
+            ships=ships,
+            next_ship_seq=next_ship_seq,
+            sea_control=sea_control,
         )
 
 
@@ -1647,6 +1903,14 @@ def unit_sort_key(unit_id: str) -> int:
     match = _UNIT_ID.fullmatch(unit_id) if isinstance(unit_id, str) else None
     if match is None:
         raise ValueError(f"not a unit id: {unit_id!r} (expected 'u' and a number)")
+    return int(match.group(1))
+
+
+def ship_sort_key(ship_id: str) -> int:
+    """The number in a ship id: "n12" -> 12. Sorting by this puts n9 before n10."""
+    match = _SHIP_ID.fullmatch(ship_id) if isinstance(ship_id, str) else None
+    if match is None:
+        raise ValueError(f"not a ship id: {ship_id!r} (expected 'n' and a number)")
     return int(match.group(1))
 
 

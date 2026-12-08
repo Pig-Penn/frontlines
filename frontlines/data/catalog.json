@@ -17,6 +17,15 @@
    "name": "Fort",
    "on_capture": "destroy"
   },
+  "port": {
+   "build_turns": 3,
+   "coastal": true,
+   "cost": 30,
+   "max_level": 1,
+   "name": "Port",
+   "on_capture": "keep",
+   "steel": 2
+  },
   "rail": {
    "build_turns": 1,
    "cost": 10,
@@ -36,6 +45,7 @@
   "doc_max_count": 8,
   "enemy_region_path_cost": 3,
   "flank_bonus": 0.15,
+  "landing_attack_mult": 0.5,
   "manpower_default": 1,
   "manpower_default_capital": 3,
   "manpower_default_city": 2,
@@ -51,6 +61,7 @@
   "research_grant": 20,
   "river_attack_mult": 0.7,
   "river_path_cost": 1,
+  "ship_recovery": 2.0,
   "supply_attrition": 1.0,
   "supply_combat_mult": 0.7,
   "tech_breakthrough_chance": 0.5,
@@ -58,6 +69,44 @@
   "tech_early_mult_per_year": 0.3,
   "tech_late_discount_per_year": 0.1,
   "tech_min_price_mult": 0.5
+ },
+ "ships": {
+  "battleship": {
+   "attack": 14,
+   "build_turns": 5,
+   "cost": 60,
+   "manpower": 8,
+   "max_strength": 25,
+   "name": "Battleship",
+   "oil": 3,
+   "speed": 2,
+   "steel": 6
+  },
+  "destroyer": {
+   "attack": 5,
+   "build_turns": 2,
+   "cost": 20,
+   "manpower": 4,
+   "max_strength": 10,
+   "name": "Destroyer",
+   "oil": 1,
+   "speed": 2,
+   "starting": 2,
+   "steel": 2
+  },
+  "transport": {
+   "attack": 0,
+   "build_turns": 2,
+   "carries": 2,
+   "cost": 15,
+   "manpower": 2,
+   "max_strength": 6,
+   "name": "Transport",
+   "oil": 1,
+   "speed": 2,
+   "starting": 1,
+   "steel": 1
+  }
  },
  "tech": {
   "fields": {

@@ -128,6 +128,33 @@ Aviation (phase 5 stage B, contracts 14.3), only with tech in play:
 - The ``recon`` event gains ``radius`` (the nation's ``tech.recon_radius``)
   only when the catalog has an ``aviation`` field, so a stage A run's events
   are unchanged.
+
+Navy (the naval step, contracts 15.6), only when ``naval.uses_navy`` is true;
+with it off no naval code runs and every step is exactly as before:
+
+- ``settings.navy`` without the economy or supply raises ``ValueError``, and
+  so does a state whose ``ships`` disagree with ``uses_navy(settings)``.
+- Step 1: after a nation's ``order_set`` events come its fleet orders (one
+  ``fleet_order_set`` per distinct order) and its landing units' orders, which
+  become ``hold`` without an event. A fleet order for a transport that also
+  carries passengers is recorded, but the landing decides where it goes.
+- Orders were validated on the input state, and a bombing earlier in step 1
+  can have destroyed a port since. So the engine judges the port of a ship
+  build and the matching of landings (``naval.plan_landing``, which must give
+  exactly the landings ordered) on the input state. The ship is then built
+  all the same, and the landing is cancelled in the naval phase (``no_port``).
+- A bomb hits the first of factory, rail, port, fort (``NAVAL_BOMB_TARGETS``).
+- The naval phase (``engine/naval_phase.py``) runs between the rail moves and
+  the movement phase.
+- Supply is judged as before, on the input state for the start of the turn
+  and on the state after movement for its end, now with ships, ports and
+  control of the sea. Production can change those after the end set is taken
+  (a new warship, a new port): that set still holds for the rest of the turn,
+  while the new state's ``cut_off`` is, as always, worked out from the
+  finished state. Such a change has its own ``supply_cut`` or
+  ``supply_restored``, right after ``construction_done``.
+- Ship recovery follows attrition; a ship in the production queue appears in
+  the first of its region's zones.
 """
 
 from __future__ import annotations
@@ -136,6 +163,7 @@ import copy
 from dataclasses import dataclass
 
 from frontlines.engine.movement import run_movement_phase
+from frontlines.engine.naval_phase import run_naval_phase
 from frontlines.model import (
     TechState,
     BuildItem,
@@ -149,8 +177,18 @@ from frontlines.model import (
     factory_production,
     region_manpower,
     rng_for,
+    ship_sort_key,
     unit_sort_key,
     uses_resources,
+)
+from frontlines.naval import (
+    Landing,
+    has_port,
+    is_coastal,
+    plan_landing,
+    port_zones,
+    sea_control,
+    uses_navy,
 )
 from frontlines.supply import cut_off_all, out_of_supply_units, uses_supply
 
@@ -207,6 +245,8 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
     if settings.supply and not economy:
         raise ValueError("the settings have supply on without the economy")
     supply = uses_supply(settings)
+    if settings.navy and not supply:
+        raise ValueError("the settings have navy on without the economy and supply")
     if supply != state.supply:
         raise ValueError(
             f"the settings have supply {'on' if supply else 'off'} but the state "
@@ -220,6 +260,12 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
             raise ValueError(
                 f"the settings have tech {'on' if tech_on else 'off'} but the state's "
                 f"nations say otherwise")
+
+    navy = uses_navy(settings)
+    if navy != (state.ships is not None):
+        raise ValueError(
+            f"the settings have navy {'on' if navy else 'off'} but the state "
+            f"has {'no ships' if state.ships is None else 'ships'}")
 
     new = state.copy()
     events: list[dict] = []
@@ -239,15 +285,22 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
     combat_set: frozenset[str] = frozenset()
     if supply:
         start_cut = {nation_id: set(regions) for nation_id, regions
-                     in cut_off_all(state, game_map).items()}
-        combat_set = out_of_supply_units(state, game_map)
+                     in cut_off_all(state, game_map, catalog).items()}
+        combat_set = out_of_supply_units(state, game_map, catalog)
 
-    _apply_orders(new, game_map, catalog, settings, orders, events,   # step 1
-                  resources, start_cut, tech_on)
+    landings = _apply_orders(new, game_map, catalog, settings, orders, events,  # step 1
+                             resources, start_cut, tech_on, seen=state)
     if economy:
         _rail_moves(new, game_map, catalog, events)                   # rail (10.6)
     rng = rng_for(settings.seed, state.turn + 1, "movement")
     extra = {"tech_mult": tech_mult} if tech_on else {}
+    sea_fought: set[str] = set()
+    if navy:                                                          # naval (15.6)
+        naval_events, going, sea_fought = run_naval_phase(
+            new, game_map, catalog, rng_for(settings.seed, state.turn + 1, "naval"),
+            landings)
+        events.extend(naval_events)
+        extra["landings"] = going
     if supply:                                                        # step 2
         movement_events, fought = run_movement_phase(
             new, game_map, catalog, rng, out_of_supply=combat_set, **extra)
@@ -263,9 +316,9 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
     stranded: frozenset[str] = frozenset()
     if supply:
         end_cut = {nation_id: set(regions) for nation_id, regions
-                   in cut_off_all(new, game_map).items()}
+                   in cut_off_all(new, game_map, catalog).items()}
         _supply_events(new, start_cut, end_cut, events)
-        stranded = out_of_supply_units(new, game_map)
+        stranded = out_of_supply_units(new, game_map, catalog)
 
     if economy:                                                       # step 3
         _recover_with_men(new, catalog, fought, events, stranded)
@@ -273,9 +326,16 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
         _recover(new, catalog, fought)
     if supply:
         _attrition(new, catalog, stranded, events)
+    if navy:
+        _recover_ships(new, game_map, catalog, sea_fought)
     _produce(new, game_map, catalog, events, end_cut)                 # step 4
     if economy:
         _advance_construction(new, events, end_cut)
+    if navy:
+        # A ship or port finished just now can open or close the sea (15.6).
+        _supply_events(new, end_cut, {
+            nation_id: set(regions) for nation_id, regions
+            in cut_off_all(new, game_map, catalog).items()}, events)
     _collect_income(new, game_map, catalog, economy, resources, events,  # step 5
                     end_cut, tech_on)
     new_turn = state.turn + 1
@@ -286,7 +346,9 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
     new.turn = new_turn                                               # step 7
     new.date = add_months(state.date, settings.months_per_turn)
     if supply:
-        new.cut_off = cut_off_all(new, game_map)
+        new.cut_off = cut_off_all(new, game_map, catalog)
+    if navy:
+        new.sea_control = sea_control(new, catalog)
     return TurnResult(state=new, events=events)
 
 
@@ -298,7 +360,13 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                   settings: Settings, orders: dict[str, ValidOrders | None],
                   events: list[dict], resources: bool = False,
                   start_cut: dict[str, set[str]] | None = None,
-                  tech_on: bool = False) -> None:
+                  tech_on: bool = False,
+                  seen: GameState | None = None) -> dict[str, Landing]:
+    """Step 1. ``seen`` is the input state, the one the leaders saw; with navy
+    in play ports and landings are judged on it. Returns every nation's
+    landings together, as ``run_naval_phase`` takes them."""
+    seen = seen if seen is not None else state
+    landings: dict[str, Landing] = {}
     start_cut = start_cut or {}
     bombed_dead: set[str] = set()      # units a bombing destroyed earlier this step
     for nation_id in sorted(state.nations):
@@ -339,6 +407,11 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                 "order": UnitOrder(order_type, target).to_dict(),
             })
 
+        # Fleet orders and landings (naval step, contracts 15.6).
+        _apply_fleet(state, game_map, nation_id, valid.fleet, events)
+        _apply_landings(state, seen, game_map, catalog, nation_id, valid, bombed_dead)
+        landings.update(valid.landings)
+
         # Research (contracts 13.6): a new allocation replaces the standing one.
         if valid.research is not None:
             if not tech_on:
@@ -352,33 +425,40 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
         # With the economy on a unit also costs its men (contracts 10.6).
         nation = state.nations[nation_id]
         for unit_type, region_id in valid.builds:
-            if unit_type not in catalog.units:
+            kind = catalog.buildable(unit_type)
+            if kind is None:
                 raise ValueError(f"build of unknown unit type '{unit_type}'")
+            is_ship = unit_type in catalog.ships
+            if is_ship and (seen.owners.get(region_id) != nation_id
+                            or not has_port(seen, region_id)):
+                raise ValueError(
+                    f"'{nation_id}' ordered a {unit_type} in '{region_id}', where it "
+                    f"has no port")
             if region_id in cut:
                 raise ValueError(
                     f"'{nation_id}' ordered a {unit_type} in '{region_id}', which is cut "
                     f"off from its capital")
-            unmet = requirement_unmet(catalog, nation.tech, unit_type)
+            unmet = None if is_ship else requirement_unmet(catalog, nation.tech, unit_type)
             if unmet is not None:
                 raise ValueError(
                     f"'{nation_id}' ordered a {unit_type}, which needs {unmet[0]} "
                     f"{unmet[1]}")
-            cost = catalog.units[unit_type].cost
+            cost = kind.cost
             if cost > nation.production_points:
                 raise ValueError(
                     f"'{nation_id}' cannot pay {cost} for {unit_type}: "
                     f"it has {nation.production_points} production points")
-            men = int(catalog.units[unit_type].manpower) if settings.economy else 0
+            men = int(kind.manpower) if settings.economy else 0
             if settings.economy and men > (nation.manpower or 0):
                 raise ValueError(
                     f"'{nation_id}' cannot pay {men} men for {unit_type}: "
                     f"it has {nation.manpower or 0}")
-            oil, steel = _resource_costs(catalog.units[unit_type], nation, nation_id,
+            oil, steel = _resource_costs(kind, nation, nation_id,
                                          unit_type, resources)
             nation.production_points -= cost
             state.build_queue.append(BuildItem(
                 nation=nation_id, unit_type=unit_type, region=region_id,
-                turns_left=catalog.units[unit_type].build_turns))
+                turns_left=kind.build_turns))
             event = {"type": "build_started", "nation": nation_id,
                      "unit_type": unit_type, "region": region_id, "cost": cost}
             if settings.economy:
@@ -401,11 +481,71 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
 
         # Constructions (phase 4): paid after recon, one event per item.
         _pay_constructions(state, catalog, settings, nation_id, valid.construct, events,
-                           resources, cut)
+                           resources, cut, game_map)
 
         # Research is paid last, from what is left (contracts 13.6).
         if tech_on:
             _spend_research(state, catalog, nation_id, events)
+    return landings
+
+
+def _apply_fleet(state: GameState, game_map: GameMap, nation_id: str,
+                 fleet: dict[str, UnitOrder], events: list[dict]) -> None:
+    """A nation's new standing orders for its ships: one ``fleet_order_set``
+    per distinct order, ships sorted by id, events by their first ship id."""
+    if not fleet:
+        return
+    if state.ships is None:
+        raise ValueError(f"'{nation_id}' gave fleet orders in a game without navy")
+    groups: dict[tuple[str, str | None], list[str]] = {}
+    for ship_id in sorted(fleet, key=ship_sort_key):
+        order = fleet[ship_id]
+        ship = state.ships.get(ship_id)
+        if ship is None or ship.nation != nation_id:
+            raise ValueError(
+                f"orders for '{nation_id}' name ship '{ship_id}', "
+                f"which is not one of its ships in this state")
+        if order.type == "move":
+            if order.target not in game_map.sea_zones:
+                raise ValueError(
+                    f"move order for '{ship_id}' to {order.target!r}, which is not a sea zone")
+            ship.order = UnitOrder("move", order.target)
+        elif order.type == "hold":
+            ship.order = UnitOrder("hold")
+        else:
+            raise ValueError(f"unknown order type {order.type!r} for '{ship_id}'")
+        groups.setdefault((ship.order.type, ship.order.target), []).append(ship_id)
+    # Ships were taken in id order, so insertion order is first-ship order.
+    for (order_type, target), ship_ids in groups.items():
+        events.append({"type": "fleet_order_set", "nation": nation_id, "ships": ship_ids,
+                       "order": UnitOrder(order_type, target).to_dict()})
+
+
+def _apply_landings(state: GameState, seen: GameState, game_map: GameMap,
+                    catalog: Catalog, nation_id: str, valid: ValidOrders,
+                    bombed_dead: set[str]) -> None:
+    """Check a nation's landings against ``plan_landing`` on the state its
+    leader saw, and set the landing units to ``hold``."""
+    if not valid.landings:
+        return
+    if state.ships is None:
+        raise ValueError(f"'{nation_id}' ordered landings in a game without navy")
+    planned, refused = plan_landing(
+        seen, game_map, catalog, nation_id,
+        {unit_id: landing[0] for unit_id, landing in valid.landings.items()})
+    if refused:
+        unit_id = min(refused, key=unit_sort_key)
+        raise ValueError(f"'{nation_id}' cannot land '{unit_id}': {refused[unit_id]}")
+    if planned != valid.landings:
+        raise ValueError(
+            f"the landings of '{nation_id}' are not the ones plan_landing gives")
+    for unit_id in sorted(valid.landings, key=unit_sort_key):
+        if unit_id in valid.unit_orders:
+            raise ValueError(f"'{unit_id}' has both a landing and a standing order")
+        unit = state.units.get(unit_id)
+        if unit is None and unit_id in bombed_dead:
+            continue                       # its ship still sails (contracts 15.6)
+        unit.order = UnitOrder("hold")
 
 
 def _checked_allocation(state: GameState, catalog: Catalog, nation_id: str,
@@ -506,15 +646,17 @@ def _pay_recon(state: GameState, game_map: GameMap, catalog: Catalog, settings: 
 
 # Buildings a bomb can hit, in the order it takes them (contracts 14.3).
 BOMB_TARGETS = ("factory", "rail", "fort")
+NAVAL_BOMB_TARGETS = ("factory", "rail", "port", "fort")     # navy in play (15.6)
 
 
 def _pay_bombing(state: GameState, game_map: GameMap, catalog: Catalog, nation_id: str,
                  targets: list[str], events: list[dict], tech_on: bool,
                  bombed_dead: set[str]) -> None:
     """Fly a nation's bombing missions in order (contracts 14.3). Each pays
-    ``bomb_cost``, takes a level from the first of factory, rail, fort in
-    the region, and (with ``bomb_unit_damage`` above 0) strength from every
-    unit of the region's owner there; a unit at 0 is destroyed."""
+    ``bomb_cost``, takes a level from the first of factory, rail, fort (with
+    navy in play factory, rail, port, fort) in the region, and (with
+    ``bomb_unit_damage`` above 0) strength from every unit of the region's
+    owner there; a unit at 0 is destroyed."""
     if not targets:
         return
     if not tech_on:
@@ -551,7 +693,7 @@ def _pay_bombing(state: GameState, game_map: GameMap, catalog: Catalog, nation_i
 
         building, level = None, None
         here = state.buildings.get(region_id, {})
-        for kind in BOMB_TARGETS:
+        for kind in BOMB_TARGETS if state.ships is None else NAVAL_BOMB_TARGETS:
             if here.get(kind, 0) > 0:
                 building = kind
                 level = here[kind] - 1
@@ -592,7 +734,8 @@ def _pay_bombing(state: GameState, game_map: GameMap, catalog: Catalog, nation_i
 def _pay_constructions(state: GameState, catalog: Catalog, settings: Settings,
                        nation_id: str, items: list[tuple[str, str]],
                        events: list[dict], resources: bool = False,
-                       cut: set[str] | None = None) -> None:
+                       cut: set[str] | None = None,
+                       game_map: GameMap | None = None) -> None:
     if not items:
         return
     if not settings.economy:
@@ -605,6 +748,9 @@ def _pay_constructions(state: GameState, catalog: Catalog, settings: Settings,
         if state.owners.get(region_id) != nation_id:
             raise ValueError(
                 f"'{nation_id}' ordered a {kind} in '{region_id}', which it does not hold")
+        if building.coastal and (game_map is None or not is_coastal(game_map, region_id)):
+            raise ValueError(
+                f"'{nation_id}' ordered a {kind} in '{region_id}', which is not on the coast")
         if cut and region_id in cut:
             raise ValueError(
                 f"'{nation_id}' ordered a {kind} in '{region_id}', which is cut off "
@@ -817,6 +963,25 @@ def _attrition(state: GameState, catalog: Catalog, stranded: frozenset[str],
             del state.units[unit.id]
 
 
+def _recover_ships(state: GameState, game_map: GameMap, catalog: Catalog,
+                   fought: set[str]) -> None:
+    """Right after attrition (contracts 15.6 step 5): each ship that was not
+    in a sea battle and is in a zone beside one of its nation's ports, as they
+    stand after movement, regains ``ship_recovery``, in tenths, up to its
+    maximum. Free, and without an event."""
+    gain = round(catalog.rule("ship_recovery") * 10)
+    havens = {nation_id: port_zones(state, game_map, nation_id)
+              for nation_id in sorted(state.nations)}
+    for ship_id in sorted(state.ships, key=ship_sort_key):
+        ship = state.ships[ship_id]
+        if ship_id in fought or ship.zone not in havens.get(ship.nation, ()):
+            continue
+        most = round(catalog.ships[ship.type].max_strength * 10)
+        have = round(ship.strength * 10)
+        if have < most:
+            ship.strength = round(min(most, have + gain) / 10, 1)
+
+
 # ---------------------------------------------------------------------------
 # Step 4: production
 # ---------------------------------------------------------------------------
@@ -827,7 +992,9 @@ def _produce(state: GameState, game_map: GameMap, catalog: Catalog,
     12.5 step 7) an item whose city is cut off for its nation after movement
     does not count down and writes ``build_delayed`` with reason
     ``cut_off`` every turn it waits; one whose city was captured is lost
-    first, as always."""
+    first, as always. A finished ship (naval step) appears in the first of
+    its region's zones, whatever is there; the port it was ordered at is not
+    looked at again."""
     end_cut = end_cut or {}
     present: dict[tuple[str, str], int] = {}
     for unit in state.units.values():
@@ -849,6 +1016,13 @@ def _produce(state: GameState, game_map: GameMap, catalog: Catalog,
         item.turns_left = max(0, item.turns_left - 1)
         if item.turns_left > 0:
             waiting.append(item)
+            continue
+        if item.unit_type in catalog.ships:
+            ship = state.new_ship(item.nation, item.unit_type,
+                                  game_map.zones_of(item.region)[0], catalog)
+            events.append({"type": "ship_built", "nation": ship.nation, "ship": ship.id,
+                           "ship_type": ship.type, "region": item.region,
+                           "zone": ship.zone})
             continue
         key = (item.region, item.nation)
         if present.get(key, 0) >= game_map.regions[item.region].capacity:

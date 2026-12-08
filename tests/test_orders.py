@@ -1094,7 +1094,8 @@ def test_resources_fuzz_validated_orders_always_resolve():
                     "builds": [build(rng.choice(kinds), rng.choice(regions),
                                      rng.randrange(1, 4))
                                for _ in range(rng.randrange(5))],
-                    "construct": [site(rng.choice(sorted(catalog.buildings)),
+                    "construct": [site(rng.choice(
+                                           sorted(catalog.for_settings(settings).buildings)),
                                        rng.choice(regions))
                                   for _ in range(rng.randrange(5))],
                 }

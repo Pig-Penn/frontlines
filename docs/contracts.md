@@ -3621,6 +3621,10 @@ Changes to section 5, 10.6, 12.5, 13.6 and 14.3, navy in play only.
    paid for. `build_started`, `build_delayed` and `build_lost` are written for
    ships too, with the ship type's id as `unit_type`, so every reader of queue
    items and of those events looks a type up in `units`, then in `ships`.
+7. **Supply again.** A ship or port finished in step 6 can open or close the
+   sea. The rest of this turn (income included) keeps the supply found after
+   movement, but any change is reported now, by a second set of `supply_cut` and
+   `supply_restored` events after `construction_done` and before `income`.
 
 | Event | Fields |
 |---|---|
@@ -3706,3 +3710,32 @@ would cut.
   nation had a coastal city. The sea is mostly one cell deep, so zones read as
   stretches of coast. An inland sea closed in by land has no zone, and a region
   that touches only that one counts as inland.
+- **Signatures (A2).** `naval.plan_landing(state, game_map, catalog, nation_id,
+  wanted: dict[unit, target])` returns `({unit: (target, ship, zone)}, {unit:
+  reason})`. Planning the accepted units alone gives the same plan, which the
+  engine relies on. Also `naval.landing_target_problem`, `is_transport`
+  (`carries` above 0), `is_coastal`, `PORT`, `Landing`;
+  `engine.naval_phase.run_naval_phase(state, game_map, catalog, rng, landings)
+  -> (events, {unit: target} going ahead, ids of ships that fought)`;
+  `setup.starting_port`; `Catalog.buildable(id)` (units, then ships);
+  `GameState.ships_in`, `ships_of`, `new_ship`; `model.ship_sort_key`.
+- **State and setup (A2).** `sea_control` is stored on the state as `cut_off`
+  is, and no rule reads it. Setup also refuses a catalog without `port`.
+- **Sea battles (A2).** A side without warships fights with all its ships.
+  `sea_battle.ships` lists every ship in the zone, and all of them count as
+  having fought. `losses` leaves out `no_retreat` sinkings. Each zone's retreat
+  is made before the next zone fights. A nation without a port retreats to the
+  first free neighbouring zone. Ship recovery uses the ports as they stand
+  after movement and does not ask for supply.
+- **Landings (A2).** Cancel reasons are tested in the order `transport_sunk`,
+  `driven_off`, `contested`, `no_port`. One event per port, target and ship.
+  Landers and land attackers from the same region are one origin. A fleet order
+  for a transport with passengers is accepted and has its event, but the
+  landing decides where it goes.
+- **Orders (A2).** The port of a ship build and the landing plan are judged on
+  the input state: if a bombing destroys the port in step 1, the ship is still
+  built and the landing is cancelled (`no_port`). A bad target rejects the item
+  once; a failed match is rejected per unit and leaves an earlier order for that
+  unit in the same orders in force. A ship build checks ownership before the
+  port, so an enemy port is not given away. Without navy, `land` gets the old
+  "action must be..." reason.

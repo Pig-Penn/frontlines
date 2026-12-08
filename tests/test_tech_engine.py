@@ -879,7 +879,7 @@ def test_create_run_writes_the_catalog_the_game_plays_by(tmp_path):
     on = create_run(tmp_path, "on", game_map, FULL, Settings(seed=3, economy=True, tech=True),
                     SPECS)
     off = create_run(tmp_path, "off", game_map, FULL, Settings(seed=3, economy=True), SPECS)
-    assert read_json(on.catalog_path) == FULL.to_dict()
+    assert read_json(on.catalog_path) == FULL.for_settings(TECH).to_dict()
     assert read_json(off.catalog_path) == FULL.for_settings(NOTECH).to_dict()
     assert "tech" not in read_json(off.catalog_path)
     assert sorted(read_json(off.catalog_path)["units"]) == [

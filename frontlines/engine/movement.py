@@ -44,6 +44,17 @@ Tech (contracts 13.6): ``run_movement_phase`` also takes a keyword-only
 ``tech_mult`` (unit id -> multiplier, or None) and passes it unchanged to every
 battle. The caller computes it once, from the levels in the input state. None
 or an empty map changes nothing.
+
+Landings (contracts 15.6 step 3): ``run_movement_phase`` also takes a
+keyword-only ``landings`` (unit id -> target region, the landings the naval
+phase let through). In tick 1 such a unit heads for its target whatever its
+order and the map's neighbours say; it takes no part in clashes, is never a
+river crosser and moves no further this turn. From there it is an ordinary
+friendly mover (a ferry to an own region) or attacker: it counts towards the
+region's capacity by unit id with those who come by land, and its port is an
+origin like any other region (attackers by land from that same region add no
+second one). A battle event with landing units gains ``landing_units``. None
+or an empty map changes nothing.
 """
 
 from __future__ import annotations
@@ -139,13 +150,15 @@ class _Phase:
 
     def __init__(self, state: GameState, game_map: GameMap, catalog: Catalog,
                  rng: random.Random, out_of_supply: frozenset[str] = frozenset(),
-                 tech_mult: dict[str, float] | None = None):
+                 tech_mult: dict[str, float] | None = None,
+                 landings: dict[str, str] | None = None):
         self.state = state
         self.map = game_map
         self.catalog = catalog
         self.rng = rng
         self.out_of_supply = out_of_supply
         self.tech_mult = tech_mult
+        self.landings = landings or {}         # used in tick 1 only
         self.events: list[dict] = []
         self.fought: set[str] = set()
         self.moves_left = {
@@ -198,11 +211,15 @@ class _Phase:
         defender_nation = defenders[0].nation
         attacker_ids = [unit.id for unit in attackers]
         defender_ids = [unit.id for unit in defenders]
+        # Units that came by sea (contracts 15.6): never in a clash, and they
+        # attack in tick 1 only, after which they are stopped.
+        landed = frozenset(unit.id for unit in attackers if unit.id in self.landings)
         # Attackers are still in their origin regions here. Clashes have no
         # river effect (contracts 9.4).
         crossers = frozenset() if kind == "clash" else frozenset(
             unit.id for unit in attackers
-            if self.map.river_between(unit.region, region_id) is not None)
+            if unit.id not in landed
+            and self.map.river_between(unit.region, region_id) is not None)
         # Forts (contracts 10.6): assaults only, and only with the economy on.
         fort_mult = 1.0
         if kind == "assault" and self.state.economy:
@@ -212,7 +229,7 @@ class _Phase:
                                 self.catalog, self.rng, kind,
                                 1 if kind == "clash" else len(origins), crossers,
                                 fort_mult=fort_mult, out_of_supply=self.out_of_supply,
-                                tech_mult=self.tech_mult)
+                                tech_mult=self.tech_mult, landing=landed)
         if kind == "clash":
             if result.attacker_won:
                 outcome, winner = "attacker_won", attacker_nation
@@ -237,6 +254,8 @@ class _Phase:
             event["winner"] = winner
         if crossers:
             event["river"] = True
+        if landed:
+            event["landing_units"] = _by_id(landed)
         self.events.append(event)
         self.fought.update(attacker_ids)
         self.fought.update(defender_ids)
@@ -292,8 +311,13 @@ class _Phase:
         # 1. Intents. Ownership is read now, so routes can change between ticks.
         intents: dict[str, str] = {}
         path_cache: dict[tuple[str, str, str], list[str] | None] = {}
+        landers = self.landings if tick == 1 else {}
         for uid in self._unit_ids():
             unit = units[uid]
+            if uid in landers:
+                intents[uid] = landers[uid]
+                self.stopped.add(uid)          # it moves no further this turn
+                continue
             if unit.order.type != "move" or uid in self.stopped or self.moves_left[uid] <= 0:
                 continue
             target = unit.order.target
@@ -315,8 +339,9 @@ class _Phase:
             counts_start[key] = counts_start.get(key, 0) + 1
 
         # 2. Clashes: units of both nations crossing one border both ways.
+        # Landing units cross no border.
         crossing: dict[tuple[str, str], list[str]] = {}
-        for uid in _by_id(intents):
+        for uid in _by_id(uid for uid in intents if uid not in landers):
             crossing.setdefault((units[uid].region, intents[uid]), []).append(uid)
         clashes = []
         for (a, b), a_ids in crossing.items():
@@ -460,18 +485,20 @@ class _Phase:
 def run_movement_phase(state: GameState, game_map: GameMap, catalog: Catalog,
                        rng: random.Random, *,
                        out_of_supply: frozenset[str] = frozenset(),
-                       tech_mult: dict[str, float] | None = None
+                       tech_mult: dict[str, float] | None = None,
+                       landings: dict[str, str] | None = None
                        ) -> tuple[list[dict], set[str]]:
     """Play the movement and combat phase (section 5 step 2). Mutates
     ``state``: unit positions, strengths, orders, ``owners``, and removes
     destroyed units. Returns (events, ids of units that fought this turn,
     including units destroyed in battle). ``out_of_supply``: the ids of the
     units that fight at ``supply_combat_mult`` (contracts 12.5).
-    ``tech_mult``: unit id -> its tech multiplier (contracts 13.6)."""
+    ``tech_mult``: unit id -> its tech multiplier (contracts 13.6).
+    ``landings``: unit id -> the region it lands on in tick 1 (15.6)."""
     if not state.units:
         return [], set()
     phase = _Phase(state, game_map, catalog, rng, frozenset(out_of_supply),
-                  tech_mult)
+                   tech_mult, landings)
     ticks = max(catalog.units[unit.type].speed for unit in state.units.values())
     for tick in range(1, ticks + 1):
         phase.run_tick(tick)

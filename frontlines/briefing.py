@@ -464,7 +464,8 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
     # Stage C (contracts 12.7): cut-off regions follow from ownership, which
     # is public, so both nations' are known. Recomputed from the owners, never
     # read from state.cut_off. None without supply in play.
-    view["cut_off"] = cut_off_all(state, game_map) if uses_supply(settings) else None
+    view["cut_off"] = (cut_off_all(state, game_map, catalog)
+                       if uses_supply(settings) else None)
     # Phase 5 (contracts 13.7, 13.8): this nation's own levels, progress and
     # allocation, and the enemy's levels as far as they are known
     # (``enemy_tech_min``: the actual levels above 0 with fog off, the

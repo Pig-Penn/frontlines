@@ -51,6 +51,15 @@ An economy game also has research (phase 5; contracts 13.1) unless
 ``resume`` keeps the run's setting. The first line printed names "no tech"
 only for an economy game with tech off. ``run --start-date YYYY-MM`` (default
 1918-01) and ``--months-per-turn N`` (default 1) set the era calendar.
+
+Navy (the naval step; contracts 15.2) needs the economy, supply and a map with
+sea zones. With ``NAVY_DEFAULT`` true a ``run`` that has them plays with it
+unless ``--no-navy`` is given. While the step is being built the constant is
+false, every run plays as if ``--no-navy`` were given, and the hidden flag
+``run --navy`` turns it on for testing. A generated map has zones only when the
+run plays with navy, so a run without it is phase 5's, map included. The first
+line printed names "no navy" only when the flag was given and navy could have
+been in play. ``resume`` keeps the run's setting.
 """
 
 from __future__ import annotations
@@ -73,6 +82,9 @@ _PROG = "python -m frontlines"
 
 DEFAULT_DEADLINE_S = 120.0
 LOCAL_DEADLINE_S = 300.0         # the default when a leader runs on a local model
+# Whether ``run`` plays with navy when it can (contracts 15.2). Off while stage A
+# is being built; this constant is the only thing to change to turn it on.
+NAVY_DEFAULT = False
 # The <think> part of an ollama spec, as the manifest's "think" value.
 THINK_SETTINGS = {"off": False, "on": True, "low": "low", "medium": "medium",
                   "high": "high", "max": "max"}
@@ -433,13 +445,20 @@ def _cmd_run(args: argparse.Namespace) -> int:
         _check_run_id(args.run_id)
 
     catalog = load_default_catalog()
+    # Navy can be in play with the economy, supply and a map that has (or, for
+    # a generated one, can be given) sea zones; it is when it is also wanted.
+    can_navy = not args.no_economy and not args.no_supply
+    wants_navy = (NAVY_DEFAULT or args.navy) and not args.no_navy
     if args.map is not None:
         game_map = _load_map(Path(args.map))
+        can_navy = can_navy and bool(game_map.sea_zones)
     else:
+        can_navy = can_navy and not args.flat
         from .mapgen import generate_map
         try:
             game_map = generate_map(args.seed, args.regions, geography=not args.flat,
-                                    economy=not args.no_economy)
+                                    economy=not args.no_economy,
+                                    navy=can_navy and wants_navy)
         except ValueError as exc:
             raise CliError(f"cannot generate a map: {exc}") from None
     settings = Settings(seed=args.seed, max_turns=args.turns, unit_cap=args.unit_cap,
@@ -447,6 +466,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
                         memory=not args.no_memory, economy=not args.no_economy,
                         supply=not args.no_economy and not args.no_supply,
                         tech=not args.no_economy and not args.no_tech,
+                        navy=can_navy and wants_navy,
                         start_date=args.start_date,
                         months_per_turn=args.months_per_turn)
     first, second = game_map.nations[0], game_map.nations[1]
@@ -482,6 +502,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
              + ("" if settings.economy else ", no economy")
              + (", no supply" if settings.economy and not settings.supply else "")
              + (", no tech" if settings.economy and not settings.tech else "")
+             + (", no navy" if args.no_navy and can_navy else "")
              + (f", cost limit {_money(args.max_cost)}" if args.max_cost is not None else "")
              + (f", deadline {deadline:g}s a turn (the default with a local model)"
                 if local and args.deadline is None else ""))
@@ -617,6 +638,10 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--no-tech", action="store_true",
                      help="play the economy without research and the new unit types "
                           "(phase 4 rules)")
+    run.add_argument("--no-navy", action="store_true",
+                     help="play without the navy: no ports, ships, landings or supply by "
+                          "sea (phase 5 rules)")
+    run.add_argument("--navy", action="store_true", help=argparse.SUPPRESS)
     run.add_argument("--start-date", default="1918-01", metavar="YYYY-MM",
                      help="the game's first month (default 1918-01); research prices "
                           "depend on the year")

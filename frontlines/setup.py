@@ -12,8 +12,9 @@ from .model import (
     add_months,
     uses_resources,
 )
+from .naval import PORT, is_coastal, sea_control, uses_navy
 from .supply import cut_off_all, uses_supply
-from .tech import uses_tech
+from .tech import region_distance, uses_tech
 
 # The default deployment: the capital garrison is all infantry, and the field
 # force cycles through FIELD_MIX so both sides start with a few guns, horse
@@ -78,16 +79,62 @@ def initial_state(game_map: GameMap, catalog: Catalog, settings: Settings) -> Ga
             nation.tech = {fid: TechState() for fid in sorted(catalog.tech)}
             nation.research = {}
 
+    if settings.navy:
+        # Naval step (contracts 15.3): a port and a small fleet each. Before
+        # supply, which can run over the sea.
+        _deploy_navy(state, game_map, catalog, settings)
+
     if uses_supply(settings):
         # Phase 4 stage C (contracts 12.3): every list empty on a generated map.
         state.supply = True
-        state.cut_off = cut_off_all(state, game_map)
+        state.cut_off = cut_off_all(state, game_map, catalog)
 
     if game_map.starting_units is not None:
         _deploy_listed(state, game_map, catalog, settings)
     else:
         _deploy_default(state, game_map, catalog, settings)
     return state
+
+
+def starting_port(game_map: GameMap, nation_id: str) -> str:
+    """Where a nation's first port goes (contracts 15.3): its coastal city
+    farthest, in region steps, from the nearest enemy region; ties go to a
+    city that is not the capital, then to the first id. With no coastal city,
+    the same among its coastal regions. ValueError without a coast."""
+    coast = [region_id for region_id, region in game_map.regions.items()
+             if region.owner == nation_id and is_coastal(game_map, region_id)]
+    if not coast:
+        raise ValueError(
+            f"nation '{nation_id}' owns no region on the coast of a sea zone, so it "
+            f"cannot have a port; this map cannot be played with navy")
+    enemy = {region_id for region_id, region in game_map.regions.items()
+             if region.owner != nation_id}
+    capital = game_map.nation(nation_id).capital
+    choices = [region_id for region_id in coast if game_map.regions[region_id].city] or coast
+    return min(choices, key=lambda region_id: (
+        -(region_distance(game_map, enemy, region_id) or 0),
+        region_id == capital, region_id))
+
+
+def _deploy_navy(state: GameState, game_map: GameMap, catalog: Catalog,
+                 settings: Settings) -> None:
+    """Each nation's port and its ``starting`` ships of each type, types in id
+    order, in the port's first zone; nations in sorted order."""
+    if not uses_navy(settings):
+        raise ValueError("navy needs the economy and supply on")
+    if not game_map.sea_zones:
+        raise ValueError("this map has no sea zones, so it cannot be played with navy")
+    if PORT not in catalog.buildings:
+        raise ValueError(f"the catalog has no '{PORT}' building, which navy needs")
+    state.ships = {}
+    for nation_id in sorted(state.nations):
+        port = starting_port(game_map, nation_id)
+        state.buildings[port] = {PORT: 1}
+        zone = game_map.zones_of(port)[0]
+        for type_id in sorted(catalog.ships):
+            for _ in range(catalog.ships[type_id].starting):
+                state.new_ship(nation_id, type_id, zone, catalog)
+    state.sea_control = sea_control(state, catalog)
 
 
 def _deploy_listed(state: GameState, game_map: GameMap, catalog: Catalog,

@@ -970,8 +970,8 @@ def test_run_generates_with_geography_unless_flat(tmp_path, capsys, recorded_map
             "--no-economy"]
     assert main(base + ["--run-id", "geo"]) == 0
     assert main(base + ["--run-id", "flat", "--flat"]) == 0
-    assert recorded_mapgen == [(3, 10, {"geography": True, "economy": False}),
-                               (3, 10, {"geography": False, "economy": False})]
+    assert recorded_mapgen == [(3, 10, {"geography": True, "economy": False, "navy": False}),
+                               (3, 10, {"geography": False, "economy": False, "navy": False})]
     capsys.readouterr()
 
 

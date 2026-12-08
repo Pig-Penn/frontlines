@@ -103,6 +103,24 @@ Phase 5 stage B (aviation, contracts 14.2), only with tech in play:
   enemy region, range, a repeat, points). A section that is not a list is
   rejected whole; without tech in play any ``bomb`` that is not null is
   rejected whole. Constructions are checked against the points bombing left.
+
+The naval step (contracts 15.5), only when ``naval.uses_navy``:
+
+- ``fleet`` has the shape and the checks of ``unit_orders``, with ``ship_ids``
+  and zones. A section that is not a list is rejected whole; without navy in
+  play any ``fleet`` that is not null is.
+- The action ``land`` is a one-shot order. The target's own checks (known, on
+  a coast, not an enemy capital) reject the item once. After all unit orders
+  are read, ``naval.plan_landing`` matches the rest to transports, and each
+  unit it refuses gets its own rejection, in unit id order, after those of the
+  unit orders. A rejected order changes nothing: a unit whose landing is
+  refused keeps the ``move`` or ``hold`` an earlier item gave it, if any.
+  Without navy ``land`` is an unknown action, with the reason it always had.
+- A ship type in ``builds`` needs a region of the nation's with a port. The
+  owner is checked first, so a reason never tells of an enemy port. Points,
+  men, oil and steel are checked in order with the units.
+- A ``coastal`` building is rejected inland, right after the ownership check.
+- ``orders_schema(..., navy=True)`` adds ``land`` and a required ``fleet``.
 """
 
 from __future__ import annotations
@@ -118,8 +136,17 @@ from .model import (
     GameState,
     Settings,
     UnitOrder,
+    ship_sort_key,
     unit_sort_key,
     uses_resources,
+)
+from .naval import (
+    Landing,
+    has_port,
+    is_coastal,
+    landing_target_problem,
+    plan_landing,
+    uses_navy,
 )
 from .supply import cut_off, uses_supply
 from .tech import (
@@ -138,6 +165,7 @@ NO_MESSAGES_REASON = "there are no messages in this game"
 NO_ECONOMY_REASON = "there are no buildings in this game"
 NO_TECH_REASON = "there is no research in this game"
 NO_BOMBING_REASON = "there is no bombing in this game"
+NO_NAVY_REASON = "there is no navy in this game"
 
 
 def cut_off_reason(region_id: str) -> str:
@@ -164,6 +192,8 @@ class ValidOrders:
     construct: list[tuple[str, str]] = field(default_factory=list)   # phase 4: (building, region), in order
     research: dict[str, int] | None = None                           # phase 5: None keeps the allocation
     bomb: list[str] = field(default_factory=list)                    # phase 5 stage B: bombed regions, in order
+    fleet: dict[str, UnitOrder] = field(default_factory=dict)        # naval: ship id -> new standing order
+    landings: dict[str, Landing] = field(default_factory=dict)       # naval: unit id -> (target, ship id, zone)
 
 
 ORDERS_JSON_SCHEMA: dict = {
@@ -322,8 +352,52 @@ def _bomb_property() -> dict:
     }
 
 
+def _navy_schema(base: dict) -> dict:
+    """``base`` with navy in play (contracts 15.5): the action ``land`` and a
+    required ``fleet`` right after ``unit_orders``."""
+    schema = copy.deepcopy(base)
+    properties = {}
+    for key, prop in schema["properties"].items():
+        properties[key] = prop
+        if key == "unit_orders":
+            item = prop["items"]["properties"]
+            item["action"]["enum"] = ["move", "hold", "land"]
+            item["target"]["description"] = (
+                "Region id for move or land, such as \"r07\"; null for hold.")
+            properties["fleet"] = {
+                "type": "array",
+                "description": "New standing orders for ships. List only ships whose order "
+                               "should change.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "ship_ids": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Ids of your ships, such as \"n3\".",
+                        },
+                        "action": {"type": "string", "enum": ["move", "hold"]},
+                        "target": {
+                            "type": ["string", "null"],
+                            "description": "Sea zone id for move, such as \"s03\"; "
+                                           "null for hold.",
+                        },
+                    },
+                    "required": ["ship_ids", "action", "target"],
+                    "additionalProperties": False,
+                },
+            }
+        elif key == "builds":
+            prop["description"] = ("One-shot builds, checked in order. Units only in cities "
+                                   "you own, ships only in regions you own with a port.")
+    schema["properties"] = properties
+    schema["required"] = list(properties)
+    return schema
+
+
 def orders_schema(fog: bool, economy: bool = False,
-                  tech_fields: tuple[str, ...] | list[str] = ()) -> dict:
+                  tech_fields: tuple[str, ...] | list[str] = (),
+                  navy: bool = False) -> dict:
     """The orders schema for a game with fog of war and the economy on or
     off. With the economy off it is exactly the earlier schema. With
     ``tech_fields`` (the catalog's field ids, tech in play) it also has a
@@ -331,7 +405,11 @@ def orders_schema(fog: bool, economy: bool = False,
     required ``bomb`` array after ``recon`` (``builds`` without fog, 14.2)
     when the fields include ``aviation`` (a stage A catalog has no bombing,
     so its schema is stage A's, 14.8); an empty ``tech_fields`` leaves the
-    schema exactly as before phase 5."""
+    schema exactly as before phase 5. With ``navy`` (which, like the tech
+    fields, needs the economy) the actions gain ``land`` and a required
+    ``fleet`` array follows ``unit_orders`` (15.5)."""
+    if navy and economy:
+        return _navy_schema(orders_schema(fog, economy, tech_fields))
     if economy:
         base = ORDERS_JSON_SCHEMA_FOG_ECONOMY if fog else ORDERS_JSON_SCHEMA_ECONOMY
         if not tech_fields:
@@ -436,11 +514,12 @@ def _whole_number(value: object) -> int | None:
     return None
 
 
-def _valid_unit_id(value: object) -> bool:
+def _valid_id(value: object, sort_key) -> bool:
+    """Whether ``sort_key`` (of unit or ship ids) can read ``value``."""
     if not isinstance(value, str):
         return False
     try:
-        unit_sort_key(value)
+        sort_key(value)
     except ValueError:
         return False
     return True
@@ -522,16 +601,43 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
     elif research is not None:
         valid.research = _check_research(state, catalog, nation_id, research, reject)
 
+    navy = uses_navy(settings)
+    fleet = raw.get("fleet")
+    if fleet is not None and not navy:
+        reject({"fleet": _echo(fleet)},
+               f"{NO_NAVY_REASON}; the whole fleet section was ignored")
+        fleet = None
+    elif fleet is not None and not isinstance(fleet, list):
+        reject({"fleet": _echo(fleet)},
+               f"fleet must be a list, got {_kind(fleet)}; "
+               "the whole section was ignored")
+        fleet = None
+
     assigned: dict[str, UnitOrder] = {}
+    landing: dict[str, str] | None = {} if navy else None      # unit id -> target
     for item in unit_orders or []:
         _check_unit_order(state, game_map, nation_id, item, assigned, reject,
-                          fog=bool(settings.fog))
+                          fog=bool(settings.fog), landing=landing)
+    if landing:
+        # Matched together, once every unit's last order is known (15.5).
+        valid.landings, refused = plan_landing(state, game_map, catalog, nation_id, landing)
+        for unit_id, reason in refused.items():
+            reject({"unit_ids": [unit_id], "action": "land", "target": landing[unit_id]},
+                   reason)
+        for unit_id in valid.landings:
+            assigned.pop(unit_id, None)
     valid.unit_orders = {uid: assigned[uid]
                          for uid in sorted(assigned, key=unit_sort_key)}
 
+    ships: dict[str, UnitOrder] = {}
+    for item in fleet or []:
+        _check_fleet_order(state, game_map, nation_id, item, ships, reject,
+                           fog=bool(settings.fog))
+    valid.fleet = {sid: ships[sid] for sid in sorted(ships, key=ship_sort_key)}
+
     resources = uses_resources(game_map, settings)    # stage B: oil and steel
     # Stage C: the regions cut off from the capital in the state given.
-    pocket = (frozenset(cut_off(state, game_map, nation_id))
+    pocket = (frozenset(cut_off(state, game_map, nation_id, catalog))
               if uses_supply(settings) else frozenset())
     for item in builds or []:
         _check_build(state, game_map, catalog, settings, nation_id, item,
@@ -604,7 +710,10 @@ def _check_research(state: GameState, catalog: Catalog, nation_id: str,
 
 def _check_unit_order(state: GameState, game_map: GameMap, nation_id: str,
                       item: object, assigned: dict[str, UnitOrder], reject,
-                      fog: bool = False) -> None:
+                      fog: bool = False,
+                      landing: dict[str, str] | None = None) -> None:
+    """One ``unit_orders`` item. ``landing`` collects the units to land and
+    their targets; None without navy in play, where nobody can land."""
     if not isinstance(item, dict):
         reject({"unit_orders": [_echo(item)]}, "each unit order must be an object with unit_ids, "
                             f"action and target, got {_kind(item)}")
@@ -622,16 +731,22 @@ def _check_unit_order(state: GameState, game_map: GameMap, nation_id: str,
         reject(narrowed(unit_ids),
                f'unit_ids must be a list of unit ids such as ["u12"], got {_kind(unit_ids)}')
         return
-    if action not in ("move", "hold") or not isinstance(action, str):
-        reject(narrowed(unit_ids),
-               f'action must be "move" or "hold", got {_show(action)}')
+    if not isinstance(action, str) or not (
+            action in ("move", "hold") or (action == "land" and landing is not None)):
+        known = '"move" or "hold"' if landing is None else '"move", "hold" or "land"'
+        reject(narrowed(unit_ids), f"action must be {known}, got {_show(action)}")
         return
-    if action == "move":
+    if action != "hold":
         if target is None:
-            reject(narrowed(unit_ids), "a move order needs a target region id")
+            reject(narrowed(unit_ids), f"a {action} order needs a target region id")
             return
         if not isinstance(target, str) or target not in game_map.regions:
             reject(narrowed(unit_ids), f"{_show(target)} is not a region on the map")
+            return
+    if action == "land":
+        problem = landing_target_problem(state, game_map, nation_id, target)
+        if problem is not None:
+            reject(narrowed(unit_ids), problem)
             return
 
     seen: set[str] = set()
@@ -643,7 +758,7 @@ def _check_unit_order(state: GameState, game_map: GameMap, nation_id: str,
         if unit_id in seen:
             continue
         seen.add(unit_id)
-        unit = state.units.get(unit_id) if _valid_unit_id(unit_id) else None
+        unit = state.units.get(unit_id) if _valid_id(unit_id, unit_sort_key) else None
         if unit is None:
             reject(narrowed([unit_id]), f"{_show(unit_id)} is not one of your units")
             continue
@@ -654,10 +769,78 @@ def _check_unit_order(state: GameState, game_map: GameMap, nation_id: str,
                       else f"{unit_id} is an enemy unit, not one of yours")
             reject(narrowed([unit_id]), reason)
             continue
+        if action == "land":
+            landing[unit_id] = target
+            continue
+        if landing is not None:
+            landing.pop(unit_id, None)         # the later order replaces the landing
         if action == "move" and target != unit.region:
             assigned[unit_id] = UnitOrder("move", target)
         else:
             assigned[unit_id] = UnitOrder("hold")
+
+
+def _check_fleet_order(state: GameState, game_map: GameMap, nation_id: str,
+                       item: object, assigned: dict[str, UnitOrder], reject,
+                       fog: bool = False) -> None:
+    """One ``fleet`` item (contracts 15.5): ``_check_unit_order`` for ships."""
+    if not isinstance(item, dict):
+        reject({"fleet": [_echo(item)]}, "each fleet order must be an object with ship_ids, "
+                                         f"action and target, got {_kind(item)}")
+        return
+    ship_ids = item.get("ship_ids")
+    action = item.get("action")
+    if isinstance(action, str):
+        action = action.strip().lower()
+    target = item.get("target")
+
+    def narrowed(ids: object) -> dict:
+        return {"ship_ids": _echo(ids), "action": _echo(action), "target": _echo(target)}
+
+    if not isinstance(ship_ids, list):
+        reject(narrowed(ship_ids),
+               f'ship_ids must be a list of ship ids such as ["n3"], got {_kind(ship_ids)}')
+        return
+    if not isinstance(action, str) or action not in ("move", "hold"):
+        reject(narrowed(ship_ids),
+               f'a fleet action must be "move" or "hold", got {_show(action)}')
+        return
+    if action == "move":
+        if target is None:
+            reject(narrowed(ship_ids), "a fleet move needs a target sea zone id")
+            return
+        if not isinstance(target, str) or target not in game_map.sea_zones:
+            reject(narrowed(ship_ids), f"{_show(target)} is not a sea zone on the map")
+            return
+
+    seen: set[str] = set()
+    for ship_id in ship_ids:
+        if not isinstance(ship_id, str):
+            reject(narrowed([ship_id]),
+                   f'ship ids must be strings such as "n3", got {_kind(ship_id)}')
+            continue
+        if ship_id in seen:
+            continue
+        seen.add(ship_id)
+        ship = state.ships.get(ship_id) if _valid_id(ship_id, ship_sort_key) else None
+        if ship is None:
+            reject(narrowed([ship_id]), f"{_show(ship_id)} is not one of your ships")
+            continue
+        if ship.nation != nation_id:
+            # As for units: under fog a reason must not reveal a hidden ship.
+            reject(narrowed([ship_id]), f"{ship_id} is not one of your ships" if fog
+                   else f"{ship_id} is an enemy ship, not one of yours")
+            continue
+        if action == "move" and target != ship.zone:
+            assigned[ship_id] = UnitOrder("move", target)
+        else:
+            assigned[ship_id] = UnitOrder("hold")
+
+
+def _spent(catalog: Catalog, builds: list[tuple[str, str]], what: str) -> int:
+    """What the accepted builds cost together: ``what`` is ``cost``,
+    ``manpower``, ``oil`` or ``steel``."""
+    return sum(getattr(catalog.buildable(type_id), what) for type_id, _ in builds)
 
 
 def _check_build(state: GameState, game_map: GameMap, catalog: Catalog,
@@ -677,12 +860,16 @@ def _check_build(state: GameState, game_map: GameMap, catalog: Catalog,
         return {"unit_type": _echo(unit_type), "region": _echo(region_id),
                 "count": _echo(count)}
 
-    if not isinstance(unit_type, str) or unit_type not in catalog.units:
+    kind = catalog.buildable(unit_type) if isinstance(unit_type, str) else None
+    if kind is None:
         types = ", ".join(sorted(catalog.units))
+        if catalog.ships:
+            types += f"; the ships are {', '.join(sorted(catalog.ships))}"
         reject(narrowed(raw_count),
                f"{_show(unit_type)} is not a unit type; the types are {types}")
         return
-    unmet = requirement_unmet(
+    is_ship = unit_type in catalog.ships
+    unmet = None if is_ship else requirement_unmet(
         catalog, state.nations[nation_id].tech if nation_id in state.nations else None,
         unit_type)
     if unmet is not None:
@@ -695,12 +882,18 @@ def _check_build(state: GameState, game_map: GameMap, catalog: Catalog,
     if not isinstance(region_id, str) or region_id not in game_map.regions:
         reject(narrowed(raw_count), f"{_show(region_id)} is not a region on the map")
         return
-    if not game_map.regions[region_id].city:
+    if not is_ship and not game_map.regions[region_id].city:
         reject(narrowed(raw_count),
                f"{region_id} is not a city; units can only be built in cities you own")
         return
     if state.owners.get(region_id) != nation_id:
-        reject(narrowed(raw_count), f"{region_id} is not a city you own")
+        reject(narrowed(raw_count),
+               f"{region_id} is not a {'region' if is_ship else 'city'} you own")
+        return
+    if is_ship and not has_port(state, region_id):
+        # After the owner: an enemy region's port may be hidden (15.5).
+        reject(narrowed(raw_count),
+               f"{region_id} has no port; ships can only be built at a port you own")
         return
     if region_id in pocket:
         reject(narrowed(raw_count), cut_off_reason(region_id))
@@ -715,23 +908,21 @@ def _check_build(state: GameState, game_map: GameMap, catalog: Catalog,
 
     nation = state.nations.get(nation_id)
     points = nation.production_points if nation is not None else 0
-    cost = catalog.units[unit_type].cost
-    spent = sum(catalog.units[t].cost for t, _ in accepted)
-    points_left = points - spent
+    cost = kind.cost
+    points_left = points - _spent(catalog, accepted, "cost")
     if settings.economy:
         # Phase 4: men as well as points, and no unit cap (contracts 10.5).
-        men = catalog.units[unit_type].manpower
+        men = kind.manpower
         men_left = ((nation.manpower or 0) if nation is not None else 0) \
-            - sum(catalog.units[t].manpower for t, _ in accepted)
+            - _spent(catalog, accepted, "manpower")
         by_points = count if cost <= 0 else max(0, points_left) // cost
         by_men = count if men <= 0 else max(0, men_left) // men
         limits = [by_points, by_men]
         stock: list[tuple[int, int]] = []
         if resources:
             # Stage B: oil and steel too, per unit (contracts 11.4).
-            stock = _stock_left(nation, catalog.units[unit_type],
-                                sum(catalog.units[t].oil for t, _ in accepted),
-                                sum(catalog.units[t].steel for t, _ in accepted))
+            stock = _stock_left(nation, kind, _spent(catalog, accepted, "oil"),
+                                _spent(catalog, accepted, "steel"))
             limits += [count if needs <= 0 else max(0, left) // needs
                        for needs, left in stock]
         take = min([count] + limits)
@@ -800,8 +991,7 @@ def _check_recon(state: GameState, game_map: GameMap, catalog: Catalog,
     nation = state.nations.get(nation_id)
     points = nation.production_points if nation is not None else 0
     cost = int(catalog.rule("recon_cost"))
-    points_left = (points - sum(catalog.units[t].cost for t, _ in builds)
-                   - cost * len(accepted))
+    points_left = points - _spent(catalog, builds, "cost") - cost * len(accepted)
     if points_left < cost:
         reject(narrowed, f"not enough production points: a recon mission costs {cost}, "
                          f"you have {max(0, points_left)} left after builds")
@@ -869,7 +1059,7 @@ def _check_bomb(state: GameState, game_map: GameMap, catalog: Catalog,
         return
     cost = int(catalog.rule("bomb_cost"))
     points = nation.production_points if nation is not None else 0
-    points_left = (points - sum(catalog.units[t].cost for t, _ in builds)
+    points_left = (points - _spent(catalog, builds, "cost")
                    - int(catalog.rule("recon_cost")) * len(recon)
                    - cost * len(accepted))
     if points_left < cost:
@@ -912,6 +1102,9 @@ def _check_construct(state: GameState, game_map: GameMap, catalog: Catalog,
     if state.owners.get(region_id) != nation_id:
         reject(shown, f"{region_id} is not a region you own")
         return
+    if building.coastal and not is_coastal(game_map, region_id):
+        reject(shown, f"{region_id} is not on the coast")
+        return
     if region_id in pocket:
         reject(shown, cut_off_reason(region_id))
         return
@@ -931,7 +1124,7 @@ def _check_construct(state: GameState, game_map: GameMap, catalog: Catalog,
     nation = state.nations.get(nation_id)
     points = nation.production_points if nation is not None else 0
     points_left = (points
-                   - sum(catalog.units[t].cost for t, _ in valid.builds)
+                   - _spent(catalog, valid.builds, "cost")
                    - int(catalog.rule("recon_cost")) * len(valid.recon)
                    - int(catalog.rule("bomb_cost")) * len(valid.bomb)
                    - sum(catalog.buildings[b].cost for b, _ in valid.construct))
@@ -940,9 +1133,9 @@ def _check_construct(state: GameState, game_map: GameMap, catalog: Catalog,
                       f"you have {max(0, points_left)} left after builds and recon")
         return
     if resources:
-        spent_oil = (sum(catalog.units[t].oil for t, _ in valid.builds)
+        spent_oil = (_spent(catalog, valid.builds, "oil")
                      + sum(catalog.buildings[b].oil for b, _ in valid.construct))
-        spent_steel = (sum(catalog.units[t].steel for t, _ in valid.builds)
+        spent_steel = (_spent(catalog, valid.builds, "steel")
                        + sum(catalog.buildings[b].steel for b, _ in valid.construct))
         for name, (needs, left) in zip(("oil", "steel"),
                                        _stock_left(nation, building, spent_oil, spent_steel)):

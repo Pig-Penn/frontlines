@@ -171,8 +171,10 @@ def test_a_catalog_without_tech_still_reads():
 # for_settings
 # ---------------------------------------------------------------------------
 
-def test_for_settings_returns_self_with_tech_on():
-    assert CATALOG.for_settings(ON) is CATALOG
+def test_for_settings_keeps_the_tech_content_with_tech_on():
+    kept = CATALOG.for_settings(ON)            # only the navy leaves (contracts 15.2)
+    assert kept.tech == CATALOG.tech and kept.units == CATALOG.units
+    assert kept.for_settings(ON) is kept
 
 
 def test_for_settings_strips_the_phase_5_content():
