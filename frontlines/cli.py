@@ -536,7 +536,7 @@ def _cmd_mapgen(args: argparse.Namespace) -> int:
     from .mapgen import generate_map
     try:
         game_map = generate_map(args.seed, args.regions, geography=not args.flat,
-                                economy=not args.no_economy)
+                                economy=not args.no_economy, navy=not args.flat)
     except ValueError as exc:
         raise CliError(f"cannot generate a map: {exc}") from None
     out = Path(args.out)

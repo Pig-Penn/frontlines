@@ -16,7 +16,7 @@ import random
 from collections import deque
 from pathlib import Path
 
-from .model import Feature, GameMap, NationDef, Region, River
+from .model import Feature, GameMap, NationDef, Region, River, SeaZone
 
 MAX_ATTEMPTS = 60
 LLOYD_ROUNDS = 2
@@ -701,7 +701,7 @@ def _grid_interior(m: int, width: float, height: float) -> int:
 
 
 def _attempt_geo(rng: random.Random, n: int, width: float, height: float,
-                 nations: list[dict]) -> GameMap | None:
+                 nations: list[dict], geometry: dict | None = None) -> GameMap | None:
     feature_total = max(1, n // 10)
     land_total = n + feature_total
     m = math.ceil(land_total / GEO_LAND_SHARE)
@@ -804,6 +804,11 @@ def _attempt_geo(rng: random.Random, n: int, width: float, height: float,
     game_map.sea = True
     game_map.rivers = rivers
     game_map.features = features
+    if geometry is not None:
+        # What the sea zones need (contracts 15.1): every cell, which are
+        # land, and which region sits on which land cell.
+        geometry.update(cells=cells, adj=adj_all, centers=centers, border=border,
+                        land=land, region_cells=region_cells, ids=ids)
     return game_map
 
 
@@ -841,6 +846,181 @@ def _place_deposits(game_map: GameMap, seed: int, regions: int) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Sea zones (contracts 15.1)
+# ---------------------------------------------------------------------------
+
+SEA_FORMS = ["Gulf of {}", "{} Sound", "Sea of {}", "{} Bay", "{} Sea",
+             "Gulf of {}", "{} Strait", "{} Deep"]
+SEA_RELAX_ROUNDS = 6
+SEA_SHORE_WEIGHT = 1.0
+
+
+def _zone_count(regions: int) -> int:
+    return max(3, min(12, round(regions * 7 / 30)))
+
+
+def _grow_zones(seeds: list[int], sea: list[int], adj: list[list[int]],
+                centers: list[Point], areas: list[float],
+                shores: list[float]) -> dict[int, int]:
+    """Grow one zone from each seed over the cells ``sea``. The zone with the
+    least weight so far (its sea area plus its shore, each as a share of the
+    whole) takes its unclaimed neighbouring cell nearest its seed, so the
+    zones come out contiguous and of similar area and shore length."""
+    inside = set(sea)
+    owner = {c: k for k, c in enumerate(seeds)}
+    weights = [areas[c] / (sum(areas[i] for i in sea) or 1.0)
+               + SEA_SHORE_WEIGHT * shores[c] / (sum(shores[i] for i in sea) or 1.0)
+               for c in range(len(areas))]
+    area = [weights[c] for c in seeds]
+    heaps: list[list[tuple[float, int]]] = [[] for _ in seeds]
+
+    def push(k: int, cell: int) -> None:
+        for nxt in adj[cell]:
+            if nxt in inside and nxt not in owner:
+                sx, sy = centers[seeds[k]]
+                x, y = centers[nxt]
+                heapq.heappush(heaps[k], (math.hypot(x - sx, y - sy), nxt))
+
+    for k, cell in enumerate(seeds):
+        push(k, cell)
+    live = [k for k in range(len(seeds))]
+    while live:
+        k = min(live, key=lambda q: (area[q], q))
+        heap = heaps[k]
+        while heap and heap[0][1] in owner:
+            heapq.heappop(heap)
+        if not heap:
+            live.remove(k)
+            continue
+        _, cell = heapq.heappop(heap)
+        owner[cell] = k
+        area[k] += weights[cell]
+        push(k, cell)
+    return owner
+
+
+def _make_sea_zones(game_map: GameMap, geometry: dict, seed: int,
+                    regions: int) -> None:
+    """Partition the sea joined to the map's edge into zones, from their own
+    generator, and write ``game_map.sea_zones``."""
+    cells, adj = geometry["cells"], geometry["adj"]
+    centers, border = geometry["centers"], geometry["border"]
+    land = geometry["land"]
+    region_of = {ci: geometry["ids"][k]
+                 for k, ci in enumerate(geometry["region_cells"])}
+    rng = random.Random(f"mapgen-sea:{seed}:{regions}")
+    areas = [abs(_area_centroid(cell)[0]) for cell in cells]
+
+    # The sea joined to the edge (the largest piece, should it ever be split).
+    edge = [i for i in range(len(cells)) if border[i] and i not in land]
+    seen = set(edge)
+    stack = list(edge)
+    while stack:
+        cur = stack.pop()
+        for nxt in adj[cur]:
+            if nxt not in land and nxt not in seen:
+                seen.add(nxt)
+                stack.append(nxt)
+    pieces = []
+    left = set(seen)
+    while left:
+        start = min(left)
+        piece = {start}
+        stack = [start]
+        while stack:
+            cur = stack.pop()
+            for nxt in adj[cur]:
+                if nxt in left and nxt not in piece:
+                    piece.add(nxt)
+                    stack.append(nxt)
+        left -= piece
+        pieces.append(piece)
+    if not pieces:
+        return
+    sea = sorted(max(pieces, key=lambda p: (len(p), -min(p))))
+    sea_set = set(sea)
+
+    def shore(i: int) -> list[str]:
+        return sorted({region_of[j] for j in adj[i] if j in region_of})
+
+    shores = [0.0] * len(cells)
+    for i in sea:
+        shores[i] = float(len(shore(i)))
+    coastal = [i for i in sea if shores[i]]
+    count = min(_zone_count(regions), len(coastal))
+    if count < 1:
+        return
+
+    # Seeds spaced around the coast: the first at random, each next the
+    # coastal cell farthest from those chosen.
+    def dist(a: int, b: int) -> float:
+        return math.hypot(centers[a][0] - centers[b][0],
+                          centers[a][1] - centers[b][1])
+    seeds = [rng.choice(coastal)]
+    while len(seeds) < count:
+        seeds.append(max((c for c in coastal if c not in seeds),
+                         key=lambda c: (min(dist(c, s) for s in seeds), -c)))
+
+    owner = _grow_zones(seeds, sea, adj, centers, areas, shores)
+    for _ in range(SEA_RELAX_ROUNDS):
+        moved = []
+        for k in range(count):
+            members = [c for c, q in owner.items() if q == k]
+            total = sum(areas[c] for c in members) or 1.0
+            mx = sum(centers[c][0] * areas[c] for c in members) / total
+            my = sum(centers[c][1] * areas[c] for c in members) / total
+            options = [c for c in members if shore(c)]
+            moved.append(min(options, key=lambda c: (
+                math.hypot(centers[c][0] - mx, centers[c][1] - my), c)))
+        if moved == seeds or len(set(moved)) < count:
+            break
+        seeds = moved
+        owner = _grow_zones(seeds, sea, adj, centers, areas, shores)
+
+    members: list[list[int]] = [[] for _ in range(count)]
+    for cell in sorted(owner):
+        members[owner[cell]].append(cell)
+    # Number the zones by their angle round the land, west first.
+    land_x = sum(centers[c][0] for c in land) / len(land)
+    land_y = sum(centers[c][1] for c in land) / len(land)
+
+    def middle(cs: list[int]) -> Point:
+        total = sum(areas[c] for c in cs) or 1.0
+        return (sum(centers[c][0] * areas[c] for c in cs) / total,
+                sum(centers[c][1] * areas[c] for c in cs) / total)
+    order = sorted(range(count), key=lambda k: (
+        math.atan2(middle(members[k])[1] - land_y,
+                   middle(members[k])[0] - land_x), k))
+    zone_of_cell = {}
+    for number, k in enumerate(order, 1):
+        for cell in members[k]:
+            zone_of_cell[cell] = f"s{number:02d}"
+
+    used = {r.name for r in game_map.regions.values()}
+    used |= {r.name for r in game_map.rivers}
+    used |= {f.name.replace("Lake ", "").replace(" Peaks", "")
+             for f in game_map.features}
+    zones: dict[str, SeaZone] = {}
+    for number, k in enumerate(order, 1):
+        zid = f"s{number:02d}"
+        cs = members[k]
+        coast = sorted({r for c in cs for r in shore(c)})
+        near = sorted({zone_of_cell[j] for c in cs for j in adj[c]
+                       if j in zone_of_cell} - {zid})
+        mx, my = middle(cs)
+        centre = min(cs, key=lambda c: (math.hypot(centers[c][0] - mx,
+                                                   centers[c][1] - my), c))
+        form = rng.choice(SEA_FORMS)
+        name = form.format(_place_name(rng, used))
+        zones[zid] = SeaZone(
+            id=zid, name=name, neighbors=near, coast=coast,
+            center=(round(centers[centre][0], 1) + 0.0,
+                    round(centers[centre][1], 1) + 0.0),
+            polygons=[_rounded(cells[c]) for c in cs])
+    game_map.sea_zones = zones
+
+
+# ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
 
@@ -848,7 +1028,8 @@ def generate_map(seed: int, regions: int = 30, width: float = 1000.0,
                  height: float = 700.0,
                  nations: list[dict] | None = None,
                  geography: bool = False,
-                 economy: bool = False) -> GameMap:
+                 economy: bool = False,
+                 navy: bool = False) -> GameMap:
     """Generate a fair two-nation map. Same arguments, same map.
 
     With ``geography`` the map is one continent in a sea, with impassable
@@ -856,7 +1037,8 @@ def generate_map(seed: int, regions: int = 30, width: float = 1000.0,
     every region also gets ``resources.manpower`` (contracts 10.3): 3 for a
     capital, 2 for another city, 1 otherwise, and oil and steel deposits are
     placed (contracts 11.1) from a separate generator, so nothing else on the
-    map changes."""
+    map changes. With ``navy`` (and ``geography``) the sea around the continent
+    is split into sea zones (contracts 15.1), again from a separate generator."""
     if nations is None:
         nations = DEFAULT_NATIONS
     if len(nations) != 2:
@@ -871,7 +1053,9 @@ def generate_map(seed: int, regions: int = 30, width: float = 1000.0,
     make = _attempt_geo if geography else _attempt
     for attempt in range(MAX_ATTEMPTS):
         rng = random.Random(base if attempt == 0 else f"{base}:{attempt}")
-        result = make(rng, regions, width, height, nations)
+        geometry: dict = {}
+        result = (make(rng, regions, width, height, nations, geometry)
+                  if geography else make(rng, regions, width, height, nations))
         if result is None:
             continue
         if any(r.terrain not in terrain_names for r in result.regions.values()):
@@ -888,6 +1072,9 @@ def generate_map(seed: int, regions: int = 30, width: float = 1000.0,
                 region.resources["manpower"] = (
                     3 if region_id in capitals else 2 if region.city else 1)
             _place_deposits(result, seed, regions)
+        if navy and geography:
+            _make_sea_zones(result, geometry, seed, regions)
+            result.validate()
         return result
     raise ValueError(
         f"could not generate a fair map for seed {seed} with {regions} regions "

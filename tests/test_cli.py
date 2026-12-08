@@ -990,8 +990,8 @@ def test_mapgen_generates_with_geography_unless_flat(tmp_path, capsys, recorded_
     assert main(["mapgen", "--seed", "21", "--regions", "12", "--out", str(tmp_path / "a.json")]) == 0
     assert main(["mapgen", "--seed", "21", "--regions", "12", "--out", str(tmp_path / "b.json"),
                  "--flat"]) == 0
-    assert recorded_mapgen == [(21, 12, {"geography": True, "economy": True}),
-                               (21, 12, {"geography": False, "economy": True})]
+    assert recorded_mapgen == [(21, 12, {"geography": True, "economy": True, "navy": True}),
+                               (21, 12, {"geography": False, "economy": True, "navy": False})]
     capsys.readouterr()
 
 
@@ -1010,7 +1010,7 @@ def test_mapgen_without_flat_writes_a_geography_map(tmp_path, capsys):
     assert main(["mapgen", "--seed", "21", "--out", str(out_file)]) == 0
     game_map = GameMap.from_dict(read_json(out_file))
     game_map.validate()
-    assert game_map.to_dict() == generate_map(21, 30, geography=True, economy=True).to_dict()
+    assert game_map.to_dict() == generate_map(21, 30, geography=True, economy=True, navy=True).to_dict()
     assert game_map.sea is True
     capsys.readouterr()
 
@@ -1195,8 +1195,8 @@ def test_mapgen_writes_men_unless_no_economy(tmp_path, capsys):
     assert main(["mapgen", "--seed", "21", "--regions", "12", "--out", str(without),
                  "--no-economy"]) == 0
     capsys.readouterr()
-    assert read_json(with_men) == generate_map(21, 12, geography=True, economy=True).to_dict()
-    assert read_json(without) == generate_map(21, 12, geography=True).to_dict()
+    assert read_json(with_men) == generate_map(21, 12, geography=True, economy=True, navy=True).to_dict()
+    assert read_json(without) == generate_map(21, 12, geography=True, navy=True).to_dict()
 
 
 def test_help_mentions_no_economy(capsys):

@@ -132,6 +132,7 @@ _BUILDING_KEYS = frozenset((
 
 _UNIT_ID = re.compile(r"u([0-9]+)")
 _DATE = re.compile(r"([0-9]{4})-([0-9]{2})")
+_ZONE_ID = re.compile(r"s[0-9]+")
 _HEX_COLOR = re.compile(r"#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})")
 
 
@@ -375,6 +376,49 @@ class Feature:
 
 
 @dataclass
+class SeaZone:
+    """A sea zone (contracts 15.1): never a region, drawn from its cells."""
+    id: str
+    name: str
+    neighbors: list[str]               # zone ids, sorted
+    coast: list[str]                   # region ids on its shore, sorted
+    center: tuple[float, float] | None = None
+    polygons: list[list[tuple[float, float]]] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        data = {"id": self.id, "name": self.name,
+                "neighbors": list(self.neighbors), "coast": list(self.coast)}
+        if self.center is not None:
+            data["center"] = list(self.center)
+        if self.polygons:
+            data["polygons"] = [[list(p) for p in poly] for poly in self.polygons]
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "SeaZone":
+        data = _obj(data, "sea zone")
+        zone_id = _str(_get(data, "id", "sea zone"), "sea zone id")
+        what = f"sea zone '{zone_id}'"
+        center = data.get("center")
+        if center is not None:
+            center = _point(center, f"{what} center")
+        polygons = []
+        for poly in _list(data.get("polygons", []), f"{what} polygons"):
+            polygons.append([_point(point, f"{what} polygon point")
+                             for point in _list(poly, f"{what} polygon")])
+        return cls(
+            id=zone_id,
+            name=_str(_get(data, "name", what), f"{what} name"),
+            neighbors=[_str(n, f"{what} neighbor")
+                       for n in _list(_get(data, "neighbors", what), f"{what} neighbors")],
+            coast=[_str(c, f"{what} coast region")
+                   for c in _list(_get(data, "coast", what), f"{what} coast")],
+            center=center,
+            polygons=polygons,
+        )
+
+
+@dataclass
 class GameMap:
     name: str
     seed: int | None
@@ -389,6 +433,8 @@ class GameMap:
     sea: bool = False
     rivers: list[River] = field(default_factory=list)
     features: list[Feature] = field(default_factory=list)
+    # Naval step (contracts 15.1): sea zones, keyed by id; empty on older maps.
+    sea_zones: dict[str, SeaZone] = field(default_factory=dict)
     # Lazily built lookup for river_between. The map is static once loaded.
     _river_index: dict | None = field(
         default=None, init=False, repr=False, compare=False)
@@ -403,6 +449,85 @@ class GameMap:
                     index[(x, y) if x < y else (y, x)] = river.name
             self._river_index = index
         return index.get((a, b) if a < b else (b, a))
+
+    def zones_of(self, region_id: str) -> list[str]:
+        """The sea zones whose coast has the region, sorted; [] inland."""
+        return sorted(zid for zid, zone in self.sea_zones.items()
+                      if region_id in zone.coast)
+
+    def zone_path(self, start: str, goal: str) -> list[str] | None:
+        """Fewest zone steps from start to goal, excluding start; ties go to
+        the smallest list of ids. [] when equal, None when a zone is unknown
+        or the goal cannot be reached."""
+        zones = self.sea_zones
+        if start not in zones or goal not in zones:
+            return None
+        if start == goal:
+            return []
+        dist = {goal: 0}
+        queue = [goal]
+        for current in queue:
+            for nxt in sorted(zones[current].neighbors):
+                if nxt in zones and nxt not in dist:
+                    dist[nxt] = dist[current] + 1
+                    queue.append(nxt)
+        if start not in dist:
+            return None
+        path = []
+        current = start
+        while current != goal:
+            current = min(n for n in zones[current].neighbors
+                          if dist.get(n, -1) == dist[current] - 1)
+            path.append(current)
+        return path
+
+    def _validate_sea_zones(self) -> None:
+        zones = self.sea_zones
+        for key in sorted(zones):
+            zone = zones[key]
+            what = f"sea zone '{key}'"
+            if zone.id != key:
+                raise ValueError(f"{what} is stored with the id '{zone.id}'")
+            if not _ZONE_ID.fullmatch(key):
+                raise ValueError(
+                    f"{what} has a bad id; it must be 's' and digits, such as 's01'")
+            if not isinstance(zone.name, str) or not zone.name:
+                raise ValueError(f"{what} needs a non-empty name")
+            if len(set(zone.neighbors)) != len(zone.neighbors):
+                raise ValueError(f"{what} lists a neighbor twice")
+            for neighbor in zone.neighbors:
+                if neighbor == key:
+                    raise ValueError(f"{what} lists itself as a neighbor")
+                if neighbor not in zones:
+                    raise ValueError(f"{what} lists unknown neighbor '{neighbor}'")
+                if key not in zones[neighbor].neighbors:
+                    raise ValueError(
+                        f"sea zone neighbor lists are not symmetric: '{key}' lists "
+                        f"'{neighbor}' but '{neighbor}' does not list '{key}'")
+            if not zone.coast:
+                raise ValueError(f"{what} has no coast; it needs at least one region")
+            if len(set(zone.coast)) != len(zone.coast):
+                raise ValueError(f"{what} lists a coast region twice")
+            for region_id in zone.coast:
+                if region_id not in self.regions:
+                    raise ValueError(f"{what} has unknown coast region '{region_id}'")
+            for polygon in zone.polygons:
+                if len(polygon) < 3:
+                    raise ValueError(
+                        f"{what} polygon needs at least 3 points, got {len(polygon)}")
+        start = min(zones)
+        reached = {start}
+        frontier = [start]
+        while frontier:
+            for neighbor in zones[frontier.pop()].neighbors:
+                if neighbor not in reached:
+                    reached.add(neighbor)
+                    frontier.append(neighbor)
+        if len(reached) != len(zones):
+            lost = sorted(set(zones) - reached)
+            raise ValueError(
+                f"the sea zones are not connected: {len(lost)} zone(s) cannot be "
+                f"reached from '{start}' (for example '{lost[0]}')")
 
     def validate(self) -> None:
         """Raise ValueError unless this is a playable map (contracts 3.1)."""
@@ -515,6 +640,9 @@ class GameMap:
                     f"feature '{feature.name}' polygon needs at least 3 points, "
                     f"got {len(feature.polygon)}")
 
+        if self.sea_zones:
+            self._validate_sea_zones()
+
         if self.starting_units is not None:
             placed: dict[str, int] = {}
             for index, entry in enumerate(self.starting_units):
@@ -571,6 +699,9 @@ class GameMap:
             data["rivers"] = [river.to_dict() for river in self.rivers]
         if self.features:
             data["features"] = [feature.to_dict() for feature in self.features]
+        if self.sea_zones:
+            data["sea_zones"] = [self.sea_zones[zid].to_dict()
+                                 for zid in sorted(self.sea_zones)]
         return data
 
     @classmethod
@@ -605,6 +736,12 @@ class GameMap:
                   for item in _list(data.get("rivers", []), "map rivers")]
         features = [Feature.from_dict(item)
                     for item in _list(data.get("features", []), "map features")]
+        sea_zones: dict[str, SeaZone] = {}
+        for item in _list(data.get("sea_zones", []), "map sea_zones"):
+            zone = SeaZone.from_dict(item)
+            if zone.id in sea_zones:
+                raise ValueError(f"the map has two sea zones with the id '{zone.id}'")
+            sea_zones[zone.id] = zone
         return cls(
             name=_str(_get(data, "name", "map"), "map name"),
             seed=seed,
@@ -616,6 +753,7 @@ class GameMap:
             sea=sea,
             rivers=rivers,
             features=features,
+            sea_zones=sea_zones,
         )
 
 

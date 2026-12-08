@@ -3693,4 +3693,16 @@ would cut.
 
 ### 15.10 Decisions made while building stage A
 
-(Filled in as the parts land.)
+- **Sea zones (A1).** Zones grow from seeds spaced around the coast, the
+  lightest zone next, by weight: its share of the sea's area plus its share of
+  the shore. Then up to 6 relaxation rounds. Ids are numbered by angle round the
+  land. Were the sea at the map's edge ever split, only its largest piece would
+  be zoned (never seen). A bad set of zones raises instead of retrying, because
+  a retry would change the land. `validate()` also refuses a neighbour or a
+  coast region listed twice and an empty name.
+- **Measured (A1),** seeds 1 to 40 at 30 regions: always 7 zones; a zone has 1
+  to 14 coast regions (median 4); the largest zone is 1.5 to 3.6 times the
+  smallest. With the other sizes tried (8, 12, 20, 60 and 120 regions), every
+  nation had a coastal city. The sea is mostly one cell deep, so zones read as
+  stretches of coast. An inland sea closed in by land has no zone, and a region
+  that touches only that one counts as inland.
