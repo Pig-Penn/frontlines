@@ -53,10 +53,9 @@ only for an economy game with tech off. ``run --start-date YYYY-MM`` (default
 1918-01) and ``--months-per-turn N`` (default 1) set the era calendar.
 
 Navy (the naval step; contracts 15.2) needs the economy, supply and a map with
-sea zones. With ``NAVY_DEFAULT`` true a ``run`` that has them plays with it
-unless ``--no-navy`` is given. While the step is being built the constant is
-false, every run plays as if ``--no-navy`` were given, and the hidden flag
-``run --navy`` turns it on for testing. A generated map has zones only when the
+sea zones. A ``run`` that has them plays with it unless ``--no-navy`` is given
+(``NAVY_DEFAULT``; were it false, the hidden flag ``run --navy`` would turn navy
+on). A generated map has zones only when the
 run plays with navy, so a run without it is phase 5's, map included. The first
 line printed names "no navy" only when the flag was given and navy could have
 been in play. ``resume`` keeps the run's setting.
@@ -82,9 +81,8 @@ _PROG = "python -m frontlines"
 
 DEFAULT_DEADLINE_S = 120.0
 LOCAL_DEADLINE_S = 300.0         # the default when a leader runs on a local model
-# Whether ``run`` plays with navy when it can (contracts 15.2). Off while stage A
-# is being built; this constant is the only thing to change to turn it on.
-NAVY_DEFAULT = False
+# Whether ``run`` plays with navy when it can (contracts 15.2).
+NAVY_DEFAULT = True
 # The <think> part of an ollama spec, as the manifest's "think" value.
 THINK_SETTINGS = {"off": False, "on": True, "low": "low", "medium": "medium",
                   "high": "high", "max": "max"}

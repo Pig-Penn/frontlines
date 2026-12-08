@@ -3415,8 +3415,6 @@ class GameMap:
   is None, never whether the map has zones, and the viewer asks whether the
   turn file's state has `ships`.
 - `run` turns navy on when the economy and supply are on and the map has zones.
-  (While stage A is being built the default stays off behind `cli.NAVY_DEFAULT`;
-  the coordinator flips it once the scripted leaders are in.)
   `--no-navy` turns it off, and the generated map then has no zones, so the run
   is phase 5's. The first printed line names "no navy" only when the flag was
   given and navy could have been in play. `resume` reads the manifest.
@@ -3764,3 +3762,13 @@ would cut.
   budget. In navy games BUILDINGS, TERRAIN and MAP are written more tightly.
 - **Local model (A3):** `qwen3.5:9b` moves its fleet with valid orders but gave
   no `land` order and built no ship in any sample, also after two rewordings.
+- **Scripted leaders (A4).** `SEA_STYLES` in `leaders/scripted.py` has each
+  strategy's numbers and the module docstring the plan. They draw nothing at
+  random for the sea and remember nothing between turns. An assault takes at
+  least 2 units, escorts and a beach in sight, so under fog they fly recon over
+  it the turn before. The turtle never lands. They never land on the capital's
+  region (no one can) but guard against a landing beside their own. Ships are
+  bought from what the units leave; only a leader that lands, with 12 units and
+  no weaker army, may buy one missing ship first, for at most half its points.
+- **Viewer (A5).** Everything naval is drawn only when the turn's state has
+  `ships`.

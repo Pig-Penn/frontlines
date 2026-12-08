@@ -1051,7 +1051,7 @@ def test_run_plays_with_the_economy_unless_told_not_to(tmp_path, capsys, quiet_l
     runs = tmp_path / "runs"
     base = ["run", "--seed", "3", "--a", "scripted:turtle", "--b", "scripted:turtle",
             "--regions", "10", "--turns", "1", "--runs-dir", str(runs)]
-    assert main(base + ["--run-id", "eco"]) == 0
+    assert main(base + ["--run-id", "eco", "--no-navy"]) == 0
     out, _ = capsys.readouterr()
     assert "economy" not in out.splitlines()[0]
     eco = RunDir(runs / "eco")
@@ -1110,9 +1110,9 @@ def test_run_plays_with_supply_unless_told_not_to(tmp_path, capsys, quiet_leader
     runs = tmp_path / "runs"
     base = ["run", "--seed", "3", "--a", "scripted:turtle", "--b", "scripted:turtle",
             "--regions", "10", "--turns", "1", "--runs-dir", str(runs)]
-    assert main(base + ["--run-id", "supplied"]) == 0
+    assert main(base + ["--run-id", "supplied", "--no-navy"]) == 0
     out, _ = capsys.readouterr()
-    assert out.splitlines()[0].endswith("up to 1 turns, fog of war")
+    assert out.splitlines()[0].endswith("up to 1 turns, fog of war, no navy")
     supplied = RunDir(runs / "supplied")
     settings = supplied.read_manifest()["settings"]
     assert settings["economy"] is True and settings["supply"] is True

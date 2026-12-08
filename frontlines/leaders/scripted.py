@@ -215,6 +215,50 @@ briefing (``static["tech"]``, ``unit_types[x]["requires"]``/``["field"]``,
   can pay for: the highest required level unlocked, else a cheaper one. A
   type whose requirement is unmet is never bought. A turtle that sees enemy
   armor (``enemy_tech_min``) prefers the anti-tank gun in its artillery family.
+
+The sea (naval step, contracts 15.9). Only when ``static["navy"]`` is true;
+without it nothing below runs and every decision (and random draw) is exactly as
+before. Nothing here draws at random or is remembered: the plan is worked out
+again every turn from where the ships and units are. ``SEA_STYLES`` has each
+strategy's numbers; the turtle never lands.
+
+- **Operation:** the one (port, target) it works toward. First an own foothold
+  short of units; else the enemy coast, never the capital, that is worth most:
+  enemy regions it would cut off, nearness to the enemy capital, a city,
+  deposits, less where its units could walk in. By what is known, the landers
+  must take it (odds at ``landing_attack_mult``) and stand up to the enemy units
+  beside it, and the fleet must beat the warships believed in its zone.
+- **Party:** ``PARTY_MIN`` units or more, as many as the transports carry and
+  ``share`` of the army allows, counting the units already overseas. They are
+  reserves at the port or at most ``MUSTER_STEPS`` away, never the garrison, a
+  held border or units an enemy threatens; what is missing is built in the port,
+  if it is a city. No party with an army below ``army``, a threatened capital or
+  enemies landed near it.
+- **Going:** with party, transports and warships in place it flies recon over
+  the beach (fog) and lands the next turn if what it sees allows. It never lands
+  on a region out of sight. The transport never sails out without warships,
+  which go to the landing zone in the same turn.
+- **Footholds:** an own group of regions not joined to the capital by land. While
+  it has units and no port a transport stays in its zone, with the warships
+  there; a pocket on the coast is fed the same way. One unit holds the region
+  the sea feeds, the others fight on as anywhere, and all go for the enemy
+  capital when they can take it. It is reinforced to ``BEACHHEAD_UNITS``, and a
+  port built there frees the transport.
+- **Fleet:** otherwise it attacks enemy ships in its port zones when the odds
+  reach ``sea_ratio``; then, not the turtle, in the zones of an enemy foothold;
+  then, the aggressor, anywhere in reach. The rest waits in one home zone.
+  Damaged warships go home. Under fog, while no enemy warship is known,
+  ``HOME_FLEET`` of them are assumed in an unseen zone off the enemy capital or
+  off an enemy foothold fed by sea.
+- **Enemy landings:** reserves up to ``REPEL_STEPS`` away close in on a small
+  enemy foothold. The capital garrison grows when enemies landed within
+  ``CAPITAL_WATCH`` steps, or a known transport could reach an empty coast
+  beside the capital.
+- **Ships and ports** are bought with what the units leave, as buildings are,
+  up to the style's numbers. One exception: a leader that lands, with an army of
+  ``EARLY_SHIP_ARMY`` no weaker than the enemy's, may buy one missing ship before
+  its units, for at most half its points and with no other ship queued. A nation
+  without a port builds one far from the enemy.
 """
 
 from __future__ import annotations
@@ -225,7 +269,7 @@ from collections import deque
 from dataclasses import dataclass
 
 from ..briefing import Briefing
-from ..model import rng_for, unit_sort_key
+from ..model import rng_for, ship_sort_key, unit_sort_key
 from ..workspace import DEFAULT_DOC_MAX_CHARS, DEFAULT_DOC_MAX_COUNT
 from .base import LeaderResult
 
@@ -254,6 +298,48 @@ TECH_PLANS = {
     "turtle": (("artillery", 3), ("industry", 1)),
 }
 TECH_RESEND_DRIFT = 1.6    # re-send when the standing total is this far off the plan's
+
+
+# The sea (contracts 15.9). See the module docstring for what each one does.
+PARTY_MIN = 2              # units that go ashore together, at least
+MUSTER_STEPS = 2           # reserves walk at most this far to a port to embark
+BEACHHEAD_UNITS = 4        # a sea-fed foothold is reinforced up to this many units
+LANDER_FRAC = 0.6          # weaker units (strength / max) do not embark
+SHIP_HOME_FRAC = 0.4       # a warship below this goes home to recover
+SHIP_FIT_FRAC = 0.7        # ... and sails out again only above this
+EARLY_SHIP_ARMY = 12       # army from which a missing ship may be bought before units
+HOME_FLEET = 2             # fog: smallest warships assumed where the enemy's fleet must be
+CAPITAL_WATCH = 2          # landed enemies this near the capital (steps) raise its garrison
+LANDED_REGIONS = 4         # a larger enemy group is a lost front, not a landing
+REPEL_STEPS = 3            # reserves come from this far against a landing
+REPEL_RATIO = 1.3          # ... until the odds against it reach this
+
+
+@dataclass(frozen=True)
+class _SeaStyle:
+    lands: bool                # whether it lands at all
+    transports: int            # transports kept, not counting those feeding a foothold
+    warships: int              # warships kept
+    max_warships: int          # ... when the enemy's known fleet is as strong as its own
+    army: int = 0              # units it needs before any are set aside to land
+    share: float = 0.0         # most of its army at a port to land or overseas
+    advantage: float = 0.0     # strength ratio needed to land on a new coast
+    land_ratio: float = 1.0    # odds needed on the beach
+    hold_ratio: float = 1.0    # the landers' defence against the threat beside the beach
+    sea_ratio: float = 1.5     # fleet odds needed to sail or to attack
+    fears_near: bool = False   # counts enemy warships that could follow into the zone
+    hunts: bool = False        # attacks weaker enemy ships anywhere in reach
+
+
+SEA_STYLES = {
+    "aggressor": _SeaStyle(lands=True, transports=2, warships=3, max_warships=5, army=8,
+                           share=0.35, advantage=0.0, land_ratio=1.1, hold_ratio=0.3,
+                           sea_ratio=1.5, hunts=True),
+    "balanced": _SeaStyle(lands=True, transports=1, warships=3, max_warships=5, army=12,
+                          share=0.2, advantage=1.1, land_ratio=1.3, hold_ratio=0.6,
+                          sea_ratio=1.8, fears_near=True),
+    "turtle": _SeaStyle(lands=False, transports=1, warships=2, max_warships=3),
+}
 
 
 @dataclass(frozen=True)
@@ -556,6 +642,23 @@ class _Planner:
             self.enemy_cut_off = set(cut.get(self.enemy) or ())
             self.supply_mult = self.rules.get("supply_combat_mult", 0.7)
 
+        # The sea (contracts 15.9); read only when the briefing has it.
+        self.navy = self.supply and bool(static.get("navy"))
+        self.sea_style = SEA_STYLES[strategy]
+        self.ship_types: dict = {}
+        self.overseas: list[set[str]] = []        # own land groups not joined to the capital
+        self.enemy_overseas: list[set[str]] = []  # the enemy's, likewise
+        self.operation: tuple[str, str] | None = None   # (port, target) of the landing planned
+        self.landing: tuple[str, str, list[str]] | None = None   # (target, zone, units) made now
+        self.scout: str | None = None             # the beach to fly recon over first
+        self.port_orders = 0                      # builds wanted in the port to fill the party
+        self.fleet: dict[str, dict] = {}          # ship id -> {"type", "target"?}
+        self.repelling: list[str] = []
+        self.ships_bought: list[str] = []
+        self.cities_full = False                  # what stopped the unit builds
+        if self.navy:
+            self._setup_sea()
+
     # -- beliefs (fog of war) -----------------------------------------------
 
     def _believed_enemy_units(self) -> list[dict]:
@@ -712,18 +815,28 @@ class _Planner:
         return bool(unit.get("out_of_supply")) or region in self.my_cut_off \
             or region in self.enemy_cut_off
 
-    def _enemy_threat(self, region_id: str) -> float:
-        """Attack power of enemy units next to one of my regions."""
+    def _enemy_threat(self, region_id: str, known: bool = False) -> float:
+        """Attack power of enemy units next to one of my regions. ``known``
+        leaves out the garrisons assumed under fog."""
         total = 0.0
         for n in self.regions[region_id]["neighbors"]:
-            for u in self.enemy_in.get(n, []):
+            for u in self._enemies(n, known):
                 total += self._attack_value(u, region_id)
         return total
 
-    def _odds(self, attackers: list[dict], target: str) -> float:
+    def _enemies(self, region_id: str, known: bool = False) -> list[dict]:
+        """Enemy units believed in a region; ``known``: only those seen or
+        remembered, not the garrisons assumed under fog."""
+        units = self.enemy_in.get(region_id, [])
+        return [u for u in units if not u["id"].startswith("assumed:")] if known else units
+
+    def _odds(self, attackers: list[dict], target: str, by_sea: bool = False,
+              known: bool = False) -> float:
         """Above 1 when the attackers should break the defenders first and
-        within the battle's rounds (a constant-power estimate of 5.2)."""
-        defenders = self.enemy_in.get(target, [])
+        within the battle's rounds (a constant-power estimate of 5.2).
+        ``by_sea``: they all land (x ``landing_attack_mult``). ``known`` as in
+        ``_enemies``."""
+        defenders = self._enemies(target, known)
         if not defenders:
             return float("inf")
         if not attackers:
@@ -731,6 +844,8 @@ class _Planner:
         origins = len({u["region"] for u in attackers})
         flank = 1 + self.rules.get("flank_bonus", 0) * (origins - 1)
         p_att = sum(self._attack_value(u, target) for u in attackers) * flank
+        if by_sea:
+            p_att = p_att * self.rules.get("landing_attack_mult", 0.5)
         p_def = sum(self._defense_value(u, target) for u in defenders)
         if self.economy:
             p_def = p_def * self._fort_mult(target)
@@ -766,19 +881,30 @@ class _Planner:
         free -= self._garrison()
         if self.style.border_hold >= 0:
             free -= self._hold_border(free)
+        if self.navy:
+            free -= self._hold_beachheads(free)
         self._attack(free)
         free -= {uid for _, ids in self.attacks for uid in ids}
         if self.style.border_hold < 0:
             # Holding everything on the border: attacks (retakes) chose first.
+            if self.navy and self._landed_near():
+                self._fill_garrison(free)     # the capital comes before the border
+                free -= set(self.desired)
             free -= self._hold_border(free)
         self._fill_garrison(free)
         free -= set(self.desired)
+        if self.navy:
+            free -= self._repel(free)
+            free -= self._plan_landing(free)
+            self._plan_fleet()
         self._reserves(free)
         for uid in self.units:
             self.desired.setdefault(uid, {"type": "hold"})
         if self.economy:
             self._settle_rail()
         builds = self._builds()
+        if self.navy:
+            builds += self._ship_builds()
         if self.fog:
             self.recon_targets = self._recon()
         if self.aviation:
@@ -790,6 +916,8 @@ class _Planner:
             "builds": builds,
             "commentary": self._commentary(builds),
         }
+        if self.navy:
+            orders["fleet"] = self._fleet_orders()
         if self.economy:
             orders["construct"] = [{"building": kind, "region": r}
                                    for kind, r in self.constructions]
@@ -809,6 +937,8 @@ class _Planner:
         if self.owners.get(self.my_capital) != self.me:
             return 0
         size = self.style.garrison_threatened if self._capital_threatened() else self.style.garrison
+        if self.navy:
+            size = max(size, self._sea_garrison())
         return min(size, self.regions[self.my_capital]["capacity"])
 
     def _by_defense(self, ids: list[str], region_id: str) -> list[str]:
@@ -836,7 +966,10 @@ class _Planner:
                 held.add(uid)
         return held
 
-    def _advantage(self) -> bool:
+    def _advantage(self, ratio: float | None = None) -> bool:
+        """Whether its strength is ``ratio`` times the enemy's as far as it
+        knows; the style's ratio when none is given."""
+        ratio = self.style.advantage if ratio is None else ratio
         sit = self.b.situation
         nations = sit["nations"]
         mine = nations.get(self.me, {}).get("strength", 0)
@@ -846,7 +979,7 @@ class _Planner:
                 u["strength"] for u in sit.get("last_seen") or ())
         else:
             theirs = nations.get(self.enemy, {}).get("strength", 0)
-        return mine >= self.style.advantage * max(theirs, 0.1)
+        return mine >= ratio * max(theirs, 0.1)
 
     def _deposit(self, region_id: str) -> int:
         """The oil and steel a region yields a turn (contracts 11.7); 0 when
@@ -1200,8 +1333,18 @@ class _Planner:
             steel = sit["nations"].get(self.me, {}).get("steel") or 0
         if self.tech:
             points -= min(points, self.tech_hold, sum(self.research_alloc.values()))   # paid after the builds
+        if self.navy:
+            ship = self._early_ship(points, men, oil, steel)
+            if ship is not None:
+                points -= ship["cost"]
+                men -= int(ship.get("manpower", 0) or 0)
+                if self.resources:
+                    oil -= self._resource_cost(ship, "oil")
+                    steel -= self._resource_cost(ship, "steel")
         queued_in: dict[str, int] = {}
         for item in sit["build_queue"]:
+            if item["unit_type"] in self.ship_types:
+                continue     # a ship takes no room in the region (15.6)
             queued_in[item["region"]] = queued_in.get(item["region"], 0) + 1
         enemy_dist = self._enemy_dist()
         cities = sorted((r for r in self.my_regions if self.regions[r]["city"]
@@ -1215,7 +1358,11 @@ class _Planner:
         while room > 0 and pool:
             city = next((r for r in cities if space[r] > 0), None)
             if city is None:
+                self.cities_full = True
                 break
+            if self.port_orders > 0 and space.get(self.operation[0], 0) > 0:
+                city = self.operation[0]     # fills the landing party (15.9)
+                self.port_orders -= 1
             options = pool
             if self.tech:
                 options = self._tech_options(men, oil, steel)
@@ -1435,6 +1582,8 @@ class _Planner:
 
     def _main_front(self) -> str | None:
         border = [r for r in self.border if r not in self.my_cut_off]   # no rail into a pocket
+        if self.overseas:
+            border = [r for r in border if not any(r in group for group in self.overseas)]
         if not border:
             return None
         return min(border, key=lambda r: (self.dist_enemy_capital.get(r, 99),
@@ -1500,7 +1649,10 @@ class _Planner:
                 if isinstance(item, dict)}
         oil, steel = self.oil_left, self.steel_left   # what the builds left (11.8)
         chosen: list[tuple[str, str]] = []
-        for kind, r in self._construction_wishes():
+        wishes = self._construction_wishes()
+        if self.navy:
+            wishes = self._port_wishes() + wishes
+        for kind, r in wishes:
             info = self.building_types.get(kind)
             if not isinstance(info, dict) or r in busy or self.owners.get(r) != self.me:
                 continue
@@ -1523,6 +1675,627 @@ class _Planner:
             chosen.append((kind, r))
         return chosen
 
+    # -- the sea (naval step) -----------------------------------------------
+
+    def _setup_sea(self) -> None:
+        """Read ships, zones and ports, find the land groups that live off the
+        sea on both sides, and give each of its own a transport to feed it."""
+        static, sit = self.b.static, self.b.situation
+        self.ship_types = static["ship_types"]
+        self.zones = static["sea_zones"]
+        self.zones_of: dict[str, list[str]] = {}
+        for z in sorted(self.zones):
+            for r in self.zones[z]["coast"]:
+                self.zones_of.setdefault(r, []).append(z)
+        self.zone_steps = {z: self._zone_hops(z) for z in self.zones}
+        self.my_ships = {s["id"]: s for s in sit["my_ships"]}
+        self.enemy_ships = sit["enemy_ships"]
+        self.transports = [s for s in self.my_ships if self._ship(s).get("carries", 0) > 0]
+        self.warships = [s for s in self.my_ships if self._ship(s).get("attack", 0) > 0]
+        self.ports = {p["region"]: p["zones"] for p in sit["ports"]
+                      if p["region"] not in self.my_cut_off}
+        self.home = sorted({z for zones in self.ports.values() for z in zones})
+        self.overseas = self._land_groups(self.me, self.my_capital)
+        self.enemy_overseas = self._land_groups(self.enemy, self.enemy_capital)
+        self.believed_fleet = self._believed_fleet()
+        self.feeding: dict[str, str] = {}      # transport -> the zone it stays in
+        self.hungry: list[set[str]] = []       # groups with units that no transport feeds
+        for group in self.overseas:
+            if not any(self.mine_in.get(r) for r in group) or group & set(self.ports):
+                continue
+            # The last ship of a zone stays: a landing takes the first (15.5).
+            here = [s for s in self.transports if s not in self.feeding
+                    and self.my_ships[s]["zone"] in self._shore(group)]
+            if here:
+                ship = max(here, key=ship_sort_key)
+                self.feeding[ship] = self.my_ships[ship]["zone"]
+            elif self._shore(group):
+                self.hungry.append(group)
+
+    def _ship(self, ship_id: str) -> dict:
+        """The type table entry of an own ship."""
+        return self.ship_types.get(self.my_ships[ship_id]["type"], {})
+
+    def _zone_hops(self, start: str) -> dict[str, int]:
+        dist = {start: 0}
+        queue = deque([start])
+        while queue:
+            current = queue.popleft()
+            for n in self.zones[current]["neighbors"]:
+                if n not in dist:
+                    dist[n] = dist[current] + 1
+                    queue.append(n)
+        return dist
+
+    def _land_groups(self, nation: str, capital: str) -> list[set[str]]:
+        """The nation's regions not joined to its capital by land, as groups
+        of joined regions, by first id; none when it lost its capital."""
+        if self.owners.get(capital) != nation:
+            return []
+        groups: list[set[str]] = []
+        seen: set[str] = set()
+        for start in [capital] + sorted(r for r in self.regions if self.owners.get(r) == nation):
+            if start in seen:
+                continue
+            group = {start}
+            queue = deque([start])
+            while queue:
+                for n in self.regions[queue.popleft()]["neighbors"]:
+                    if n not in group and self.owners.get(n) == nation:
+                        group.add(n)
+                        queue.append(n)
+            seen |= group
+            groups.append(group)
+        return groups[1:]
+
+    def _shore(self, group: set[str]) -> list[str]:
+        """The zones on a group's coast, sorted."""
+        return sorted({z for r in group for z in self.zones_of.get(r, ())})
+
+    # Fleets
+
+    def _in_reach(self, ship_id: str, zone: str) -> bool:
+        steps = self.zone_steps[self.my_ships[ship_id]["zone"]].get(zone, 99)
+        return steps <= self._ship(ship_id).get("speed", 1)
+
+    def _warships_at(self, zones) -> list[dict]:
+        """Enemy warships believed to be in any of these zones: those seen or
+        remembered there, however old the sighting; and while nothing is known
+        of its warships, ``HOME_FLEET`` small ones in each zone out of sight
+        off the enemy capital or an enemy foothold fed by sea."""
+        return [s for s in self.believed_fleet if s["zone"] in zones]
+
+    def _believed_fleet(self) -> list[dict]:
+        known = [s for s in self.enemy_ships if self.ship_types.get(
+            s["type"], {}).get("attack", 0) > 0]
+        coast = {self.enemy_capital}.union(*(
+            group for group in self._landed_groups() if group - self.enemy_cut_off))
+        unseen = [z for z in self._shore(coast) if z not in self.b.situation["visible_zones"]]
+        fighters = [t for t, info in self.ship_types.items() if info["attack"] > 0]
+        if known or not fighters or not unseen:
+            return known
+        kind = min(fighters, key=lambda t: (self.ship_types[t]["attack"], t))
+        most = self.ship_types[kind]["max_strength"]
+        return [{"id": "", "type": kind, "zone": z, "strength": float(most),
+                 "max_strength": most} for z in unseen for _ in range(HOME_FLEET)]
+
+    def _fleet_odds(self, mine: list[dict], theirs: list[dict]) -> float:
+        """Firepower times strength, ours over theirs: 1 is an even fight, and
+        three destroyers against two are 2.25."""
+        def weight(ships: list[dict]) -> float:
+            power = sum(self.ship_types.get(s["type"], {}).get("attack", 0) * self._ship_frac(s)
+                        for s in ships)
+            return power * sum(s["strength"] for s in ships)
+        if not mine:
+            return 0.0
+        enemy = weight(theirs)
+        return weight(mine) / enemy if enemy > 0 else float("inf")
+
+    def _ship_frac(self, ship: dict) -> float:
+        return ship["strength"] / (ship.get("max_strength") or 1)
+
+    def _fit(self, ship_id: str) -> bool:
+        """Whether a warship may sail out or cover a landing: recovered, or
+        already with a transport that feeds a foothold."""
+        ship = self.my_ships[ship_id]
+        guards = ship["zone"] in self.feeding.values()
+        return self._ship_frac(ship) >= (SHIP_HOME_FRAC if guards else SHIP_FIT_FRAC)
+
+    def _escorts(self, zone: str) -> list[str]:
+        """Warships fit to be in ``zone`` this turn. One beside a transport
+        that feeds another foothold stays there."""
+        return [s for s in self.warships if self._in_reach(s, zone) and self._fit(s)
+                and (self.my_ships[s]["zone"] == zone
+                     or self.my_ships[s]["zone"] not in self.feeding.values())]
+
+    def _sea_safe(self, zone: str, escorts: list[str]) -> bool:
+        """Whether these warships can cover a landing in ``zone``: never with
+        none, and with a margin over the warships known there, since a drawn
+        battle cancels the landing."""
+        mine = [self.my_ships[s] for s in escorts]
+        if not mine or self._fleet_odds(mine, self._warships_at({zone})) < self.sea_style.sea_ratio:
+            return False
+        if self.sea_style.fears_near:
+            return all(self._fleet_odds(mine, self._warships_at({z})) >= 1.0
+                       for z in self.zones[zone]["neighbors"])
+        return True
+
+    # Footholds, its own and the enemy's
+
+    def _hold_beachheads(self, free: set[str]) -> set[str]:
+        """In each own group that lives off the sea the best defender stays in
+        the region its transport or port feeds, so the rest can push out. When
+        the group can take the enemy capital, it goes for that instead."""
+        held: set[str] = set()
+        capital = self.enemy_capital
+        for group in self.overseas:
+            ids = [uid for r in sorted(group) for uid in self.mine_in.get(r, []) if uid in free]
+            beside = [uid for uid in ids if capital in
+                      self.regions[self.units[uid]["region"]]["neighbors"]]
+            force = self._flank_order(beside, capital)[:self.regions[capital]["capacity"]]
+            if (force and not self.style.retake_only and self._odds(
+                    [self.units[u] for u in force], capital) >= self.style.attack_ratio):
+                self._commit_attack(capital, force)
+                held |= set(force)
+                continue
+            fed = set(self.feeding.values())
+            gates = [r for r in sorted(group) if self.mine_in.get(r)
+                     and (r in self.ports or fed & set(self.zones_of.get(r, ())))]
+            if not gates:
+                continue
+            gate = max(gates, key=lambda r: len(self.mine_in[r]))     # ties: first id
+            if any(uid in self.desired for uid in self.mine_in[gate]):
+                continue     # the border plan already keeps one there
+            for uid in self._by_defense([u for u in self.mine_in[gate] if u in free], gate)[:1]:
+                self.desired[uid] = {"type": "hold"}
+                held.add(uid)
+        return held
+
+    def _landed_near(self) -> list[dict]:
+        """Enemy units known in a group of regions without a land link to their
+        capital, within ``CAPITAL_WATCH`` steps of this nation's."""
+        return [u for group in self.enemy_overseas for r in sorted(group)
+                if self.dist_my_capital.get(r, 99) <= CAPITAL_WATCH
+                for u in self._enemies(r, known=True)]
+
+    def _sea_garrison(self) -> int:
+        """The capital garrison wanted against the sea. Nobody can land on a
+        capital, but a landing next door strikes it a turn later: so the
+        threatened size while a known enemy transport could reach an empty
+        coast beside it, and up to 2 more against enemies that did land near
+        it while its defence is below 1.2 times their attack. Else 0."""
+        capital = self.my_capital
+        landed = self._landed_near()
+        if not landed:
+            coast = self._shore({n for n in self.regions[capital]["neighbors"]
+                                 if not self.mine_in.get(n)})
+            exposed = any(self.zone_steps[s["zone"]].get(z, 99) <= info["speed"]
+                          for s in self.enemy_ships
+                          if (info := self.ship_types.get(s["type"], {})).get("carries", 0) > 0
+                          for z in coast)
+            return self.style.garrison_threatened if exposed else 0
+        threat = 1.2 * sum(self._attack_value(u, capital) for u in landed)
+        best = self._by_defense(self.mine_in.get(capital, []), capital)
+        size = self.style.garrison_threatened
+        while size < self.style.garrison_threatened + 2 and threat > sum(
+                self._defense_value(self.units[uid], capital) for uid in best[:size]):
+            size += 1
+        return size
+
+    def _landed_groups(self) -> list[set[str]]:
+        """The enemy's footholds in this nation's own land: small groups not
+        joined to its capital by land that still live off the sea or stand
+        near this nation's capital. Larger ones are a lost front, and the rest
+        wither by themselves."""
+        lost = set(self.b.situation.get("lost") or ())
+        return [group for group in self.enemy_overseas
+                if len(group) <= LANDED_REGIONS and group & lost
+                and (group - self.enemy_cut_off or CAPITAL_WATCH >= min(
+                    self.dist_my_capital.get(r, 99) for r in group))]
+
+    def _repel(self, free: set[str]) -> set[str]:
+        """Reserves sent against enemy footholds: those beside one stay, and
+        more come from up to ``REPEL_STEPS`` away until the odds reach
+        ``REPEL_RATIO``. ``_attack`` strikes when the odds are there."""
+        used: set[str] = set()
+        for group in self._landed_groups():
+            for target in sorted(group, key=lambda r: (self.dist_my_capital.get(r, 99), r)):
+                camps = sorted(n for n in self.regions[target]["neighbors"]
+                               if self.owners.get(n) == self.me)
+                if not camps or self._attackers_of(target):
+                    continue
+                force = [uid for c in camps for uid in self.mine_in.get(c, [])
+                         if self.desired.get(uid, {}).get("type") != "move" and uid not in used]
+                used |= set(force) & free
+                options = []
+                for uid in sorted(free - used, key=unit_sort_key):
+                    for camp in camps:
+                        path = self._own_path(self.units[uid]["region"], camp)
+                        if path and len(path) <= REPEL_STEPS:
+                            options.append((len(path), unit_sort_key(uid), uid, camp))
+                for _, _, uid, camp in sorted(options):
+                    if force and self._odds([self.units[u] for u in force], target) >= REPEL_RATIO:
+                        break
+                    if uid in used or self._room(camp) <= 0 or not self._move_toward(uid, camp):
+                        continue
+                    force.append(uid)
+                    used.add(uid)
+                    if target not in self.repelling:
+                        self.repelling.append(target)
+        return used
+
+    # Landings
+
+    def _plan_landing(self, free: set[str]) -> set[str]:
+        """This turn's landing, or the next step toward one (see the module
+        docstring). Returns the units it keeps from the reserves."""
+        style = self.sea_style
+        if (not style.lands or not self.transports or len(self.units) < style.army
+                or self._capital_threatened() or self._landed_near()):
+            return set()
+        self.operation = self._best_operation(free)
+        if self.operation is None:
+            return set()
+        port, target = self.operation
+        abroad = sum(len(self.mine_in.get(r, [])) for group in self.overseas for r in group)
+        places = sum(self._ship(s)["carries"] for s in self.transports
+                     if s not in self.feeding or self.feeding[s] in self.zones_of[target])
+        room = (self._room(target) if self.owners.get(target) == self.me
+                else self.regions[target]["capacity"])
+        want = min(int(len(self.units) * style.share) - abroad, places, room)
+        if want < 1:
+            self.operation = None
+            return set()
+        party = self._party(port, free)[:want]
+        if len(party) >= min(PARTY_MIN, want):
+            self._embark(port, target, party)
+        if self.landing is not None:
+            return set(party)
+        short = want - len(party)
+        walkers = sorted(
+            (len(path), unit_sort_key(uid), uid) for uid in free
+            if self.units[uid]["region"] != port
+            and self._frac(self.units[uid]) >= LANDER_FRAC
+            and self._enemy_threat(self.units[uid]["region"]) <= 0
+            and (path := self._own_path(self.units[uid]["region"], port))
+            and len(path) <= MUSTER_STEPS)
+        used = set(party)
+        for _, _, uid in walkers:
+            if short <= 0 or self._room(port) <= 0:
+                break
+            if self._move_toward(uid, port):
+                used.add(uid)
+                short -= 1
+        self.port_orders = max(0, short)
+        return used
+
+    def _party(self, port: str, free: set[str]) -> list[str]:
+        """Units at the port fit to land, the most useful first, leaving
+        enough there to face what threatens it."""
+        here = [uid for uid in self.mine_in.get(port, []) if uid in free
+                and self._frac(self.units[uid]) >= LANDER_FRAC]
+
+        def worth(uid: str) -> tuple:
+            info = self.types.get(self.units[uid]["type"], {})
+            value = (info.get("defense", 0) + info.get("attack", 0)) * self._frac(self.units[uid])
+            return (-value, unit_sort_key(uid))
+
+        here.sort(key=worth)
+        threat = self._enemy_threat(port)
+        stay = sum(self._defense_value(self.units[uid], port)
+                   for uid in self.mine_in.get(port, []) if uid not in here)
+        while here and threat > stay:
+            stay += self._defense_value(self.units[here[-1]], port)
+            here.pop()
+        return here
+
+    def _best_operation(self, free: set[str]) -> tuple[str, str] | None:
+        """The (port, target) worth working toward: first an own foothold
+        short of units, else the best enemy coast the fleet can cover and the
+        landers could take and hold by what is known (garrisons assumed under
+        fog left out: the beach is scouted first)."""
+        speed = min(self._ship(s).get("speed", 1) for s in self.transports)
+        fit = [s for s in self.warships if self._fit(s)]
+        strong = self._advantage(self.sea_style.advantage)
+        best = None
+        for port in sorted(self.ports):
+            party = self._party(port, free)
+            ids = party[:PARTY_MIN]
+            for target in sorted(self.zones_of):
+                zone = self._landing_zone(port, target)
+                if target == port or zone is None or self._steps_from(port, zone) > speed:
+                    continue
+                if self.owners.get(target) == self.me:
+                    value = self._reinforce_value(target)
+                elif (strong and target != self.enemy_capital
+                      and self.regions[target]["capacity"] >= PARTY_MIN
+                      and not self._attackers_of(target)
+                      and self._beach_holds(target, ids, known=True)):
+                    value = self._beach_value(target)
+                else:
+                    continue
+                if value <= 0 or not self._sea_safe(zone, fit):
+                    continue
+                key = (-value, -len(ids), port, target)
+                if best is None or key < best:
+                    best = key
+        return None if best is None else (best[2], best[3])
+
+    def _steps_from(self, port: str, zone: str) -> int:
+        return min(self.zone_steps[z].get(zone, 99) for z in self.ports[port])
+
+    def _landing_zone(self, port: str, target: str) -> str | None:
+        """The zone of the target's coast nearest the port's own zones."""
+        return min(self.zones_of.get(target, ()),
+                   key=lambda z: (self._steps_from(port, z), z), default=None)
+
+    def _reinforce_value(self, target: str) -> float:
+        """Above any new beach for a foothold on this coast that has room and
+        fewer than ``BEACHHEAD_UNITS`` units; else 0."""
+        for group in self.overseas:
+            if target in group:
+                count = sum(len(self.mine_in.get(r, [])) for r in group)
+                if 0 < count < BEACHHEAD_UNITS and self._room(target) > 0:
+                    return 100.0 + len(self.mine_in.get(target, []))
+        return 0.0
+
+    def _beach_value(self, target: str) -> float:
+        """What a foothold there is worth: enemy regions it cuts off, nearness
+        to the enemy capital, a city, deposits; less where units could walk in."""
+        walk = any(self.mine_in.get(n) for n in self.regions[target]["neighbors"]
+                   if self.owners.get(n) == self.me)
+        near = max(0, 5 - self.dist_enemy_capital.get(target, 99))
+        return (1 + 2 * min(3, self._would_cut(target)) + near
+                + 2 * bool(self.regions[target]["city"]) + 0.5 * self._deposit(target)
+                - 4 * walk)
+
+    def _beach_holds(self, target: str, ids: list[str], known: bool = False) -> bool:
+        """Whether these units can take the beach and then face what stands
+        beside it. With none yet, two fresh infantry are assumed. ``known``
+        leaves out the garrisons assumed under fog."""
+        units = [self.units[uid] for uid in ids]
+        if len(units) < PARTY_MIN:
+            kind = "infantry" if "infantry" in self.types else min(self.types)
+            most = self.types[kind].get("max_strength", 1)
+            units = [{"id": "", "type": kind, "region": None, "strength": float(most),
+                      "max_strength": most}] * PARTY_MIN
+        defense = sum(self._defense_value(u, target) for u in units)
+        return (self._odds(units, target, by_sea=True, known=known) >= self.sea_style.land_ratio
+                and defense >= self.sea_style.hold_ratio * self._enemy_threat(target, known))
+
+    def _embark(self, port: str, target: str, party: list[str]) -> None:
+        """Land now if the ships are in place, the zone can be covered and the
+        beach looks takeable; else ask for recon when only the view of the
+        beach is missing."""
+        zone, aboard = None, []
+        for ship in sorted(self.transports, key=ship_sort_key):
+            # As validation matches them (15.5): transports beside the port in
+            # id order, each to the nearest zone of the target's coast.
+            start = self.my_ships[ship]["zone"]
+            if start not in self.ports[port]:
+                continue
+            to = min(self.zones_of[target], key=lambda z: (self.zone_steps[start].get(z, 99), z))
+            if self.zone_steps[start].get(to, 99) > self._ship(ship).get("speed", 1):
+                continue
+            if (zone or to) != to or self.feeding.get(ship, to) != to:
+                break        # it would leave a foothold, or split the landing
+            zone = to
+            aboard += [ship] * self._ship(ship)["carries"]
+        ids = party[:len(aboard)]
+        escorts = self._escorts(zone) if ids else []
+        if not ids or not self._sea_safe(zone, escorts):
+            return
+        own = self.owners.get(target) == self.me
+        if not own and target not in self.visible:
+            self.scout = target      # never blind: look first, land next turn
+            return
+        if not own and (len(ids) < PARTY_MIN or not self._beach_holds(target, ids)):
+            return
+        for uid in ids:
+            self.desired[uid] = {"type": "land", "target": target}
+            self.occupancy[port] -= 1
+            self.occupancy[target] += own
+        self.landing = (target, zone, ids)
+        for ship in aboard[:len(ids)]:
+            self.fleet[ship] = self.my_ships[ship]["order"]     # the landing steers it
+        for ship in escorts:
+            self._sail(ship, zone)
+
+    # The fleet
+
+    def _sail(self, ship: str, zone: str) -> None:
+        here = self.my_ships[ship]["zone"]
+        self.fleet[ship] = {"type": "hold"} if here == zone else {"type": "move", "target": zone}
+
+    def _plan_fleet(self) -> None:
+        """Orders for the ships a landing did not take: feeders stay with
+        their warships, the rest fight what they can beat, feed a foothold
+        without a transport, or go home."""
+        for ship, zone in self.feeding.items():
+            if ship not in self.fleet:
+                self._sail(ship, zone)
+        havens = [z for z in self.home if not self._warships_at({z})]
+        for ship in self.warships:
+            if ship in self.fleet:
+                continue
+            here = self.my_ships[ship]["zone"]
+            if self._ship_frac(self.my_ships[ship]) < SHIP_HOME_FRAC:
+                self._sail(ship, min(havens, key=lambda z: (
+                    self.zone_steps[here].get(z, 99), z), default=here))
+            elif here in self.feeding.values():
+                self._sail(ship, here)
+        for zone in self._prey_zones():
+            team = [s for s in self.warships if s not in self.fleet and self._in_reach(s, zone)
+                    and (self._fit(s) or zone in self.home)]
+            theirs = self._warships_at({zone})
+            if team and self._fleet_odds([self.my_ships[s] for s in team],
+                                         theirs) >= self.sea_style.sea_ratio:
+                for ship in team:
+                    self._sail(ship, zone)
+                break
+        if self.sea_style.lands:
+            self._feed_hungry()
+        station = self._station(havens)
+        for ship in self.my_ships:
+            if ship not in self.fleet:
+                self._sail(ship, station or self.my_ships[ship]["zone"])
+
+    def _station(self, havens: list[str]) -> str | None:
+        """The home zone the idle fleet waits in, one without enemy warships:
+        beside the planned landing's port and nearest its target, else where
+        most of the fleet is. None when there is no such zone."""
+        def crowd(zone: str) -> int:
+            return sum(s["zone"] == zone for s in self.my_ships.values())
+        if self.operation is not None:
+            port, target = self.operation
+            zone = self._landing_zone(port, target)
+            beside = [z for z in self.ports[port] if z in havens]
+            if beside:
+                return min(beside, key=lambda z: (self.zone_steps[z].get(zone, 99), -crowd(z), z))
+        return min(havens, key=lambda z: (-crowd(z), z), default=None)
+
+    def _prey_zones(self) -> list[str]:
+        """Zones worth a sea fight, in order: own port zones with enemy ships
+        in view, then (not the turtle) the zones that feed an enemy foothold,
+        then (the aggressor) any other zone with enemy ships in view."""
+        now = set(self.b.situation["visible_zones"])
+        seen = {s["zone"] for s in self.enemy_ships if s["zone"] in now}
+        prey = [z for z in self.home if z in seen]
+        if not self.sea_style.lands:
+            return prey
+        known = {s["zone"] for s in self.enemy_ships}
+        for group in self._landed_groups():
+            if group - self.enemy_cut_off:
+                prey += sorted(self._shore(group), key=lambda z: (z not in known, z))
+        if self.sea_style.hunts:
+            prey += sorted(seen)
+        return prey
+
+    def _feed_hungry(self) -> None:
+        """Send a free transport, with warships, to the coast of an own group
+        that no transport feeds."""
+        for group in self.hungry:
+            for zone in self._shore(group):
+                ships = [s for s in self.transports
+                         if s not in self.fleet and self._in_reach(s, zone)]
+                team = [s for s in self._escorts(zone)
+                        if s not in self.fleet or self.my_ships[s]["zone"] == zone]
+                if ships and self._sea_safe(zone, team):
+                    for ship in ships[:1] + team:
+                        self._sail(ship, zone)
+                    break
+
+    def _fleet_orders(self) -> list[dict]:
+        groups: dict[tuple, list[str]] = {}
+        for ship in sorted(self.fleet, key=ship_sort_key):
+            want, have = self.fleet[ship], self.my_ships[ship].get("order") or {}
+            if want.get("type") == have.get("type") and want.get("target") == have.get("target"):
+                continue
+            groups.setdefault((want["type"], want.get("target")), []).append(ship)
+        return [{"ship_ids": ids, "action": action, "target": target}
+                for (action, target), ids in groups.items()]
+
+    # Ships and ports
+
+    def _wanted_ships(self, have: list[str]) -> list[str]:
+        """The ship types to choose the next ship from, given the types it has
+        or has queued: a first warship, then transports, then warships up to
+        the goal, counted in ships of the smallest warship type."""
+        fighters = {t: info["attack"] for t, info in self.ship_types.items() if info["attack"] > 0}
+        carriers = [t for t, info in self.ship_types.items() if info.get("carries", 0) > 0]
+        if not fighters:
+            return []
+        unit = min(fighters.values())
+
+        def size(kinds) -> int:
+            return sum(round(fighters[k] / unit) for k in kinds if k in fighters)
+
+        mine, enemy = size(have), size(s["type"] for s in self.enemy_ships)
+        need = self.sea_style.transports + len(self.feeding) - sum(k in carriers for k in have)
+        if need > 0 and mine > 0 and carriers:
+            return carriers
+        goal = self.sea_style.warships if enemy < mine else self.sea_style.max_warships
+        return [t for t in fighters if mine < goal and size([t]) <= goal - mine + 1]
+
+    def _ships_owned(self) -> list[str]:
+        return [s["type"] for s in self.my_ships.values()] + [
+            item["unit_type"] for item in self.b.situation["build_queue"]
+            if item["unit_type"] in self.ship_types]
+
+    def _shipyard(self) -> str | None:
+        """The port to build ships at: the planned landing's, else the first.
+        One whose first zone, where a new ship appears, has enemy warships is
+        no good: they would sink the ships one by one."""
+        ports = [p for p in sorted(self.ports) if not self._warships_at(set(self.ports[p][:1]))]
+        if self.operation is not None and self.operation[0] in ports:
+            return self.operation[0]
+        return ports[0] if ports else None
+
+    def _buy_ship(self, points: int, men: int, oil: int, steel: int) -> dict | None:
+        """The dearest wanted ship these can pay for, added to the purchases;
+        None when there is none. Returns its type table entry."""
+        options = [t for t in self._wanted_ships(self._ships_owned() + self.ships_bought)
+                   if self.ship_types[t]["cost"] <= points
+                   and int(self.ship_types[t].get("manpower", 0) or 0) <= men
+                   and self._resource_cost(self.ship_types[t], "oil") <= oil
+                   and self._resource_cost(self.ship_types[t], "steel") <= steel]
+        if not options or self._shipyard() is None or self._capital_threatened():
+            return None
+        choice = max(options, key=lambda t: (self.ship_types[t]["cost"], t))
+        self.ships_bought.append(choice)
+        return self.ship_types[choice]
+
+    def _early_ship(self, points: int, men: int, oil: int, steel: int) -> dict | None:
+        """One ship paid before the units: only by a strategy that lands, with
+        an army of ``EARLY_SHIP_ARMY`` units no weaker than the enemy's, no
+        other ship in the queue, and for at most half of this turn's points."""
+        if (not self.sea_style.lands or len(self.units) < EARLY_SHIP_ARMY
+                or not self._advantage(1.0)
+                or len(self._ships_owned()) > len(self.my_ships)):
+            return None
+        return self._buy_ship(points // 2, men, oil, steel)
+
+    def _ship_builds(self) -> list[dict]:
+        """The turn's ship builds: the early one, and more from what the units
+        left above next turn's unit reserve, unless money held the units back."""
+        # With every city full, next turn's units need no points kept back.
+        reserve = 0 if self.cities_full else self._unit_reserve()
+        while not self.short_of_money:
+            info = self._buy_ship(self.points_left - reserve, self.men_left,
+                                  self.oil_left, self.steel_left)
+            if info is None:
+                break
+            self.points_left -= info["cost"]
+            self.men_left -= int(info.get("manpower", 0) or 0)
+            if self.resources:
+                self.oil_left -= self._resource_cost(info, "oil")
+                self.steel_left -= self._resource_cost(info, "steel")
+        if not self.ships_bought:
+            return []
+        port = self._shipyard()
+        return [{"unit_type": t, "region": port, "count": self.ships_bought.count(t)}
+                for t in sorted(set(self.ships_bought))]
+
+    def _port_wishes(self) -> list[tuple[str, str]]:
+        """A port in a fed foothold, which frees its transport; and, with no
+        port left, a new one far from the enemy, a city first."""
+        if any(item.get("building") == "port"
+               for item in self.b.situation.get("construction_queue") or ()):
+            return []
+        wishes = []
+        if self.sea_style.lands:
+            for group in self.overseas:
+                fed = [r for r in sorted(group) if self.mine_in.get(r) and r not in self.my_cut_off
+                       and set(self.zones_of.get(r, ())) & set(self.feeding.values())]
+                if fed and not group & set(self.ports):
+                    wishes.append(("port", max(fed, key=lambda r: len(self.mine_in[r]))))
+        if not self.ports and not wishes:
+            enemy_dist = self._enemy_dist()
+            coast = [r for r in self.my_regions if r in self.zones_of and r not in self.my_cut_off]
+            wishes = [("port", r) for r in sorted(coast, key=lambda r: (
+                not self.regions[r]["city"], -enemy_dist.get(r, 99), r))[:1]]
+        return wishes
+
     # -- recon and messages (fog of war) -------------------------------------
 
     def _recon(self) -> list[str]:
@@ -1531,6 +2304,8 @@ class _Planner:
         limit = int(self.rules.get("recon_per_turn", 1))
         radius = int(self.rules.get("recon_radius", 1))
         points = self.points_left
+        if self.scout is not None and points >= cost and limit > 0:
+            return [self.scout]    # the beach, the turn before a landing (15.9)
         if self.short_of_money:
             return []   # the points are wanted for units
         if self.strategy == "turtle":
@@ -1604,6 +2379,13 @@ class _Planner:
             parts.append("attacking " + ", ".join(t for t, _ in self.attacks))
         if self.breakouts:
             parts.append("breaking out of " + ", ".join(self.breakouts))
+        if self.landing is not None:
+            target, _, ids = self.landing
+            word = "unit" if len(ids) == 1 else "units"
+            verb = "shipping" if self.owners.get(target) == self.me else "landing"
+            parts.append(f"{verb} {len(ids)} {word} {'to' if verb == 'shipping' else 'at'} {target}")
+        if self.repelling:
+            parts.append("closing in on the landing at " + ", ".join(self.repelling))
         if self.moved:
             word = "unit" if len(self.moved) == 1 else "units"
             purpose = {"aggressor": "toward the front", "turtle": "to threatened regions",

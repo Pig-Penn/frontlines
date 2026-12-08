@@ -35,8 +35,9 @@ empty (a session older than that file), write the path out instead.
 & $env:FRONTLINES_PY -m pytest -q tests/test_combat.py   # one file
 
 # A free, deterministic game between scripted leaders
-# (fog of war, memory, the economy, supply lines and technology are on unless
-# --no-fog / --no-memory / --no-economy / --no-supply / --no-tech; the map has
+# (fog of war, memory, the economy, supply lines, technology and the navy are on
+# unless --no-fog / --no-memory / --no-economy / --no-supply / --no-tech /
+# --no-navy; the navy needs the economy, supply and a coast; the map has
 # coasts, rivers, peaks and lakes unless --flat; --start-date and
 # --months-per-turn set the calendar, which paces technology)
 & $env:FRONTLINES_PY -m frontlines run --seed 42 --a scripted:aggressor --b scripted:balanced --turns 15
