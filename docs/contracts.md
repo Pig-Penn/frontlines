@@ -3285,6 +3285,10 @@ panel like any field.
 - **Measured:** the turn-1 briefing with tech now costs 398 tokens more than
   `--no-tech` (static 358, situation 39), within the 400 budget with 2 to
   spare; a stage A catalog still costs 342.
+- **Bombing lines (2026-12-08).** "nothing to hit" is written only when
+  neither a building nor a unit was hit; a mission that hit only units reads
+  "You bombed r15 Norromark: u20 u21 lost 1.5 strength." The viewer does the
+  same.
 - **Scripted leaders (B3).** `TECH_PLANS` are balanced industry 4, aviation
   2, armor 1 and aggressor armor 3, aviation 2, infantry 1 (aviation only
   when the catalog has it; turtle none). With aviation in the catalog the

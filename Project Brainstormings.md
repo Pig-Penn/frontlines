@@ -365,6 +365,29 @@ Stage B adds aviation (contracts section 14). The same playtest as stage A (2026
 - **Viewer with real bombings:** the demo has none, so a scripted game with aviation made cheap (every level 40 points; seed 7, balanced mirror, 1934-01, 6 months a turn, 40 turns) was kept as `runs/phase5-cheap-aviation`. It is not a game at default prices. From turn 30 Ardenia bombs rail and Valmark units each turn; the viewer shows the bomb marks on the map and lines such as "Ardenia bombed Eldowick (Valmark): rail destroyed; 5 units hit for 5.0 strength." with no console errors. One wording nit: a mission with no building reads "nothing to hit; 3 units hit".
 - **End-of-phase demo** (`runs/phase5-demo`, 2026-12-05): a 15-turn `qwen3.5:9b` mirror game, thinking off, with fog, memory, geography, economy, supply and tech, seed 42, from 1930-01 at 6 months a turn (to 1937-07). It was a draw at turn 15: Ardenia held 12 regions and Valmark 18. Both leaders funded all five fields evenly from turn 1 (Ardenia 10 points a field, Valmark 15). Most points went on builds first, so research got what was left: Ardenia paid 108 points in all and cleared its allocation on turn 11, then ended with 134 unspent; Valmark paid 295 and reached armor 1 on turn 14. Nobody bombed. They built only infantry (34) and no buildings. 29 orders were rejected, mostly a second recon mission or a recon they could not pay for, and 1 deadline was missed. The game took 30 minutes.
 
+### Phase 5 end-of-phase decisions
+
+Settled by the coordinator on 2026-12-08, except the first, which changes an approved rule and waits for the owner.
+
+- **How fast technology arrives: open.** Four ways to speed research up were played against today's rules on the 9 scripted pairs, seeds 42 and 7 (360 games, rules patched in memory, nothing in the code changed). "Grant" is free research points a turn for each nation, on top of what it pays, shared out by its allocation. Each cell is: levels reached in 18 games / median turn of a game's first level (games that had one) / new-type units built in 18 games.
+
+| | 60 turns, 1918, 1 month | 60 turns, 1918, 3 months | 15 turns, 1930, 6 months | 40 turns, 1934, 6 months |
+|---|---|---|---|---|
+| Today | 19 / 48 / 0 | 48 / 37 / 1 | 2 / 15 / 0 | 33 / 26 / 1 |
+| Half price | 27 / 40 / 1 | 80 / 29 / 5 | 11 / 12 / 0 | 74 / 16 / 32 |
+| Grant 10 | 28 / 38 / 1 | 70 / 26 / 18 | 34 / 12 / 6 | 77 / 12 / 58 |
+| Grant 20 | 30 / 30 / 5 | 96 / 21 / 35 | 36 / 7 / 22 | 118 / 7 / 75 |
+| Grant 10, half price | 49 / 25 / 21 | 102 / 19 / 40 | 40 / 6 / 27 | 143 / 6 / 97 |
+
+  - **Recommended: a grant of 20 points a turn, all to the field with the largest allocation** (ties to the field with the most progress, then by id). It does not grow with land, so it does not favour the side that is ahead. It did not disturb the war: at most 1 of 18 results changed on any calendar, and units built stayed within 4% of today's. A default 1918 game at 1 month a turn stays slow, as the design doc intends.
+  - It also answers the local model's even spread, by giving one field the whole grant. That part is not tested: the experiment shared the grant out by allocation, which for scripted leaders is the same until their first field reaches level 1.
+  - **What it does not fix:** no scripted game bombed under any option, and new types stay a small share of what is built (at most 5% on any calendar at grant 20), partly because cities are full when a level arrives.
+- **`qwen3.5:9b` spreads its research over every field:** no prompt change now. The grant rule above would handle it better than more text.
+- **Claude's strict schema and `research`:** still unchecked. This machine has no Anthropic credentials (checked 2026-12-08). It is checked in the first approved live Haiku run.
+- **A bomber learns the ids of the units it hit:** kept, as a damage report.
+- **Briefing budget:** stays at 400 tokens for the phase (398 used), so there is no longer research example.
+- **Bombing wording:** fixed in the briefing and the viewer. "Nothing to hit" is said only when neither a building nor a unit was hit.
+
 ## Status
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
@@ -372,14 +395,9 @@ Stage B adds aviation (contracts section 14). The same playtest as stage A (2026
 - **Phase 3 (memory) is done** (2026-12-05, owner's go-ahead the same day; plan [docs/phase3-plan.md](docs/phase3-plan.md)): a document workspace per nation, a tool loop for Claude and Ollama leaders, a recon log for scripted leaders, and the viewer's Documents panel. The demo game is `runs/phase3-demo`.
 - **The geography step is done** (2026-12-05, owner's go-ahead the same day; plan [docs/geography-plan.md](docs/geography-plan.md)): seas and coasts, rivers along region borders, impassable peaks and lakes, river rules in the engine and the briefing, and the viewer drawing it all. New games use geography maps unless given `--flat`. The demo game is `runs/geography-demo`.
 - **Phase 4 (economy) is approved** (2026-12-05, every default except that the unit cap is dropped when economy is on; [docs/phase4-plan.md](docs/phase4-plan.md)): manpower and infrastructure, then strategic resources, then supply lines and encirclement, built in three stages. Stage A (manpower and infrastructure) is built and playtested (contracts section 10, findings above). Stage B (oil and steel) is built and playtested (contracts section 11, findings above). Stage C (supply lines and encirclement) is built and playtested (contracts section 12, findings above). **Phase 4 is done** (2026-12-05): the owner left the go-ahead and the end-of-phase decisions to the coordinator (below the stage C findings). The demo game is `runs/phase4-demo`.
-- **Phase 5 (technology) is approved** (2026-12-05, all ten defaults of [docs/phase5-plan.md](docs/phase5-plan.md), no changes): research, the era calendar and the new ground and industry entries in stage A, then aviation in stage B. Stage A is built and playtested (contracts section 13, findings above). The owner gave the go-ahead for stage B (aviation) on 2026-12-05, leaving the stage A decisions as they were. Stage B is built, reviewed and playtested (contracts section 14, findings above). The demo game is `runs/phase5-demo`. **Phase 5 waits for the owner's end-of-phase go-ahead.**
-  - **Open decisions for the go-ahead** (from the end-of-phase report, 2026-12-05):
-    1. **Research is paid from leftover points, so technology barely arrives.** At default prices one medium tank was built in 36 scripted games, no scripted game or the demo bombed, and the demo reached one level. The same cause gives draws 11 → 14 of 18, level 2 only once at 3 months a turn, and aviation 1 only on turns 49–59. Options: cheaper levels, a faster calendar, a small research income that does not depend on leftovers, scripted leaders that fund research first, or accept technology as slow background.
-    2. `qwen3.5:9b` spreads 10 or 15 points over every field instead of focusing: fix it in the prompt, or accept it.
-    3. Whether Claude's strict schema accepts `research` needs one paid call (contracts 13.11).
-    4. A bomber learns the ids of the units it hit (kept as a damage report, contracts 14): keep it or hide it under fog.
-    5. The briefing uses 398 of 400 tokens; a fuller research example (about 16 tokens) needs a bigger budget or cuts elsewhere.
-    6. Wording nit: a mission with no building reads "nothing to hit; 3 units hit".
+- **Phase 5 (technology) is approved** (2026-12-05, all ten defaults of [docs/phase5-plan.md](docs/phase5-plan.md), no changes): research, the era calendar and the new ground and industry entries in stage A, then aviation in stage B. Stage A is built and playtested (contracts section 13, findings above). The owner gave the go-ahead for stage B (aviation) on 2026-12-05, leaving the stage A decisions as they were. Stage B is built, reviewed and playtested (contracts section 14, findings above). The demo game is `runs/phase5-demo`. **Phase 5 is done** (2026-12-08).
+  Closed on the owner's "Continue" of 2026-12-08, read as the go-ahead. The small decisions are under "Phase 5 end-of-phase decisions". One is still the owner's: **how fast technology arrives** (a free research grant is recommended there).
+- **The naval step is planned and waits for approval** ([docs/naval-plan.md](docs/naval-plan.md), 2026-12-08). Nothing of it is built.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 

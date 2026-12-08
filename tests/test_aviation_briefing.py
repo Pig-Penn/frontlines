@@ -278,6 +278,18 @@ def test_bombing_lines_for_the_bomber_and_the_bombed(fog):
                 assert "- You lost u21 infantry in r15: destroyed by bombing." in out
 
 
+def test_a_bombing_that_hits_only_units_does_not_say_nothing_to_hit():
+    game_map, settings, state = scene()
+    a, b = ids(game_map)
+    state.turn = 1
+    events = [bombing(a, b, "r15", units=["u20", "u21"], strength=1.5)]
+    beliefs = update_beliefs(None, state, game_map, CATALOG, settings, events)
+    text = brief(game_map, settings, state, nation=a, record=record_of(*events),
+                 beliefs=beliefs).situation_text()
+    assert "- You bombed r15 Norromark: u20 u21 lost 1.5 strength." in text
+    assert "nothing to hit" not in text
+
+
 def test_a_bombing_reveals_only_the_minimum_under_fog():
     game_map, settings, state = scene()
     a, b = ids(game_map)

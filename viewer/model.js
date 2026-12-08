@@ -335,14 +335,15 @@ export function describe(model, view, it) {
     }
     case 'bombing': {
       const where = R(ev.region);
-      let hit;
+      const hits = [];
       if (ev.building) {
         const b = buildingText(model, ev.building).toLowerCase();
-        hit = Number(ev.level) > 0 ? `${b} now level ${ev.level}` : `${b} destroyed`;
-      } else hit = 'nothing to hit';
+        hits.push(Number(ev.level) > 0 ? `${b} now level ${ev.level}` : `${b} destroyed`);
+      }
       const u = Array.isArray(ev.units) ? ev.units.length : 0;
-      const dmg = u ? `; ${plural(u, 'unit')} hit for ${num(ev.strength)} strength` : '';
-      return `${N(ev.nation)} bombed ${where}${ev.target ? ` (${N(ev.target)})` : ''}: ${hit}${dmg}.`;
+      if (u) hits.push(`${plural(u, 'unit')} hit for ${num(ev.strength)} strength`);
+      const hit = hits.join('; ') || 'nothing to hit';
+      return `${N(ev.nation)} bombed ${where}${ev.target ? ` (${N(ev.target)})` : ''}: ${hit}.`;
     }
     case 'research_set': {
       const r = isObj(ev.research) ? Object.entries(ev.research).filter(([, v]) => Number(v) > 0) : [];

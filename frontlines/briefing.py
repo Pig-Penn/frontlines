@@ -2160,18 +2160,16 @@ def _event_line(event: dict, side, name_of, attacks: frozenset | set = frozenset
 def _bombing_line(event: dict, side, name_of, names: dict | None = None) -> str:
     """A ``bombing`` event (stage B, contracts 14.5): "You bombed r17 Halden:
     rail destroyed." for the bomber, "Valmark bombed your r07 Brenn: factory
-    now 1." for the bombed side, "nothing to hit" when no building was hit,
-    and the units that lost strength when there were any."""
+    now 1." for the bombed side, then the units that lost strength when there
+    were any, or "nothing to hit" when neither a building nor a unit was hit."""
     building, level = event.get("building"), event.get("level")
-    if building is None:
-        hit = "nothing to hit"
-    elif level == 0:
-        hit = f"{building} destroyed"
-    else:
-        hit = f"{building} now {level}"
+    hits = []
+    if building is not None:
+        hits.append(f"{building} destroyed" if level == 0 else f"{building} now {level}")
     units = event.get("units")
     if isinstance(units, list) and units:
-        hit += f"; {_ids(units)} lost {_s(event.get('strength'))} strength"
+        hits.append(f"{_ids(units)} lost {_s(event.get('strength'))} strength")
+    hit = "; ".join(hits) or "nothing to hit"
     bomber = event.get("nation")
     region = name_of(event.get("region"))
     if side(bomber) == "you":
