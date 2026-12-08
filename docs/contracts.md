@@ -1,4 +1,4 @@
-# Frontlines contracts (phases 1 to 5 and the geography step)
+# Frontlines contracts (phases 1 to 5, the geography step and the naval step)
 
 This file defines the file formats, the rules of turn resolution, and the Python
 interfaces that the parts of the project share. Code is built against this file.
@@ -29,6 +29,10 @@ Phase 5 (technology) stage A is section 13: research, the era calendar and
 the new unit types. **With the `tech` setting off, everything behaves exactly
 as in phase 4.** Stage B (aviation: recon range and bombing) is
 section 14.
+
+The naval step's stage A is section 15: sea zones, ports, fleets, landings and
+supply by sea. **With the `navy` setting off, everything behaves exactly as in
+phase 5.**
 
 ## 1. Ground rules
 
@@ -3332,3 +3336,361 @@ panel like any field.
   lists the ids and strength lost even out of sight, and a `unit_destroyed`
   with cause bombing gives the type. Its beliefs (`enemy_units`, `visible`)
   are untouched. It is kept as a damage report.
+
+## 15. Naval step stage A: sea zones, ports, fleets and landings
+
+Plan choices 1 to 7, 9 and 12 of `docs/naval-plan.md`, all defaults, approved
+2026-12-08. Where the plan and this section differ, this section holds.
+
+**Navy is in play** when the economy, supply and the new `navy` setting are all
+on (`uses_navy`, below). Everything in this section happens only then. A game
+with navy off, or begun before this step (its manifest has no `navy` key), plays
+exactly as before: the same `map.json` and `catalog.json`, the same turn files
+byte for byte, the same briefing texts and dicts, the same orders schema and
+validation.
+
+A **ship** is never in `state.units` and a **sea zone** is never in
+`map.regions`. A **warship** is a ship whose type has `attack` above 0.
+
+### 15.1 Map
+
+```json
+"sea_zones": [
+  {"id": "s01", "name": "Gulf of Orn", "neighbors": ["s02", "s07"],
+   "coast": ["r03", "r07"], "center": [120.0, 80.0],
+   "polygons": [[[0.0, 0.0], [90.0, 0.0], [80.0, 70.0]]]}
+]
+```
+
+```python
+@dataclass
+class SeaZone:
+    id: str
+    name: str
+    neighbors: list[str]               # zone ids, sorted
+    coast: list[str]                   # region ids on its shore, sorted
+    center: tuple[float, float] | None = None
+    polygons: list[list[tuple[float, float]]] = field(default_factory=list)
+
+@dataclass
+class GameMap:
+    ...                                # existing fields unchanged
+    sea_zones: dict[str, SeaZone] = field(default_factory=dict)
+    def zones_of(self, region_id: str) -> list[str]: ...
+        # The zones whose coast has the region, sorted; [] inland.
+    def zone_path(self, start: str, goal: str) -> list[str] | None: ...
+        # Fewest zone steps, excluding start, ties to the smallest list of ids.
+        # [] when equal, None when unknown or unreachable.
+```
+
+- `sea_zones` is optional and written only when not empty, as a list sorted by
+  id. `center` and `polygons` are optional, for hand-written maps.
+- `validate()` with zones: ids are `s` and digits and unique, neighbours exist
+  and are symmetric with no zone its own neighbour, every `coast` region exists
+  and the list is not empty, polygons have at least 3 points, and the zones are
+  one connected graph.
+- **Generator.** `generate_map(..., navy: bool = False)`. With `navy` and
+  `geography` the same map gains zones and nothing else changes: every random
+  draw for zones comes from its own `random.Random(f"mapgen-sea:{seed}:{regions}")`,
+  as the deposits do. `navy` without `geography` gives no zones.
+  - The zones partition the sea cells joined to the map's edge. A patch of sea
+    closed in by land belongs to no zone.
+  - Their number is `max(3, min(12, round(regions * 7 / 30)))`, or as many as
+    the coast allows. Each zone is contiguous, has a coast, and the zones are
+    of comparable size and shore length.
+  - Two cells are adjacent by the generator's existing shared-edge threshold,
+    for land against sea too. `polygons` are the zone's cells. `center` is
+    inside one of them, near the zone's middle.
+- **Command line.** `mapgen` writes zones for geography maps.
+
+### 15.2 Settings, catalog and command line
+
+- `Settings.navy: bool = False`, written only when true. `from_dict` and
+  `resolve_turn` refuse it without the economy or without supply.
+  `frontlines/naval.py` has `uses_navy(settings)`.
+- `setup.initial_state` raises `ValueError` for navy on a map without zones, or
+  where a nation owns no coastal region.
+- A map file may hold zones in a game without navy (`--map` with `--no-navy`):
+  everything then ignores them. Code asks `uses_navy` or whether `state.ships`
+  is None, never whether the map has zones, and the viewer asks whether the
+  turn file's state has `ships`.
+- `run` turns navy on when the economy and supply are on and the map has zones.
+  (While stage A is being built the default stays off behind `cli.NAVY_DEFAULT`;
+  the coordinator flips it once the scripted leaders are in.)
+  `--no-navy` turns it off, and the generated map then has no zones, so the run
+  is phase 5's. The first printed line names "no navy" only when the flag was
+  given and navy could have been in play. `resume` reads the manifest.
+
+```python
+@dataclass
+class ShipType:
+    id: str
+    name: str
+    cost: int
+    manpower: int
+    oil: int
+    steel: int
+    build_turns: int
+    attack: float                      # 0 = not a warship
+    max_strength: float
+    speed: int                         # zones a turn
+    carries: int = 0                   # units it can land
+    starting: int = 0                  # how many each nation starts with
+
+@dataclass
+class Catalog:
+    ...
+    ships: dict[str, ShipType] = field(default_factory=dict)
+
+@dataclass
+class BuildingType:
+    ...
+    coastal: bool = False              # only in a region on a zone's coast
+```
+
+| id | name | cost | men | oil | steel | build turns | attack | max strength | speed | carries | starting |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `destroyer` | Destroyer | 20 | 4 | 1 | 2 | 2 | 5 | 10 | 2 | 0 | 2 |
+| `battleship` | Battleship | 60 | 8 | 3 | 6 | 5 | 14 | 25 | 2 | 0 | 0 |
+| `transport` | Transport | 15 | 2 | 1 | 1 | 2 | 0 | 6 | 2 | 2 | 1 |
+
+- New building `port`: cost 30, steel 2, build turns 3, max level 1,
+  `on_capture` `keep`, `coastal` true. Oil and steel costs apply only when
+  resources are in play, as for units.
+- New rules, `NAVAL_RULE_DEFAULTS`, numbers of 0 or more: `landing_attack_mult`
+  0.5 and `ship_recovery` 2.0.
+- A ship type's id may not be a unit type's id. `to_dict` writes `ships`,
+  `coastal`, `carries` and `starting` only when they are not the default.
+- `Catalog.for_settings` removes `ships`, every `coastal` building and the naval
+  rules when navy is not in play, independently of what it does for tech. So it
+  returns `self` only when nothing is to be stripped: a tech game without navy
+  now gets a stripped copy of the default catalog, equal to phase 5's
+  (`tests/fixtures/catalog_phase5.json`).
+
+### 15.3 State and turn file
+
+```python
+@dataclass
+class Ship:
+    id: str                            # "n1", "n2", ...
+    nation: str
+    type: str
+    zone: str
+    strength: float
+    order: UnitOrder                   # hold, or move with a zone as target
+
+@dataclass
+class GameState:
+    ...
+    ships: dict[str, Ship] | None = None       # None when navy is not in play
+    next_ship_seq: int = 1
+```
+
+- The turn file's state gains `ships` (a list by numeric id), `next_ship_seq`
+  and `sea_control` (`{zone: nation}`, controlled zones only, sorted), written
+  only when `ships` is not None. `sea_control` is always recomputed, never read.
+- A queued ship is a `BuildItem` with the ship type's id as `unit_type`.
+- `resolve_turn` raises when `uses_navy(settings)` and `ships` disagree.
+- **Start.** Each nation gets one `port`, at its coastal city farthest (region
+  steps) from the nearest enemy region, ties to a city that is not the capital,
+  then the first id; with no coastal city, the same among its coastal regions.
+  Its `starting` ships, types in id order, appear in the port's first zone.
+  Nations in sorted order.
+
+### 15.4 `frontlines/naval.py` (new)
+
+Pure functions, no randomness.
+
+```python
+def uses_navy(settings: Settings) -> bool: ...
+def is_warship(catalog: Catalog, ship_type: str) -> bool: ...
+def has_port(state: GameState, region_id: str) -> bool: ...
+def sea_control(state: GameState, catalog: Catalog) -> dict[str, str]: ...
+    # zone -> the nation with a warship there while the enemy has none.
+def port_zones(state: GameState, game_map: GameMap, nation_id: str) -> set[str]: ...
+    # Zones touching a region the nation owns that has a port.
+def plan_landing(...) -> ...: ...
+    # The one matching of a landing unit to a transport (15.5), shared by
+    # validation and the engine. Its signature is the engine part's to choose,
+    # and is recorded in 15.10.
+```
+
+`supply.connected`, `cut_off`, `cut_off_all` and `out_of_supply_units` gain an
+optional `catalog: Catalog | None = None` at the end. With `state.ships` None
+they are unchanged. With ships they need the catalog (`ValueError` without it).
+
+### 15.5 Orders
+
+```json
+"fleet": [{"ship_ids": ["n1", "n2"], "action": "move", "target": "s03"}],
+"unit_orders": [{"unit_ids": ["u4", "u9"], "action": "land", "target": "r17"}],
+"builds": [{"unit_type": "destroyer", "region": "r05", "count": 1}]
+```
+
+- **`fleet`** has the shape and the checks of `unit_orders`, with ships and
+  zones; its actions are `move` and `hold`. Orders are standing, also across a
+  missed turn. `ValidOrders` gains `fleet: dict[str, UnitOrder]`.
+- **Builds.** A ship type is built in a region the nation owns that has a port
+  (it need not be a city) and is not cut off. Points, men, oil and steel are
+  checked in order with the units. The unit cap never counts ships.
+- **`construct`** of a `coastal` building inland is rejected: "r05 is not on
+  the coast".
+- **`land`** is one-shot: it is never a standing order, and the unit's standing
+  order becomes `hold`. `ValidOrders` gains
+  `landings: dict[str, tuple[str, str, str]]`: unit id → (target region, ship
+  id, zone). A unit with a landing has no entry in `unit_orders`, and a later
+  order for the same unit replaces an earlier one, as today. After all unit
+  orders are read, landings are matched in unit id order, on the state the
+  leader saw. A landing is rejected, with a reason naming what is missing, when:
+  - the target is unknown, is the unit's own region, or has no coast on a zone;
+  - the target is a capital the nation does not own ("a capital cannot be
+    landed on; take it by land");
+  - the unit is not in a region its nation owns that has a port;
+  - no transport fits. A transport fits when it is in a zone touching the unit's
+    port, has a free place (`carries`), and can reach a zone on the target's
+    coast within its `speed`. That zone is the one fewest steps away, then the
+    first id. A transport that already has passengers keeps its zone, so it fits
+    only targets on that zone's coast. Transports with passengers are tried
+    first, then the rest, each in ship id order.
+- The target may be the nation's own region: the transport then ferries the unit.
+- A transport with passengers sails to its landing zone whatever `fleet` says,
+  and then holds there. Escorts are the leader's to send.
+- **Schema.** `orders_schema` and `tool_specs` gain `navy: bool = False`. With
+  it, `action` also allows `land`, and a required `fleet` follows `unit_orders`.
+  Without navy a `fleet` section is rejected whole, as `research` is without
+  tech, and a `land` order is rejected item by item.
+- A missed deadline lands nothing.
+
+### 15.6 Turn resolution
+
+Changes to section 5, 10.6, 12.5, 13.6 and 14.3, navy in play only.
+
+1. **Step 1.** After a nation's `order_set` events: its fleet orders, one
+   `fleet_order_set` per distinct order, then its landing units' orders become
+   `hold` (no event). Bombing hits the first of factory, rail, **port**, fort.
+2. **Naval phase (new, after rail moves and before movement),**
+   `engine/naval_phase.py`, randomness only from
+   `rng_for(seed, <the turn number the movement stream uses>, "naval")`:
+   1. **Ships move.** Each ship with a `move` order goes up to `speed` zones
+      along `zone_path`. Every ship moves at once and nothing stops one on the
+      way. A ship that reaches its target holds.
+   2. **Battles,** zones in id order, wherever both nations have ships and at
+      least one has a warship there. A side's **line** is its warships, or its
+      transports when it has no warship. Each round, as on land
+      (`battle_rounds`, `random_spread`, `damage_scale`, `break_threshold`,
+      tenths of strength): a side's power is the sum over its line of
+      `attack * strength / max_strength`, and the damage falls on the other
+      line as `combat._apply_damage` spreads it. The nation whose id sorts
+      first draws first. Transports behind warships are not hit. A side whose
+      line broke while the other's did not has lost. Both or neither broken is
+      a draw, and both stay.
+   3. **Retreat.** All surviving ships of the loser, transports included, go to
+      one neighbouring zone with no enemy ship, the one fewest steps from a zone
+      of `port_zones`, then the first id, and hold. With no such zone they are
+      sunk (`no_retreat`).
+   4. **Landings.** A landing goes ahead when its ship is alive, stands in its
+      landing zone without having retreated this turn, no enemy warship is in
+      that zone, and the unit's region is still the nation's and still has a
+      port. Otherwise it is cancelled and the unit holds where it is. A unit
+      that a bombing killed in step 1 is dropped from its landing without an
+      error (as 14.8 does for orders); a landing left with no unit writes no
+      event, but its ship still sails.
+3. **Movement and combat.** `run_movement_phase` gains the keyword
+   `landings: dict[str, str] | None = None` (unit id → target). In tick 1 such a
+   unit's intent is its target, whatever the map's neighbours say. It takes no
+   part in clashes, is never a river crosser, and moves no further this turn. On
+   an own region it is a friendly move, with the usual capacity. Otherwise it is
+   part of the assault on that region with any units attacking by land: its port
+   counts as one origin for the flank bonus, and its own term is multiplied by
+   `landing_attack_mult` (a new optional parameter of `resolve_battle`,
+   `landing: frozenset[str] = frozenset()`, applied where the river factor is).
+   A landing that is beaten off leaves its units in their port region.
+4. **Supply.** `connected` starts from the capital's land group as before, then
+   repeats until nothing is added: the **open sea** is every zone the enemy does
+   not control that is reached, through such zones, from a zone touching a port
+   in a region already connected. An own region not yet connected joins, with
+   its whole land group, when it touches an open zone and either has a port or
+   the nation has a transport in that zone. A nation without its capital has
+   nothing connected, as before.
+5. **Ship recovery,** right after attrition: a ship that did not fight and is in
+   one of its nation's `port_zones` regains `ship_recovery`, up to its maximum.
+   It costs nothing and has no event.
+6. **Production.** A finished ship appears in the first of its region's zones
+   (`ship_built`), with no capacity limit. A captured or cut-off region loses or
+   delays it like a unit. Losing the port alone does not stop a ship already
+   paid for. `build_started`, `build_delayed` and `build_lost` are written for
+   ships too, with the ship type's id as `unit_type`, so every reader of queue
+   items and of those events looks a type up in `units`, then in `ships`.
+
+| Event | Fields |
+|---|---|
+| `fleet_order_set` | `nation`, `ships`, `order` |
+| `ship_move` | `nation`, `ships`, `from`, `to` (one per nation and distinct from and to, by first ship id) |
+| `sea_battle` | `zone`, `ships` (`{nation: ids}`), `rounds`, `winner` (nation or null), `losses` (as in `battle`) |
+| `ship_sunk` | `ship`, `nation`, `ship_type`, `zone`, `cause` (`combat`, `no_retreat`) |
+| `ship_retreat` | `nation`, `ships`, `from`, `to` |
+| `landing` | `nation`, `units`, `from`, `to`, `zone`, `ship` |
+| `landing_cancelled` | `nation`, `units`, `from`, `to`, `zone`, `ship`, `reason` (`transport_sunk`, `driven_off`, `contested`, `no_port`) |
+| `ship_built` | `nation`, `ship`, `ship_type`, `region`, `zone` |
+
+Order: `ship_move` (nations sorted); each battle followed by its `ship_sunk`
+and `ship_retreat`; `landing` and `landing_cancelled` by nation, then first unit
+id; then the movement events. A `battle` with landing units gains
+`landing_units` (ids). Their `move` events are ordinary ones, from the port to
+the target.
+
+### 15.7 Fog
+
+- A nation sees a zone where it has a ship, and the zones of `port_zones`, and a
+  zone it sent recon to. `recon` items may name a zone (`{"region": "s03"}`),
+  at the same cost and within the same limit. It shows that zone alone.
+- Beliefs gain `visible_zones` (sorted) and `enemy_ships`
+  (`{"id", "type", "zone", "strength", "seen_turn"}`), kept and dropped by the
+  rules of 7.5, with `ship_sunk` in place of `unit_destroyed`. Written only with
+  navy in play.
+- Events for a nation: its own always; `sea_battle`, with its `ship_sunk` and
+  `ship_retreat`, and `landing` to both sides; an enemy `ship_move` or
+  `ship_built` only when the zone it ended in is visible in the new state. The
+  enemy's `fleet_order_set` and `landing_cancelled` are never shown.
+- Supply status stays public (12.6), though it can hint at a hidden fleet.
+- An enemy port is a building, known as 10.7 says.
+
+### 15.8 Briefing
+
+Budget: at most **500 more tokens** than `--no-navy` on the turn-1 briefing of
+13.8, with stage B still to come, so stage A should aim for 400. The format is
+the briefing part's to choose, with these contents, only with navy in play:
+
+- `static`: `sea_zones` (id, name, neighbours, coast), `ship_types`, the naval
+  rules, `navy: true`, and `port` with its `coastal` flag.
+- `situation`: `my_ships`, `enemy_ships` (under fog from the beliefs, with
+  `seen_turn`), `sea_control` as far as the nation can see, `visible_zones`
+  under fog, and its ports.
+- Text: the zones with their coasts; the ship types; the rules of movement,
+  battle, control, landing and sea supply in a few lines; one line per zone
+  that holds something known; the `fleet` section and the `land` action in
+  ORDERS FORMAT; last turn's events.
+- The bombing rule line names the port only with navy in play.
+- `submit_orders` shape recovery handles `fleet` as it does `unit_orders`.
+
+If the contents cannot fit, the part reports the smallest it reached and what it
+would cut.
+
+### 15.9 Scripted leaders and viewer
+
+- **Scripted leaders** read only the briefing and change only when `static` has
+  `navy`. The aggressor lands behind the front when a weakly held coast is in
+  reach and keeps the transport there while the beachhead needs it. Balanced
+  guards its port's zones and lands when it has the advantage. The turtle keeps
+  its fleet at home. All replace lost transports and destroyers when they can
+  afford to without starving the front, and send escorts with a landing. 0
+  rejected orders.
+- **Viewer,** from the run files only: zone borders in the water, tinted by
+  `sea_control`; a fleet marker per nation and zone with its ship counts; port
+  marks; an arrow from port to target for each landing; the new events in the
+  log; ships and zones in the details panel and the legend; and the belief view
+  of the sea. Runs without zones look exactly as before.
+
+### 15.10 Decisions made while building stage A
+
+(Filled in as the parts land.)

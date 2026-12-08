@@ -184,6 +184,18 @@ Decided with the owner on 2026-12-05 (all ten defaults of [docs/phase5-plan.md](
 - **Aviation (stage B)** has no aircraft on the map: L1 recon radius +1, L2 a `bomb` mission that knocks a level off a building, L3 two missions and unit damage.
 - **Leaders are told** the whole tech table once in the static part, and one TECH line in the situation; the viewer gets a tech panel, breakthroughs in the event log and a glyph per new unit type.
 
+### Naval rules
+
+Decided with the owner on 2026-12-08 (all twelve defaults of [docs/naval-plan.md](docs/naval-plan.md)). Stage A's exact formats are in section 15 of [docs/contracts.md](docs/contracts.md).
+
+- **Two stages.** A: sea zones, ports, fleets, sea battles, landings and supply by sea. B: islands, blockade, shore bombardment and the naval tech field. A report with numbers after A; the demo and the go-ahead after B.
+- **Navy is a game setting,** on for new games with the economy and supply on a map with sea zones; `--no-navy` gives exactly the phase 5 game.
+- **The sea is a few large zones** with no owner. A nation controls a zone when it has warships there and the enemy has none.
+- **Ports are buildings** on the coast. Ships are built and troops embark only there. Each nation starts with one port, 2 destroyers and 1 transport.
+- **Landings are one order.** The engine finds the transport, and the crossing and the assault happen in one turn. Landing units attack at x0.5. A capital cannot be landed on, because every generated capital is on the coast.
+- **Supply by sea** needs a route the enemy does not control and either a port or a transport at the far end, so the sea does not save every pocket.
+- **Fog at sea:** a nation sees the zones where it has ships and those beside its ports.
+
 ### Phase 1 findings from scripted games
 
 Scripted leaders (aggressor, balanced, turtle) are test tools, so these are observations to check against AI games before changing any rule.
