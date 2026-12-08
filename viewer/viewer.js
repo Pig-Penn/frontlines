@@ -228,6 +228,8 @@ class Game {
     $('viewbar').hidden = !fog;
     $('legend').querySelector('.lg-fog').hidden = !fog;
     $('legend').querySelector('.lg-eco').hidden = !view.hasEconomy;
+    const sea = $('legend').querySelector('.lg-sea');
+    if (sea) sea.hidden = !(view.hasShips && this.model.zones.size);
     const dep = $('legend').querySelector('.lg-dep');
     if (dep) dep.hidden = !view.hasEconomy;
     const plan = this.plan();

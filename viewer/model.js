@@ -11,6 +11,8 @@ export class RunModel {
     this.map = map;
     this.catalog = catalog || { units: {}, terrain: {}, rules: {} };
     this.regions = new Map((map.regions || []).map((r) => [r.id, r]));
+    // Sea zones (naval step): drawn only for turns whose state has ships.
+    this.zones = new Map((Array.isArray(map.sea_zones) ? map.sea_zones : []).filter((z) => z && typeof z.id === 'string').map((z) => [z.id, z]));
     const mapNations = new Map((map.nations || []).map((n) => [n.id, n]));
     // Prefer manifest order and leader info; fall back to the map's nations.
     const ids = (manifest.nations && manifest.nations.length ? manifest.nations : map.nations || []).map((n) => n.id);
@@ -34,7 +36,11 @@ export class RunModel {
   nationColor(id) { return this.nation(id).color; }
   region(id) { return this.regions.get(id) || null; }
   regionName(id) { const r = this.regions.get(id); return r && r.name ? r.name : String(id ?? '?'); }
-  unitDef(type) { return (this.catalog.units && this.catalog.units[type]) || null; }
+  zone(id) { return this.zones.get(id) || null; }
+  zoneName(id) { const z = this.zones.get(id); return z && z.name ? z.name : String(id ?? '?'); }
+  shipDef(type) { return (this.catalog.ships && this.catalog.ships[type]) || null; }
+  /** A type of unit or of ship: units are looked up first, then ships. */
+  unitDef(type) { return (this.catalog.units && this.catalog.units[type]) || this.shipDef(type); }
   unitName(type) { const d = this.unitDef(type); return (d && d.name) || titleCase(type); }
   maxStrength(type) { const d = this.unitDef(type); return (d && Number(d.max_strength)) || 10; }
   otherNation(id) { return this.nationIds.find((n) => n !== id) || null; }
@@ -61,6 +67,9 @@ const CAT = {
   // Research events (phase 5); absent from runs without tech.
   bombing: 'fight',
   research_set: 'orders', research: 'econ', tech_breakthrough: 'tech',
+  // Naval events (naval step stage A); absent from runs without navy.
+  fleet_order_set: 'orders', ship_move: 'fight', sea_battle: 'fight', ship_sunk: 'fight',
+  ship_retreat: 'fight', landing: 'fight', landing_cancelled: 'fight', ship_built: 'econ',
 };
 /** A tech field's display name from the run's catalog, else its id. */
 export function techFieldName(model, id) {
@@ -104,11 +113,38 @@ export function buildTurnView(model, turn, prev) {
     }
   }
 
+  // Naval step: ships and sea control, only when the turn file's state has `ships`.
+  const hasShips = Array.isArray(state.ships);
+  const ships = hasShips ? state.ships.filter((x) => x && typeof x === 'object' && x.zone) : [];
+  const shipsByZone = new Map();
+  for (const x of ships) {
+    if (!shipsByZone.has(x.zone)) shipsByZone.set(x.zone, []);
+    shipsByZone.get(x.zone).push(x);
+  }
+  const seaControl = hasShips && isObj(state.sea_control) ? state.sea_control : {};
+  // Ship lookup across the previous and current state (sunk ships are only in the former).
+  const shipIndex = new Map();
+  if (hasShips) {
+    const prevShips = prev && prev.state && Array.isArray(prev.state.ships) ? prev.state.ships : [];
+    for (const x of prevShips) shipIndex.set(x.id, { id: x.id, type: x.type, nation: x.nation, start: x.strength, end: null, alive: false });
+    for (const x of ships) {
+      const e = shipIndex.get(x.id) || { id: x.id, type: x.type, nation: x.nation, start: null };
+      e.end = x.strength; e.alive = true; e.type = x.type; e.nation = x.nation;
+      shipIndex.set(x.id, e);
+    }
+    for (const ev of events) {
+      if (ev && ev.type === 'ship_sunk' && ev.ship && !shipIndex.has(ev.ship)) {
+        shipIndex.set(ev.ship, { id: ev.ship, type: ev.ship_type, nation: ev.nation, start: null, end: null, alive: false });
+      }
+    }
+  }
+
   const stats = {};
   for (const id of model.nationIds) {
     const ns = (state.nations && state.nations[id]) || {};
     const mine = units.filter((u) => u.nation === id);
     stats[id] = {
+      ships: ships.filter((x) => x.nation === id).length,
       units: mine.length,
       strength: mine.reduce((t, u) => t + (Number(u.strength) || 0), 0),
       regions: Object.values(owners).filter((o) => o === id).length,
@@ -139,6 +175,9 @@ export function buildTurnView(model, turn, prev) {
           recon: new Set(Array.isArray(b.recon) ? b.recon : []),
           enemy_units: Array.isArray(b.enemy_units) ? b.enemy_units.filter((u) => u && typeof u === 'object' && u.region) : [],
           enemy_tech_min: isObj(b.enemy_tech_min) ? b.enemy_tech_min : null,
+          // Naval step: absent keys mean nothing is known of the sea.
+          visible_zones: new Set(Array.isArray(b.visible_zones) ? b.visible_zones : []),
+          enemy_ships: Array.isArray(b.enemy_ships) ? b.enemy_ships.filter((x) => x && typeof x === 'object' && x.zone) : [],
         };
       }
     }
@@ -174,6 +213,7 @@ export function buildTurnView(model, turn, prev) {
     beliefs, messages, hasBeliefs: Object.keys(beliefs).length > 0,
     hasEconomy: !!buildings, buildings,
     hasSupply, cutOff,
+    hasShips, ships, shipsByZone, seaControl, shipIndex,
     hasTech: Object.values(stats).some((x) => x.tech),
     state, record, owners, units, unitsByRegion, unitIndex, stats,
     outcome: state.outcome || null,
@@ -213,6 +253,14 @@ function buildItems(model, view, events) {
       if (text) items.push({ seq: items.length, kind: 'message', cat: 'comms', ev: { type: 'message', nation: nid, text }, evs: [], nation: nid, text });
     }
   }
+  // A landing's units then "move" from their port to the target: the landing already says so, so those moves are not drawn or listed again.
+  for (const ln of items) {
+    if (ln.kind !== 'landing') continue;
+    const landed = new Set(Array.isArray(ln.ev.units) ? ln.ev.units : []);
+    for (const m of items) {
+      if (m.kind === 'move' && m.nation === ln.ev.nation && m.from === ln.ev.from && m.to === ln.ev.to && m.units.length && m.units.every((u) => landed.has(u))) m.viaLanding = true;
+    }
+  }
   // Captures: how many units walked in?
   for (const it of items) {
     if (it.kind !== 'capture') continue;
@@ -242,10 +290,24 @@ export function beliefView(model, view, nid) {
     if (!unitsByRegion.has(u.region)) unitsByRegion.set(u.region, []);
     unitsByRegion.get(u.region).push(u);
   }
+  // The sea: the nation's own ships, enemy ships as remembered, and control only where it can see.
+  let seaView = {};
+  if (view.hasShips) {
+    const enemyShips = b.enemy_ships.map((e) => ({ ...e, nation: e.nation || foe, believed: true, stale: Number(e.seen_turn) < view.n }));
+    const ships = [...view.ships.filter((x) => x.nation === nid), ...enemyShips];
+    const shipsByZone = new Map();
+    for (const x of ships) {
+      if (!shipsByZone.has(x.zone)) shipsByZone.set(x.zone, []);
+      shipsByZone.get(x.zone).push(x);
+    }
+    const seaControl = {};
+    for (const [z, n] of Object.entries(view.seaControl)) if (b.visible_zones.has(z)) seaControl[z] = n;
+    seaView = { ships, shipsByZone, seaControl, believedEnemyShips: enemyShips };
+  }
   return {
-    ...view, units, unitsByRegion, items: [],
+    ...view, units, unitsByRegion, items: [], ...seaView,
     ...(view.hasEconomy ? { buildings: beliefBuildings(view, b, nid) } : {}),
-    fog: { nation: nid, visible: b.visible, recon: b.recon },
+    fog: { nation: nid, visible: b.visible, recon: b.recon, visibleZones: b.visible_zones },
     believedEnemy: enemy,
   };
 }
@@ -296,6 +358,40 @@ export function countByType(units, view) {
   return [...known, ...extra];
 }
 
+export const SHIP_ORDER = ['destroyer', 'cruiser', 'battleship', 'transport'];
+
+/** The ships of one nation in one zone, grouped by type (known types first, then others by id). */
+export function countShips(ships) {
+  const out = new Map();
+  for (const x of ships) {
+    const e = out.get(x.type) || { type: x.type, count: 0, strength: 0 };
+    e.count += 1; e.strength += Number(x.strength) || 0;
+    out.set(x.type, e);
+  }
+  const known = SHIP_ORDER.filter((t) => out.has(t)).map((t) => out.get(t));
+  const extra = [...out.keys()].filter((t) => !SHIP_ORDER.includes(t)).sort().map((t) => out.get(t));
+  return [...known, ...extra];
+}
+
+/** "2 destroyers, 1 transport" for ship ids, from the ship lookup. */
+function shipPhrase(model, view, ids) {
+  const counts = new Map();
+  for (const id of ids || []) {
+    const info = view.shipIndex && view.shipIndex.get(id);
+    const t = info ? info.type : null;
+    counts.set(t, (counts.get(t) || 0) + 1);
+  }
+  const parts = [...counts.entries()].map(([t, c]) => (t ? plural(c, model.unitName(t).toLowerCase()) : plural(c, 'ship')));
+  return parts.length ? parts.join(', ') : 'no ships';
+}
+
+const CANCEL_REASONS = {
+  transport_sunk: 'the transport was sunk',
+  driven_off: 'the transport was driven off',
+  contested: 'enemy warships held the zone',
+  no_port: 'the port was lost',
+};
+
 function unitPhrase(model, view, ids) {
   const counts = new Map();
   for (const id of ids || []) {
@@ -331,7 +427,9 @@ export function describe(model, view, it) {
         return `Clash ${place}: ${a} (${plural(na, 'unit')}) against ${d} (${plural(nd, 'unit')}). ${res}.`;
       }
       const res = ev.result === 'attacker_won' ? `${a} won` : ev.result === 'defender_held' ? `${d} held` : String(ev.result || 'undecided');
-      return `${a}'s ${plural(na, 'unit')} attacked ${d}'s ${plural(nd, 'unit')} at ${R(ev.region)}: ${res}.`;
+      const lnd = Array.isArray(ev.landing_units) ? ev.landing_units.length : 0;
+      const from = lnd ? `${plural(na, 'unit')} (${lnd} landed from the sea)` : plural(na, 'unit');
+      return `${a}'s ${from} attacked ${d}'s ${plural(nd, 'unit')} at ${R(ev.region)}: ${res}.`;
     }
     case 'bombing': {
       const where = R(ev.region);
@@ -398,6 +496,37 @@ export function describe(model, view, it) {
       return `${N(ev.nation)}'s ${ev.unit_type || 'unit'} at ${R(ev.region)} is held up (${ev.reason === 'cut_off' ? 'region cut off from the capital' : ev.reason || 'delayed'}).`;
     case 'build_lost':
       return `${N(ev.nation)}'s ${ev.unit_type || 'unit'} under construction at ${R(ev.region)} was lost.`;
+    case 'fleet_order_set': {
+      const o = ev.order || {};
+      const what = o.type === 'move' ? `to sail to ${model.zoneName(o.target)}` : 'to hold position';
+      return `${N(ev.nation)} ordered ${shipPhrase(model, view, ev.ships)} ${what}.`;
+    }
+    case 'ship_move':
+      return `${N(ev.nation)} sailed ${shipPhrase(model, view, ev.ships)} from ${model.zoneName(ev.from)} to ${model.zoneName(ev.to)}.`;
+    case 'sea_battle': {
+      const sides = Object.keys(isObj(ev.ships) ? ev.ships : {}).sort();
+      const part = sides.map((nid) => `${N(nid)} (${shipPhrase(model, view, ev.ships[nid])})`).join(' against ');
+      const res = ev.winner ? `${N(ev.winner)} won` : 'neither side gave way';
+      return `Sea battle in ${model.zoneName(ev.zone)}: ${part || 'ships'}. ${res.charAt(0).toUpperCase()}${res.slice(1)}.`;
+    }
+    case 'ship_sunk': {
+      const info = view.shipIndex && view.shipIndex.get(ev.ship);
+      const what = `${model.unitName(ev.ship_type || (info && info.type) || 'ship').toLowerCase()} ${ev.ship}`;
+      return `${N(ev.nation)}'s ${what} was sunk in ${model.zoneName(ev.zone)} ${ev.cause === 'no_retreat' ? 'with no zone to retreat to' : 'in combat'}.`;
+    }
+    case 'ship_retreat':
+      return `${N(ev.nation)}'s ${shipPhrase(model, view, ev.ships)} fell back from ${model.zoneName(ev.from)} to ${model.zoneName(ev.to)}.`;
+    case 'landing': {
+      const info = view.shipIndex && view.shipIndex.get(ev.ship);
+      const by = info && info.type ? `${model.unitName(info.type).toLowerCase()} ${ev.ship}` : `ship ${ev.ship}`;
+      return `${N(ev.nation)} landed ${unitPhrase(model, view, ev.units)} from ${R(ev.from)} on ${R(ev.to)} by ${by}, through ${model.zoneName(ev.zone)}.`;
+    }
+    case 'landing_cancelled':
+      return `${N(ev.nation)}'s landing of ${unitPhrase(model, view, ev.units)} from ${R(ev.from)} on ${R(ev.to)} was called off in ${model.zoneName(ev.zone)}: ${CANCEL_REASONS[ev.reason] || ev.reason || 'it could not go ahead'}.`;
+    case 'ship_built': {
+      const t = model.unitName(ev.ship_type || 'ship').toLowerCase();
+      return `${N(ev.nation)}'s new ${t} ${ev.ship || ''} was launched at ${R(ev.region)}${ev.zone ? ` into ${model.zoneName(ev.zone)}` : ''}.`.replace('  ', ' ');
+    }
     case 'recon':
       return `${N(ev.nation)} flew a recon mission over ${R(ev.region)} (${ev.cost ?? '?'} points).`;
     case 'message':

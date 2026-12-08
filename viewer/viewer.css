@@ -499,3 +499,24 @@ details.ev-battle summary { cursor: pointer; }
 .bomb-mark path { fill: var(--stamp); stroke: var(--ink); stroke-linejoin: round; }
 .bomb-mark circle { fill: var(--ink); }
 .ev-bombing .tag { color: var(--stamp); font-weight: 700; }
+
+/* ---------- the sea war (naval step): zones, fleets, landings ---------- */
+.zones .zone-cells polygon { pointer-events: all; }
+.zone-line { fill: none; stroke-linejoin: round; pointer-events: none; }
+.zone-names, .fleets { pointer-events: none; }
+.zname {
+  font-family: var(--serif); font-style: italic; letter-spacing: 0.14em; text-transform: uppercase;
+  fill: #2f5566; fill-opacity: 0.75; paint-order: stroke; stroke: #a9c4cc; stroke-opacity: 0.8; stroke-width: 3px; stroke-linejoin: round;
+}
+.hl-zone-fill { fill: #fff; fill-opacity: 0.18; stroke: none; pointer-events: none; }
+.fleet-plate { fill: var(--paper-2); fill-opacity: 0.9; }
+.fleet .blk.stale { opacity: 0.6; }
+.sail-case { fill: none; stroke: var(--paper-2); stroke-opacity: 0.3; stroke-linecap: round; }
+.sail-line { fill: none; stroke-linecap: round; animation: fadein 0.4s both; }
+.land-line { fill: none; stroke-linecap: butt; animation: fadein 0.4s both; }
+.arrow.landing .head { stroke: var(--ink); }
+.sea-battle .clash-ring { fill: #cfe0e4; }
+.ev-sea_battle .tag, .ev-ship_sunk .tag { color: #1f4d63; font-weight: 700; }
+.ev-landing .tag { color: var(--olive); font-weight: 700; }
+.ev-landing_cancelled .tag { color: #6a1a10; }
+.lg-sea-tint { opacity: 0.45; }

@@ -217,3 +217,61 @@ export function riverSegments(geom, a, b) {
   const e = geom.edges.get(a < b ? `${a}|${b}` : `${b}|${a}`);
   return e ? e.segs : [];
 }
+
+/**
+ * Sea zones (naval step), polygon maps only: for each zone with polygons, its
+ * centre, its cells, and the outline of its cells joined (the parts of a cell's
+ * edge that no other cell of the same zone shares), as [x1,y1,x2,y2] segments.
+ * A zone without polygons or without a usable centre is left out.
+ */
+export function zoneGeometry(map, geom) {
+  const out = new Map();
+  if (geom.mode !== 'polygon' || !Array.isArray(map.sea_zones)) return out;
+  const tol = Math.max(0.6, 0.0008 * Math.max(geom.width, geom.height));
+  for (const z of map.sea_zones) {
+    if (!z || typeof z.id !== 'string') continue;
+    const cells = (Array.isArray(z.polygons) ? z.polygons : []).filter(validPolygon);
+    if (!cells.length) continue;
+    let center = validPoint(z.center) ? [z.center[0], z.center[1]] : null;
+    if (!center) {
+      let big = cells[0], ba = -1;
+      for (const c of cells) { const b = polygonBBox(c); if (b.w * b.h > ba) { ba = b.w * b.h; big = c; } }
+      center = polygonCentroid(big);
+    }
+    const boxes = cells.map(polygonBBox);
+    const near = (a, b) => a.x0 <= b.x1 + tol && b.x0 <= a.x1 + tol && a.y0 <= b.y1 + tol && b.y0 <= a.y1 + tol;
+    const segs = [];
+    cells.forEach((A, ci) => {
+      const others = cells.filter((_, oi) => oi !== ci && near(boxes[ci], boxes[oi]));
+      for (let i = 0; i < A.length; i++) {
+        const p1 = A[i], p2 = A[(i + 1) % A.length];
+        const dx = p2[0] - p1[0], dy = p2[1] - p1[1];
+        const len2 = dx * dx + dy * dy;
+        if (len2 < 1e-9) continue;
+        const len = Math.sqrt(len2);
+        const cover = [];
+        for (const B of others) {
+          for (let j = 0; j < B.length; j++) {
+            const q1 = B[j], q2 = B[(j + 1) % B.length];
+            const d1 = Math.abs((q1[0] - p1[0]) * dy - (q1[1] - p1[1]) * dx) / len;
+            const d2 = Math.abs((q2[0] - p1[0]) * dy - (q2[1] - p1[1]) * dx) / len;
+            if (d1 > tol || d2 > tol) continue;
+            const t1 = ((q1[0] - p1[0]) * dx + (q1[1] - p1[1]) * dy) / len2;
+            const t2 = ((q2[0] - p1[0]) * dx + (q2[1] - p1[1]) * dy) / len2;
+            const lo = Math.max(0, Math.min(t1, t2)), hi = Math.min(1, Math.max(t1, t2));
+            if (hi > lo) cover.push([lo, hi]);
+          }
+        }
+        cover.sort((a, b) => a[0] - b[0]);
+        let t = 0;
+        const emit = (lo, hi) => {
+          if ((hi - lo) * len > tol) segs.push([p1[0] + dx * lo, p1[1] + dy * lo, p1[0] + dx * hi, p1[1] + dy * hi]);
+        };
+        for (const [lo, hi] of cover) { if (lo > t) emit(t, lo); if (hi > t) t = hi; }
+        if (t < 1) emit(t, 1);
+      }
+    });
+    out.set(z.id, { id: z.id, center, cells, outline: segs, bbox: cells.map(polygonBBox).reduce((a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) })) });
+  }
+  return out;
+}

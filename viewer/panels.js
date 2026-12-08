@@ -4,7 +4,7 @@
 
 import { h, s, clear, int, num, money, dateLabel, titleCase, plural, safeColor, clamp } from './util.js';
 import { renderDocuments } from './documents.js';
-import { describe, orderText, outcomeSentence, CATEGORY_TITLES, countByType, buildingText, techFieldName } from './model.js';
+import { describe, orderText, outcomeSentence, CATEGORY_TITLES, countByType, countShips, buildingText, techFieldName } from './model.js';
 
 // ---- nation panels ----------------------------------------------------------
 
@@ -110,6 +110,7 @@ export function renderNationPanel(host, ctx) {
       stat('Regions held', int(st.regions)),
       stat('Build queue', 'unknown', 'queue unk'),
     ];
+    if (view.hasShips) rows.splice(3, 0, stat('Ships afloat', `${(view.beliefs[lens].enemy_ships || []).length} known`, 'unk'));
   } else {
     rows = [
       stat('Production points', st.pp === null || st.pp === undefined ? '-' : int(st.pp)),
@@ -119,6 +120,7 @@ export function renderNationPanel(host, ctx) {
       stat('Regions held', int(st.regions)),
       stat('Build queue', queueText, 'queue'),
     ];
+    if (view.hasShips) rows.splice(3, 0, stat('Ships afloat', shipLine(model, view, nid)));
   }
   host.appendChild(h('dl', { class: 'stats' }, rows));
   if (view.hasEconomy) host.appendChild(economyPanel(ctx, st, !!lens));
@@ -156,6 +158,13 @@ export function renderNationPanel(host, ctx) {
         h('span', { class: 'rej-order' }, describeOrder(model, r && r.order)),
         h('span', { class: 'rej-why' }, (r && r.reason) ? String(r.reason) : 'no reason given'))))));
   }
+}
+
+/** "5 (2 destroyer, 1 transport)" for a nation's ships in the true state. */
+function shipLine(model, view, nid) {
+  const mine = view.ships.filter((x) => x.nation === nid);
+  if (!mine.length) return '0';
+  return `${mine.length} (${countShips(mine).map((t) => `${t.count} ${model.unitName(t.type).toLowerCase()}`).join(', ')})`;
 }
 
 // ---- economy panel (phase 4; only when the turn file has the economy keys) -----
@@ -307,7 +316,7 @@ function wholeGame(store, nid) {
 
 const TAGS = {
   move: 'MOVE', retreat: 'RETREAT', blocked: 'BLOCKED', battle: 'BATTLE', destroyed: 'LOST', capture: 'TAKEN',
-  order: 'ORDER', recon: 'RECON', message: 'MSG', build_started: 'BUILD', built: 'BUILT', construction_started: 'WORKS', construction_done: 'WORKS', construction_lost: 'LOST', rail_move: 'RAIL', recovery: 'RECOVER', build_delayed: 'DELAY', supply_cut: 'CUT OFF', supply_restored: 'REJOINED', attrition: 'ATTRITION', build_lost: 'LOST', income: 'INCOME', bombing: 'BOMBED', research_set: 'RESEARCH', research: 'RESEARCH', tech_breakthrough: 'BREAKTHROUGH', game_over: 'END',
+  order: 'ORDER', recon: 'RECON', message: 'MSG', build_started: 'BUILD', built: 'BUILT', construction_started: 'WORKS', construction_done: 'WORKS', construction_lost: 'LOST', rail_move: 'RAIL', recovery: 'RECOVER', build_delayed: 'DELAY', supply_cut: 'CUT OFF', supply_restored: 'REJOINED', attrition: 'ATTRITION', build_lost: 'LOST', income: 'INCOME', fleet_order_set: 'FLEET', ship_move: 'SAILED', sea_battle: 'SEA BATTLE', ship_sunk: 'SUNK', ship_retreat: 'RETREAT', landing: 'LANDING', landing_cancelled: 'CALLED OFF', ship_built: 'LAUNCHED', bombing: 'BOMBED', research_set: 'RESEARCH', research: 'RESEARCH', tech_breakthrough: 'BREAKTHROUGH', game_over: 'END',
 };
 
 function unitLine(model, view, id) {
@@ -340,6 +349,31 @@ function battleDetail(model, view, ev) {
     h('div', { class: 'bd-loss' }, loss(ev.attacker), loss(ev.defender)));
 }
 
+function seaBattleDetail(model, view, ev) {
+  const ids = ev.ships && typeof ev.ships === 'object' ? ev.ships : {};
+  const nids = Object.keys(ids).sort();
+  const line = (id) => {
+    const info = view.shipIndex && view.shipIndex.get(id);
+    if (!info) return id;
+    const before = info.start === null || info.start === undefined ? null : num(info.start);
+    const after = info.alive ? num(info.end) : 'sunk';
+    return `${info.type || 'ship'} ${id}: ${before === null ? '' : before + ' → '}${after}`;
+  };
+  const side = (nid) => h('div', { class: 'bd-side', style: { '--nc': safeColor(model.nationColor(nid)) } },
+    h('div', { class: 'bd-h' }, model.nationName(nid)),
+    h('ul', null, (ids[nid] || []).map((id) => h('li', null, line(id)))));
+  const loss = (nid) => {
+    const l = (ev.losses || {})[nid] || {};
+    const d = l.destroyed || [];
+    return h('div', null, `${model.nationName(nid)}: ${num(l.strength_lost)} strength lost`,
+      d.length ? `, sunk ${d.join(', ')}` : ', no ships sunk');
+  };
+  return h('div', { class: 'bd' },
+    h('div', { class: 'bd-meta' }, `Met in ${model.zoneName(ev.zone)}. ${plural(ev.rounds ?? 0, 'round')}. Strength shown as start of turn → end of turn.`),
+    h('div', { class: 'bd-sides' }, nids.map(side)),
+    h('div', { class: 'bd-loss' }, nids.map(loss)));
+}
+
 /** Renders this turn's events. Returns nothing; rows carry data-seq for the reveal. */
 export function renderEventLog(host, model, view, opts) {
   clear(host);
@@ -348,6 +382,7 @@ export function renderEventLog(host, model, view, opts) {
   let shown = 0;
   for (const it of view.items) {
     if (!showAll && it.cat !== 'fight' && it.cat !== 'comms' && it.cat !== 'tech') continue;
+    if (it.viaLanding) continue;   // said by the landing line
     let sentence = null;
     try { sentence = describe(model, view, it); } catch (e) { sentence = null; }
     if (!sentence) continue;
@@ -362,6 +397,8 @@ export function renderEventLog(host, model, view, opts) {
       ? h('span', { class: 'msg' }, h('strong', null, `${model.nationName(it.nation)}: `), it.text)
       : it.kind === 'battle'
       ? h('details', { class: 'ev-battle' }, h('summary', null, sentence), battleDetail(model, view, it.ev))
+      : it.kind === 'sea_battle'
+      ? h('details', { class: 'ev-battle' }, h('summary', null, sentence), seaBattleDetail(model, view, it.ev))
       : h('span', null, sentence);
     host.appendChild(h('li', { class: `ev ev-${it.kind}`, 'data-seq': it.seq, style },
       h('span', { class: 'tag' }, TAGS[it.kind] || it.kind.toUpperCase()),
@@ -376,8 +413,43 @@ export function renderEventLog(host, model, view, opts) {
 
 // ---- region dossier -------------------------------------------------------------
 
+/** A sea zone: control, coast, neighbours and the fleets in it (only when the turn has ships). */
+function renderZoneDossier(host, model, view, zid, pinned, onClose) {
+  const z = model.zone(zid);
+  const fog = view.fog || null;
+  const seen = !fog || !fog.visibleZones || fog.visibleZones.has(zid);
+  const ctrl = view.seaControl && view.seaControl[zid];
+  host.hidden = false;
+  host.style.setProperty('--nc', safeColor(ctrl ? model.nationColor(ctrl) : '#6a8c99'));
+  host.classList.toggle('pinned', !!pinned);
+  host.appendChild(h('div', { class: 'dz-head' },
+    h('div', null, h('h3', null, z.name || zid), h('div', { class: 'dz-id' }, `${zid} · sea zone`)),
+    pinned ? h('button', { class: 'x', title: 'Unpin', 'aria-label': 'Unpin', onclick: () => onClose && onClose() }, '×') : null));
+  const ports = (z.coast || []).filter((rid) => view.buildings && view.buildings[rid] && Number(view.buildings[rid].port) > 0);
+  host.appendChild(h('dl', { class: 'stats small' },
+    stat('Control', !seen ? 'unseen' : ctrl ? model.nationName(ctrl) : 'none', seen ? null : 'unk'),
+    fog ? stat('Visibility', seen ? 'in sight' : 'out of sight', seen ? null : 'unk') : null,
+    stat('Coast', (z.coast || []).map((r) => model.regionName(r)).join(', ') || '-'),
+    ports.length ? stat('Ports', ports.map((r) => `${model.regionName(r)}${view.owners[r] ? ` (${model.nationName(view.owners[r])})` : ''}`).join(', ')) : null,
+    stat('Neighbours', (z.neighbors || []).map((n) => model.zoneName(n)).join(', ') || '-')));
+  const ships = (view.shipsByZone && view.shipsByZone.get(zid)) || [];
+  if (ships.length) {
+    const rows = ships.map((x) => h('tr', null,
+      h('td', { class: 'mono' }, x.id),
+      h('td', null, `${model.nationName(x.nation).slice(0, 3)} ${x.type || '?'}`),
+      h('td', { class: 'num' }, `${num(x.strength)}/${model.maxStrength(x.type)}`),
+      h('td', null, x.believed ? (x.stale ? `seen T${x.seen_turn}` : 'seen now') : (x.order && x.order.type === 'move' ? `sail to ${model.zoneName(x.order.target)}` : 'hold'))));
+    host.appendChild(h('table', { class: 'dz-units' },
+      h('thead', null, h('tr', null, h('th', null, 'id'), h('th', null, 'ship'), h('th', null, 'str'), h('th', null, 'order'))),
+      h('tbody', null, rows)));
+  } else {
+    host.appendChild(h('div', { class: 'dz-none' }, seen ? 'No ships here.' : 'Nothing known here (out of sight).'));
+  }
+}
+
 export function renderDossier(host, model, view, rid, pinned, onClose) {
   clear(host);
+  if (rid && view.hasShips && model.zone(rid)) { renderZoneDossier(host, model, view, rid, pinned, onClose); return; }
   const r = rid && model.region(rid);
   host.hidden = !r;
   if (!r) return;
