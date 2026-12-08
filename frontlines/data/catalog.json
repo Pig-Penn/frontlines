@@ -48,6 +48,7 @@
   "recon_radius": 1,
   "recovery_manpower_per_strength": 1,
   "recovery_per_turn": 1.0,
+  "research_grant": 20,
   "river_attack_mult": 0.7,
   "river_path_cost": 1,
   "supply_attrition": 1.0,

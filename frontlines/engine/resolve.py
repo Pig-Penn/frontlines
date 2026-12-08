@@ -159,6 +159,7 @@ from frontlines.orders import ValidOrders, building_max_level
 from frontlines.tech import (
     bomb_missions,
     bomb_unit_damage,
+    grant_field,
     recon_radius,
     region_distance,
     next_price,
@@ -430,9 +431,12 @@ def _checked_allocation(state: GameState, catalog: Catalog, nation_id: str,
 def _spend_research(state: GameState, catalog: Catalog, nation_id: str,
                     events: list[dict]) -> None:
     """The standing allocation, field by field in sorted order, each taking
-    ``min(allocation, points left)`` into the field's progress; one
-    ``research`` event when anything was spent."""
+    ``min(allocation, points left)`` into the field's progress. The research
+    grant (contracts 13.12) then goes to one field, chosen on the progress
+    before the spending. One ``research`` event when any field gained."""
     nation = state.nations[nation_id]
+    grant = catalog.rule("research_grant")
+    favoured = grant_field(catalog, nation.tech, nation.research) if grant else None
     spent: dict[str, int] = {}
     for fid in sorted(nation.research or {}):
         if fid not in catalog.tech:
@@ -446,8 +450,12 @@ def _spend_research(state: GameState, catalog: Catalog, nation_id: str,
         nation.production_points -= take
         level.progress += take
         spent[fid] = take
-    if spent:
-        events.append({"type": "research", "nation": nation_id, "spent": spent})
+    event = {"type": "research", "nation": nation_id, "spent": spent}
+    if favoured is not None:
+        nation.tech.setdefault(favoured, TechState()).progress += grant
+        event["grant"] = {favoured: grant}
+    if spent or favoured is not None:
+        events.append(event)
 
 
 def _resource_costs(kind, nation, nation_id: str, what: str,

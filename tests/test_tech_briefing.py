@@ -30,10 +30,11 @@ FIELDS = ("armor", "artillery", "aviation", "industry", "infantry")
 
 
 def stage_a_catalog() -> Catalog:
-    """The catalog a run begun in stage A has: no aviation, no bomb rules."""
+    """The catalog a run begun in stage A has: no aviation, no bomb rules,
+    no research grant."""
     data = load_default_catalog().to_dict()
     del data["tech"]["fields"]["aviation"]
-    for key in ("bomb_cost", "bomb_range"):
+    for key in ("bomb_cost", "bomb_range", "research_grant"):
         del data["rules"][key]
     return Catalog.from_dict(data)
 
@@ -365,7 +366,7 @@ def test_a_tech_run_briefs_cleanly_and_its_static_text_never_changes(tmp_path):
         assert len({b.static_text() for b in briefings}) == 1
         assert len({json.dumps(b.static) for b in briefings}) == 1
         assert briefings[1].situation["research"] == {"industry": 5}
-        assert briefings[1].situation["tech"]["industry"]["progress"] == 5
+        assert briefings[1].situation["tech"]["industry"]["progress"] == 25    # 5 paid, 20 granted
         assert any("Your research allocation is now industry 5 a turn." in line
                    for line in briefings[1].situation_text().splitlines())
         for b in briefings:
@@ -374,13 +375,14 @@ def test_a_tech_run_briefs_cleanly_and_its_static_text_never_changes(tmp_path):
 
 
 def test_tech_adds_little_to_a_turn_one_briefing():
-    """Contracts 13.8, 14.5: the whole phase may add at most 400 tokens (by
+    """Contracts 13.8, 14.5: the whole phase may add at most 415 tokens (by
     the Ollama leader's deliberately high estimate) to a turn-1 briefing on
     30 regions with geography, fog, memory, economy and supply. With stage
-    B's aviation lines it measured 398 (static 358, situation 39); a stage A
+    B's aviation lines it measured 398 (static 358, situation 39), and the
+    research grant (13.12) took it to 415; a stage A
     run's briefing still adds 342. The bound catches growth."""
     off = brief(*scene(tech=False))
-    for catalog, bound in ((CATALOG, 400), (STAGE_A, 345)):
+    for catalog, bound in ((CATALOG, 415), (STAGE_A, 345)):
         on = brief(*scene(tech=True, catalog=catalog), catalog=catalog)
         added = (estimate_prompt_tokens(on.static_text(), on.situation_text())
                  - estimate_prompt_tokens(off.static_text(), off.situation_text()))

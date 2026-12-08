@@ -750,6 +750,8 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
             rules[key] = _whole(catalog.rule(key))
         else:
             rules.pop(key, None)       # contracts 13.8; a stage A run has no bomb rules
+    if not rules.get("research_grant"):
+        rules.pop("research_grant", None)      # runs begun before the grant (13.12)
     terrain = {
         t.id: {"defense_mult": t.defense_mult, "rough": t.rough}
         for t in sorted(catalog.terrain.values(), key=lambda t: (t.defense_mult, t.id))
@@ -1480,15 +1482,17 @@ def _research_table_lines(tech: dict, units: dict, aviation: bool = False) -> li
 def _research_rule_line(rules: dict, aviation: bool = False) -> str:
     """The one rule line on research (phase 5), numbers from the catalog;
     shorter with aviation in the catalog (stage B's token budget)."""
+    grant = rules.get("research_grant")
+    free = f" Plus {_n(grant)} free a turn to the field you fund most." if grant else ""
     if aviation:
-        return (f"- Research: points a turn per field, kept until replaced, paid last. "
+        return (f"- Research: points a turn per field, kept until replaced, paid last.{free} "
                 f"Price: base cost +{_pct(rules.get('tech_early_mult_per_year', 0))}%/year "
                 f"before its year, -{_pct(rules.get('tech_late_discount_per_year', 0))}"
                 f"%/year after, min {_pct(rules.get('tech_min_price_mult', 0))}%. Progress >= "
                 f"price: {_pct(rules.get('tech_breakthrough_chance', 0))}% a turn to gain it, "
                 f"sure at {_pct(rules.get('tech_certain_mult', 0))}%.")
     return (f"- Research: your allocation (points a turn per field) stands until replaced "
-            f"and is paid after builds, constructions and recon. Price: base cost "
+            f"and is paid after builds, constructions and recon.{free} Price: base cost "
             f"+{_pct(rules.get('tech_early_mult_per_year', 0))}%/year before the level's "
             f"year, -{_pct(rules.get('tech_late_discount_per_year', 0))}%/year after, min "
             f"{_pct(rules.get('tech_min_price_mult', 0))}%. Progress >= price: "

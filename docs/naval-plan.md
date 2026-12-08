@@ -1,9 +1,9 @@
 # Naval step plan: sea zones, ports, fleets, landings and islands
 
-Status: **proposed** on 2026-12-08, waiting for the owner's approval. No naval
-code or contract exists yet. On approval, section 2 becomes section 15 of
-`docs/contracts.md`, pinned in full, and that section then holds where the two
-differ. The rules go under "Naval rules" in the design doc.
+Status: **approved** by the owner on 2026-12-08 ("Yes, do both"): all twelve
+defaults, together with the research grant that choice 11 depends on. Section 2
+is section 15 of `docs/contracts.md`, where it is pinned in full and holds where
+the two differ. The rules are under "Naval rules" in the design doc.
 
 The step sits between phases 5 and 6 ("Naval step" in the build order). Today
 the sea is only a drawing: nothing moves on it and nothing crosses it. This
@@ -65,10 +65,9 @@ are first guesses, to be tuned in the playtests.
 
 ### Depends on: how fast technology arrives
 
-Choice 11 is only worth building if research produces levels. The open phase 5
-decision (a free research grant, see "Phase 5 end-of-phase decisions" in the
-design doc) should be settled first. If technology stays slow background, I
-recommend dropping choice 11. The rest of the step does not need it.
+Choice 11 is only worth building if research produces levels. The free research
+grant (contracts 13.12) was approved and built the same day, so it stays in
+stage B.
 
 ### The risks to watch
 

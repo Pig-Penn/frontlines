@@ -56,6 +56,8 @@ def calm_catalog() -> Catalog:
 
 FULL = load_default_catalog()
 CALM = calm_catalog()
+CALM.rules["research_grant"] = 0      # the grant has its own tests, at the end
+GRANT = calm_catalog()               # with the default grant of 20
 TECH = Settings(seed=7, economy=True, tech=True)
 FOGTECH = Settings(seed=7, economy=True, tech=True, fog=True)
 NOTECH = Settings(seed=7, economy=True)
@@ -954,3 +956,50 @@ def test_a_research_object_of_only_bad_entries_keeps_the_allocation():
         assert rejections
     assert check({"research": {"Armour": 10, "armor": 5}})[0].research == {"armor": 5}
     assert check({"research": {"armor": 0}})[0].research == {}
+
+
+# ---------------------------------------------------------------------------
+# The research grant (13.12)
+# ---------------------------------------------------------------------------
+
+def test_the_grant_goes_to_the_field_with_the_largest_allocation():
+    state = make_state(points=(12, 100), research={A: {"armor": 10, "industry": 15}})
+    result = play(state, catalog=GRANT)
+    assert of_type(result.events, "research")[0] == {
+        "type": "research", "nation": A, "spent": {"armor": 10, "industry": 2},
+        "grant": {"industry": 20}}
+    nation = result.state.nations[A]
+    assert (nation.tech["armor"].progress, nation.tech["industry"].progress) == (10, 22)
+    assert nation.production_points == 11       # the grant costs nothing
+
+
+def test_grant_ties_go_to_the_most_progress_before_spending_then_the_first_id():
+    even = {fid: 10 for fid in FIELDS}
+    state = make_state(points=(10, 100), research={A: even},
+                       levels={A: {"infantry": (0, 5)}})
+    event = of_type(play(state, catalog=GRANT).events, "research")[0]
+    assert event["spent"] == {"armor": 10} and event["grant"] == {"infantry": 20}
+    # No allocation and no progress: every field ties, so the first id takes it.
+    events = of_type(play(make_state(), catalog=GRANT).events, "research")
+    assert events == [{"type": "research", "nation": n, "spent": {}, "grant": {"armor": 20}}
+                      for n in (A, B)]
+
+
+def test_the_grant_skips_finished_fields_and_stops_when_all_are_finished():
+    top = {fid: (3, 0) for fid in FIELDS}
+    state = make_state(levels={A: {**top, "infantry": (2, 0)}, B: top})
+    events = of_type(play(state, catalog=GRANT).events, "research")
+    assert events == [{"type": "research", "nation": A, "spent": {}, "grant": {"infantry": 20}}]
+
+
+def test_a_catalog_without_the_grant_rule_grants_nothing():
+    data = GRANT.to_dict()
+    del data["rules"]["research_grant"]
+    old = Catalog.from_dict(data)
+    assert old.rule("research_grant") == 0
+    assert not of_type(play(make_state(), catalog=old).events, "research")
+    assert "research_grant" not in GRANT.for_settings(NOTECH).rules
+    for bad in (-1, 2.5, "20"):
+        data["rules"]["research_grant"] = bad
+        with pytest.raises(ValueError):
+            Catalog.from_dict(data)

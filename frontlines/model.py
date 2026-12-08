@@ -120,6 +120,8 @@ TECH_RULE_DEFAULTS = {
     # Stage B (contracts 14.1): bombing
     "bomb_cost": 15,
     "bomb_range": 3,
+    # The research grant (contracts 13.12): 0 in runs begun before it existed
+    "research_grant": 0,
 }
 
 BUILDING_CAPTURE_MODES = ("destroy", "lose_level", "keep")
@@ -995,6 +997,8 @@ class Catalog:
         for key in TECH_RULE_DEFAULTS:
             if key in rules:
                 _num(rules[key], f"rule '{key}'", 0)
+        if "research_grant" in rules:
+            _int(rules["research_grant"], "rule 'research_grant'", 0)
         raw_buildings = _obj(data.get("buildings", {}), "catalog buildings")
         buildings = {
             _str(bid, "building id"): BuildingType.from_dict(bid, record)

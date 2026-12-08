@@ -352,7 +352,10 @@ export function describe(model, view, it) {
     }
     case 'research': {
       const r = isObj(ev.spent) ? Object.entries(ev.spent).filter(([, v]) => Number(v) > 0) : [];
-      return r.length ? `${N(ev.nation)} spent ${r.map(([f, v]) => `${num(v, 0)} on ${techFieldName(model, f)}`).join(', ')}.` : null;
+      const on = (list) => list.map(([f, v]) => `${num(v, 0)} on ${techFieldName(model, f)}`).join(', ');
+      const g = isObj(ev.grant) ? Object.entries(ev.grant).filter(([, v]) => Number(v) > 0) : [];
+      if (!r.length) return g.length ? `${N(ev.nation)}'s free research: ${on(g)}.` : null;
+      return `${N(ev.nation)} spent ${on(r)}${g.length ? `; free research: ${on(g)}` : ''}.`;
     }
     case 'tech_breakthrough':
       return `${N(ev.nation)} reached ${techFieldName(model, ev.field)} level ${ev.level}.`;

@@ -103,6 +103,22 @@ def requirement_unmet(catalog: Catalog, tech: dict[str, TechState] | None,
     return None
 
 
+def grant_field(catalog: Catalog, tech: dict[str, TechState] | None,
+                research: dict[str, int] | None) -> str | None:
+    """The field that takes the research grant (contracts 13.12): among those
+    below their top level, the one with the largest allocation, then the most
+    progress, then the first id. None when every field is finished."""
+    tech, research = tech or {}, research or {}
+    still_open = [fid for fid in sorted(catalog.tech)
+                  if _level_of(tech, fid) < len(catalog.tech[fid].levels)]
+
+    def rank(fid: str) -> tuple[int, int]:
+        state = tech.get(fid)
+        return research.get(fid, 0), 0 if state is None else state.progress
+
+    return max(still_open, key=rank, default=None)     # max keeps the first of equals
+
+
 # ---------------------------------------------------------------------------
 # Stage B: aviation (docs/contracts.md 14.1)
 # ---------------------------------------------------------------------------

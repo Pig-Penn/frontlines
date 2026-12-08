@@ -3083,6 +3083,29 @@ for each new unit type; the legend lists only the types in the run's
   catalog); `"research": "null"` as a string is rejected whole (the
   allocation is kept anyway).
 
+### 13.12 The research grant (2026-12-08)
+
+Approved by the owner after phase 5, because research paid only from leftover
+points hardly produced a level.
+
+- **Rule `research_grant`:** a whole number of 0 or more, 20 in
+  `data/catalog.json`. It is in `TECH_RULE_DEFAULTS` with default **0**, so a
+  run begun before it existed plays and briefs exactly as it did, and a
+  tech-off catalog drops it.
+- **Each turn,** in research spending (13.6 step 2, missed turns included),
+  every nation gains that many points of progress for nothing, all in one
+  field: `tech.grant_field(catalog, tech, research)`. Among the fields below
+  their top level it is the one with the largest standing allocation, then
+  the most progress (before this turn's spending), then the first id. So a
+  nation with no allocation still gets it. With every field finished there is
+  no grant.
+- **Event:** `research` gains `grant` (`{field: points}`) when there was one.
+  It is then written even when `spent` is `{}`.
+- **Briefing:** the research rule line gains "Plus 20 free a turn to the field
+  you fund most.", only when the rule is above 0 (the key is also left out of
+  `static["rules"]` at 0). The phase's token budget goes from 400 to 415, all
+  of it used.
+
 ## 14. Phase 5 stage B: aviation
 
 Plan choice 9, the default; the owner gave the go-ahead for stage B on

@@ -191,8 +191,8 @@ def test_the_static_text_with_aviation():
     assert "RESEARCH (levels 1/2/3: year 1925/1933/1940, base cost 300/600/1000)" in lines
     assert "aviation: recon radius +1 | bombing (1 a turn) | 2 a turn, units -1" in lines
     assert "armor: medium_tank | +10% power: tank medium_tank heavy_tank | heavy_tank" in lines
-    assert ("- Research: points a turn per field, kept until replaced, paid last. Price: base "
-            "cost +30%/year before its year, -10%/year after, min 50%. Progress >= price: 50% "
+    assert ("- Research: points a turn per field, kept until replaced, paid last. Plus 20 free a "
+            "turn to the field you fund most. Price: base cost +30%/year before its year, -10%/year after, min 50%. Progress >= price: 50% "
             "a turn to gain it, sure at 150%.") in lines
     assert ("- Bombing: 15 points a mission, after recon, on an enemy region within 3 steps "
             "of yours: the first of its factory, rail, fort loses a level; its units as "
