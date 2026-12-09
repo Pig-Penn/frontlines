@@ -683,6 +683,32 @@ export class MapView {
         const why = it.kind === 'landing' ? '' : ` called off (${ev.reason || 'unknown'})`;
         grp.appendChild(s('title', null, `${model.nationName(ev.nation)}: landing ${model.regionName(ev.from)} to ${model.regionName(ev.to)} via ${model.zoneName(ev.zone)} (${cnt})${why}`));
         this.gArrows.appendChild(grp);
+      } else if (it.kind === 'battle' && it.ev && it.ev.bombard && typeof it.ev.bombard === 'object') {
+        // Shore bombardment (16.6): from each bombarding ship's zone to the battle's region. A ship not in the state is skipped.
+        const target = C(it.ev.region);
+        if (!target) continue;
+        const shipZone = new Map(view.ships.map((x) => [x.id, x.zone]));
+        for (const nid of Object.keys(it.ev.bombard).sort()) {
+          const zones = [...new Set((Array.isArray(it.ev.bombard[nid]) ? it.ev.bombard[nid] : []).map((id) => shipZone.get(id)).filter((z) => Z(z)))].sort();
+          const col = safeColor(model.nationColor(nid));
+          const side = nIndex(nid) % 2 === 0 ? 1 : -1;
+          for (const zid of zones) {
+            const zc = Z(zid), p2 = edge(target, zc, 16 * k);
+            const mid = [(zc[0] + p2[0]) / 2 - (p2[1] - zc[1]) * 0.1 * side, (zc[1] + p2[1]) / 2 + (p2[0] - zc[0]) * 0.1 * side];
+            const d = `M${zc[0]} ${zc[1]}Q${mid[0]} ${mid[1]} ${p2[0]} ${p2[1]}`;
+            const grp = s('g', { class: 'arrow bombard', 'data-seq': it.seq });
+            grp.appendChild(s('path', { class: 'bombard-case', d, 'stroke-width': 4.6 * k }));
+            grp.appendChild(s('path', { class: 'bombard-line', d, stroke: col, 'stroke-width': 2.4 * k, 'stroke-dasharray': `${1.2 * k} ${4 * k}` }));
+            let burst = '';
+            for (let i = 0; i < 8; i++) {
+              const a = (i * Math.PI) / 4, r = (i % 2 ? 4.5 : 8) * k;
+              burst += `${i ? 'L' : 'M'}${(p2[0] + Math.cos(a) * r).toFixed(2)} ${(p2[1] + Math.sin(a) * r).toFixed(2)}`;
+            }
+            grp.appendChild(s('path', { class: 'bombard-burst', d: burst + 'Z', fill: col, 'stroke-width': 1 * k }));
+            grp.appendChild(s('title', null, `${model.nationName(nid)}: ${(it.ev.bombard[nid] || []).length} ship(s) bombarded ${model.regionName(it.ev.region)} from ${model.zoneName(zid)}`));
+            this.gArrows.appendChild(grp);
+          }
+        }
       } else if (it.kind === 'sea_battle') {
         const ev = it.ev, zc = Z(ev.zone);
         if (!zc) continue;
@@ -811,7 +837,13 @@ export class MapView {
         sub.appendChild(buildingGlyph(kind, 3 * k, 4 * k, k * 1.1));
         sub.appendChild(s('text', { class: 'bld-n', x: pw - 3.5 * k, y: ph - 3.6 * k, 'font-size': 11.5 * k, 'text-anchor': 'end' }, String(kinds[kind])));
         const def = cat[kind];
-        sub.appendChild(s('title', null, `${this.model.regionName(rid)}: ${(def && def.name) || kind} level ${kinds[kind]}${stale ? ' (as last seen)' : ''}`));
+        // A blockaded port: ringed in the blockader's colour and struck through.
+        const blockader = kind === 'port' && view.blockaded && view.blockaded.get(rid);
+        if (blockader) {
+          sub.appendChild(s('rect', { class: 'bld-blockade', x: -1.5 * k, y: -1.5 * k, width: pw + 3 * k, height: ph + 3 * k, rx: 3.2 * k, stroke: safeColor(this.model.nationColor(blockader)), 'stroke-width': 2.6 * k }));
+          sub.appendChild(s('path', { class: 'bld-strike', d: `M${2 * k} ${ph - 2 * k}L${pw - 2 * k} ${2 * k}`, 'stroke-width': 2.2 * k }));
+        }
+        sub.appendChild(s('title', null, `${this.model.regionName(rid)}: ${(def && def.name) || kind} level ${kinds[kind]}${blockader ? `, blockaded by ${this.model.nationName(blockader)}` : ''}${stale ? ' (as last seen)' : ''}`));
         g.appendChild(sub);
       });
       this.gBuildings.appendChild(g);
@@ -1164,6 +1196,13 @@ function seaCol(model, row, h) {
     row('Landing called off', s('g', null,
       s('path', { d: 'M2 9H18', stroke: pcol.fill, 'stroke-width': 2.2, 'stroke-dasharray': '3 3' }),
       s('path', { d: 'M20 3V15', stroke: INK, 'stroke-width': 2.8, 'stroke-linecap': 'round' }))),
+    row('Port blockaded', s('g', null,
+      s('rect', { x: 0, y: 1, width: 24, height: 16, rx: 3, fill: PAPER, stroke: pcol.fill, 'stroke-width': 2.4 }),
+      buildingGlyph('port', 7, 5, 1),
+      s('path', { d: 'M3 15L21 3', stroke: '#8c2a1e', 'stroke-width': 2, 'stroke-linecap': 'round' })), 28),
+    row('Shore bombardment', s('g', null,
+      s('path', { d: 'M2 9H16', stroke: pcol.fill, 'stroke-width': 2.4, 'stroke-dasharray': '1.2 4', 'stroke-linecap': 'round' }),
+      s('path', { d: 'M22 1L24 6L29 5L26 9L29 13L24 12L22 17L20 12L15 13L18 9L15 5L20 6Z', fill: pcol.fill, stroke: INK, 'stroke-width': 1 }))),
     row('Sea battle', s('g', null,
       s('circle', { cx: 15, cy: 9, r: 7, fill: '#cfe0e4', stroke: '#8b8575', 'stroke-width': 3 }),
       s('path', { d: 'M11 5L19 13M19 5L11 13', stroke: INK, 'stroke-width': 2, 'stroke-linecap': 'round' }))),

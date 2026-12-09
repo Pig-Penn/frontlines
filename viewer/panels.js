@@ -117,15 +117,20 @@ export function renderNationPanel(host, ctx) {
     ];
     if (view.hasShips) rows.splice(3, 0, stat('Ships afloat', `${(view.beliefs[lens].enemy_ships || []).length} known`, 'unk'));
   } else {
+    // Naval stage B: the income event says how much of the income came from ports and which ports were blockaded.
+    const inc = ((view.record && view.record.events) || []).find((e) => e && e.type === 'income' && e.nation === nid) || {};
+    const portNote = typeof inc.ports === 'number' ? ` (ports ${int(inc.ports)})` : '';
+    const blk = Array.isArray(inc.blockaded) ? inc.blockaded : [...view.blockaded.keys()].filter((r) => view.owners[r] === nid);
     rows = [
       stat('Production points', st.pp === null || st.pp === undefined ? '-' : int(st.pp)),
-      stat('Income this turn', st.income === null || st.income === undefined ? '-' : '+' + int(st.income)),
+      stat('Income this turn', st.income === null || st.income === undefined ? '-' : '+' + int(st.income) + portNote),
       stat('Units alive', int(st.units)),
       stat('Total strength', num(st.strength)),
       stat('Regions held', int(st.regions)),
       stat('Build queue', queueText, 'queue'),
     ];
     if (view.hasShips) rows.splice(3, 0, stat('Ships afloat', shipLine(model, view, nid)));
+    if (blk.length) rows.splice(2, 0, stat('Blockaded ports', blk.map((r) => model.regionName(r)).join(', '), 'blk'));
   }
   host.appendChild(h('dl', { class: 'stats' }, rows));
   if (view.hasEconomy) host.appendChild(economyPanel(ctx, st, !!lens));
@@ -463,13 +468,15 @@ export function renderDossier(host, model, view, rid, pinned, onClose) {
   const tdef = (model.catalog.terrain || {})[r.terrain] || {};
   const units = view.unitsByRegion.get(rid) || [];
   const fog = view.fog || null;
+  const island = model.isIsland(rid);
+  const blockader = view.blockaded && view.blockaded.get(rid);
   host.style.setProperty('--nc', safeColor(owner ? model.nationColor(owner) : '#888888'));
   host.classList.toggle('pinned', !!pinned);
 
   host.appendChild(h('div', { class: 'dz-head' },
     h('div', null,
       h('h3', null, r.name || rid),
-      h('div', { class: 'dz-id' }, `${rid}${cap ? ` · capital of ${model.nationName(cap)}` : r.city ? ' · city' : ''}`)),
+      h('div', { class: 'dz-id' }, `${rid}${cap ? ` · capital of ${model.nationName(cap)}` : r.city ? ' · city' : ''}${island ? ' · island' : ''}`)),
     pinned ? h('button', { class: 'x', title: 'Unpin', 'aria-label': 'Unpin', onclick: () => onClose && onClose() }, '×') : null));
   host.appendChild(h('dl', { class: 'stats small' },
     stat('Owner', owner ? model.nationName(owner) : 'none'),
@@ -477,7 +484,10 @@ export function renderDossier(host, model, view, rid, pinned, onClose) {
     stat('Production', r.resources && r.resources.production !== undefined ? int(r.resources.production) : '-'),
     stat('Capacity', r.capacity !== undefined ? `${r.capacity} per nation` : '-'),
     fog ? stat('Visibility', fog.visible.has(rid) ? (fog.recon.has(rid) ? 'in sight, covered by recon' : 'in sight') : 'in the fog', fog.visible.has(rid) ? null : 'unk') : null,
-    stat('Neighbours', (r.neighbors || []).map((n) => model.regionName(n)).join(', ') || '-')));
+    island
+      ? stat('Island', `no land neighbours; sea zones ${model.zonesOf(rid).map((z) => model.zoneName(z)).join(', ')}`)
+      : stat('Neighbours', (r.neighbors || []).map((n) => model.regionName(n)).join(', ') || '-'),
+    blockader ? stat('Port', `blockaded by ${model.nationName(blockader)}`, 'blk') : null));
   if (units.length) {
     const rows = units.map((u) => h('tr', null,
       h('td', { class: 'mono' }, u.id),

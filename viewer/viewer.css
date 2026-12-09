@@ -520,3 +520,11 @@ details.ev-battle summary { cursor: pointer; }
 .ev-landing .tag { color: var(--olive); font-weight: 700; }
 .ev-landing_cancelled .tag { color: #6a1a10; }
 .lg-sea-tint { opacity: 0.45; }
+
+/* Naval stage B: blockaded ports and shore bombardment */
+.bld-blockade { fill: none; }
+.bld-strike { stroke: #8c2a1e; stroke-linecap: round; fill: none; }
+.bombard-case { fill: none; stroke: var(--ink); stroke-opacity: 0.55; stroke-linecap: round; }
+.bombard-line { fill: none; stroke-linecap: round; }
+.bombard-burst { stroke: var(--ink); stroke-linejoin: round; }
+.stats dd.blk { color: #8c2a1e; }

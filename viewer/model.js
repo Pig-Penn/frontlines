@@ -38,6 +38,10 @@ export class RunModel {
   regionName(id) { const r = this.regions.get(id); return r && r.name ? r.name : String(id ?? '?'); }
   zone(id) { return this.zones.get(id) || null; }
   zoneName(id) { const z = this.zones.get(id); return z && z.name ? z.name : String(id ?? '?'); }
+  /** Sea zones whose coast lists a region (the zones it touches). */
+  zonesOf(rid) { return [...this.zones.values()].filter((z) => Array.isArray(z.coast) && z.coast.includes(rid)).map((z) => z.id).sort(); }
+  /** A region with no land neighbours that touches the sea (the map's own rule for an island). */
+  isIsland(rid) { const r = this.regions.get(rid); return !!r && !(r.neighbors || []).length && this.zonesOf(rid).length > 0; }
   shipDef(type) { return (this.catalog.ships && this.catalog.ships[type]) || null; }
   /** A type of unit or of ship: units are looked up first, then ships. */
   unitDef(type) { return (this.catalog.units && this.catalog.units[type]) || this.shipDef(type); }
@@ -78,6 +82,25 @@ export function techFieldName(model, id) {
 }
 
 export const CATEGORY_TITLES = { orders: 'Orders issued', fight: 'The fighting', econ: 'Production and income', tech: 'Breakthroughs', comms: 'Messages' };
+
+/**
+ * Blockaded ports (contract 16.5): a region with a port whose every zone is held by a nation other than its owner.
+ * Returns Map region -> the nation that holds its zones (the first zone's holder when several nations do).
+ * `buildings` and `seaControl` are whatever the view knows, so a belief view passes its own filtered ones.
+ */
+export function blockadedPorts(model, buildings, seaControl, owners) {
+  const out = new Map();
+  if (!buildings || !seaControl || !model.zones.size) return out;
+  for (const rid of Object.keys(buildings).sort()) {
+    const b = buildings[rid];
+    const owner = owners[rid];
+    if (!owner || !b || typeof b !== 'object' || !(Number(b.port) > 0)) continue;
+    const zs = model.zonesOf(rid);
+    if (!zs.length) continue;
+    if (zs.every((z) => seaControl[z] && seaControl[z] !== owner)) out.set(rid, seaControl[zs[0]]);
+  }
+  return out;
+}
 
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 
@@ -214,6 +237,7 @@ export function buildTurnView(model, turn, prev) {
     hasEconomy: !!buildings, buildings,
     hasSupply, cutOff,
     hasShips, ships, shipsByZone, seaControl, shipIndex,
+    blockaded: hasShips ? blockadedPorts(model, buildings, seaControl, owners) : new Map(),
     hasTech: Object.values(stats).some((x) => x.tech),
     state, record, owners, units, unitsByRegion, unitIndex, stats,
     outcome: state.outcome || null,
@@ -303,6 +327,9 @@ export function beliefView(model, view, nid) {
     const seaControl = {};
     for (const [z, n] of Object.entries(view.seaControl)) if (b.visible_zones.has(z)) seaControl[z] = n;
     seaView = { ships, shipsByZone, seaControl, believedEnemyShips: enemyShips };
+    // Blockade as the nation can know it: buildings it knows of, and control only in zones it sees.
+    if (view.hasEconomy) seaView.blockaded = blockadedPorts(model, beliefBuildings(view, b, nid), seaControl, view.owners);
+    else seaView.blockaded = new Map();
   }
   return {
     ...view, units, unitsByRegion, items: [], ...seaView,
@@ -429,7 +456,7 @@ export function describe(model, view, it) {
       const res = ev.result === 'attacker_won' ? `${a} won` : ev.result === 'defender_held' ? `${d} held` : String(ev.result || 'undecided');
       const lnd = Array.isArray(ev.landing_units) ? ev.landing_units.length : 0;
       const from = lnd ? `${plural(na, 'unit')} (${lnd} landed from the sea)` : plural(na, 'unit');
-      return `${a}'s ${from} attacked ${d}'s ${plural(nd, 'unit')} at ${R(ev.region)}: ${res}.`;
+      return `${a}'s ${from} attacked ${d}'s ${plural(nd, 'unit')} at ${R(ev.region)}: ${res}.${bombardText(model, view, ev)}`;
     }
     case 'bombing': {
       const where = R(ev.region);
@@ -531,8 +558,11 @@ export function describe(model, view, it) {
       return `${N(ev.nation)} flew a recon mission over ${model.zones.has(ev.region) ? model.zoneName(ev.region) : R(ev.region)} (${ev.cost ?? '?'} points).`;
     case 'message':
       return `${N(it.nation)}: ${it.text}`;
-    case 'income':
-      return `${N(ev.nation)} drew ${ev.amount ?? '?'} production points${ev.manpower !== undefined ? ` and ${ev.manpower} men` : ''}${earnedText(ev)}.`;
+    case 'income': {
+      const bl = Array.isArray(ev.blockaded) && ev.blockaded.length ? ` Blockaded: ${regionList(model, ev.blockaded)}.` : '';
+      const ports = typeof ev.ports === 'number' ? ` (${ev.ports} from ports)` : '';
+      return `${N(ev.nation)} drew ${ev.amount ?? '?'} production points${ports}${ev.manpower !== undefined ? ` and ${ev.manpower} men` : ''}${earnedText(ev)}.${bl}`;
+    }
     case 'construction_started':
       return `${N(ev.nation)} began a ${buildingText(model, ev.building).toLowerCase()} at ${R(ev.region)} (${ev.cost ?? '?'} points${paidText(ev)}).`;
     case 'construction_done':
@@ -548,6 +578,14 @@ export function describe(model, view, it) {
     default:
       return null;
   }
+}
+
+/** " Ardenia: 2 battleships bombarded." for a battle event with `bombard` (contract 16.6), else "". */
+export function bombardText(model, view, ev) {
+  if (!ev || !isObj(ev.bombard)) return '';
+  const parts = Object.keys(ev.bombard).sort().filter((n) => Array.isArray(ev.bombard[n]) && ev.bombard[n].length)
+    .map((n) => `${model.nationName(n)}: ${shipPhrase(model, view, ev.bombard[n])} bombarded.`);
+  return parts.length ? ` ${parts.join(' ')}` : '';
 }
 
 function regionList(model, ids) {
