@@ -4041,3 +4041,27 @@ def ship_requirement_unmet(catalog: Catalog, tech: dict[str, TechState] | None,
 ### 16.10 Decisions made while building stage B
 
 (Filled in by the parts.)
+
+**B1, islands (map and generator).** The mainland of a navy map with islands is
+drawn under the attempt strings of the `n - k` map (`mapgen-geo:{seed}:{n-k}`,
+deposits `mapgen-eco:{seed}:{n-k}`), so it is that map exactly; the zones use
+`mapgen-sea:{seed}:{n}` and the zone count of `n`, the islands `mapgen-isle:{seed}:{n}`.
+If islands fail on an attempt (or the joined map does not validate) the next
+mainland attempt string is used, so that map's mainland is then a later attempt
+of the `n - k` map. Cells: the sea joined to the edge, each given a tier: 0 a
+cell not touching land, not on the map's edge and within two cells of land
+(`ISLAND_NEAR_RING`); 1 any other cell not touching land; 2 a cell touching
+land. Nations take turns (first nation in the map's list first), each taking its
+next island from its lowest non-empty tier among the cells nearer its own
+regions than the enemy's and not next to a chosen cell; the very first island is
+a random cell of its tier, every later one the cell farthest from all chosen
+islands (ties to the lower cell index). Terrain: an island is hills when the
+elevation at its centre reaches the mainland's hills cut (the elevation of the
+mainland region ranked `round(0.08 m) + round(0.22 m)` by elevation, `m` the
+mainland's size), otherwise forest when the moisture reaches that of the
+mainland region ranked `round(0.28 m)` by moisture, otherwise plains. Its
+production is a draw in the terrain's range from the island generator (so the
+two nations' island production is not equalised). Ids use the mainland's digit
+width; with `n` from 100 to 103 an island is `r100` after `r97`, which sorts
+before it as text. `default_force_size` ignores the capacity of islands, so
+both nations still start with equal forces.

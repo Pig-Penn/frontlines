@@ -33,6 +33,8 @@ def initial_state(game_map: GameMap, catalog: Catalog, settings: Settings) -> Ga
     """
     catalog = catalog.for_settings(settings)       # contracts 13.2
     game_map.validate()
+    if game_map.islands() and not uses_navy(settings):
+        raise ValueError("this map has islands; it needs navy")
     add_months(settings.start_date, 0)   # raises on a malformed date
     for region_id in sorted(game_map.regions):
         terrain = game_map.regions[region_id].terrain
@@ -102,13 +104,14 @@ def starting_port(game_map: GameMap, nation_id: str) -> str:
     city that is not the capital, then to the first id. With no coastal city,
     the same among its coastal regions. ValueError without a coast."""
     coast = [region_id for region_id, region in game_map.regions.items()
-             if region.owner == nation_id and is_coastal(game_map, region_id)]
+             if region.owner == nation_id and is_coastal(game_map, region_id)
+             and not game_map.is_island(region_id)]
     if not coast:
         raise ValueError(
             f"nation '{nation_id}' owns no region on the coast of a sea zone, so it "
             f"cannot have a port; this map cannot be played with navy")
     enemy = {region_id for region_id, region in game_map.regions.items()
-             if region.owner != nation_id}
+             if region.owner != nation_id and not game_map.is_island(region_id)}
     capital = game_map.nation(nation_id).capital
     choices = [region_id for region_id in coast if game_map.regions[region_id].city] or coast
     return min(choices, key=lambda region_id: (
@@ -166,8 +169,8 @@ def default_force_size(game_map: GameMap, settings: Settings) -> int:
     unit cap or than either nation has room for (so both sides are equal)."""
     target = max(1, (len(game_map.regions) * 14 + 15) // 30)
     room = min(
-        sum(region.capacity for region in game_map.regions.values()
-            if region.owner == nation.id)
+        sum(region.capacity for rid, region in game_map.regions.items()
+            if region.owner == nation.id and not game_map.is_island(rid))
         for nation in game_map.nations
     )
     return max(0, min(target, settings.unit_cap, room))
@@ -180,7 +183,7 @@ def default_placements(game_map: GameMap, nation_id: str, count: int) -> list[st
     border the enemy, in region-id order, skipping full regions. Units that
     do not fit on the border go to the nation's other regions the same way."""
     owned = sorted(rid for rid, region in game_map.regions.items()
-                   if region.owner == nation_id)
+                   if region.owner == nation_id and not game_map.is_island(rid))
     free = {rid: game_map.regions[rid].capacity for rid in owned}
     capital = game_map.nation(nation_id).capital
     placements: list[str] = []

@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from frontlines.mapgen import generate_map
+from frontlines.mapgen import generate_map, island_count
 from frontlines.model import GameMap, SeaZone
 
 # sha256 of json.dumps(to_dict(), sort_keys=True) of geography maps, taken
@@ -30,8 +30,11 @@ def navy_map(seed: int, n: int = 30) -> GameMap:
 
 
 def land_of(m: GameMap) -> dict:
+    """The map's mainland: no zones and, since stage B, no islands."""
     data = m.to_dict()
     data.pop("sea_zones", None)
+    isles = set(m.islands())
+    data["regions"] = [r for r in data["regions"] if r["id"] not in isles]
     return data
 
 
@@ -71,7 +74,8 @@ CASES = [(s, 30) for s in range(1, 9)] + [
 def test_generated_zones_are_sound(seed, n):
     m = navy_map(seed, n)
     m.validate()
-    assert land_of(m) == generate_map(seed, n, geography=True).to_dict()
+    assert land_of(m) == generate_map(
+        seed, n - island_count(n), geography=True).to_dict()
     assert m.sea_zones
     assert len(m.sea_zones) <= max(3, min(12, round(n * 7 / 30)))
     names = [z.name for z in m.sea_zones.values()]

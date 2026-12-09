@@ -547,6 +547,45 @@ class GameMap:
                 f"the sea zones are not connected: {len(lost)} zone(s) cannot be "
                 f"reached from '{start}' (for example '{lost[0]}')")
 
+    def is_island(self, region_id: str) -> bool:
+        """Whether the region has no land neighbour (contracts 16.1). Only a
+        map with sea zones may have one."""
+        region = self.regions.get(region_id)
+        return region is not None and not region.neighbors
+
+    def islands(self) -> list[str]:
+        """The island regions, sorted."""
+        return sorted(rid for rid, region in self.regions.items()
+                      if not region.neighbors)
+
+    def _validate_joined(self) -> None:
+        """With zones the land may be in pieces, but regions, zones and the
+        links between a zone and its coast must be one connected graph."""
+        start = ("r", min(self.regions))
+        reached = {start}
+        frontier = [start]
+        while frontier:
+            kind, current = frontier.pop()
+            if kind == "r":
+                around = [("r", n) for n in self.regions[current].neighbors]
+                around += [("z", zid) for zid, zone in self.sea_zones.items()
+                           if current in zone.coast]
+            else:
+                zone = self.sea_zones[current]
+                around = [("z", n) for n in zone.neighbors]
+                around += [("r", r) for r in zone.coast]
+            for other in around:
+                if other not in reached:
+                    reached.add(other)
+                    frontier.append(other)
+        everything = ({("r", r) for r in self.regions}
+                      | {("z", z) for z in self.sea_zones})
+        if reached != everything:
+            lost = sorted(everything - reached)
+            raise ValueError(
+                f"the map is not connected: {len(lost)} region(s) or zone(s) cannot "
+                f"be reached from '{start[1]}' (for example '{lost[0][1]}')")
+
     def validate(self) -> None:
         """Raise ValueError unless this is a playable map (contracts 3.1)."""
         if len(self.nations) != 2:
@@ -594,20 +633,21 @@ class GameMap:
                         f"neighbor lists are not symmetric: '{region_id}' lists "
                         f"'{neighbor}' but '{neighbor}' does not list '{region_id}'")
 
-        start = min(self.regions)
-        reached = {start}
-        frontier = [start]
-        while frontier:
-            current = frontier.pop()
-            for neighbor in self.regions[current].neighbors:
-                if neighbor not in reached:
-                    reached.add(neighbor)
-                    frontier.append(neighbor)
-        if len(reached) != len(self.regions):
-            cut_off = sorted(set(self.regions) - reached)
-            raise ValueError(
-                f"the map is not connected: {len(cut_off)} region(s) cannot be "
-                f"reached from '{start}' (for example '{cut_off[0]}')")
+        if not self.sea_zones:
+            start = min(self.regions)
+            reached = {start}
+            frontier = [start]
+            while frontier:
+                current = frontier.pop()
+                for neighbor in self.regions[current].neighbors:
+                    if neighbor not in reached:
+                        reached.add(neighbor)
+                        frontier.append(neighbor)
+            if len(reached) != len(self.regions):
+                cut_off = sorted(set(self.regions) - reached)
+                raise ValueError(
+                    f"the map is not connected: {len(cut_off)} region(s) cannot be "
+                    f"reached from '{start}' (for example '{cut_off[0]}')")
 
         for nation in self.nations:
             capital = self.regions.get(nation.capital)
@@ -623,6 +663,10 @@ class GameMap:
                 raise ValueError(
                     f"capital '{nation.capital}' of nation '{nation.id}' "
                     f"must be a city")
+            if self.sea_zones and not capital.neighbors:
+                raise ValueError(
+                    f"capital '{nation.capital}' of nation '{nation.id}' "
+                    f"is an island, which a capital may not be")
 
         seen_borders: set[tuple[str, str]] = set()
         for river in self.rivers:
@@ -660,6 +704,7 @@ class GameMap:
 
         if self.sea_zones:
             self._validate_sea_zones()
+            self._validate_joined()
 
         if self.starting_units is not None:
             placed: dict[str, int] = {}

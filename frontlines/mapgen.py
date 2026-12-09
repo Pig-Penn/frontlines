@@ -808,7 +808,8 @@ def _attempt_geo(rng: random.Random, n: int, width: float, height: float,
         # What the sea zones need (contracts 15.1): every cell, which are
         # land, and which region sits on which land cell.
         geometry.update(cells=cells, adj=adj_all, centers=centers, border=border,
-                        land=land, region_cells=region_cells, ids=ids)
+                        land=land, region_cells=region_cells, ids=ids,
+                        elevation=elevation, moisture=moisture, used=used)
     return game_map
 
 
@@ -899,19 +900,11 @@ def _grow_zones(seeds: list[int], sea: list[int], adj: list[list[int]],
     return owner
 
 
-def _make_sea_zones(game_map: GameMap, geometry: dict, seed: int,
-                    regions: int) -> None:
-    """Partition the sea joined to the map's edge into zones, from their own
-    generator, and write ``game_map.sea_zones``."""
+def _edge_sea(geometry: dict) -> list[int]:
+    """The sea joined to the map's edge, sorted (the largest piece, should it
+    ever be split); [] when there is none."""
     cells, adj = geometry["cells"], geometry["adj"]
-    centers, border = geometry["centers"], geometry["border"]
-    land = geometry["land"]
-    region_of = {ci: geometry["ids"][k]
-                 for k, ci in enumerate(geometry["region_cells"])}
-    rng = random.Random(f"mapgen-sea:{seed}:{regions}")
-    areas = [abs(_area_centroid(cell)[0]) for cell in cells]
-
-    # The sea joined to the edge (the largest piece, should it ever be split).
+    border, land = geometry["border"], geometry["land"]
     edge = [i for i in range(len(cells)) if border[i] and i not in land]
     seen = set(edge)
     stack = list(edge)
@@ -936,12 +929,30 @@ def _make_sea_zones(game_map: GameMap, geometry: dict, seed: int,
         left -= piece
         pieces.append(piece)
     if not pieces:
+        return []
+    return sorted(max(pieces, key=lambda p: (len(p), -min(p))))
+
+
+def _make_sea_zones(game_map: GameMap, geometry: dict, seed: int,
+                    regions: int) -> None:
+    """Partition the sea joined to the map's edge into zones, from their own
+    generator, and write ``game_map.sea_zones``."""
+    cells, adj = geometry["cells"], geometry["adj"]
+    centers, border = geometry["centers"], geometry["border"]
+    land = geometry["land"]
+    region_of = {ci: geometry["ids"][k]
+                 for k, ci in enumerate(geometry["region_cells"])}
+    region_of.update(geometry.get("island_cells", {}))   # contracts 16.1
+    rng = random.Random(f"mapgen-sea:{seed}:{regions}")
+    areas = [abs(_area_centroid(cell)[0]) for cell in cells]
+
+    sea = _edge_sea(geometry)
+    if not sea:
         return
-    sea = sorted(max(pieces, key=lambda p: (len(p), -min(p))))
     sea_set = set(sea)
 
     def shore(i: int) -> list[str]:
-        return sorted({region_of[j] for j in adj[i] if j in region_of})
+        return sorted({region_of[j] for j in adj[i] + [i] if j in region_of})
 
     shores = [0.0] * len(cells)
     for i in sea:
@@ -1021,6 +1032,117 @@ def _make_sea_zones(game_map: GameMap, geometry: dict, seed: int,
 
 
 # ---------------------------------------------------------------------------
+# Islands (contracts 16.1)
+# ---------------------------------------------------------------------------
+
+ISLAND_SCALE = 0.6          # an island's polygon: its cell scaled about its centroid
+ISLAND_NEAR_RING = 2        # "near" land: within this many cells of the land
+
+
+def island_count(regions: int) -> int:
+    """How many islands a navy geography map of this size has, half for each
+    nation (contracts 16.1). A module function so a playtest can replace it."""
+    return 0 if regions < 12 else 2 if regions < 24 else 4
+
+
+def _add_islands(game_map: GameMap, geometry: dict, seed: int, regions: int,
+                 count: int, economy: bool) -> bool:
+    """Put ``count`` islands, half for each nation, on cells of the sea joined
+    to the edge. False when they cannot be placed."""
+    cells, adj, centers = geometry["cells"], geometry["adj"], geometry["centers"]
+    land, border = geometry["land"], geometry["border"]
+    sea = _edge_sea(geometry)
+    rng = random.Random(f"mapgen-isle:{seed}:{regions}")
+
+    # How far each sea cell is from the land, in cells.
+    reach = {c: 0 for c in land}
+    queue = sorted(land)
+    for cur in queue:
+        for nxt in adj[cur]:
+            if nxt not in reach:
+                reach[nxt] = reach[cur] + 1
+                queue.append(nxt)
+
+    def tier(c: int) -> int:
+        # 0: off the coast, near land, not on the map's edge; 1: any other
+        # cell off the coast; 2: a cell touching land.
+        if reach.get(c, 99) <= 1:
+            return 2
+        return 0 if reach.get(c, 99) <= ISLAND_NEAR_RING and not border[c] else 1
+
+    def from_regions(c: int, owner: str) -> float:
+        return min(math.hypot(centers[c][0] - r.center[0], centers[c][1] - r.center[1])
+                   for r in game_map.regions.values() if r.owner == owner)
+
+    nations = [nation.id for nation in game_map.nations]
+    near = {c: [from_regions(c, nid) for nid in nations] for c in sea}
+    per_nation = count // 2
+    chosen: list[int] = []
+    owner_of: dict[int, int] = {}
+    for round_ in range(per_nation):
+        for k in (0, 1):
+            pool = [c for c in sea if c not in chosen
+                    and near[c][k] < near[c][1 - k]
+                    and not any(c in adj[o] for o in chosen)]
+            if not pool:
+                return False
+            best = min(tier(c) for c in pool)
+            pool = [c for c in pool if tier(c) == best]
+            if not chosen:
+                pick = rng.choice(pool)
+            else:
+                pick = max(pool, key=lambda c: (min(math.hypot(
+                    centers[c][0] - centers[o][0], centers[c][1] - centers[o][1])
+                    for o in chosen), -c))
+            chosen.append(pick)
+            owner_of[pick] = k
+
+    # Terrain from the mainland's own fields, cut where the mainland's cuts
+    # fall (by rank, as for its regions); never mountains.
+    elevation, moisture = geometry["elevation"], geometry["moisture"]
+    main = [r for r in game_map.regions.values()]
+    m = len(main)
+    elevs = sorted((elevation(*r.center) for r in main), reverse=True)
+    wets = sorted((moisture(*r.center) for r in main), reverse=True)
+    cut = max(1, round(0.08 * m)) + round(0.22 * m)
+    hill_at = elevs[min(cut, m) - 1]
+    forest_at = wets[max(0, min(m - 1, round(0.28 * m) - 1))]
+
+    used = set(geometry["used"])
+    width_digits = max(2, len(str(len(main))))
+    isle_cells: dict[int, str] = {}
+    made = {0: 0, 1: 0}
+    for c in sorted(chosen):
+        k = owner_of[c]
+        cx, cy = centers[c]
+        x, y = round(cx, 1) + 0.0, round(cy, 1) + 0.0
+        polygon = _rounded([(cx + ISLAND_SCALE * (px - cx), cy + ISLAND_SCALE * (py - cy))
+                            for px, py in cells[c]])
+        if len(polygon) < 3:
+            return False
+        if elevation(x, y) >= hill_at:
+            terrain = "hills"
+        elif moisture(x, y) >= forest_at:
+            terrain = "forest"
+        else:
+            terrain = "plains"
+        low, high = PRODUCTION_RANGE[terrain]
+        rid = f"r{len(game_map.regions) + 1:0{width_digits}d}"
+        resources = {"production": rng.randint(low, high)}
+        if economy:
+            resources["manpower"] = 1
+            resources["oil" if made[k] == 0 else "steel"] = 1
+        made[k] += 1
+        game_map.regions[rid] = Region(
+            id=rid, name=_place_name(rng, used), terrain=terrain, neighbors=[],
+            resources=resources, capacity=CAPACITY[terrain],
+            owner=nations[k], city=False, center=(x, y), polygon=polygon)
+        isle_cells[c] = rid
+    geometry["island_cells"] = isle_cells
+    return True
+
+
+# ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
 
@@ -1049,12 +1171,16 @@ def generate_map(seed: int, regions: int = 30, width: float = 1000.0,
         raise ValueError("width and height must be positive")
     terrain_names = _catalog_terrain()
 
-    base = f"mapgen-geo:{seed}:{regions}" if geography else f"mapgen:{seed}:{regions}"
+    # The mainland of a navy map is the map of that many fewer regions (16.1).
+    isles = island_count(regions) if navy and geography else 0
+    land_regions = regions - isles
+    base = (f"mapgen-geo:{seed}:{land_regions}" if geography
+            else f"mapgen:{seed}:{regions}")
     make = _attempt_geo if geography else _attempt
     for attempt in range(MAX_ATTEMPTS):
         rng = random.Random(base if attempt == 0 else f"{base}:{attempt}")
         geometry: dict = {}
-        result = (make(rng, regions, width, height, nations, geometry)
+        result = (make(rng, land_regions, width, height, nations, geometry)
                   if geography else make(rng, regions, width, height, nations))
         if result is None:
             continue
@@ -1071,10 +1197,18 @@ def generate_map(seed: int, regions: int = 30, width: float = 1000.0,
             for region_id, region in result.regions.items():
                 region.resources["manpower"] = (
                     3 if region_id in capitals else 2 if region.city else 1)
-            _place_deposits(result, seed, regions)
+            _place_deposits(result, seed, land_regions)
         if navy and geography:
+            if isles and not _add_islands(result, geometry, seed, regions,
+                                          isles, economy):
+                continue
             _make_sea_zones(result, geometry, seed, regions)
-            result.validate()
+            try:
+                result.validate()
+            except ValueError:
+                if isles:
+                    continue
+                raise
         return result
     raise ValueError(
         f"could not generate a fair map for seed {seed} with {regions} regions "
