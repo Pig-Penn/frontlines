@@ -4188,7 +4188,8 @@ status being `enemy <ids>`, `empty` (in view) or `unseen`. From a port in the
 nation's own capital no ready order is printed (copying it could empty the
 capital): the line ends "; units there can land (keep your capital held)", or
 "; bring units there to land" when none are there. And, only when the
-nation has no transport at all, the port line's "none can land until..."
+nation has no transport at all (afloat or in its build queue: added after the
+B6 review), the port line's "none can land until..."
 gains `(build one: {"unit_type": "transport", "region": "r02", "count": 1})`.
 
 **B3, measured.** Turn-1 briefing, navy against `--no-navy`, same seed and 30
@@ -4232,3 +4233,15 @@ these leaders decide 31% of games on the same 26-region mainland without
 islands, 29% with them, and 40% on a 30-region map without islands.
 `tools/naval/metrics.py`: two crash fixes (`dcap` None for an island target; a
 `bombing` event has no `cost`).
+
+**B6, review.** A fresh review of the stage B diff found two defects, both
+fixed. The viewer marked ports blockaded (map, details, nation panel) in stage
+A runs, which have no port income: `blockadedPorts` now returns nothing unless
+some building in the run's catalog has `income` (`RunModel.portsEarn`), and
+the legend shows "Port blockaded" only then and "Shore bombardment" only when
+some ship type has `bombard` (`RunModel.shipsBombard`). The briefing's "build
+one" transport order is also left out while a transport is in the build
+queue. Nothing else was found: section 16 and the code agree; 16 games gave
+byte-identical turn files under two `PYTHONHASHSEED` values; there were no fog
+leaks; `--no-navy` and `--flat` match the pre-B code byte for byte; and stage
+A runs resumed on the new code finish as on the old code.

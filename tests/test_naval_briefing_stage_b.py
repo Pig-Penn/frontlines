@@ -20,7 +20,7 @@ from frontlines.briefing import build_briefing, past_turn_text
 from frontlines.fog import recon_coverage, update_beliefs, visible_regions
 from frontlines.leaders.base import make_leader
 from frontlines.leaders.local import estimate_prompt_tokens
-from frontlines.model import Catalog, GameState, Settings, load_default_catalog
+from frontlines.model import BuildItem, Catalog, GameState, Settings, load_default_catalog
 from frontlines.orders import validate_orders
 from frontlines.runner import create_run, run_game
 from frontlines.setup import initial_state
@@ -397,6 +397,10 @@ def test_with_no_transport_at_all_the_port_line_gives_the_build_order():
     # A stage A run keeps its line.
     assert sea(brief(world(units=[soldier]), catalog=STAGE_A))[0].endswith(
         ": none can land until a transport is in s01 or s02")
+    # A transport being built is one already: no second build order.
+    building = world(units=[soldier])
+    building.build_queue.append(BuildItem(A, "transport", "r02", 2))
+    assert sea(brief(building))[0].endswith(": none can land until a transport is in s01 or s02")
 
 
 # ---------------------------------------------------------------------------

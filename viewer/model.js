@@ -43,6 +43,10 @@ export class RunModel {
   /** A region with no land neighbours that touches the sea (the map's own rule for an island). */
   isIsland(rid) { const r = this.regions.get(rid); return !!r && !(r.neighbors || []).length && this.zonesOf(rid).length > 0; }
   shipDef(type) { return (this.catalog.ships && this.catalog.ships[type]) || null; }
+  /** Naval stage B: some building earns income (a port), so a blockade means something (contract 16.5). */
+  get portsEarn() { const b = this.catalog.buildings; return !!b && Object.values(b).some((d) => d && Number(d.income) > 0); }
+  /** Naval stage B: some ship type bombards the shore (contract 16.6). */
+  get shipsBombard() { const t = this.catalog.ships; return !!t && Object.values(t).some((d) => d && Number(d.bombard) > 0); }
   /** A type of unit or of ship: units are looked up first, then ships. */
   unitDef(type) { return (this.catalog.units && this.catalog.units[type]) || this.shipDef(type); }
   unitName(type) { const d = this.unitDef(type); return (d && d.name) || titleCase(type); }
@@ -86,11 +90,12 @@ export const CATEGORY_TITLES = { orders: 'Orders issued', fight: 'The fighting',
 /**
  * Blockaded ports (contract 16.5): a region with a port whose every zone is held by a nation other than its owner.
  * Returns Map region -> the nation that holds its zones (the first zone's holder when several nations do).
- * `buildings` and `seaControl` are whatever the view knows, so a belief view passes its own filtered ones.
+ * Empty unless the run's ports earn income. `buildings` and `seaControl` are whatever the view knows, so a belief view passes its own filtered ones.
  */
 export function blockadedPorts(model, buildings, seaControl, owners) {
   const out = new Map();
-  if (!buildings || !seaControl || !model.zones.size) return out;
+  // A stage A run (no port income) has no blockade, and looks as it did (contract 16.9).
+  if (!model.portsEarn || !buildings || !seaControl || !model.zones.size) return out;
   for (const rid of Object.keys(buildings).sort()) {
     const b = buildings[rid];
     const owner = owners[rid];

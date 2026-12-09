@@ -279,8 +279,8 @@ bombardment after the sea rules (which, with the fog line on the sea and
 ORDERS FORMAT's line on unit orders, are said more tightly, and the zones
 lose their names, to stay inside the budget), and in SEA a blockaded port, the
 enemy ports blockaded, faster ships, the enemy islands in a port's reach (with
-the exact ``land`` order for one) and, with no transport at all, the order to
-build one.
+the exact ``land`` order for one) and, with no transport at all (afloat or in
+the build queue), the order to build one.
 """
 
 from __future__ import annotations
@@ -2403,8 +2403,11 @@ def _sea_situation_lines(static: dict, sit: dict) -> list[str]:
             line += f"none can land until a transport is in {' or '.join(port['zones'])}"
             if naval_b and carrier is not None and not any(
                     static["ship_types"].get(ship["type"], {}).get("carries")
-                    for ship in sit["my_ships"]):
-                # Stage B: with no transport at all, the order that builds one.
+                    for ship in sit["my_ships"]) and not any(
+                    static["ship_types"].get(item["unit_type"], {}).get("carries")
+                    for item in sit["build_queue"]):
+                # Stage B: with no transport at all, afloat or being built, the order
+                # that builds one.
                 line += (' (build one: {"unit_type": "' + carrier + '", "region": "'
                          + port["region"] + '", "count": 1})')
         elif not coast:
