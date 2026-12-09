@@ -199,17 +199,18 @@ the end-of-step report and the owner's go-ahead.
 
 ## 5. Stage B status
 
-Stage B is built, reviewed and playtested (2026-12-09; formats in contracts section 16, decisions
+Stage B is built, reviewed, playtested and approved (2026-12-09; formats in contracts section 16, decisions
 made while building in 16.10, findings and the owner's open decisions in `Project
 Brainstormings.md`). Commits 19d8c8c (contracts), f34539b (B1 map), f3820a5 (B2 engine), b1e8161
 (B3 briefing), 9b5de72 (B5 viewer), 018e1e9 (B4 scripted leaders), 0c8db45 (B6 review fixes),
 0af11d5 (B7 tooling). The demo game is `runs/naval-b-demo`; `runs/naval-b-scripted` shows every
 stage B rule in the viewer.
 
-**What closes the naval step:** the owner's go-ahead and an answer to the four "Naval stage B
-decisions for the owner" (bombardment strength, island supply, the naval field in scripted plans,
-blockades by a lost fleet). If the owner changes bombardment, rerun the playtest with
-`tools/naval/batch.py` (see its README) and replace the stage B findings table.
+**The naval step is done** (2026-12-09). The owner gave the go-ahead and kept the recommended
+option in all four "Naval stage B decisions": bombardment stays at 6 a ship and at most 2 ships a
+battle, islands keep the supply rule of contracts 16.2, the scripted leaders keep `naval` last in
+their plans, and blockades by a lost fleet stay. If bombardment is ever retuned, rerun the
+playtest with `tools/naval/batch.py` (see its README) and replace the stage B findings table.
 
 **Fixed points still holding:** `--no-navy` is byte-identical to phase 5
 (`tools/naval/baseline.py`, "different: none" at 0af11d5); navy adds at most 692 briefing tokens
