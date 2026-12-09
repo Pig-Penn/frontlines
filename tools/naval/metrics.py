@@ -79,7 +79,7 @@ def analyse(gm, catalog, turns, specs):
                 cnt[n]["c_" + e["building"]] += 1
             elif k == "construction_done": cnt[n]["done_" + e["building"]] += 1
             elif k == "research": spend[n]["research"] += sum(e["spent"].values())
-            elif k in ("recon", "bombing"): spend[n][k] += e["cost"]
+            elif k in ("recon", "bombing"): spend[n][k] += e.get("cost", 0)   # a bombing event has no cost
             elif k == "unit_built": cnt[n]["units_built"] += 1
             elif k == "ship_built": cnt[n]["built_" + e["ship_type"]] += 1
             elif k == "unit_destroyed": cnt[n]["destroyed_" + e["cause"]] += 1
@@ -176,7 +176,7 @@ def analyse(gm, catalog, turns, specs):
     if navy and capital_story:
         w = m["winner"]
         m["capital"]["landing_near_5"] = any(o["nation"] == w and o["kind"] == "assault" and o.get("won") and
-                                             T - o["turn"] <= 5 and o["dcap"] <= 2 for o in ops)
+                                             T - o["turn"] <= 5 and o["dcap"] is not None and o["dcap"] <= 2 for o in ops)
     # supply by sea
     sup = {n: Counter() for n in nats}; spans = []
     live = {n: [] for n in nats}

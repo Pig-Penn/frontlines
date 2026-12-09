@@ -83,7 +83,8 @@ def test_a_standing_allocation_is_kept_without_re_sending(strategy):
 @pytest.mark.parametrize("strategy", STRATEGIES)
 def test_it_re_sends_when_a_field_tops_out(strategy):
     briefing = scene()
-    plan = [f for f, _ in TECH_PLANS[strategy]]
+    # Fields of the plan in play (naval only with navy).
+    plan = [f for f, _ in TECH_PLANS[strategy] if f in briefing.situation["tech"]]
     first = plan[0]
     standing = {f: 10 for f in plan}
     later = copy.deepcopy(briefing)

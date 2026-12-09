@@ -4204,3 +4204,31 @@ against values recorded with f3820a5 (equal to f34539b's) less its
 `bombard_max_ships`. Still on the catalog speed, outside B3's files: the
 scripted leaders' zone reach. The scripted leaders read their own `income`,
 which now counts ports, so their navy games may play differently.
+
+**B4, scripted leaders.** The design is the "stage B" part of the module
+docstring of `leaders/scripted.py`. Every piece keys off its data in the
+briefing, so a stage A run plays as before (checked on 234 stage A catalog
+games of 60 turns against the committed leaders, and pinned for two in
+`tests/test_scripted_naval_stage_b.py`) and `--no-navy` is phase 5's. New
+constants: `ISLAND_UNITS` 2, `ISLAND_BASE` 0.5, `ISLAND_RETAKE` 1.5,
+`BATTLESHIP_ARMY` 12, `BREAK_RATIO` 1.2; the battleships kept are
+`bombard_max_ships`, since a third never fires. An island landing takes 1 unit
+where nobody is believed (stage A's 2-unit minimum stays on the mainland);
+taking back an own island is exempt from `ISLAND_UNITS` and from the
+advantage a new coast needs. A battleship is bought only with its full price
+in one turn's points, before the units: research takes what the builds leave,
+so a leader that remembers nothing cannot save up. Blockade safety counts only
+enemy warships seen or remembered, not stage A's assumed home fleet, which
+blocked most blockades; under fog with no enemy port known, the enemy's first
+port is guessed by 15.3's rule. `TECH_PLANS` end with `("naval", 1)` for the
+aggressor and balanced: from the default 1918 start naval 1 costs about 900
+points and only unlocks the cruiser (no better per point than destroyers by
+the leaders' fleet measure), so no 60-turn game reaches it; it matters only
+with a later `--start-date`. Measured with `tools/naval/play.py` (60 turns, all
+rules on), the wide set (101-160, 201-260) goes from 225 to 335 of 1080 games
+decided (stage A: 298), with 0 rejected orders. What islands still cost is
+mostly the smaller mainland they take their regions from: on seeds 101-130
+these leaders decide 31% of games on the same 26-region mainland without
+islands, 29% with them, and 40% on a 30-region map without islands.
+`tools/naval/metrics.py`: two crash fixes (`dcap` None for an island target; a
+`bombing` event has no `cost`).
