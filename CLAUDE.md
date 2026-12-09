@@ -84,6 +84,7 @@ frontlines/            Python package, run as `python -m frontlines`
   data/                catalog.json (units, terrain, tuning), prices.json (Claude prices)
 viewer/                browser viewer: plain ES modules, no build step, no packages
 tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py
+tools/naval/           naval playtest tooling: arms, metrics, batch runs, baseline (see its README)
 docs/                  contracts, coordination notes, phase plans
 runs/                  game output, one directory per run (git-ignored)
 ```

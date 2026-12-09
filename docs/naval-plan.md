@@ -196,3 +196,32 @@ the end-of-step report and the owner's go-ahead.
 - The turtle never wins and loses more with navy (106 of 480 mixed games).
 - Claude's strict schema with `research` is still unchecked: no Anthropic credentials here.
 - Battleship balance: revisit once bombardment exists (a stronger battleship alone changed nothing).
+
+## 5. Stage B status
+
+Stage B is built, reviewed and playtested (2026-12-09; formats in contracts section 16, decisions
+made while building in 16.10, findings and the owner's open decisions in `Project
+Brainstormings.md`). Commits 19d8c8c (contracts), f34539b (B1 map), f3820a5 (B2 engine), b1e8161
+(B3 briefing), 9b5de72 (B5 viewer), 018e1e9 (B4 scripted leaders), 0c8db45 (B6 review fixes),
+0af11d5 (B7 tooling). The demo game is `runs/naval-b-demo`; `runs/naval-b-scripted` shows every
+stage B rule in the viewer.
+
+**What closes the naval step:** the owner's go-ahead and an answer to the four "Naval stage B
+decisions for the owner" (bombardment strength, island supply, the naval field in scripted plans,
+blockades by a lost fleet). If the owner changes bombardment, rerun the playtest with
+`tools/naval/batch.py` (see its README) and replace the stage B findings table.
+
+**Fixed points still holding:** `--no-navy` is byte-identical to phase 5
+(`tools/naval/baseline.py`, "different: none" at 0af11d5); navy adds at most 692 briefing tokens
+over `--no-navy` on turn 1 (budget 700); 0 rejected orders by the scripted leaders.
+
+**Open items carried over to phase 6:**
+
+- `qwen3.5:9b` now lands (two landings in the demo) but builds no ships and leaves islands,
+  blockade and bombardment alone. Research is paid in field order, so a model that spreads its
+  points over every field never funds `naval`, the last one; worth a line in the briefing, or a
+  different payment order, when model leaders get attention.
+- The turtle never wins and loses more with navy (117 of 480 mixed games).
+- Claude's strict schema with `research` is still unchecked: no Anthropic credentials here.
+- Viewer nit, probably older than stage B: a battle's summary can say "no units destroyed" while
+  its own lines show both defenders destroyed (`runs/naval-b-scripted`, turn 33, Osia).

@@ -4245,3 +4245,14 @@ queue. Nothing else was found: section 16 and the code agree; 16 games gave
 byte-identical turn files under two `PYTHONHASHSEED` values; there were no fog
 leaks; `--no-navy` and `--flat` match the pre-B code byte for byte; and stage
 A runs resumed on the new code finish as on the old code.
+
+**B7, playtest.** The findings are in `Project Brainstormings.md` ("Naval
+stage B findings"). `tools/naval` gained an arm that switches off each rule
+(`noisl`, `noinc`, `nobomb`, `nonaval`, and `stagea` for all four, which
+reproduces stage A's navy numbers exactly), the stage B metrics, an exact
+bombardment counterfactual, and `batch.py`, which reruns the whole playtest in
+one command. This corrects B4's attribution of the islands' cost: on the full
+wide set, adding islands to the same mainland costs about 30 to 45 decided
+games of 1,080 (363 to 335 at 26 regions, 377 to 332 at 30), while the
+mainland's size changes only 3 to 14. The islands themselves slow the war, and
+the smaller mainland they are carved from adds little.

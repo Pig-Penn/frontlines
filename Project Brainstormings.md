@@ -441,6 +441,47 @@ Left to the coordinator by the owner on 2026-12-09.
 - **No rule that landed units wait a turn.** With the capital garrison of 2, only 2 of 1080 wars end by turn 5, and the rule would add a rule for every leader to learn.
 - **The naval briefing budget is 700 tokens for stages A and B together** (contracts 15.8), instead of 500. It costs nothing with local models and a little per turn with Claude; cutting stage A's text further would leave models less able to use the sea.
 
+### Naval stage B findings
+
+Playtest of 2026-12-09 on the final code (018e1e9, rechecked on 0c8db45): the 9 scripted pairs, 60 turns, wide set (seeds 101 to 160 and 201 to 260, 1,080 games an arm). Each column switches rules off by data in `tools/naval/arms.py`; `stagea` is all four stage B rules off, and it reproduces stage A's navy numbers exactly, as `nonavy` reproduces phase 5.
+
+| | No navy | Stage A rules | Stage B, all on | No islands | No port income | No bombard | No naval field |
+|---|---|---|---|---|---|---|---|
+| Decided | 141 | 298 | 335 | 377 | 260 | 236 | 330 |
+| Wins, aggressor / balanced (turtle 0) | 116 / 25 | 249 / 49 | 265 / 70 | 299 / 78 | 216 / 44 | 202 / 34 | 264 / 66 |
+| Median end of decided games | 21 | 22 | 26 | 22 | 26 | 26 | 26 |
+| Ended by turn 5 / 10 / 20 | 0 / 22 / 68 | 2 / 43 / 139 | 3 / 29 / 120 | 1 / 30 / 176 | 3 / 28 / 104 | 3 / 29 / 92 | 3 / 29 / 120 |
+| Captures a game | 27.6 | 34.6 | 32.6 | 32.9 | 33.6 | 32.7 | 32.6 |
+| Longest stretch without a capture, turns | 31.9 | 25.6 | 22.9 | 24.0 | 23.8 | 25.5 | 23.0 |
+| Landings: tried / won | - | 2157 / 1945 | 3244 / 3041 | 2026 / 1873 | 3319 / 3097 | 3275 / 3061 | 3242 / 3039 |
+| Islands taken / held 3 turns later | - | - | 1150 / 1078 | - | 1203 / 1143 | 1207 / 1140 | 1150 / 1079 |
+| Blockaded port-turns | - | 1887 | 15126 | 15514 | 2429 | 15399 | 15173 |
+| Bombarded battles / results the shells changed | - | - | 3691 / 1541 | 3596 / 1480 | 2386 / 1008 | 0 | 3678 / 1528 |
+| Battleships built / sunk | - | 0 / 0 | 1535 / 2 | 1480 / 0 | 1437 / 0 | 5 / 0 | 1536 / 2 |
+| Income spent on ships and ports | - | 1.4% | 3.9% | 4.0% | 3.5% | 1.6% | 3.9% |
+
+0 rejected orders, 0 missed turns and no crashes in about 11,400 games. On the plan's set (seeds 42 and 7) 7 of 18 navy games were decided (stage A 8). 1,737 turn files replayed byte-identical under two `PYTHONHASHSEED` values.
+
+- **Wars are decided about as often as in stage A, slightly more (335 against 298, paired z 2.0), and later:** median end 26 against 22, and 29 ended by turn 10 against 43. The turtle loses 117 mixed games (stage A 106) and still never wins.
+- **Each rule pulls a different way.** The arms do not add up: each also removes what the leaders do because of it. Islands slow the war (377 decided without them) and so do the blockade wars port income brings (only 260 decided without it, because blockades are why fleets fight: 7,351 sea battles against 1,998). Bombardment and the battleships bought for it offset both: without it only 236 are decided, below stage A.
+- **Bombardment is strong.** About 8% of land battles are bombarded, and the shells changed the result of 42% of those, 846 times for the attacker and 695 for the defender (an exact recount of each battle without its shells). At sea a battleship is nearly unsinkable: 2 of 1,535 were sunk, and a fleet with battleships against one without won 691 of 725 sea battles.
+- **Islands are nearly free to take and follow the war rather than decide it.** At least one changes hands in 743 of 1,080 games, first at a median of turn 21; 1,210 of 1,212 island landings won, and owners took back 60. Winners end holding 259 enemy islands, losers 3. Landed units capture 0.95 further regions a landing, against 1.8 in stage A. Carving the islands from the region count matters little: on the same mainland, adding islands costs about 30 to 45 decided games, while a 26- or 30-region mainland changes 3 to 14.
+- **Ports and blockades:** ports give 6.5% of income, and blockades deny about 42 points a game (1% of income). 406 games end with a port blockaded; in a 20-seed sample 97% of long blockades shut in a side that has lost its fleet. A case to watch: seed 106, turtle against balanced, where the turtle's idle fleet blockades its lost port from turn 10 to 60 and the balanced's 5 ships never contest the zone.
+- **The naval field is out of play for the scripted leaders**, who keep it last in their plans: no level from the default 1918 start, and from 1941 level 1 in 71 of 540 nation-games at a median of turn 57. Put first (1941 start), they reach level 3 in 75 nation-games and build 25 cruisers, with no change in decided games (83 against 84).
+- **Briefing:** navy adds 394 to 692 tokens over `--no-navy` on turn 1 (seeds 1 to 60, median 571), the same at 1918, 1935 and 1941 starts; stage B's share is 32 to 42. Later turns at late dates are not measured.
+- **Review** (fresh, given the code): two defects, both fixed. The viewer marked blockaded ports in stage A runs, and the briefing offered a transport build order while one was being built. Section 16 and the code agree; no fog leaks; `--no-navy` and `--flat` match the pre-B code byte for byte; stage A runs resumed on the new code finish as on the old.
+- **Demo game** (`runs/naval-b-demo`, 2026-12-09: `qwen3.5:9b` mirror, thinking off, 15 turns from 1930-01 at 6 months a turn, seed 42): a draw at 15 regions each, no missed deadlines, 30 minutes. **The local model landed for the first time:** on turn 1 Valmark put single units ashore on two empty regions beside Ardenia's capital, held them all game, and the landings cut Ardenia's port and both its islands off from its capital, so the port earned nothing that turn. The fleets fought 4 indecisive destroyer battles. Nobody built a ship, took an island, blockaded or bombarded. Both put 10 points on every field, `naval` included, but research is paid in field order and `naval` comes last, so it never received a point. 22 orders were rejected, mostly a second recon mission.
+- **Game to watch:** `runs/naval-b-scripted` (seed 106, aggressor against balanced, a 60-turn draw) shows all of stage B: islands taken on turns 34 and 38, bombardment on turns 33 and 35, and a port blockaded from turn 37 to the end. Checked in the browser at 1600 by 1000: islands, bombard arcs and log lines, the blockade ring, and the panels' port income and blockaded ports read correctly; a stage A run shows none of them.
+
+### Naval stage B decisions for the owner
+
+Open until the owner's go-ahead closes the naval step. The coordinator's recommendation comes first in each.
+
+1. **Bombardment strength:** keep `bombard` 6 and at most 2 ships, which is what brings the decided share back above stage A. The alternatives are softer shells (4), or one ship a battle; or battleships that can be sunk (today 2 of 1,535 are).
+2. **Island supply:** islands join supply when they touch a zone open to the nation, with no port or transport needed (contracts 16.2). This changes choice 7 for islands only: under the plain rule a port-less island is cut off from turn 1, earns nothing and can never finish a port.
+3. **The naval field in scripted plans:** keep it last; put first, it changed nothing measurable. The alternative is to put it earlier so games show cruisers.
+4. **Blockades by a lost fleet:** leave them. They are the fair cost of losing a port with the fleet still afloat. The alternative is to make the balanced and aggressor contest a blockaded zone they hold the port of.
+
 ## Status
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
@@ -450,7 +491,7 @@ Left to the coordinator by the owner on 2026-12-09.
 - **Phase 4 (economy) is approved** (2026-12-05, every default except that the unit cap is dropped when economy is on; [docs/phase4-plan.md](docs/phase4-plan.md)): manpower and infrastructure, then strategic resources, then supply lines and encirclement, built in three stages. Stage A (manpower and infrastructure) is built and playtested (contracts section 10, findings above). Stage B (oil and steel) is built and playtested (contracts section 11, findings above). Stage C (supply lines and encirclement) is built and playtested (contracts section 12, findings above). **Phase 4 is done** (2026-12-05): the owner left the go-ahead and the end-of-phase decisions to the coordinator (below the stage C findings). The demo game is `runs/phase4-demo`.
 - **Phase 5 (technology) is approved** (2026-12-05, all ten defaults of [docs/phase5-plan.md](docs/phase5-plan.md), no changes): research, the era calendar and the new ground and industry entries in stage A, then aviation in stage B. Stage A is built and playtested (contracts section 13, findings above). The owner gave the go-ahead for stage B (aviation) on 2026-12-05, leaving the stage A decisions as they were. Stage B is built, reviewed and playtested (contracts section 14, findings above). The demo game is `runs/phase5-demo`. **Phase 5 is done** (2026-12-08).
   Closed on the owner's "Continue" of 2026-12-08, read as the go-ahead. The small decisions are under "Phase 5 end-of-phase decisions". The owner chose the free research grant the same day, and it is built.
-- **The naval step is approved** (2026-12-08, all twelve defaults of [docs/naval-plan.md](docs/naval-plan.md)). Stage A (sea zones, ports, fleets, landings, supply by sea) is built, reviewed and playtested (contracts section 15, findings above). Stage B (islands, port income and blockade, shore bombardment, naval technology) is in progress: its contracts are section 16 of [docs/contracts.md](docs/contracts.md).
+- **The naval step is approved** (2026-12-08, all twelve defaults of [docs/naval-plan.md](docs/naval-plan.md)). Stage A (sea zones, ports, fleets, landings, supply by sea) is built, reviewed and playtested (contracts section 15, findings above). Stage B (islands, port income and blockade, shore bombardment, naval technology) is built, reviewed and playtested (contracts section 16, findings above), with the demo game `runs/naval-b-demo`. It awaits the owner's go-ahead and the four stage B decisions above, which close the naval step.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 
