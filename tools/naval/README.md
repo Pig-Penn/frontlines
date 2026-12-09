@@ -28,4 +28,38 @@ Development scripts, not part of the game. They use the scripted leaders only, s
   ```
 
   1,080 games take about 3 minutes on the owner's machine. Some patches in `arms.py` were written
-  for stage A's code and may need updating.
+  for stage A's code and may need updating. A game that raises gives a line with its traceback
+  (`error`) instead of measurements; `table.py` leaves those out and names them.
+
+- **Stage B arms** (`arms.py`, contracts 16.9): `navy+noisl` (no islands: `mapgen.island_count` 0),
+  `navy+noinc` (ports earn nothing), `navy+nobomb` (no ship bombards), `navy+nonaval` (no naval field
+  and no cruiser), `navy+stagea` (all four: stage A's rules). Settings arms: `date=1935` (start date),
+  `regions=34` (34 regions, so 30 on the mainland plus 4 islands), `nofog` (no fog or memory),
+  `notech`. `navalfirst=3` puts `naval` first in the aggressor's and balanced's research plans, to see
+  the naval field in play (with `date=1941`).
+- **Stage B metrics** (`metrics.stage_b`, key `sb` of each line): islands taken by each strategy,
+  held 3 turns later, own islands retaken, held by the enemy at the end; blockaded port-turns
+  (judged on each end-of-turn state with `naval.blockaded_ports`, so also in `noinc` and `stagea`),
+  their length, those still on at the end, the port income they denied (from the `income` events);
+  port income; bombarded battles, ships on each side, how often the bombarding side won and, from
+  `play.py`'s counterfactual (each bombarded assault fought again on copies of the units and the
+  random stream, without its shells, before the real battle), how often the shells changed the
+  result; ships built by type; naval levels and the turn each was first reached; assault landings
+  made at naval level 3. `table.py N...` prints them under stage A's rows; `table.py N... --pairs`
+  prints decided games and the median turn of decision by leader pair; `table.py BASE N... --paired`
+  compares decided games game by game (McNemar's z).
+- `batch.py SCRATCH [--rev=REV] [--only=NAME,...]` runs the whole stage B playtest in one command,
+  from the project root: it copies these scripts to `SCRATCH`, the package (the working tree's, or
+  commit `REV`'s) to `SCRATCH/pkg`, plays every job in its `JOBS` list and writes `SCRATCH/report.txt`.
+  About 30 minutes on 12 cores:
+
+  ```powershell
+  & $env:FRONTLINES_PY tools/naval/batch.py "$env:TEMP\naval-b"
+  ```
+
+- `det.py ARM SEEDS` (in the scratch folder) plays the 9 pairs twice in fresh processes with
+  different `PYTHONHASHSEED`, the second time without the bombardment counterfactual, and compares
+  every kept file byte for byte.
+- `tokens.py [SEEDS] [--dates=1918,1935,1941]` (in the scratch folder) measures the naval briefing
+  budget (contracts 16.8) as `tests/test_naval_briefing.py` does, per start date, and what stage B
+  adds alone.

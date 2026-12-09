@@ -3,6 +3,8 @@ from collections import Counter, defaultdict, deque
 from frontlines.model import GameMap, GameState, Catalog
 from frontlines import supply, naval
 
+STRATS = ("aggressor", "balanced", "turtle")
+
 
 def hops(gm, start):
     d = {start: 0}; q = deque([start])
@@ -32,7 +34,8 @@ def land_groups(gm, owners, nat):
     return groups[0], groups[1:]
 
 
-def analyse(gm, catalog, turns, specs):
+def analyse(gm, catalog, turns, specs, bombard_cf=None):
+    """``bombard_cf``: play.py's record of each bombarded assault fought again without its shells."""
     nats = [n.id for n in gm.nations]
     foe = {nats[0]: nats[1], nats[1]: nats[0]}
     caps = {n.id: n.capital for n in gm.nations}
@@ -234,4 +237,95 @@ def analyse(gm, catalog, turns, specs):
              end_lead=lead[-1],
              army={k: ({n: sum(u["nation"] == n for u in units_at[k].values()) for n in nats} if k < len(turns) else None) for k in (10, 20, 40)},
              start_ships=None if not navy else len(turns[0]["state"]["ships"]))
+    if navy:
+        m["sb"] = stage_b(gm, catalog, turns, specs, ops, owners_at, bombard_cf)
     return m
+
+
+def naval_level(t, n):
+    """Nation n's naval level in turn file t (0 with no tech or no naval field)."""
+    return ((((t["state"]["nations"].get(n) or {}).get("tech") or {}).get("naval") or {}).get("level", 0))
+
+
+def stage_b(gm, catalog, turns, specs, ops, owners_at, bombard_cf):
+    """Stage B measurements (contracts 16.9): islands, blockade, port income, bombardment, naval levels.
+    Blockade is judged on each end-of-turn state with naval.blockaded_ports, so it is measured even
+    when ports earn nothing; the income it cost comes from the income events (port income only)."""
+    nats = [n.id for n in gm.nations]
+    foe = {nats[0]: nats[1], nats[1]: nats[0]}
+    isl = set(gm.islands()) if hasattr(gm, "islands") else set()     # stage A code has no islands
+    owner0 = owners_at[0]
+    T = len(turns) - 1
+    port_income = catalog.buildings["port"].income if "port" in catalog.buildings else 0
+    b = {"islands": len(isl), "isl_taken": {s: 0 for s in STRATS}, "isl_taken_held3": 0, "isl_taken_n3": 0,
+         "isl_retaken": 0, "isl_first_taken": [], "blk_turns": 0, "blk_by": {s: 0 for s in STRATS},
+         "blk_runs": [], "blk_end": 0, "blk_denied": 0, "port_points": 0, "bomb_battles": 0, "bomb_att": 0,
+         "bomb_def": 0, "bomb_sides": 0, "bomb_won": 0, "bomb_flip_att": 0, "bomb_flip_def": 0, "bomb_cf_n": 0}
+    first_take = {}
+    for i in range(1, len(turns)):
+        t = turns[i]
+        for e in t["record"]["events"]:
+            k = e["type"]
+            if k == "capture" and e["region"] in isl:
+                r, w = e["region"], e["to_owner"]
+                if w != owner0[r]:
+                    b["isl_taken"][specs[w]] += 1
+                    first_take.setdefault(r, t["turn"])
+                    if i + 3 < len(turns):
+                        b["isl_taken_n3"] += 1; b["isl_taken_held3"] += owners_at[i + 3][r] == w
+                else:
+                    b["isl_retaken"] += 1
+            elif k == "income":
+                b["port_points"] += e.get("ports", 0)
+                cut = set(t["state"].get("cut_off", {}).get(e["nation"], []))
+                for r in e.get("blockaded", []):
+                    if r not in cut:
+                        b["blk_denied"] += port_income * t["state"].get("buildings", {}).get(r, {}).get("port", 1)
+            elif k == "battle" and e.get("bombard"):
+                b["bomb_battles"] += 1
+                for n, ids in e["bombard"].items():
+                    side = "att" if n == e["attacker"] else "def"
+                    b["bomb_" + side] += len(ids); b["bomb_sides"] += 1
+                    b["bomb_won"] += (side == "att") == (e["result"] == "attacker_won")
+    b["isl_first_taken"] = sorted(first_take.values())
+    # blockade from the state, per port: port-turns, by whom, longest run, still on at the end
+    run = {}
+    for i in range(1, len(turns)):
+        st = GameState.from_dict(turns[i]["state"])
+        now = naval.blockaded_ports(st, gm, catalog) if hasattr(naval, "blockaded_ports") else {}
+        on = {(n, r) for n, rs in now.items() for r in rs}
+        for n, r in on:
+            b["blk_turns"] += 1; b["blk_by"][specs[foe[n]]] += 1
+            run[(n, r)] = run.get((n, r), 0) + 1
+        for key in [k for k in run if k not in on]:
+            b["blk_runs"].append(run.pop(key))
+        if i == T:
+            b["blk_end"] = len(on); b["blk_runs"] += list(run.values())
+    for c in bombard_cf or []:
+        b["bomb_cf_n"] += 1
+        if c["won"] != c["won_without"]:
+            b["bomb_flip_att" if c["won"] else "bomb_flip_def"] += 1
+    last = turns[-1]["state"]
+    b["isl_foe_end"] = sum(owners_at[-1][r] != owner0[r] for r in isl)
+    b["isl_units_end"] = sum(u["region"] in isl for u in last["units"])
+    # units sitting on islands: per nation, unit-turns, the most in one turn, turns with 3 or more
+    b["isl_sit"] = {}
+    for n in nats:
+        per = [sum(u["nation"] == n and u["region"] in isl for u in t["state"]["units"]) for t in turns[1:]]
+        b["isl_sit"][n] = [sum(per), max(per, default=0), sum(x >= 3 for x in per)]
+    # islands each side holds at the end, net of its own count at the start, and the winner's side
+    b["isl_gain_end"] = {n: sum(owners_at[-1][r] == n and owner0[r] != n for r in isl) for n in nats}
+    # naval levels: final, and the first turn each was reached
+    b["naval"] = {}
+    for n in nats:
+        reached = {}
+        for i, t in enumerate(turns):
+            lv = naval_level(t, n)
+            for k in range(1, lv + 1): reached.setdefault(str(k), t["turn"])
+        b["naval"][n] = {"strat": specs[n], "level": naval_level(turns[-1], n), "reached": reached}
+    # each assault landing that went, with its nation's naval level as ordered (the input state)
+    idx = {t["turn"]: i for i, t in enumerate(turns)}
+    for o in ops:
+        o["island"] = o["to"] in isl
+        o["naval_lv"] = naval_level(turns[idx[o["turn"]] - 1], o["nation"])
+    return b

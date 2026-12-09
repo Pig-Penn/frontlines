@@ -1,8 +1,18 @@
-"""Extra arms for play.py. One-sided arms act on map side A (ardenia, first) or B (second)."""
+"""Extra arms for play.py. One-sided arms act on map side A (ardenia, first) or B (second).
+
+Stage B rule switches (contracts 16.9), each by data or a module function, so a navy game with all
+four off is stage A's: noisl (mapgen.island_count 0), noinc (port income 0), nobomb (no ship has
+bombard), nonaval (no naval field, no ship with requires), stagea (all four). Settings arms change the
+game's settings instead of the rules: date=YYYY (start date), regions=N, nofog (and no memory), notech.
+"""
 import dataclasses
+
+STAGE_B = ("noisl", "noinc", "nobomb", "nonaval")
 def _side(p): return "A" if p.b.static["nation"]["id"] == _first(p) else "B"
 def _first(p): return min(p.me, p.enemy)        # ardenia < valmark: the map's first nation
-def apply(k, v, S, edits):
+def apply(k, v, S, edits, cfg):
+    """Patch for one arm part: S is leaders.scripted, edits a list of catalog-dict editors, cfg the
+    game settings play.py uses (regions, start, fog, tech)."""
     P = S._Planner
     if k == "nolandside":            # this side never lands; the other plays as shipped
         init = P.__init__
@@ -77,4 +87,30 @@ def apply(k, v, S, edits):
                     or len(self._ships_owned()) > len(self.my_ships)): return None
             return self._buy_ship(points, men, oil, steel)
         P._wanted_ships, P._early_ship = want, early
+    elif k in STAGE_B or k == "stagea":
+        parts = STAGE_B if k == "stagea" else (k,)
+        if "noisl" in parts:
+            import frontlines.mapgen as MG
+            MG.island_count = lambda n: 0
+        if "noinc" in parts:
+            edits.append(lambda c: [b.pop("income", None) for b in c["buildings"].values()])
+        if "nobomb" in parts:
+            edits.append(lambda c: [t.pop("bombard", None) for t in c["ships"].values()])
+        if "nonaval" in parts:
+            def drop(c):
+                c.get("tech", {}).get("fields", {}).pop("naval", None)
+                for t in [t for t, x in c["ships"].items() if x.get("requires")]:
+                    c["ships"].pop(t)
+            edits.append(drop)
+    elif k == "tp":                  # tp=balanced-1 adds ("naval", 1) last to that strategy's plan
+        st, w = v.split("-")
+        S.TECH_PLANS[st] = tuple(S.TECH_PLANS[st]) + (("naval", int(w)),)
+    elif k == "navalfirst":          # navalfirst=W: aggressor and balanced research naval first, weight W
+        for st in ("aggressor", "balanced"):
+            rest = tuple(x for x in S.TECH_PLANS[st] if x[0] != "naval")
+            S.TECH_PLANS[st] = (("naval", int(v or 3)),) + rest
+    elif k == "date": cfg["start"] = f"{int(v)}-01"
+    elif k == "regions": cfg["regions"] = int(v)
+    elif k == "nofog": cfg["fog"] = False
+    elif k == "notech": cfg["tech"] = False
     else: raise SystemExit("unknown arm part " + k)
