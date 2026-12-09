@@ -4065,3 +4065,71 @@ two nations' island production is not equalised). Ids use the mainland's digit
 width; with `n` from 100 to 103 an island is `r100` after `r97`, which sorts
 before it as text. `default_force_size` ignores the capacity of islands, so
 both nations still start with equal forces.
+
+**B2, catalog.** `ShipType.requires` is None by default; an empty object reads
+as None, and `to_dict` writes it only when it names a field. `income` and
+`ship_speed_bonus` are whole numbers of 0 or more, `bombard` and
+`landing_attack_bonus` numbers of 0 or more, `bombard_max_ships` a whole
+number (all `ValueError` otherwise). The naval field is the one with id
+`naval` (`model.NAVAL_FIELD`). With navy not in play `for_settings` also
+sets `income` to 0 on the buildings it keeps and `ship_speed_bonus` and
+`landing_attack_bonus` to 0 on the levels of other fields, and
+`has_navy_content` counts all of these, so a catalog holding any one of them
+alone is stripped to its earlier phase. `has_tech_content` counts a ship's
+`requires`. With tech off the ships with `requires` go; the others have none
+to clear.
+
+**B2, islands.** Only supply changed: in `supply._join_by_sea` an island
+joins on an open zone as a region with a port does. Nothing else needed code:
+a retreat from an island finds no neighbour (`no_retreat`), `find_path` and
+`tech.region_distance` give None, a unit ordered across the water stays put,
+and the movement phase's distance to the capital falls back to the map's size.
+Measured over seeds 1 to 100 at 30 regions, two maps start with an island cut
+off, both allowed by 16.2: seed 8 (Valmark's port's only zone leads on only
+through a zone Ardenia's starting fleet holds) and seed 23 (the island's only
+zone is the one Ardenia's fleet starts in).
+
+**B2, income and blockade.** `naval.blockaded` and `naval.blockaded_ports`
+take an optional keyword `control: dict[str, str] | None = None` (the sea to
+judge by; None is the state's own `sea_control`). A port on no zone is never
+blockaded. `resolve_turn` keeps `sea_control` of the state right after the
+movement phase (ships do not move in it, so it is the sea after the naval
+phase) and judges blockade at income with it, while the buildings are those
+at income: a port finished this turn already pays, judged by that sea. In a
+blockaded region only `coastal` buildings lose their income (no other kind
+has any). `ports` is the sum of all building income. Income needs the economy,
+ships in the state and some building type with `income` above 0.
+
+**B2, bombardment.** `run_naval_phase` is unchanged: `resolve_turn` takes the
+ships that fell back from its `ship_retreat` events and gives
+`naval.bombard_ready(state, catalog, retreated=frozenset()) -> list[Ship]`
+(type with `bombard` above 0, no enemy warship in the zone, not retreated, in
+ship id order) to `run_movement_phase` as the new keyword `bombarders:
+list[Ship] | None = None`, only when `naval.has_bombardment(catalog)` and the
+list is not empty. The movement phase picks per side (nations sorted) the
+ships beside the region not yet used, by strength after the naval phase,
+then id. The event's `bombard` lists each side's ids in ship id order,
+nations sorted. An assault on an empty region is no battle and uses no ship.
+`resolve_battle`'s new `landing_factor` and `bombard` are keyword-only; a
+side's shells are added after `_power` (so after flank, terrain and fort) and
+only when that side has an entry.
+
+**B2, naval technology.** `run_movement_phase` also gains the keyword
+`landing_factor: dict[str, float] | None = None`, passed to every battle.
+`resolve_turn` builds it from the input state's levels, only with tech in
+play and only for nations whose `tech.landing_mult` is not the rule, and
+`landing_mult` returns the rule's own float when no level adds to it, so no
+other float changes. The naval phase reads `ship_speed` from the levels of
+the state it plays on, which are the input state's (research comes later in
+the turn); `plan_landing` reads them from the state it is given, the one the
+leader saw, in validation and in the engine. Still on the catalog speed,
+outside this part's files: `briefing.py` (`ports` `reach` and `targets`, and
+the reach in the text) and `leaders/scripted.py` (zone reach of its ships,
+from `static["ship_types"]`).
+
+**B2, compatibility.** `tests/test_naval_stage_b.py` plays two 25-turn
+scripted navy games on a stage A catalog (the shipped one with every stage B
+key removed) and an island-free map, and compares every turn file with
+hashes recorded by the stage A code (commit f34539b).
+
+**B5, viewer.** Blockade is worked out in the viewer from the turn state with the 16.5 rule (a port is a region whose `buildings` has `port` above 0; blockaded when every zone whose `coast` lists it is in `sea_control` under another nation than the owner). The true view uses the true state. A belief view uses the same rule on what that nation knows: its own buildings and the enemy buildings it last saw, and `sea_control` only in its `visible_zones`; so an enemy port under blockade shows as blockaded only while all its zones are in sight. A blockaded port's plate is ringed in the blockader's colour and struck through; the nation panel and the region details name it, and the income line shows `ports` and `blockaded` from the `income` event. A `battle` event's `bombard` gives a log sentence and, in the true view, a dotted line with a burst from each bombarding ship's zone (found in the turn's `ships`) to the region; a ship not in the state is skipped. An island is a region with no neighbours on the coast of a zone: its details say "island" and list the zones. Cruisers and `naval` needed no change (types and tech fields are read from the catalog).

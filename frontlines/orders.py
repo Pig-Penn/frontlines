@@ -124,6 +124,9 @@ The naval step (contracts 15.5), only when ``naval.uses_navy``:
 - A ``recon`` item may name a sea zone (15.7), at the same cost and within the
   same limit. Without navy a zone id gets the reason an unknown region gets,
   even on a map that has zones.
+- Stage B (16.4): a ship type whose ``requires`` the nation lacks is rejected
+  as such a unit type is ("cruiser needs naval 1 (you have naval 0)"), before
+  the region is looked at. The ``naval`` field is researched like any other.
 """
 
 from __future__ import annotations
@@ -157,6 +160,7 @@ from .tech import (
     factory_max_level,
     region_distance,
     requirement_unmet,
+    ship_requirement_unmet,
     uses_tech,
 )
 
@@ -875,7 +879,7 @@ def _check_build(state: GameState, game_map: GameMap, catalog: Catalog,
                f"{_show(unit_type)} is not a unit type; the types are {types}")
         return
     is_ship = unit_type in catalog.ships
-    unmet = None if is_ship else requirement_unmet(
+    unmet = (ship_requirement_unmet if is_ship else requirement_unmet)(
         catalog, state.nations[nation_id].tech if nation_id in state.nations else None,
         unit_type)
     if unmet is not None:

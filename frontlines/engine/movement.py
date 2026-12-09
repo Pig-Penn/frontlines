@@ -55,6 +55,21 @@ region's capacity by unit id with those who come by land, and its port is an
 origin like any other region (attackers by land from that same region add no
 second one). A battle event with landing units gains ``landing_units``. None
 or an empty map changes nothing.
+
+Naval stage B (contracts 16.6, 16.7), two more keyword-only arguments:
+
+- ``landing_factor`` (nation id -> factor) is passed to every battle; a
+  nation's landing units attack at its factor instead of the rule.
+- ``bombarders``: the ships that may bombard this turn (``naval.bombard_ready``).
+  In each assault, in the order the phase fights them, each side's ships of
+  that list whose zone has the region on its coast and that have not
+  bombarded yet this turn, strongest first and then by ship id, up to
+  ``bombard_max_ships``, add ``bombard * strength / max_strength`` each to the
+  side's power every round. A ship bombards in one battle a turn at most. The
+  battle event gains ``bombard`` (``{nation: ship ids}``, nations sorted, ids in
+  ship id order, nations with ships only) when any ship bombarded. An assault
+  on an empty region is no battle and uses no ship. None or an empty list
+  changes nothing.
 """
 
 from __future__ import annotations
@@ -68,9 +83,11 @@ from frontlines.model import (
     Catalog,
     GameMap,
     GameState,
+    Ship,
     Unit,
     UnitOrder,
     fort_multiplier,
+    ship_sort_key,
     unit_sort_key,
 )
 
@@ -151,7 +168,9 @@ class _Phase:
     def __init__(self, state: GameState, game_map: GameMap, catalog: Catalog,
                  rng: random.Random, out_of_supply: frozenset[str] = frozenset(),
                  tech_mult: dict[str, float] | None = None,
-                 landings: dict[str, str] | None = None):
+                 landings: dict[str, str] | None = None,
+                 landing_factor: dict[str, float] | None = None,
+                 bombarders: list[Ship] | None = None):
         self.state = state
         self.map = game_map
         self.catalog = catalog
@@ -159,6 +178,9 @@ class _Phase:
         self.out_of_supply = out_of_supply
         self.tech_mult = tech_mult
         self.landings = landings or {}         # used in tick 1 only
+        self.landing_factor = landing_factor or None
+        self.bombarders = list(bombarders or [])
+        self.bombarded: set[str] = set()      # ships that have bombarded this turn
         self.events: list[dict] = []
         self.fought: set[str] = set()
         self.moves_left = {
@@ -225,11 +247,22 @@ class _Phase:
         if kind == "assault" and self.state.economy:
             fort_mult = fort_multiplier(self.catalog,
                                         self.state.buildings.get(region_id, {}))
+        # Shore bombardment (16.6): assaults only.
+        shells: dict[str, float] = {}
+        shooters: dict[str, list[str]] = {}
+        if kind == "assault" and self.bombarders:
+            shells, shooters = self._bombardment(
+                region_id, sorted((attacker_nation, defender_nation)))
+        extra = {}
+        if self.landing_factor:
+            extra["landing_factor"] = self.landing_factor
+        if shells:
+            extra["bombard"] = shells
         result = resolve_battle(attackers, defenders, self.map.regions[region_id],
                                 self.catalog, self.rng, kind,
                                 1 if kind == "clash" else len(origins), crossers,
                                 fort_mult=fort_mult, out_of_supply=self.out_of_supply,
-                                tech_mult=self.tech_mult, landing=landed)
+                                tech_mult=self.tech_mult, landing=landed, **extra)
         if kind == "clash":
             if result.attacker_won:
                 outcome, winner = "attacker_won", attacker_nation
@@ -256,6 +289,8 @@ class _Phase:
             event["river"] = True
         if landed:
             event["landing_units"] = _by_id(landed)
+        if shooters:
+            event["bombard"] = shooters
         self.events.append(event)
         self.fought.update(attacker_ids)
         self.fought.update(defender_ids)
@@ -265,6 +300,31 @@ class _Phase:
         for unit in sorted(dead, key=lambda unit: unit_sort_key(unit.id)):
             self._destroy(unit, "combat")
         return result
+
+    def _bombardment(self, region_id: str, nations: list[str]
+                     ) -> tuple[dict[str, float], dict[str, list[str]]]:
+        """The ships that bombard this assault, marked as used: (nation ->
+        power added each round, nation -> ship ids), nations with ships only."""
+        catalog = self.catalog
+        most = int(catalog.rule("bombard_max_ships"))
+        shells: dict[str, float] = {}
+        shooters: dict[str, list[str]] = {}
+        for nation_id in nations:
+            able = [ship for ship in self.bombarders
+                    if ship.nation == nation_id and ship.id not in self.bombarded
+                    and region_id in self.map.sea_zones[ship.zone].coast]
+            able.sort(key=lambda ship: (-ship.strength, ship_sort_key(ship.id)))
+            chosen = able[:most]
+            if not chosen:
+                continue
+            power = 0.0
+            for ship in chosen:
+                kind = catalog.ships[ship.type]
+                power += kind.bombard * ship.strength / kind.max_strength
+            self.bombarded.update(ship.id for ship in chosen)
+            shells[nation_id] = power
+            shooters[nation_id] = sorted((ship.id for ship in chosen), key=ship_sort_key)
+        return shells, shooters
 
     def _capture(self, region_id: str, nation: str, tick: int) -> None:
         """Apply one capture: the ``capture`` event, the new owner and, with
@@ -486,7 +546,9 @@ def run_movement_phase(state: GameState, game_map: GameMap, catalog: Catalog,
                        rng: random.Random, *,
                        out_of_supply: frozenset[str] = frozenset(),
                        tech_mult: dict[str, float] | None = None,
-                       landings: dict[str, str] | None = None
+                       landings: dict[str, str] | None = None,
+                       landing_factor: dict[str, float] | None = None,
+                       bombarders: list[Ship] | None = None
                        ) -> tuple[list[dict], set[str]]:
     """Play the movement and combat phase (section 5 step 2). Mutates
     ``state``: unit positions, strengths, orders, ``owners``, and removes
@@ -494,11 +556,13 @@ def run_movement_phase(state: GameState, game_map: GameMap, catalog: Catalog,
     including units destroyed in battle). ``out_of_supply``: the ids of the
     units that fight at ``supply_combat_mult`` (contracts 12.5).
     ``tech_mult``: unit id -> its tech multiplier (contracts 13.6).
-    ``landings``: unit id -> the region it lands on in tick 1 (15.6)."""
+    ``landings``: unit id -> the region it lands on in tick 1 (15.6).
+    ``landing_factor``: nation id -> the factor on its landing units (16.7).
+    ``bombarders``: the ships that may bombard this turn (16.6)."""
     if not state.units:
         return [], set()
     phase = _Phase(state, game_map, catalog, rng, frozenset(out_of_supply),
-                   tech_mult, landings)
+                   tech_mult, landings, landing_factor, bombarders)
     ticks = max(catalog.units[unit.type].speed for unit in state.units.values())
     for tick in range(1, ticks + 1):
         phase.run_tick(tick)

@@ -12,12 +12,17 @@ changed. ``engine/naval_phase.py`` plays the naval phase with them, and
   beachhead in supply.
 - ``plan_landing`` is the one matching of landing units to transports.
   Validation calls it on the state the leader saw, and the engine calls it
-  again on that same state, so the two can never disagree.
+  again on that same state, so the two can never disagree. A transport's
+  reach is ``tech.ship_speed`` with its nation's levels in that state.
+- Stage B (contracts 16.5, 16.6): a port is **blockaded** when every zone it
+  touches is controlled by a nation other than its owner (``blockaded``), and
+  ``bombard_ready`` lists the ships that may shell a coastal battle this turn.
 """
 
 from __future__ import annotations
 
-from .model import Catalog, GameMap, GameState, Settings, unit_sort_key
+from .model import Catalog, GameMap, GameState, Settings, Ship, ship_sort_key, unit_sort_key
+from .tech import ship_speed
 
 PORT = "port"      # the building kind ships and landings need (contracts 15.2)
 
@@ -108,6 +113,9 @@ def plan_landing(state: GameState, game_map: GameMap, catalog: Catalog, nation_i
     are tried first, then the rest, each in ship id order."""
     transports = [ship for ship in state.ships_of(nation_id)
                   if is_transport(catalog, ship.type)]
+    levels = state.nations[nation_id].tech if nation_id in state.nations else None
+    speed = {kind: ship_speed(catalog, levels, kind)
+             for kind in sorted({ship.type for ship in transports})}
     sails_to: dict[str, str] = {}          # ship id -> the zone of its passengers
     aboard: dict[str, int] = {}            # ship id -> places taken
     planned: dict[str, Landing] = {}
@@ -142,8 +150,7 @@ def plan_landing(state: GameState, game_map: GameMap, catalog: Catalog, nation_i
             if ship.id in sails_to:
                 zone = sails_to[ship.id] if sails_to[ship.id] in shore else None
             else:
-                zone = _landing_zone(game_map, ship.zone, shore,
-                                     catalog.ships[ship.type].speed)
+                zone = _landing_zone(game_map, ship.zone, shore, speed[ship.type])
             if zone is not None:
                 sails_to[ship.id] = zone
                 aboard[ship.id] = aboard.get(ship.id, 0) + 1
@@ -173,3 +180,67 @@ def _landing_zone(game_map: GameMap, start: str, shore: list[str],
                 best is None or (len(path), zone_id) < best):
             best = (len(path), zone_id)
     return None if best is None else best[1]
+
+
+# ---------------------------------------------------------------------------
+# Blockade and bombardment (stage B, contracts 16.5 and 16.6)
+# ---------------------------------------------------------------------------
+
+def blockaded(state: GameState, game_map: GameMap, catalog: Catalog, region_id: str,
+              control: dict[str, str] | None = None) -> bool:
+    """Whether the region has a port and every zone it touches is controlled
+    by a nation other than the region's owner. A region on no zone is never
+    blockaded. ``control`` is the ``sea_control`` to judge by; None means the
+    sea of ``state`` as it stands (the engine passes the sea after the naval
+    phase, contracts 16.5)."""
+    if not has_port(state, region_id):
+        return False
+    zones = game_map.zones_of(region_id)
+    if not zones:
+        return False
+    if control is None:
+        control = sea_control(state, catalog)
+    owner = state.owners.get(region_id)
+    return all(control.get(zone_id) not in (None, owner) for zone_id in zones)
+
+
+def blockaded_ports(state: GameState, game_map: GameMap, catalog: Catalog,
+                    control: dict[str, str] | None = None) -> dict[str, list[str]]:
+    """``{nation: its blockaded port regions, sorted}`` for every nation in
+    ``state.nations``, nations sorted; ``[]`` for a nation with none."""
+    if control is None:
+        control = sea_control(state, catalog)
+    found: dict[str, list[str]] = {nation_id: [] for nation_id in sorted(state.nations)}
+    for region_id in sorted(state.buildings):
+        owner = state.owners.get(region_id)
+        if owner in found and blockaded(state, game_map, catalog, region_id, control):
+            found[owner].append(region_id)
+    return found
+
+
+def has_bombardment(catalog: Catalog) -> bool:
+    """Whether any ship type can bombard (``bombard`` above 0)."""
+    return any(kind.bombard > 0 for kind in catalog.ships.values())
+
+
+def bombard_ready(state: GameState, catalog: Catalog,
+                  retreated: set[str] | frozenset[str] = frozenset()) -> list[Ship]:
+    """The ships that may bombard a land battle this turn, wherever they are
+    (contracts 16.6): a type with ``bombard`` above 0, no enemy warship in
+    their zone, and not among ``retreated`` (the ships that fell back in this
+    turn's naval phase). In ship id order. Whether one is beside a battle, and
+    has not bombarded yet, is the movement phase's to judge."""
+    warships_in: dict[str, set[str]] = {}
+    for ship in (state.ships or {}).values():
+        if is_warship(catalog, ship.type):
+            warships_in.setdefault(ship.zone, set()).add(ship.nation)
+    ready = []
+    for ship_id in sorted(state.ships or {}, key=ship_sort_key):
+        ship = state.ships[ship_id]
+        kind = catalog.ships.get(ship.type)
+        if kind is None or kind.bombard <= 0 or ship_id in retreated:
+            continue
+        if warships_in.get(ship.zone, set()) - {ship.nation}:
+            continue
+        ready.append(ship)
+    return ready

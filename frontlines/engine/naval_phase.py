@@ -22,6 +22,11 @@ Choices made where 15.6 is silent:
   second battle.
 - A nation without a port has no nearest one: it retreats to the first zone
   without enemy ships.
+
+Stage B (contracts 16.7): a ship moves ``tech.ship_speed`` zones, from its
+nation's levels in the state given (research changes them only later in the
+turn, so these are the input state's levels). Without tech, or without a level
+that adds speed, that is the catalog's speed.
 """
 
 from __future__ import annotations
@@ -39,6 +44,7 @@ from frontlines.model import (
     unit_sort_key,
 )
 from frontlines.naval import Landing, has_port, is_warship, port_zones
+from frontlines.tech import ship_speed
 
 
 def run_naval_phase(state: GameState, game_map: GameMap, catalog: Catalog,
@@ -82,7 +88,7 @@ def _move_ships(state: GameState, game_map: GameMap, catalog: Catalog,
         path = game_map.zone_path(ship.zone, goal)
         if path is None:
             continue                                   # no way there: it stays put
-        steps = path[:catalog.ships[ship.type].speed]
+        steps = path[:ship_speed(catalog, state.nations[ship.nation].tech, ship.type)]
         if len(steps) == len(path):
             ship.order = UnitOrder("hold")             # it arrives, or was there already
         if steps:

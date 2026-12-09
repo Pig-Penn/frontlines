@@ -40,7 +40,8 @@ def fresh() -> dict:
 # ---------------------------------------------------------------------------
 
 def test_the_default_catalog_has_the_contract_tech_data():
-    assert sorted(CATALOG.tech) == ["armor", "artillery", "aviation", "industry", "infantry"]
+    assert sorted(CATALOG.tech) == ["armor", "artillery", "aviation", "industry", "infantry",
+                                    "naval"]                     # naval: stage B (16.3)
     for field_id, record in CATALOG.tech.items():
         assert [(level.year, level.cost) for level in record.levels] == [
             (1925, 300), (1933, 600), (1940, 1000)], field_id
@@ -128,12 +129,12 @@ def mutate(change) -> dict:
 
 
 BAD = {
-    "requires unknown field": lambda d: d["units"]["motorized"].update(requires={"naval": 1}),
+    "requires unknown field": lambda d: d["units"]["motorized"].update(requires={"rockets": 1}),
     "requires level 0": lambda d: d["units"]["motorized"].update(requires={"infantry": 0}),
     "requires too high": lambda d: d["units"]["motorized"].update(requires={"infantry": 4}),
     "requires not a number": lambda d: d["units"]["motorized"].update(requires={"infantry": "1"}),
     "requires not an object": lambda d: d["units"]["motorized"].update(requires=["infantry"]),
-    "field unknown": lambda d: d["units"]["infantry"].update(field="naval"),
+    "field unknown": lambda d: d["units"]["infantry"].update(field="rockets"),
     "field not a string": lambda d: d["units"]["infantry"].update(field=3),
     "year fractional": lambda d: d["tech"]["fields"]["armor"]["levels"][0].update(year=1925.5),
     "year a string": lambda d: d["tech"]["fields"]["armor"]["levels"][0].update(year="1925"),
@@ -173,7 +174,8 @@ def test_a_catalog_without_tech_still_reads():
 
 def test_for_settings_keeps_the_tech_content_with_tech_on():
     kept = CATALOG.for_settings(ON)            # only the navy leaves (contracts 15.2)
-    assert kept.tech == CATALOG.tech and kept.units == CATALOG.units
+    assert kept.tech == {fid: record for fid, record in CATALOG.tech.items()
+                         if fid != "naval"} and kept.units == CATALOG.units
     assert kept.for_settings(ON) is kept
 
 

@@ -157,6 +157,26 @@ with it off no naval code runs and every step is exactly as before:
   the first of its region's zones.
 - A recon target may be a sea zone (contracts 15.7). Its ``recon`` event has
   the zone's id as ``region`` and never a ``radius``: it shows that zone alone.
+
+Naval stage B (contracts 16), navy in play only, every rule keyed off the
+run's catalog so that a stage A catalog plays as before:
+
+- A ship build of a type whose ``requires`` the nation lacks raises, as a unit
+  build does (16.4).
+- Ships move ``tech.ship_speed`` zones; a landing unit attacks at its nation's
+  ``tech.landing_mult`` (``landing_factor``, passed only for nations whose
+  factor is not the rule's) (16.7).
+- Shore bombardment (16.6): after the naval phase, ``naval.bombard_ready``
+  (ships whose type has ``bombard``, no enemy warship beside them, not among
+  the ships in this turn's ``ship_retreat`` events) goes to the movement
+  phase, which spends them battle by battle. Only when some ship type has
+  ``bombard`` above 0.
+- Port income (16.5): the sea control after the naval phase (the sea the
+  supply after movement uses) is kept and judges blockade at income; each
+  held region not cut off adds ``income * level`` of its buildings, except a
+  blockaded region's coastal buildings, before the industry bonus. The
+  ``income`` event gains ``ports`` and ``blockaded`` only when some building
+  type has ``income`` above 0.
 """
 
 from __future__ import annotations
@@ -185,6 +205,9 @@ from frontlines.model import (
 )
 from frontlines.naval import (
     Landing,
+    blockaded_ports,
+    bombard_ready,
+    has_bombardment,
     has_port,
     is_coastal,
     plan_landing,
@@ -200,12 +223,14 @@ from frontlines.tech import (
     bomb_missions,
     bomb_unit_damage,
     grant_field,
+    landing_mult,
     recon_radius,
     region_distance,
     next_price,
     pct,
     production_pct,
     requirement_unmet,
+    ship_requirement_unmet,
     unit_bonus,
     uses_tech,
 )
@@ -303,6 +328,20 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
             landings)
         events.extend(naval_events)
         extra["landings"] = going
+        if tech_on:                                                   # stage B (16.7)
+            rule = catalog.rule("landing_attack_mult")
+            factors = {nation_id: landing_mult(catalog, state.nations[nation_id].tech)
+                       for nation_id in sorted(state.nations)}
+            factors = {nation_id: factor for nation_id, factor in factors.items()
+                       if factor != rule}
+            if factors:
+                extra["landing_factor"] = factors
+        if has_bombardment(catalog):                                  # stage B (16.6)
+            retreated = {ship_id for event in naval_events
+                         if event["type"] == "ship_retreat" for ship_id in event["ships"]}
+            ready = bombard_ready(new, catalog, retreated)
+            if ready:
+                extra["bombarders"] = ready
     if supply:                                                        # step 2
         movement_events, fought = run_movement_phase(
             new, game_map, catalog, rng, out_of_supply=combat_set, **extra)
@@ -316,6 +355,9 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
     # and income alike.
     end_cut: dict[str, set[str]] = {}
     stranded: frozenset[str] = frozenset()
+    # Blockade at income is judged on this sea, the one after the naval phase
+    # (ships do not move in the movement phase), not on ships built later.
+    sea_after = sea_control(new, catalog) if navy else None
     if supply:
         end_cut = {nation_id: set(regions) for nation_id, regions
                    in cut_off_all(new, game_map, catalog).items()}
@@ -339,7 +381,7 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
             nation_id: set(regions) for nation_id, regions
             in cut_off_all(new, game_map, catalog).items()}, events)
     _collect_income(new, game_map, catalog, economy, resources, events,  # step 5
-                    end_cut, tech_on)
+                    end_cut, tech_on, sea_after)
     new_turn = state.turn + 1
     if tech_on:                                                       # research
         _research_step(new, catalog, rng_for(settings.seed, new_turn, "research"),
@@ -440,7 +482,8 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                 raise ValueError(
                     f"'{nation_id}' ordered a {unit_type} in '{region_id}', which is cut "
                     f"off from its capital")
-            unmet = None if is_ship else requirement_unmet(catalog, nation.tech, unit_type)
+            unmet = (ship_requirement_unmet if is_ship else requirement_unmet)(
+                catalog, nation.tech, unit_type)
             if unmet is not None:
                 raise ValueError(
                     f"'{nation_id}' ordered a {unit_type}, which needs {unmet[0]} "
@@ -1075,10 +1118,16 @@ def _advance_construction(state: GameState, events: list[dict],
 def _collect_income(state: GameState, game_map: GameMap, catalog: Catalog,
                     economy: bool, resources: bool, events: list[dict],
                     end_cut: dict[str, set[str]] | None = None,
-                    tech_on: bool = False) -> None:
+                    tech_on: bool = False,
+                    sea: dict[str, str] | None = None) -> None:
     """With supply in play (``end_cut``) regions cut off after movement pay
-    nothing (contracts 12.5 step 8)."""
+    nothing (contracts 12.5 step 8). With navy in play (``sea``, the control
+    of the sea after the naval phase) buildings with ``income`` pay it per
+    level, except a blockaded region's coastal buildings (contracts 16.5)."""
     end_cut = end_cut or {}
+    paying = (economy and sea is not None and state.ships is not None
+              and any(kind.income > 0 for kind in catalog.buildings.values()))
+    blocked = blockaded_ports(state, game_map, catalog, sea) if paying else {}
     for nation_id in sorted(state.nations):
         cut = end_cut.get(nation_id, set())
         held = [region_id for region_id in sorted(state.owners)
@@ -1092,6 +1141,19 @@ def _collect_income(state: GameState, game_map: GameMap, catalog: Catalog,
             # Factories add points; every held region yields men (10.6 step 7).
             amount += sum(factory_production(catalog, state.buildings.get(region_id, {}))
                           for region_id in held)
+            ports = 0
+            if paying:
+                # Port income (16.5), before the industry bonus.
+                shut = set(blocked.get(nation_id, []))
+                for region_id in held:
+                    for kind, level in sorted(state.buildings.get(region_id, {}).items()):
+                        building = catalog.buildings.get(kind)
+                        if building is None or building.income <= 0:
+                            continue
+                        if building.coastal and region_id in shut:
+                            continue
+                        ports += building.income * level
+                amount += ports
             men = sum(int(region_manpower(game_map, catalog, region_id))
                       for region_id in held)
             if tech_on:
@@ -1099,6 +1161,9 @@ def _collect_income(state: GameState, game_map: GameMap, catalog: Catalog,
                 amount = amount * production_pct(catalog, nation.tech) // 100
             event["amount"] = amount
             event["manpower"] = men
+            if paying:
+                event["ports"] = ports
+                event["blockaded"] = list(blocked.get(nation_id, []))
             nation.manpower = (nation.manpower or 0) + men
             nation.manpower_income = men
             if resources:

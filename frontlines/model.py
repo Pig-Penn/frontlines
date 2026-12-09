@@ -138,13 +138,19 @@ TECH_RULE_DEFAULTS = {
 NAVAL_RULE_DEFAULTS = {
     "landing_attack_mult": 0.5,
     "ship_recovery": 2.0,
+    # Stage B (contracts 16.3): a whole number of 0 or more
+    "bombard_max_ships": 2,
 }
+
+# The tech field the naval step's stage B adds (contracts 16.3). It goes with
+# the ships when navy is not in play.
+NAVAL_FIELD = "naval"
 
 BUILDING_CAPTURE_MODES = ("destroy", "lose_level", "keep")
 _BUILDING_KEYS = frozenset((
     "name", "cost", "build_turns", "max_level", "on_capture",
     "production_per_level", "defense_mult_per_level", "oil", "steel",
-    "coastal",
+    "coastal", "income",
 ))
 
 _UNIT_ID = re.compile(r"u([0-9]+)")
@@ -941,6 +947,7 @@ class BuildingType:
     oil: int = 0                          # phase 4 stage B: oil one construction costs
     steel: int = 0
     coastal: bool = False                 # naval step: only in a region on a zone's coast
+    income: int = 0                       # naval stage B: points a turn per level, navy in play
 
     def to_dict(self) -> dict:
         """The catalog record. The id is the key it is stored under."""
@@ -961,6 +968,8 @@ class BuildingType:
             data["steel"] = self.steel
         if self.coastal:
             data["coastal"] = True
+        if self.income:
+            data["income"] = self.income
         return data
 
     @classmethod
@@ -993,12 +1002,13 @@ class BuildingType:
             oil=_int(data.get("oil", 0), f"{what} oil", 0),
             steel=_int(data.get("steel", 0), f"{what} steel", 0),
             coastal=_bool(data.get("coastal", False), f"{what} coastal"),
+            income=_int(data.get("income", 0), f"{what} income", 0),
         )
 
 
 _SHIP_KEYS = frozenset((
     "name", "cost", "manpower", "oil", "steel", "build_turns", "attack",
-    "max_strength", "speed", "carries", "starting"))
+    "max_strength", "speed", "carries", "starting", "bombard", "requires"))
 
 
 @dataclass
@@ -1017,6 +1027,8 @@ class ShipType:
     speed: int                         # zones a turn
     carries: int = 0                   # units it can land
     starting: int = 0                  # how many each nation starts with
+    bombard: float = 0.0               # stage B: power added to a coastal land battle
+    requires: dict[str, int] | None = None   # stage B: tech levels needed to build it
 
     def to_dict(self) -> dict:
         """The catalog record. The id is the key it is stored under."""
@@ -1035,6 +1047,10 @@ class ShipType:
             data["carries"] = self.carries
         if self.starting:
             data["starting"] = self.starting
+        if self.bombard != 0.0:
+            data["bombard"] = self.bombard
+        if self.requires:
+            data["requires"] = dict(self.requires)
         return data
 
     @classmethod
@@ -1047,6 +1063,11 @@ class ShipType:
         max_strength = _num(_get(data, "max_strength", what), f"{what} max_strength")
         if max_strength <= 0:
             raise ValueError(f"{what} max_strength must be above 0, got {max_strength}")
+        requires = {
+            _str(key, f"{what} requires key"): _int(value, f"{what} requires.{key}", 1)
+            for key, value in _obj({} if data.get("requires") is None else data["requires"],
+                                   f"{what} requires").items()
+        }
         return cls(
             id=ship_id,
             name=_str(_get(data, "name", what), f"{what} name"),
@@ -1060,12 +1081,15 @@ class ShipType:
             speed=_int(_get(data, "speed", what), f"{what} speed", 1),
             carries=_int(data.get("carries", 0), f"{what} carries", 0),
             starting=_int(data.get("starting", 0), f"{what} starting", 0),
+            bombard=_num(data.get("bombard", 0.0), f"{what} bombard", 0),
+            requires=requires or None,         # an empty object is the same as none
         )
 
 
 _TECH_LEVEL_KEYS = frozenset((
     "year", "cost", "unit_bonus", "production_bonus", "factory_max_level",
-    "recon_radius_bonus", "bomb_missions", "bomb_unit_damage"))
+    "recon_radius_bonus", "bomb_missions", "bomb_unit_damage",
+    "ship_speed_bonus", "landing_attack_bonus"))
 
 
 @dataclass
@@ -1078,6 +1102,8 @@ class TechLevel:
     recon_radius_bonus: int = 0   # stage B: added to the recon radius
     bomb_missions: int = 0        # stage B: bombing missions a turn this level adds
     bomb_unit_damage: float = 0.0 # stage B: strength a bomb takes from each unit
+    ship_speed_bonus: int = 0     # naval stage B: added to every ship's speed
+    landing_attack_bonus: float = 0.0  # naval stage B: added to landing_attack_mult
 
     def to_dict(self) -> dict:
         data: dict = {"year": self.year, "cost": self.cost}
@@ -1093,6 +1119,10 @@ class TechLevel:
             data["bomb_missions"] = self.bomb_missions
         if self.bomb_unit_damage != 0.0:
             data["bomb_unit_damage"] = self.bomb_unit_damage
+        if self.ship_speed_bonus != 0:
+            data["ship_speed_bonus"] = self.ship_speed_bonus
+        if self.landing_attack_bonus != 0.0:
+            data["landing_attack_bonus"] = self.landing_attack_bonus
         return data
 
     @classmethod
@@ -1115,6 +1145,10 @@ class TechLevel:
                 data.get("bomb_missions", 0), f"{what} bomb_missions", 0),
             bomb_unit_damage=_num(
                 data.get("bomb_unit_damage", 0.0), f"{what} bomb_unit_damage", 0),
+            ship_speed_bonus=_int(
+                data.get("ship_speed_bonus", 0), f"{what} ship_speed_bonus", 0),
+            landing_attack_bonus=_num(
+                data.get("landing_attack_bonus", 0.0), f"{what} landing_attack_bonus", 0),
         )
 
 
@@ -1184,14 +1218,19 @@ class Catalog:
             self.tech
             or any(unit.requires or unit.tech_field is not None
                    for unit in self.units.values())
+            or any(ship.requires for ship in self.ships.values())
             or any(key in self.rules for key in TECH_RULE_DEFAULTS))
 
     def has_navy_content(self) -> bool:
         """Whether this catalog holds anything the naval step added (15.2)."""
         return bool(
             self.ships
-            or any(building.coastal for building in self.buildings.values())
-            or any(key in self.rules for key in NAVAL_RULE_DEFAULTS))
+            or any(building.coastal or building.income
+                   for building in self.buildings.values())
+            or any(key in self.rules for key in NAVAL_RULE_DEFAULTS)
+            or NAVAL_FIELD in self.tech
+            or any(level.ship_speed_bonus or level.landing_attack_bonus
+                   for tech_field in self.tech.values() for level in tech_field.levels))
 
     def for_settings(self, settings: "Settings") -> "Catalog":
         """The catalog a game with these settings plays by (contracts 13.2,
@@ -1213,19 +1252,28 @@ class Catalog:
         buildings = {bid: replace(building) for bid, building in self.buildings.items()}
         tech = {fid: replace(tech_field, levels=[replace(level) for level in tech_field.levels])
                 for fid, tech_field in self.tech.items()}
-        ships = {sid: replace(ship) for sid, ship in self.ships.items()}
+        ships = {sid: replace(ship, requires=None if ship.requires is None
+                              else dict(ship.requires))
+                 for sid, ship in self.ships.items()}
         if no_tech:
             units = {uid: replace(unit, tech_field=None)
                      for uid, unit in units.items() if not unit.requires}
             rules = {key: value for key, value in rules.items()
                      if key not in TECH_RULE_DEFAULTS}
             tech = {}
+            # Stage B (16.3): a ship that needs tech goes, as such a unit does.
+            ships = {sid: ship for sid, ship in ships.items() if not ship.requires}
         if no_navy:
-            buildings = {bid: building for bid, building in buildings.items()
-                         if not building.coastal}
+            # The naval field and every naval bonus go with the ships (16.3).
+            buildings = {bid: replace(building, income=0)
+                         for bid, building in buildings.items() if not building.coastal}
             rules = {key: value for key, value in rules.items()
                      if key not in NAVAL_RULE_DEFAULTS}
             ships = {}
+            tech = {fid: replace(tech_field, levels=[
+                        replace(level, ship_speed_bonus=0, landing_attack_bonus=0.0)
+                        for level in tech_field.levels])
+                    for fid, tech_field in tech.items() if fid != NAVAL_FIELD}
         return Catalog(
             units=units,
             terrain={tid: replace(terrain) for tid, terrain in self.terrain.items()},
@@ -1308,6 +1356,8 @@ class Catalog:
         for key in NAVAL_RULE_DEFAULTS:
             if key in rules:
                 _num(rules[key], f"rule '{key}'", 0)
+        if "bombard_max_ships" in rules:
+            _int(rules["bombard_max_ships"], "rule 'bombard_max_ships'", 0)
         if "research_grant" in rules:
             _int(rules["research_grant"], "rule 'research_grant'", 0)
         raw_buildings = _obj(data.get("buildings", {}), "catalog buildings")
@@ -1343,6 +1393,14 @@ class Catalog:
                 raise ValueError(
                     f"ship type '{sid}' has the id of a unit type; one id cannot "
                     f"name both")
+            what = f"ship type '{sid}'"
+            for fid in sorted(ships[sid].requires or {}):
+                if fid not in tech:
+                    raise ValueError(f"{what} requires unknown tech field '{fid}'")
+                if ships[sid].requires[fid] > len(tech[fid].levels):
+                    raise ValueError(
+                        f"{what} requires {fid} level {ships[sid].requires[fid]}, but "
+                        f"the field has {len(tech[fid].levels)} levels")
         return cls(units=units, terrain=terrain, rules=rules, buildings=buildings,
                    tech=tech, ships=ships)
 

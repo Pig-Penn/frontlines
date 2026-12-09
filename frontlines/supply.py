@@ -17,7 +17,9 @@ regions are also joined by the **open sea**, the zones the enemy does not
 control that can be reached, through such zones, from a zone touching a port in
 a region already joined. An own region on an open zone joins, with its whole
 land group, when it has a port or the nation has a transport in that zone. What
-joins can open more sea, so this repeats until nothing is added. Which ships
+joins can open more sea, so this repeats until nothing is added. An own
+**island** (a region without land neighbours, stage B, contracts 16.2) joins
+when it touches an open zone, with no port or transport needed. Which ships
 are warships and transports is in the catalog, so with ``ships`` every function
 here needs its ``catalog`` argument; without ships it is ignored.
 
@@ -99,8 +101,10 @@ def _join_by_sea(state: GameState, game_map: GameMap, nation_id: str,
         for region_id in outside:
             if region_id in reached:
                 continue
+            # An island needs neither a port nor a transport (contracts 16.2).
+            anchored = has_port(state, region_id) or game_map.is_island(region_id)
             if any(region_id in zones[zone_id].coast
-                   and (zone_id in served or has_port(state, region_id))
+                   and (anchored or zone_id in served)
                    for zone_id in sorted(open_sea)):
                 _join_land_group(state, game_map, nation_id, region_id, reached)
                 joined = True

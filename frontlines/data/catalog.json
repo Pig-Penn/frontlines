@@ -21,6 +21,7 @@
    "build_turns": 3,
    "coastal": true,
    "cost": 30,
+   "income": 3,
    "max_level": 1,
    "name": "Port",
    "on_capture": "keep",
@@ -39,6 +40,7 @@
   "battle_rounds": 4,
   "bomb_cost": 15,
   "bomb_range": 3,
+  "bombard_max_ships": 2,
   "break_threshold": 0.5,
   "damage_scale": 0.35,
   "doc_max_chars": 2000,
@@ -73,6 +75,7 @@
  "ships": {
   "battleship": {
    "attack": 14,
+   "bombard": 6.0,
    "build_turns": 5,
    "cost": 60,
    "manpower": 8,
@@ -81,6 +84,20 @@
    "oil": 3,
    "speed": 2,
    "steel": 6
+  },
+  "cruiser": {
+   "attack": 9,
+   "build_turns": 3,
+   "cost": 35,
+   "manpower": 6,
+   "max_strength": 16,
+   "name": "Cruiser",
+   "oil": 2,
+   "requires": {
+    "naval": 1
+   },
+   "speed": 2,
+   "steel": 4
   },
   "destroyer": {
    "attack": 5,
@@ -203,6 +220,25 @@
      }
     ],
     "name": "Infantry"
+   },
+   "naval": {
+    "levels": [
+     {
+      "cost": 300,
+      "year": 1925
+     },
+     {
+      "cost": 600,
+      "ship_speed_bonus": 1,
+      "year": 1933
+     },
+     {
+      "cost": 1000,
+      "landing_attack_bonus": 0.25,
+      "year": 1940
+     }
+    ],
+    "name": "Naval"
    }
   }
  },

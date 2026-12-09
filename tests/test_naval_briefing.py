@@ -541,8 +541,9 @@ def test_the_ollama_leader_sends_the_naval_schema():
         leader = OllamaLeader(MODEL, A, host=fake.host)
         assert leader.request(first(*scene(memory=False)), 8192)["format"] == orders_schema(
             True, True, FIELDS, True)
+        # Without navy the naval field leaves with the ships (16.3).
         assert leader.request(first(*scene(navy=False, memory=False)), 8192)[
-            "format"] == orders_schema(True, True, FIELDS)
+            "format"] == orders_schema(True, True, tuple(f for f in FIELDS if f != "naval"))
     finally:
         fake.stop()
 

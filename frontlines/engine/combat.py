@@ -30,6 +30,13 @@ float it was before phase 5.
 Landings (contracts 15.6 step 3): in an assault, each attacker whose id is in
 ``landing`` came by sea and has its term multiplied by ``landing_attack_mult``,
 where the river factor is. The default empty set changes nothing.
+
+Naval stage B (contracts 16.6, 16.7): ``landing_factor`` (nation id -> factor)
+replaces ``landing_attack_mult`` for that nation's landing units; a nation not
+in it uses the rule. ``bombard`` (nation id -> power) is added to that side's
+power every round of an assault, after the flank, terrain and fort multipliers
+and before the random factor. Clashes ignore it. With either None or empty,
+every float is what it was before stage B.
 """
 
 from __future__ import annotations
@@ -68,7 +75,8 @@ def _power(units: list[Unit], catalog: Catalog, region: Region, kind: str,
            fort_mult: float = 1.0,
            out_of_supply: frozenset[str] = frozenset(),
            tech_mult: dict[str, float] | None = None,
-           landing: frozenset[str] = frozenset()) -> float:
+           landing: frozenset[str] = frozenset(),
+           landing_factor: dict[str, float] | None = None) -> float:
     rules = catalog.rules
     power = 0.0
     for unit in _living(units):
@@ -83,7 +91,10 @@ def _power(units: list[Unit], catalog: Catalog, region: Region, kind: str,
                 # is computed exactly as before rivers existed.
                 term *= catalog.rule("river_attack_mult")
             if unit.id in landing:
-                term *= catalog.rule("landing_attack_mult")
+                if landing_factor and unit.nation in landing_factor:
+                    term *= landing_factor[unit.nation]        # stage B (16.7)
+                else:
+                    term *= catalog.rule("landing_attack_mult")
         else:
             term = unit_type.defense * frac
         if tech_mult and unit.id in tech_mult:
@@ -158,7 +169,10 @@ def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
                    fort_mult: float = 1.0,
                    out_of_supply: frozenset[str] = frozenset(),
                    tech_mult: dict[str, float] | None = None,
-                   landing: frozenset[str] = frozenset()) -> BattleResult:
+                   landing: frozenset[str] = frozenset(),
+                   *,
+                   landing_factor: dict[str, float] | None = None,
+                   bombard: dict[str, float] | None = None) -> BattleResult:
     """Fight one battle (section 5.2). Mutates unit strengths only.
 
     For a clash, ``attackers`` is the side whose nation id sorts first and
@@ -172,7 +186,9 @@ def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
     or a clash. ``tech_mult`` maps unit ids to a multiplier on their term
     (contracts 13.6). ``landing`` holds the ids of attacking units that came
     by sea, whose term is multiplied by ``landing_attack_mult`` in an assault
-    (contracts 15.6).
+    (contracts 15.6), or by its nation's entry in ``landing_factor`` (16.7).
+    ``bombard`` maps a nation id to the power its ships add to its side each
+    round of an assault (16.6); it is ignored in a clash.
     """
     if kind not in ("assault", "clash"):
         raise ValueError(f"battle kind must be 'assault' or 'clash', got {kind!r}")
@@ -182,6 +198,14 @@ def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
     threshold = rules["break_threshold"]
     spread = rules["random_spread"]
     scale = rules["damage_scale"]
+
+    # Shore bombardment (16.6): assaults only, a fixed power each round.
+    attacker_shells = defender_shells = None
+    if bombard and kind == "assault":
+        if attackers and attackers[0].nation in bombard:
+            attacker_shells = bombard[attackers[0].nation]
+        if defenders and defenders[0].nation in bombard:
+            defender_shells = bombard[defenders[0].nation]
 
     start = {unit.id: unit.strength for unit in attackers + defenders}
     attacker_start = _total(attackers)
@@ -195,10 +219,15 @@ def resolve_battle(attackers: list[Unit], defenders: list[Unit], region: Region,
         attacker_power = _power(attackers, catalog, region, kind, True, origin_count,
                                 river_crossers if kind == "assault" else frozenset(),
                                 out_of_supply=out_of_supply, tech_mult=tech_mult,
-                                landing=landing)
+                                landing=landing, landing_factor=landing_factor)
         defender_power = _power(defenders, catalog, region, kind, False, origin_count,
                                 fort_mult=fort_mult if kind == "assault" else 1.0,
                                 out_of_supply=out_of_supply, tech_mult=tech_mult)
+        # Added only when present, so every other battle's floats are unchanged.
+        if attacker_shells is not None:
+            attacker_power += attacker_shells
+        if defender_shells is not None:
+            defender_power += defender_shells
         attacker_factor = rng.uniform(1 - spread, 1 + spread)
         defender_factor = rng.uniform(1 - spread, 1 + spread)
         _apply_damage(defenders, attacker_power * scale * attacker_factor)

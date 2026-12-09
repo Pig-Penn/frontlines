@@ -172,3 +172,34 @@ def region_distance(game_map: GameMap, sources: set[str], target: str) -> int | 
                 following.append(neighbor)
         frontier = following
     return None
+
+
+# ---------------------------------------------------------------------------
+# Naval step stage B: naval technology (docs/contracts.md 16.3)
+# ---------------------------------------------------------------------------
+
+def ship_speed(catalog: Catalog, tech: dict[str, TechState] | None, ship_type: str) -> int:
+    """Zones a turn: the ship type's catalog ``speed`` plus ``ship_speed_bonus``
+    of every level reached (the catalog speed with no tech)."""
+    return catalog.ships[ship_type].speed + sum(
+        level.ship_speed_bonus for level in _reached(catalog, tech))
+
+
+def landing_mult(catalog: Catalog, tech: dict[str, TechState] | None) -> float:
+    """The factor on a landing unit's attack term: the rule
+    ``landing_attack_mult`` plus ``landing_attack_bonus`` of every level
+    reached. Without a bonus it is the rule itself, the same float."""
+    rule = catalog.rule("landing_attack_mult")
+    bonus = sum(level.landing_attack_bonus for level in _reached(catalog, tech))
+    return rule + bonus if bonus else rule
+
+
+def ship_requirement_unmet(catalog: Catalog, tech: dict[str, TechState] | None,
+                           ship_type: str) -> tuple[str, int] | None:
+    """As ``requirement_unmet``, for a ship type: the first ``(field, level)``
+    of its ``requires``, in sorted field order, that the nation lacks."""
+    requires = catalog.ships[ship_type].requires or {}
+    for field_id in sorted(requires):
+        if _level_of(tech, field_id) < requires[field_id]:
+            return field_id, requires[field_id]
+    return None

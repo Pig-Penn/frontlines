@@ -100,7 +100,9 @@ def test_the_bomb_rules_are_tech_rules_and_leave_with_tech():
     stripped = FULL.for_settings(Settings(seed=1, economy=True))
     assert "bomb_cost" not in stripped.rules and "bomb_range" not in stripped.rules
     assert "aviation" not in stripped.tech
-    assert FULL.for_settings(TECH).tech == FULL.tech       # only the navy leaves (15.2)
+    # Only the navy leaves (15.2), and with it the naval field (16.3).
+    assert FULL.for_settings(TECH).tech == {
+        fid: record for fid, record in FULL.tech.items() if fid != "naval"}
     data = load_default_catalog().to_dict()
     data["rules"]["bomb_range"] = -1
     with pytest.raises(ValueError):

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from frontlines import cli
+from frontlines import cli, mapgen
 from frontlines.cli import main
 from frontlines.engine.resolve import resolve_turn
 from frontlines.mapgen import generate_map
@@ -81,7 +81,8 @@ def test_the_shipped_ships_port_and_rules():
              for sid, s in FULL.ships.items()}
     assert table == {"destroyer": (20, 4, 1, 2, 2, 5, 10, 2, 0, 2),
                      "battleship": (60, 8, 3, 6, 5, 14, 25, 2, 0, 0),
-                     "transport": (15, 2, 1, 1, 2, 0, 6, 2, 2, 1)}
+                     "transport": (15, 2, 1, 1, 2, 0, 6, 2, 2, 1),
+                     "cruiser": (35, 6, 2, 4, 3, 9, 16, 2, 0, 0)}         # stage B (16.3)
     port = FULL.buildings["port"]
     assert (port.cost, port.steel, port.build_turns, port.max_level, port.on_capture,
             port.coastal) == (30, 2, 3, 1, "keep", True)
@@ -130,7 +131,9 @@ def test_for_settings_strips_tech_and_navy_independently():
     assert written(FULL.for_settings(replace(NAVYTECH, supply=False))) == PHASE5
     assert written(FULL.for_settings(SUPPLY)) == PHASE4
     navy_only = FULL.for_settings(NAVY)
-    assert navy_only.ships == FULL.ships and "port" in navy_only.buildings
+    # Without tech the cruiser, which needs naval 1, goes too (16.3).
+    assert navy_only.ships == {sid: ship for sid, ship in FULL.ships.items()
+                               if sid != "cruiser"} and "port" in navy_only.buildings
     assert navy_only.tech == {} and sorted(navy_only.units) == [
         "artillery", "cavalry", "infantry", "tank"]
     assert all(key in navy_only.rules for key in NAVAL_RULE_DEFAULTS)
@@ -333,12 +336,30 @@ def test_zones_without_navy_are_ignored():
     assert "ships" not in with_zones.to_dict() and with_zones.buildings == {}
 
 
-@pytest.mark.parametrize("seed", range(1, 7))
+@pytest.mark.parametrize("seed", [*range(1, 7), 8, 23])
 def test_a_generated_map_starts_with_everything_in_supply(seed):
+    """Everything starts in supply, except an island the enemy's starting fleet
+    shuts off: one whose every way by sea from its owner's port passes a zone
+    the enemy controls (16.2 allows it). Seeds 8 and 23 have one."""
     game_map = generate_map(seed, 30, geography=True, economy=True, navy=True)
     state = initial_state(game_map, FULL, replace(NAVYTECH, seed=seed))
-    assert state.cut_off == {nation.id: [] for nation in sorted(
-        game_map.nations, key=lambda nation: nation.id)}
+    control = sea_control(state, FULL)
+    shut_off = []
+    for nation_id, regions in state.cut_off.items():
+        open_sea = {zone_id for zone_id in game_map.sea_zones
+                    if control.get(zone_id) in (None, nation_id)}
+        reached = port_zones(state, game_map, nation_id) & open_sea
+        frontier = sorted(reached)
+        while frontier:
+            for neighbor in game_map.sea_zones[frontier.pop()].neighbors:
+                if neighbor in open_sea and neighbor not in reached:
+                    reached.add(neighbor)
+                    frontier.append(neighbor)
+        for region_id in regions:
+            assert game_map.is_island(region_id), region_id
+            assert reached.isdisjoint(game_map.zones_of(region_id)), region_id
+            shut_off.append(region_id)
+    assert bool(shut_off) == (seed in (8, 23))
     assert len(state.ships) == 6
     ports = sorted(rid for rid in state.buildings if has_port(state, rid))
     assert len(ports) == 2 and all(game_map.regions[rid].city for rid in ports)
@@ -420,7 +441,9 @@ def test_navy_stays_off_and_unnamed_where_it_cannot_be(tmp_path, capsys, navy_de
     assert "no navy" not in capsys.readouterr().out
 
 
-def test_a_map_file_with_zones(tmp_path, capsys, navy_default):
+def test_a_map_file_with_zones(tmp_path, capsys, navy_default, monkeypatch):
+    # A map with islands needs navy (16.1), so this one has zones and no islands.
+    monkeypatch.setattr(mapgen, "island_count", lambda regions: 0)
     path = tmp_path / "m.json"
     path.write_text(json.dumps(generate_map(5, 12, geography=True, economy=True,
                                             navy=True).to_dict()), encoding="utf-8")
