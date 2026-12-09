@@ -3391,7 +3391,7 @@ class GameMap:
   and the list is not empty, polygons have at least 3 points, and the zones are
   one connected graph.
 - **Generator.** `generate_map(..., navy: bool = False)`. With `navy` and
-  `geography` the same map gains zones and nothing else changes: every random
+  `geography` the map gains zones (and, since stage B, islands: 16.1): every random
   draw for zones comes from its own `random.Random(f"mapgen-sea:{seed}:{regions}")`,
   as the deposits do. `navy` without `geography` gives no zones.
   - The zones partition the sea cells joined to the map's edge. A patch of sea
@@ -3780,3 +3780,264 @@ would cut.
   `ships`. The `move` events of units that land are not drawn or listed, since the
   `landing` events (one per ship) already say it. In a belief view the event log
   still tells the true story, as on land.
+
+## 16. Naval step stage B: islands, port income, blockade, bombardment, naval technology
+
+Plan choices 8, 10 and 11 of `docs/naval-plan.md`, all defaults, approved
+2026-12-08; the handoff is section 4 of that plan. Where the plan and this
+section differ, this section holds. Everything here happens only with navy in
+play (15), and every rule keys off data in the run's own `map.json` and
+`catalog.json`, with neutral defaults in code. So a game with navy off is
+phase 5's byte for byte (`tools/naval/baseline.py`), and a game begun in stage
+A (no islands on its map, no `income` on its port, no `bombard` on its ships,
+no `naval` field) resumes, briefs and views exactly as before.
+
+An **island** is a region with no neighbours (`Region.neighbors` empty). Only a
+map with sea zones may have one.
+
+### 16.1 Map and generator
+
+- **`validate()`.** Without zones, unchanged: the land must be one connected
+  graph and no region may lack neighbours. With zones, the land need not be
+  connected: the graph of regions (by `neighbors`), zones (by `neighbors`) and
+  the links between a zone and each region of its `coast` must be one connected
+  graph. `validate()` refuses a capital that is an island; the generator also
+  never makes an island a city.
+- `GameMap.is_island(region_id) -> bool` and `GameMap.islands() -> list[str]`
+  (sorted).
+- **Generator.** With `navy` and `geography`, `generate_map(seed, n, ...)` makes
+  `k = island_count(n)` islands, `k/2` for each nation:
+  `island_count(n)` is 0 for n below 12, 2 for 12 to 23 and 4 from 24 on. It
+  is a module function so a playtest arm can replace it. Then:
+  1. The **mainland** is exactly the map `generate_map(seed, n - k,
+     geography=True, economy=economy)` gives (land, ids, names, terrain,
+     rivers, features, cities, capitals, the split, resources, deposits), drawn
+     with the same random strings. With `k` 0 the map is stage A's.
+  2. The **islands** are drawn from their own
+     `random.Random(f"mapgen-isle:{seed}:{n}")`, on cells of the sea joined to
+     the map's edge. An island's polygon is its cell scaled by 0.6 about the
+     cell's centroid (so it touches neither the land nor the frame), its
+     `center` that centroid. No two island cells are neighbours. A nation's
+     islands are nearer (centre to nearest region centre) to its own regions
+     than to the enemy's. The rest of the choice (deep water first, spacing)
+     is the part's, recorded in 16.10.
+  3. Island regions get the next ids after the mainland's (same format), names
+     unused anywhere on the map, terrain from the generator's elevation and
+     moisture fields at the centre as for any region (never mountains), no
+     city, the capacity and `production` of an ordinary non-city region, and
+     with economy `manpower` 1 and **one deposit**: a nation's first island
+     (by id) 1 oil, its second 1 steel. With `k` 4 on 30 regions each nation
+     then has as many deposits as on the 30-region map without navy.
+  4. The **zones** are made as in 15.1 from `mapgen-sea`, with island cells
+     still counted as sea cells of their zone. An island is on the coast of
+     its cell's zone and of the zone of every sea cell next to its cell.
+  5. If islands cannot be placed, the attempt fails and the next attempt
+     string is used (as for any failed attempt).
+- `mapgen` on the command line writes islands whenever it writes zones.
+- **Setup.** `setup.initial_state` raises `ValueError` ("this map has islands;
+  it needs navy") for a map with islands when navy is not in play. No starting
+  unit goes on an island (`default_placements` skips islands; a map's own
+  `starting_units` may still place one). `starting_port` never picks an island.
+
+### 16.2 Islands in the rules
+
+- **Supply** (15.6 step 4, amended for islands only): an own island that is not
+  yet connected joins when it touches an open zone; it needs no port and no
+  transport. Everything else in 15.6 step 4 is unchanged. So an island is in
+  supply unless the enemy controls every zone that joins it to a supplied port.
+  (Without this, a port-less island would be cut off from turn 1, earn nothing
+  and never finish a port, since a cut-off region's construction waits: 12.5.)
+- **Movement.** Nothing reaches an island or leaves it by land. A unit reaches
+  one only by `land` (15.5), and leaves only by `land` from a port built on it.
+  A beaten defender on an island has nowhere to go and is destroyed
+  (`no_retreat`), as anywhere without a retreat.
+- **Region steps.** `tech.region_distance`, recon coverage, sight by
+  neighbours and the scripted leaders' land paths count only land steps: an
+  island is out of bombing range of every other region and of no region's
+  recon radius, and sees only itself. A recon mission aimed at an island shows
+  that island. Nothing that measures land steps may raise for an island: it
+  gets None or "unreachable".
+- The turn-0 state is computed as for any region: an island beside an enemy
+  fleet may start cut off.
+
+### 16.3 Catalog
+
+```python
+@dataclass
+class BuildingType:
+    ...
+    income: int = 0                    # points a turn per level, navy in play
+
+@dataclass
+class ShipType:
+    ...
+    bombard: float = 0.0               # power added to a coastal land battle
+    requires: dict[str, int] | None = None   # tech levels needed to build it
+
+@dataclass
+class TechLevel:
+    ...
+    ship_speed_bonus: int = 0          # added to every ship's speed
+    landing_attack_bonus: float = 0.0  # added to landing_attack_mult
+```
+
+- `port` gains `income` 3. `battleship` gains `bombard` 6.0.
+- New ship type `cruiser` (Cruiser): cost 35, men 6, oil 2, steel 4, build
+  turns 3, attack 9, max strength 16, speed 2, carries 0, starting 0,
+  `requires` `{"naval": 1}`, bombard 0.
+- New rule in `NAVAL_RULE_DEFAULTS`: `bombard_max_ships` 2 (a whole number of 0
+  or more). It matters only where some ship has `bombard` above 0.
+- New tech field `naval` ("Naval"), years 1925, 1933 and 1940, costs 300, 600
+  and 1,000: level 1 nothing but the cruiser (unlocked by its `requires`),
+  level 2 `ship_speed_bonus` 1, level 3 `landing_attack_bonus` 0.25 (landings
+  attack at x0.75).
+- `to_dict` writes each new key only when it is not its default. `from_dict`
+  validates them as their neighbours are validated (a ship's `requires` as a
+  unit's: known field, level in range).
+- `Catalog.for_settings`: with navy not in play the `naval` field goes with the
+  ships, and `bombard_max_ships` with the naval rules; with tech not in play
+  every ship with `requires` goes, the `naval` field goes with the others, and
+  `requires` is cleared on the rest, as for units. A tech game without navy is
+  still `tests/fixtures/catalog_phase5.json`; a navy game without tech has no
+  cruiser.
+- `tech.py` gains:
+
+```python
+def ship_speed(catalog: Catalog, tech: dict[str, TechState] | None, ship_type: str) -> int: ...
+    # catalog.ships[ship_type].speed + the sum of ship_speed_bonus over the levels reached.
+def landing_mult(catalog: Catalog, tech: dict[str, TechState] | None) -> float: ...
+    # rule landing_attack_mult + the sum of landing_attack_bonus over the levels reached.
+def ship_requirement_unmet(catalog: Catalog, tech: dict[str, TechState] | None,
+                           ship_type: str) -> tuple[str, int] | None: ...
+    # As requirement_unmet, for a ship type.
+```
+
+  Every reader of a ship's speed uses `ship_speed` with its nation's levels in
+  the state the reader works on: the naval phase's moves, `plan_landing`
+  (validation and engine alike), the briefing's `reach` and `targets`, and the
+  scripted leaders. With no tech it is the catalog speed.
+
+### 16.4 Orders
+
+- A ship build of a type with `requires` the nation lacks is rejected as a unit
+  build is: "cruiser needs naval 1 (you have naval 0)".
+- The `naval` field joins `research` like any field (the schema lists the
+  catalog's field ids).
+- Nothing else changes: there is no bombardment or blockade order. Bombardment
+  comes from where battleships stand; blockade from where warships stand.
+
+### 16.5 Port income and blockade
+
+- `naval.blockaded(state, game_map, catalog, region_id) -> bool`: the region
+  has a port, and every zone it touches is controlled by a nation other than
+  the region's owner. `naval.blockaded_ports(state, game_map, catalog) ->
+  dict[str, list[str]]`: each nation's blockaded port regions, sorted, every
+  nation in `state.nations` present (sorted).
+- **Supply.** A blockaded port passes no supply. This already follows from
+  15.6 step 4 (its zones are all closed to its owner), so it is a test, not a
+  second rule.
+- **Income** (12.5 step 8): each held region not cut off after movement adds
+  the sum over its buildings of `income * level`, except a blockaded port,
+  which adds nothing. Blockade is judged on sea control after the naval phase,
+  the same sea the supply after movement uses (a ship built in production
+  does not change this turn's income). The points join the factories' before
+  the industry bonus. The `income` event gains `ports` (the points they added,
+  before the bonus) and `blockaded` (the nation's blockaded port regions,
+  sorted, `[]` when none), both only when some building type in the catalog has
+  `income` above 0.
+- The turn file's state gains nothing: the briefing and the viewer work
+  blockade out from `sea_control`, buildings and the map, with the same rule.
+
+### 16.6 Shore bombardment
+
+- A ship **can bombard** a battle when its type has `bombard` above 0, its
+  nation is a side of the battle, its zone (after the naval phase) has the
+  battle's region on its coast, no enemy warship is in that zone, and it did
+  not retreat or bombard earlier this turn.
+- Only **assaults** are bombarded (a battle for a region), never clashes. For
+  each side, the ships that can bombard, strongest first (strength), then by
+  ship id, up to `bombard_max_ships`, each add `bombard * strength /
+  max_strength` to the side's power in every round of that battle, after the
+  flank, terrain and fort multipliers and before the random factor. Supply,
+  tech and landings do not touch it. Bombarding ships take no damage and are
+  not "having fought" for ship recovery.
+- A ship bombards at most once a turn: in the first battle, in the order the
+  movement phase resolves them, that it can bombard.
+- `resolve_battle` gains the optional keyword `bombard: dict[str, float] | None
+  = None` (nation id → power added to that side each round). With it None or
+  empty every float is what it was.
+- The `battle` event gains `bombard` (`{nation: [ship ids]}`, nations with
+  ships only), written only when some ship bombarded.
+
+### 16.7 Naval technology in the engine
+
+- **L2 speed:** ships move `ship_speed` zones (15.6 step 2.1), from the
+  nation's levels in the input state.
+- **L3 landings:** a landing unit's term is multiplied by its nation's
+  `landing_mult` instead of the bare rule. `resolve_battle` gains the optional
+  keyword `landing_factor: dict[str, float] | None = None` (nation id → factor
+  for that nation's units in `landing`; a nation not in it uses the rule), so
+  the pinned `landing` parameter keeps its meaning.
+- Research, prices, the grant and breakthroughs treat `naval` as any field.
+
+### 16.8 Fog and briefing
+
+- **Fog.** An island is a region like any other for sight, memory and recon
+  (with 16.2's land-step counting). A `battle` event's `bombard` is shown with
+  the battle; seeing it does not reveal the ships' zone. The `income` event
+  stays the nation's own. Blockade of the enemy's ports is known only as far
+  as the nation sees the sea.
+- **Briefing,** navy in play, contents (the format is the part's):
+  - Static: islands marked in the map text (an island has no land
+    neighbours, and its zones); the island rules in a line (supply by open
+    sea, reached and left only by sea, a port is the way off); the cruiser and
+    `bombard` in the ship types; port income and blockade in a line;
+    bombardment in a line; the `naval` row in RESEARCH ("cruiser | ships +1
+    zone | landings x0.75"); `static["rules"]` gains `bombard_max_ships`;
+    `static["buildings"]["port"]` gains `income`; `static["ship_types"]` gain
+    `bombard` and `requires`; `static["islands"]` (sorted ids).
+  - Situation: each own port says when it is blockaded; enemy ports seen
+    blockaded by the nation's own fleet are named; `my_ships` and the
+    briefing's `reach` and `targets` use `ship_speed`; last turn's events
+    show a battle's bombardment ("2 battleships bombarded") and the income
+    line's port points and blockaded ports.
+  - Each piece appears only when its data is in the catalog or map (an island,
+    a port with income, a ship with bombard, the `naval` field), so a stage A
+    run's briefing is unchanged word for word.
+- **Budget.** At most 700 more tokens than `--no-navy` on the turn-1 briefing,
+  for stages A and B together (15.8). The two arms no longer share land (the
+  navy map has `k` islands and `n - k` mainland regions), so it is measured
+  with the same seed and the same `--regions`, which gives the same number of
+  regions, over seeds 1 to 60; the part also reports what stage B alone adds
+  (the same map with a stage A catalog and without islands, i.e. `k` 0).
+
+### 16.9 Scripted leaders, viewer and playtest
+
+- **Scripted leaders** (only when the briefing has the data): the aggressor
+  and balanced land on weakly held enemy islands as on any coast, and take
+  back their own; nobody leaves units idle in expectation of a land path to an
+  island. A leader whose warships outnumber the enemy's in sight moves them to
+  blockade an enemy port when the land war can spare them (balanced and
+  aggressor). Battleships are bought by the leaders that land, once they can
+  afford one without starving the front, and are sent to a zone beside the
+  coming landing or the coastal battle that matters most. `TECH_PLANS` gain
+  `naval` where it fits (part's choice, recorded); the turtle keeps its fleet
+  home. They keep `SEA_GARRISON`. 0 rejected orders.
+- **Viewer:** islands drawn as land (they are regions with polygons); a
+  blockaded port marked; a battle's bombardment in the log and as a mark from
+  the zone to the region; cruisers in fleet markers and the details panel;
+  `naval` in the tech panel like any field; the income line's port points.
+  Stage A runs look exactly as before.
+- **Playtest** (`tools/naval`): the 9 pairs, seeds 42 and 7, and the wide set
+  (101-160, 201-260), 60 turns, navy against `--no-navy`, compared with stage
+  A's navy numbers (298 of 1080 decided, 43 ended by turn 10, 2 by turn 5,
+  34.6 captures). Each new rule can be switched off by data in `arms.py` for
+  attribution: island count 0 (`island_count`), port `income` 0, `bombard` 0,
+  no `naval` field. With all four off a navy game is stage A's. New metrics:
+  islands taken (and held 3 turns later), port-turns blockaded, bombardments
+  (battles and ship-shots), battleships and cruisers built, naval levels
+  reached and the turn each was first reached.
+
+### 16.10 Decisions made while building stage B
+
+(Filled in by the parts.)
