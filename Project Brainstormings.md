@@ -194,7 +194,7 @@ Decided with the owner on 2026-12-08 (all twelve defaults of [docs/naval-plan.md
 - **Ports are buildings** on the coast. Ships are built and troops embark only there. Each nation starts with one port, 2 destroyers and 1 transport.
 - **Landings are one order.** The engine finds the transport, and the crossing and the assault happen in one turn. Landing units attack at x0.5. A capital cannot be landed on, because every generated capital is on the coast.
 - **Supply by sea** needs a route the enemy does not control and either a port or a transport at the far end, so the sea does not save every pocket.
-- **Fog at sea:** a nation sees the zones where it has ships and those beside its ports.
+- **Fog at sea:** a nation sees the zones where it has ships and those beside its ports, and for that turn a zone where it fought.
 
 ### Phase 1 findings from scripted games
 
@@ -401,6 +401,39 @@ Settled by the coordinator on 2026-12-08, except the first, which changed an app
 - **Briefing budget:** stays at 400 tokens for the phase (398 used), so there is no longer research example. The grant's one sentence later took it to 415.
 - **Bombing wording:** fixed in the briefing and the viewer. "Nothing to hit" is said only when neither a building nor a unit was hit.
 
+### Naval stage A findings
+
+Playtest of 2026-12-08 on the final code: the 9 scripted pairs, 60 turns, all rules on, navy against `--no-navy`. The plan's set is seeds 42 and 7; the wide set is seeds 101 to 160 and 201 to 260.
+
+| | Plan: no navy | Plan: navy | Wide: no navy | Wide: navy |
+|---|---|---|---|---|
+| Games | 18 | 18 | 1080 | 1080 |
+| Decided | 3 | 8 | 141 | 298 |
+| Wins, aggressor / balanced / turtle | 3 / 0 / 0 | 7 / 1 / 0 | 116 / 25 / 0 | 249 / 49 / 0 |
+| Earliest / median end of decided games | 11 / 12 | 10 / 36 | 6 / 21 | 5 / 22 |
+| Ended by turn 10 | 0 | 1 | 22 | 43 |
+| Captures a game | 26.2 | 38.7 | 27.6 | 34.6 |
+| Units built a game | 96.8 | 102.0 | 103.6 | 102.7 |
+| Longest stretch without a capture, turns | 30.4 | 19.5 | 31.9 | 25.6 |
+| Landings on enemy land: tried / went ahead / won | - | 37 / 37 / 36 | - | 2157 / 2035 / 1945 |
+| Beach still held 3 turns later | - | 22 of 35 | - | 1074 of 1842 |
+| Sea battles / ships built / ships sunk | - | 15 / 45 / 4 | - | 1585 / 3025 / 210 |
+| Income spent on ships and ports | - | 1.4% | - | 1.4% |
+
+0 rejected orders and 0 missed turns. The experiments below were played on the code before its last three changes (garrison, fog after a sea battle, starting zones), mostly on seeds 101 to 160 (540 games).
+
+- **Landings cause the change.** With navy on but leaders that never land, 69 of 540 games were decided, as without navy (72), against 151 with landings.
+- **The beach is easy, holding it is not.** About three landings in four meet nobody, and about four beaches in ten are lost within 3 turns. `landing_attack_mult` hardly matters: 0.25, 0.5 and 1.0 gave 147, 151 and 159 decided games.
+- **Raids on a capital held by one unit** ended 6 of 1080 wars by turn 5 and 67 by turn 10. With navy the aggressor and balanced now keep 2 units there: 2 and 43 on the final code. Considered and not added: landed units hold for a turn (2 and 43 without the garrison change; the two were not tried together).
+- **Pockets fed by sea** rejoined the main land in 46% of cases, against 27% of those never fed. Part of that is selection: fed pockets are larger and on the coast.
+- **The turtle loses more** (106 of 480 games against other strategies, 42 without navy) and still never wins. The side a nation starts on does not matter.
+- **No battleship was ever bought.** It costs as much as three destroyers and loses to them in 96% of simulated battles. To look at again in stage B with shore bombardment.
+- **Review:** no bugs in the engine, orders, supply, fog or resume. In the viewer, a landing on several transports was also drawn as a march; fixed, with two wording fixes. Four engine tests were made stronger.
+- **Both fleets started in the same zone** on 13 of 200 maps. They now start apart where a port has a zone of its own, which leaves 1.
+- **Local model:** `qwen3.5:9b` sails its fleet but never landed or built a ship in any sample, so these numbers say little about model games.
+- **Briefing:** navy adds 421 to 496 tokens (limit 500), so stage B needs cuts or a bigger budget. Open, the owner's choice.
+- **Games to watch** (played before the last three changes): `runs/s122-balanced-aggressor` and `runs/s7-aggressor-balanced`.
+
 ## Status
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
@@ -410,7 +443,7 @@ Settled by the coordinator on 2026-12-08, except the first, which changed an app
 - **Phase 4 (economy) is approved** (2026-12-05, every default except that the unit cap is dropped when economy is on; [docs/phase4-plan.md](docs/phase4-plan.md)): manpower and infrastructure, then strategic resources, then supply lines and encirclement, built in three stages. Stage A (manpower and infrastructure) is built and playtested (contracts section 10, findings above). Stage B (oil and steel) is built and playtested (contracts section 11, findings above). Stage C (supply lines and encirclement) is built and playtested (contracts section 12, findings above). **Phase 4 is done** (2026-12-05): the owner left the go-ahead and the end-of-phase decisions to the coordinator (below the stage C findings). The demo game is `runs/phase4-demo`.
 - **Phase 5 (technology) is approved** (2026-12-05, all ten defaults of [docs/phase5-plan.md](docs/phase5-plan.md), no changes): research, the era calendar and the new ground and industry entries in stage A, then aviation in stage B. Stage A is built and playtested (contracts section 13, findings above). The owner gave the go-ahead for stage B (aviation) on 2026-12-05, leaving the stage A decisions as they were. Stage B is built, reviewed and playtested (contracts section 14, findings above). The demo game is `runs/phase5-demo`. **Phase 5 is done** (2026-12-08).
   Closed on the owner's "Continue" of 2026-12-08, read as the go-ahead. The small decisions are under "Phase 5 end-of-phase decisions". The owner chose the free research grant the same day, and it is built.
-- **The naval step is approved** (2026-12-08, all twelve defaults of [docs/naval-plan.md](docs/naval-plan.md)). Stage A (sea zones, ports, fleets, landings, supply by sea) is being built.
+- **The naval step is approved** (2026-12-08, all twelve defaults of [docs/naval-plan.md](docs/naval-plan.md)). Stage A (sea zones, ports, fleets, landings, supply by sea) is built, reviewed and playtested (contracts section 15, findings above). Stage B has not started.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 
