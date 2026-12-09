@@ -11,6 +11,7 @@ from functools import lru_cache
 
 import pytest
 
+from frontlines import mapgen
 from frontlines.briefing import NAVAL_RULES, build_briefing, past_turn_text
 from frontlines.fog import update_beliefs
 from frontlines.leaders.local import estimate_prompt_tokens, ollama_tools
@@ -35,13 +36,22 @@ def brief(state, settings=FOGNAVY, nation=A, events=None, game_map=MAP, beliefs=
 
 
 @lru_cache(maxsize=None)
-def generated(seed: int, zones: bool):
-    return generate_map(seed, 30, geography=True, economy=True, navy=zones)
+def generated(seed: int, zones: bool, islands: bool = True):
+    """The 30-region map; with ``islands`` false, a map with zones has none
+    (``mapgen.island_count`` 0, so its land is the map's without zones)."""
+    if islands:
+        return generate_map(seed, 30, geography=True, economy=True, navy=zones)
+    saved = mapgen.island_count
+    mapgen.island_count = lambda regions: 0
+    try:
+        return generate_map(seed, 30, geography=True, economy=True, navy=zones)
+    finally:
+        mapgen.island_count = saved
 
 
-def scene(navy=True, zones=None, seed=42, **over):
+def scene(navy=True, zones=None, seed=42, islands=True, **over):
     """The map, settings and state of the turn-1 briefing of contracts 13.8."""
-    game_map = generated(seed, navy if zones is None else zones)
+    game_map = generated(seed, navy if zones is None else zones, islands)
     settings = Settings(**{**dict(seed=seed, fog=True, memory=True, economy=True, supply=True,
                                   tech=True, navy=navy), **over})
     return game_map, settings, initial_state(game_map, FULL, settings)
@@ -72,7 +82,10 @@ def events_of(state, *events, settings=FOGNAVY, nation=A):
 @pytest.mark.parametrize("fog, tech", [(True, True), (False, True), (True, False)])
 def test_without_navy_a_map_with_zones_gives_the_briefing_of_one_without(fog, tech):
     plain = first(*scene(navy=False, fog=fog, tech=tech))
-    zoned = first(*scene(navy=False, zones=True, fog=fog, tech=tech))
+    # An island map refuses a game without navy (16.1), so the zones come
+    # without islands, on the same land.
+    zoned = first(*scene(navy=False, zones=True, islands=False, fog=fog, tech=tech))
+    assert generated(42, True, False).sea_zones
     assert zoned.static == plain.static and zoned.situation == plain.situation
     assert zoned.static_text() == plain.static_text()
     assert zoned.situation_text() == plain.situation_text()
@@ -117,19 +130,22 @@ def test_static_text_is_the_same_whatever_the_state():
 def test_static_text_tells_the_zones_the_ships_and_the_rules():
     game_map, settings, state = scene()
     text = first(game_map, settings, state).static_text()
+    # The shipped catalog has stage B, so the zones are written without their
+    # names (16.8; a stage A run keeps them: test_naval_briefing_stage_b).
     for zone in game_map.sea_zones.values():
-        assert (f"\n{zone.id} {zone.name}: {' '.join(zone.neighbors)}; "
+        assert (f"\n{zone.id}: {' '.join(zone.neighbors)}; "
                 f"{' '.join(zone.coast)}\n") in text
     assert "\ntransport 15 2 1/1 2 0 - 2 - 6 carries 2 units\n" in text
-    assert "\nbattleship 60 8 3/6 5 14 - 2 - 25\n" in text
-    assert "\nport 30 0/2 3 1 ships, landings; coast only, kept\n" in text
+    assert "\nbattleship 60 8 3/6 5 14 - 2 - 25 bombard 6\n" in text
+    assert "\nport 30 0/2 3 1 +3 points a turn, ships, landings; coast only, kept\n" in text
     for part in ("factory, rail, port, fort", "ships, then land movement", "at x0.5",
-                 "crosses to any coast but the enemy capital", "at most 2 away", "regain 2 a turn",
-                 "a zone you send recon to", "(ships: your ports)", "(ships: a port)"):
+                 "crosses to any coast (islands too) but the enemy capital", "at most 2 away",
+                 "regain 2 a turn", "or under recon", "(ships: your ports)", "(ships: a port)"):
         assert part in text, part
     # Without fog, nothing about sight or recon at sea.
     clear = first(*scene(fog=False)).static_text()
-    assert "At sea you see" not in clear and "\nbattleship 60 8 3/6 5 14 - 2 25\n" in clear
+    assert "At sea you see" not in clear
+    assert "\nbattleship 60 8 3/6 5 14 - 2 25 bombard 6\n" in clear
 
 
 def test_static_text_takes_its_numbers_from_the_catalog():
@@ -141,7 +157,9 @@ def test_static_text_takes_its_numbers_from_the_catalog():
 
 
 def test_the_shorter_tables_and_map_keep_their_contents():
-    navy, plain = first(*scene()).static_text(), first(*scene(navy=False)).static_text()
+    # Without islands, so that both maps have the same land (16.1).
+    navy = first(*scene(islands=False)).static_text()
+    plain = first(*scene(navy=False)).static_text()
 
     def table(text, heading):
         return [re.sub(r"[ ,]+", " ", line) for line in
@@ -173,11 +191,14 @@ def test_the_orders_example_has_the_keys_of_the_schema(fog, tech):
 
 
 def test_navy_adds_few_tokens_to_a_turn_one_briefing():
-    """Contracts 15.8: at most 700 tokens more (500 when stage A was built) than --no-navy (by the Ollama
-    leader's deliberately high estimate) on the briefing of 13.8, aiming at
-    400. Seed 42 measured 446 and 432 for its two nations; over seeds 1 to 60
-    the median was 451 and the most 496 (seeds 34 and 40)."""
-    for seed, bound in ((42, 455), (7, 460), (34, 500), (40, 500)):
+    """Contracts 15.8 and 16.8: at most 700 tokens more than --no-navy (by
+    the Ollama leader's deliberately high estimate) on the briefing of 13.8,
+    with the same seed and number of regions (the navy map has 4 of them as
+    islands, so the land differs). Stage A measured 421 to 496 over seeds 1
+    to 60. With stage B (part B3): 394 to 692, median 570; the most on seeds
+    53 (692 and 662 for its two nations) and 26 (689, 673); seed 42 515 and
+    515, seed 7 587 and 506."""
+    for seed, bound in ((42, 520), (7, 595), (26, 700), (53, 700)):
         on, off = scene(seed=seed), scene(navy=False, seed=seed)
         for nation in (0, 1):
             with_navy, without = first(*on, nation), first(*off, nation)
@@ -212,7 +233,8 @@ def remembering():
 
 def test_situation_dict_under_fog():
     sit = remembering().situation
-    assert list(sit)[-5:] == list(NAVAL_SITUATION)
+    # Stage B's catalog adds "blockading" (16.8: its ports earn income).
+    assert list(sit)[-6:] == [*NAVAL_SITUATION, "blockading"] and sit["blockading"] == []
     assert sit["my_ships"] == [
         {"id": "n1", "type": "destroyer", "zone": "s02", "strength": 7.5, "max_strength": 10.0,
          "order": {"type": "move", "target": "s03"}},
@@ -228,7 +250,8 @@ def test_situation_dict_under_fog():
     assert sit["ports"] == [{"region": "r02", "zones": ["s01", "s02"],
                              "units": ["u3", "u4", "u5"], "places": 2,
                              "reach": ["s01", "s02", "s03", "s04"],
-                             "targets": {"r04": "s03", "r05": "s04", "r07": "s04"}}]
+                             "targets": {"r04": "s03", "r05": "s04", "r07": "s04"},
+                             "blockaded": False}]
     json.dumps(sit, allow_nan=False)
 
 

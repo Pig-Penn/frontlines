@@ -4133,3 +4133,74 @@ key removed) and an island-free map, and compares every turn file with
 hashes recorded by the stage A code (commit f34539b).
 
 **B5, viewer.** Blockade is worked out in the viewer from the turn state with the 16.5 rule (a port is a region whose `buildings` has `port` above 0; blockaded when every zone whose `coast` lists it is in `sea_control` under another nation than the owner). The true view uses the true state. A belief view uses the same rule on what that nation knows: its own buildings and the enemy buildings it last saw, and `sea_control` only in its `visible_zones`; so an enemy port under blockade shows as blockaded only while all its zones are in sight. A blockaded port's plate is ringed in the blockader's colour and struck through; the nation panel and the region details name it, and the income line shows `ports` and `blockaded` from the `income` event. A `battle` event's `bombard` gives a log sentence and, in the true view, a dotted line with a burst from each bombarding ship's zone (found in the turn's `ships`) to the region; a ship not in the state is skipped. An island is a region with no neighbours on the coast of a zone: its details say "island" and list the zones. Cruisers and `naval` needed no change (types and tech fields are read from the catalog).
+
+**B3, fog.** No code: an island has no neighbours, so `_within` gives it alone
+(it sees only itself, no sight or recon radius reaches it, a recon aimed at it
+shows it); a `battle` event is copied whole, `bombard` included, to both sides,
+fog on or off, and `update_beliefs` never reads it. The `income` event is
+shown only as below.
+
+**B3, briefing dicts.** `static["islands"]` comes last and only on a map with
+islands; `buildings[kind]["income"]`, `ship_types[t]["bombard"]` (the
+catalog's float) and `["requires"]` (with tech) only when set;
+`rules["bombard_max_ships"]` only when `naval.has_bombardment` (f3820a5 gave
+it to every navy run). Each `nations` entry's `income` adds `income * level`
+of the buildings the nation knows of in its paying regions, before the
+industry bonus, except a coastal building in a port it sees blockaded (every
+zone beside it in view and held by the other side): the engine's figure for
+its own side (checked over a 20-turn game), and the enemy's as far as known.
+The fog rule line then says enemy income counts only the "buildings" (not
+"factories") you know of. When some tech level has `ship_speed_bonus`,
+`my_ships` entries gain `speed` (`tech.ship_speed` with the own levels), and
+`reach` and `targets` use that speed always. On a map with islands, `ports`
+entries gain `islands` (`{enemy island among targets: places on the transports
+beside the port that reach it}`, which sizes the printed order). When some
+building earns income, `ports` entries gain `blockaded` (bool) and the situation gains
+`blockading` (enemy ports it sees blockaded, last). The nation's own `income`
+event is in `last_turn.events` when it has `ports`; its line ("Your ports
+earned 3 points; blockaded: r01.") only when `ports` or `blockaded` is not
+empty. New helpers: `_naval_stage_b(static)`, `_port_income`,
+`_island_zones`, `_seen_control` (the old `sea_control` computation),
+`_known_blockades`, `_building_income`, `_port_income_event`, `_island_lines`,
+`_bombard_text`, `_sea_rule_lines_b`; `_in_reach` takes the speed;
+`_level_effect`, `_research_table_lines`, `_event_line` and `_battle_line`
+gain optional `ships`, `rules` and `landing` arguments.
+
+**B3, briefing texts.** With anything of stage B in the run
+(`_naval_stage_b`), stage A's wording is shorter to pay for the new lines: the
+zones lose their names in SEA ZONES, the three sea rules, the fog line on the
+sea and ORDERS FORMAT's unit-orders line are said more tightly. A MAP line of
+an island ends `; island s03 s04` in place of borders. The island rule is
+split over three lines: `(islands too)` in the `land` rule, "to an island" in
+supply, and "An island has no land borders: leave it only by "land" from a
+port on it." Port income is the BUILDINGS row's `+3 points a turn`; blockade
+ends the supply line; bombardment is its own line. A battle's line ends
+"Bombarded by your battleship n1; enemy battleships n7 n9." (the type named
+when only one type bombards, else "ship"). In SEA: `; BLOCKADED: no income,
+no supply` in a port's brackets; "You blockade enemy port r05: it earns and
+passes nothing."; "Your ships move 1 zone a turn more than the table says."
+when the own speed beats the table's (the static table keeps the catalog
+speed, being the same every turn); for each port with enemy islands among
+its `targets`, "Enemy island r30 steel (unseen) in reach of port r01:" then
+the exact `land` order for the first island with no enemy seen there, with
+the port's units up to the places that reach it (or "; bring units there to land"), the
+status being `enemy <ids>`, `empty` (in view) or `unseen`. From a port in the
+nation's own capital no ready order is printed (copying it could empty the
+capital): the line ends "; units there can land (keep your capital held)", or
+"; bring units there to land" when none are there. And, only when the
+nation has no transport at all, the port line's "none can land until..."
+gains `(build one: {"unit_type": "transport", "region": "r02", "count": 1})`.
+
+**B3, measured.** Turn-1 briefing, navy against `--no-navy`, same seed and 30
+regions, both nations, seeds 1 to 60 (the method of 15.10 and
+`test_navy_adds_few_tokens_to_a_turn_one_briefing`): 394 to 692 tokens,
+median 570 (seed 42: 515 and 515); the most are seeds 53 (692) and 26 (689),
+so the 700 is met with little room, mostly because the two arms' land
+differs. Stage B's catalog alone, on the same island-free map against a stage
+A catalog, adds 32 to 42 (net of the shorter wording). A stage A run is
+briefed exactly as before: `tests/test_naval_briefing_stage_b.py` hashes both
+nations' dicts, texts and `past_turn_text` on every turn of two 25-turn games
+against values recorded with f3820a5 (equal to f34539b's) less its
+`bombard_max_ships`. Still on the catalog speed, outside B3's files: the
+scripted leaders' zone reach. The scripted leaders read their own `income`,
+which now counts ports, so their navy games may play differently.

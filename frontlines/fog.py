@@ -75,6 +75,13 @@ two keys are absent otherwise:
   ship id, is kept and dropped by the rules of ``enemy_units``, with
   ``ship_sunk`` in place of ``unit_destroyed``.
 - A recon event that names a zone covers that zone and no region.
+
+The naval step's stage B (contracts 16.8) needs no code here. An island is a
+region with no neighbours, so land steps never reach it: it sees only itself,
+no unit's sight or recon radius covers it from elsewhere, and a recon aimed at
+it shows it alone. A ``battle`` event's ``bombard`` is never read here, so the
+shells reveal nothing of the ships' zone; the briefing shows it with the
+battle. The ``income`` event is not read either.
 """
 
 from __future__ import annotations
