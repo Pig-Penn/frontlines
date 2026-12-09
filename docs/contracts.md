@@ -3664,8 +3664,9 @@ the target.
 
 ### 15.8 Briefing
 
-Budget: at most **500 more tokens** than `--no-navy` on the turn-1 briefing of
-13.8, with stage B still to come, so stage A should aim for 400. The format is
+Budget: at most **700 more tokens** than `--no-navy` on the turn-1 briefing of
+13.8, for stages A and B together (raised from 500 on 2026-12-09, when stage A
+used 421 to 496). The format is
 the briefing part's to choose, with these contents, only with navy in play:
 
 - `static`: `sea_zones` (id, name, neighbours, coast), `ship_types`, the naval

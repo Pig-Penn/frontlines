@@ -431,8 +431,15 @@ Playtest of 2026-12-08 on the final code: the 9 scripted pairs, 60 turns, all ru
 - **Review:** no bugs in the engine, orders, supply, fog or resume. In the viewer, a landing on several transports was also drawn as a march; fixed, with two wording fixes. Four engine tests were made stronger.
 - **Both fleets started in the same zone** on 13 of 200 maps. They now start apart where a port has a zone of its own, which leaves 1.
 - **Local model:** `qwen3.5:9b` sails its fleet but never landed or built a ship in any sample, so these numbers say little about model games.
-- **Briefing:** navy adds 421 to 496 tokens (limit 500), so stage B needs cuts or a bigger budget. Open, the owner's choice.
+- **Briefing:** navy adds 421 to 496 tokens, against a limit of 500.
 - **Games to watch** (played before the last three changes): `runs/s122-balanced-aggressor` and `runs/s7-aggressor-balanced`.
+
+### Naval stage A decisions
+
+Left to the coordinator by the owner on 2026-12-09.
+
+- **No rule that landed units wait a turn.** With the capital garrison of 2, only 2 of 1080 wars end by turn 5, and the rule would add a rule for every leader to learn.
+- **The naval briefing budget is 700 tokens for stages A and B together** (contracts 15.8), instead of 500. It costs nothing with local models and a little per turn with Claude; cutting stage A's text further would leave models less able to use the sea.
 
 ## Status
 
@@ -443,7 +450,7 @@ Playtest of 2026-12-08 on the final code: the 9 scripted pairs, 60 turns, all ru
 - **Phase 4 (economy) is approved** (2026-12-05, every default except that the unit cap is dropped when economy is on; [docs/phase4-plan.md](docs/phase4-plan.md)): manpower and infrastructure, then strategic resources, then supply lines and encirclement, built in three stages. Stage A (manpower and infrastructure) is built and playtested (contracts section 10, findings above). Stage B (oil and steel) is built and playtested (contracts section 11, findings above). Stage C (supply lines and encirclement) is built and playtested (contracts section 12, findings above). **Phase 4 is done** (2026-12-05): the owner left the go-ahead and the end-of-phase decisions to the coordinator (below the stage C findings). The demo game is `runs/phase4-demo`.
 - **Phase 5 (technology) is approved** (2026-12-05, all ten defaults of [docs/phase5-plan.md](docs/phase5-plan.md), no changes): research, the era calendar and the new ground and industry entries in stage A, then aviation in stage B. Stage A is built and playtested (contracts section 13, findings above). The owner gave the go-ahead for stage B (aviation) on 2026-12-05, leaving the stage A decisions as they were. Stage B is built, reviewed and playtested (contracts section 14, findings above). The demo game is `runs/phase5-demo`. **Phase 5 is done** (2026-12-08).
   Closed on the owner's "Continue" of 2026-12-08, read as the go-ahead. The small decisions are under "Phase 5 end-of-phase decisions". The owner chose the free research grant the same day, and it is built.
-- **The naval step is approved** (2026-12-08, all twelve defaults of [docs/naval-plan.md](docs/naval-plan.md)). Stage A (sea zones, ports, fleets, landings, supply by sea) is built, reviewed and playtested (contracts section 15, findings above). Stage B has not started.
+- **The naval step is approved** (2026-12-08, all twelve defaults of [docs/naval-plan.md](docs/naval-plan.md)). Stage A (sea zones, ports, fleets, landings, supply by sea) is built, reviewed and playtested (contracts section 15, findings above). Stage B has not started; it starts in a new session from section 4 of [docs/naval-plan.md](docs/naval-plan.md).
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 

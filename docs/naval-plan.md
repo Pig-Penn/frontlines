@@ -151,3 +151,48 @@ in `docs/coordinator.md`, by the nearest kind of work.
 
 Between parts I read the diff, run the suite and play a real game end to end
 before calling a part done.
+
+## 4. Handoff to stage B
+
+Stage A is done (2026-12-08; findings and decisions in `Project Brainstormings.md`, formats in
+contracts section 15). Navy is on by default; `--no-navy` gives exactly phase 5. Stage B is part of
+the owner's approval of all twelve defaults, so it needs no new go-ahead to start. Its end does:
+a demo game and the owner's go-ahead close the naval step.
+
+**What to build** (choices 8, 10 and 11 above):
+
+- **Islands:** 2 to 4 regions per map become islands, as many on each side, leaning towards oil and
+  steel; capitals stay on the mainland; `--regions` still counts every region. The map's land need
+  no longer be connected by itself: land and sea together must be. Check what this does to supply,
+  fog, the scripted leaders' land paths and the viewer.
+- **Port income and blockade:** a port earns 3 points a turn. It is blockaded when the enemy controls
+  every zone it touches: then it earns nothing and passes no supply.
+- **Shore bombardment:** battleships beside a coastal land battle add their guns to their side, at
+  most 2 ships a battle. This is the battleship's reason to exist: in stage A nobody bought one.
+- **Naval tech field** `naval`, same years and costs as the others: L1 cruiser, L2 ships move 3
+  zones, L3 landings attack at x0.75. No submarines or carriers.
+
+**How, as in stage A:** contracts first (new section 16, or 15.11 on), then the parts, delegating
+with the model and effort table in `docs/coordinator.md`; review (opus, high, given the code, not
+conclusions) and playtest analysis (opus, high) at the end. Then the demo game on `qwen3.5:9b`,
+the end-of-step report and the owner's go-ahead.
+
+**Fixed points:**
+
+- `--no-navy` must stay byte-identical to phase 5: `tools/naval/baseline.py` (see its README) after
+  every part. Navy games will change; that is expected.
+- The naval briefing may add at most 700 tokens over `--no-navy` for A and B together (contracts
+  15.8); stage A uses 421 to 496 (446 on seed 42).
+- Scripted leaders must use every new rule with 0 rejected orders, and keep `SEA_GARRISON`.
+- The playtest compares navy against `--no-navy` on the 9 pairs, seeds 42 and 7, plus a wide set
+  (stage A used 101-160 and 201-260) with `tools/naval/play.py`. Stage A's navy numbers are the
+  baseline for B: 298 of 1080 wide-set games decided, 43 ended by turn 10, 2 by turn 5,
+  34.6 captures a game.
+
+**Open items carried over:**
+
+- `qwen3.5:9b` never landed or built a ship. Stage B adds reasons to use the sea; check the demo
+  for it, and consider briefing wording if it still ignores the sea.
+- The turtle never wins and loses more with navy (106 of 480 mixed games).
+- Claude's strict schema with `research` is still unchecked: no Anthropic credentials here.
+- Battleship balance: revisit once bombardment exists (a stronger battleship alone changed nothing).

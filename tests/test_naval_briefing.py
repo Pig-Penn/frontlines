@@ -173,7 +173,7 @@ def test_the_orders_example_has_the_keys_of_the_schema(fog, tech):
 
 
 def test_navy_adds_few_tokens_to_a_turn_one_briefing():
-    """Contracts 15.8: at most 500 tokens more than --no-navy (by the Ollama
+    """Contracts 15.8: at most 700 tokens more (500 when stage A was built) than --no-navy (by the Ollama
     leader's deliberately high estimate) on the briefing of 13.8, aiming at
     400. Seed 42 measured 446 and 432 for its two nations; over seeds 1 to 60
     the median was 451 and the most 496 (seeds 34 and 40)."""

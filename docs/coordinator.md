@@ -36,6 +36,11 @@ polish.
 - Commit after each working part, then push `main` so CI tests it (see
   `CLAUDE.md`).
 
+- Run each stage in its own session (owner, 2026-12-09), for cost and
+  quality: a long session carries everything before it. A stage ends with its
+  findings in the design doc and a handoff in its plan; the next session
+  starts from those, not from the old conversation.
+
 ## Model and effort for subagents
 
 Set both on every delegation. After a failed attempt, step up one tier, then
