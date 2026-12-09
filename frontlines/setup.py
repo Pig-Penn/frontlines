@@ -119,7 +119,8 @@ def starting_port(game_map: GameMap, nation_id: str) -> str:
 def _deploy_navy(state: GameState, game_map: GameMap, catalog: Catalog,
                  settings: Settings) -> None:
     """Each nation's port and its ``starting`` ships of each type, types in id
-    order, in the port's first zone; nations in sorted order."""
+    order, in the port's first zone that no enemy starting port touches, or its
+    first when all are shared; nations in sorted order."""
     if not uses_navy(settings):
         raise ValueError("navy needs the economy and supply on")
     if not game_map.sea_zones:
@@ -127,10 +128,12 @@ def _deploy_navy(state: GameState, game_map: GameMap, catalog: Catalog,
     if PORT not in catalog.buildings:
         raise ValueError(f"the catalog has no '{PORT}' building, which navy needs")
     state.ships = {}
-    for nation_id in sorted(state.nations):
-        port = starting_port(game_map, nation_id)
+    ports = {nation_id: starting_port(game_map, nation_id) for nation_id in sorted(state.nations)}
+    for nation_id, port in ports.items():
         state.buildings[port] = {PORT: 1}
-        zone = game_map.zones_of(port)[0]
+        shared = {zone for other, enemy_port in ports.items() if other != nation_id
+                  for zone in game_map.zones_of(enemy_port)}
+        zone = min(game_map.zones_of(port), key=lambda zone: (zone in shared, zone))
         for type_id in sorted(catalog.ships):
             for _ in range(catalog.ships[type_id].starting):
                 state.new_ship(nation_id, type_id, zone, catalog)

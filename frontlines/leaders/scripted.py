@@ -251,7 +251,9 @@ strategy's numbers; the turtle never lands.
   ``HOME_FLEET`` of them are assumed in an unseen zone off the enemy capital or
   off an enemy foothold fed by sea.
 - **Enemy landings:** reserves up to ``REPEL_STEPS`` away close in on a small
-  enemy foothold. The capital garrison grows when enemies landed within
+  enemy foothold. A leader that lands keeps ``SEA_GARRISON`` units in its
+  capital, since raids on a garrison of one ended wars in their first turns.
+  The capital garrison grows when enemies landed within
   ``CAPITAL_WATCH`` steps, or a known transport could reach an empty coast
   beside the capital.
 - **Ships and ports** are bought with what the units leave, as buildings are,
@@ -309,6 +311,7 @@ SHIP_HOME_FRAC = 0.4       # a warship below this goes home to recover
 SHIP_FIT_FRAC = 0.7        # ... and sails out again only above this
 EARLY_SHIP_ARMY = 12       # army from which a missing ship may be bought before units
 HOME_FLEET = 2             # fog: smallest warships assumed where the enemy's fleet must be
+SEA_GARRISON = 2           # units a leader that lands keeps in its capital, at least
 CAPITAL_WATCH = 2          # landed enemies this near the capital (steps) raise its garrison
 LANDED_REGIONS = 4         # a larger enemy group is a lost front, not a landing
 REPEL_STEPS = 3            # reserves come from this far against a landing
@@ -1863,7 +1866,9 @@ class _Planner:
         capital, but a landing next door strikes it a turn later: so the
         threatened size while a known enemy transport could reach an empty
         coast beside it, and up to 2 more against enemies that did land near
-        it while its defence is below 1.2 times their attack. Else 0."""
+        it while its defence is below 1.2 times their attack. Otherwise
+        ``SEA_GARRISON`` for a leader that lands, 0 for the turtle, whose own
+        garrison is as large."""
         capital = self.my_capital
         landed = self._landed_near()
         if not landed:
@@ -1873,7 +1878,8 @@ class _Planner:
                           for s in self.enemy_ships
                           if (info := self.ship_types.get(s["type"], {})).get("carries", 0) > 0
                           for z in coast)
-            return self.style.garrison_threatened if exposed else 0
+            floor = SEA_GARRISON if self.sea_style.lands else 0
+            return max(floor, self.style.garrison_threatened if exposed else 0)
         threat = 1.2 * sum(self._attack_value(u, capital) for u in landed)
         best = self._by_defense(self.mine_in.get(capital, []), capital)
         size = self.style.garrison_threatened

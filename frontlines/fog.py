@@ -68,7 +68,8 @@ The naval step (contracts 15.7), with navy in play (``naval.uses_navy``); the
 two keys are absent otherwise:
 
 - ``visible_zones`` (sorted) is every sea zone the nation sees: where it has a
-  ship, beside its ports, and where it flew recon this turn. An own coast
+  ship, beside its ports, where it flew recon this turn and where it fought a
+  sea battle this turn, also when it was beaten and fell back. An own coast
   without a port sees no zone, and a zone never shows its neighbours.
 - ``enemy_ships``, ``[{"id", "type", "zone", "strength", "seen_turn"}]`` by
   ship id, is kept and dropped by the rules of ``enemy_units``, with
@@ -137,8 +138,8 @@ def visible_regions(state: GameState, game_map: GameMap, catalog: Catalog,
 def visible_zones(state: GameState, game_map: GameMap, nation_id: str,
                   recon_targets: list[str]) -> set[str]:
     """The sea zones ``nation_id`` sees in ``state`` (contracts 15.7): those
-    with a ship of its own, those beside its ports and the recon targets that
-    are zones. Empty without navy in play."""
+    with a ship of its own, those beside its ports and the ``recon_targets``
+    that are zones (``update_beliefs`` adds those of its sea battles). Empty without navy in play."""
     if state.ships is None:
         return set()
     visible = {ship.zone for ship in state.ships_of(nation_id)}
@@ -152,6 +153,14 @@ def _recon_targets(events: list[dict], nation_id: str) -> list[str]:
     return [event.get("region") for event in events
             if isinstance(event, dict) and event.get("type") == "recon"
             and event.get("nation") == nation_id and isinstance(event.get("region"), str)]
+
+
+def _battle_zones(events: list[dict], nation_id: str) -> list[str]:
+    """The zones of the sea battles this nation fought, in event order."""
+    return [event.get("zone") for event in events
+            if isinstance(event, dict) and event.get("type") == "sea_battle"
+            and isinstance(event.get("ships"), dict) and nation_id in event["ships"]
+            and isinstance(event.get("zone"), str)]
 
 
 def event_radius(event: dict) -> int | None:
@@ -285,7 +294,8 @@ def update_beliefs(prev: dict | None, state: GameState, game_map: GameMap,
             previous = prev.get(nation_id)
             previous = previous.get("enemy_ships") if isinstance(previous, dict) else None
             zones = visible_zones(state, game_map, nation_id,
-                                  _recon_targets(events, nation_id))
+                                  _recon_targets(events, nation_id)
+                                  + _battle_zones(events, nation_id))
             beliefs[nation_id]["visible_zones"] = sorted(zones)
             beliefs[nation_id]["enemy_ships"] = _ship_beliefs(
                 previous, state, nation_id, zones, events, memory)

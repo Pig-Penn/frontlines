@@ -301,6 +301,15 @@ def test_the_farthest_city_wins_over_the_first_id():
     assert initial_state(far, FULL, NAVY).ships["n4"].zone == "s03"
 
 
+def test_fleets_start_apart_where_a_port_has_a_zone_of_its_own():
+    # r01 and r06 are the ports; both touch s01.
+    apart = coast_map(coasts={"s01": ["r01", "r06"], "s02": ["r06"], "s03": ["r01"]})
+    zones = [ship.zone for ship in initial_state(apart, FULL, NAVY).ships.values()]
+    assert zones == ["s03"] * 3 + ["s02"] * 3
+    together = coast_map(coasts={"s01": ["r01", "r06"], "s02": ["r03"]})
+    assert {ship.zone for ship in initial_state(together, FULL, NAVY).ships.values()} == {"s01"}
+
+
 def test_setup_refuses_what_cannot_have_a_navy():
     bare = coast_map()
     bare.sea_zones = {}

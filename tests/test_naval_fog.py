@@ -66,6 +66,20 @@ def test_recon_of_a_zone_shows_that_zone_alone():
     assert beliefs_of(state, [{**event, "region": "r05"}])["visible_zones"] == ["s01", "s02"]
 
 
+def test_a_beaten_fleet_knows_where_it_fought():
+    state = world(turn=8, ships=[S("n1", A, "destroyer", "s02", strength=2),
+                                 S("n2", B, "destroyer", "s03", strength=7)])
+    battle = {"type": "sea_battle", "zone": "s03", "ships": {A: ["n1"], B: ["n2"]},
+              "rounds": 2, "winner": B, "losses": {}}
+    prev = {A: {"enemy_ships": [entry("n2", "s05", 6)]}}
+    assert beliefs_of(state, prev=prev)["enemy_ships"] == [entry("n2", "s05", 6)]
+    seen = beliefs_of(state, [battle], prev)
+    assert seen["visible_zones"] == ["s01", "s02", "s03"]
+    assert seen["enemy_ships"] == [entry("n2", "s03", 8, strength=7.0)]
+    # The winner does not see where the beaten fleet went.
+    assert beliefs_of(state, [battle], nation=B)["enemy_ships"] == []
+
+
 def test_the_keys_are_written_only_with_navy_in_play():
     with_navy = update_beliefs(None, world(), MAP, FULL, FOGNAVY, [])
     assert list(with_navy[A])[-2:] == ["visible_zones", "enemy_ships"]

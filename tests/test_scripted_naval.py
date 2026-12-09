@@ -131,7 +131,7 @@ def test_a_small_army_sets_nobody_aside():
 
 
 def test_the_capital_garrison_does_not_embark():
-    # The only units at the port are the capital's garrison of one and u11.
+    # The only units at the port are the capital's garrison, u1 and u11.
     state = scene((*FRONT, *INLAND, U("u10", A, "infantry", "r09"), U("u11", A, "tank", "r01"),
                    *ENEMY), ports=("r01", "r05"),
                   ships=[replace(ship, zone="s01") for ship in FLEET])
@@ -245,16 +245,19 @@ def test_enemies_landed_beside_the_capital_raise_the_garrison(strategy):
     assert valid.unit_orders.get("u1") is None         # the garrison itself holds
 
 
-def test_a_transport_in_reach_of_an_open_coast_doubles_the_garrison():
+def test_the_capital_garrison_against_the_sea():
     units = [*FRONT, *INLAND, *ENEMY]
     calm, wary = (world(units=units, ships=ships, ports=("r03", "r05")) for ships in (
         [], [S("n7", B, "transport", "s02")]))
 
-    def garrison(state):
+    def garrison(state, strategy):
         briefing = build_briefing(state, MAP, FULL, NAVY, A, None)
-        return scripted._Planner(briefing, scripted.STYLES["balanced"], "balanced",
+        return scripted._Planner(briefing, scripted.STYLES[strategy], strategy,
                                  None)._garrison_size()
-    assert (garrison(calm), garrison(wary)) == (1, 2)
+    # Leaders that land keep two units there always; the turtle adds its third
+    # when a transport is in reach of an open coast beside the capital.
+    assert [(garrison(calm, s), garrison(wary, s)) for s in ("aggressor", "balanced", "turtle")
+            ] == [(2, 2), (2, 2), (2, 3)]
 
 
 def test_the_fleet_clears_its_port_zones_when_it_can_win():

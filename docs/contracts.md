@@ -3493,7 +3493,8 @@ class GameState:
 - **Start.** Each nation gets one `port`, at its coastal city farthest (region
   steps) from the nearest enemy region, ties to a city that is not the capital,
   then the first id; with no coastal city, the same among its coastal regions.
-  Its `starting` ships, types in id order, appear in the port's first zone.
+  Its `starting` ships, types in id order, appear in the port's first zone
+  that the enemy's starting port does not touch, or its first when it has none.
   Nations in sorted order.
 
 ### 15.4 `frontlines/naval.py` (new)
@@ -3645,7 +3646,8 @@ the target.
 ### 15.7 Fog
 
 - A nation sees a zone where it has a ship, and the zones of `port_zones`, and a
-  zone it sent recon to. `recon` items may name a zone (`{"region": "s03"}`),
+  zone it sent recon to, and for that turn a zone where it fought a sea battle,
+  even if it fell back or was sunk. (It does not see where a beaten enemy went.) `recon` items may name a zone (`{"region": "s03"}`),
   at the same cost and within the same limit. It shows that zone alone.
 - Beliefs gain `visible_zones` (sorted) and `enemy_ships`
   (`{"id", "type", "zone", "strength", "seen_turn"}`), kept and dropped by the
@@ -3771,6 +3773,8 @@ would cut.
   region (no one can) but guard against a landing beside their own. Ships are
   bought from what the units leave; only a leader that lands, with 12 units and
   no weaker army, may buy one missing ship first, for at most half its points.
+  With navy, the aggressor and balanced keep at least 2 units in the capital
+  (A7: raids on a garrison of one ended wars in their first turns).
 - **Viewer (A5).** Everything naval is drawn only when the turn's state has
   `ships`. The `move` events of units that land are not drawn or listed, since the
   `landing` events (one per ship) already say it. In a belief view the event log
