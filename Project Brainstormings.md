@@ -575,6 +575,40 @@ Settled by the coordinator on the owner's instruction of 2026-12-12 ("Work auton
 3. **Scripted leaders keep never reading the paper,** so scripted games stay comparable with stage A and the free arm is a fixed point.
 4. **Phase 6 is built.** Its demo and the model checks of section 7 of the plan wait for the owner's PC; they are listed under Status.
 
+### Phase 7 stage A findings
+
+Playtest of 2026-12-12 on the final code (479d6f0): the 9 scripted pairs, 60 turns, the default game (command with scripted generals and free advisers), the wide set (seeds 101 to 160 and 201 to 260, 1,080 games an arm). Scripted leaders accept any surrender, accept or offer peace after ten turns without a capture while both hold ten regions (the aggressor never offers), and the balanced leader offers surrender once its collapse clock runs.
+
+| | Phase 6 game (`--no-collapse --no-peace`) | Collapse alone (`--no-peace`) | Both on (default) |
+|---|---|---|---|
+| Ended other than at the era's end | 323 | 699 | 940 |
+| Capital capture / collapse / surrender / peace / era end | 323 / 0 / 0 / 0 / 757 | 136 / 563 / 0 / 0 / 381 | 123 / 375 / 194 / 248 / 140 |
+| Wins, aggressor / balanced (turtle 0) | 273 / 50 | 480 / 219 | 477 / 215 |
+| Median end: decided games / all games | 26 / 60 | 21 / 34 | 21 / 23 |
+| Turns played | 54,763 | 40,199 | 30,281 |
+| Longest stretch without a capture (mean) | 24.1 | 14.4 | 6.9 |
+| Leader nation-turns over 16,384 tokens | 994 | 35 | 63 |
+
+The built engine reproduces the numbers measured after the fact while planning in every game of the three arms, and an independent re-implementation of the rules (`tools/endings/ends.py`) agrees with play game by game. 0 rejected orders and 0 misses from every leader, general and adviser; turn files replay byte-identical under two `PYTHONHASHSEED` values, and games resumed at an offer standing, a clock at 2 or a quiet count of 10 match straight play. `--no-collapse --no-peace` is the phase 6 game byte for byte, and phase 6 runs resume unchanged.
+
+- **The war no longer lingers.** In the phase 6 game 58% of games had a side down to three regions or fewer, and it then played a median 27 more turns to an era-end draw. Collapse ends them: decided games go from 323 to 699, and turns played fall by 45%. The quiet stretch at a game's end, the dullest part to watch, shrinks from 24 turns to 7.
+- **Peace ends the stalemates.** All 120 turtle mirrors make peace on turn 11 (they used to sit 60 turns at 15 regions each); balanced against turtle makes 75 peaces, balanced mirrors 23. 218 of the 248 peaces are offered by both sides in the same turn; 30 are accepted by an aggressor (17) or a balanced side (13). Five peace offers lapsed, all against an aggressor.
+- **Scripted surrender mostly relabels collapse.** All 194 surrenders are the balanced leader's: 182 replace a collapse, 171 on the very turn the clock would have ended the game, 11 come a turn before a capital fell, and 1 replaces an era end. Seven surrender offers ended nothing: three made on turn 60, four on the turn the capital fell.
+- **The turtle never wins** in any arm (0 of 1,080 games); collapse turns its 366 non-mirror draws into 150 draws and 330 losses. This is the scripted turtle's play, not a rule: it holds a line and never attacks. Model leaders are the test of whether a weak defender can now use peace.
+- **Early endings:** 68 games end by turn 10 (36 capital captures, 29 collapses, 3 surrenders); the earliest collapse and surrender are on turn 7.
+- **Tokens:** a leader's prompt grows by 225 or 226 tokens on turn 1 (budget 250), and ENDINGS adds at most 52 in play (budget 100). Shorter wars more than pay for it: nation-turns whose loop need passes Ollama's 16,384 fall from 994 to 63, the largest prompt from 16,968 to 17,105 (one late, large war). A general's prompt is unchanged; the adviser's grows by the GOAL sentence and PEACE, within 5,700 and 7,300.
+- **Review** (fresh, given the code): no high- or medium-severity defect. Fixed: the wording of a peace agreed with no single offerer ("agreed by both"), which also covers both surrenders accepted; four module docstrings; a misnamed test; the surrender-against-peace crossing is now tested. The reviewer resumed a phase 6 run made on the old code with the new code, probed every agreement and validation case, and checked fog and every briefing text over whole games.
+- **Not run:** any model leader. Whether a model offers peace sensibly, surrenders too soon, or accepts an offer it should refuse, and whether Claude's strict schema takes the `peace` enum, wait for the owner's PC.
+
+### Phase 7 stage A decisions
+
+Settled by the coordinator on the owner's instruction of 2026-12-12:
+
+1. **Keep collapse and peace on by default,** with the pinned rules (a tenth of the regions for three turns; peace from turn 10). They end games that had stopped being worth watching and cut the nation-turns that pass a 16,384-token context from 994 to 63.
+2. **Keep the scripted balanced leader's surrender.** It changes the label far more than the result, but it exercises the surrender path in every free game, which keeps it tested end to end.
+3. **No term or truce yet.** Peace ends the game as a draw; stage B (designs) does not depend on it.
+4. **Stage A is built;** stage B (leader-designed units) comes next, from the fixed point `tools/endings/stagea_baseline.json`.
+
 ## Status
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
@@ -587,7 +621,7 @@ Settled by the coordinator on the owner's instruction of 2026-12-12 ("Work auton
 - **The naval step is approved** (2026-12-08, all twelve defaults of [docs/naval-plan.md](docs/naval-plan.md)). Stage A (sea zones, ports, fleets, landings, supply by sea) is built, reviewed and playtested (contracts section 15, findings above). Stage B (islands, port income and blockade, shore bombardment, naval technology) is built, reviewed and playtested (contracts section 16, findings above), with the demo game `runs/naval-b-demo`. **The naval step is done** (2026-12-09): the owner gave the go-ahead and settled the four stage B decisions with the recommended options (above). Phase 6 (command) comes next.
 - **Phase 6 (command) is approved** (2026-12-12, all thirteen defaults of [docs/phase6-plan.md](docs/phase6-plan.md), settled by the coordinator on the owner's instruction). Stage A (generals and command points) and stage B (staff officers: one adviser a nation who writes a paper the leader reads next turn) are built, reviewed and playtested (contracts section 17, findings above). **Phase 6 is built** (2026-12-12), with one item open: no model general or adviser has played, because this session had no Ollama server and no Anthropic credentials. On the owner's PC the first runs are a 15-turn `qwen3.5:9b` mirror with command on, then a scripted leader with `qwen3.5:9b` generals and the reverse ([docs/phase6-plan.md](docs/phase6-plan.md), section 7).
 
-- **Phase 7 (endings and invention) is approved** (2026-12-12, all fifteen defaults of [docs/phase7-plan.md](docs/phase7-plan.md), settled by the coordinator on the owner's instruction): collapse and structured peace in stage A, leader-designed units in stage B. Stage A is being built.
+- **Phase 7 (endings and invention) is approved** (2026-12-12, all fifteen defaults of [docs/phase7-plan.md](docs/phase7-plan.md), settled by the coordinator on the owner's instruction): collapse and structured peace in stage A, leader-designed units in stage B. Stage A (collapse and structured peace) is built, reviewed and playtested (contracts section 18, findings above). Stage B (leader-designed units) is being pinned.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 
