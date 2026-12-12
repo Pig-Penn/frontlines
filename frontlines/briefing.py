@@ -303,7 +303,10 @@ to his area (``command.area``: his units' regions within
 ``general_view_steps``, and the regions his directive names, with their
 neighbours). His ``static`` is the leader's without the documents' limits,
 command, technology or the navy, with ``memory`` false and ``"role":
-"general"`` first; it is the same every turn of a run. His ``situation`` holds only what lies in his
+"general"`` first; it is the same every turn of a run. His static text
+follows the leader's wording but for his own parts, a HOW A TURN IS RESOLVED
+of movement, combat and recovery only, and a MAP without production, men and
+deposits (the last two to fit budget 3: he only moves and holds). His ``situation`` holds only what lies in his
 area and his own units, the nation's other units there (not his to order),
 the enemy units his nation sees or remembers there, and last turn's events
 that touch his units or his area, his report and rejections and whether his
@@ -1913,11 +1916,13 @@ def _render_static(static: dict) -> str:
 
 
 def _shared_rules_lines(static: dict, movement_extra: list[str] = (),
-                        recovery_extra: list[str] = ()) -> list[str]:
+                        recovery_extra: list[str] = (), general: bool = False) -> list[str]:
     """GOAL, HOW A TURN IS RESOLVED, ORDERS ARE STANDING, MOVEMENT, COMBAT and
     RECOVERY, each followed by a blank line: the leader's wording, which a
     general's static text shares (17.9), with ``movement_extra`` and
-    ``recovery_extra`` at the end of their parts."""
+    ``recovery_extra`` at the end of their parts. For a ``general`` HOW A TURN
+    IS RESOLVED keeps only movement, combat and recovery (the coordinator's
+    call on budget 3 of 17.9: builds, production and income are not his)."""
     me = static["nation"]
     enemy = static["enemy"]
     settings = static["settings"]
@@ -1945,11 +1950,16 @@ def _shared_rules_lines(static: dict, movement_extra: list[str] = (),
     add(f"Each turn is {_plural(months, 'month')}; turn 1 begins in {settings['start_date']}.")
     add("")
     add("HOW A TURN IS RESOLVED")
-    add("Both leaders send orders at the same time without seeing each other's. Then, in "
-        "this order: 1. orders are applied (new unit orders replace old ones; builds are "
-        "paid for and queued); 2. " + ("ships, then land " if navy else "")
-        + "movement and combat; 3. recovery; 4. production; "
-        "5. income; 6. victory check.")
+    if general:
+        # A general's static has no navy (17.9), so no ships here.
+        add("All orders are sent at the same time; the enemy's are not seen. Then units "
+            "move and fight, then recover; the victory check comes last.")
+    else:
+        add("Both leaders send orders at the same time without seeing each other's. Then, in "
+            "this order: 1. orders are applied (new unit orders replace old ones; builds are "
+            "paid for and queued); 2. " + ("ships, then land " if navy else "")
+            + "movement and combat; 3. recovery; 4. production; "
+            "5. income; 6. victory check.")
     add("")
     add("ORDERS ARE STANDING")
     add("- A unit keeps its order from turn to turn until you replace it. A unit that "
@@ -2051,14 +2061,18 @@ def _cut_off_line(rules: dict) -> str:
 
 
 def _map_lines(static: dict, borders_word: str, island_zones: dict[str, list[str]],
-               landlocked: str = "") -> list[str]:
+               landlocked: str = "", fighting_only: bool = False) -> list[str]:
     """MAP: every region with its terrain, numbers and borders. ``landlocked``
     is written in place of the borders of a region with none that is not in
-    ``island_zones`` (a general's map, which has no sea)."""
+    ``island_zones`` (a general's map, which has no sea). ``fighting_only`` (a
+    general's map, the coordinator's call on budget 3 of 17.9: he only moves
+    and holds) leaves out production, men and deposits."""
     me, enemy = static["nation"], static["enemy"]
     rules, regions = static["rules"], static["regions"]
-    economy, resources = bool(static.get("economy")), bool(static.get("resources"))
-    lines = [f"MAP: {len(regions)} regions. id name: terrain, production, capacity, city or "
+    economy = bool(static.get("economy")) and not fighting_only
+    resources = bool(static.get("resources")) and not fighting_only
+    numbers = "capacity" if fighting_only else "production, capacity"
+    lines = [f"MAP: {len(regions)} regions. id name: terrain, {numbers}, city or "
              "capital; borders (neighboring regions)"]
     if economy:
         # Men per turn: the default for the region's kind, stated once, and
@@ -2067,7 +2081,7 @@ def _map_lines(static: dict, borders_word: str, island_zones: dict[str, list[str
                      f"city {_n(rules.get('manpower_default_city'))}, other region "
                      f"{_n(rules.get('manpower_default'))}, unless the line says men N.")
     for rid, info in regions.items():
-        parts = [info["terrain"], f"prod {_n(info['production'])}"]
+        parts = [info["terrain"]] + ([] if fighting_only else [f"prod {_n(info['production'])}"])
         if economy and info.get("manpower") != _default_men(info, rules):
             parts.append(f"men {_n(info.get('manpower'))}")
         parts.append(f"cap {_n(info['capacity'])}")
@@ -3478,7 +3492,7 @@ def _render_general_static(static: dict) -> str:
     add("")
     lines.extend(_shared_rules_lines(
         static, [_rail_line(rules)] if static.get("economy") else [],
-        [_cut_off_line(rules)] if static.get("supply") else []))
+        [_cut_off_line(rules)] if static.get("supply") else [], general=True))
     add("BAD ORDERS")
     add("Each order is checked on its own. An invalid one (a unit not under your command, an "
         "unknown region) is dropped and the rest are carried out; the reasons appear in your "
@@ -3509,7 +3523,7 @@ def _render_general_static(static: dict) -> str:
         rows.append([terrain_id, _n(info["defense_mult"]), "yes" if info["rough"] else "no"])
     lines.extend(_packed(rows))
     add("")
-    lines.extend(_map_lines(static, "", {}, landlocked="island"))
+    lines.extend(_map_lines(static, "", {}, landlocked="island", fighting_only=True))
     add("")
     regions = static["regions"]
     move_target = (regions.get(me["capital"]) or {}).get("neighbors") or [me["capital"]]

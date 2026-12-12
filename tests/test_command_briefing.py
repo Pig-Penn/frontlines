@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from dataclasses import replace
 
 import pytest
@@ -369,14 +370,20 @@ def test_a_general_s_static_text_parts():
                      "ORDERS FORMAT"]
     assert "\nUNIT TYPES (strength" in text and "\nMAP: 8 regions." in text
     lead = leader(staffed(settings=FOG), FOG).static_text()
-    for name in ("GOAL", "HOW A TURN IS RESOLVED", "ORDERS ARE STANDING", "MOVEMENT",
-                 "COMBAT", "RECOVERY"):
+    for name in ("GOAL", "ORDERS ARE STANDING", "MOVEMENT", "COMBAT", "RECOVERY"):
         assert part(text, name + "\n") == part(lead, name + "\n"), name
+    # The coordinator's call on budget 3: movement, combat and recovery only.
+    assert part(text, "HOW A TURN IS RESOLVED\n") == [
+        "All orders are sent at the same time; the enemy's are not seen. Then units move and "
+        "fight, then recover; the victory check comes last."]
     assert part(text, "FOG OF WAR\n") == [part(lead, "FOG OF WAR, RECON AND MESSAGES")[i]
                                           for i in (0, 3)]
-    # The whole map, the word "borders" in the heading only, as with navy in play.
-    assert part(text, "MAP: 8 regions") == [line.replace("; borders ", "; ")
-                                            for line in part(lead, "MAP: 8 regions")]
+    # The whole map, the word "borders" in the heading only, as with navy in play,
+    # and without production (the coordinator's call on budget 3).
+    assert part(text, "MAP: 8 regions") == [
+        re.sub(r", prod [0-9.]+", "", line.replace("; borders ", "; "))
+        for line in part(lead, "MAP: 8 regions")]
+    assert "terrain, capacity, city or capital" in text
     command = part(text, "YOUR COMMAND\n")
     assert "within 2 steps of your units" in command[2]
     assert "up to 300 characters" in command[3]
@@ -414,6 +421,11 @@ def test_a_general_s_static_leaves_out_what_he_cannot_use():
     assert part(text, "RECOVERY\n")[-1] == cut
     for type_id in FULL.ships:
         assert type_id not in text
+    # His MAP has no production, men or deposits (the coordinator's call on budget 3).
+    map_lines = text.split("\nMAP: ")[1].split("\n\n")[0].split("\n")
+    assert "prod " in lead.static_text() and "Men a turn" in lead.static_text()
+    assert not any(word in line for line in map_lines
+                   for word in ("prod ", "men ", "Men a turn", "oil", "steel"))
 
 
 # ---------------------------------------------------------------------------

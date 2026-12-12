@@ -16,7 +16,7 @@ from frontlines.fog import update_beliefs
 from frontlines.leaders.local import CHARS_PER_TOKEN
 from frontlines.leaders.tools import tool_specs
 from frontlines.mapgen import generate_map
-from frontlines.model import General, Settings, load_default_catalog
+from frontlines.model import COMMAND_RULE_DEFAULTS, General, Settings, load_default_catalog
 from frontlines.orders import schema_for
 from frontlines.setup import initial_state
 
@@ -28,10 +28,6 @@ GENERAL_LINES = 280
 GENERAL_ADDED = 80
 GENERAL_STATIC = 3500
 GENERAL_TOTAL = 4000
-# What the general's two texts together reach on turn 1 (seeds 1 to 30,
-# measured at 4,075 with a short directive): over GENERAL_TOTAL, reported to
-# the coordinator; this bound only catches growth.
-GENERAL_TOTAL_REACHED = 4100
 
 
 def tokens(*texts: str) -> int:
@@ -150,31 +146,22 @@ def test_one_general_s_lines_in_the_leader_s_situation():
 
 
 def test_a_general_s_texts():
-    """Budget 3: a general's static text at most 3,500 tokens (measured 3,413
-    to 3,459), with his situation at most 4,000 on turn 1 with 6 units in two
-    front regions (measured up to 4,075: see GENERAL_TOTAL_REACHED)."""
-    over = []
+    """Budget 3: a general's static text at most 3,500 tokens, with his
+    situation at most 4,000 on turn 1 with 6 units in two front regions.
+    Measured on seeds 1 to 30: static 3,219 to 3,265; both 3,700 to 3,881 with
+    a short directive, 3,801 to 3,982 with one of the most characters allowed
+    (his MAP without production, men and deposits, and a shorter HOW A TURN
+    IS RESOLVED: the coordinator's call to fit this budget)."""
+    longest = text_of(COMMAND_RULE_DEFAULTS["directive_max_chars"], "Directive")
     for seed in SEEDS:
         st = settings(seed)
         for nation in game_map(seed).nations:
-            b = brief(with_general(seed, nation.id, st), seed, st, nation.id, general_id="g1")
-            static = tokens(b.static_text())
-            total = tokens(b.static_text(), b.situation_text())
-            assert static <= GENERAL_STATIC, (seed, nation.id)
-            assert total <= GENERAL_TOTAL_REACHED, (seed, nation.id)
-            if total > GENERAL_TOTAL:
-                over.append((seed, nation.id, total))
-    assert len(over) <= 17, over
-
-
-@pytest.mark.xfail(strict=True, reason="17.9's 4,000 for a general's two texts on turn 1 is "
-                   "not met by the pinned contents (up to 4,075 on seeds 1 to 30)")
-def test_a_general_s_texts_within_the_pinned_total():
-    for seed in SEEDS:
-        st = settings(seed)
-        for nation in game_map(seed).nations:
-            b = brief(with_general(seed, nation.id, st), seed, st, nation.id, general_id="g1")
-            assert tokens(b.static_text(), b.situation_text()) <= GENERAL_TOTAL, (seed, nation.id)
+            for directive in (None, longest):
+                b = brief(with_general(seed, nation.id, st, directive), seed, st, nation.id,
+                          general_id="g1")
+                assert tokens(b.static_text()) <= GENERAL_STATIC, (seed, nation.id)
+                assert tokens(b.static_text(), b.situation_text()) <= GENERAL_TOTAL, (
+                    seed, nation.id, directive)
 
 
 def test_static_texts_do_not_depend_on_the_state():
