@@ -1,4 +1,4 @@
-# Frontlines contracts (phases 1 to 6, the geography step, the naval step and phase 7 stage A)
+# Frontlines contracts (phases 1 to 6, the geography step, the naval step and phase 7)
 
 This file defines the file formats, the rules of turn resolution, and the Python
 interfaces that the parts of the project share. Code is built against this file.
@@ -41,6 +41,9 @@ the `command` setting off, everything behaves exactly as in the naval step.**
 Phase 7 (endings) stage A is section 18: collapse and structured peace. **With
 the `collapse` and `peace` settings off, everything behaves exactly as in
 phase 6.**
+
+Phase 7 stage B is section 19: leader-designed units. **With the `designs`
+setting off, everything behaves exactly as in phase 7 stage A.**
 
 ## 1. Ground rules
 
@@ -7110,3 +7113,715 @@ Shorter wars more than pay for the new text: crossings fall from 994 to 69
 4. The phase 6 arms (`command`, `paid`, `nocommand`) stay phase 6's game; phase 7 is the `+collapse` and `+peace` patches of `tools/command/play.py`, so earlier reproductions are unchanged. `det.py` resumes an arm with `--no-collapse` / `--no-peace` unless the arm has those patches.
 5. Offer counts count offers that stood: an offer agreed in its own turn writes no event.
 6. `tools/endings/stagea_baseline.json` is the default game at this commit, recorded twice, byte-identical; it is the fixed point of `--no-designs` in stage B.
+
+## 19. Phase 7 stage B: leader-designed units
+
+A leader may make up to three unit types of its own, each a variant of a land
+type it can build: it chooses attack, defense, speed, full strength and a
+name inside a point cap; everything else is the base's. The plan's choices
+10 to 15 (`docs/phase7-plan.md`), pinned. **With `designs` off
+(`--no-designs`, or a game without the economy or tech) everything behaves
+exactly as in stage A**, byte for byte (19.12, fixed point 1).
+
+### 19.1 Settings, manifest, catalog and command line
+
+```python
+@dataclass
+class Settings:
+    ...
+    designs: bool = False      # phase 7 stage B: leader-designed units
+```
+
+- `to_dict` writes `"designs": true` only when it is on, after `peace`; the
+  manifest's settings keys are written sorted (18.15 A3.2), so in the file it
+  sits between `deadline_s` and `economy`. `from_dict` reads it
+  with `_bool`; an absent key is off. `from_dict` refuses `designs` on with
+  `economy` or `tech` off: `designs needs the economy and tech`.
+- `designs` works with fog, memory, supply, navy, command, collapse and peace
+  each on or off, and on a flat map.
+- **Manifest.** Only the settings key. No nation object changes.
+- **Catalog.** Six rules in a new group `DESIGN_RULE_DEFAULTS` (`model.py`).
+  `catalog.json` is stored with sorted keys (18.15 A1.1), so the six sit
+  together between `damage_scale` and `directive_max_chars`; the file
+  round-trips byte for byte.
+
+  | Rule | Default | Meaning |
+  |---|---|---|
+  | `design_cost` | 20 | production points one design costs (whole, 0 or more) |
+  | `design_max_live` | 3 | designs a nation may have in use, not retired (whole, 1 or more) |
+  | `design_name_max_chars` | 24 | longest design name (whole, 1 to 40) |
+  | `design_points_per_level` | 1 | points a design may add for each level of its base's field above what the base needs (whole, 0 or more) |
+  | `design_speed_points` | 4 | points that speed 2 costs (whole, 0 or more) |
+  | `design_stat_mult` | 1.5 | a design's attack, defense and max strength at most this times the base's (a number, 1 to 3) |
+
+  `Catalog.from_dict` refuses a value outside its range; `_num` keeps a
+  whole number whole. `Catalog.rule` falls back to the group's defaults.
+  `Catalog.for_settings` removes the six rules when `designs` is off
+  (`has_designs_content`), independently of every other group. So the
+  `catalog.json` of a default game with `--no-designs` is phase 7 stage A's
+  file byte for byte: new fixture `tests/fixtures/catalog_phase7a.json`,
+  written from the catalog as it is before this stage
+  (`catalog_stagea.json` is phase 6 stage A's and keeps matching its game
+  with the new flag added).
+- **Ids.** `Catalog.from_dict` refuses a unit or ship id of the design form
+  (`designs.DESIGN_ID`, 19.3): `unit type id <id> is reserved for designs`.
+  No default id has that form.
+- **Command line, `run`:**
+  - `--no-designs` turns designs off. Without it `designs` is on exactly when
+    the economy and tech are (`designs = economy and tech and not
+    args.no_designs`), so `--no-economy` or `--no-tech` turn it off without a
+    word.
+  - The first printed line gains `, no designs` directly after `, no peace`
+    when the flag was given.
+- `resume` reads the setting from the manifest and takes no new flag. A stage
+  A run resumes with designs off and finishes as on the old code.
+
+### 19.2 State and turn file
+
+```python
+@dataclass
+class Design:                       # model.py
+    name: str
+    base: str                       # a unit type id of the catalog (never a ship, never a design)
+    attack: int
+    defense: int
+    speed: int                      # 1 or 2
+    max_strength: int
+    cost: int                       # production points per unit built
+    turn: int                       # the turn in which it was made
+    retired: int | None = None      # the turn in which it was retired
+
+@dataclass
+class NationState:
+    ...
+    designs: dict[str, Design] | None = None    # designs on: id -> design, retired ones kept
+```
+
+- `setup.initial_state` sets `designs` to `{}` for every nation when designs
+  are on; it stays `None` when off.
+- In the turn file's `state`, each nation's object gains `"designs"` as its
+  last key (after `adviser`), only when not `None`: `{"ardenia_d1": {"attack":
+  12, "base": "tank", "cost": 30, "defense": 1, "max_strength": 12, "name":
+  "Assault tank", "retired": null, "speed": 2, "turn": 1}}` (ids sorted by
+  number; fields sorted, as `atomic_write_json` writes them; `retired` is
+  always written). `from_dict` refuses an id that is not `<this nation>_d<n>`,
+  a field missing or of the wrong kind, speed other than 1 or 2, a stat below
+  1, a base not in the catalog's `units`, and `retired` before `turn`. It does
+  not re-check caps (a catalog edit must not make an old run unreadable).
+  `copy()` copies the dict and each `Design`.
+- **Ids** are `<nation>_d<n>`, n from 1. The next id is `<nation>_d<k+1>`,
+  k the largest n among the nation's designs (retired ones included, so an id
+  is never reused); no counter field is needed.
+- A unit or build queue item of a design keeps the design's id as its `type`.
+  `GameState.new_unit` and `from_dict` check a type against the merged
+  catalog (19.3).
+- `resolve_turn` raises `ValueError` when the settings and the state
+  disagree: `designs` on and some nation's `designs` `None`, or the reverse.
+
+### 19.3 `frontlines/designs.py` (new)
+
+Pure: no I/O, no randomness, standard library only. Every point sum is kept
+in **half-points** (`p2`, whole numbers), so nothing rounds.
+
+```python
+DESIGN_ID: re.Pattern            # r"(.+)_d([1-9][0-9]*)", fullmatch; group 1 a nation of the state
+
+def design_id(nation_id: str, n: int) -> str            # "ardenia_d1"
+def next_design_id(nation_id: str, designs: dict[str, Design]) -> str
+def points2(attack: int, defense: int, speed: int, max_strength: int,
+            speed_points: int) -> int
+    # 2*attack + 2*defense + max_strength + 2*speed_points*(speed - 1)
+def show_points(p2: int) -> str                          # "23", "23.5"
+def base_points2(base: UnitType, catalog: Catalog) -> int
+def cap2(catalog: Catalog, tech: dict[str, TechState] | None, base: UnitType) -> int
+    # base_points2 + 2 * design_points_per_level * max(0, level(base.tech_field) - base.requires.get(base.tech_field, 0))
+    # (0 extra for a base with no field, cavalry)
+def stat_cap(catalog: Catalog, value: float) -> int     # floor(round(value * design_stat_mult, 9))
+def strength_floor(base: UnitType) -> int               # ceil(base.max_strength / 2)
+def design_cost(base: UnitType, p2: int, base_p2: int) -> int
+    # ceil(base.cost * p2 / base_p2), as (base.cost * p2 + base_p2 - 1) // base_p2
+def can_be_base(catalog: Catalog, type_id: object) -> bool
+    # a key of catalog.units (the un-merged catalog: never a ship or a design)
+    # whose attack, defense and max_strength are whole and whose speed is 1 or 2
+def check(catalog: Catalog, state: GameState, nation_id: str, raw: dict) -> Design
+    # the design ``raw`` asks for, priced, with turn = state.turn + 1;
+    # ValueError with the reason sentence of 19.4 (name, base, stats, points;
+    # not the live count or the fee)
+def unit_type(design_id: str, design: Design, catalog: Catalog) -> UnitType
+    # the base's UnitType with id, name, attack, defense, speed, max_strength
+    # and cost replaced; build_turns, terrain_attack, sight, manpower, oil,
+    # steel, requires and tech_field are the base's
+def with_designs(catalog: Catalog, state: GameState) -> Catalog
+def live(designs: dict[str, Design] | None) -> list[str]  # ids not retired, by number
+def by_number(design_id: str) -> tuple[str, int]          # sort key
+```
+
+- **`with_designs(catalog, state)`** returns `catalog` itself when no nation
+  has a design (so a game without designs reads the very catalog it did in
+  stage A). Otherwise a copy (`dataclasses.replace(catalog, units={...})`)
+  whose `units` are the catalog's in their order, then every design of every
+  nation, nations sorted, ids by number, retired ones included (queued builds
+  and living units of a retired design keep their type). A design id already
+  in `units` is overwritten, so a second call on a merged catalog gives the
+  same catalog. `ValueError` for a design whose base is not in
+  `catalog.units`.
+- **Where the merge is made.** Each entry point calls `for_settings` and then
+  `with_designs` on the state it reads, once: `validate_orders` and
+  `resolve_turn` (the input state), `build_briefing`'s, `build_general_briefing`'s
+  and `build_adviser_briefing`'s situation (the briefing's state),
+  `past_turn_text` (that turn's state), `update_beliefs` (the new state),
+  `validate_general_orders`. The runner keeps passing the run's catalog
+  unchanged; `catalog.json` and the manifest never hold a design. A merged
+  catalog is never written.
+- **The rule for every reader.** A lookup by a unit's or a queue item's type
+  uses the merged catalog; a *list* of types shown to a reader (the UNIT
+  TYPES table, the static dict's `unit_types`, a reason that names the types,
+  research unlock lists) uses the un-merged one. The readers, measured by
+  grep at the commit this stage starts from (15 sites in 8 files, not the
+  plan's estimate of about 87, which counted `state.units`): `movement.py`
+  (speed, twice), `combat._power`, `resolve.py` (builds via `buildable`,
+  requirements, `unit_bonus`, the two recovery reads of `max_strength`),
+  `GameState.new_unit`, `fog.visible_regions` (sight), `fog._tech_minimums`
+  (requires), `briefing._situation_dict` (`max_strength`; the static table
+  reads the un-merged one), `orders._spent` and `_check_build`,
+  `tech.unit_bonus` and `tech.requirement_unmet`, `setup.py` (the starting
+  armies: un-merged, there is no design at turn 0). B1 lists every site it
+  touched in its report.
+- A design gets its base field's tech bonus (`unit_bonus` reads
+  `tech_field`) and keeps its base's requirement, so `requirement_unmet`
+  works unchanged.
+
+### 19.4 The `design` and `retire_design` keys
+
+```python
+@dataclass
+class ValidOrders:
+    ...
+    design: Design | None = None          # the accepted design, priced
+    retire_design: str | None = None      # the id of an own design to retire
+```
+
+`validate_orders` checks `retire_design` and then `design` after the command
+items and the upkeep (on what is left to pay with, as the builds are) and
+directly before `builds`. The fee is then taken from those points, so the
+builds see what is left. A rejected value leaves the field `None`; nothing
+else is affected. The rejected order is `{"design": <the item, or the value,
+as sent, through _echo>}` or `{"retire_design": <the value, through _echo>}`.
+
+**`design`.** Values that mean "no design": absent, `null`, `[]`, `""`,
+`"none"` (any case, spaces). A bare object is read as a list of that one
+object (the plan's shape). Only the first item of a list counts.
+
+| Value sent | Designs in play | Result |
+|---|---|---|
+| a "no design" value | either | `None`, no rejection |
+| anything else | off | rejected: `there are no designs in this game; the design was ignored` |
+| not a list or an object | on | rejected: `design must be a list holding one design, or []; it was ignored` |
+| a second or later item of the list | on | each rejected: `one design a turn; this one was ignored` |
+| an item that is not an object | on | rejected: `a design must be an object with name, base, attack, defense, speed and max_strength; it was ignored` |
+| an object missing one of the six (`max` is read as `max_strength` when `max_strength` is absent) | on | rejected: `a design needs name, base, attack, defense, speed and max_strength; <key> is missing` (the first missing, in that order) |
+| `name` not a string, or empty after trimming | on | rejected: `a design's name must be a string` / `a design's name must not be empty` |
+| `name` too long | on | rejected: `the name <show> is <n> characters long; a design's name has at most 24` |
+| `name` with other characters than letters, digits, spaces and `- ' .` | on | rejected: `the name <show> has characters that are not allowed; use only letters, digits, spaces and - ' .` |
+| `name` not starting with a letter | on | rejected: `the name <show> must start with a letter` |
+| `name` that reads as an id (`DESIGN_ID`, or any unit or ship type id, ignoring case) | on | rejected: `the name <show> reads as an id; give a name such as Assault tank` |
+| `name` equal, ignoring case, to one of the nation's designs (retired too) | on | rejected: `you already have a design named <show>` |
+| `base` not a key of the un-merged `catalog.units`, or not `can_be_base` | on | rejected: `<show> is not a land unit type you can design from; the types are <the bases, sorted, ", ">` |
+| `base` whose requirement is unmet | on | rejected: `<base> needs <field> <level> (you have <field> <have>)` (the build's sentence) |
+| `attack`, `defense`, `speed` or `max_strength` not a whole number (`_whole_number`: `12.0` is 12, a bool is not) | on | rejected: `<key> must be a whole number, got <show>` |
+| `speed` not 1 or 2 | on | rejected: `speed must be 1 or 2, got <n>` |
+| `attack` or `defense` below 1 | on | rejected: `<key> must be at least 1, got <n>` |
+| `attack`, `defense` or `max_strength` above `stat_cap` | on | rejected: `<key> <n> is above <cap>, 1.5 times <base>'s <base value>` |
+| `max_strength` below `strength_floor` | on | rejected: `max_strength <n> is below <floor>, half of <base>'s <base max>` |
+| points above the cap | on | rejected: `the design has <points> points; on <base> you may spend at most <cap> now` (`show_points` both) |
+| `design_max_live` designs in use, after this turn's retirement | on | rejected: `you have 3 designs in use, the most; retire one first` |
+| fewer points left than `design_cost` | on | rejected: `not enough production points: a design costs 20, you have <left>` |
+| otherwise | on | accepted: `Design` with the trimmed name, `cost` priced, `turn` = state.turn + 1, `retired` None |
+
+- Other keys of the item are ignored, not rejected (the strict schema
+  forbids them; a model that adds `"id"` or `"cost"` loses nothing).
+- The stats checks run in the order of the table; the first failure is the
+  reason. Levels are the input state's (research this turn counts next turn).
+- Speed is exempt from `design_stat_mult`: speed 2 on infantry is allowed
+  (it costs `design_speed_points`), speed 1 on a tank is allowed (it saves
+  them).
+
+**`retire_design`.** Values that mean "retire nothing": absent, `null`, `""`,
+`"none"` (any case, spaces).
+
+| Value sent | Designs in play | Result |
+|---|---|---|
+| a "nothing" value | either | `None`, no rejection |
+| anything else | off | rejected: `there are no designs in this game; retire_design was ignored` |
+| not a string | on | rejected: `retire_design must be "none" or the id of one of your designs; it was ignored` |
+| a string that is neither the id nor the name (trimmed, ignoring case) of one of the nation's designs | on | rejected: `<show> is not one of your designs; retire_design was ignored` |
+| a retired design | on | rejected: `<id> is already retired` |
+| otherwise | on | accepted: the id |
+
+**Builds.** `_check_build` takes a type id from the merged catalog with
+these limits, before its other checks:
+
+- an own design not retired: accepted, priced at its `cost`, with the base's
+  men, oil, steel and build turns;
+- an own retired design: rejected `<id> is retired; it can no longer be built`;
+- the id this turn's accepted design will get: rejected `<id> is the design
+  you make this turn; build it from next turn`;
+- the name of an own design (ignoring case): rejected `<show> is the name of
+  your design <id>; build it by its id`;
+- any other design id (the enemy's, or one that does not exist): the unknown
+  type reason, whose list of types is the un-merged `catalog.units` plus the
+  nation's own designs not retired, sorted (`; the ships are ...` as
+  before). An enemy design id is never named in a reason.
+
+**Schema.** `schema_for(static)` adds, when `"designs" in static`, the two
+properties directly before `builds`, and both in `required` in the same place
+(`_with_designs`, cached like `_with_peace`, applied after the command and
+peace insertions):
+
+```json
+"design": {"type": "array",
+           "items": {"type": "object",
+                     "properties": {"name": {"type": "string"}, "base": {"type": "string"},
+                                    "attack": {"type": "integer"}, "defense": {"type": "integer"},
+                                    "speed": {"type": "integer"}, "max_strength": {"type": "integer"}},
+                     "required": ["name", "base", "attack", "defense", "speed", "max_strength"],
+                     "additionalProperties": false}},
+"retire_design": {"type": "string"}
+```
+
+No `description` on either (the DESIGNS part explains them; 19.14 point 4).
+Strict-schema safe, as 18.14 point 1 reasoned for `peace`: no `null` in a
+type union, no `oneOf`, every property required, `additionalProperties`
+false on the object. Zero or one design is the list's length, which the
+model is told and validation enforces (`maxItems` is left out: not every
+strict mode takes it). Without designs the schema is stage A's byte for byte.
+A general's and an adviser's schemas never change; a `design` or
+`retire_design` key in their orders is a stray key.
+
+**Engine checks.** `resolve_turn` raises `ValueError` for anything validation
+refuses: a design or retirement with designs off, a design that `check`
+refuses, a fourth design in use, a fee the nation cannot pay, a retirement of
+a retired or unknown design, a build of a retired design.
+
+### 19.5 Turn resolution
+
+Step 1, per nation in the usual order, gains two sub-steps **after
+`research_set` and before the builds**:
+
+1. **Retire.** With `retire_design` set: `designs[id].retired = new_turn`;
+   event `design_retired`.
+2. **Design.** With `design` set: `production_points -= design_cost`; the
+   design is stored under `next_design_id`; event `design_made`.
+
+Then the builds, which may not name the new id (it is not in the input
+state, so validation refused it): a design is built from the turn after it
+was made. Later steps of the turn read the input state's merged catalog,
+which is enough, as no unit of the new design exists yet.
+
+- A retired design's units fight on with its stats; its queued builds finish
+  and appear; its id and name are never reused; it stays in `designs` for
+  the rest of the game.
+- Nothing else changes: no upkeep for designs, no change to income, combat,
+  movement, supply, the navy, command or endings.
+
+**Events**, fields in this order:
+
+- `design_retired`: `type, nation, design`.
+- `design_made`: `type, nation, design, name, base, attack, defense, speed,
+  max_strength, cost, fee`.
+
+`unit_built`, `build_started` and the other unit events carry the design id
+as `unit_type`, as for any type.
+
+### 19.6 Fog
+
+- **Own designs** are always fully known.
+- **Fog off:** every design of the enemy is known, as it is in the state,
+  retired ones too.
+- **Fog on:** `beliefs[nation]` gains `"enemy_designs"`, only when designs
+  are in play, after the existing keys: a list sorted by `by_number` of
+  `{"id", "name", "base", "attack", "defense", "speed", "max_strength",
+  "seen_turn"}`. `update_beliefs` adds a design the first time a unit of that
+  type is in the nation's `enemy_units` with `seen_turn` equal to the state's
+  turn; the entry is kept for the rest of the game (memory or not: beliefs
+  are always carried) and its `seen_turn` stays the first. Its stats are the
+  design's as made (they never change). Whether the enemy has retired it is
+  not known.
+- `enemy_tech_min` reads a seen design's `requires` (the base's) through the
+  merged catalog, as for any type.
+- **Events.** `design_made` and `design_retired` are the nation's own events
+  with fog on (the enemy never sees them) and public with fog off.
+- A unit line, a LAST TURN line or a `past_turn_text` line may name an enemy
+  design's **id** (the unit was seen or destroyed); its name and stats appear
+  only through `enemy_designs` (fog on) or the state (fog off). The fog fuzz
+  (19.12, point 7) checks this.
+
+### 19.7 Briefing
+
+All text below is pinned word for word; numbers in it come from the rules
+(shown at their defaults).
+
+**Static (leader and adviser), when designs are in play:**
+
+1. The static dict gains `"designs": {"cost": 20, "max_live": 3,
+   "name_max_chars": 24, "points_per_level": 1, "speed_points": 4,
+   "stat_mult": 1.5}`, and each land entry of `unit_types` gains `"points"`
+   (`base_points2 / 2`, an int when whole). Ship entries do not change.
+   `unit_types` holds no design (it is built from the un-merged catalog), so
+   `static_text()` stays byte-identical on every turn.
+2. UNIT TYPES: the header gains `pts` after `max`
+   (`type cost men oil/steel build_turns attack defense speed sight max pts
+   attack by terrain`) and each land row its points after its max
+   (`tank 30 6 2/2 3 8 5 2 1 12 23 forest 0.7, ...`). Ship rows unchanged.
+3. A DESIGNS part directly before TERRAIN:
+
+   ```
+   DESIGNS
+   - "design": [one design], your own unit type on a base, a land type you can build. You set name, attack, defense, speed (1-2) and max; the rest is the base's.
+   - Points: attack + defense + max/2, +4 for speed 2; at most the base's pts +1 per level of its field above the base's need. Attack, defense, max at most 1.5x the base's, max at least half, attack, defense at least 1.
+   - Cost: base cost x points / base pts, rounded up. A design costs 20 points (before builds), one a turn, at most 3 in use; build it by id from next turn. "retire_design": an id frees a slot.
+   ```
+
+   followed by a blank line. `+4`, `+1`, `1.5x`, `20` and `3` are the rules
+   (`stat_mult` printed as `_num` prints it).
+4. ORDERS FORMAT (leader only): the key count word counts the two keys
+   (`_COUNT_WORDS` gains 12 `twelve` and 13 `thirteen`), and the example
+   gains two lines directly before `"builds"`:
+
+   ```
+    "design": [],
+    "retire_design": "none",
+   ```
+
+   No rule line is added under the example (the DESIGNS part is the rule).
+5. The adviser's static gets 1 to 3 (it has no ORDERS FORMAT). A general's
+   static does not change: `GENERAL_STATIC_DROPPED` gains `designs`, and the
+   general's unit table drops the `points` field and the `pts` column, so a
+   general's static text and dict are stage A's byte for byte.
+
+**Situation (leader and adviser), when designs are in play.** The situation
+dict gains `"designs": {"in_use": n, "max_live": 3, "own": [...], "enemy":
+[...]}`, always present then:
+
+- `own`: the nation's designs not retired, and retired ones that still have
+  a unit or a queued build, by number; each `{"id", "name", "base", "cost",
+  "attack", "defense", "speed", "max_strength", "turn", "retired"}`.
+- `enemy`: fog on, `beliefs["enemy_designs"]` as is; fog off, every enemy
+  design by number, each `{"id", "name", "base", "attack", "defense",
+  "speed", "max_strength", "retired"}`.
+
+The text gains two sections directly before YOUR BUILD QUEUE, each followed
+by a blank line, each left out when its list is empty:
+
+```
+YOUR DESIGNS (2 of 3 in use; id name (base) cost attack defense speed max)
+ardenia_d1 Assault tank (tank) 30 12 1 2 12
+ardenia_d2 Fortress infantry (infantry) 10 1 7 1 10
+ENEMY DESIGNS SEEN (id name (base) attack defense speed max)
+valmark_d1 Assault tank (tank) 12 1 2 12
+```
+
+- A retired own design's line ends ` retired`. With fog off the second
+  heading is `ENEMY DESIGNS (id name (base) attack defense speed max)` and a
+  retired enemy design's line ends ` retired`.
+- LAST TURN prints no line for `design_made` or `design_retired` (YOUR
+  DESIGNS shows the result; a rejection shows under the rejected orders as
+  any does). `past_turn_text` likewise.
+
+**General's situation.** When designs are in play and any unit in his lines
+(his own units, the other own units listed near him, the enemy units in his
+area, seen or last seen) is of a design he may know (own; enemy: in
+`enemy_designs`, or any with fog off), a section directly after his units:
+
+```
+DESIGNS (id name (base) attack defense speed max; the rest as the base)
+ardenia_d1 Assault tank (tank) 12 1 2 12
+valmark_d1 Assault tank (tank) 12 1 2 12
+```
+
+own designs first, then the enemy's, each by number, followed by a blank
+line; his situation dict gains `"designs": [...]` (the same fields as the
+leader's `enemy` entries, without `seen_turn` and `retired`) only then. With
+none, his texts and dicts are stage A's.
+
+**Budgets** (characters / 2.75, rounded up; the default 30-region game,
+every rule on, seeds 1 to 30, both nations; `tests/test_designs_briefing_budget.py`):
+
+1. A leader's static text, situation text and tool definitions on turn 1:
+   at most **400** tokens more than with `--no-designs`. Measured on the
+   draft: **396 to 397** (static 239 to 240: DESIGNS part 210, the `pts`
+   column, the two example lines, `thirteen`; tools 157).
+2. YOUR DESIGNS and ENEMY DESIGNS SEEN with three designs each, both
+   sections with their blank lines: at most **200**. Measured: 162 with
+   names like `Fortress infantry`, **187** with three 24-character names and
+   ids of two digits.
+3. The adviser's static text at most **5,900** (was 5,700; measured 5,743 to
+   5,791 free, 5,791 to 5,839 paying), and with his situation on turn 2, a
+   question and a paper at their limits and both design sections at budget
+   2's worst, at most **7,600** (was 7,300; measured 7,231 to 7,506).
+4. A general's static text is stage A's (3,219 to 3,265) and his budget 3
+   of 17.9 (turn 1, 6 units) holds unchanged, as no design exists on turn 1
+   and his texts are then stage A's. His DESIGNS section with six designs is
+   at most **160** (measured 135 with ordinary names, 160 with six
+   24-character names).
+5. `static_text()` of the leader and of the adviser is byte-identical on
+   every turn with designs made, retired and seen.
+
+### 19.8 Tools (`leaders/tools.py`)
+
+The recovery of odd shapes, as for `peace` (18.8), before validation:
+
+- `design` sent as a JSON string: decoded by `_structured_keys` (it is an
+  array property; nothing new to add).
+- `_recover_design(value)`: in each item that is an object, `attack`,
+  `defense`, `speed`, `max_strength` and `max` given as a string of a whole
+  number (`"12"`, `" 7 "`) become ints, as `_points` does; `"1.5"` and
+  `"twelve"` are left for validation to refuse. A bare object, `null` and
+  `"none"` are left as they are (validation reads them).
+- `_recover_retire(value)`: a list of exactly one string becomes the string;
+  a JSON-quoted string (`"\"ardenia_d1\""`) is unquoted; anything else is
+  left as it is.
+
+`specs_for` takes the schema from `schema_for`, so the submit tool carries
+the two properties with no further change. Providers (`claude.py`,
+`local.py`) need no change.
+
+### 19.9 Runner and command line
+
+- `runner.py` needs no change: the entry points merge the catalog (19.3).
+  The turn line and the outcome texts do not change.
+- `cli.py`: the flag and the first line (19.1); `--help`'s text for `run`
+  names `--no-designs` after `--no-peace`. CLAUDE.md's command comment gains
+  "designs are on unless --no-designs" (the coordinator's edit).
+- `tools/command/README.md` gains the fixed-point commands of 19.12 points 1
+  and 2.
+
+### 19.10 Scripted leaders
+
+Choice 14, deterministic, no random draw added (the stream of `rng_for`
+calls is unchanged, so a game is the same up to the first design).
+
+- **When.** On the first turn on which the static has `designs`, the
+  situation's `designs.own` is empty and the nation's points left after its
+  generals' and adviser's upkeep are at least `design_cost`: the leader sends
+  one design and plans its builds with the points less the fee (on turn 1,
+  with 20 starting points, it builds nothing). It never designs again and
+  never retires.
+- **What**, from its base's stats `a`, `d` (the static's `unit_types`), speed
+  and max as the base's:
+
+  | Strategy | Base | Attack | Defense | Name |
+  |---|---|---|---|---|
+  | aggressor | `tank` | `min(floor(1.5 a), a + d - 1)` | `a + d - attack` | `Assault tank` |
+  | turtle | `infantry` | `a + d - defense` | `min(floor(1.5 d), a + d - 1)` | `Fortress infantry` |
+  | balanced | `infantry` | `ceil((a + d) / 2)` | `a + d - attack` | `Assault infantry` |
+
+  With the default catalog: 12/1 on tank, 1/7 and 4/4 on infantry, each at
+  the base's points, so its cost is the base's. The leader checks the
+  design with `designs.check` (and its base with `requirement_unmet`) before
+  sending it; if refused, it sends none and never tries again.
+- **Building it.** From the first turn the design is in `designs.own` (the
+  turn after it was made), wherever the plan appends the base type to its
+  buys (`bought.append((choice, city))`, the one place every build passes),
+  it appends the design's id instead, when the design's cost, men, oil and
+  steel equal the base's (always with the default catalog); otherwise the
+  base. Pools, families and `_tech_options` never hold a design, so the
+  choice of what to buy is unchanged.
+- **Reading designs.** Its type lookups (`self.types`) gain its own designs
+  and the `enemy` designs of the situation, each as `unit_type` builds it
+  (base merged with the design's stats), for its strength estimates; a
+  general and an adviser of the scripted kind do the same with their
+  situation's `designs`. An unknown type never reads as 0 attack.
+- `--no-designs`, or a catalog without the rules: exactly stage A's leader.
+
+### 19.11 Viewer
+
+- `model.js` `unitDef(type)`: a type not in the run's `catalog.json` is
+  looked up in the turn's `state.nations[*].designs`; the result is the
+  base's definition with the design's name, attack, defense, speed,
+  max_strength and cost, and `design: true`.
+- `mapview.js` `unitGlyph`: a design draws its base's glyph and a small mark
+  (a dot at the glyph's upper right corner, in the nation's colour's light
+  tint).
+- The nation panel gains a **Designs** list (only when the nation's
+  `designs` is not null and not empty): `Assault tank (ardenia_d1), on tank:
+  attack 12, defense 1, speed 2, max 12, cost 30`, `, retired on turn 9`
+  appended when retired.
+- Log lines, category `designs: 'Designs'` in the filter:
+  `design_made`: `Ardenia designs Assault tank (ardenia_d1) on tank: attack
+  12, defense 1, speed 2, max 12, cost 30.`; `design_retired`: `Ardenia
+  retires Assault tank (ardenia_d1).`
+- Text through `textContent` only, never `innerHTML` (names are written by
+  models). A run without designs looks exactly as before.
+
+### 19.12 Fixed points
+
+1. **Stage A.** `tools/command/baseline.py . tools/endings/stagea_baseline.json
+   --no-designs` prints `different: none` (recorded by A7 at the end of
+   stage A with both endings on). Until B3 adds the flag the check is the
+   same command without it (`designs` is off by default until then). Not to
+   be confused with `tools/command/stagea_baseline.json`, phase 6 stage A's
+   file.
+2. **The older fixed points,** with `--no-designs` added:
+   `tools/endings/phase6_baseline.json` with `--no-collapse --no-peace
+   --no-designs`; `naval_baseline.json` with `--no-command --no-collapse
+   --no-peace --no-designs`; `tools/command/stagea_baseline.json` with
+   `--a-adviser none --b-adviser none --no-collapse --no-peace --no-designs`.
+3. **Resume.** Stage A runs resumed on the new code finish as on the old,
+   byte for byte. A design run resumed the turn after a design was made, and
+   one resumed with a retired design whose units live and whose build is
+   queued, equals one played straight.
+4. **Rejections.** Scripted leaders, generals and advisers: 0 rejected
+   orders, on the plan's set and the wide set, designs on.
+5. **Signatures.** `LeaderResult`, `Leader.take_turn`, `make_leader`,
+   `build_briefing`, `validate_orders` and `resolve_turn` keep theirs.
+6. **Determinism.** A design game played twice under two `PYTHONHASHSEED`
+   values gives byte-identical turn files.
+7. **Fog fuzz.** In whole scripted games with fog on (names made unique per
+   game), no leader, adviser or general text, no situation dict and no
+   `past_turn_text` of a nation holds an enemy design's name or its stats
+   line before a unit of it appears in the nation's `enemy_units` with
+   `seen_turn` equal to the turn.
+8. **Design fuzz (B6).** Every legal design of every base at tech levels 0
+   to 3 is accepted by validation, priced as `design_cost` says, built and
+   fought in real games with no engine error; one step past each cap (each
+   stat, the points, speed 3, the fourth design, the fee) is rejected with
+   19.4's reason.
+
+### 19.13 Parts, and the tests each adds
+
+B2 and B3 run side by side after B1; B4 after both. Each part runs the whole
+suite and fixed points 1 and 2 before it reports.
+
+- **B1** (`model.py`, `data/catalog.json`, `designs.py`, `orders.py`,
+  `engine/`, `fog.py`, `tech.py`, `setup.py`, `supply.py` and `naval.py` if a
+  read is found there, `tests/fixtures/catalog_phase7a.json`; tests;
+  opus high): 19.1's settings and rules, 19.2 to 19.6, `schema_for`'s part
+  of 19.4. Tests: `Settings` round trips, the refusal without economy or
+  tech, an old manifest; `for_settings` strips the group alone and the stage
+  A catalog is the fixture byte for byte; rule range refusals and the
+  reserved ids; `Design` and `NationState` round trips and every refusal of
+  19.2; `points2`, `cap2` at levels 0 to 3 with and without a requirement and
+  for cavalry, `stat_cap` at 1.5 on 5 (7) and 7 (10), `strength_floor` on 6
+  and 9, `design_cost` rounding up; `with_designs` returning the same object
+  without designs, idempotent, retired kept, order; every row of both 19.4
+  tables and the five build cases; the fee taken before builds (a design and
+  builds that together overspend: the builds are cut, not the design);
+  retire then design in one turn at three in use; the schema with and
+  without designs, with peace and command on and off; the engine's
+  `ValueError`s; both events and their field order; a design unit's combat
+  power, speed, sight, tech bonus and recovery cap; the T+1 rule; a retired
+  design's queued build appearing; `enemy_designs` added on first sight,
+  kept, fog off; every stage A turn file unchanged with designs off.
+- **B2** (`briefing.py`, `leaders/tools.py`; tests; opus high): 19.7 and
+  19.8, and the merged catalog at the briefing's entry points (19.3: the
+  leader's, general's and adviser's situation and `past_turn_text`). Tests: the five budgets; the DESIGNS part, the `pts` column, the
+  example lines and `thirteen`/`twelve` with each combination of command and
+  peace; the situation sections and dicts, empty lists left out, retired
+  lines, fog off heading; no LAST TURN line; a general's DESIGNS section and
+  his texts unchanged without one; the adviser's texts; stage A texts and
+  dicts with designs off; each recovery case of 19.8.
+- **B3** (`runner.py` if needed, `cli.py`, `leaders/scripted.py`,
+  `tools/command/README.md`; tests; opus high): 19.1's command line, 19.9,
+  19.10. Tests: the flag and the manifest it writes, the silent off without
+  economy or tech, the first printed line; each strategy's design on a
+  hand-built situation, none when points are short, none twice; the
+  substitution in the buys; lookups of own and seen designs; fixed points 3
+  to 6 on short games.
+- **B4** (`viewer/`; the fixture run if it needs a design; sonnet medium):
+  19.11. Checks: the list, the mark, both log lines and the filter, an old
+  run unchanged, no `innerHTML`, `tests/test_viewer_syntax.py` green.
+- **B5:** a fresh review of the stage, read-only (opus high).
+- **B6** (`tools/endings/`, scratch; opus high): designs against
+  `--no-designs` on the plan's set and the wide set (decided games, each
+  ending's count and turn, wins by strategy, turns played, the share of
+  builds that are designs, rejected orders); the design fuzz (point 8); the
+  fog fuzz in played games (point 7); the leader's loop need in play from the
+  built briefing, nation-turns over 16,384 against stage A's 63 of 60,562
+  (18.15 A7.3).
+
+### 19.14 Decisions made while pinning
+
+1. **Half-points.** Choice 11's "half its max" makes odd maxima give half a
+   point. Sums are kept doubled (`points2`) so every comparison is whole and
+   exact; the text shows `23.5` where it is half. All twelve default land
+   types have even maxima, so every base's `pts` is whole.
+2. **A sixth rule, `design_speed_points`.** Choice 11's "4 for speed 2" is a
+   tuning constant, so it is data (the project's rule). The plan's five rules
+   stand as named.
+3. **The cap is judged on the input state** (the level the nation has when
+   it orders), with no extra point for a base without a field (cavalry), and
+   from what the base itself needs (medium tank at armor 3: +2).
+4. **The schema departs from the plan's `object | null`:** `design` is an
+   array of zero or one object and `retire_design` a plain string, `"none"`
+   for nothing, the reasoning of 18.14 point 1 (strict modes refuse a `null`
+   in a type union on some providers). Validation still accepts the plan's
+   shapes (a bare object, `null`). The two properties carry no description:
+   with "See DESIGNS." the tools grow by 22 tokens and budget 1 fails
+   (measured 134 for `design`, 14 for `retire_design`, 10 for the two
+   `required` entries, against 44 for `peace`).
+5. **Budget 1 is met at 396 to 397 of 400**, three tokens to spare, by
+   wording the DESIGNS part tightly and leaving out the rule line under the
+   example (`- design, retire_design: see DESIGNS.`, 15 tokens). The plan's
+   own section 0 estimate (245 + 43 + 126, 414) already passed 400; the
+   first draft came to 616. "max" in the text where the key is
+   `max_strength` follows the UNIT TYPES column; validation reads `max` as
+   `max_strength`. "Attack, defense, max at most 1.5x" names the three
+   stats so that speed 2 on infantry does not read as forbidden.
+6. **Format of the situation sections.** One header naming the columns
+   (162 tokens typical, 187 worst) rather than labelled fields on every line
+   (200 typical, 224 worst, over budget 2).
+7. **The adviser's budgets rise** to 5,900 and 7,600: he gets the same
+   DESIGNS part and columns as his leader (one renderer, and he advises on
+   designs), and 18.7's limits had 85 and 205 tokens of room. His call stays
+   inside 16,384 (7,506 + 64 + a 4,000 reply).
+8. **A general's 8,192.** 17.9 sized his turn-1 prompt so that a 4,000-token
+   reply fits 8,192. Turn 1 holds no design, so that holds; a later turn
+   with six designs in his area can pass it, as a larger later situation
+   already can, and Ollama then takes the next context size; nothing fails.
+9. **Names** follow a general's name rules, plus: not an id of any kind
+   (`ardenia_d2`, `tank`), unique per nation ignoring case, retired ones
+   included, so an old unit line never becomes ambiguous.
+10. **No LAST TURN line** for the design events: YOUR DESIGNS shows the
+    result the same turn, and a line would cost tokens every turn after.
+11. **Builds by id only,** with helpful reasons for a name, for this turn's
+    new id and for a retired id; the unknown-type list never names an enemy
+    design.
+12. **Enemy design ids may appear without stats** (a unit line, a destroyed
+    unit): the id leaks only that a design exists, which seeing the unit
+    already shows.
+13. **The scripted designers substitute at the buy,** not by adding the
+    design to the pools: the pools' tie-breaks sort type ids, and
+    `ardenia_d1` sorts before `infantry` while `valmark_d1` sorts after, so
+    two nations would play the same strategy differently.
+14. **Effect, estimated after the fact.** B3 is not built, so the scripted
+    designers were emulated on the stage A code (scratch: the three designs
+    added to a copied catalog as hidden types, the scripted leader buying a
+    design where it bought the base from turn 2, both nations' starting
+    points set to 0 to stand for the turn-1 fee). Plan's set, seeds 42 and
+    7, nine pairs, 60 turns:
+
+    | Arm | collapse | surrender | capital capture | peace | era end | decided | turns played | design builds |
+    |---|---|---|---|---|---|---|---|---|
+    | stage A (control) | 7 | 4 | 3 | 3 | 1 | 14 | 410 | 0 of 1,096 |
+    | fee only | 6 | 4 | 3 | 3 | 2 | 13 | 418 | 0 of 1,092 |
+    | designs | 7 | 4 | 2 | 3 | 2 | 13 | 440 | 460 of 1,123 (41%) |
+
+    The control reproduces 18.12 point 7's row. Against the control two
+    winners change (seed 7 balanced mirror: Ardenia to Valmark; seed 7
+    balanced against turtle: Ardenia's collapse win to an era-end draw), both
+    already by the fee alone; against the fee-only arm no winner changes and
+    one ending's type does (seed 7 aggressor against turtle, a capture on
+    turn 12 becomes a collapse on turn 15). Games grow by about 5%. 0
+    rejections in every arm (validation of designs is not emulated). The
+    emulation does not model fog on designs or what a seen design changes in
+    the enemy's estimates, so these are an estimate only: B6 measures the
+    built code on the plan's set and the wide set.
+15. **The loop need is not measured in play** (it needs B2's briefing in
+    whole games). Stage B adds up to 397 static and tool tokens and, with
+    scripted designers (one design a side), about 60 situation tokens, 187
+    at most; stage A's largest need on the wide set is 17,105 with 63 of
+    60,562 nation-turns over 16,384 (as built, 18.15 A7.3), and games grow by about 5% in the
+    emulation, so crossings will rise. B6 counts them; nothing fails at a
+    crossing (Ollama takes 32,768), and the lever, if the owner minds, is a
+    shorter DESIGNS part, not the rules.
