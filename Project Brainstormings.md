@@ -500,6 +500,46 @@ Settled by the owner on 2026-12-09 ("yes" to closing the naval step with the coo
 3. **The naval field in scripted plans:** keep it last; put first, it changed nothing measurable. The alternative is to put it earlier so games show cruisers.
 4. **Blockades by a lost fleet:** leave them. They are the fair cost of losing a port with the fleet still afloat. The alternative is to make the balanced and aggressor contest a blockaded zone they hold the port of.
 
+### Phase 6 stage A findings
+
+Playtest of 2026-12-12 on the final code (01b3219): the 9 scripted pairs, 60 turns, all rules on. The wide set is seeds 101 to 160 and 201 to 260, 1,080 games an arm. `command` is the default, scripted generals who cost nothing. `paid` is `--command-cost all`, every general paying 4 points a turn. `nocommand` is `--no-command`, the naval-step game. "Before A9" is the first build of the scripted staff (tooling in `tools/command/`, contracts 17.15).
+
+| | No command | Command | Paid | Command before A9 | Paid before A9 |
+|---|---|---|---|---|---|
+| Decided | 335 | 323 | 345 | 198 | 209 |
+| Wins, aggressor / balanced (turtle 0) | 265 / 70 | 273 / 50 | 275 / 70 | 179 / 19 | 195 / 14 |
+| Median end of decided games | 26 | 26 | 24 | 25 | 21 |
+| Ended by turn 10 / 20 | 29 / 120 | 37 / 119 | 51 / 148 | 27 / 79 | 36 / 100 |
+| Captures a game | 32.6 | 31.6 | 29.6 | 26.9 | 24.8 |
+| Longest stretch without a capture, turns | 22.9 | 24.1 | 23.6 | 26.9 | 26.7 |
+| Landings: tried / won | 3244 / 3041 | 3118 / 2938 | 2908 / 2714 | 3217 / 3024 | 2943 / 2791 |
+| Generals appointed a game | - | 5.98 | 5.45 | 9.07 | 8.58 |
+| Turns a general served, median / mean | - | 5 / 10.0 | 5 / 10.5 | 3 / 6.4 | 3 / 6.6 |
+| Directives that say Attack | - | 100% | 100% | 30.5% | 28.3% |
+| Share of units under generals | - | 38.1% | 38.2% | 38.5% | 38.6% |
+| Unpaid general-turns | - | 0 | 133 (60 games) | 0 | 340 (131 games) |
+
+Rejected orders, missed turns, overruled events and crashes: 0 in every arm, leaders and generals alike. On the plan's set (seeds 42 and 7): command 11 of 18 decided, paid 10, no command 7 (paired z +1.6). Turn files replay byte-identical under two `PYTHONHASHSEED` values, and games resumed after turns 20 and 33 match the ones played straight through. `--no-command` is byte-identical to the naval-step game (fixed point 1).
+
+- **The first scripted staff lost the war's initiative.** It decided 198 games against 335 (paired z -8.9), and balanced won 19 instead of 70. A general's directive copied one turn's attacks, which he read a turn later, so 70% of called general-turns were Hold, and a Hold general never attacks. His plan also did not match his leader's: he skipped the strategy's border holding and reserves, he could not join an attack with the leader's units or another general's, and he knew nothing of the fleet's bombardment. Step A9 (contracts 17.15) made the directive follow the leader's standing stance. It also had the leader and its generals plan with each other's units while each orders only its own. Command now decides 323 (z -0.9 against no command, within noise) and paid 345 (z +0.7). Any change to these rules moves about 90 games each way on the wide set.
+- **Balanced leaders still win less with a free staff** (50 against 70), though the paid arm gets 70. **The turtle loses more:** on the plan's set it goes 0-5-3 in mixed games against 0-1-7 without command, because its generals push to retake what it lost. Both are within what the wide set can tell apart only roughly. Neither is a defect.
+- **Generals churn less but still turn over.** 6 appointments a game with a median of 5 turns' service. Most retirements are generals losing every unit in battle (41 of 51 in an 18-game sample), not reshuffles. `STAFF_MIN_UNITS` went from 2 to 4 at no cost in decided games.
+- **Upkeep matters little to scripted leaders:** 12% of income on the plan's set, and the paid arm ends games sooner, not later. 60 of 1,080 paid games have a turn where a general went unpaid.
+- **Tokens:** command adds 510 to 584 tokens to a leader's turn-1 briefing (budget 600). A general's prompt on turn 1 is 3,618 to 3,982 (budget 4,000), with a static part of 3,216 to 3,265 (3,500). In play, 42% of general-turns pass 4,000 (largest 4,895, a general holding 22 units): the turn-1 budget does not bound later turns. The largest leader loop need in play is 15,909, with 60 nation-turns within 1,000 of 16,384. Past that size the Ollama leader takes the next context size (32,768), which is slower.
+- **Review** (fresh, given the code): no defect in the engine, validation, runner or fog. Three viewer and briefing defects were fixed: the sea-zone dossier crashed in every naval run, two generals of one nation could share a ring colour, and the command rules told a nation without a staff that its enemy had one. A coordinator slip that stopped the whole viewer page led to a test that every viewer module parses.
+- **Game to watch:** seed 7, aggressor (Ardenia) against balanced (Valmark), 60 turns asked, which Ardenia wins on turn 41. Each side keeps one general on its main front (Voss and Kern), with directives such as "Attack r25. Front: r22, r23." and reports of what his units did. Checked in the browser at 1600 by 1000: Staff panels, rings and command log lines read correctly, with no console errors. Reproduce with `run --seed 7 --a scripted:aggressor --b scripted:balanced --turns 60`.
+- **Not run:** any model general. There was no Ollama server and no Anthropic credentials in this session, so the `qwen3.5:9b` demo and the Claude schema check wait for the owner's PC (phase 6 plan, section 7).
+
+### Phase 6 stage A decisions
+
+Settled by the coordinator on the owner's instruction of 2026-12-12 ("Work autonomously without stopping or asking me to make determinations"):
+
+1. **Keep the A9 scripted staff** and its rules (contracts 17.11). The alternative, giving each general the leader's whole plan, scored no better on the 540-game set (166 of 181 decided against 168).
+2. **Keep the upkeep at 4 points a turn** and the default `--command-cost claude`. Paid scripted staffs win as often as free ones, so the cost does not tilt the scripted game, and it bites a Claude leader only.
+3. **The general's 4,000-token prompt budget stays a turn-1 budget.** A general with many units goes past it in play. His need with the 4,000-token reply cap (about 8,900 at most) is far inside a 16,384 context. Stage B must not lengthen a general's prompt.
+4. **Stage B's paper must fit the leader's loop need:** the leader is within 500 tokens of 16,384 at most in play. Its 300-token budget for the paper in the leader's situation is a hard limit, and stage B measures the loop need again.
+5. **Stage B comes next**, built in the same way (phase 6 plan, section 3).
+
 ## Status
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
@@ -510,7 +550,7 @@ Settled by the owner on 2026-12-09 ("yes" to closing the naval step with the coo
 - **Phase 5 (technology) is approved** (2026-12-05, all ten defaults of [docs/phase5-plan.md](docs/phase5-plan.md), no changes): research, the era calendar and the new ground and industry entries in stage A, then aviation in stage B. Stage A is built and playtested (contracts section 13, findings above). The owner gave the go-ahead for stage B (aviation) on 2026-12-05, leaving the stage A decisions as they were. Stage B is built, reviewed and playtested (contracts section 14, findings above). The demo game is `runs/phase5-demo`. **Phase 5 is done** (2026-12-08).
   Closed on the owner's "Continue" of 2026-12-08, read as the go-ahead. The small decisions are under "Phase 5 end-of-phase decisions". The owner chose the free research grant the same day, and it is built.
 - **The naval step is approved** (2026-12-08, all twelve defaults of [docs/naval-plan.md](docs/naval-plan.md)). Stage A (sea zones, ports, fleets, landings, supply by sea) is built, reviewed and playtested (contracts section 15, findings above). Stage B (islands, port income and blockade, shore bombardment, naval technology) is built, reviewed and playtested (contracts section 16, findings above), with the demo game `runs/naval-b-demo`. **The naval step is done** (2026-12-09): the owner gave the go-ahead and settled the four stage B decisions with the recommended options (above). Phase 6 (command) comes next.
-- **Phase 6 (command) is approved** (2026-12-12, all thirteen defaults of [docs/phase6-plan.md](docs/phase6-plan.md), settled by the coordinator on the owner's instruction). Stage A (generals and command points) is being built.
+- **Phase 6 (command) is approved** (2026-12-12, all thirteen defaults of [docs/phase6-plan.md](docs/phase6-plan.md), settled by the coordinator on the owner's instruction). Stage A (generals and command points) is built, reviewed and playtested (contracts section 17, findings above); no model general has played yet, since the demo needs the owner's PC. Stage B (staff officers) is next.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 

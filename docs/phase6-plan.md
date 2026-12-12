@@ -5,8 +5,29 @@ coordinator to work without stopping and to settle the questions itself ("Work
 autonomously without stopping or asking me to make determinations"), so the
 coordinator settled them with the recommended default in every row. Section 2
 becomes section 17 of `docs/contracts.md`, which holds where the two differ.
-Stage A is being built. The fixed point 1 baseline is
-`tools/command/naval_baseline.json` (recorded at 6915321).
+Stage A is built, reviewed and playtested (2026-12-12; contracts section
+17, findings in `Project Brainstormings.md`), with step A9 added after the
+playtest (scripted staffs that keep their leader's initiative). Stage B is
+next. The fixed point 1 baseline is `tools/command/naval_baseline.json`
+(recorded at 6915321).
+
+**Handoff for stage B.** Before writing its contracts, read 17.15 (every
+stage A decision) and the stage A findings. What stage B must respect:
+
+- The leader's loop need reaches 15,909 tokens in play (60 nation-turns
+  within 1,000 of 16,384), so the paper's 300 tokens in the leader's
+  situation are a hard limit. `tools/command/tokens.py --games` measures it
+  again.
+- A general's prompt passes 4,000 tokens in 42% of in-play turns (largest
+  4,895). Stage B adds nothing to it.
+- The adviser is a fourth kind of seat (`(nation, adviser id)` or its own
+  key). `tools/naval/baseline.py`'s spy keys by nation; key by seat, as
+  `tools/command/play.py --tokens` does.
+- `--no-command` stays byte-identical to `naval_baseline.json`, and a stage A
+  run (generals, no adviser) must replay the same on stage B code.
+- Section 7's checks on the owner's PC are still open, and they matter more
+  than stage B's polish: does `qwen3.5:9b` delegate at all, and are model
+  generals any good.
 
 Phase 6 is build-order item 6: "generals and planners, command points, and local
 models behind the provider-neutral interface". The design doc's Delegation section
