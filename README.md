@@ -49,6 +49,17 @@ python -m pytest -q
 `--a` leads the map's first nation and `--b` the second.
 `python -m frontlines run --help` lists every option.
 
+### Generals
+
+A leader can hand groups of its units to up to three named generals, each
+with a short written directive. Generals play on the leader's own spec unless
+`--a-generals` / `--b-generals` names another (or `none`), so a Claude leader
+can have local-model generals. Each general is one extra model call a turn.
+Claude generals cost the nation 4 production points a turn in upkeep
+(`--command-cost all` makes every general pay, `none` makes them all free).
+`--no-command` plays without generals. The viewer shows each nation's staff,
+directives and reports, and rings each general's units on the map.
+
 ## Documents
 
 | File | What it holds |
