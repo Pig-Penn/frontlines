@@ -225,4 +225,6 @@ over `--no-navy` on turn 1 (budget 700); 0 rejected orders by the scripted leade
 - The turtle never wins and loses more with navy (117 of 480 mixed games).
 - Claude's strict schema with `research` is still unchecked: no Anthropic credentials here.
 - Viewer nit, probably older than stage B: a battle's summary can say "no units destroyed" while
-  its own lines show both defenders destroyed (`runs/naval-b-scripted`, turn 33, Osia).
+  its own lines show both defenders destroyed (`runs/naval-b-scripted`, turn 33, Osia). **Fixed
+  2026-12-12:** the defenders were destroyed after the battle with no way to retreat; the loss line
+  now names them, and units lost later in the same turn.

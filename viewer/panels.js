@@ -343,12 +343,27 @@ function battleDetail(model, view, ev) {
   const side = (nid, ids, role) => h('div', { class: 'bd-side', style: { '--nc': safeColor(model.nationColor(nid)) } },
     h('div', { class: 'bd-h' }, `${model.nationName(nid)} (${role})`),
     h('ul', null, (ids || []).map((id) => h('li', null, unitLine(model, view, id)))));
+  const label = (id) => { const i = view.unitIndex.get(id); return i && i.type ? `${i.type} ${id}` : id; };
+  // Units the battle did not destroy but that were gone by the end of the turn: a beaten
+  // defender with no way to retreat is destroyed after the battle (a separate unit_destroyed
+  // event), and a unit can also fall in a later battle of the same turn.
+  const fate = new Map();
+  for (const it of view.items || []) {
+    const e = it.ev;
+    if (e && e.type === 'unit_destroyed' && e.unit) fate.set(e.unit, e);
+  }
   const loss = (nid) => {
     const l = (ev.losses || {})[nid] || {};
     const d = (l.destroyed || []);
+    const ids = nid === ev.attacker ? ev.attacker_units : nid === ev.defender ? ev.defender_units : [];
+    const gone = (ids || []).filter((id) => !d.includes(id) && view.unitIndex.get(id) && !view.unitIndex.get(id).alive);
+    const noRetreat = gone.filter((id) => { const f = fate.get(id); return f && f.cause === 'no_retreat' && f.region === ev.region; });
+    const later = gone.filter((id) => !noRetreat.includes(id));
     return h('div', null,
       `${model.nationName(nid)}: ${num(l.strength_lost)} strength lost`,
-      d.length ? `, destroyed ${d.map((id) => { const i = view.unitIndex.get(id); return i && i.type ? `${i.type} ${id}` : id; }).join(', ')}` : ', no units destroyed');
+      d.length ? `, destroyed ${d.map(label).join(', ')}` : (gone.length ? ', none destroyed in the battle' : ', no units destroyed'),
+      noRetreat.length ? `; ${noRetreat.map(label).join(', ')} then destroyed with no way to retreat` : '',
+      later.length ? `; ${later.map(label).join(', ')} lost later this turn` : '');
   };
   const origins = (ev.origins || []).map((r) => model.regionName(r));
   const where = ev.kind === 'clash' ? `Met on the border of ${origins.join(' and ') || model.regionName(ev.region)}` :
