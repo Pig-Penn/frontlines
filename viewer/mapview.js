@@ -5,7 +5,7 @@
 
 import { s, clear, clamp, luminance, safeColor } from './util.js';
 import { frontPath, polygonBBox, coastSegments, riverSegments, zoneGeometry } from './geometry.js';
-import { countByType, countShips } from './model.js';
+import { countByType, countShips, generalColor } from './model.js';
 
 const INK = '#2a2118';
 const PAPER = '#efe5c8';
@@ -895,7 +895,11 @@ export class MapView {
         const seenTurns = [...new Set(all.filter((u) => u.stale).map((u) => u.seen_turn))].sort((a, b) => b - a);
         const groups = [{ mine: all.filter((u) => !u.stale), seen: null }, ...seenTurns.map((t) => ({ mine: all.filter((u) => u.stale && u.seen_turn === t), seen: t }))];
         for (const { mine, seen } of groups) {
-          if (mine.length) blocks.push({ nid, seen, types: countByType(mine, view), total: mine.reduce((t, u) => t + (Number(u.strength) || 0), 0), count: mine.length });
+          // Phase 6: units of different generals get their own counters, each ringed in its general's colour.
+          const gens = [...new Set(mine.map((u) => (typeof u.general === 'string' ? u.general : null)))].sort((a, b) => (a === null) - (b === null) || String(a).localeCompare(String(b), 'en', { numeric: true }));
+          const types = gens.length <= 1 && gens[0] === null ? countByType(mine, view)
+            : gens.flatMap((gid) => countByType(mine.filter((u) => (typeof u.general === 'string' ? u.general : null) === gid), view).map((t) => ({ ...t, general: gid })));
+          if (mine.length) blocks.push({ nid, seen, types, total: mine.reduce((t, u) => t + (Number(u.strength) || 0), 0), count: mine.length });
         }
       }
       if (!blocks.length) continue;
@@ -923,12 +927,13 @@ export class MapView {
           if (t.oos && t.oos === t.count) g.setAttribute('class', 'oos');
           g.appendChild(s('rect', { class: 'counter', width: cw, height: ch, rx: 1.5 * k, fill: col.fill, 'stroke-width': 1 * k }));
           g.appendChild(unitGlyph(t.type, cw, ch, col.fg, k));
+          if (t.general) g.appendChild(s('rect', { class: 'general-ring', x: -2 * k, y: -2 * k, width: cw + 4 * k, height: ch + 4 * k, rx: 3 * k, fill: 'none', stroke: generalColor(t.general), 'stroke-width': 2.4 * k }));
           const frac = clamp(t.strength / (t.count * this.model.maxStrength(t.type)), 0, 1);
           g.appendChild(s('rect', { class: 'bar-track', x: 0, y: ch + 1.5 * k, width: cw, height: 2.6 * k }));
           g.appendChild(s('rect', { class: 'bar-fill' + (frac < 0.4 ? ' low' : ''), x: 0, y: ch + 1.5 * k, width: cw * frac, height: 2.6 * k }));
           g.appendChild(s('circle', { class: 'badge', cx: cw, cy: 1 * k, r: 6.4 * k, 'stroke-width': 0.9 * k }));
           g.appendChild(s('text', { class: 'badge-n', x: cw, y: 1 * k + 3.2 * k, 'font-size': 9.5 * k, 'text-anchor': 'middle' }, String(t.count)));
-          g.appendChild(s('title', null, `${this.model.unitName(t.type)} x${t.count}, strength ${fmt(t.strength)}${t.oos ? (t.oos === t.count ? ', out of supply' : `, ${t.oos} out of supply`) : ''}${b.seen === null ? '' : ` (last seen turn ${b.seen})`}`));
+          g.appendChild(s('title', null, `${this.model.unitName(t.type)} x${t.count}, strength ${fmt(t.strength)}${t.oos ? (t.oos === t.count ? ', out of supply' : `, ${t.oos} out of supply`) : ''}${t.general ? `, under ${(view.generalNames && view.generalNames.get(t.general)) || t.general}` : ''}${b.seen === null ? '' : ` (last seen turn ${b.seen})`}`));
           if (b.seen !== null && i === 0) {
             g.appendChild(s('rect', { class: 'seen-tag', x: -4 * k, y: -6 * k, width: 17 * k, height: 9.5 * k, rx: 2 * k, 'stroke-width': 0.8 * k }));
             g.appendChild(s('text', { class: 'seen-n', x: 4.5 * k, y: 1.3 * k, 'font-size': 7.6 * k, 'text-anchor': 'middle' }, `T${b.seen}`));

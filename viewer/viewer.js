@@ -418,7 +418,7 @@ class Game {
   renderLog() {
     if (!this.view) return;
     $('log-title').textContent = this.view.n === 0 ? 'Dispatches · starting position' : `Dispatches · turn ${this.view.n}`;
-    renderEventLog($('log'), this.model, this.view, { showAll: this.showAll });
+    renderEventLog($('log'), this.model, this.view, { showAll: this.showAll, lens: this.lens });
   }
 
   updateDossier() {

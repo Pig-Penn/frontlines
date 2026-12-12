@@ -528,3 +528,18 @@ details.ev-battle summary { cursor: pointer; }
 .bombard-line { fill: none; stroke-linecap: round; }
 .bombard-burst { stroke: var(--ink); stroke-linejoin: round; }
 .stats dd.blk { color: #8c2a1e; }
+
+/* Phase 6: generals */
+.general-ring { pointer-events: none; }
+.staff { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--line, #c9bfa6); border-radius: 4px; }
+.staff-spec, .staff-none { font-size: 12px; opacity: 0.75; margin: 2px 0 6px; }
+.general { border-left: 5px solid var(--gc); padding: 4px 8px; margin: 6px 0; font-size: 13px; }
+.general.unpaid, .general.missed-g { background: rgba(190, 60, 40, 0.09); }
+.g-head { display: flex; gap: 8px; align-items: baseline; }
+.g-ring { width: 10px; height: 10px; border-radius: 3px; border: 2.5px solid var(--gc); align-self: center; }
+.g-id, .g-since, .g-k { opacity: 0.65; font-size: 12px; }
+.g-flag { color: #a8321f; display: flex; gap: 8px; }
+.g-flag strong { letter-spacing: 0.12em; font-size: 12px; }
+.g-rep.empty { opacity: 0.6; }
+.g-rep, .g-dir { overflow-wrap: anywhere; }
+.g-cell { border-left: 4px solid var(--gc, transparent); }

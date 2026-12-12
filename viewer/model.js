@@ -27,6 +27,8 @@ export class RunModel {
         color: m.color || mf.color || '#777777',
         capital: m.capital || null,
         leader: mf.leader || null,
+        // Phase 6: the spec that plays this nation's generals (absent without a staff).
+        generalsSpec: isObj(mf.generals) ? mf.generals : null,
       });
     }
   }
@@ -77,6 +79,9 @@ const CAT = {
   research_set: 'orders', research: 'econ', tech_breakthrough: 'tech',
   // Naval events (naval step stage A); absent from runs without navy.
   fleet_order_set: 'orders', ship_move: 'fight', sea_battle: 'fight', ship_sunk: 'fight',
+  // Command events (phase 6); absent from runs without generals.
+  command_upkeep: 'command', general_unpaid: 'command', overruled: 'command', general_appointed: 'command',
+  general_assigned: 'command', directive_set: 'command', general_dismissed: 'command', general_retired: 'command',
   ship_retreat: 'fight', landing: 'fight', landing_cancelled: 'fight', ship_built: 'econ',
 };
 /** A tech field's display name from the run's catalog, else its id. */
@@ -85,7 +90,7 @@ export function techFieldName(model, id) {
   return (f && typeof f.name === 'string' && f.name) || String(id);
 }
 
-export const CATEGORY_TITLES = { orders: 'Orders issued', fight: 'The fighting', econ: 'Production and income', tech: 'Breakthroughs', comms: 'Messages' };
+export const CATEGORY_TITLES = { orders: 'Orders issued', fight: 'The fighting', econ: 'Production and income', tech: 'Breakthroughs', comms: 'Messages', command: 'Command' };
 
 /**
  * Blockaded ports (contract 16.5): a region with a port whose every zone is held by a nation other than its owner.
@@ -105,6 +110,16 @@ export function blockadedPorts(model, buildings, seaControl, owners) {
     if (zs.every((z) => seaControl[z] && seaControl[z] !== owner)) out.set(rid, seaControl[zs[0]]);
   }
   return out;
+}
+
+/** Phase 6: g2 before g10. */
+function generalOrder(a, b) { return (parseInt(String(a).slice(1), 10) || 0) - (parseInt(String(b).slice(1), 10) || 0); }
+
+const GENERAL_COLORS = ['#e0457b', '#1fa88a', '#e8a317', '#7a5cf0', '#3d9be9', '#d9622b'];
+/** A general's ring colour: one per general, steady while he serves (his id picks it). */
+export function generalColor(id) {
+  const n = (parseInt(String(id).slice(1), 10) || 1) - 1;
+  return GENERAL_COLORS[((n % GENERAL_COLORS.length) + GENERAL_COLORS.length) % GENERAL_COLORS.length];
 }
 
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -140,6 +155,32 @@ export function buildTurnView(model, turn, prev) {
       unitIndex.set(ev.unit, { id: ev.unit, type: ev.unit_type, nation: ev.nation, start: null, end: null, alive: false });
     }
   }
+
+  // Phase 6: each nation's staff, only for nations whose state has a `generals` key.
+  const staff = {};
+  const generalNames = new Map();   // general id -> name, from this turn, the one before and the events
+  for (const src of [prev && prev.state, state]) {
+    for (const nid of model.nationIds) {
+      const g = src && src.nations && src.nations[nid] && src.nations[nid].generals;
+      if (!isObj(g)) continue;
+      for (const [gid, e] of Object.entries(g)) if (isObj(e) && typeof e.name === 'string') generalNames.set(gid, e.name);
+    }
+  }
+  for (const ev of events) if (ev && typeof ev.general === 'string' && typeof ev.name === 'string') generalNames.set(ev.general, ev.name);
+  for (const nid of model.nationIds) {
+    const g = state.nations && state.nations[nid] && state.nations[nid].generals;
+    if (!isObj(g)) continue;
+    const recs = isObj(record.generals) && isObj(record.generals[nid]) ? record.generals[nid] : {};
+    staff[nid] = Object.keys(g).sort(generalOrder).map((gid) => {
+      const e = isObj(g[gid]) ? g[gid] : {};
+      const mine = units.filter((u) => u.nation === nid && u.general === gid);
+      return { id: gid, name: typeof e.name === 'string' ? e.name : gid, directive: typeof e.directive === 'string' ? e.directive : '',
+        appointed: e.appointed_turn, directiveTurn: e.directive_turn,
+        units: mine.length, strength: mine.reduce((t, u) => t + (Number(u.strength) || 0), 0),
+        rec: isObj(recs[gid]) ? recs[gid] : null };
+    });
+  }
+  const hasStaff = Object.keys(staff).length > 0;
 
   // Naval step: ships and sea control, only when the turn file's state has `ships`.
   const hasShips = Array.isArray(state.ships);
@@ -241,6 +282,7 @@ export function buildTurnView(model, turn, prev) {
     beliefs, messages, hasBeliefs: Object.keys(beliefs).length > 0,
     hasEconomy: !!buildings, buildings,
     hasSupply, cutOff,
+    hasStaff, staff, generalNames,
     hasShips, ships, shipsByZone, seaControl, shipIndex,
     blockaded: hasShips ? blockadedPorts(model, buildings, seaControl, owners) : new Map(),
     hasTech: Object.values(stats).some((x) => x.tech),
@@ -439,6 +481,7 @@ function unitPhrase(model, view, ids) {
 export function describe(model, view, it) {
   const N = (id) => model.nationName(id);
   const R = (id) => model.regionName(id);
+  const G = (id, name) => { const n = name || (view.generalNames && view.generalNames.get(id)); return n ? `${n} (${id})` : String(id ?? '?'); };
   const ev = it.ev;
   switch (it.kind) {
     case 'move': {
@@ -513,8 +556,33 @@ export function describe(model, view, it) {
         ? Object.entries(ev.buildings_lost).map(([k, n]) => `${buildingText(model, k).toLowerCase()} -${n}`).join(', ') : '';
       return `${lead} ${R(ev.region)} from ${N(ev.from_owner)}${cap ? ` (the capital of ${N(cap)})` : ''}.${lost ? ` Buildings lost: ${lost}.` : ''}`;
     }
+    case 'command_upkeep': {
+      const n = (ev.generals || []).length;
+      return `${N(ev.nation)} paid ${ev.cost ?? '?'} points to keep ${plural(n, 'general')} in the field.`;
+    }
+    case 'general_unpaid':
+      return `${N(ev.nation)} could not pay ${G(ev.general)}; he was not called this turn.`;
+    case 'overruled':
+      return `${N(ev.nation)}'s leader overruled ${G(ev.general)} for ${unitPhrase(model, view, ev.units)}.`;
+    case 'general_appointed':
+      return `${N(ev.nation)} appointed ${G(ev.general, ev.name)} over ${unitPhrase(model, view, ev.units)}${ev.directive ? `: "${ev.directive}"` : ''}.`;
+    case 'general_assigned':
+      return ev.general === null || ev.general === undefined
+        ? `${N(ev.nation)} took ${unitPhrase(model, view, ev.units)} back under the leader.`
+        : `${N(ev.nation)} put ${unitPhrase(model, view, ev.units)} under ${G(ev.general)}.`;
+    case 'directive_set':
+      return `${N(ev.nation)} gave ${G(ev.general)} a new directive: "${ev.directive ?? ''}".`;
+    case 'general_dismissed':
+      return `${N(ev.nation)} dismissed ${G(ev.general, ev.name)}${(ev.units || []).length ? `, releasing ${unitPhrase(model, view, ev.units)}` : ''}.`;
+    case 'general_retired':
+      return `${G(ev.general, ev.name)} of ${N(ev.nation)} retired: he commands no units.`;
     case 'order': {
       const ids = ev.units || [];
+      if (ev.general) {
+        const o = ev.order || {};
+        const what = o.type === 'move' ? `to advance on ${R(o.target)}` : 'to hold position';
+        return `${N(ev.nation)}'s general ${G(ev.general)} ordered ${ids.length <= 3 ? unitPhrase(model, view, ids) : plural(ids.length, 'unit')} ${what}.`;
+      }
       const o = ev.order || {};
       const what = o.type === 'move' ? `to advance on ${R(o.target)}` : 'to hold position';
       const who = ids.length <= 3 ? unitPhrase(model, view, ids) : plural(ids.length, 'unit');

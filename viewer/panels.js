@@ -4,7 +4,7 @@
 
 import { h, s, clear, int, num, money, dateLabel, titleCase, plural, safeColor, clamp } from './util.js';
 import { renderDocuments } from './documents.js';
-import { describe, orderText, outcomeSentence, CATEGORY_TITLES, countByType, countShips, buildingText, techFieldName } from './model.js';
+import { describe, orderText, outcomeSentence, CATEGORY_TITLES, countByType, countShips, buildingText, techFieldName, generalColor } from './model.js';
 
 // ---- nation panels ----------------------------------------------------------
 
@@ -97,6 +97,8 @@ export function renderNationPanel(host, ctx) {
       h('span', null, rec.miss_reason ? String(rec.miss_reason) : 'no reason given')));
   }
 
+  if (view.hasStaff && view.staff[nid] && !(ctx.lens && ctx.lens !== nid)) host.appendChild(staffPanel(model, view, nid));
+
   renderDocuments(host, ctx, rec);
 
   const q = st.queue || [];
@@ -168,6 +170,36 @@ export function renderNationPanel(host, ctx) {
         h('span', { class: 'rej-order' }, describeOrder(model, r && r.order)),
         h('span', { class: 'rej-why' }, (r && r.reason) ? String(r.reason) : 'no reason given'))))));
   }
+}
+
+/** Phase 6: a nation's Staff panel. Every name, directive and report is model-written, so all of it goes in as text. */
+function staffPanel(model, view, nid) {
+  const list = view.staff[nid];
+  const nation = model.nation(nid);
+  const spec = nation.generalsSpec ? leaderLine(nation.generalsSpec, null).replace(' leader', '') : null;
+  const box = h('div', { class: 'staff' },
+    h('div', { class: 'diary-h' }, `Staff (${list.length})`),
+    spec ? h('div', { class: 'staff-spec' }, `Generals: ${spec}`) : null);
+  if (!list.length) box.appendChild(h('p', { class: 'staff-none' }, 'No generals. The leader commands every unit.'));
+  for (const g of list) {
+    const r = g.rec;
+    const unpaid = !!r && r.missed_deadline && r.miss_reason === 'unpaid';
+    const missed = !!r && r.missed_deadline && !unpaid;
+    const report = r && typeof r.report === 'string' ? r.report.trim() : '';
+    box.appendChild(h('div', { class: 'general' + (unpaid ? ' unpaid' : missed ? ' missed-g' : ''), style: { '--gc': generalColor(g.id) } },
+      h('div', { class: 'g-head' },
+        h('span', { class: 'g-ring' }),
+        h('strong', null, g.name),
+        h('span', { class: 'mono g-id' }, g.id),
+        g.appointed !== undefined ? h('span', { class: 'g-since' }, `since turn ${g.appointed}`) : null),
+      h('div', { class: 'g-units' }, `${plural(g.units, 'unit')}, strength ${num(g.strength)}${r && Array.isArray(r.units) && r.units.length ? ` (${r.units.join(', ')})` : ''}`),
+      h('div', { class: 'g-dir' }, h('span', { class: 'g-k' }, 'Directive'),
+        g.directive ? ` ${g.directive}` : ' none', g.directiveTurn !== undefined ? h('span', { class: 'g-since' }, ` (turn ${g.directiveTurn})`) : null),
+      unpaid ? h('div', { class: 'g-flag' }, h('strong', null, 'UNPAID'), h('span', null, 'not called this turn')) : null,
+      missed ? h('div', { class: 'g-flag' }, h('strong', null, 'MISSED'), h('span', null, r.miss_reason ? String(r.miss_reason) : 'no reason given')) : null,
+      !unpaid && !missed && r ? h('div', { class: 'g-rep' + (report ? '' : ' empty') }, h('span', { class: 'g-k' }, 'Report'), report ? ` ${report}` : ' none') : null));
+  }
+  return box;
 }
 
 /** "5 (2 destroyer, 1 transport)" for a nation's ships in the true state. */
@@ -327,6 +359,7 @@ function wholeGame(store, nid) {
 const TAGS = {
   move: 'MOVE', retreat: 'RETREAT', blocked: 'BLOCKED', battle: 'BATTLE', destroyed: 'LOST', capture: 'TAKEN',
   order: 'ORDER', recon: 'RECON', message: 'MSG', build_started: 'BUILD', built: 'BUILT', construction_started: 'WORKS', construction_done: 'WORKS', construction_lost: 'LOST', rail_move: 'RAIL', recovery: 'RECOVER', build_delayed: 'DELAY', supply_cut: 'CUT OFF', supply_restored: 'REJOINED', attrition: 'ATTRITION', build_lost: 'LOST', income: 'INCOME', fleet_order_set: 'FLEET', ship_move: 'SAILED', sea_battle: 'SEA BATTLE', ship_sunk: 'SUNK', ship_retreat: 'RETREAT', landing: 'LANDING', landing_cancelled: 'CALLED OFF', ship_built: 'LAUNCHED', bombing: 'BOMBED', research_set: 'RESEARCH', research: 'RESEARCH', tech_breakthrough: 'BREAKTHROUGH', game_over: 'END',
+  command_upkeep: 'UPKEEP', general_unpaid: 'UNPAID', overruled: 'OVERRULED', general_appointed: 'APPOINTED', general_assigned: 'ASSIGNED', directive_set: 'DIRECTIVE', general_dismissed: 'DISMISSED', general_retired: 'RETIRED',
 };
 
 function unitLine(model, view, id) {
@@ -406,7 +439,10 @@ export function renderEventLog(host, model, view, opts) {
   let lastCat = null;
   let shown = 0;
   for (const it of view.items) {
-    if (!showAll && it.cat !== 'fight' && it.cat !== 'comms' && it.cat !== 'tech') continue;
+    if (!showAll && it.cat !== 'fight' && it.cat !== 'comms' && it.cat !== 'tech' && it.cat !== 'command') continue;
+    // Outside the truth view only the viewed nation's command events are shown.
+    if (it.cat === 'command' && opts && opts.lens && it.ev && it.ev.nation !== opts.lens) continue;
+    if (it.kind === 'order' && it.ev && it.ev.general && opts && opts.lens && it.ev.nation !== opts.lens) continue;
     if (it.viaLanding) continue;   // said by the landing line
     let sentence = null;
     try { sentence = describe(model, view, it); } catch (e) { sentence = null; }
@@ -465,7 +501,7 @@ function renderZoneDossier(host, model, view, zid, pinned, onClose) {
       h('td', { class: 'num' }, `${num(x.strength)}/${model.maxStrength(x.type)}`),
       h('td', null, x.believed ? (x.stale ? `seen T${x.seen_turn}` : 'seen now') : (x.order && x.order.type === 'move' ? `sail to ${model.zoneName(x.order.target)}` : 'hold'))));
     host.appendChild(h('table', { class: 'dz-units' },
-      h('thead', null, h('tr', null, h('th', null, 'id'), h('th', null, 'ship'), h('th', null, 'str'), h('th', null, 'order'))),
+      h('thead', null, h('tr', null, h('th', null, 'id'), h('th', null, 'ship'), h('th', null, 'str'), h('th', null, 'order'), named ? h('th', null, 'general') : null)),
       h('tbody', null, rows)));
   } else {
     host.appendChild(h('div', { class: 'dz-none' }, seen ? 'No ships here.' : 'Nothing known here (out of sight).'));
@@ -504,11 +540,13 @@ export function renderDossier(host, model, view, rid, pinned, onClose) {
       : stat('Neighbours', (r.neighbors || []).map((n) => model.regionName(n)).join(', ') || '-'),
     blockader ? stat('Port', `blockaded by ${model.nationName(blockader)}`, 'blk') : null));
   if (units.length) {
+    const named = units.some((u) => typeof u.general === 'string');
     const rows = units.map((u) => h('tr', null,
       h('td', { class: 'mono' }, u.id),
       h('td', null, (model.nationName(u.nation).slice(0, 3)) + ' ' + (u.type || '?')),
       h('td', { class: 'num' }, `${num(u.strength)}/${model.maxStrength(u.type)}`),
-      h('td', null, u.believed ? (u.stale ? `seen T${u.seen_turn}` : 'seen now') : orderText(model, u.order))));
+      h('td', null, u.believed ? (u.stale ? `seen T${u.seen_turn}` : 'seen now') : orderText(model, u.order)),
+      named ? h('td', { class: 'g-cell', style: typeof u.general === 'string' ? { '--gc': generalColor(u.general) } : null }, typeof u.general === 'string' ? (view.generalNames.get(u.general) || u.general) : '') : null));
     host.appendChild(h('table', { class: 'dz-units' },
       h('thead', null, h('tr', null, h('th', null, 'id'), h('th', null, 'unit'), h('th', null, 'str'), h('th', null, 'order'))),
       h('tbody', null, rows)));
