@@ -54,8 +54,11 @@ def test_run_plays_a_scripted_game_and_reports_it(tmp_path, capsys):
     assert manifest["run_id"] == "seed3-aggressor-vs-balanced"
     # Fog of war is on unless --no-fog is given (contracts 6.9, phase 2), and
     # memory unless --no-memory is given (contracts 8.3, phase 3). (The
-    # economy is off here: run_args passes --no-economy.)
-    assert manifest["settings"] == Settings(seed=3, max_turns=6, fog=True, memory=True).to_dict()
+    # economy is off here: run_args passes --no-economy.) Command is on unless
+    # --no-command is given, with each side's generals on its leader's spec
+    # (contracts 17.1).
+    assert manifest["settings"] == Settings(seed=3, max_turns=6, fog=True, memory=True,
+                                            command=True, command_nations=(A, B)).to_dict()
     # --a leads the map's first nation, --b the second.
     game_map = run_dir.load_map()
     assert game_map.to_dict() == generate_map(3, 10).to_dict()
@@ -63,7 +66,7 @@ def test_run_plays_a_scripted_game_and_reports_it(tmp_path, capsys):
         (game_map.nations[0].id, {"kind": "scripted", "strategy": "aggressor"}),
         (game_map.nations[1].id, {"kind": "scripted", "strategy": "balanced"})]
     assert read_json(run_dir.catalog_path) == load_default_catalog().for_settings(
-        Settings(seed=3, economy=False)).to_dict()
+        Settings(seed=3, economy=False, command=True, command_nations=(A, B))).to_dict()
 
     lines = out.splitlines()
     turn_lines = [line for line in lines if line.startswith("turn ")]
@@ -392,12 +395,12 @@ def test_resume_mistakes(tmp_path, capsys):
 def test_ctrl_c_during_a_game_marks_it_aborted_and_exits_130(tmp_path, capsys, monkeypatch):
     real = cli.run_game
 
-    def interrupted(run_dir, leaders, on_turn=None, max_cost_usd=None):
+    def interrupted(run_dir, leaders, on_turn=None, max_cost_usd=None, **command):
         def stop(turn):
             on_turn(turn)
             if turn["turn"] == 2:
                 raise KeyboardInterrupt
-        return real(run_dir, leaders, on_turn=stop, max_cost_usd=max_cost_usd)
+        return real(run_dir, leaders, on_turn=stop, max_cost_usd=max_cost_usd, **command)
 
     monkeypatch.setattr(cli, "run_game", interrupted)
     assert main(run_args(tmp_path, "--run-id", "stopped", a="turtle", b="turtle")) == 130
@@ -528,7 +531,7 @@ def claude_args(runs: Path, *extra: str, a="claude:claude-haiku-5-5@low",
 
 def test_effort_goes_into_the_manifest_and_is_shown(tmp_path, capsys, monkeypatch):
     built = stand_ins(monkeypatch)
-    assert main(claude_args(tmp_path, turns="3")) == 0
+    assert main(claude_args(tmp_path, "--no-command", turns="3")) == 0
     out, err = capsys.readouterr()
     assert err == "" and out.isascii()
 
@@ -625,12 +628,12 @@ def test_an_interrupted_run_keeps_its_cost_limit(tmp_path, capsys, monkeypatch):
     stand_ins(monkeypatch)
     real = cli.run_game
 
-    def interrupted(run_dir, leaders, on_turn=None, max_cost_usd=None):
+    def interrupted(run_dir, leaders, on_turn=None, max_cost_usd=None, **command):
         def stop(turn):
             on_turn(turn)
             if turn["turn"] == 2:
                 raise KeyboardInterrupt
-        return real(run_dir, leaders, on_turn=stop, max_cost_usd=max_cost_usd)
+        return real(run_dir, leaders, on_turn=stop, max_cost_usd=max_cost_usd, **command)
 
     monkeypatch.setattr(cli, "run_game", interrupted)
     assert main(claude_args(tmp_path, "--run-id", "paused", "--max-cost", "1.5")) == 130
@@ -642,9 +645,9 @@ def test_an_interrupted_run_keeps_its_cost_limit(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(cli, "run_game", real)
     limits = []
 
-    def spy(run_dir, leaders, on_turn=None, max_cost_usd=None):
+    def spy(run_dir, leaders, on_turn=None, max_cost_usd=None, **command):
         limits.append(max_cost_usd)
-        return real(run_dir, leaders, on_turn=on_turn, max_cost_usd=max_cost_usd)
+        return real(run_dir, leaders, on_turn=on_turn, max_cost_usd=max_cost_usd, **command)
 
     monkeypatch.setattr(cli, "run_game", spy)
     assert main(["resume", "paused", "--runs-dir", str(tmp_path), "--quiet"]) == 0
@@ -659,8 +662,9 @@ def test_a_run_with_no_limit_resumes_with_none(tmp_path, capsys, monkeypatch):
     limits = []
     real = cli.run_game
     monkeypatch.setattr(cli, "run_game", lambda run_dir, leaders, on_turn=None,
-                        max_cost_usd=None: (limits.append(max_cost_usd),
-                                            real(run_dir, leaders, on_turn, max_cost_usd))[1])
+                        max_cost_usd=None, **command: (
+                            limits.append(max_cost_usd),
+                            real(run_dir, leaders, on_turn, max_cost_usd, **command))[1])
     assert main(["resume", "paused", "--runs-dir", str(tmp_path)]) == 0
     assert limits == [None]
     out, _ = capsys.readouterr()
@@ -717,8 +721,9 @@ def local_stand_ins(monkeypatch):
 
 def test_a_local_leader_gets_a_longer_default_deadline(tmp_path, capsys, monkeypatch):
     built = local_stand_ins(monkeypatch)
-    assert main(claude_args(tmp_path, a="ollama:qwen3.5:9b@low", b="scripted:turtle",
-                            turns="3")) == 0
+    # Without generals: local generals get 420 seconds (tests/test_command_cli.py).
+    assert main(claude_args(tmp_path, "--no-command", a="ollama:qwen3.5:9b@low",
+                            b="scripted:turtle", turns="3")) == 0
     out, err = capsys.readouterr()
     assert err == "" and out.isascii()
     run_dir = RunDir(tmp_path / "seed3-qwen3.5-9b-think-low-vs-turtle")
@@ -830,8 +835,8 @@ def test_run_plays_with_fog_unless_told_not_to(tmp_path, capsys):
     out, _ = capsys.readouterr()
     assert out.splitlines()[0].endswith("up to 6 turns, no fog, no economy")
     clear = RunDir(runs / "clear")
-    assert clear.read_manifest()["settings"] == Settings(seed=3, max_turns=6,
-                                                         memory=True).to_dict()
+    assert clear.read_manifest()["settings"] == Settings(
+        seed=3, max_turns=6, memory=True, command=True, command_nations=(A, B)).to_dict()
     for path in sorted(clear.turns_path.iterdir()):
         turn = read_json(path)
         assert turn["beliefs"] == {} and "messages" not in turn["record"]
@@ -841,7 +846,8 @@ def test_no_fog_plays_the_phase_1_game(tmp_path, capsys):
     """--no-fog (with --no-memory) writes the same turn files as a run made
     with fog and memory off in code."""
     runs = tmp_path / "runs"
-    assert main(run_args(runs, "--run-id", "clear", "--no-fog", "--no-memory", "--quiet")) == 0
+    assert main(run_args(runs, "--run-id", "clear", "--no-fog", "--no-memory", "--no-command",
+                         "--quiet")) == 0
     capsys.readouterr()
     game_map = generate_map(3, 10)
     specs = {game_map.nations[0].id: {"kind": "scripted", "strategy": "aggressor"},
@@ -900,7 +906,7 @@ def test_run_plays_with_memory_unless_told_not_to(tmp_path, capsys):
 def test_no_memory_plays_the_phase_2_game(tmp_path, capsys):
     """--no-memory writes the same turn files as a fogged run made in code."""
     runs = tmp_path / "runs"
-    assert main(run_args(runs, "--run-id", "fog", "--no-memory", "--quiet")) == 0
+    assert main(run_args(runs, "--run-id", "fog", "--no-memory", "--no-command", "--quiet")) == 0
     capsys.readouterr()
     game_map = generate_map(3, 10)
     specs = {game_map.nations[0].id: {"kind": "scripted", "strategy": "aggressor"},

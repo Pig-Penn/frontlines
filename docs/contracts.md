@@ -5308,3 +5308,13 @@ otherwise:
 4. `tech_fields_of` and `navy_of` stay in `tools.py` (tests import them; `ToolSession` uses `tech_fields_of` for `research` recovery).
 5. A `ToolSession` on a static without `command` does not decode a `command` string; `validate_orders` rejects it like any other bad section.
 6. No server-side `fallbacks` on the Claude call, as before. Open risk: thinking counts against `max_tokens` on a non-streaming call, so a Claude general at the 4,000 cap may come back `truncated` at high effort; to check once credentials exist.
+
+**A4 (runner and command line):**
+
+1. A seat is `(nation, "")` for a leader and `(nation, general id)` for a general, each on its own thread (`frontlines-leader-<n>`, `frontlines-general-<n>-<g>`), sharing one mailbox and deadline. Busy locks are per leader object, by identity.
+2. `record.generals` is written for played turns only; turn 0's record has no such key.
+3. When `validate_general_orders` raises, the general counts as having answered: his empty `GeneralOrders` go to `resolve_turn`, his entry keeps the raw `orders`, `report` is `""`, and he gets the single "could not be checked" rejection. A general who answered in time is passed to the engine even when all his orders were rejected.
+4. The three-errors streak is per seat; an unpaid turn neither adds to it nor clears it. The abort reason reads `"<nation>'s general <name> (<id>) failed N turns in a row; the last reason was: ..."`, leader seats checked before generals, generals by nation then id.
+5. `run_game` ignores `generals` entries for nations without a staff, accepts more objects than `command_max_generals`, and raises if a state holds more generals than objects. The command line builds `max(1, command_max_generals)` objects per staff, so the spec is tried even when the limit is 0.
+6. A generals spec of `none` is read case-insensitively; any generals flag with `--no-command` is an error. The first printed line notes "(the default with local generals)" when 420 s applies.
+7. With command on by default, `tools/naval/baseline.py . tools/command/naval_baseline.json` without flags now differs in all 72 game entries (the schema entry is unchanged); the fixed point is the `--no-command` form, which prints `different: none`, as does `phase5_baseline.json --no-navy --no-command`. The baseline tool keys its briefing spy by (turn, nation), so general briefings would collide in it; playtest tooling must key by seat.

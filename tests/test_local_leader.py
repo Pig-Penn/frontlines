@@ -597,9 +597,11 @@ def test_a_full_game_against_the_fake_server(ollama, tmp_path, monkeypatch, caps
         return make_leader(spec, nation_id, seed)
 
     monkeypatch.setattr(cli, "make_leader", via_fake)
+    # Without generals (phase 6's command is on by default; a game with
+    # Ollama generals: tests/test_command_runner_ollama.py).
     assert cli.main(["run", "--seed", "3", "--a", f"ollama:{MODEL}", "--b", "scripted:turtle",
                      "--regions", "10", "--turns", "4", "--runs-dir", str(tmp_path),
-                     "--no-memory"]) == 0
+                     "--no-memory", "--no-command"]) == 0
     out, err = capsys.readouterr()
     assert err == "" and out.isascii()
     lines = out.splitlines()

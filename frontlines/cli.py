@@ -1,4 +1,4 @@
-"""The command line: ``python -m frontlines <command>`` (docs/contracts.md 6.9).
+"""The command line: ``python -m frontlines <command>`` (docs/contracts.md 6.9, 17.1).
 
     run     play a new game
     resume  continue a part-played or aborted game
@@ -59,6 +59,21 @@ on). A generated map has zones only when the
 run plays with navy, so a run without it is phase 5's, map included. The first
 line printed names "no navy" only when the flag was given and navy could have
 been in play. ``resume`` keeps the run's setting.
+
+Command (phase 6: generals; contracts 17.1) is on unless ``run --no-command``
+is given. Each side's generals are played by ``--a-generals`` /
+``--b-generals`` (a leader spec, or ``none`` for no staff); the default is the
+side's own leader spec. When both are ``none`` the game is played with command
+off, as with ``--no-command``; either flag together with ``--no-command`` is
+an error. ``--command-cost claude|all|none`` (default ``claude``) says whose
+generals cost upkeep: the sides whose generals are Claude models, every side
+with a staff, or nobody. When ``--deadline`` is not given and some side's
+generals are ``ollama``, the deadline is 420 seconds (a turn asks up to four
+local models at once). Every general's leader object is built before the game
+starts, so a model with no price, missing credentials or an Ollama server
+that is not running stops it before turn 1. The first line printed names "no
+command" when the flag was given, and otherwise each side's generals after
+its leader. ``resume`` keeps the run's command settings and generals specs.
 """
 
 from __future__ import annotations
@@ -81,6 +96,9 @@ _PROG = "python -m frontlines"
 
 DEFAULT_DEADLINE_S = 120.0
 LOCAL_DEADLINE_S = 300.0         # the default when a leader runs on a local model
+COMMAND_LOCAL_DEADLINE_S = 420.0  # the default when generals run on a local model (17.1)
+# --command-cost: whose generals pay upkeep (contracts 17.1).
+COMMAND_COSTS = ("claude", "all", "none")
 # Whether ``run`` plays with navy when it can (contracts 15.2).
 NAVY_DEFAULT = True
 # The <think> part of an ollama spec, as the manifest's "think" value.
@@ -201,6 +219,42 @@ def _make_leaders(specs: dict[str, dict], seed: int) -> dict[str, Leader]:
     return leaders
 
 
+def parse_generals_spec(text: str | None, leader_spec: dict) -> dict | None:
+    """``--a-generals`` / ``--b-generals``: a leader spec, or ``none`` (None:
+    the side has no staff). Not given, the side's own leader spec."""
+    if text is None:
+        return dict(leader_spec)
+    if text.strip().lower() == "none":
+        return None
+    return parse_leader_spec(text)
+
+
+def _general_count(catalog) -> int:
+    """How many leader objects to build for a nation's generals: one per
+    general it may have at a time, and never none, so the spec is always
+    tried before the game starts."""
+    return max(1, int(catalog.rule("command_max_generals")))
+
+
+def _make_generals(specs: dict[str, dict], seed: int, count: int) -> dict[str, list[Leader]]:
+    """``count`` interchangeable leader objects per nation with a staff, each
+    built from its ``generals`` spec (contracts 17.10)."""
+    generals: dict[str, list[Leader]] = {}
+    for nation_id in sorted(specs):
+        objects = []
+        for _ in range(count):
+            try:
+                objects.append(make_leader(specs[nation_id], nation_id, seed))
+            except ImportError as exc:
+                raise CliError(f"cannot load the generals {_spec_text(specs[nation_id])} "
+                               f"for {nation_id}: {exc}") from None
+            except Exception as exc:
+                raise CliError(f"cannot make the generals {_spec_text(specs[nation_id])} "
+                               f"for {nation_id}: {exc}") from None
+        generals[nation_id] = objects
+    return generals
+
+
 def _load_map(path: Path) -> GameMap:
     try:
         data = read_json(path)
@@ -290,6 +344,12 @@ def _turn_line(turn_file: dict, nation_ids: list[str], cost_so_far: float,
         for nation_id in nation_ids
         if record.get("leaders", {}).get(nation_id, {}).get("missed_deadline")
     ]
+    # Command on: a general who missed, or was not paid (contracts 17.10).
+    for nation_id in nation_ids:
+        staff = (record.get("generals") or {}).get(nation_id) or {}
+        missed += [f"{nation_id}/{general_id} ({entry.get('miss_reason')})"
+                   for general_id, entry in staff.items()
+                   if isinstance(entry, dict) and entry.get("missed_deadline")]
     if missed:
         parts.append("missed: " + ", ".join(missed))
     return " | ".join(parts)
@@ -351,8 +411,10 @@ def _summary(run_dir: RunDir, runs_dir: Path, manifest: dict, elapsed_s: float |
     for nation in nations:
         nation_id = nation.get("id")
         row = by_nation.get(nation_id) or {}
-        line = (f"  {str(nation_id):<{width}}  {_spec_text(nation.get('leader'))}"
-                f"  cost {_money(row.get('cost_usd'))}"
+        line = f"  {str(nation_id):<{width}}  {_spec_text(nation.get('leader'))}"
+        if "generals" in nation:
+            line += f"  generals {_spec_text(nation.get('generals'))}"
+        line += (f"  cost {_money(row.get('cost_usd'))}"
                 f"  tokens in {row.get('input_tokens', 0)} out {row.get('output_tokens', 0)}")
         # "in" is uncached input; cache reads and writes are counted apart.
         if row.get("cache_read_input_tokens"):
@@ -384,7 +446,8 @@ def _summary(run_dir: RunDir, runs_dir: Path, manifest: dict, elapsed_s: float |
 
 
 def _play(run_dir: RunDir, runs_dir: Path, leaders: dict[str, Leader],
-          max_cost: float | None, quiet: bool) -> int:
+          max_cost: float | None, quiet: bool,
+          generals: dict[str, list[Leader]] | None = None) -> int:
     manifest = run_dir.read_manifest()
     nations = [n for n in manifest.get("nations", []) if isinstance(n, dict)]
     nation_ids = [n.get("id") for n in nations]
@@ -394,14 +457,20 @@ def _play(run_dir: RunDir, runs_dir: Path, leaders: dict[str, Leader],
     spent = {"usd": float((manifest.get("totals") or {}).get("cost_usd") or 0.0)}
 
     def on_turn(turn_file: dict) -> None:
-        for entry in turn_file.get("record", {}).get("leaders", {}).values():
+        record = turn_file.get("record", {})
+        for entry in record.get("leaders", {}).values():
             spent["usd"] += float(entry.get("cost_usd") or 0.0)
+        for staff in (record.get("generals") or {}).values():
+            for entry in staff.values():
+                spent["usd"] += float(entry.get("cost_usd") or 0.0)
         if not quiet:
             _say(_turn_line(turn_file, nation_ids, spent["usd"], efforts, timed))
 
     started = time.monotonic()
     try:
-        manifest = run_game(run_dir, leaders, on_turn=on_turn, max_cost_usd=max_cost)
+        # With command off run_game is called exactly as before (17.10).
+        extra = {"generals": generals} if generals else {}
+        manifest = run_game(run_dir, leaders, on_turn=on_turn, max_cost_usd=max_cost, **extra)
     except KeyboardInterrupt:
         _complain("")
         _complain("Interrupted: the run is marked aborted.")
@@ -435,10 +504,20 @@ def _cmd_run(args: argparse.Namespace) -> int:
     _check_max_cost(args.max_cost)
     spec_a = parse_leader_spec(args.a)
     spec_b = parse_leader_spec(args.b)
+    if args.no_command and (args.a_generals is not None or args.b_generals is not None):
+        raise CliError("--a-generals and --b-generals cannot be given with --no-command")
+    if args.no_command:
+        generals_a = generals_b = None
+    else:
+        generals_a = parse_generals_spec(args.a_generals, spec_a)
+        generals_b = parse_generals_spec(args.b_generals, spec_b)
+    command = generals_a is not None or generals_b is not None
     local = _is_local(spec_a) or _is_local(spec_b)
+    local_generals = command and (_is_local(generals_a) or _is_local(generals_b))
     deadline = args.deadline
     if deadline is None:
-        deadline = LOCAL_DEADLINE_S if local else DEFAULT_DEADLINE_S
+        deadline = (COMMAND_LOCAL_DEADLINE_S if local_generals
+                    else LOCAL_DEADLINE_S if local else DEFAULT_DEADLINE_S)
     if args.run_id is not None:
         _check_run_id(args.run_id)
 
@@ -459,6 +538,17 @@ def _cmd_run(args: argparse.Namespace) -> int:
                                     navy=can_navy and wants_navy)
         except ValueError as exc:
             raise CliError(f"cannot generate a map: {exc}") from None
+    first, second = game_map.nations[0], game_map.nations[1]
+    specs = {first.id: spec_a, second.id: spec_b}
+    general_specs = {nation_id: spec for nation_id, spec in
+                     ((first.id, generals_a), (second.id, generals_b)) if spec is not None}
+    if args.command_cost == "all":
+        paid = sorted(general_specs)
+    elif args.command_cost == "claude":
+        paid = sorted(nation_id for nation_id, spec in general_specs.items()
+                      if spec.get("kind") == "claude")
+    else:
+        paid = []
     settings = Settings(seed=args.seed, max_turns=args.turns, unit_cap=args.unit_cap,
                         deadline_s=float(deadline), fog=not args.no_fog,
                         memory=not args.no_memory, economy=not args.no_economy,
@@ -466,10 +556,13 @@ def _cmd_run(args: argparse.Namespace) -> int:
                         tech=not args.no_economy and not args.no_tech,
                         navy=can_navy and wants_navy,
                         start_date=args.start_date,
-                        months_per_turn=args.months_per_turn)
-    first, second = game_map.nations[0], game_map.nations[1]
-    specs = {first.id: spec_a, second.id: spec_b}
+                        months_per_turn=args.months_per_turn,
+                        command=command,
+                        command_nations=tuple(sorted(general_specs)),
+                        command_paid=tuple(paid))
     leaders = _make_leaders(specs, args.seed)
+    generals = _make_generals(general_specs, args.seed,
+                              _general_count(catalog.for_settings(settings)))
 
     runs_dir = Path(args.runs_dir)
     candidates = [args.run_id] if args.run_id is not None \
@@ -479,7 +572,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if args.run_id is None and (runs_dir / run_id).exists():
             continue
         try:
-            run_dir = create_run(runs_dir, run_id, game_map, catalog, settings, specs)
+            run_dir = create_run(runs_dir, run_id, game_map, catalog, settings, specs,
+                                 general_specs)
             break
         except FileExistsError:
             if args.run_id is not None:
@@ -492,8 +586,18 @@ def _cmd_run(args: argparse.Namespace) -> int:
                            f"{exc.strerror or exc}") from None
 
     if not args.quiet:
-        _say(f"Run {run_dir.path.name}: {first.name} ({_spec_text(spec_a)}) vs "
-             f"{second.name} ({_spec_text(spec_b)}), map {game_map.name!r} with "
+        def side(spec: dict, generals_spec: dict | None) -> str:
+            if args.no_command:
+                return _spec_text(spec)
+            return (f"{_spec_text(spec)}, generals "
+                    + (_spec_text(generals_spec) if generals_spec is not None else "none"))
+
+        if local_generals:
+            default_note = " (the default with local generals)"
+        else:
+            default_note = " (the default with a local model)"
+        _say(f"Run {run_dir.path.name}: {first.name} ({side(spec_a, generals_a)}) vs "
+             f"{second.name} ({side(spec_b, generals_b)}), map {game_map.name!r} with "
              f"{len(game_map.regions)} regions, up to {args.turns} turns, "
              + ("fog of war" if settings.fog else "no fog")
              + ("" if settings.memory else ", no memory")
@@ -501,10 +605,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
              + (", no supply" if settings.economy and not settings.supply else "")
              + (", no tech" if settings.economy and not settings.tech else "")
              + (", no navy" if args.no_navy and can_navy else "")
+             + (", no command" if args.no_command else "")
              + (f", cost limit {_money(args.max_cost)}" if args.max_cost is not None else "")
-             + (f", deadline {deadline:g}s a turn (the default with a local model)"
-                if local and args.deadline is None else ""))
-    return _play(run_dir, runs_dir, leaders, args.max_cost, args.quiet)
+             + (f", deadline {deadline:g}s a turn{default_note}"
+                if (local or local_generals) and args.deadline is None else ""))
+    return _play(run_dir, runs_dir, leaders, args.max_cost, args.quiet, generals)
 
 
 def _cmd_resume(args: argparse.Namespace) -> int:
@@ -518,12 +623,22 @@ def _cmd_resume(args: argparse.Namespace) -> int:
         manifest = run_dir.read_manifest()
         settings = Settings.from_dict(manifest.get("settings"))
         run_dir.load_map().validate()
-        run_dir.load_catalog()
         latest = manifest.get("latest_turn")
         GameState.from_dict(run_dir.read_turn(latest).get("state"))
+        catalog = run_dir.load_catalog()
         specs = {n["id"]: n["leader"] for n in manifest["nations"]}
+        general_specs = {n["id"]: n["generals"] for n in manifest["nations"]
+                         if "generals" in n}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise CliError(f"run '{args.run_id}' cannot be read: {exc}") from None
+    # Contracts 17.1: each nation with a staff needs its generals spec.
+    staffed = settings.command_nations if settings.command else ()
+    for nation_id in staffed:
+        if nation_id not in general_specs:
+            raise CliError(f"run '{args.run_id}' cannot be resumed: its settings give "
+                           f"{nation_id} a staff, but its manifest has no generals spec "
+                           f"for it")
+    general_specs = {nation_id: general_specs[nation_id] for nation_id in staffed}
 
     if manifest.get("status") == "finished":
         _say(f"Run {args.run_id} is already finished.")
@@ -538,6 +653,7 @@ def _cmd_resume(args: argparse.Namespace) -> int:
                 and math.isfinite(stored) and stored >= 0):
             max_cost, kept = float(stored), True
     leaders = _make_leaders(specs, settings.seed)
+    generals = _make_generals(general_specs, settings.seed, _general_count(catalog))
     if not args.quiet:
         limit = ""
         if max_cost is not None:
@@ -548,7 +664,7 @@ def _cmd_resume(args: argparse.Namespace) -> int:
         supply = ", no supply" if settings.economy and not settings.supply else ""
         _say(f"Resuming run {args.run_id} after turn {latest} "
              f"(up to {settings.max_turns} turns{fog}{memory}{economy}{supply}{limit})")
-    return _play(run_dir, runs_dir, leaders, max_cost, args.quiet)
+    return _play(run_dir, runs_dir, leaders, max_cost, args.quiet, generals)
 
 
 def _cmd_mapgen(args: argparse.Namespace) -> int:
@@ -593,7 +709,8 @@ def build_parser() -> argparse.ArgumentParser:
                     "(men, buildings, rail, oil and steel) and supply lines (regions cut "
                     "off from their capital) are on unless --no-fog, --no-memory, "
                     "--no-economy or --no-supply is given; --no-economy turns supply off "
-                    "too. A generated map has coasts, rivers, peaks and lakes unless "
+                    "too. Generals (command) are on unless --no-command is given. A "
+                    "generated map has coasts, rivers, peaks and lakes unless "
                     "--flat is given.")
     run.add_argument("--seed", type=int, required=True, help="seed for the map and the battles")
     run.add_argument("--a", required=True, metavar="SPEC",
@@ -616,8 +733,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--runs-dir", default="runs", metavar="DIR",
                      help="where runs are kept (default runs)")
     run.add_argument("--deadline", type=float, default=None, metavar="SECONDS",
-                     help="time each leader has per turn (default 120, or 300 when a "
-                          "leader is an ollama model)")
+                     help="time each leader and general has per turn (default 120, 300 "
+                          "when a leader is an ollama model, or 420 when some side's "
+                          "generals are)")
     run.add_argument("--unit-cap", type=int, default=40, help="most units per nation (default 40)")
     run.add_argument("--max-cost", type=float, metavar="USD",
                      help="stop the run once its total cost is above this "
@@ -640,6 +758,18 @@ def build_parser() -> argparse.ArgumentParser:
                      help="play without the navy: no ports, ships, landings or supply by "
                           "sea (phase 5 rules)")
     run.add_argument("--navy", action="store_true", help=argparse.SUPPRESS)
+    run.add_argument("--no-command", action="store_true",
+                     help="play without generals: the leader orders every unit itself "
+                          "(the naval step's rules)")
+    run.add_argument("--a-generals", default=None, metavar="SPEC",
+                     help="who plays the first nation's generals: a leader spec as for "
+                          "--a, or none for no staff (default: the same spec as --a)")
+    run.add_argument("--b-generals", default=None, metavar="SPEC",
+                     help="who plays the second nation's generals (default: the same spec "
+                          "as --b)")
+    run.add_argument("--command-cost", choices=COMMAND_COSTS, default="claude",
+                     help="whose generals cost upkeep each turn: those played by Claude "
+                          "models (default), all, or none")
     run.add_argument("--start-date", default="1918-01", metavar="YYYY-MM",
                      help="the game's first month (default 1918-01); research prices "
                           "depend on the year")
@@ -651,7 +781,8 @@ def build_parser() -> argparse.ArgumentParser:
     resume = commands.add_parser(
         "resume", help="continue a part-played or aborted game",
         description="Continue a part-played or aborted game with the settings it was "
-                    "started with (fog, memory, economy, supply, leaders).")
+                    "started with (fog, memory, economy, supply, command, leaders and "
+                    "generals).")
     resume.add_argument("run_id", metavar="RUN_ID")
     resume.add_argument("--runs-dir", default="runs", metavar="DIR")
     resume.add_argument("--max-cost", type=float, metavar="USD",

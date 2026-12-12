@@ -39,7 +39,10 @@ empty (a session older than that file), write the path out instead.
 # unless --no-fog / --no-memory / --no-economy / --no-supply / --no-tech /
 # --no-navy; the navy needs the economy, supply and a coast; the map has
 # coasts, rivers, peaks and lakes unless --flat; --start-date and
-# --months-per-turn set the calendar, which paces technology)
+# --months-per-turn set the calendar, which paces technology; command (generals)
+# is on unless --no-command, generals play on the leader's spec unless
+# --a-generals / --b-generals SPEC or none, and --command-cost claude|all|none
+# says whose generals pay upkeep)
 & $env:FRONTLINES_PY -m frontlines run --seed 42 --a scripted:aggressor --b scripted:balanced --turns 15
 
 # A free game on local models (Ollama must be running)
@@ -73,6 +76,7 @@ frontlines/            Python package, run as `python -m frontlines`
   supply.py            which regions are cut off from their capital (phase 4 stage C)
   tech.py              research prices, bonuses and unit requirements (phase 5)
   naval.py             ports, control of the sea, matching landings to transports (naval step)
+  command.py           generals: names, areas, who is paid and called (phase 6)
   briefing.py          what a leader is told each turn
   engine/              turn resolution: resolve.py, naval_phase.py, movement.py, combat.py
   leaders/             base.py (interface), scripted.py, claude.py, local.py (Ollama),
@@ -85,6 +89,7 @@ frontlines/            Python package, run as `python -m frontlines`
 viewer/                browser viewer: plain ES modules, no build step, no packages
 tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py
 tools/naval/           naval playtest tooling: arms, metrics, batch runs, baseline (see its README)
+tools/command/         phase 6: naval_baseline.json, the fixed point for --no-command
 docs/                  contracts, coordination notes, phase plans
 runs/                  game output, one directory per run (git-ignored)
 ```

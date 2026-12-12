@@ -405,7 +405,8 @@ def navy_default(monkeypatch):
 
 
 def test_no_navy_gives_a_phase_5_run(tmp_path, capsys, navy_default):
-    run = play(tmp_path, "off", "--no-navy")
+    # Phase 5 had no generals: command is on by default since phase 6 (17.1).
+    run = play(tmp_path, "off", "--no-navy", "--no-command")
     assert ", no navy" in capsys.readouterr().out
     assert run.catalog_path.read_bytes() == PHASE5
     assert "sea_zones" not in read_json(run.map_path)

@@ -1,4 +1,4 @@
-"""Creating a run and playing it (docs/contracts.md sections 3.3, 3.4, 6.9).
+"""Creating a run and playing it (docs/contracts.md sections 3.3, 3.4, 6.9, 17.10).
 
 ``create_run`` writes a new run directory. ``run_game`` plays it from its
 latest turn to the end, one turn at a time: brief both leaders, ask them for
@@ -88,6 +88,39 @@ from it on every call (so a resumed run keeps it); ``initial_state``, the
 briefing, ``validate_orders``, ``resolve_turn`` and ``update_beliefs`` each
 read it from the settings they are given.
 
+Command (phase 6, contracts 17.10), only when ``settings.command`` is on:
+
+- ``create_run`` writes each nation's ``generals`` spec into its manifest
+  nation object; ``run_game`` is given, per nation with a staff, a list of at
+  least ``command_max_generals`` interchangeable leader objects built from
+  that spec. A general plays on one object (a **slot**) for as long as he
+  exists; a new general takes the lowest free index, and on resume the
+  generals in the state take the indexes in id order.
+- Every **seat** (each leader, and each general in ``command.payable`` on the
+  state the turn starts from) is briefed and asked at once, one thread each,
+  under one mailbox and one deadline. Calls to one leader object never
+  overlap, whichever seats it plays. A general's answer is read as a
+  leader's is, then checked with ``validate_general_orders``; the accepted
+  orders of every general who answered in time go to ``resolve_turn``. His
+  ``documents``, ``tool_log`` and ``steps`` are not read.
+- ``record.generals`` has a key for every nation, one entry per general the
+  nation had when the turn began; a general who was not called (no units,
+  or unpaid) has ``miss_reason`` ``unpaid``.
+- A general's spend counts in his nation's totals; spend from any seat's
+  timed-out call goes to the nation's leader record of the next turn
+  (``late_cost_usd``), as a leader's own does.
+- The error streak is kept per seat (a general's by his id); a turn a
+  general is not called neither adds to it nor clears it.
+- With command off nothing here is used, and ``build_briefing``,
+  ``resolve_turn``, ``make_turn_file`` and ``RunDir.write_turn`` are called
+  exactly as before.
+
+Choices made where 17.10 is silent: a general whose ``validate_general_orders``
+raises (it should never) still counts as having answered, with empty orders
+and the leader's one "could not be checked" rejection; the abort reason for a
+general reads "<nation>'s general <name> (<id>) failed ..."; leader seats are
+checked for the streak before generals.
+
 When a game stops early the manifest ``status`` is ``aborted`` and
 ``abort_reason`` says why in a sentence (it is ``null`` otherwise, and cleared
 when the run is resumed). A game is stopped when:
@@ -114,12 +147,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from .briefing import build_briefing, past_turn_text
+from .briefing import build_briefing, build_general_briefing, past_turn_text
+from .command import has_staff, payable, units_of, uses_command
 from .engine.resolve import resolve_turn
 from .fog import update_beliefs
 from .leaders.base import Leader, LeaderResult
-from .model import FORMAT_VERSION, RUN_FORMAT, Catalog, GameMap, GameState, Settings
-from .orders import ValidOrders, validate_orders
+from .model import (FORMAT_VERSION, RUN_FORMAT, Catalog, GameMap, GameState, Settings,
+                    general_sort_key)
+from .orders import GeneralOrders, ValidOrders, validate_general_orders, validate_orders
 from .setup import initial_state
 from .storage import RunDir, make_turn_file
 from .workspace import check_documents, doc_limits, stamp
@@ -150,10 +185,14 @@ def _empty_totals(nation_ids: list[str]) -> dict:
 
 
 def create_run(runs_root: Path, run_id: str, game_map: GameMap, catalog: Catalog,
-               settings: Settings, leader_specs: dict[str, dict]) -> RunDir:
+               settings: Settings, leader_specs: dict[str, dict],
+               general_specs: dict[str, dict] | None = None) -> RunDir:
     """Make ``runs_root/run_id`` with the manifest (status ``running``,
     ``latest_turn`` 0), the map, the catalog and ``turns/turn_0000.json``.
-    ``leader_specs`` maps each nation id to its manifest ``leader`` object.
+    ``leader_specs`` maps each nation id to its manifest ``leader`` object;
+    ``general_specs`` (command on, contracts 17.10) each nation with a staff
+    to its manifest ``generals`` object, and must name exactly those nations
+    (None and ``{}`` are the same).
     Raises ValueError for a map, catalog or settings that do not fit together
     or an unusable run id (before anything is written) and FileExistsError if
     the run exists.
@@ -166,6 +205,18 @@ def create_run(runs_root: Path, run_id: str, game_map: GameMap, catalog: Catalog
     for nation_id in nation_ids:
         if not isinstance(leader_specs.get(nation_id), dict):
             raise ValueError(f"no leader spec given for nation '{nation_id}'")
+    general_specs = {} if general_specs is None else general_specs
+    if not isinstance(general_specs, dict):
+        raise ValueError(f"general specs must be a dict of nation id to spec, got "
+                         f"{type(general_specs).__name__}")
+    staffed = sorted(settings.command_nations) if uses_command(settings) else []
+    if sorted(general_specs, key=str) != staffed:
+        raise ValueError(
+            f"general specs must be given for exactly the nations with a staff "
+            f"({', '.join(staffed) or 'none'}), got {', '.join(map(str, general_specs)) or 'none'}")
+    for nation_id in staffed:
+        if not isinstance(general_specs[nation_id], dict):
+            raise ValueError(f"the generals spec of nation '{nation_id}' must be an object")
     # The same two refusals RunDir.create makes, made here first because turn
     # 0 is written before it is called.
     if (not isinstance(run_id, str) or not run_id or run_id in (".", "..")
@@ -182,7 +233,10 @@ def create_run(runs_root: Path, run_id: str, game_map: GameMap, catalog: Catalog
         "settings": settings.to_dict(),
         "nations": [
             {"id": nation.id, "name": nation.name, "color": nation.color,
-             "leader": json_safe(leader_specs[nation.id])}
+             "leader": json_safe(leader_specs[nation.id]),
+             # Contracts 17.1: only a nation with a staff has the key.
+             **({"generals": json_safe(general_specs[nation.id])}
+                if nation.id in general_specs else {})}
             for nation in game_map.nations
         ],
         "status": "running",
@@ -303,31 +357,46 @@ def _one_line(text: object) -> str:
 # ---------------------------------------------------------------------------
 
 class _LeaderCalls:
-    """Runs ``take_turn`` calls in daemon threads. One instance per game."""
+    """Runs ``take_turn`` calls in daemon threads. One instance per game.
 
-    def __init__(self, leaders: dict[str, Leader]):
-        self._leaders = leaders
-        self._busy = {nation_id: threading.Lock() for nation_id in leaders}
+    A **seat** is anyone asked for orders in a turn (contracts 17): a
+    nation's leader, key ``(nation id, "")``, or one of its generals, key
+    ``(nation id, general id)``. Every seat of a turn is asked at once, each
+    in its own thread, with one mailbox and one deadline. Calls to one leader
+    object never overlap, whichever seats it plays. Late spend is kept per
+    nation, whichever of its seats spent it."""
+
+    def __init__(self, objects):
+        # Every leader object of the game, so each has its own lock; keeping
+        # the objects keeps their ids from being reused.
+        self._objects = list(objects)
+        self._busy = {id(leader): threading.Lock() for leader in self._objects}
         # Held whenever a result is handed over or a mailbox is closed, so
         # each result is either an answer for its turn or late, never both
         # and never neither. Also guards the late spend.
         self._handoff = threading.Lock()
         self._late: dict[str, dict] = {}    # nation id -> {"cost_usd", "usage"}
 
-    def ask(self, briefings: dict, deadline_s: float) -> dict[str, tuple[str, object]]:
-        """Ask every leader at once. Returns ``{nation id: ("ok", result)}``
-        or ``("error", exception)`` for each leader that answered before the
-        deadline; a nation missing from the result timed out."""
+    def ask(self, seats: dict[tuple[str, str], tuple[Leader, object]],
+            deadline_s: float) -> dict[tuple[str, str], tuple[str, object]]:
+        """Ask every seat at once: ``seats`` maps a seat's key to (leader
+        object, briefing). Returns ``{seat: ("ok", result)}`` or ``("error",
+        exception)`` for each seat that answered before the deadline; a seat
+        missing from the result timed out."""
         mailbox: queue.SimpleQueue = queue.SimpleQueue()   # this turn's only
         closed = threading.Event()
         ends_at = time.monotonic() + deadline_s
-        for nation_id in sorted(briefings):
+        for seat in sorted(seats):
+            leader, briefing = seats[seat]
+            nation_id, general_id = seat
+            name = (f"frontlines-general-{nation_id}-{general_id}" if general_id
+                    else f"frontlines-leader-{nation_id}")
             threading.Thread(
-                target=self._work, name=f"frontlines-leader-{nation_id}", daemon=True,
-                args=(nation_id, briefings[nation_id], deadline_s, ends_at, closed, mailbox),
+                target=self._work, name=name, daemon=True,
+                args=(seat, leader, briefing, deadline_s, ends_at, closed, mailbox),
             ).start()
 
-        answers: dict[str, tuple[str, object]] = {}
+        answers: dict[tuple[str, str], tuple[str, object]] = {}
 
         def close() -> None:
             # After this, a result can only be late. Whatever was handed over
@@ -336,28 +405,28 @@ class _LeaderCalls:
                 closed.set()
                 while True:
                     try:
-                        nation_id, kind, payload = mailbox.get_nowait()
+                        seat, kind, payload = mailbox.get_nowait()
                     except queue.Empty:
                         break
-                    answers.setdefault(nation_id, (kind, payload))
+                    answers.setdefault(seat, (kind, payload))
 
         try:
-            while len(answers) < len(briefings):
+            while len(answers) < len(seats):
                 remaining = ends_at - time.monotonic()
                 if remaining <= 0:
                     break
                 try:
-                    nation_id, kind, payload = mailbox.get(timeout=min(remaining, _POLL_S))
+                    seat, kind, payload = mailbox.get(timeout=min(remaining, _POLL_S))
                 except queue.Empty:
                     continue
-                answers[nation_id] = (kind, payload)
+                answers[seat] = (kind, payload)
         except BaseException:
             # The turn will never be recorded (Ctrl+C while waiting): keep
             # what the answers already in hand cost, for the manifest totals.
             close()
             with self._handoff:
-                for nation_id, (kind, payload) in answers.items():
-                    self._add_late(nation_id, kind, payload)
+                for seat, (kind, payload) in answers.items():
+                    self._add_late(seat[0], kind, payload)
             raise
         close()
         return answers
@@ -391,21 +460,22 @@ class _LeaderCalls:
         for key in USAGE_KEYS:
             entry["usage"][key] += usage[key]
 
-    def _deliver(self, nation_id: str, kind: str, payload: object,
+    def _deliver(self, seat: tuple[str, str], kind: str, payload: object,
                  closed: threading.Event, mailbox: queue.SimpleQueue) -> None:
         with self._handoff:
             if closed.is_set():
-                self._add_late(nation_id, kind, payload)
+                self._add_late(seat[0], kind, payload)
             else:
-                mailbox.put((nation_id, kind, payload))
+                mailbox.put((seat, kind, payload))
 
-    def _work(self, nation_id: str, briefing, deadline_s: float, ends_at: float,
-              closed: threading.Event, mailbox: queue.SimpleQueue) -> None:
-        busy = self._busy[nation_id]
+    def _work(self, seat: tuple[str, str], leader: Leader, briefing, deadline_s: float,
+              ends_at: float, closed: threading.Event, mailbox: queue.SimpleQueue) -> None:
+        busy = self._busy[id(leader)]
         budget = deadline_s
         if not busy.acquire(blocking=False):
-            # This leader's call from an earlier turn is still running: wait
-            # for it, but only as long as this turn's deadline allows.
+            # This object's call from an earlier turn (or for another seat)
+            # is still running: wait for it, but only as long as this turn's
+            # deadline allows.
             wait = ends_at - time.monotonic()
             if wait <= 0 or not busy.acquire(timeout=wait):
                 return
@@ -414,24 +484,31 @@ class _LeaderCalls:
             if closed.is_set() or budget <= 0:
                 return
             try:
-                result = self._leaders[nation_id].take_turn(briefing, budget)
+                result = leader.take_turn(briefing, budget)
             except BaseException as exc:   # a leader must never take the game down
-                self._deliver(nation_id, "error", exc, closed, mailbox)
+                self._deliver(seat, "error", exc, closed, mailbox)
             else:
-                self._deliver(nation_id, "ok", result, closed, mailbox)
+                self._deliver(seat, "ok", result, closed, mailbox)
         finally:
             busy.release()
+
+
+def _who(leader: Leader) -> tuple[str, str | None]:
+    """A leader object's ``kind`` and ``model`` as a record holds them."""
+    kind = getattr(leader, "kind", None)
+    model = getattr(leader, "model", None)
+    return (kind if isinstance(kind, str) and kind else "unknown",
+            model if isinstance(model, str) and model else None)
 
 
 def _leader_turn(leader: Leader, answer: tuple[str, object] | None,
                  deadline_s: float) -> tuple[object, dict]:
     """Turn what came back from a leader into (raw orders or None, the
     ``record.leaders`` entry without its commentary)."""
-    kind = getattr(leader, "kind", None)
-    model = getattr(leader, "model", None)
+    kind, model = _who(leader)
     entry = {
-        "kind": kind if isinstance(kind, str) and kind else "unknown",
-        "model": model if isinstance(model, str) and model else None,
+        "kind": kind,
+        "model": model,
         "commentary": "",
         "missed_deadline": True,
         "miss_reason": None,
@@ -537,13 +614,80 @@ def _steps(value: object) -> int:
     return value
 
 
+class _Staff:
+    """Which leader object plays each general (contracts 17.10, slots).
+
+    ``objects`` maps each nation with a staff to its list of interchangeable
+    leader objects. A general keeps his index for as long as he exists; a new
+    one takes the lowest index no general of the nation holds. ``seat``
+    fits the slots to a state: on resume the generals in it take the indexes
+    in id order. Which object plays a general never changes an outcome."""
+
+    def __init__(self, objects: dict[str, list[Leader]]):
+        self.objects = {nation_id: list(objects[nation_id]) for nation_id in sorted(objects)}
+        self.slots: dict[str, dict[str, int]] = {nation_id: {} for nation_id in self.objects}
+
+    def seat(self, state: GameState) -> None:
+        for nation_id, slots in self.slots.items():
+            nation = state.nations.get(nation_id)
+            present = sorted((nation.generals or {}) if nation is not None else {},
+                             key=general_sort_key)
+            for general_id in [gid for gid in slots if gid not in present]:
+                del slots[general_id]
+            for general_id in present:
+                if general_id in slots:
+                    continue
+                taken = set(slots.values())
+                free = next((index for index in range(len(self.objects[nation_id]))
+                             if index not in taken), None)
+                if free is None:
+                    raise ValueError(
+                        f"'{nation_id}' has more generals than the "
+                        f"{len(self.objects[nation_id])} leader objects given for them")
+                slots[general_id] = free
+
+    def object_for(self, nation_id: str, general_id: str) -> Leader:
+        return self.objects[nation_id][self.slots[nation_id][general_id]]
+
+
+def _general_entry(name: str, units: list[str], raw: object,
+                   report: str, rejections: list[dict], entry: dict) -> dict:
+    """One general's ``record.generals`` entry, keys in the pinned order;
+    ``entry`` is what ``_leader_turn`` made of his answer."""
+    return {
+        "name": name,
+        "kind": entry["kind"],
+        "model": entry["model"],
+        "units": units,
+        "orders": None if entry["missed_deadline"] else raw,
+        "report": report,
+        "rejections": rejections,
+        "missed_deadline": entry["missed_deadline"],
+        "miss_reason": entry["miss_reason"],
+        "latency_s": entry["latency_s"],
+        "usage": entry["usage"],
+        "cost_usd": entry["cost_usd"],
+    }
+
+
+def _unpaid_entry(name: str, leader: Leader, units: list[str]) -> dict:
+    """The entry of a general who was not called this turn (17.10)."""
+    kind, model = _who(leader)
+    entry = {"kind": kind, "model": model, "missed_deadline": True, "miss_reason": "unpaid",
+             "latency_s": 0.0, "usage": _usage(None), "cost_usd": 0.0}
+    return _general_entry(name, units, None, "", [], entry)
+
+
 def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
                game_map: GameMap, catalog: Catalog, settings: Settings,
                nation_ids: list[str], leaders: dict[str, Leader],
                calls: _LeaderCalls, workspaces: dict | None = None,
-               run_dir: RunDir | None = None) -> tuple[GameState, dict, dict, dict | None]:
+               run_dir: RunDir | None = None,
+               staff: _Staff | None = None) -> tuple[GameState, dict, dict, dict | None]:
     """Play one turn. Returns the new state, the turn's record, the new
-    state's beliefs and (memory on) the new workspaces, else None."""
+    state's beliefs and (memory on) the new workspaces, else None. With
+    command in play ``staff`` holds the generals' leader objects, seated for
+    ``state``."""
     if settings.memory:
         briefings = {
             nation_id: build_briefing(
@@ -559,7 +703,21 @@ def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
                                       last_record, beliefs=beliefs)
             for nation_id in nation_ids
         }
-    answers = calls.ask(briefings, settings.deadline_s)
+    seats = {(nation_id, ""): (leaders[nation_id], briefings[nation_id])
+             for nation_id in nation_ids}
+    command_on = uses_command(settings)
+    called: dict[str, list[str]] = {}
+    if command_on:
+        # Contracts 17.10: each general the nation can pay this turn, and no
+        # one else, is briefed and asked, at the same time as the leaders.
+        for nation_id in nation_ids:
+            called[nation_id] = payable(state, catalog, settings, nation_id)
+            for general_id in called[nation_id]:
+                seats[(nation_id, general_id)] = (
+                    staff.object_for(nation_id, general_id),
+                    build_general_briefing(state, game_map, catalog, settings, nation_id,
+                                           general_id, last_record, beliefs=beliefs))
+    answers = calls.ask(seats, settings.deadline_s)
     limits = doc_limits({key: catalog.rule(key) for key in ("doc_max_count", "doc_max_chars")})
     new_workspaces: dict | None = {} if settings.memory else None
 
@@ -569,7 +727,7 @@ def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
     leader_records: dict[str, dict] = {}
     messages: dict[str, str | None] = {}
     for nation_id in nation_ids:
-        raw, entry = _leader_turn(leaders[nation_id], answers.get(nation_id),
+        raw, entry = _leader_turn(leaders[nation_id], answers.get((nation_id, "")),
                                   settings.deadline_s)
         raw_orders[nation_id] = raw
         rejections[nation_id] = []
@@ -581,11 +739,7 @@ def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
                     state, game_map, catalog, settings, nation_id, raw)
             except Exception as exc:   # validate_orders should never raise; if it does, play on
                 valid = ValidOrders()
-                rejected = [{
-                    "order": {"orders": "..."},
-                    "reason": _one_line("your orders could not be checked and nothing was "
-                                        f"applied ({type(exc).__name__}: {exc})"),
-                }]
+                rejected = [_unchecked(exc)]
             orders[nation_id] = valid
             rejections[nation_id] = rejected
             entry["commentary"] = valid.commentary
@@ -595,7 +749,7 @@ def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
             # Only an answer in hand at the deadline counts; a late one never does,
             # nor one whose leader ran out of time itself (its HTTP timeout ends
             # just before the deadline): a leader cut off by time keeps nothing.
-            answer = answers.get(nation_id)
+            answer = answers.get((nation_id, ""))
             result = answer[1] if answer is not None and answer[0] == "ok" \
                 and isinstance(answer[1], LeaderResult) else None
             previous = _workspace_of(workspaces, nation_id)
@@ -618,7 +772,7 @@ def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
             log = result.tool_log if result is not None else None
             entry["tool_calls"] = json_safe(log) if isinstance(log, list) else []
         # What this nation's timed-out calls of earlier turns turned out to
-        # cost, now that they have returned.
+        # cost (its generals' too), now that they have returned.
         late = calls.take_late(nation_id)
         if late is not None:
             for key in USAGE_KEYS:
@@ -627,7 +781,39 @@ def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
             entry["late_cost_usd"] = late["cost_usd"]
         leader_records[nation_id] = entry
 
-    result = resolve_turn(state, game_map, catalog, settings, orders)
+    general_orders: dict[str, dict[str, GeneralOrders]] = {}
+    general_records: dict[str, dict[str, dict]] = {}
+    if command_on:
+        for nation_id in nation_ids:
+            general_orders[nation_id] = {}
+            general_records[nation_id] = {}
+            if not has_staff(settings, nation_id):
+                continue
+            generals = state.nations[nation_id].generals or {}
+            for general_id in sorted(generals, key=general_sort_key):
+                name = generals[general_id].name
+                leader = staff.object_for(nation_id, general_id)
+                units = [unit.id for unit in units_of(state, nation_id, general_id)]
+                if general_id not in called[nation_id]:
+                    general_records[nation_id][general_id] = _unpaid_entry(name, leader, units)
+                    continue
+                raw, entry = _leader_turn(leader, answers.get((nation_id, general_id)),
+                                          settings.deadline_s)
+                report, rejected = "", []
+                if not entry["missed_deadline"]:
+                    try:
+                        valid, rejected = validate_general_orders(
+                            state, game_map, catalog, settings, nation_id, general_id, raw)
+                    except Exception as exc:   # should never raise; if it does, play on
+                        valid, rejected = GeneralOrders(), [_unchecked(exc)]
+                    general_orders[nation_id][general_id] = valid
+                    report = valid.report
+                general_records[nation_id][general_id] = _general_entry(
+                    name, units, raw, report, rejected, entry)
+        result = resolve_turn(state, game_map, catalog, settings, orders,
+                              general_orders=general_orders)
+    else:
+        result = resolve_turn(state, game_map, catalog, settings, orders)
     record = {
         "events": result.events,
         "orders": raw_orders,
@@ -636,6 +822,8 @@ def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
     }
     if settings.fog:
         record["messages"] = messages
+    if command_on:
+        record["generals"] = general_records
     record = json_safe(record)
     new_beliefs = update_beliefs(beliefs, result.state, game_map, catalog, settings,
                                  result.events)
@@ -644,13 +832,35 @@ def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
     return result.state, record, new_beliefs, new_workspaces
 
 
+def _unchecked(exc: Exception) -> dict:
+    """The one rejection of orders whose check raised (it should never)."""
+    return {
+        "order": {"orders": "..."},
+        "reason": _one_line("your orders could not be checked and nothing was "
+                            f"applied ({type(exc).__name__}: {exc})"),
+    }
+
+
+def _seat_spend(record: dict) -> dict[str, list[dict]]:
+    """Every seat's record entry that holds spend, by nation: the leader's,
+    then (command on) each general's."""
+    spend: dict[str, list[dict]] = {}
+    for nation_id, entry in record["leaders"].items():
+        spend.setdefault(nation_id, []).append(entry)
+    for nation_id, entries in (record.get("generals") or {}).items():
+        for general_id in sorted(entries, key=general_sort_key):
+            spend.setdefault(nation_id, []).append(entries[general_id])
+    return spend
+
+
 def _money(amount: float) -> str:
     return f"${amount:.4f}"
 
 
 def run_game(run_dir: RunDir, leaders: dict[str, Leader],
              on_turn: Callable[[dict], None] | None = None,
-             max_cost_usd: float | None = None) -> dict:
+             max_cost_usd: float | None = None,
+             generals: dict[str, list[Leader]] | None = None) -> dict:
     """Play the run in ``run_dir`` from its latest turn to the end and return
     the final manifest. ``on_turn`` is called with each new turn file's
     contents after the manifest has been updated.
@@ -659,7 +869,12 @@ def run_game(run_dir: RunDir, leaders: dict[str, Leader],
     is stored in the manifest. The run stops with status ``aborted`` and an
     ``abort_reason`` once its total cost exceeds the limit, or when a leader
     keeps failing (see the module docstring). A part-played or aborted run is
-    continued; a finished one is left alone."""
+    continued; a finished one is left alone.
+
+    ``generals`` (command in play, contracts 17.10) maps each nation with a
+    staff to a list of at least ``command_max_generals`` interchangeable
+    leader objects built from its ``generals`` spec; with command off it is
+    not read."""
     if max_cost_usd is not None:
         if (isinstance(max_cost_usd, bool) or not isinstance(max_cost_usd, (int, float))
                 or not math.isfinite(max_cost_usd) or max_cost_usd < 0):
@@ -703,6 +918,23 @@ def run_game(run_dir: RunDir, leaders: dict[str, Leader],
     for nation_id in nation_ids:
         if nation_id not in leaders:
             raise ValueError(f"no leader given for nation '{nation_id}'")
+    staff = None
+    if uses_command(settings):
+        wanted = int(catalog.rule("command_max_generals"))
+        given = generals if isinstance(generals, dict) else {}
+        objects: dict[str, list[Leader]] = {}
+        for nation_id in nation_ids:
+            if not has_staff(settings, nation_id):
+                continue
+            own = given.get(nation_id)
+            if not isinstance(own, (list, tuple)) or len(own) < wanted:
+                raise ValueError(
+                    f"nation '{nation_id}' has a staff: give at least {wanted} leader "
+                    f"objects for its generals, got "
+                    f"{len(own) if isinstance(own, (list, tuple)) else 'none'}")
+            objects[nation_id] = list(own)
+        staff = _Staff(objects)
+        staff.seat(state)
 
     # Continuing (or starting): the manifest says so, and holds this call's
     # cost limit. Written only if something in it changes.
@@ -713,9 +945,15 @@ def run_game(run_dir: RunDir, leaders: dict[str, Leader],
     manifest["outcome"] = None
     manifest["abort_reason"] = None
     manifest["max_cost_usd"] = max_cost_usd
-    calls = _LeaderCalls(leaders)
-    error_streak = {nation_id: 0 for nation_id in nation_ids}
-    last_error = {nation_id: "" for nation_id in nation_ids}
+    everyone = [leaders[nation_id] for nation_id in nation_ids]
+    if staff is not None:
+        everyone += [leader for own in staff.objects.values() for leader in own]
+    calls = _LeaderCalls(everyone)
+    # Kept per seat: (nation id, "") for a leader, (nation id, general id)
+    # for a general (contracts 17.10).
+    error_streak: dict[tuple[str, str], int] = {(nation_id, ""): 0 for nation_id in nation_ids}
+    last_error: dict[tuple[str, str], str] = {}
+    general_names: dict[tuple[str, str], str] = {}
 
     def fold_late() -> None:
         """Late spend that no turn file will hold goes into the totals alone."""
@@ -728,11 +966,15 @@ def run_game(run_dir: RunDir, leaders: dict[str, Leader],
             if spent > max_cost_usd:
                 return (f"total cost {_money(spent)} is over the limit of "
                         f"{_money(max_cost_usd)}")
-        for nation_id in nation_ids:
-            if error_streak[nation_id] >= ERROR_STREAK_LIMIT:
+        for seat in sorted(error_streak, key=lambda seat: (
+                seat[1] != "", seat[0], general_sort_key(seat[1]) if seat[1] else 0)):
+            if error_streak[seat] >= ERROR_STREAK_LIMIT:
+                nation_id, general_id = seat
+                who = (f"{nation_id}'s general {general_names.get(seat, '')} ({general_id})"
+                       if general_id else f"{nation_id}'s leader")
                 return _one_line(
-                    f"{nation_id}'s leader failed {error_streak[nation_id]} turns in a "
-                    f"row; the last reason was: {last_error[nation_id]}")
+                    f"{who} failed {error_streak[seat]} turns in a "
+                    f"row; the last reason was: {last_error[seat]}")
         return None
 
     try:
@@ -747,7 +989,7 @@ def run_game(run_dir: RunDir, leaders: dict[str, Leader],
         while manifest["status"] == "running":
             new_state, record, new_beliefs, new_workspaces = _play_turn(
                 state, last_record, beliefs, game_map, catalog, settings,
-                nation_ids, leaders, calls, workspaces, run_dir)
+                nation_ids, leaders, calls, workspaces, run_dir, staff)
             # What a reader of the file will see; strict, so NaN can never slip in.
             if new_workspaces is None:
                 made = make_turn_file(new_state, record, new_beliefs)
@@ -763,15 +1005,27 @@ def run_game(run_dir: RunDir, leaders: dict[str, Leader],
             beliefs = turn_file["beliefs"]
             if new_workspaces is not None:
                 workspaces = turn_file["workspaces"]
-            _add_to_totals(totals, last_record["leaders"])
-            for nation_id in nation_ids:
-                entry = last_record["leaders"][nation_id]
+            for nation_id, entries in _seat_spend(last_record).items():
+                for entry in entries:
+                    _add_to_totals(totals, {nation_id: entry})
+            seat_entries = [((nation_id, ""), last_record["leaders"][nation_id])
+                            for nation_id in nation_ids]
+            for nation_id, entries in (last_record.get("generals") or {}).items():
+                for general_id in sorted(entries, key=general_sort_key):
+                    entry = entries[general_id]
+                    if entry["missed_deadline"] and entry["miss_reason"] == "unpaid":
+                        continue    # not called: neither adds to his streak nor clears it
+                    general_names[(nation_id, general_id)] = entry["name"]
+                    seat_entries.append(((nation_id, general_id), entry))
+            for seat, entry in seat_entries:
                 miss = entry["miss_reason"] if entry["missed_deadline"] else None
                 if isinstance(miss, str) and miss.startswith("error:"):
-                    error_streak[nation_id] += 1
-                    last_error[nation_id] = miss
+                    error_streak[seat] = error_streak.get(seat, 0) + 1
+                    last_error[seat] = miss
                 else:
-                    error_streak[nation_id] = 0
+                    error_streak[seat] = 0
+            if staff is not None:
+                staff.seat(state)
 
             manifest["latest_turn"] = state.turn
             manifest["outcome"] = turn_file["state"]["outcome"]
