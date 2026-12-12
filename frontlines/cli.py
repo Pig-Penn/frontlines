@@ -86,6 +86,13 @@ given and some side's adviser is ``ollama``, the default is 60 seconds more.
 Every adviser's leader object is built before the game starts. The first line
 printed names each side's adviser after its generals; ``resume`` keeps the
 run's adviser settings and specs.
+
+Collapse and peace (phase 7 stage A; contracts 18.1, 18.9): both are on
+unless ``--no-collapse`` / ``--no-peace``, and combine with every other flag.
+The turn line adds the standing offers and the running collapse clocks, and
+the end of a game prints how it ended: a collapse, both nations collapsing,
+a peace (whose offer, or "agreed by both") or a surrender. ``resume`` keeps
+the run's settings.
 """
 
 from __future__ import annotations
@@ -453,7 +460,7 @@ def _outcome_text(manifest: dict, names: dict[str, str], date: str) -> str:
             if by:
                 return (f"draw: peace on turn {turn} ({date}), offered by "
                         f"{names.get(by, by)} ({by})")
-            return f"draw: peace on turn {turn} ({date}), offered by both"
+            return f"draw: peace on turn {turn} ({date}), agreed by both"
         if kind == "surrender":
             return (f"{names.get(winner, winner)} ({winner}) won: {names.get(by, by)} ({by}) "
                     f"surrendered on turn {turn} ({date})")

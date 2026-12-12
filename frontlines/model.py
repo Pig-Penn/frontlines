@@ -73,6 +73,19 @@ same way:
   of the command rules.
 - ``Adviser`` and ``NationState.adviser``: written only while the nation has
   an adviser, so a game without one has stage A's turn files, byte for byte.
+
+Phase 7 stage A (contracts 18.1, 18.2) adds collapse and structured peace:
+
+- ``Settings.collapse`` and ``Settings.peace``, and their rules
+  (``COLLAPSE_RULE_DEFAULTS``: ``collapse_region_share``, ``collapse_turns``;
+  ``PEACE_RULE_DEFAULTS``: ``peace_earliest_turn``), each group removed by
+  ``Catalog.for_settings`` with its feature.
+- ``GameState.collapse`` (each nation's clock), ``quiet_turns`` (turns with
+  no capture, held only with peace in play) and ``peace_offers`` (the offers
+  standing), each written only with its feature, so a game with both off has
+  phase 6's turn files, byte for byte.
+- Four outcome types (``collapse``, ``mutual_collapse``, ``peace``,
+  ``surrender``), the only ones that carry ``by``.
 """
 
 from __future__ import annotations

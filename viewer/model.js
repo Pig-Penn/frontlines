@@ -647,7 +647,7 @@ export function describe(model, view, it) {
       return `${N(ev.nation)}'s offer of ${ev.kind === 'surrender' ? 'surrender' : 'peace'} lapsed: it was not taken.`;
     case 'peace_agreed': {
       const k = ev.kind === 'surrender' ? 'surrender' : 'peace';
-      return ev.by ? `${N(ev.by)}'s offer of ${k} was accepted.` : `Both nations offered ${k}; it was agreed.`;
+      return ev.by ? `${N(ev.by)}'s offer of ${k} was accepted.` : `Both nations agreed to peace.`;
     }
     case 'collapse_clock': {
       const r = plural(ev.regions ?? 0, 'region');
@@ -767,7 +767,7 @@ export function outcomeSentence(model, o) {
   if (o.type === 'peace') {
     const other = o.by ? model.otherNation(o.by) : null;
     return o.by ? `Game over on turn ${o.turn}: ${other ? N(other) : 'The enemy'} accepted ${By}'s offer of peace. A draw.`
-      : `Game over on turn ${o.turn}: both nations offered peace. A draw.`;
+      : `Game over on turn ${o.turn}: both nations agreed to peace. A draw.`;
   }
   if (o.type === 'surrender') return `Game over on turn ${o.turn}: ${By} surrendered to ${N(o.winner)}.`;
   if (o.type === 'era_end') return `Game over on turn ${o.turn}: the era ended with no capital taken. A draw.`;

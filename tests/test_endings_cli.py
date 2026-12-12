@@ -115,7 +115,7 @@ def test_the_same_game_with_collapse_off_has_no_clock(tmp_path, capsys):
     ({"type": "peace", "winner": None, "by": B},
      "draw: peace on turn 9 (1918-09), offered by Valmark (valmark)"),
     ({"type": "peace", "winner": None, "by": None},
-     "draw: peace on turn 9 (1918-09), offered by both"),
+     "draw: peace on turn 9 (1918-09), agreed by both"),
     ({"type": "surrender", "winner": B, "by": A},
      "Valmark (valmark) won: Ardenia (ardenia) surrendered on turn 9 (1918-09)"),
 ])

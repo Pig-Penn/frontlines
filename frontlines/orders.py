@@ -11,7 +11,8 @@ Choices made where section 4 is silent:
 
 - A section that is missing or ``null`` is treated as empty, without a
   rejection. A section of any other wrong type is dropped with a rejection.
-- Unknown keys, at the top level or inside an item, are ignored.
+- Unknown keys, at the top level or inside an item, are ignored (except
+  ``peace`` while peace is off, which phase 7 rejects).
 - A ``hold`` order ignores its ``target``.
 - A ``move`` whose target is the region the unit already stands in becomes a
   ``hold`` (the unit has already reached its target).
@@ -160,6 +161,17 @@ Phase 6 stage B (the standing adviser, contracts 17.20 to 17.22):
   is its schema, which ``schema_for`` gives for ``role`` ``adviser``. A
   leader's static with both ``command`` and ``adviser`` gets the ``command``
   property with the three-value enum.
+
+Phase 7 stage A (collapse and structured peace, contracts 18.4):
+
+- With peace in play a leader's orders take one ``peace`` value,
+  ``"none"``, ``"offer_peace"``, ``"offer_surrender"`` or ``"accept"``,
+  read leniently by ``endings.normalize_peace`` (case, spacing, null and
+  ``""`` as nothing). ``accept`` with no enemy offer standing, and
+  ``offer_peace`` before ``peace_earliest_turn``, are rejected. With peace
+  off a ``peace`` key other than nothing is rejected. Generals and advisers
+  never send one; ``schema_for`` adds the property only to a leader's schema
+  when the static has ``peace``.
 """
 
 from __future__ import annotations

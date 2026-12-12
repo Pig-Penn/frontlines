@@ -6792,7 +6792,7 @@ that string. Anything else is left for `validate_orders`.
   | `collapse` | `{Winner} ({winner}) won: {By} ({by}) collapsed on turn {turn} ({date})` |
   | `mutual_collapse` | `draw: both nations collapsed on turn {turn} ({date})` |
   | `peace`, `by` set | `draw: peace on turn {turn} ({date}), offered by {By} ({by})` |
-  | `peace`, `by` null | `draw: peace on turn {turn} ({date}), offered by both` |
+  | `peace`, `by` null | `draw: peace on turn {turn} ({date}), agreed by both` |
   | `surrender` | `{Winner} ({winner}) won: {By} ({by}) surrendered on turn {turn} ({date})` |
 
   The rest of the summary does not change.
@@ -6834,7 +6834,7 @@ point 5).
   {By} collapsed. {Winner} wins.`; `mutual_collapse`: `Game over on turn
   {n}: both nations collapsed in the same turn. A draw.`; `peace` with
   `by`: `Game over on turn {n}: {Other} accepted {By}'s offer of peace. A
-  draw.`; `peace` without: `Game over on turn {n}: both nations offered
+  draw.`; `peace` without: `Game over on turn {n}: both nations agreed to
   peace. A draw.`; `surrender`: `Game over on turn {n}: {By} surrendered to
   {Winner}.`
 - **Log:** the four events in a new category `endings`, titled "Peace and
@@ -7064,7 +7064,7 @@ Shorter wars more than pay for the new text: crossings fall from 994 to 69
 
 1. `runner.py` needed no change. The `resume` banner is left as it was, so a phase 6 resume prints exactly what it did (resume takes no new flag).
 2. The manifest's settings keys are written sorted, as `catalog.json`'s are, so `collapse` and `peace` are not its last two keys.
-3. The turn line's `offers:` and `collapse:` parts follow `missed:` and `unpaid:`; `collapse:` lists clocks above 0 only. A peace with `by` null prints "offered by both"; a surrender always has `by`.
+3. The turn line's `offers:` and `collapse:` parts follow `missed:` and `unpaid:`; `collapse:` lists clocks above 0 only. A peace with `by` null prints "agreed by both" (both peace offers in one turn, or both surrenders accepted); a surrender always has `by`.
 4. `--no-collapse` and `--no-peace` combine with every other flag, `--no-command` included.
 
 **A2 (briefing and tools):**
@@ -7082,7 +7082,7 @@ Shorter wars more than pay for the new text: crossings fall from 994 to 69
 
 1. The badge's `{turns}` is read from `catalog.rules.collapse_turns`, where the run's `catalog.json` keeps it; `?` if it is missing.
 2. The badge and the offer mark are small boxed tags in the strip, after the nation's value: the clock in dark red, the offer in the nation's colour.
-3. Log lines: "Valmark offered peace." / "Ardenia offered to surrender."; "Valmark's offer of peace lapsed: it was not taken."; "Ardenia's offer of peace was accepted." or, with no `by`, "Both nations offered peace; it was agreed."; "Ardenia holds only 2 regions: collapse clock at 3." and, with `turns` 0, "Valmark holds 5 regions: its collapse clock stopped." Tags OFFER, LAPSED, AGREED, COLLAPSE.
+3. Log lines: "Valmark offered peace." / "Ardenia offered to surrender."; "Valmark's offer of peace lapsed: it was not taken."; "Ardenia's offer of peace was accepted." or, with no `by`, "Both nations agreed to peace."; "Ardenia holds only 2 regions: collapse clock at 3." and, with `turns` 0, "Valmark holds 5 regions: its collapse clock stopped." Tags OFFER, LAPSED, AGREED, COLLAPSE.
 4. The `endings` category is in the default log filter and is not narrowed by the nation view: every one of its events is public.
 5. Banners for peace and mutual collapse take the draw colour (`winner` null), as before.
 
@@ -7093,3 +7093,11 @@ Shorter wars more than pay for the new text: crossings fall from 994 to 69
 3. Rule 3 offers again every turn the clock runs, whether or not its offer already stands.
 4. Fixed point 4's case of a quiet count of 9 with a clock at 2 cannot arise in scripted play (a running clock means fighting, which resets the count); the resume test covers an offer standing with the clock at 2 (seed 7, aggressor against balanced, split after turns 38 and 39), and the counts' round trips are A1's and A3's tests.
 5. 18.12 point 7 first said 40 turns; the measurements were of the default 60-turn game, and at 60 the plan's set gives the row exactly (7, 4, 3, 3, 1). At 40 it gives 6, 3, 3, 3 and 3, the extra era ends being games whose clocks start after turn 40.
+
+**A6 (review), and what was done with it.** No high or medium finding. The low ones:
+
+1. Module docstrings of `orders.py`, `cli.py`, `model.py` and `leaders/scripted.py` gained their phase 7 paragraphs; `orders.py`'s "unknown keys are ignored" names its exception (`peace` while peace is off is rejected).
+2. A peace with `by` null comes from both peace offers in one turn **or** both surrenders accepted (18.14 point 5), so "offered by both" / "both nations offered peace" was untrue in the second case. The wording is now "agreed by both" (command line), "both nations agreed to peace" (viewer sentence) and "Both nations agreed to peace." (log), true in both cases; 18.9 and 18.11 above are corrected.
+3. A surrender and a peace standing with both nations sending `accept` is a surrender by the nation that offered it: 18.3 rule 1 is judged first. Now tested.
+4. `test_endings_a1`'s generated-map test is renamed for what it checks (clocks and counts in step over three turns; the whole games are A4's and A7's).
+5. Left as they are: PEACE says "(from turn 10)" even in a game shorter than 10 turns, where `offer_peace` can never be valid (only short development games; the rejection names the turn); and the viewer's offer mark shows an offer made on the turn a game ended at step 6, which 18.11 pins.

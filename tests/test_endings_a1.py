@@ -299,6 +299,12 @@ def test_agreement_cases():
     # one of two surrenders accepted
     assert agreement(standing(a="surrender", b="surrender"), {A: "accept"}) == \
         Agreement("surrender", B, A)
+    # a surrender and a peace standing, both accepted: the surrender is
+    # judged first (18.3 rule 1), so the surrendering nation loses
+    assert agreement(standing(a="peace", b="surrender"),
+                     {A: "accept", B: "accept"}) == Agreement("surrender", B, A)
+    assert agreement(standing(a="surrender", b="peace"),
+                     {A: "accept", B: "accept"}) == Agreement("surrender", A, B)
     # a missed deadline with an offer standing
     assert agreement(standing(b="peace"), {A: None}) is None
     assert agreement(standing(b="peace"), {}) is None
@@ -738,7 +744,7 @@ def test_the_event_order_with_both_on():
     assert types[-1] == "collapse_clock"
 
 
-def test_the_engine_through_a_generated_map_ends_with_a_collapse():
+def test_a_generated_map_keeps_the_clocks_and_counts_in_step():
     # A full scripted game through the runner is checked in the report; here
     # a started game plays turn by turn with the clocks and counts in step.
     from frontlines.mapgen import generate_map

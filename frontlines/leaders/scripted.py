@@ -363,6 +363,14 @@ reads ``situation["adviser"]`` (its builds already spend its points less
 never change a scripted game. A scripted adviser (``role`` ``"adviser"``)
 answers with ``adviser_paper``: a strength count in a fixed form, read from
 the situation only, the same for every strategy, with no random draw.
+
+Peace (phase 7 stage A, contracts 18.10). With peace in play a leader adds
+one ``peace`` value, the first of: accept a standing enemy surrender; accept
+a standing enemy peace after ``SCRIPTED_PEACE_QUIET`` quiet turns with both
+nations holding ``SCRIPTED_PEACE_REGIONS`` regions; balanced offers
+surrender once its own collapse clock runs; balanced and turtle offer peace
+under the same quiet condition from ``peace_earliest_turn``; otherwise
+``"none"``. The aggressor never offers. No random draw.
 """
 
 from __future__ import annotations
