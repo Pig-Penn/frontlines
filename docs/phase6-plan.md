@@ -5,13 +5,14 @@ coordinator to work without stopping and to settle the questions itself ("Work
 autonomously without stopping or asking me to make determinations"), so the
 coordinator settled them with the recommended default in every row. Section 2
 becomes section 17 of `docs/contracts.md`, which holds where the two differ.
-Stage A is built, reviewed and playtested (2026-12-12; contracts section
-17, findings in `Project Brainstormings.md`), with step A9 added after the
-playtest (scripted staffs that keep their leader's initiative). Stage B is
-next. The fixed point 1 baseline is `tools/command/naval_baseline.json`
-(recorded at 6915321).
+Stage A and stage B are built, reviewed and playtested (2026-12-12; contracts
+section 17, findings in `Project Brainstormings.md`); step A9 was added after
+stage A's playtest. **Phase 6 is built**; the checks of section 7 wait for the
+owner's PC. The fixed points are `tools/command/naval_baseline.json`
+(`--no-command`, recorded at 6915321) and `tools/command/stagea_baseline.json`
+(`--a-adviser none --b-adviser none`, recorded at 8cfcc36).
 
-**Handoff for stage B.** Before writing its contracts, read 17.15 (every
+**Handoff for stage B (kept for the record; done).** Before writing its contracts, read 17.15 (every
 stage A decision) and the stage A findings. What stage B must respect:
 
 - The leader's loop need reaches 15,909 tokens in play (60 nation-turns
@@ -335,6 +336,10 @@ None can be done in these sessions. Each is a short run once the PC is reachable
 - **The demo:** a 15-turn `qwen3.5:9b` mirror with command on. Does it appoint
   anyone, how long is a general's call, how many turns are missed, is 420 seconds
   right, and in what order does Ollama serve queued calls?
+- **The adviser:** with a model leader, does it ask a useful question, does
+  a `qwen3.5:9b` adviser write a paper worth reading, and does the leader act
+  on it? How long is the adviser's call, and is the 480-second default right?
+  A Claude adviser at high effort may hit the 4,000-token cap (`truncated`).
 - **Two cheap splits first:** a scripted leader with `qwen3.5:9b` generals (are
   model generals any good?), and a `qwen3.5:9b` leader with scripted generals
   (does the model delegate?), which costs no extra time.

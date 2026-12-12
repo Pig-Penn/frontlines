@@ -540,6 +540,41 @@ Settled by the coordinator on the owner's instruction of 2026-12-12 ("Work auton
 4. **Stage B's paper must fit the leader's loop need:** the leader is within 500 tokens of 16,384 at most in play. Its 300-token budget for the paper in the leader's situation is a hard limit, and stage B measures the loop need again.
 5. **Stage B comes next**, built in the same way (phase 6 plan, section 3).
 
+### Phase 6 stage B findings
+
+Playtest of 2026-12-12 on the final code (3cf6490): the 9 scripted pairs, 60 turns, all rules on, the wide set (seeds 101 to 160 and 201 to 260, 1,080 games an arm). Scripted leaders appoint their adviser on turn 1 and keep him; their orders never read his paper, a fixed-form strength count. "Paid" is `--command-cost all`: generals and advisers each cost 4 points a turn.
+
+| | Stage A game (advisers none) | Free advisers (default) | Paid, advisers none | Paid with advisers |
+|---|---|---|---|---|
+| Decided | 323 | 323 | 345 | 396 |
+| Wins, aggressor / balanced (turtle 0) | 273 / 50 | 273 / 50 | 275 / 70 | 289 / 107 |
+| Median end of decided games | 26 | 26 | 24 | 20 |
+| Ended by turn 10 / 20 | 37 / 119 | 37 / 119 | 51 / 148 | 82 / 201 |
+| Captures a game | 31.6 | 31.6 | 29.6 | 28.7 |
+| Units built a game | 98.2 | 98.2 | 90.7 | 83.5 |
+| Unpaid general-turns (games) | 0 | 0 | 133 (60) | 105 (54) |
+| Unpaid adviser-turns (games) | - | 0 | - | 6,141 (420) |
+| Upkeep, % of income: generals / adviser | 0 | 0 / 0 | 11.2% / - | 11.3% / 9.3% |
+| Paper length, median / longest (characters) | - | 185 / 543 | - | 187 / 567 |
+
+0 rejected orders, 0 misses (other than unpaid turns), 0 overrules and no crashes, from every leader, general and adviser. Turn files replay byte-identical under two `PYTHONHASHSEED` values with advisers seated, free and paid, and resumed games match straight play. Both fixed points hold: `--no-command` is the naval-step game, and `--a-adviser none --b-adviser none` is the stage A game.
+
+- **A free adviser changes nothing in a scripted game:** all 1,080 wide-set games are identical to the stage A game, measurement for measurement (fixed point 3), since a scripted leader's orders never read the paper.
+- **A paying adviser changes the scripted war more than paying generals did.** His 4 points a turn are 9.3% of income, and a scripted leader never dismisses him: fewer units, shorter wars and more decided games (396 against 345, paired z +3.1). Balanced wins 107 instead of 70, and games against the turtle are decided far more often (aggressor-turtle 43 to 60, balanced-turtle 11 to 23); the turtle has half the unpaid adviser-turns. Under the default `--command-cost claude` only Claude advisers pay.
+- **Tokens:** an adviser seat adds 146 to 173 tokens to a leader's turn-1 briefing (budgets 160 and 185); YOUR ADVISER is 103 tokens in play (median), 403 at its limits (410). The adviser's static is 5,363 to 5,510; his prompt in play is 7,235 median, 10,706 largest, and with a 4,000-token reply it always fits a 16,384 Ollama context and never needs more than the leader beside him. A general's prompt is unchanged.
+- **The leader's need passes 16,384 late in the largest wars**, more often than the pinning sample showed. Over the whole wide set the stage A game already passes it on 230 nation-turns (24 games, largest 16,726); with free scripted advisers 994 of 109,526 (0.9%, 82 games, largest 16,968), and with every question and paper at full length 3,036 (2.8%, largest 17,252). Every crossing is at turn 32 or later with 79 units or more. On seeds 42 and 7 none passes it.
+- **Review** (fresh, given the code): no high- or medium-severity defect. Two small ones were fixed: a stray reply key with line breaks could forge lines in the seat's own next prompt (generals since stage A, and advisers), and the viewer did not mark a dismissed adviser's paper after a same-question re-appointment. The reviewer resumed games at hard points, fuzzed 20,000 papers, crafted a hostile adviser, and checked fog, upkeep, every command-line refusal and every turn of the viewer.
+- **Not run:** any model adviser. Whether a small model writes a useful paper, whether a leader reads one, the call's time, and whether a Claude adviser at high effort hits the 4,000-token cap all wait for the owner's PC.
+
+### Phase 6 decisions
+
+Settled by the coordinator on the owner's instruction of 2026-12-12 ("Work autonomously without stopping or asking me to make determinations"):
+
+1. **Keep advisers on by default** and the 800-character paper. The 16,384 crossings belong to late, large wars (stage A crosses too) and land on scripted seats, which ignore context size; an Ollama game is short and its armies small. If a model game ever crosses, the first lever is `paper_max_chars`. Recorded in contracts 17.31 with the wide-set numbers.
+2. **Keep the adviser's upkeep at 4 points a turn.** A Claude adviser is a real model call, and the design doc makes Claude subordinates cost command points. A model leader can dismiss one it does not use; the scripted leader's always-on adviser is the worst case, and it shows the cost is real.
+3. **Scripted leaders keep never reading the paper,** so scripted games stay comparable with stage A and the free arm is a fixed point.
+4. **Phase 6 is built.** Its demo and the model checks of section 7 of the plan wait for the owner's PC; they are listed under Status.
+
 ## Status
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
@@ -550,7 +585,7 @@ Settled by the coordinator on the owner's instruction of 2026-12-12 ("Work auton
 - **Phase 5 (technology) is approved** (2026-12-05, all ten defaults of [docs/phase5-plan.md](docs/phase5-plan.md), no changes): research, the era calendar and the new ground and industry entries in stage A, then aviation in stage B. Stage A is built and playtested (contracts section 13, findings above). The owner gave the go-ahead for stage B (aviation) on 2026-12-05, leaving the stage A decisions as they were. Stage B is built, reviewed and playtested (contracts section 14, findings above). The demo game is `runs/phase5-demo`. **Phase 5 is done** (2026-12-08).
   Closed on the owner's "Continue" of 2026-12-08, read as the go-ahead. The small decisions are under "Phase 5 end-of-phase decisions". The owner chose the free research grant the same day, and it is built.
 - **The naval step is approved** (2026-12-08, all twelve defaults of [docs/naval-plan.md](docs/naval-plan.md)). Stage A (sea zones, ports, fleets, landings, supply by sea) is built, reviewed and playtested (contracts section 15, findings above). Stage B (islands, port income and blockade, shore bombardment, naval technology) is built, reviewed and playtested (contracts section 16, findings above), with the demo game `runs/naval-b-demo`. **The naval step is done** (2026-12-09): the owner gave the go-ahead and settled the four stage B decisions with the recommended options (above). Phase 6 (command) comes next.
-- **Phase 6 (command) is approved** (2026-12-12, all thirteen defaults of [docs/phase6-plan.md](docs/phase6-plan.md), settled by the coordinator on the owner's instruction). Stage A (generals and command points) is built, reviewed and playtested (contracts section 17, findings above); no model general has played yet, since the demo needs the owner's PC. Stage B (staff officers) is next.
+- **Phase 6 (command) is approved** (2026-12-12, all thirteen defaults of [docs/phase6-plan.md](docs/phase6-plan.md), settled by the coordinator on the owner's instruction). Stage A (generals and command points) and stage B (staff officers: one adviser a nation who writes a paper the leader reads next turn) are built, reviewed and playtested (contracts section 17, findings above). **Phase 6 is built** (2026-12-12), with one item open: no model general or adviser has played, because this session had no Ollama server and no Anthropic credentials. On the owner's PC the first runs are a 15-turn `qwen3.5:9b` mirror with command on, then a scripted leader with `qwen3.5:9b` generals and the reverse ([docs/phase6-plan.md](docs/phase6-plan.md), section 7).
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 
