@@ -543,3 +543,8 @@ details.ev-battle summary { cursor: pointer; }
 .g-rep.empty { opacity: 0.6; }
 .g-rep, .g-dir { overflow-wrap: anywhere; }
 .g-cell { border-left: 4px solid var(--gc, transparent); }
+
+/* Stage B: the adviser block */
+.adviser { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--line, #c9bfa6); font-size: 13px; }
+.adviser.unpaid, .adviser.missed-g { background: rgba(190, 60, 40, 0.09); }
+.a-q, .a-paper, .a-note { overflow-wrap: anywhere; white-space: pre-wrap; margin: 3px 0; }

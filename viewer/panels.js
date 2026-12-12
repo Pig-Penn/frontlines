@@ -97,7 +97,11 @@ export function renderNationPanel(host, ctx) {
       h('span', null, rec.miss_reason ? String(rec.miss_reason) : 'no reason given')));
   }
 
-  if (view.hasStaff && view.staff[nid] && !(ctx.lens && ctx.lens !== nid)) host.appendChild(staffPanel(model, view, nid));
+  const ownView = !(ctx.lens && ctx.lens !== nid);
+  const showStaff = view.hasStaff && view.staff[nid] && ownView;
+  const showAdv = view.hasAdvisers && view.advisers[nid] && ownView;
+  if (showStaff) host.appendChild(staffPanel(model, view, nid, showAdv));
+  else if (showAdv) host.appendChild(h('div', { class: 'staff' }, adviserBlock(model, view, nid)));
 
   renderDocuments(host, ctx, rec);
 
@@ -173,7 +177,7 @@ export function renderNationPanel(host, ctx) {
 }
 
 /** Phase 6: a nation's Staff panel. Every name, directive and report is model-written, so all of it goes in as text. */
-function staffPanel(model, view, nid) {
+function staffPanel(model, view, nid, withAdviser) {
   const list = view.staff[nid];
   const nation = model.nation(nid);
   const spec = nation.generalsSpec ? leaderLine(nation.generalsSpec, null).replace(' leader', '') : null;
@@ -198,6 +202,42 @@ function staffPanel(model, view, nid) {
       unpaid ? h('div', { class: 'g-flag' }, h('strong', null, 'UNPAID'), h('span', null, 'not called this turn')) : null,
       missed ? h('div', { class: 'g-flag' }, h('strong', null, 'MISSED'), h('span', null, r.miss_reason ? String(r.miss_reason) : 'no reason given')) : null,
       !unpaid && !missed && r ? h('div', { class: 'g-rep' + (report ? '' : ' empty') }, h('span', { class: 'g-k' }, 'Report'), report ? ` ${report}` : ' none') : null));
+  }
+  if (withAdviser) box.appendChild(adviserBlock(model, view, nid));
+  return box;
+}
+
+/** Stage B: a nation's adviser block, below its generals. Questions and papers are model-written: text only. */
+function adviserBlock(model, view, nid) {
+  const a = view.advisers[nid];
+  const r = a.rec;
+  const spec = model.nation(nid).adviserSpec;
+  const unpaid = !!r && r.missed_deadline && r.miss_reason === 'unpaid';
+  const missed = !!r && r.missed_deadline && !unpaid;
+  const box = h('div', { class: 'adviser' + (unpaid ? ' unpaid' : missed ? ' missed-g' : '') },
+    h('div', { class: 'diary-h' }, 'Adviser'),
+    spec ? h('div', { class: 'staff-spec' }, `Adviser: ${leaderLine(spec, r).replace(' leader', '')}`) : null);
+  if (!a.has && !r) {
+    box.appendChild(h('p', { class: 'staff-none' }, a.dismissedNow ? 'none (dismissed this turn)' : 'none'));
+    return box;
+  }
+  if (!a.has) box.appendChild(h('div', { class: 'a-note' }, 'Dismissed this turn; he answered before he went.'));
+  if (a.has) {
+    box.appendChild(h('div', { class: 'a-q' }, h('span', { class: 'g-k' }, 'Question'), ` ${a.question || 'none'}`,
+      a.questionTurn !== undefined ? h('span', { class: 'g-since' }, ` (turn ${a.questionTurn})`) : null,
+      a.appointed !== undefined ? h('span', { class: 'g-since' }, `, since turn ${a.appointed}`) : null));
+  }
+  if (!r) {
+    box.appendChild(h('div', { class: 'g-rep empty' }, a.appointedNow ? 'Appointed this turn; no paper yet.' : 'No paper this turn.'));
+    return box;
+  }
+  const asked = typeof r.question === 'string' ? r.question : '';
+  if (asked && (!a.has || asked !== a.question)) box.appendChild(h('div', { class: 'a-q' }, h('span', { class: 'g-k' }, 'Answered'), ` ${asked}`));
+  if (unpaid) box.appendChild(h('div', { class: 'g-flag' }, h('strong', null, 'UNPAID'), h('span', null, 'not called this turn')));
+  else if (missed) box.appendChild(h('div', { class: 'g-flag' }, h('strong', null, 'MISSED'), h('span', null, r.miss_reason ? String(r.miss_reason) : 'no reason given')));
+  else {
+    const paper = typeof r.paper === 'string' ? r.paper.trim() : '';
+    box.appendChild(h('div', { class: 'g-rep a-paper' + (paper ? '' : ' empty') }, h('span', { class: 'g-k' }, 'Paper'), paper ? ` ${paper}` : ' none'));
   }
   return box;
 }
@@ -360,6 +400,7 @@ const TAGS = {
   move: 'MOVE', retreat: 'RETREAT', blocked: 'BLOCKED', battle: 'BATTLE', destroyed: 'LOST', capture: 'TAKEN',
   order: 'ORDER', recon: 'RECON', message: 'MSG', build_started: 'BUILD', built: 'BUILT', construction_started: 'WORKS', construction_done: 'WORKS', construction_lost: 'LOST', rail_move: 'RAIL', recovery: 'RECOVER', build_delayed: 'DELAY', supply_cut: 'CUT OFF', supply_restored: 'REJOINED', attrition: 'ATTRITION', build_lost: 'LOST', income: 'INCOME', fleet_order_set: 'FLEET', ship_move: 'SAILED', sea_battle: 'SEA BATTLE', ship_sunk: 'SUNK', ship_retreat: 'RETREAT', landing: 'LANDING', landing_cancelled: 'CALLED OFF', ship_built: 'LAUNCHED', bombing: 'BOMBED', research_set: 'RESEARCH', research: 'RESEARCH', tech_breakthrough: 'BREAKTHROUGH', game_over: 'END',
   command_upkeep: 'UPKEEP', general_unpaid: 'UNPAID', overruled: 'OVERRULED', general_appointed: 'APPOINTED', general_assigned: 'ASSIGNED', directive_set: 'DIRECTIVE', general_dismissed: 'DISMISSED', general_retired: 'RETIRED',
+  adviser_appointed: 'ADVISER', question_set: 'QUESTION', adviser_dismissed: 'DISMISSED', adviser_upkeep: 'UPKEEP', adviser_unpaid: 'UNPAID',
 };
 
 function unitLine(model, view, id) {

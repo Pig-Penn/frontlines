@@ -17,6 +17,10 @@ export class RunModel {
     // Prefer manifest order and leader info; fall back to the map's nations.
     const ids = (manifest.nations && manifest.nations.length ? manifest.nations : map.nations || []).map((n) => n.id);
     this.nationIds = ids;
+    // Stage B: nations with an adviser seat (settings, else the manifest's adviser specs).
+    const st = isObj(manifest.settings) ? manifest.settings : {};
+    this.adviserNations = new Set(Array.isArray(st.adviser_nations) ? st.adviser_nations.filter((x) => typeof x === 'string') : []);
+    for (const n of manifest.nations || []) if (n && isObj(n.adviser) && typeof n.id === 'string') this.adviserNations.add(n.id);
     this.nations = new Map();
     for (const id of ids) {
       const m = mapNations.get(id) || {};
@@ -29,6 +33,8 @@ export class RunModel {
         leader: mf.leader || null,
         // Phase 6: the spec that plays this nation's generals (absent without a staff).
         generalsSpec: isObj(mf.generals) ? mf.generals : null,
+        // Stage B: the spec that plays this nation's adviser (absent without an adviser seat).
+        adviserSpec: isObj(mf.adviser) ? mf.adviser : null,
       });
     }
   }
@@ -80,6 +86,7 @@ const CAT = {
   // Naval events (naval step stage A); absent from runs without navy.
   fleet_order_set: 'orders', ship_move: 'fight', sea_battle: 'fight', ship_sunk: 'fight',
   // Command events (phase 6); absent from runs without generals.
+  adviser_appointed: 'command', question_set: 'command', adviser_dismissed: 'command', adviser_upkeep: 'command', adviser_unpaid: 'command',
   command_upkeep: 'command', general_unpaid: 'command', overruled: 'command', general_appointed: 'command',
   general_assigned: 'command', directive_set: 'command', general_dismissed: 'command', general_retired: 'command',
   ship_retreat: 'fight', landing: 'fight', landing_cancelled: 'fight', ship_built: 'econ',
@@ -212,6 +219,21 @@ export function buildTurnView(model, turn, prev) {
     });
   }
   const hasStaff = Object.keys(staff).length > 0;
+  // Stage B: each nation with an adviser seat. `has` is whether he serves at the end of the turn.
+  const advisers = {};
+  const advRecs = isObj(record.advisers) ? record.advisers : {};
+  for (const nid of model.nationIds) {
+    const a = state.nations && state.nations[nid] && state.nations[nid].adviser;
+    const rec = isObj(advRecs[nid]) ? advRecs[nid] : null;
+    if (!model.adviserNations.has(nid) && !isObj(a) && !rec) continue;
+    const evs = events.filter((e) => e && e.nation === nid);
+    advisers[nid] = {
+      has: isObj(a), question: isObj(a) && typeof a.question === 'string' ? a.question : '',
+      appointed: isObj(a) ? a.appointed_turn : undefined, questionTurn: isObj(a) ? a.question_turn : undefined,
+      rec, appointedNow: evs.some((e) => e.type === 'adviser_appointed'), dismissedNow: evs.some((e) => e.type === 'adviser_dismissed'),
+    };
+  }
+  const hasAdvisers = Object.keys(advisers).length > 0;
 
   // Naval step: ships and sea control, only when the turn file's state has `ships`.
   const hasShips = Array.isArray(state.ships);
@@ -313,7 +335,7 @@ export function buildTurnView(model, turn, prev) {
     beliefs, messages, hasBeliefs: Object.keys(beliefs).length > 0,
     hasEconomy: !!buildings, buildings,
     hasSupply, cutOff,
-    hasStaff, staff, generalNames, generalColors,
+    hasStaff, staff, advisers, hasAdvisers, generalNames, generalColors,
     hasShips, ships, shipsByZone, seaControl, shipIndex,
     blockaded: hasShips ? blockadedPorts(model, buildings, seaControl, owners) : new Map(),
     hasTech: Object.values(stats).some((x) => x.tech),
@@ -591,6 +613,16 @@ export function describe(model, view, it) {
       const n = (ev.generals || []).length;
       return `${N(ev.nation)} paid ${ev.cost ?? '?'} points to keep ${plural(n, 'general')} in the field.`;
     }
+    case 'adviser_upkeep':
+      return `${N(ev.nation)} paid ${ev.cost ?? '?'} points to keep its adviser.`;
+    case 'adviser_unpaid':
+      return `${N(ev.nation)} could not pay its adviser; he was not called this turn.`;
+    case 'adviser_appointed':
+      return `${N(ev.nation)} appointed an adviser and asked: "${ev.question ?? ''}"`;
+    case 'question_set':
+      return `${N(ev.nation)} gave its adviser a new question: "${ev.question ?? ''}"`;
+    case 'adviser_dismissed':
+      return `${N(ev.nation)} dismissed its adviser.`;
     case 'general_unpaid':
       return `${N(ev.nation)} could not pay ${G(ev.general)}; he was not called this turn.`;
     case 'overruled':
