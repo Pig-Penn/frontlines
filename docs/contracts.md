@@ -7874,3 +7874,13 @@ suite and fixed points 1 and 2 before it reports.
 3. The viewer's log showed the other nation's `design_made` lines in a nation's own view while its panel hid them; `designs` lines are now filtered by nation in that view, as `command` lines are.
 4. `retire_design: []` is now recovered as `"none"` by the tools, as `design` reads `[]`.
 5. Left as they are: the DESIGNS part does not state the name rules (24 characters, letters first, the characters allowed): budget 1 has 3 tokens of room, and a rejected design costs no fee, so a model learns them from the reason. Two B1 tests are weaker than their names (designs off checks the keys are absent; stage A identity is checked by the fixed points and B2's digest), and determinism under a second hash seed is fixed point 6's test.
+
+**B6 (playtest, fuzzes):**
+
+1. The tooling's old arms keep designs off (the tool builds the settings without them; `det.py` resumes with `--no-designs`); `+designs` turns them on. `command+collapse+peace` still gives stage A's wide-set row and tokens exactly.
+2. Wide set, designs on against off (both endings on): capital capture / collapse / surrender / peace / era end 96 / 395 / 197 / 234 / 158 against 123 / 375 / 194 / 248 / 140; 688 decided against 692 (McNemar z −0.3); 30,677 turns against 30,281; captures −1.93 a game (paired z −3.6); wins aggressor / balanced 461 / 227 against 477 / 215. 39.2% of land builds are designs (aggressor 14.5%, balanced 46.2%, turtle 78.8%). 0 rejected orders and 0 misses from every seat.
+3. The enemy sees 1,970 of 2,160 designs, the first at turn 4 (median), three turns after it was made.
+4. Design fuzz (`tools/endings/fuzz_designs.py`): all 36,989 legal designs of 32 base-levels accepted and priced as pinned; every step past a cap refused with 19.4's reason; 180 games with 1,032 designs on 8 bases, 190 retired, 5,372 design units built, no engine error.
+5. Fog fuzz (`tools/endings/fuzz_fog.py`): 192,436 briefings and 61,354 `past_turn_text`s over 1,260 games, 0 leaks; the check shows enemy designs after sight 48,309 times, and a planted leak fails it.
+6. Loop need: 832 of 61,354 nation-turns over 16,384 (stage A 63), largest 17,466. 645 of them cross on the fixed 397 tokens of DESIGNS text and tools alone; the design sections are at most 87 tokens in play (budget 200), a general's at most 63 (160). Fewer crossings than phase 6's game (994); nothing fails, Ollama takes 32,768. Kept as pinned (19.14 point 15's lever, a shorter DESIGNS part, is not pulled).
+7. `det.py` with designs: identical under two `PYTHONHASHSEED` values, and resumed after the turn a design was made and after its first purchase, byte for byte.

@@ -21,7 +21,10 @@ SEEDS (default 1-60): turn 1 of the default game (30 regions, every rule on, 191
     many are within 1,000 of it; and (phase 7, contracts 18.14's second table) the nation-turns
     whose situation has an ENDINGS block, the largest block in tokens (its heading and blank line
     included) and the lapse lines the leaders read (the lines play.py wrote before
-    phase 7 have neither, and print nothing);
+    phase 7 have neither, and print nothing); and (phase 7 stage B, contracts 19.7, 19.14 point 15)
+    the nation-turns whose situation has a design section, the largest sections in tokens (YOUR
+    DESIGNS and ENEMY DESIGNS [SEEN] with their blank lines), and the largest DESIGNS section of a
+    general;
   - with --base=BASE (an arm on the same seeds, e.g. the stage A arm): what each leader seat-turn
     needs more than the same seat-turn of BASE (paired by game, turn and nation; with free
     scripted advisers the games are the same, otherwise only roughly);
@@ -190,17 +193,20 @@ def games(names, base=None):
                 turn, nat, gid, sc, uc, tc, nu, nd = row[:8]
                 sec, lim, paper = (row[8:11] if len(row) > 8 else (0, 0, 0))
                 end_chars, lapses = (row[11:13] if len(row) > 12 else (None, None))
+                des = row[13] if len(row) > 13 else None
                 if gid == "adviser":
                     adv.append((chars_tok(sc + uc) + TEMPLATE_TOKENS, chars_tok(sc), chars_tok(uc),
                                 chars_tok(sc + lim) + TEMPLATE_TOKENS, paper, g, turn, nat))
                 elif gid:
-                    gen.append((chars_tok(sc + uc), chars_tok(sc), chars_tok(uc), nu, g, turn, nat, gid))
+                    gen.append((chars_tok(sc + uc), chars_tok(sc), chars_tok(uc), nu, g, turn, nat, gid,
+                                None if des is None else chars_tok(des)))
                 else:
                     need = chars_tok(sc + uc + tc) + LOOP
                     need_lim = chars_tok(sc + uc - sec + lim + tc) + LOOP
                     lead.append((need, chars_tok(sc), chars_tok(uc), chars_tok(tc), nu, nd, g, turn, nat,
                                  chars_tok(sec), chars_tok(lim), paper, need_lim,
-                                 None if end_chars is None else chars_tok(end_chars), lapses))
+                                 None if end_chars is None else chars_tok(end_chars), lapses,
+                                 None if des is None else chars_tok(des)))
         if not lead:
             print(f"{name}: no token records (play.py --tokens)"); continue
         lead.sort(); top = lead[-1]
@@ -222,6 +228,20 @@ def games(names, base=None):
             print(f"  ENDINGS (phase 7): {len(blocks)} of {len(ends)} nation-turns with the block; largest "
                   + (f"{big[13]} tokens ({big[6]} turn {big[7]} {big[8]})" if big else "-")
                   + f"; lapse lines {sum(x[14] for x in ends)}")
+        des = [x for x in lead if x[15] is not None]
+        if des:
+            with_des = [x for x in des if x[15]]
+            big = max(with_des, key=lambda x: x[15]) if with_des else None
+            over = [x for x in lead if x[0] + T > LIMIT]
+            print(f"  DESIGNS (stage B): {len(with_des)} of {len(des)} nation-turns with a design section; largest "
+                  + (f"{big[15]} tokens ({big[6]} turn {big[7]} {big[8]})" if big else "-")
+                  + f"; of the {len(over)} over {LIMIT}, "
+                  f"{sum(x[0] + T - x[15] > LIMIT for x in over)} would be over without their sections")
+            gdes = [x for x in gen if x[8]]
+            if gdes:
+                gb = max(gdes, key=lambda x: x[8])
+                print(f"  general DESIGNS section: {len(gdes)} of {len(gen)} general-turns; largest {gb[8]} tokens "
+                      f"({gb[4]} turn {gb[5]} {gb[6]} {gb[7]})")
         if base_need is not None:
             added = sorted(x[0] - base_need[(x[6], x[7], x[8])] for x in lead if (x[6], x[7], x[8]) in base_need)
             if added:

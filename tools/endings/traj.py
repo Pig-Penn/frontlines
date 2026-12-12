@@ -1,10 +1,11 @@
-"""traj.py SEEDS OUT.jsonl [--pkg=DIR] [--procs=K] [--turns=N] [--no-collapse] [--no-peace]
+"""traj.py SEEDS OUT.jsonl [--pkg=DIR] [--procs=K] [--turns=N] [--no-collapse] [--no-peace] [--designs]
 
 The trajectory writer of phase 7's planning (docs/phase7-plan.md, section 0): the 9 ordered scripted
 pairs (aggressor, balanced, turtle) on each seed, the default game (30 regions, every rule on,
 command with scripted generals and free scripted advisers on each side, 1918, a month a turn, N
 turns, 60 by default), collapse and peace each on unless its flag is given, as the command line
-plays them. One line a game in OUT.jsonl:
+plays them; designs (phase 7 stage B) only with --designs, so a line is stage A's game as before
+(the command line's --no-designs) unless it is asked for. One line a game in OUT.jsonl:
 
   seed, a, b          the seed and the strategies of side A (the map's first nation) and side B
   n                   the two nation ids, side A first
@@ -81,7 +82,8 @@ def snap_row(state, record, game_map, nations):
 
 
 def play(job):
-    seed, a, b, turns, collapse, peace, pkg = job
+    seed, a, b, turns, collapse, peace, pkg, *more = job
+    designs = bool(more and more[0])
     if pkg not in sys.path:
         sys.path.insert(0, pkg)
     from frontlines.model import load_default_catalog, Settings
@@ -98,7 +100,7 @@ def play(job):
     st = Settings(seed=seed, max_turns=turns, unit_cap=40, deadline_s=120.0, fog=True, memory=True,
                   economy=True, supply=True, tech=True, navy=True, start_date="1918-01",
                   months_per_turn=1, command=True, command_nations=staff, adviser_nations=staff,
-                  collapse=collapse, peace=peace)
+                  collapse=collapse, peace=peace, **({"designs": True} if designs else {}))
     rows = []
     with tempfile.TemporaryDirectory() as root:
         gspecs = {n: dict(specs[n]) for n in staff}
@@ -133,7 +135,9 @@ def main(argv):
         raise SystemExit(f"no frontlines package in {pkg}")
     turns, procs = int(opt("turns", 60)), int(opt("procs", 4))
     collapse, peace = "--no-collapse" not in argv, "--no-peace" not in argv
-    jobs = [(s, a, b, turns, collapse, peace, pkg) for s in seeds_of(args[0]) for a in STRATS for b in STRATS]
+    designs = "--designs" in argv
+    jobs = [(s, a, b, turns, collapse, peace, pkg, designs)
+            for s in seeds_of(args[0]) for a in STRATS for b in STRATS]
     t0 = time.time()
     with ProcessPoolExecutor(procs) as ex, open(args[1], "w", encoding="utf-8") as out:
         for line in ex.map(play, jobs, chunksize=3):

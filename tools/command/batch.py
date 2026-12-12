@@ -1,4 +1,4 @@
-"""batch.py SCRATCH [--stage=a|b] [--rev=REV] [--only=NAME,...] [--list] [--prepare] [--report]
+"""batch.py SCRATCH [--stage=a|b|e|d] [--rev=REV] [--only=NAME,...] [--list] [--prepare] [--report]
            [--procs=K]  (from the project root)
 
 The command playtest (phase 6 stages A and B) in one command. Copies these scripts into SCRATCH, with
@@ -14,6 +14,11 @@ play). Every job is played again from clean.
 with both (`command+collapse+peace`, today's default), every job with --tokens (the leader's loop
 need in play), and tools/endings/ends.py's projection of the control's games compared game by game
 with each arm (ends.py is copied too).
+
+--stage=d is phase 7 stage B's (contracts 19.12, 19.13's B6): stage A's default game
+(`command+collapse+peace`, played with --no-designs, the control) against today's default
+(`command+collapse+peace+designs`), every job with --tokens; the report adds the DES rows, the
+paired comparison and `ends.py cross` from the control's outcome types to the designs arm's.
 
 --stage=b (the default) is stage B's playtest (contracts 17.30, B8): four arms, each on the plan's
 seeds and the wide set: the stage A game (advisers none, the control), the default game (free
@@ -51,6 +56,12 @@ STAGES = {
           "same": [], "tokens": [("phase6", None), ("collapse", None), ("endings", None)],
           "wide_tokens": True,
           "project": [("phase6", "collapse", ["--no-peace"]), ("phase6", "endings", [])]},
+    # Phase 7 stage B (contracts 19.12, B6): stage A's default game is the control (as
+    # --no-designs), today's default the other arm; ``cross`` lists outcome type to type.
+    "d": {"arms": [("endings", "command+collapse+peace"), ("designs", "command+collapse+peace+designs")],
+          "paired": [("endings", "designs")], "same": [],
+          "tokens": [("endings", None), ("designs", "endings")], "wide_tokens": True,
+          "cross": [("endings", "designs")]},
 }
 
 
@@ -121,6 +132,9 @@ def tables(scratch: Path, have, stage="b"):
         for base, other, flags in S.get("project", []):
             if pre + base in have and pre + other in have:
                 run("ends.py", "project", f"data/{pre}{base}.jsonl", *flags, f"--against=data/{pre}{other}.jsonl")
+        for base, other in S.get("cross", []):
+            if pre + base in have and pre + other in have:
+                run("ends.py", "cross", f"data/{pre}{base}.jsonl", f"data/{pre}{other}.jsonl")
     run("tokens.py", "1-60")
     for pre in ("plan_", "wide_") if S.get("wide_tokens") else ("plan_",):
         for n, base in S["tokens"] or [(n, None) for n in arms]:

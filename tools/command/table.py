@@ -17,7 +17,10 @@ The command playtest's tables, side by side, from data/NAME.jsonl (play.py):
 The outcome rows count every type, phase 7's collapse, mutual_collapse, peace and surrender among
 them (the naval table's TYPES), with the turns played; the END rows (metrics.py's ``end``) appear
 only for an arm with collapse or peace in play: offers, lapses, clocks, and each type's earliest
-and median turn. --pairs shows the types by leader pair.
+and median turn. The DES rows (metrics.py's ``des``, phase 7 stage B) appear only for an arm with
+designs in play: designs made and retired, the share of land builds that are designs, design
+units' share of strength, their battles, and when the enemy first saw each design.
+--pairs shows the types by leader pair.
 Games that crashed are left out and named at the end."""
 import sys, math
 from collections import Counter
@@ -71,6 +74,39 @@ def report(G):
     r.update(command_rows(G))
     r.update(adviser_rows(G))
     r.update(ending_rows(G))
+    r.update(design_rows(G))
+    return r
+
+
+def design_rows(G):
+    """Phase 7 stage B's rows (metrics.py's ``des``); none unless designs are in play."""
+    D = [m["des"] for m in G if "des" in m]
+    if not D or not any(d["on"] for d in D):
+        return {}
+    by = lambda k: {s: sum(d[k][s] for d in D) for s in STR}
+    made, ret = by("made"), by("retired")
+    r = {"DES designs made aggr/bal/turtle": "/".join(str(made[s]) for s in STR)}
+    turns = sorted(t for d in D for _, t in d["made_turn"])
+    r["  made in turn min / median / max; retired"] = (
+        f"{turns[0]} / {med(turns)} / {turns[-1]}; {sum(ret.values())}" if turns else f"-; {sum(ret.values())}")
+    lb, db = by("land_builds"), by("design_builds")
+    r["land builds that are designs"] = f"{sum(db.values())} of {sum(lb.values())} ({pct(sum(db.values()), sum(lb.values()))})"
+    r["  design builds by aggr/bal/turtle"] = " / ".join(pct(db[s], lb[s]) for s in STR)
+    ub = by("units_built")
+    r["  design units built aggr/bal/turtle"] = "/".join(str(ub[s]) for s in STR)
+    sh = {s: [sum(d["strength"][s][k] for d in D) for k in (0, 1)] for s in STR}
+    r["design units' share of land strength"] = pct(sum(sh[s][0] for s in STR), sum(sh[s][1] for s in STR))
+    r["  strength share aggr/bal/turtle"] = " / ".join(pct(*sh[s]) for s in STR)
+    b, w = sum(d["battles"] for d in D), sum(d["battles_won"] for d in D)
+    r["battles with a design unit / won by its side"] = f"{b} / {w}"
+    de = by("destroyed")
+    r["  design units destroyed aggr/bal/turtle"] = "/".join(str(de[s]) for s in STR)
+    seen = [x for d in D for x in d["seen"]]
+    lag = sorted(x[3] - x[2] for x in seen if x[2] is not None and x[3] is not None)
+    first = sorted(x[3] for x in seen if x[3] is not None)
+    r["designs seen by the enemy / made"] = f"{len(first)} / {len(seen)}"
+    r["  first seen, turn min / median; turns after made, median / max"] = (
+        f"{first[0]} / {med(first)}; {med(lag)} / {lag[-1]}" if first else "-")
     return r
 
 
@@ -203,7 +239,7 @@ def show(names, full=False):
     for n in names:
         if full:
             x = NT.summary(G[n]); x.update(command_rows(G[n])); x.update(adviser_rows(G[n]))
-            x.update(ending_rows(G[n])); R.append(x)
+            x.update(ending_rows(G[n])); x.update(design_rows(G[n])); R.append(x)
         else:
             R.append(report(G[n]))
     keys = []

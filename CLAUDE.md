@@ -96,7 +96,7 @@ tests/                 pytest suite; fixtures/sample_run is written by make_fixt
 tools/naval/           naval playtest tooling: arms, metrics, batch runs, baseline (see its README)
 tools/command/         phase 6 playtest tooling (batch, play, metrics, table, det, tokens) and
                        naval_baseline.json, the fixed point for --no-command
-tools/endings/         phase 7 playtest tooling (traj, ends) and the fixed points
+tools/endings/         phase 7 playtest tooling (traj, ends, fuzz_designs, fuzz_fog) and the fixed points
                        phase6_baseline.json (--no-collapse --no-peace) and stagea_baseline.json
 docs/                  contracts, coordination notes, phase plans
 runs/                  game output, one directory per run (git-ignored)

@@ -1,4 +1,5 @@
-"""Shared by the command playtest scripts (phase 6 stage A; phase 7 adds the ENDINGS measures).
+"""Shared by the command playtest scripts (phase 6 stage A; phase 7 adds the ENDINGS and design
+measures).
 
 The scripts run from a scratch folder that holds them, copies of three naval tools and the frozen
 package in ``pkg/`` (``batch.py`` makes one): ``naval_metrics.py``, ``naval_table.py`` and
@@ -64,3 +65,20 @@ def endings_chars(text):
 def lapse_lines(text):
     """The lines of a situation text that report a lapsed offer (briefing._event_line's wordings)."""
     return sum(any(w in line for w in LAPSED) for line in text.split("\n"))
+
+
+# Phase 7 stage B (contracts 19.7): the design sections of a situation text.
+DESIGN_HEADINGS = ("YOUR DESIGNS (", "ENEMY DESIGNS SEEN (", "ENEMY DESIGNS (", "DESIGNS (id ")
+
+
+def design_chars(text):
+    """The characters of a situation text's design sections, each with its heading and the blank
+    line after it (a leader's or adviser's YOUR DESIGNS and ENEMY DESIGNS [SEEN], a general's
+    DESIGNS), as tests/test_designs_briefing_budget.py counts them before dividing; 0 with none."""
+    lines = text.split("\n")
+    total = 0
+    for i, line in enumerate(lines):
+        if line.startswith(DESIGN_HEADINGS):
+            end = lines.index("", i) if "" in lines[i:] else len(lines) - 1
+            total += len("\n".join(lines[i:end + 1]) + "\n")
+    return total

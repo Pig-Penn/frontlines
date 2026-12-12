@@ -67,6 +67,26 @@ outcome's own ``by`` and ``by_strat`` are top-level keys (the naval metrics'):
   captures                           after each played turn, its capture events
 ``regions`` and ``captures`` are the trajectory tools/endings/ends.py needs to work out how a game
 would have ended under collapse and peace (in every arm, whatever is in play).
+
+``des``, leader-designed units (phase 7 stage B, contracts 19), from the turn files' state, beliefs
+and events; with designs not in play every count is zero and ``on`` false. A type is a design when
+some nation's ``designs`` holds its id:
+  on                                 whether designs were in play (the nations' ``designs`` key, 19.2)
+  made, retired                      design_made / design_retired events, by strategy
+  made_turn                          [[side, turn], ...] of each design_made, in order
+  land_builds, design_builds         build_started events of land types, and of those of designs,
+                                     by strategy
+  units_built                        unit_built events of a design, by strategy
+  strength                           per strategy: [design units' strength summed over nation-turns
+                                     (at the end of each turn), all land units' strength likewise]
+  battles, battles_won               battles with a design unit on either side; of those, the battles
+                                     won by the side that had one (the attacker's or the defender's
+                                     designs; a battle with designs on both sides counts once each)
+  destroyed                          design units destroyed, by strategy of their owner
+  seen                               per design ``[side, id, made turn, first seen turn]``: the first
+                                     turn a unit of it is in the other nation's beliefs
+                                     ``enemy_units`` with ``seen_turn`` equal to that turn (fog on);
+                                     with fog off the made turn's (the state shows it); None never
 """
 from collections import Counter, deque
 
@@ -80,6 +100,7 @@ def analyse(gm, catalog, turns, specs, bombard_cf=None):
     m["cmd"] = command(gm, turns, specs)
     m["adv"] = adviser(turns, specs)
     m["end"] = endings(gm, turns, specs)
+    m["des"] = designs(gm, catalog, turns, specs)
     m["command"] = "generals" in (turns[-1].get("record") or {})
     return m
 
@@ -240,3 +261,68 @@ def endings(gm, turns, specs):
                     e["clock_resets"] += 1
         e["quiet_max"] = max(e["quiet_max"], t["state"].get("quiet_turns") or 0)
     return e
+
+
+def designs(gm, catalog, turns, specs):
+    """The ``des`` key (phase 7 stage B): designs made, built, fielded, fought and seen."""
+    by = lambda: {s: 0 for s in STRATS}
+    nats = [n.id for n in gm.nations]
+    foe = {nats[0]: nats[1], nats[1]: nats[0]}
+    side = {nats[0]: "A", nats[1]: "B"}
+    last = turns[-1]["state"]
+    d = {"on": any((v.get("designs") is not None) for v in last["nations"].values()),
+         "made": by(), "retired": by(), "made_turn": [], "land_builds": by(), "design_builds": by(),
+         "units_built": by(), "strength": {s: [0.0, 0.0] for s in STRATS}, "battles": 0,
+         "battles_won": 0, "destroyed": by(), "seen": []}
+    if not d["on"]:
+        return d
+    owner = {}                                 # design id -> nation
+    made = {}                                  # design id -> turn made
+    seen = {}                                  # design id -> first turn its unit was seen by the foe
+    fog = any(t.get("beliefs") for t in turns[1:])
+    ships = set(catalog.ships)
+    for i in range(1, len(turns)):
+        prev, t = turns[i - 1]["state"], turns[i]
+        st, turn = t["state"], t["turn"]
+        for n, v in st["nations"].items():
+            for did in v.get("designs") or {}:
+                owner[did] = n
+        type0 = {u["id"]: u["type"] for u in prev["units"]}
+        for e in t["record"]["events"]:
+            k, n = e["type"], e.get("nation")
+            if k == "design_made":
+                d["made"][specs[n]] += 1; d["made_turn"].append([side[n], turn]); made[e["design"]] = turn
+                owner[e["design"]] = n
+            elif k == "design_retired": d["retired"][specs[n]] += 1
+            elif k == "build_started":
+                ut = e["unit_type"]
+                if ut in owner or ut in (st["nations"][n].get("designs") or {}):
+                    d["land_builds"][specs[n]] += 1; d["design_builds"][specs[n]] += 1
+                elif ut not in ships:
+                    d["land_builds"][specs[n]] += 1
+            elif k == "unit_built":
+                if e.get("unit_type") in owner: d["units_built"][specs[n]] += 1
+            elif k == "battle":
+                att = [u for u in e.get("attacker_units", []) if type0.get(u) in owner]
+                dfn = [u for u in e.get("defender_units", []) if type0.get(u) in owner]
+                if att or dfn:
+                    d["battles"] += 1
+                    won = e.get("result") == "attacker_won"
+                    d["battles_won"] += (bool(att) and won) + (bool(dfn) and not won)
+            elif k == "unit_destroyed":
+                if type0.get(e.get("unit")) in owner: d["destroyed"][specs[e["nation"]]] += 1
+        for u in st["units"]:
+            s = d["strength"][specs[u["nation"]]]
+            s[1] += u["strength"]
+            if u["type"] in owner: s[0] += u["strength"]
+        if fog:
+            for n, b in (t.get("beliefs") or {}).items():
+                for eu in (b or {}).get("enemy_units") or []:
+                    ty = eu.get("type")
+                    if eu.get("seen_turn") == turn and owner.get(ty) == foe.get(n) and ty not in seen:
+                        seen[ty] = turn
+    for did in sorted(owner, key=lambda x: (x.rsplit("_d", 1)[0], int(x.rsplit("_d", 1)[1]))):
+        mt = made.get(did)
+        d["seen"].append([side[owner[did]], did, mt, seen.get(did) if fog else mt])
+    return d
+
