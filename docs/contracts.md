@@ -6293,3 +6293,23 @@ character paper would not prevent them. Games on Ollama, the only seats that
 pay for a larger context, are short and their armies small. B8 measures the
 leader's need again on the built code; if a model game ever crosses, the
 first lever is `paper_max_chars`.
+
+### 17.32 Decisions made while building stage B
+
+**B1 (settings, state, validation, engine):**
+
+1. In the turn file `adviser` follows `generals` in a nation's object; in the manifest `adviser_nations` and `adviser_paid` follow `command_paid`. `Settings.from_dict` reads the adviser lists whether command is on or not; with command off `adviser_nations` is refused ("settings adviser_nations names 'x', which is not in command_nations"), and `adviser_paid` must be within `adviser_nations`.
+2. `clean_quoted` folds whitespace first (line separators as whitespace, other control characters dropped), then trims by width, `"` and `\` counting 2: quoted, the result is never longer than `limit + 2`.
+3. `adviser_called` reads the points as `max(0, points)` less what the generals cost; a rule of 0 or a free adviser is always called.
+4. `_check_command`: the action is checked first; `advise` is handled before the `general` check, so its `general` and `unit_ids` are never read; a directive that is neither a string nor null is rejected with or without an adviser. A kept question is `advise` with `directive=None`; a repeated equal question is accepted and the engine writes no event. `dismiss` with `"general": null` and a seat ignores `unit_ids` and `directive`.
+5. `validate_adviser_paper(None)` is one "not an object" rejection (a general's None gives none; the runner validates answers only). A non-string `paper` is reported first, other keys in their order.
+6. The engine takes the whole `due` in one step; `command_upkeep.cost` is the generals' share, written only when they pay and it is above 0. An adviser dismissed this turn pays this turn's upkeep (upkeep comes before the items); one appointed this turn pays from next turn. "An adviser without a seat" raises with command off too.
+7. `schema_for` caches the leader schema by (flags, whether the static has `adviser`); the `command` property with the seat is stage A's with the enum `["assign", "dismiss", "advise"]`.
+
+**B2 (briefings):**
+
+1. "When he pays" in the texts means `static["adviser"]["upkeep"] > 0`, as for generals; a paying adviser with a rule of 0 reads as free.
+2. The header's points use `_plural` ("1 point"); `last` is null when `appointed_turn >= state.turn`.
+3. The adviser's "Rejected last turn:" lines stop after 30, then one "... and k more" line, as the leader's list is capped; the dict keeps them all.
+4. An adviser situation with no `adviser` entry (hand-built only) prints "Question from your leader: none". `situation["adviser"]` comes last; `static["adviser"]` after `command`; the adviser's static has `"role"` first.
+5. Budget 3 "with a last paper" is measured on the briefing for turn 2, since no paper can show on turn 1. The pinning draft's "6,694 to 6,921 free" used the paying static: built, free is 6,664 to 6,890 and paying 6,712 to 6,938. The whole YOUR ADVISER section is 403 tokens at its limits (the draft's 404 counted a trailing blank line).
