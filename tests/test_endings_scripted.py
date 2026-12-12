@@ -207,7 +207,9 @@ def test_resume_with_an_offer_standing_and_a_clock_at_2_equals_a_straight_game(
     # surrender stands; the aggressor accepts it on turn 40. (A quiet count of 9
     # with a clock at 2 is not reached by scripted play; the state round trips
     # in test_endings_a1 and test_endings_cli cover the counts.)
-    straight = play(tmp_path / "straight", 7, "aggressor", "balanced", run_id="game")
+    # The stage A game (designs off, 19.12 point 1).
+    straight = play(tmp_path / "straight", 7, "aggressor", "balanced", "--no-designs",
+                    run_id="game")
     state = straight.read_turn(39)["state"]
     assert state["collapse"][EN] == 2 and state["peace_offers"] == {EN: "surrender"}
     assert straight.read_manifest()["outcome"]["type"] == "surrender"
@@ -229,7 +231,8 @@ def test_resume_with_an_offer_standing_and_a_clock_at_2_equals_a_straight_game(
         split = tmp_path / f"split{turn_number}"
         real = stop_after(turn_number)
         assert main(["run", "--seed", "7", "--a", "scripted:aggressor", "--b", "scripted:balanced",
-                     "--turns", "40", "--runs-dir", str(split), "--run-id", "game", "--quiet"]) == 130
+                     "--turns", "40", "--runs-dir", str(split), "--run-id", "game", "--quiet",
+                     "--no-designs"]) == 130
         monkeypatch.setattr(cli, "run_game", real)
         assert main(["resume", "game", "--runs-dir", str(split), "--quiet"]) == 0
         resumed = RunDir(split / "game")
@@ -256,9 +259,18 @@ def test_resume_with_an_offer_standing_and_a_clock_at_2_equals_a_straight_game(
 
 # -- fixed points 5 and 7: the plan's set -----------------------------------
 
+def _rejections(v):
+    # a seat's "rejections" is a list; the leaders' is {nation: [...]}
+    if isinstance(v, list):
+        return len(v)
+    if isinstance(v, dict):
+        return sum(len(x) for x in v.values() if isinstance(x, list))
+    return 0
+
+
 def rejected(value):
     if isinstance(value, dict):
-        return sum(len(v) if k == "rejected" and isinstance(v, list) else rejected(v)
+        return sum(_rejections(v) if k == "rejections" else rejected(v)
                    for k, v in value.items())
     if isinstance(value, list):
         return sum(rejected(v) for v in value)
@@ -270,7 +282,9 @@ def plan_set(tmp_path_factory):
     root = tmp_path_factory.mktemp("plan")
     games = {}
     for seed, (a, b) in itertools.product((42, 7), itertools.product(STRATEGIES, STRATEGIES)):
-        run_dir = play(root, seed, a, b, turns="60", run_id=f"{seed}-{a}-{b}")
+        # The stage A game (designs off, 19.12 point 1); with designs on in
+        # tests/test_designs_scripted.py.
+        run_dir = play(root, seed, a, b, "--no-designs", turns="60", run_id=f"{seed}-{a}-{b}")
         manifest = run_dir.read_manifest()
         games[(seed, a, b)] = (manifest["outcome"]["type"], manifest["latest_turn"],
                                sum(rejected(r) for r in records(run_dir)))

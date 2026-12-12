@@ -371,19 +371,54 @@ nations holding ``SCRIPTED_PEACE_REGIONS`` regions; balanced offers
 surrender once its own collapse clock runs; balanced and turtle offer peace
 under the same quiet condition from ``peace_earliest_turn``; otherwise
 ``"none"``. The aggressor never offers. No random draw.
+
+Designs (phase 7 stage B, contracts 19.10). With designs in play (the static
+has ``designs``) a leader sends ``design`` and ``retire_design`` every turn
+(``[]`` and ``"none"`` when it has nothing to send). On the first turn on
+which ``situation["designs"]["own"]`` is empty and its points less the
+staff's upkeep (``situation["command"]["due"]``) reach the fee, it sends its
+strategy's one design (``scripted_design``: attack moved into defense or the
+reverse, speed and max as the base's, so the points and the cost are the
+base's), checked first with ``designs.check`` on a catalog and state built
+from its briefing; refused, it sends none. Its builds that turn are planned
+with the points less the fee. It never designs again (its design stays in
+``own``, as it never retires one). From the turn the design is in ``own``,
+each unit its plan buys of the design's base is bought as the design
+instead, when the design costs what the base does (its men, oil and steel
+are the base's); the pools never hold a design, so the choice of what to
+buy, and every draw, is unchanged. No random draw is added.
+
+Its lookups of a unit's type (strength, speed, attack and defense values)
+read ``known``: the static's unit types plus its own and the enemy's designs
+from the situation, each as the base with the design's stats; a scripted
+general reads his situation's ``designs`` list the same way. A design id it
+knows nothing of reads as the type assumed for unseen garrisons (infantry),
+never as a type with no attack. The scripted adviser's paper reads only the
+situation's strengths and needs nothing. Without ``designs`` in the static
+nothing of this runs: the stage A leader.
 """
 
 from __future__ import annotations
 
 import heapq
+import math
 import re
 from collections import deque
 from dataclasses import dataclass
 
 from ..briefing import Briefing
 from ..command import clean_quoted
+from ..designs import check as check_design
+from ..designs import is_design_id
 from ..model import (
     ADVISER_RULE_DEFAULTS,
+    DESIGN_RULE_DEFAULTS,
+    Catalog,
+    GameState,
+    NationState,
+    ShipType,
+    TechState,
+    UnitType,
     general_sort_key,
     rng_for,
     ship_sort_key,
@@ -460,6 +495,42 @@ SCRIPTED_QUESTION = "How strong is each side on each front?"
 # Phase 7 stage A (contracts 18.10): when a scripted leader offers peace.
 SCRIPTED_PEACE_QUIET = 10        # quiet turns before a scripted peace
 SCRIPTED_PEACE_REGIONS = 10      # regions each nation must hold for it
+
+# Phase 7 stage B (contracts 19.10): each strategy's one design, (base, name).
+SCRIPTED_DESIGNS = {
+    "aggressor": ("tank", "Assault tank"),
+    "turtle": ("infantry", "Fortress infantry"),
+    "balanced": ("infantry", "Assault infantry"),
+}
+
+
+def scripted_design(strategy: str, unit_types: dict, stat_mult: float) -> dict | None:
+    """The design ``strategy`` asks for (contracts 19.10), from its base's
+    entry in the static ``unit_types``, or None when the base is not there.
+    ``a`` and ``d`` are the base's attack and defense; the aggressor moves
+    defense into attack up to ``floor(stat_mult * a)``, the turtle attack
+    into defense likewise, the balanced splits them evenly (attack the larger
+    half). Speed and max are the base's, so the points are the base's."""
+    base, name = SCRIPTED_DESIGNS[strategy]
+    info = unit_types.get(base)
+    if not isinstance(info, dict):
+        return None
+    a, d = int(info["attack"]), int(info["defense"])
+
+    def most(value: int) -> int:
+        return int(math.floor(round(value * stat_mult, 9)))
+
+    if strategy == "aggressor":
+        attack = min(most(a), a + d - 1)
+        defense = a + d - attack
+    elif strategy == "turtle":
+        defense = min(most(d), a + d - 1)
+        attack = a + d - defense
+    else:
+        attack = -(-(a + d) // 2)
+        defense = a + d - attack
+    return {"name": name, "base": base, "attack": attack, "defense": defense,
+            "speed": int(info["speed"]), "max_strength": int(info["max_strength"])}
 
 
 @dataclass(frozen=True)
@@ -803,6 +874,21 @@ class _Planner:
         self.types = static["unit_types"]
         self.terrain = static["terrain"]
         self.rules = static["rules"]
+        # Designs (contracts 19.10): read only when the static has them (a
+        # leader), or from a general's situation list. ``known`` is the
+        # lookup by a unit's type; ``types`` stays the list the pools read.
+        self.designs_on = role == "leader" and "designs" in static
+        self.own_designs: list[dict] = []
+        self.design_item: dict | None = None    # the design sent this turn
+        self.design_fee = 0
+        design_entries: list = []
+        if self.designs_on:
+            seen = sit.get("designs") or {}
+            self.own_designs = [d for d in seen.get("own") or () if isinstance(d, dict)]
+            design_entries = self.own_designs + list(seen.get("enemy") or ())
+        elif role == "general" and isinstance(sit.get("designs"), list):
+            design_entries = list(sit["designs"])
+        self.known = self._known_types(design_entries)
         # Rivers (contracts 9.9): the borders on a river, read from the
         # briefing's static data. Empty on a flat map, where nothing changes.
         self.river_borders = frozenset(
@@ -920,6 +1006,121 @@ class _Planner:
         self.bombarding: list[str] = []           # regions its ships are sent beside
         if self.navy:
             self._setup_sea()
+
+    # -- designs (phase 7 stage B, contracts 19.10) --------------------------
+
+    def _known_types(self, entries: list) -> dict:
+        """The static's unit types plus each design of ``entries`` as its
+        base's entry with the design's name and stats (and cost, when given),
+        as ``designs.unit_type`` builds it. Without designs: ``types``."""
+        if not entries:
+            return self.types
+        known = dict(self.types)
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            key, base = entry.get("id"), entry.get("base")
+            if not isinstance(key, str) or base not in self.types or key in self.types:
+                continue
+            info = dict(self.types[base])
+            info.update({k: entry[k] for k in ("name", "attack", "defense", "speed",
+                                               "max_strength", "cost") if k in entry})
+            known[key] = info
+        return known
+
+    def _info(self, unit_type) -> dict:
+        """The table entry of a unit's type: ``known``'s; a design id it
+        knows nothing of reads as the type assumed for unseen garrisons."""
+        info = self.known.get(unit_type)
+        if info is not None:
+            return info
+        if is_design_id(unit_type) and self.types:
+            prior = "infantry" if "infantry" in self.types else min(
+                self.types, key=lambda t: (self.types[t]["cost"], t))
+            return self.types[prior]
+        return {}
+
+    def _points_after_upkeep(self) -> int:
+        """The nation's points less its staff's upkeep (17.7), taken first."""
+        sit = self.b.situation
+        points = sit["nations"].get(self.me, {}).get("production_points", 0)
+        if self.staff:
+            points -= min(points, int((sit.get("command") or {}).get("due", 0) or 0))
+        return points
+
+    def _design_rule(self, key: str):
+        return (self.b.static.get("designs") or {}).get(
+            key, DESIGN_RULE_DEFAULTS["design_" + key])
+
+    def _design(self) -> dict | None:
+        """This turn's design (contracts 19.10), or None: only while it has
+        no design and its points after upkeep pay the fee, and only one that
+        ``designs.check`` accepts on what its briefing shows."""
+        if not self.designs_on or self.own_designs:
+            return None
+        fee = int(self._design_rule("cost"))
+        if self._points_after_upkeep() < fee:
+            return None
+        item = scripted_design(self.strategy, self.types, float(self._design_rule("stat_mult")))
+        if item is None:
+            return None
+        try:
+            check_design(self._check_catalog(), self._check_state(), self.me, item)
+        except (ValueError, KeyError, TypeError):
+            return None
+        return item
+
+    def _check_catalog(self) -> Catalog:
+        """The catalog ``designs.check`` needs, from the static: its land
+        types, its ship ids (a name may not read as one) and the design rules."""
+        units = {}
+        for type_id, info in self.types.items():
+            units[type_id] = UnitType(
+                id=type_id, name=info.get("name", type_id), cost=int(info["cost"]),
+                build_turns=int(info.get("build_turns", 1)), attack=info["attack"],
+                defense=info["defense"], speed=int(info["speed"]),
+                max_strength=info["max_strength"],
+                terrain_attack=dict(info.get("terrain_attack") or {}),
+                manpower=int(info.get("manpower", 0) or 0),
+                oil=int(info.get("oil", 0) or 0), steel=int(info.get("steel", 0) or 0),
+                requires=dict(info.get("requires") or {}), tech_field=info.get("field"))
+        ships = {}
+        for ship_id, info in (self.b.static.get("ship_types") or {}).items():
+            ships[ship_id] = ShipType(
+                id=ship_id, name=info.get("name", ship_id), cost=int(info.get("cost", 0)),
+                manpower=0, oil=0, steel=0, build_turns=1, attack=0.0, max_strength=1.0,
+                speed=1)
+        rules = {"design_" + key: value
+                 for key, value in (self.b.static.get("designs") or {}).items()}
+        return Catalog(units=units, terrain={}, rules=rules, ships=ships)
+
+    def _check_state(self) -> GameState:
+        """The state ``designs.check`` reads: the turn before this one, and
+        this nation's levels and (no) designs."""
+        levels = (self.tech_levels if self.tech else
+                  {f: int((v or {}).get("level", 0) or 0)
+                   for f, v in (self.b.situation.get("tech") or {}).items()})
+        nation = NationState(
+            production_points=self._points_after_upkeep(),
+            tech={f: TechState(level=level) for f, level in levels.items()},
+            designs={})
+        return GameState(turn=self.b.turn - 1, date="", status="running", outcome=None,
+                         nations={self.me: nation}, owners={}, units={}, build_queue=[],
+                         next_unit_seq=1)
+
+    def _as_design(self, unit_type: str) -> str:
+        """``unit_type``, or its own design in use on that base when the
+        design costs what the base does (19.10): its men, oil and steel are
+        the base's."""
+        if not self.own_designs:
+            return unit_type
+        base = self.types.get(unit_type) or {}
+        for entry in self.own_designs:
+            if (entry.get("base") == unit_type and entry.get("retired") is None
+                    and isinstance(entry.get("id"), str)
+                    and entry.get("cost") == base.get("cost")):
+                return entry["id"]
+        return unit_type
 
     # -- beliefs (fog of war) -----------------------------------------------
 
@@ -1044,14 +1245,14 @@ class _Planner:
     # -- unit values --------------------------------------------------------
 
     def _frac(self, unit: dict) -> float:
-        most = unit.get("max_strength") or self.types.get(unit["type"], {}).get("max_strength") or 1
+        most = unit.get("max_strength") or self._info(unit["type"]).get("max_strength") or 1
         return max(0.0, unit["strength"] / most)
 
     def _attack_value(self, unit: dict, region_id: str) -> float:
         """A unit's assault power on ``region_id`` from the region it is in
         (contracts 5.2, 9.4): attack, times strength fraction, times terrain,
         times ``river_attack_mult`` when it attacks across a river."""
-        info = self.types.get(unit["type"], {})
+        info = self._info(unit["type"])
         mult = info.get("terrain_attack", {}).get(self.regions[region_id]["terrain"], 1.0)
         value = info.get("attack", 0) * self._frac(unit) * mult
         if self.river_borders and self._across_river(unit.get("region"), region_id):
@@ -1061,7 +1262,7 @@ class _Planner:
         return value
 
     def _defense_value(self, unit: dict, region_id: str) -> float:
-        info = self.types.get(unit["type"], {})
+        info = self._info(unit["type"])
         mult = self.terrain.get(self.regions[region_id]["terrain"], {}).get("defense_mult", 1.0)
         value = info.get("defense", 0) * self._frac(unit) * mult
         if self.supply and self._out_of_supply(unit):
@@ -1190,6 +1391,7 @@ class _Planner:
                 # last in the list; never changed, never dismissed.
                 self.command_items.append({"general": None, "action": "advise",
                                            "unit_ids": [], "directive": SCRIPTED_QUESTION})
+        self.design_item = self._design()
         builds = self._builds()
         if self.navy:
             builds += self._ship_builds()
@@ -1199,11 +1401,14 @@ class _Planner:
             self.bomb_targets = self._bombs()
         if self.economy:
             self.constructions = self._constructions()
-        orders = {
-            "unit_orders": self._unit_orders(),
-            "builds": builds,
-            "commentary": self._commentary(builds),
-        }
+        orders = {"unit_orders": self._unit_orders()}
+        if self.designs_on:
+            # Stage B (19.10): both keys every turn, directly before builds as
+            # the schema has them.
+            orders["design"] = [self.design_item] if self.design_item is not None else []
+            orders["retire_design"] = "none"
+        orders["builds"] = builds
+        orders["commentary"] = self._commentary(builds)
         if self.navy:
             orders["fleet"] = self._fleet_orders()
         if self.economy:
@@ -1350,7 +1555,7 @@ class _Planner:
                 if want.get("type") != "move" or goal not in cells:
                     continue
                 here = self.units[uid]["region"]
-                speed = int(self.types.get(self.units[uid]["type"], {}).get("speed", 1) or 1)
+                speed = int(self._info(self.units[uid]["type"]).get("speed", 1) or 1)
                 path = self._own_path(here, goal)
                 if uid in self.rail_moved or (path and len(path) <= speed):
                     ids.append(uid)
@@ -1648,7 +1853,7 @@ class _Planner:
                     continue    # the breakout takes it
                 # Empty: one fast, light unit takes it.
                 pick = min(candidates, key=lambda uid: (
-                    -self.types.get(self.units[uid]["type"], {}).get("speed", 1),
+                    -self._info(self.units[uid]["type"]).get("speed", 1),
                     self._defense_value(self.units[uid], target), unit_sort_key(uid)))
                 self._commit_attack(target, [pick])
                 continue
@@ -1903,11 +2108,13 @@ class _Planner:
 
     def _builds(self) -> list[dict]:
         sit = self.b.situation
-        points = sit["nations"].get(self.me, {}).get("production_points", 0)
         income = sit["nations"].get(self.me, {}).get("income", 0)
-        if self.staff:
-            # Its generals' upkeep is taken before anything is bought (17.7).
-            points -= min(points, int((sit.get("command") or {}).get("due", 0) or 0))
+        # Its generals' upkeep is taken before anything is bought (17.7).
+        points = self._points_after_upkeep()
+        if self.design_item is not None:
+            # Then the design's fee (19.4), before the builds see the points.
+            self.design_fee = min(points, int(self._design_rule("cost")))
+            points -= self.design_fee
         cap = sit.get("unit_cap")
         room = cap["room"] if isinstance(cap, dict) else float("inf")   # None: no cap (economy)
         men = 0
@@ -1986,7 +2193,7 @@ class _Planner:
                 steel -= self._resource_cost(self.types[choice], "steel")
             room -= 1
             space[city] -= 1
-            bought.append((choice, city))
+            bought.append((self._as_design(choice), city))
         self.points_left = points
         self.men_left = men
         self.oil_left = oil
@@ -2666,7 +2873,7 @@ class _Planner:
                 and self._frac(self.units[uid]) >= LANDER_FRAC]
 
         def worth(uid: str) -> tuple:
-            info = self.types.get(self.units[uid]["type"], {})
+            info = self._info(self.units[uid]["type"])
             value = (info.get("defense", 0) + info.get("attack", 0)) * self._frac(self.units[uid])
             return (-value, unit_sort_key(uid))
 

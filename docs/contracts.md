@@ -7848,3 +7848,14 @@ suite and fixed points 1 and 2 before it reports.
 5. Enemy designs read from beliefs are cleaned: an entry without a design id, a string name and base, and whole-number stats and `seen_turn` is skipped, as are duplicates and extra keys. `in_use` counts the designs not retired, with or without units.
 6. `_recover_design` converts the stats in a bare object too, keeping it bare (19.8's "left as it is" is about its shape); `"12.0"` becomes 12 as `_points` does. `_recover_retire` works as `_recover_peace`.
 7. Measured as built: budget 1 is 396 to 397 of 400; budget 2 187 of 200 (167 with ordinary names on two-digit stats); the adviser 5,743 to 5,839 of 5,900 and 7,231 to 7,506 of 7,600; a general's static is stage A's and his DESIGNS section with six designs is 160 of 160 at worst.
+
+**B3 (command line and scripted designers):**
+
+1. A scripted leader sees only its briefing, but `designs.check` needs a `Catalog` and a `GameState`: it builds a minimal catalog from the static (unit types, ship ids, the `design_*` rules) and a state at the turn before, with its levels and no designs; a test checks it agrees with the real catalog.
+2. "Never tries again" after a refusal: the leader keeps nothing between turns, so it checks again each turn; with fixed rules the same refusal repeats until its levels change.
+3. The stat cap is read from `design_stat_mult`, not a literal 1.5, so a changed catalog never gives a design `check` refuses.
+4. `design` (`[]` when none) and `retire_design` (`"none"`) are sent every turn designs are in the static, directly before `builds`, so `peace` stays the last key before `message`.
+5. The substitution compares cost only (a design's men, oil and steel are always its base's) and takes the first own design in use on that base, by number. Type lookups by a unit's type go through a separate table of known types (own designs and the situation's enemy designs); the pools still read the static table. An unknown design id reads as infantry, never as 0 attack.
+6. The fee is subtracted after upkeep and before the research hold, the order validation uses.
+7. Plan's set, designs on (60 turns): 7 collapses, 4 surrenders, 2 capital captures, 3 peaces, 2 era ends, 440 turns played, 503 of 1,235 land builds designs (40.7%), 0 rejected orders: 19.14 point 14's estimate in every count. Five games end differently from `--no-designs`.
+8. Designs are on by default from this part, so tests pinned to stage A games gained `--no-designs`, and so do the fixed-point commands in `tools/command/README.md`. A4's plan's-set rejection count read a key the records do not have (`rejected`, not `rejections`) and could not fail; it now counts `rejections`, still 0.

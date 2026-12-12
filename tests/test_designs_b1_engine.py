@@ -409,10 +409,15 @@ def test_a_game_with_designs_on_plays(tmp_path):
     assert len(turns) >= 2
     for path in turns:
         data = json.loads(path.read_text(encoding="utf-8"))
-        for nation in data["state"]["nations"].values():
-            assert nation["designs"] == {}
+        # The scripted designers (19.10, B3) make one design each on turn 1.
+        for nation_id, nation in data["state"]["nations"].items():
+            if data["turn"] == 0:
+                assert nation["designs"] == {}
+            else:
+                assert list(nation["designs"]) == [f"{nation_id}_d1"]
+                assert nation["designs"][f"{nation_id}_d1"]["turn"] == 1
         for beliefs in data["beliefs"].values():
-            assert beliefs["enemy_designs"] == []
+            assert isinstance(beliefs["enemy_designs"], list)
 
 
 def test_designs_made_and_fought_over_several_turns_are_deterministic():

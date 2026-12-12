@@ -7,11 +7,11 @@ by hand; nothing is imported by the game or the tests.
 
 - `naval_baseline.json` is the fixed point of contracts 17.13: the naval-step
   game, recorded at 6915321. With command on by default, check `--no-command`
-  against it after every change, with phase 7's two features off (`--no-collapse --no-peace`,
-  contracts 18.12):
+  against it after every change, with phase 7's features off (`--no-collapse --no-peace
+  --no-designs`, contracts 18.12, 19.12):
 
   ```powershell
-  & $env:FRONTLINES_PY tools/naval/baseline.py . tools/command/naval_baseline.json --no-command --no-collapse --no-peace
+  & $env:FRONTLINES_PY tools/naval/baseline.py . tools/command/naval_baseline.json --no-command --no-collapse --no-peace --no-designs
   ```
 
   It must print `different: none`.
@@ -24,14 +24,22 @@ by hand; nothing is imported by the game or the tests.
   8cfcc36; stage B checks against it with advisers off (contracts 17.29, fixed point 2):
 
   ```powershell
-  & $env:FRONTLINES_PY tools/command/baseline.py . tools/command/stagea_baseline.json --a-adviser none --b-adviser none --no-collapse --no-peace
+  & $env:FRONTLINES_PY tools/command/baseline.py . tools/command/stagea_baseline.json --a-adviser none --b-adviser none --no-collapse --no-peace --no-designs
   ```
 
 - The phase 6 fixed point, `tools/endings/phase6_baseline.json` (the game as phase 6 left it,
   recorded before phase 7), is checked the same way (it must print `different: none`):
 
   ```powershell
-  & $env:FRONTLINES_PY tools/command/baseline.py . tools/endings/phase6_baseline.json --no-collapse --no-peace
+  & $env:FRONTLINES_PY tools/command/baseline.py . tools/endings/phase6_baseline.json --no-collapse --no-peace --no-designs
+  ```
+
+- The phase 7 stage A fixed point, `tools/endings/stagea_baseline.json` (recorded by A7 with both
+  endings on), is the game with designs off (contracts 19.12 point 1; it must print
+  `different: none`):
+
+  ```powershell
+  & $env:FRONTLINES_PY tools/command/baseline.py . tools/endings/stagea_baseline.json --no-designs
   ```
 
 - `batch.py SCRATCH [--stage=a|b|e] [--rev=REV] [--only=NAME,...] [--list] [--prepare] [--report]

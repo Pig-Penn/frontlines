@@ -93,6 +93,13 @@ The turn line adds the standing offers and the running collapse clocks, and
 the end of a game prints how it ended: a collapse, both nations collapsing,
 a peace (whose offer, or "agreed by both") or a surrender. ``resume`` keeps
 the run's settings.
+
+Designs (phase 7 stage B; contracts 19.1, 19.9): leader-designed units are on
+exactly when the economy and tech are, unless ``--no-designs`` is given (so
+``--no-economy`` or ``--no-tech`` turn them off without a word). The first
+line printed names "no designs" directly after "no peace" when the flag was
+given. ``resume`` reads the setting from the manifest: a stage A run resumes
+with designs off.
 """
 
 from __future__ import annotations
@@ -685,7 +692,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
                         adviser_nations=tuple(sorted(adviser_specs)),
                         adviser_paid=tuple(adviser_paid),
                         collapse=not args.no_collapse,
-                        peace=not args.no_peace)
+                        peace=not args.no_peace,
+                        designs=(not args.no_economy and not args.no_tech
+                                 and not args.no_designs))
     leaders = _make_leaders(specs, args.seed)
     generals = _make_generals(general_specs, args.seed,
                               _general_count(catalog.for_settings(settings)))
@@ -745,6 +754,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
              + (", no command" if args.no_command else "")
              + (", no collapse" if args.no_collapse else "")
              + (", no peace" if args.no_peace else "")
+             + (", no designs" if args.no_designs else "")
              + (f", cost limit {_money(args.max_cost)}" if args.max_cost is not None else "")
              + (f", deadline {deadline:g}s a turn{default_note}"
                 if (local or local_generals or local_adviser) and args.deadline is None
@@ -918,6 +928,9 @@ def build_parser() -> argparse.ArgumentParser:
                           "several turns does not lose (phase 6 rules)")
     run.add_argument("--no-peace", action="store_true",
                      help="play without offers of peace and surrender (phase 6 rules)")
+    run.add_argument("--no-designs", action="store_true",
+                     help="play without leader-designed unit types (phase 7 stage A "
+                          "rules); designs need the economy and tech")
     run.add_argument("--a-generals", default=None, metavar="SPEC",
                      help="who plays the first nation's generals: a leader spec as for "
                           "--a, or none for no staff (default: the same spec as --a)")

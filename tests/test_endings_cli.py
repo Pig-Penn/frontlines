@@ -77,9 +77,10 @@ def test_help_lists_the_flags(capsys):
 # ---------------------------------------------------------------------------
 
 def test_a_game_that_collapses_prints_the_clock_and_the_outcome(tmp_path, capsys):
+    # The stage A game (designs off, 19.12 point 1).
     assert main(["run", "--seed", "42", "--a", "scripted:aggressor", "--b",
                  "scripted:balanced", "--turns", "60", "--runs-dir", str(tmp_path),
-                 "--run-id", "game"]) == 0
+                 "--run-id", "game", "--no-designs"]) == 0
     out = capsys.readouterr().out
     lines = out.splitlines()
     assert "collapse: ardenia 1" in out and "collapse: ardenia 2" in out

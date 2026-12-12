@@ -44,7 +44,8 @@ empty (a session older than that file), write the path out instead.
 # --a-generals / --b-generals SPEC or none, each side with generals has an
 # adviser on the leader's spec unless --a-adviser / --b-adviser SPEC or none,
 # and --command-cost claude|all|none says whose generals and advisers pay upkeep;
-# collapse and peace offers are on unless --no-collapse / --no-peace)
+# collapse and peace offers are on unless --no-collapse / --no-peace; leaders may
+# design their own units, with the economy and tech, unless --no-designs)
 & $env:FRONTLINES_PY -m frontlines run --seed 42 --a scripted:aggressor --b scripted:balanced --turns 15
 
 # A free game on local models (Ollama must be running)
