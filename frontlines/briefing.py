@@ -281,6 +281,33 @@ lose their names, to stay inside the budget), and in SEA a blockaded port, the
 enemy ports blockaded, faster ships, the enemy islands in a port's reach (with
 the exact ``land`` order for one) and, with no transport at all (afloat or in
 the build queue), the order to build one.
+
+Phase 6 stage A, generals and command points (contracts 17.9), only when the
+nation has a staff (``command.has_staff``: command on and
+``command_max_generals`` above 0); otherwise both texts and both dicts are
+exactly as before. The leader's ``static`` gains the command rules in
+``rules`` and ``command`` ({"upkeep": points a turn per general, 0 when
+upkeep is not paid}, last); its ``situation`` gains ``command`` ({"max",
+"upkeep", "due"}) and ``generals`` (one entry per general in id order: id,
+name, appointed and directive turns, directive, units, strength, regions,
+``called`` this turn and ``last``, his report, rejections and missed deadline
+last turn, or None), last; ``my_units`` entries gain ``general`` when one
+commands them, and last turn's events gain the nation's own command events.
+The texts gain a COMMAND part after BAD ORDERS, a ``command`` key in ORDERS
+FORMAT, a YOUR GENERALS part, and YOUR UNITS lists only the units under the
+leader's own command.
+
+``build_general_briefing`` builds a general's briefing (``Briefing.role``
+"general", ``Briefing.general_id``) from the same ``_nation_view``, cut down
+to his area (``command.area``: his units' regions within
+``general_view_steps``, and the regions his directive names, with their
+neighbours). His ``static`` is the leader's without the documents' limits,
+command, technology or the navy, with ``memory`` false and ``"role":
+"general"`` first; it is the same every turn of a run. His ``situation`` holds only what lies in his
+area and his own units, the nation's other units there (not his to order),
+the enemy units his nation sees or remembers there, and last turn's events
+that touch his units or his area, his report and rejections and whether his
+leader overruled him. Nothing in it is unknown to his nation's leader.
 """
 
 from __future__ import annotations
@@ -291,8 +318,12 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Callable
 
+from .command import area as general_area
+from .command import has_staff, named_regions, payable, pays_upkeep, uses_command
+from .command import upkeep as command_upkeep
 from .fog import event_radius, recon_coverage, update_beliefs
 from .model import (
+    COMMAND_RULE_DEFAULTS,
     ECONOMY_RULE_DEFAULTS,
     NAVAL_FIELD,
     NAVAL_RULE_DEFAULTS,
@@ -305,6 +336,7 @@ from .model import (
     TechState,
     add_months,
     factory_production,
+    general_sort_key,
     region_manpower,
     ship_sort_key,
     unit_sort_key,
@@ -372,10 +404,28 @@ AVIATION = "aviation"
 # The naval step's rules (contracts 15.2): in static["rules"] only with navy in
 # play, defaults filled in.
 NAVAL_RULES = tuple(sorted(NAVAL_RULE_DEFAULTS))
+# Phase 6 (contracts 17.1, 17.9): in static["rules"] only with command in
+# play, defaults filled in.
+COMMAND_RULES = tuple(sorted(COMMAND_RULE_DEFAULTS))
+# Phase 6 (17.9): the command events a leader with a staff is shown, its own
+# only, each with a line; the others of 17.7 it reads in YOUR GENERALS.
+COMMAND_OWN_EVENTS = ("command_upkeep", "general_unpaid", "general_appointed",
+                      "general_dismissed", "general_retired")
+# Every event of 17.7, and those a general is shown when they name him.
+COMMAND_EVENTS = ("command_upkeep", "general_unpaid", "overruled", "general_appointed",
+                  "general_assigned", "directive_set", "general_dismissed", "general_retired")
+GENERAL_NAMED_EVENTS = ("general_appointed", "general_assigned", "directive_set",
+                        "general_unpaid")
+# A general's FRONT heading, shorter than the leader's.
+GENERAL_FRONT_HEAD = ("FRONT (border regions near you: your nation's units there, then the "
+                      "enemy's next to them; strength in brackets)")
+# What a general's static leaves out of his leader's (17.9).
+GENERAL_STATIC_DROPPED = ("doc_max_count", "doc_max_chars", "command", "tech", "navy",
+                          "ship_types", "sea_zones", "islands")
 # What capture does to a building, as the BUILDINGS table says it.
 _ON_CAPTURE_TEXT = {"destroy": "destroyed", "lose_level": "loses a level", "keep": "kept"}
 _COUNT_WORDS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight",
-                9: "nine"}
+                9: "nine", 10: "ten"}
 
 # Caps on how much of last turn is printed (the dicts keep everything).
 _TEXT_REJECTIONS = 30
@@ -396,13 +446,20 @@ class Briefing:
     documents: dict = field(default_factory=dict)
     history: Callable[[int], str | None] | None = field(default=None, compare=False,
                                                          repr=False)
+    # Phase 6 (contracts 17.9): whose briefing this is.
+    role: str = "leader"                 # "leader" | "general"
+    general_id: str | None = None
 
     def static_text(self) -> str:
         """Rules, catalog, map and orders format. Byte-identical every turn."""
+        if self.static.get("role") == "general":
+            return _render_general_static(self.static)
         return _render_static(self.static)
 
     def situation_text(self) -> str:
         """This turn's situation."""
+        if self.static.get("role") == "general":
+            return _render_general_situation(self.static, self.situation)
         return _render_situation(self.static, self.situation)
 
 
@@ -426,9 +483,33 @@ def build_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
         situation.update(_tech_situation(view, catalog))     # phase 5 (contracts 13.8)
     if view["ships"] is not None:
         situation.update(_naval_situation(view, game_map, catalog, nation_id))
+    if view["staff"]:
+        situation.update(_command_situation(view, catalog, static))     # phase 6 (17.9)
     return Briefing(nation_id=nation_id, turn=state.turn + 1,
                     static=static, situation=situation,
                     documents=documents, history=history)
+
+
+def build_general_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
+                           settings: Settings, nation_id: str, general_id: str,
+                           last_record: dict | None,
+                           beliefs: dict | None = None) -> Briefing:
+    """A general's briefing (contracts 17.9): his leader's static without what
+    he cannot use, and the nation's view cut to his area. ValueError when the
+    nation has no general ``general_id`` in ``state``."""
+    nation = state.nations.get(nation_id)
+    if (not has_staff(settings, nation_id) or nation is None or not nation.generals
+            or general_id not in nation.generals):
+        raise ValueError(f"'{nation_id}' has no general '{general_id}'")
+    catalog = catalog.for_settings(settings)
+    view = _nation_view(state, game_map, catalog, settings, nation_id, last_record, beliefs,
+                        general_id=general_id)
+    static = _general_static(_static_dict(game_map, catalog, settings, nation_id))
+    whole = _situation_dict(view, game_map, catalog, settings, nation_id)
+    situation = _general_situation(view, whole, game_map, catalog, general_id)
+    return Briefing(nation_id=nation_id, turn=state.turn + 1,
+                    static=static, situation=situation, documents={}, history=None,
+                    role="general", general_id=general_id)
 
 
 def past_turn_text(state: GameState, game_map: GameMap, catalog: Catalog,
@@ -496,11 +577,17 @@ def _fogged_outcome(outcome):
 
 def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
                  settings: Settings, nation_id: str, last_record: dict | None,
-                 beliefs: dict | None) -> dict:
+                 beliefs: dict | None, general_id: str | None = None) -> dict:
     """This nation's picture of the world, and the only code that reads
     ``state``. Fog off: the complete state (enemy orders hidden). Fog on: its
     own side exactly, the enemy only as its beliefs (contracts 7.5) show it,
-    and last turn's events filtered as in contracts 7.7."""
+    and last turn's events filtered as in contracts 7.7.
+
+    Phase 6 (17.9), a nation with a staff only: its own units carry their
+    ``general``, and ``staff`` holds its generals, who is called, the upkeep
+    due, their entries in the last record and its own command events; with
+    ``general_id``, also that general's ``area``. ``event_index`` is the place
+    in the record of each event of ``events``."""
     enemy_id = game_map.enemy_of(nation_id)
     record = last_record if isinstance(last_record, dict) else {}
     events = record.get("events")
@@ -509,11 +596,15 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
     leaders = record.get("leaders")
     own_rejections = rejections.get(nation_id) if isinstance(rejections, dict) else None
     leader = leaders.get(nation_id) if isinstance(leaders, dict) else None
+    staff = has_staff(settings, nation_id)
 
     def own_unit(unit, orders_visible: bool) -> dict:
-        return {"id": unit.id, "nation": unit.nation, "type": unit.type,
-                "region": unit.region, "strength": unit.strength,
-                "order": unit.order.to_dict() if orders_visible else None}
+        entry = {"id": unit.id, "nation": unit.nation, "type": unit.type,
+                 "region": unit.region, "strength": unit.strength,
+                 "order": unit.order.to_dict() if orders_visible else None}
+        if staff and unit.nation == nation_id and unit.general is not None:
+            entry["general"] = unit.general        # phase 6: never an enemy's
+        return entry
 
     def totals(units: list[dict]) -> dict:
         return {"units": len(units), "strength": round(sum(u["strength"] for u in units), 1)}
@@ -537,6 +628,28 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
         "construction_queue": [item for item in state.construction_queue
                                if item.nation == nation_id] if settings.economy else [],
     }
+    view["staff"] = None
+    if staff:
+        # Phase 6 (17.9): computed on the state the turn starts from, as the
+        # engine and validation do.
+        own_staff = state.nations[nation_id].generals or {}
+        entries = record.get("generals")
+        entries = entries.get(nation_id) if isinstance(entries, dict) else None
+        view["staff"] = {
+            "generals": {gid: copy.copy(own_staff[gid])
+                         for gid in sorted(own_staff, key=general_sort_key)},
+            "called": payable(state, catalog, settings, nation_id),
+            "due": command_upkeep(state, catalog, settings, nation_id),
+            "paid": pays_upkeep(settings, nation_id),
+            "records": {gid: entry for gid, entry in entries.items()
+                        if isinstance(gid, str) and isinstance(entry, dict)}
+            if isinstance(entries, dict) else {},
+            "events": [(index, copy.deepcopy(event)) for index, event in enumerate(events)
+                       if event.get("type") in COMMAND_EVENTS
+                       and event.get("nation") == nation_id],
+            "area": (general_area(state, game_map, catalog, nation_id, general_id)
+                     if general_id is not None else None),
+        }
     economy = bool(settings.economy)
     resources = uses_resources(game_map, settings)
     view["resources"] = resources
@@ -574,7 +687,8 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
             for ship in sorted(state.ships_of(nation_id), key=lambda s: ship_sort_key(s.id))]
     attacks = _attacks_made(events) if navy else set()
     own_events = (OWN_DIGEST_EVENTS + ECONOMY_OWN_EVENTS + SUPPLY_OWN_EVENTS
-                  + (TECH_OWN_EVENTS if tech_on else ()))
+                  + (TECH_OWN_EVENTS if tech_on else ())
+                  + (COMMAND_OWN_EVENTS if staff else ()))
 
     def stock(nid: str) -> dict:
         """A nation's oil and steel (stage B), None without resources."""
@@ -602,18 +716,20 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
                             **totals([u for u in units if u["nation"] == nid]),
                             "manpower": state.nations[nid].manpower if economy else None,
                             **stock(nid)}
+        shown = [index for index, e in enumerate(events)
+                 if e.get("type") in DIGEST_EVENTS + SUPPLY_PUBLIC_EVENTS
+                 + (TECH_PUBLIC_EVENTS if tech_on else ())
+                 or (e.get("type") in own_events and e.get("nation") == nation_id)
+                 or _port_income_event(e, nation_id)
+                 or (navy and e.get("type") in NAVAL_EVENTS
+                     and (e.get("nation") == nation_id or e.get("type") not in
+                          ("fleet_order_set", "landing_cancelled")))]
         view.update(
             units=units, nations=nations,
             visible=set(game_map.regions),
             last_seen=[], recon=[],
-            events=[copy.deepcopy(e) for e in events
-                    if e.get("type") in DIGEST_EVENTS + SUPPLY_PUBLIC_EVENTS
-                    + (TECH_PUBLIC_EVENTS if tech_on else ())
-                    or (e.get("type") in own_events and e.get("nation") == nation_id)
-                    or _port_income_event(e, nation_id)
-                    or (navy and e.get("type") in NAVAL_EVENTS
-                        and (e.get("nation") == nation_id or e.get("type") not in
-                             ("fleet_order_set", "landing_cancelled")))],
+            events=[copy.deepcopy(events[index]) for index in shown],
+            event_index=shown,
             messages={"received": None, "sent": None},
             buildings=own_buildings(lambda rid: True),
         )
@@ -700,7 +816,13 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
                           "regions": sorted(covered, key=_region_key)})
 
     digest = []
-    for event in events:
+    digest_index: list[int] = []
+
+    def keep(index: int, shown_event: dict) -> None:
+        digest.append(shown_event)
+        digest_index.append(index)
+
+    for index, event in enumerate(events):
         kind = event.get("type")
         own = event.get("nation") == nation_id
         if kind == "unit_destroyed" and event.get("cause") == "attrition" and not own:
@@ -708,34 +830,36 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
             # where it can see now.
             region = event.get("region")
             if isinstance(region, str) and region in visible:
-                digest.append(copy.deepcopy(event))
+                keep(index, copy.deepcopy(event))
         elif kind in FOG_ALWAYS_EVENTS + SUPPLY_PUBLIC_EVENTS:
             shown = copy.deepcopy(event)
             if kind == "game_over":
                 shown["outcome"] = _fogged_outcome(shown.get("outcome"))
-            digest.append(shown)
+            keep(index, shown)
         elif kind == "retreat":
             shown = copy.deepcopy(event)
             to = shown.get("to")
             if not own and not (isinstance(to, str) and to in visible):
                 shown["to"] = None
-            digest.append(shown)
+            keep(index, shown)
         elif kind == "unit_built":
             region = event.get("region")
             if own or (isinstance(region, str) and region in visible):
-                digest.append(copy.deepcopy(event))
+                keep(index, copy.deepcopy(event))
         elif kind in FOG_OWN_EVENTS + ECONOMY_OWN_EVENTS + SUPPLY_OWN_EVENTS and own:
-            digest.append(copy.deepcopy(event))
+            keep(index, copy.deepcopy(event))
         elif tech_on and kind in TECH_OWN_EVENTS and own:
-            digest.append(copy.deepcopy(event))
+            keep(index, copy.deepcopy(event))
         elif tech_on and kind in TECH_PUBLIC_EVENTS:
-            digest.append(copy.deepcopy(event))
+            keep(index, copy.deepcopy(event))
         elif navy and kind in NAVAL_EVENTS:
             shown = _sea_event(event, own, visible, view["visible_zones"], attacks)
             if shown is not None:
-                digest.append(shown)
+                keep(index, shown)
         elif _port_income_event(event, nation_id):
-            digest.append(copy.deepcopy(event))
+            keep(index, copy.deepcopy(event))
+        elif staff and kind in COMMAND_OWN_EVENTS and own:
+            keep(index, copy.deepcopy(event))          # phase 6 (17.9)
 
     view["outcome"] = _fogged_outcome(view["outcome"])
     if view["tech"] is not None:
@@ -750,7 +874,7 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
 
     view.update(
         units=units, nations=nations, visible=visible, last_seen=last_seen,
-        recon=recon, events=digest,
+        recon=recon, events=digest, event_index=digest_index,
         messages={"received": message(enemy_id), "sent": message(nation_id)},
         buildings=buildings, buildings_seen=buildings_seen,
     )
@@ -925,6 +1049,12 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
             rules[key] = _whole(catalog.rule(key))
         else:
             rules.pop(key, None)
+    command = uses_command(settings)                    # phase 6 (contracts 17.9)
+    for key in COMMAND_RULES:
+        if command:
+            rules[key] = _whole(catalog.rule(key))
+        else:
+            rules.pop(key, None)
     if not rules.get("research_grant"):
         rules.pop("research_grant", None)      # runs begun before the grant (13.12)
     terrain = {
@@ -991,6 +1121,10 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
             for zid in sorted(game_map.sea_zones, key=_region_key)}
         if game_map.islands():
             extra["islands"] = sorted(game_map.islands(), key=_region_key)    # stage B
+    if has_staff(settings, nation_id):
+        # Phase 6 (17.9): what a general costs this nation a turn, 0 when free.
+        extra["command"] = {"upkeep": _whole(catalog.rule("general_upkeep"))
+                            if pays_upkeep(settings, nation_id) else 0}
     return {
         "nation": nation_info(nation_id),
         "enemy": nation_info(enemy_id),
@@ -1036,6 +1170,8 @@ def _situation_dict(view: dict, game_map: GameMap, catalog: Catalog,
             "strength": unit["strength"], "max_strength": max_strength(unit["type"]),
             "order": unit["order"],
         }
+        if unit.get("general") is not None:
+            entry["general"] = unit["general"]       # phase 6: own units only
         if cut is not None:
             # Out of supply: in a region its nation does not hold, or in one
             # of its cut-off regions (supply.out_of_supply_units).
@@ -1307,6 +1443,161 @@ def _naval_situation(view: dict, game_map: GameMap, catalog: Catalog,
     return naval
 
 
+def _general_last(entry: object) -> dict | None:
+    """A general's entry in the last record (17.10), as the briefings read
+    it: ``report`` ("" when there is none), ``missed_deadline``,
+    ``miss_reason`` and ``rejections``. None without an entry."""
+    if not isinstance(entry, dict):
+        return None
+    report, reason, rejections = (entry.get("report"), entry.get("miss_reason"),
+                                  entry.get("rejections"))
+    return {"report": report if isinstance(report, str) else "",
+            "missed_deadline": bool(entry.get("missed_deadline", False)),
+            "miss_reason": reason if isinstance(reason, str) else None,
+            "rejections": [copy.deepcopy(r) for r in rejections if isinstance(r, dict)]
+            if isinstance(rejections, list) else []}
+
+
+def _command_situation(view: dict, catalog: Catalog, static: dict) -> dict:
+    """The leader's phase 6 keys (contracts 17.9), last; a nation with a
+    staff only: ``command`` and ``generals``."""
+    staff = view["staff"]
+    units: dict[str, list[dict]] = {}
+    for unit in view["units"]:
+        if unit.get("general") is not None:
+            units.setdefault(unit["general"], []).append(unit)
+    generals = []
+    for gid, general in staff["generals"].items():
+        his = units.get(gid, [])
+        generals.append({
+            "id": gid, "name": general.name, "appointed_turn": general.appointed_turn,
+            "directive": general.directive, "directive_turn": general.directive_turn,
+            "units": [u["id"] for u in his],
+            "strength": round(sum(u["strength"] for u in his), 1),
+            "regions": sorted({u["region"] for u in his}, key=_region_key),
+            "called": gid in staff["called"],
+            "last": _general_last(staff["records"].get(gid)),
+        })
+    return {
+        "command": {"max": _whole(catalog.rule("command_max_generals")),
+                    "upkeep": static["command"]["upkeep"], "due": staff["due"]},
+        "generals": generals,
+    }
+
+
+def _general_static(static: dict) -> dict:
+    """A general's static dict (17.9): his leader's, with ``role`` and
+    ``memory`` false, without the documents' limits, command, tech and the
+    sea. It takes no state and no general."""
+    kept = {key: copy.deepcopy(value) for key, value in static.items()
+            if key not in GENERAL_STATIC_DROPPED}
+    kept["memory"] = False
+    return {"role": "general", **kept}
+
+
+def _touches(event: dict, units: set[str], area: set[str]) -> bool:
+    """Whether an event concerns a general (17.9): it names one of ``units``
+    in ``unit``, ``units``, ``attacker_units``, ``defender_units`` or a
+    battle's ``destroyed``, or its ``region``, ``from``, ``to`` or one of its
+    ``origins`` is in ``area``."""
+    def listed(value) -> list:
+        return value if isinstance(value, list) else []
+
+    if event.get("unit") in units:
+        return True
+    for key in ("units", "attacker_units", "defender_units"):
+        if any(u in units for u in listed(event.get(key)) if isinstance(u, str)):
+            return True
+    if event.get("type") == "battle" and isinstance(event.get("losses"), dict):
+        for info in event["losses"].values():
+            if isinstance(info, dict) and any(
+                    u in units for u in listed(info.get("destroyed")) if isinstance(u, str)):
+                return True
+    for key in ("region", "from", "to"):
+        if isinstance(event.get(key), str) and event[key] in area:
+            return True
+    return any(o in area for o in listed(event.get("origins")) if isinstance(o, str))
+
+
+def _general_situation(view: dict, whole: dict, game_map: GameMap, catalog: Catalog,
+                       general_id: str) -> dict:
+    """A general's situation (17.9), every key, cut from his nation's
+    situation ``whole`` and view: nothing in it is more than his nation
+    knows."""
+    staff = view["staff"]
+    general = staff["generals"][general_id]
+    area = staff["area"]
+    near = set(area)
+    my_units = [copy.deepcopy(u) for u in whole["my_units"] if u.get("general") == general_id]
+    others = [{"id": u["id"], "type": u["type"], "region": u["region"],
+               "strength": u["strength"], "max_strength": u["max_strength"],
+               "general": u.get("general")}
+              for u in whole["my_units"]
+              if u.get("general") != general_id and u["region"] in near]
+    situation = {key: copy.deepcopy(whole[key]) for key in
+                 ("turn", "date", "max_turns", "turns_left", "status", "outcome", "fog")}
+    situation.update(
+        general={"id": general_id, "name": general.name,
+                 "appointed_turn": general.appointed_turn, "directive": general.directive,
+                 "directive_turn": general.directive_turn},
+        area=list(area),
+        named=named_regions(game_map, general.directive),
+        owners=dict(whole["owners"]),
+    )
+    if view["cut_off"] is not None:
+        situation["cut_off"] = {nid: list(regions) for nid, regions in view["cut_off"].items()}
+    situation.update(
+        visible=[rid for rid in whole["visible"] if rid in near],
+        my_units=my_units,
+        other_units=others,
+        enemy_units=[copy.deepcopy(u) for u in whole["enemy_units"] if u["region"] in near],
+        last_seen=[copy.deepcopy(u) for u in whole["last_seen"] if u["region"] in near],
+        front=[copy.deepcopy(entry) for entry in whole["front"] if entry["region"] in near],
+    )
+    if view["economy"]:
+        known = view["buildings"]
+        situation["buildings"] = {rid: {kind: known[rid][kind] for kind in sorted(known[rid])}
+                                  for rid in sorted(known, key=_region_key) if rid in near}
+    situation["last_turn"] = None
+    if view["turn"] > 0:
+        entry = _general_last(staff["records"].get(general_id))
+        raw = staff["records"].get(general_id) or {}
+        before = raw.get("units") if isinstance(raw.get("units"), list) else []
+        mine = {u for u in before if isinstance(u, str)} | {u["id"] for u in my_units}
+        shown = dict(zip(view["event_index"], view["events"]))
+        named = {index: event for index, event in staff["events"]
+                 if event.get("type") in GENERAL_NAMED_EVENTS}
+        events = []
+        for index in sorted(set(shown) | set(named)):
+            event = shown.get(index, named.get(index))
+            if ((index in named and event.get("general") == general_id)
+                    or _touches(event, mine, near)):
+                events.append(copy.deepcopy(event))
+        overruled = next((event.get("units") for _, event in staff["events"]
+                          if event.get("type") == "overruled"
+                          and event.get("general") == general_id), None)
+        situation["last_turn"] = {
+            "turn": view["turn"],
+            "called": entry is not None and entry["miss_reason"] != "unpaid",
+            "report": (entry["report"] or None) if entry is not None else None,
+            "missed_deadline": entry["missed_deadline"] if entry is not None else False,
+            "miss_reason": entry["miss_reason"] if entry is not None else None,
+            "rejections": entry["rejections"] if entry is not None else [],
+            "overruled": sorted((u for u in overruled if isinstance(u, str)),
+                                key=_unit_key) if isinstance(overruled, list) else [],
+            "events": events,
+        }
+    return situation
+
+
+def _unit_key(unit_id: str):
+    """Unit id order, with an id that is not a unit's last."""
+    try:
+        return (0, unit_sort_key(unit_id))
+    except ValueError:
+        return (1, unit_id)
+
+
 def _seen_control(view: dict, game_map: GameMap, catalog: Catalog,
                   nation_id: str) -> dict[str, str]:
     """``{zone: nation}`` for the zones in view where only one nation has
@@ -1419,13 +1710,6 @@ def _render_static(static: dict) -> str:
     naval_b = navy and _naval_stage_b(static)       # stage B: some wording is shorter
     island_zones = _island_zones(static)            # stage B: {island: its zones}
 
-    def name_of(rid: str) -> str:
-        return regions[rid]["name"] if rid in regions else rid
-
-    rough =[t for t, info in terrain.items() if info["rough"]]
-    rough_text = ", ".join(rough) if rough else "none on this map"
-    months = settings["months_per_turn"]
-    spread = rules.get("random_spread", 0)
     lines: list[str] = []
     add = lines.append
 
@@ -1435,100 +1719,7 @@ def _render_static(static: dict) -> str:
         f"turn. The enemy is {enemy['name']} (nation id {enemy['id']}). There are no other "
         "nations and no neutral land.")
     add("")
-    add("GOAL")
-    add(f"Capture the enemy capital, {enemy['capital']} {name_of(enemy['capital'])}, and do "
-        f"not lose your own, {me['capital']} {name_of(me['capital'])}. A nation that holds "
-        "the other's capital at the end of a turn wins. If both capitals fall in the same "
-        "turn, the game is a draw. If neither has fallen by the end of turn "
-        f"{settings['max_turns']}, the game is a draw.")
-    add(f"Each turn is {_plural(months, 'month')}; turn 1 begins in {settings['start_date']}.")
-    add("")
-    add("HOW A TURN IS RESOLVED")
-    add("Both leaders send orders at the same time without seeing each other's. Then, in "
-        "this order: 1. orders are applied (new unit orders replace old ones; builds are "
-        "paid for and queued); 2. " + ("ships, then land " if navy else "")
-        + "movement and combat; 3. recovery; 4. production; "
-        "5. income; 6. victory check.")
-    add("")
-    add("ORDERS ARE STANDING")
-    add("- A unit keeps its order from turn to turn until you replace it. A unit that "
-        "reaches its move target switches to hold.")
-    add("- Units you do not mention keep their current order. List only units whose order "
-        "should change.")
-    add("- A unit whose attack is thrown back keeps its move order, so it attacks again "
-        "next turn unless you change it.")
-    add("- If you send no orders, or send them too late, every unit keeps its order and "
-        "nothing is built.")
-    add("")
-    add("MOVEMENT")
-    add("- Movement runs in steps. In each step every moving unit with movement left "
-        "enters one region; a unit's speed is how many regions it can enter per turn.")
-    add("- A move target can be any region. The unit follows the cheapest route, "
-        "recomputed every step from current ownership: entering a region you own costs "
-        f"{_n(rules.get('own_region_path_cost'))}, entering an enemy region costs "
-        f"{_n(rules.get('enemy_region_path_cost'))}; ties go to the route whose list of "
-        "region ids sorts first. Every enemy region on the route is attacked when the unit "
-        "tries to enter it. For exact control, order a unit to an adjacent region.")
-    add(f"- Entering rough terrain ({rough_text}) ends a unit's movement for the turn. "
-        "So does fighting or being blocked.")
-    if any("river_neighbors" in info for info in regions.values()):
-        add(f"- A ~ marks a border on a river. Units attacking across a river have their "
-            f"attack multiplied by {_n(rules.get('river_attack_mult'))}. A route that "
-            f"crosses a river costs {_n(rules.get('river_path_cost'))} more. A unit ordered "
-            "to an adjacent region always goes straight there, across a river or not.")
-    add("- Capacity: a region holds at most its capacity of each nation's units. A unit "
-        "moving into a full region of yours is blocked: it stays where it is and keeps "
-        "its order. A slot is freed within the step by a unit moving on into "
-        "another region of yours, but not by a unit leaving to attack, so two full "
-        "regions cannot swap units in one step.")
-    add("")
-    add("COMBAT")
-    add("- Clash: when units of both nations cross the same border in opposite directions "
-        "in the same step, they fight in the open: both sides use attack, with no terrain "
-        "effects and no flanking. The loser's units stay where they were and stop. The "
-        "winner's units go on to assault the region they were entering. If neither side "
-        "breaks, both stay and stop.")
-    add("- Assault: all your units entering the same enemy region in one step attack "
-        "together, from any number of your regions, up to the region's capacity (extra "
-        "units are blocked, in unit id order). The defenders are all enemy units in the "
-        "region, including any that arrived this step, except units that are themselves "
-        "attacking out of it this step. An enemy region with no defenders is captured "
-        "without a fight.")
-    add("- Attack power: the sum over attackers of attack x (strength / max strength) x the "
-        "unit type's attack multiplier for the region's terrain, then x (1 + "
-        f"{_n(rules.get('flank_bonus'))} x (number of different regions the attackers came "
-        "from - 1)). That last factor is the flanking bonus.")
-    add("- Defense power: the sum over defenders of defense x (strength / max strength), "
-        "then x the terrain's defense multiplier.")
-    for line in _fort_combat_lines(static):
-        add(line)
-    add(f"- A battle lasts up to {_n(rules.get('battle_rounds'))} rounds. Each round both "
-        f"sides deal damage at once: power x {_n(rules.get('damage_scale'))} x a random "
-        f"factor from {_n(round(1 - spread, 4))} to {_n(round(1 + spread, 4))}, with power "
-        "recomputed from current strength. Damage is spread evenly over the other side's "
-        "units, and a unit at 0 strength is destroyed.")
-    add(f"- A side breaks when its total strength falls to {_pct(rules.get('break_threshold', 0))}% "
-        "or less of what it had when the battle began, or it has no units left. The "
-        "attacker wins only if the defender breaks and the attacker does not; otherwise "
-        "the defender holds.")
-    add("- Attacker wins: the attackers move in and capture the region; surviving defenders "
-        "retreat. Defender holds: the attackers fall back to the regions they came from, "
-        "stop, and keep their order (if a region they came from was captured in the same "
-        "step, they retreat instead).")
-    add("- Retreat: a retreating unit moves to an adjacent region its nation owns that has "
-        "room, the one closest to its own capital. If there is none, the unit is "
-        "destroyed, so beaten units that are cut off or hemmed in by full regions are "
-        "lost. A unit that retreats switches to hold.")
-    add("- After every step no region holds units of both nations. A region belongs to "
-        "whoever captured it last.")
-    add("")
-    add("RECOVERY")
-    recovery = (f"A unit that did not fight this turn and is in a region its nation owns "
-                f"regains {_n(rules.get('recovery_per_turn'))} strength, up to its max strength.")
-    if economy:
-        recovery += " " + _recovery_cost_text(rules.get("recovery_manpower_per_strength"))
-    add(recovery)
-    add("")
+    lines.extend(_shared_rules_lines(static))
     add("BUILDING AND INCOME")
     paid = " (points, men, oil, steel)" if resources else " (points and men)"
     add("- Builds are one-shot, only in cities you own"
@@ -1549,15 +1740,9 @@ def _render_static(static: dict) -> str:
         add("- Construct (BUILDINGS): one level at a time per region you own, paid when "
             "ordered; ready at the end of turn T + turns - 1. A building serves whoever holds "
             "its region; capture ends a construction.")
-        add(f"- Rail: a unit moving from one rail region of yours to another, linked by "
-            f"rail regions of yours, goes straight there before movement if it fits, at most "
-            f"{_n(rules.get('rail_moves_per_turn'))} a turn, then holds.")
+        add(_rail_line(rules))
         if static.get("supply"):
-            # Stage C (contracts 12.7): one line, numbers from the catalog.
-            add(f"- Cut off (!): no own path to its capital. Units "
-                f"there fight x{_n(rules.get('supply_combat_mult'))}, lose "
-                f"{_n(rules.get('supply_attrition'))} strength a turn, never recover; no "
-                "income or building.")
+            add(_cut_off_line(rules))
         if tech:
             add(_research_rule_line(rules, aviation))
         if aviation:
@@ -1579,6 +1764,10 @@ def _render_static(static: dict) -> str:
             "unit cap) is dropped and the rest are carried out. The reasons appear in your "
             "next briefing.")
     add("")
+    command = "command" in static                   # phase 6: this nation has a staff
+    if command:
+        lines.extend(_command_rules_lines(static))
+        add("")
     if fog:
         lines.extend(_fog_rules_lines(rules))
         if economy:
@@ -1637,34 +1826,8 @@ def _render_static(static: dict) -> str:
     lines.extend(_packed(rows) if navy else _table(rows))
     add("")
 
-    add(f"MAP: {len(regions)} regions. id name: terrain, production, capacity, city or "
-        "capital; borders (neighboring regions)")
     # With navy in play the word is in the heading only (about 85 tokens less).
-    borders_word = "" if navy else "borders "
-    if economy:
-        # Men per turn: the default for the region's kind, stated once, and
-        # "men N" on the lines of regions that differ from it.
-        add(f"Men a turn: capital {_n(rules.get('manpower_default_capital'))}, other city "
-            f"{_n(rules.get('manpower_default_city'))}, other region "
-            f"{_n(rules.get('manpower_default'))}, unless the line says men N.")
-    for rid, info in regions.items():
-        parts = [info["terrain"], f"prod {_n(info['production'])}"]
-        if economy and info.get("manpower") != _default_men(info, rules):
-            parts.append(f"men {_n(info.get('manpower'))}")
-        parts.append(f"cap {_n(info['capacity'])}")
-        if info["capital_of"] == me["id"]:
-            parts.append("city, YOUR CAPITAL")
-        elif info["capital_of"] == enemy["id"]:
-            parts.append("city, ENEMY CAPITAL")
-        elif info["city"]:
-            parts.append("city")
-        across = set(info.get("river_neighbors") or ())
-        borders = " ".join(f"~{n}" if n in across else n for n in info["neighbors"])
-        if rid in island_zones:
-            # Stage B: an island has no borders; its zones instead.
-            borders = "island " + " ".join(island_zones[rid])
-        add(f"{rid} {info['name']}: {', '.join(parts)}; {borders_word}{borders}"
-            + (_deposit_text(info) if resources else ""))
+    lines.extend(_map_lines(static, "" if navy else "borders ", island_zones))
     add("")
     if navy:
         lines.extend(_sea_lines(static))
@@ -1675,7 +1838,7 @@ def _render_static(static: dict) -> str:
     cheapest = next(iter(units), "infantry")
     add("ORDERS FORMAT")
     keys = _COUNT_WORDS[3 + (2 if fog else 0) + (1 if economy else 0) + (1 if tech else 0)
-                        + (1 if aviation else 0) + (1 if navy else 0)]
+                        + (1 if aviation else 0) + (1 if navy else 0) + (1 if command else 0)]
     if memory:
         add(f"The orders object you pass to submit_orders has exactly these {keys} keys "
             "(the ids here are only an example):")
@@ -1704,6 +1867,10 @@ def _render_static(static: dict) -> str:
             + me["capital"] + '"}],')
     if tech:
         add(' "research": ' + _research_example(tech) + ',')
+    if command:
+        # Phase 6: directly before message (commentary without fog), as in the schema.
+        add(' "command": [{"general": "Voss", "action": "assign", "unit_ids": ["u2", "u5"], '
+            '"directive": "Hold ' + move_target + '."}],')
     if fog:
         add(' "message": null,')
     add(' "commentary": "One or two sentences on what you are doing and why."}')
@@ -1734,6 +1901,8 @@ def _render_static(static: dict) -> str:
     elif tech:
         add("- research: points a turn per field; null keeps your allocation, an object "
             "replaces it, missing fields are 0.")
+    if command:
+        add("- command: see COMMAND; items apply in order. [] changes nothing.")
     if fog:
         add("- message: text for the enemy leader, or null.")
         add("- commentary: a short note for the war diary, up to 500 characters; the enemy "
@@ -1741,6 +1910,211 @@ def _render_static(static: dict) -> str:
     else:
         add("- commentary: a short note for the war diary, up to 500 characters.")
     return "\n".join(lines) + "\n"
+
+
+def _shared_rules_lines(static: dict, movement_extra: list[str] = (),
+                        recovery_extra: list[str] = ()) -> list[str]:
+    """GOAL, HOW A TURN IS RESOLVED, ORDERS ARE STANDING, MOVEMENT, COMBAT and
+    RECOVERY, each followed by a blank line: the leader's wording, which a
+    general's static text shares (17.9), with ``movement_extra`` and
+    ``recovery_extra`` at the end of their parts."""
+    me = static["nation"]
+    enemy = static["enemy"]
+    settings = static["settings"]
+    rules = static["rules"]
+    terrain = static["terrain"]
+    regions = static["regions"]
+    economy = bool(static.get("economy"))
+    navy = bool(static.get("navy"))
+
+    def name_of(rid: str) -> str:
+        return regions[rid]["name"] if rid in regions else rid
+
+    rough = [t for t, info in terrain.items() if info["rough"]]
+    rough_text = ", ".join(rough) if rough else "none on this map"
+    months = settings["months_per_turn"]
+    spread = rules.get("random_spread", 0)
+    lines: list[str] = []
+    add = lines.append
+    add("GOAL")
+    add(f"Capture the enemy capital, {enemy['capital']} {name_of(enemy['capital'])}, and do "
+        f"not lose your own, {me['capital']} {name_of(me['capital'])}. A nation that holds "
+        "the other's capital at the end of a turn wins. If both capitals fall in the same "
+        "turn, the game is a draw. If neither has fallen by the end of turn "
+        f"{settings['max_turns']}, the game is a draw.")
+    add(f"Each turn is {_plural(months, 'month')}; turn 1 begins in {settings['start_date']}.")
+    add("")
+    add("HOW A TURN IS RESOLVED")
+    add("Both leaders send orders at the same time without seeing each other's. Then, in "
+        "this order: 1. orders are applied (new unit orders replace old ones; builds are "
+        "paid for and queued); 2. " + ("ships, then land " if navy else "")
+        + "movement and combat; 3. recovery; 4. production; "
+        "5. income; 6. victory check.")
+    add("")
+    add("ORDERS ARE STANDING")
+    add("- A unit keeps its order from turn to turn until you replace it. A unit that "
+        "reaches its move target switches to hold.")
+    add("- Units you do not mention keep their current order. List only units whose order "
+        "should change.")
+    add("- A unit whose attack is thrown back keeps its move order, so it attacks again "
+        "next turn unless you change it.")
+    add("- If you send no orders, or send them too late, every unit keeps its order and "
+        "nothing is built.")
+    add("")
+    add("MOVEMENT")
+    add("- Movement runs in steps. In each step every moving unit with movement left "
+        "enters one region; a unit's speed is how many regions it can enter per turn.")
+    add("- A move target can be any region. The unit follows the cheapest route, "
+        "recomputed every step from current ownership: entering a region you own costs "
+        f"{_n(rules.get('own_region_path_cost'))}, entering an enemy region costs "
+        f"{_n(rules.get('enemy_region_path_cost'))}; ties go to the route whose list of "
+        "region ids sorts first. Every enemy region on the route is attacked when the unit "
+        "tries to enter it. For exact control, order a unit to an adjacent region.")
+    add(f"- Entering rough terrain ({rough_text}) ends a unit's movement for the turn. "
+        "So does fighting or being blocked.")
+    if any("river_neighbors" in info for info in regions.values()):
+        add(f"- A ~ marks a border on a river. Units attacking across a river have their "
+            f"attack multiplied by {_n(rules.get('river_attack_mult'))}. A route that "
+            f"crosses a river costs {_n(rules.get('river_path_cost'))} more. A unit ordered "
+            "to an adjacent region always goes straight there, across a river or not.")
+    add("- Capacity: a region holds at most its capacity of each nation's units. A unit "
+        "moving into a full region of yours is blocked: it stays where it is and keeps "
+        "its order. A slot is freed within the step by a unit moving on into "
+        "another region of yours, but not by a unit leaving to attack, so two full "
+        "regions cannot swap units in one step.")
+    lines.extend(movement_extra)
+    add("")
+    add("COMBAT")
+    add("- Clash: when units of both nations cross the same border in opposite directions "
+        "in the same step, they fight in the open: both sides use attack, with no terrain "
+        "effects and no flanking. The loser's units stay where they were and stop. The "
+        "winner's units go on to assault the region they were entering. If neither side "
+        "breaks, both stay and stop.")
+    add("- Assault: all your units entering the same enemy region in one step attack "
+        "together, from any number of your regions, up to the region's capacity (extra "
+        "units are blocked, in unit id order). The defenders are all enemy units in the "
+        "region, including any that arrived this step, except units that are themselves "
+        "attacking out of it this step. An enemy region with no defenders is captured "
+        "without a fight.")
+    add("- Attack power: the sum over attackers of attack x (strength / max strength) x the "
+        "unit type's attack multiplier for the region's terrain, then x (1 + "
+        f"{_n(rules.get('flank_bonus'))} x (number of different regions the attackers came "
+        "from - 1)). That last factor is the flanking bonus.")
+    add("- Defense power: the sum over defenders of defense x (strength / max strength), "
+        "then x the terrain's defense multiplier.")
+    for line in _fort_combat_lines(static):
+        add(line)
+    add(f"- A battle lasts up to {_n(rules.get('battle_rounds'))} rounds. Each round both "
+        f"sides deal damage at once: power x {_n(rules.get('damage_scale'))} x a random "
+        f"factor from {_n(round(1 - spread, 4))} to {_n(round(1 + spread, 4))}, with power "
+        "recomputed from current strength. Damage is spread evenly over the other side's "
+        "units, and a unit at 0 strength is destroyed.")
+    add(f"- A side breaks when its total strength falls to {_pct(rules.get('break_threshold', 0))}% "
+        "or less of what it had when the battle began, or it has no units left. The "
+        "attacker wins only if the defender breaks and the attacker does not; otherwise "
+        "the defender holds.")
+    add("- Attacker wins: the attackers move in and capture the region; surviving defenders "
+        "retreat. Defender holds: the attackers fall back to the regions they came from, "
+        "stop, and keep their order (if a region they came from was captured in the same "
+        "step, they retreat instead).")
+    add("- Retreat: a retreating unit moves to an adjacent region its nation owns that has "
+        "room, the one closest to its own capital. If there is none, the unit is "
+        "destroyed, so beaten units that are cut off or hemmed in by full regions are "
+        "lost. A unit that retreats switches to hold.")
+    add("- After every step no region holds units of both nations. A region belongs to "
+        "whoever captured it last.")
+    add("")
+    add("RECOVERY")
+    recovery = (f"A unit that did not fight this turn and is in a region its nation owns "
+                f"regains {_n(rules.get('recovery_per_turn'))} strength, up to its max strength.")
+    if economy:
+        recovery += " " + _recovery_cost_text(rules.get("recovery_manpower_per_strength"))
+    add(recovery)
+    lines.extend(recovery_extra)
+    add("")
+    return lines
+
+
+def _rail_line(rules: dict) -> str:
+    """The rule line on rail (phase 4)."""
+    return (f"- Rail: a unit moving from one rail region of yours to another, linked by "
+            f"rail regions of yours, goes straight there before movement if it fits, at most "
+            f"{_n(rules.get('rail_moves_per_turn'))} a turn, then holds.")
+
+
+def _cut_off_line(rules: dict) -> str:
+    """Stage C (contracts 12.7): one line, numbers from the catalog."""
+    return (f"- Cut off (!): no own path to its capital. Units "
+            f"there fight x{_n(rules.get('supply_combat_mult'))}, lose "
+            f"{_n(rules.get('supply_attrition'))} strength a turn, never recover; no "
+            "income or building.")
+
+
+def _map_lines(static: dict, borders_word: str, island_zones: dict[str, list[str]],
+               landlocked: str = "") -> list[str]:
+    """MAP: every region with its terrain, numbers and borders. ``landlocked``
+    is written in place of the borders of a region with none that is not in
+    ``island_zones`` (a general's map, which has no sea)."""
+    me, enemy = static["nation"], static["enemy"]
+    rules, regions = static["rules"], static["regions"]
+    economy, resources = bool(static.get("economy")), bool(static.get("resources"))
+    lines = [f"MAP: {len(regions)} regions. id name: terrain, production, capacity, city or "
+             "capital; borders (neighboring regions)"]
+    if economy:
+        # Men per turn: the default for the region's kind, stated once, and
+        # "men N" on the lines of regions that differ from it.
+        lines.append(f"Men a turn: capital {_n(rules.get('manpower_default_capital'))}, other "
+                     f"city {_n(rules.get('manpower_default_city'))}, other region "
+                     f"{_n(rules.get('manpower_default'))}, unless the line says men N.")
+    for rid, info in regions.items():
+        parts = [info["terrain"], f"prod {_n(info['production'])}"]
+        if economy and info.get("manpower") != _default_men(info, rules):
+            parts.append(f"men {_n(info.get('manpower'))}")
+        parts.append(f"cap {_n(info['capacity'])}")
+        if info["capital_of"] == me["id"]:
+            parts.append("city, YOUR CAPITAL")
+        elif info["capital_of"] == enemy["id"]:
+            parts.append("city, ENEMY CAPITAL")
+        elif info["city"]:
+            parts.append("city")
+        across = set(info.get("river_neighbors") or ())
+        borders = " ".join(f"~{n}" if n in across else n for n in info["neighbors"])
+        if rid in island_zones:
+            # Stage B: an island has no borders; its zones instead.
+            borders = "island " + " ".join(island_zones[rid])
+        elif not borders and landlocked:
+            borders = landlocked
+        lines.append(f"{rid} {info['name']}: {', '.join(parts)}; {borders_word}{borders}"
+                     + (_deposit_text(info) if resources else ""))
+    return lines
+
+
+def _command_rules_lines(static: dict) -> list[str]:
+    """COMMAND (phase 6, contracts 17.9): a leader with a staff, numbers from
+    the catalog; the upkeep line only when its generals cost points."""
+    rules = static["rules"]
+    cost = (static.get("command") or {}).get("upkeep") or 0
+    steps = rules.get("general_view_steps")
+    lines = [
+        "COMMAND",
+        f"- You may have up to {_n(rules.get('command_max_generals'))} generals. Each turn, "
+        "at the same time as you, a general orders his units (move or hold) by your "
+        "directive and sends you a report. He sees only regions within "
+        f"{_plural(steps, 'step') if isinstance(steps, int) else _n(steps)} of his units and "
+        "those your directive names (by id or name), with their neighbors; he cannot build, "
+        "recon, bomb, land or order ships.",
+        '- "command": assign with a new name appoints a general (needs units and a directive, '
+        f"up to {_n(rules.get('directive_max_chars'))} characters); assign with his name or id "
+        "adds units and, with a directive, replaces his; general null takes units back; "
+        "dismiss ends his command. Changes count from next turn.",
+        "- Your order for one of his units overrules him for that turn. A general left with "
+        "no units is retired.",
+    ]
+    if cost:
+        lines.append(f"- Upkeep: {_plural(cost, 'point')} a turn per general, taken before "
+                     "builds. Those you cannot pay, newest first, are not asked; their units "
+                     "keep their orders.")
+    return lines
 
 
 def _compact_unit_lines(units: dict, economy: bool, resources: bool, fog: bool,
@@ -2294,59 +2668,32 @@ def _render_situation(static: dict, sit: dict) -> str:
         lines.extend(_building_lines(static, sit, name_of))
     add("")
 
-    add("FRONT (each of your regions that borders the enemy: your units there, then the "
-        "enemy units in each enemy region next to it; strength totals in brackets)")
-    if not sit["front"]:
-        add("none")
-    for entry in sit["front"]:
-        faces = "; ".join(
-            f"{name_of(f['region'])}: {ids(f['units'])} [{_s(f['strength'])}]"
-            if f.get("seen", True) else f"{name_of(f['region'])}: unseen"
-            for f in entry["faces"])
-        add(f"{name_of(entry['region'])}: {ids(entry['units'])} [{_s(entry['strength'])}] "
-            f"| faces {faces}")
+    lines.extend(_front_lines(sit, name_of))
     add("")
 
-    def unit_line(unit: dict) -> str:
-        mark = "!" if unit.get("out_of_supply") else ""     # stage C
-        line = (f"{unit['id']} {unit['type']} {unit['region']}{mark} "
-                f"{_s(unit['strength'])}/{_n(unit['max_strength'])}")
-        order = unit.get("order")
-        if order is None:
-            return line
-        if order.get("type") == "move":
-            return f"{line} move {order.get('target')}"
-        return f"{line} {order.get('type')}"
-
-    add("YOUR UNITS (id type region strength/max order)")
-    if not sit["my_units"]:
+    unit_line = _unit_line
+    own_units = sit["my_units"]
+    if "generals" in sit:
+        # Phase 6 (17.9): the staff, then only the units under the leader.
+        lines.extend(_generals_lines(sit))
+        add("")
+        own_units = [unit for unit in own_units if unit.get("general") is None]
+        add("YOUR UNITS under your own command (id type region strength/max order)")
+    else:
+        add("YOUR UNITS (id type region strength/max order)")
+    if not own_units:
         add("none")
-    for unit in sit["my_units"]:
+    for unit in own_units:
         add(unit_line(unit))
     add("")
     if "my_ships" in sit:
         lines.extend(_sea_situation_lines(static, sit))
         add("")
-    hidden = any(u.get("order") is None for u in sit["enemy_units"])
-    add(("ENEMY UNITS SEEN NOW" if fog else "ENEMY UNITS")
-        + " (id type region strength/max" + ("" if hidden or fog else " order") + ")")
-    if not sit["enemy_units"]:
-        add("none")
-    for unit in sit["enemy_units"]:
-        add(unit_line(unit))
+    lines.extend(_enemy_unit_lines(sit))
     add("")
 
     if fog:
-        # Grouped by the turn they were last seen, most recent first; by unit
-        # id within a group.
-        add("ENEMY UNITS LAST SEEN (where they were then; they may have moved)")
-        if not sit["last_seen"]:
-            add("none")
-        for seen_turn in sorted({u["seen_turn"] for u in sit["last_seen"]}, reverse=True):
-            add(f"last seen turn {seen_turn}:")
-            for unit in sit["last_seen"]:
-                if unit["seen_turn"] == seen_turn:
-                    add(unit_line(unit))
+        lines.extend(_last_seen_lines(sit))
         add("")
         lines.extend(_recon_lines(sit, name_of, "at the end of last turn"))
         add("")
@@ -2361,6 +2708,111 @@ def _render_situation(static: dict, sit: dict) -> str:
     lines.extend(_last_turn_lines(last, side, name_of, fog, _nation_names(static),
                                   static.get("ship_types")))
     return "\n".join(lines) + "\n"
+
+
+def _front_lines(sit: dict, name_of, head: str | None = None) -> list[str]:
+    """FRONT: each own region that borders the enemy, with the units on both
+    sides; ``head`` in place of the leader's heading."""
+    lines = [head or "FRONT (each of your regions that borders the enemy: your units there, "
+             "then the enemy units in each enemy region next to it; strength totals in "
+             "brackets)"]
+    if not sit["front"]:
+        lines.append("none")
+    for entry in sit["front"]:
+        faces = "; ".join(
+            f"{name_of(f['region'])}: {_ids(f['units'])} [{_s(f['strength'])}]"
+            if f.get("seen", True) else f"{name_of(f['region'])}: unseen"
+            for f in entry["faces"])
+        lines.append(f"{name_of(entry['region'])}: {_ids(entry['units'])} "
+                     f"[{_s(entry['strength'])}] | faces {faces}")
+    return lines
+
+
+def _enemy_unit_lines(sit: dict) -> list[str]:
+    """ENEMY UNITS (SEEN NOW): the enemy units in view."""
+    fog = bool(sit.get("fog"))
+    hidden = any(u.get("order") is None for u in sit["enemy_units"])
+    lines = [("ENEMY UNITS SEEN NOW" if fog else "ENEMY UNITS")
+             + " (id type region strength/max" + ("" if hidden or fog else " order") + ")"]
+    if not sit["enemy_units"]:
+        lines.append("none")
+    lines.extend(_unit_line(unit) for unit in sit["enemy_units"])
+    return lines
+
+
+def _last_seen_lines(sit: dict) -> list[str]:
+    """ENEMY UNITS LAST SEEN (fog on): grouped by the turn they were last
+    seen, most recent first; by unit id within a group."""
+    lines = ["ENEMY UNITS LAST SEEN (where they were then; they may have moved)"]
+    if not sit["last_seen"]:
+        lines.append("none")
+    for seen_turn in sorted({u["seen_turn"] for u in sit["last_seen"]}, reverse=True):
+        lines.append(f"last seen turn {seen_turn}:")
+        lines.extend(_unit_line(unit) for unit in sit["last_seen"]
+                     if unit["seen_turn"] == seen_turn)
+    return lines
+
+
+def _unit_line(unit: dict) -> str:
+    """``u3 infantry r10 10.0/10 move r13``: a unit's line, its order when
+    known."""
+    mark = "!" if unit.get("out_of_supply") else ""     # stage C
+    line = (f"{unit['id']} {unit['type']} {unit['region']}{mark} "
+            f"{_s(unit['strength'])}/{_n(unit['max_strength'])}")
+    order = unit.get("order")
+    if order is None:
+        return line
+    if order.get("type") == "move":
+        return f"{line} move {order.get('target')}"
+    return f"{line} {order.get('type')}"
+
+
+def _by_region(units: list[dict]) -> str:
+    """``r10: u3 u7; r11: u12``: unit ids grouped by region, regions in id
+    order, ids in the list's order."""
+    groups: dict[str, list[str]] = {}
+    for unit in units:
+        groups.setdefault(str(unit["region"]), []).append(str(unit["id"]))
+    return "; ".join(f"{rid}: {' '.join(groups[rid])}" for rid in sorted(groups, key=_region_key))
+
+
+def _generals_lines(sit: dict) -> list[str]:
+    """YOUR GENERALS (phase 6, contracts 17.9): one block per general.
+    Directives and reports are model-written, so each is one JSON string."""
+    command = sit["command"]
+    generals = sit["generals"]
+    head = f"YOUR GENERALS ({len(generals)} of {_n(command['max'])}"
+    if command["upkeep"]:
+        head += (f"; {_plural(command['upkeep'], 'point')} each a turn, {command['due']} taken "
+                 "this turn before your builds")
+    lines = [head + ")"]
+    if not generals:
+        lines.append("none")
+    units = {unit["id"]: unit for unit in sit["my_units"]}
+    for general in generals:
+        his = [units[uid] for uid in general["units"] if uid in units]
+        line = (f"{general['id']} {general['name']} (since turn {general['appointed_turn']}): "
+                f"{_plural(len(general['units']), 'unit')} [{_s(general['strength'])}] "
+                f"{_by_region(his)}")
+        if not general["called"]:
+            line += "; NOT PAID this turn, his units keep their orders"
+        lines.append(line)
+        lines.append(f"  directive (turn {general['directive_turn']}): "
+                     f"{_quote(general['directive'])}")
+        last = general["last"]
+        if last is not None and last["report"]:
+            lines.append(f"  report: {_quote(last['report'])}")
+        elif last is None:
+            lines.append("  report: none (appointed last turn)")
+        elif last["miss_reason"] == "unpaid":
+            lines.append("  report: none (not paid last turn)")
+        elif last["missed_deadline"]:
+            lines.append(f"  report: none (missed last turn: {last['miss_reason']})")
+        else:
+            lines.append("  report: none")
+        if last is not None and last["rejections"]:
+            lines.append(f"  {len(last['rejections'])} of his orders were rejected")
+    return lines
 
 
 def _sea_situation_lines(static: dict, sit: dict) -> list[str]:
@@ -2714,6 +3166,8 @@ def _event_line(event: dict, side, name_of, attacks: frozenset | set = frozenset
                 fog: bool = False, names: dict | None = None,
                 ships: dict | None = None) -> str | None:
     kind = event.get("type")
+    if kind in COMMAND_EVENTS:       # phase 6, own only
+        return _command_event_line(event)
     if kind in ("supply_cut", "supply_restored"):
         # Stage C: "r17, r21 cut off from your capital", "Valmark's r09 cut
         # off", "r17 rejoined".
@@ -2818,6 +3272,43 @@ def _event_line(event: dict, side, name_of, attacks: frozenset | set = frozenset
     if kind == "game_over":
         outcome = event.get("outcome") or {}
         return f"Game over: {outcome.get('type')}, winner {outcome.get('winner')}."
+    return None
+
+
+def _command_event_line(event: dict, general_id: str | None = None) -> str | None:
+    """One line for a command event (phase 6, contracts 17.9): as the leader
+    reads it, or, with ``general_id``, as that general does."""
+    kind = event.get("type")
+    gid, name = event.get("general"), event.get("name")
+    units = _ids(event.get("units") or [])
+    you = "You" if general_id is None else "Your leader"
+    if general_id is not None:
+        if kind == "general_appointed" and gid == general_id:
+            return f"You were appointed, with {units}."
+        if kind == "general_assigned":
+            if gid == general_id:
+                return f"Your leader gave you {units}."
+            if gid is None:
+                return f"Your leader took {units} back."
+            return f"Your leader gave {units} to {gid}."
+        if kind == "directive_set" and gid == general_id:
+            return "Your leader gave you a new directive (see YOUR COMMAND)."
+        if kind == "general_unpaid" and gid == general_id:
+            return "Your nation could not pay you: you were not asked and your units kept " \
+                   "their orders."
+    if kind == "command_upkeep":
+        return (f"Your generals {_ids(event.get('generals') or [])} cost "
+                f"{_plural(event.get('cost'), 'point') if isinstance(event.get('cost'), int) else event.get('cost')}"
+                " of upkeep.")
+    if kind == "general_unpaid":
+        return f"{gid} was not paid: he was not asked and his units kept their orders."
+    if kind == "general_appointed":
+        return f"{you} appointed {gid} {name}, with {units}."
+    if kind == "general_dismissed":
+        back = "you" if general_id is None else "your leader"
+        return f"{you} dismissed {gid} {name}; {units} came back to {back}."
+    if kind == "general_retired":
+        return f"{gid} {name} retired: he had no units left."
     return None
 
 
@@ -2962,3 +3453,185 @@ def _battle_line(event: dict, side, name_of, ships: dict | None = None) -> str:
     return (f"{name_of(event.get('region'))}: {subject} assaulted{across} from {origins} with "
             f"{att_units} against {def_units}; {result}.{tail}"
             + _bombard_text(event, side, ships))
+
+
+# ---------------------------------------------------------------------------
+# A general's texts (phase 6, contracts 17.9)
+# ---------------------------------------------------------------------------
+
+def _render_general_static(static: dict) -> str:
+    """A general's static text: the same bytes for every general of a nation
+    on every turn, since it reads nothing but ``static``."""
+    me, enemy = static["nation"], static["enemy"]
+    rules = static["rules"]
+    fog = bool(static.get("fog"))
+    steps = rules.get("general_view_steps")
+    report = rules.get("report_max_chars")
+    lines: list[str] = []
+    add = lines.append
+
+    add(f"FRONTLINES: STANDING BRIEFING FOR A GENERAL OF {me['name'].upper()}")
+    add("")
+    add(f"You are a general of {me['name']} (nation id {me['id']}), at war with "
+        f"{enemy['name']} (nation id {enemy['id']}). You order the units your leader gives "
+        "you, as his directive says, and report to him.")
+    add("")
+    lines.extend(_shared_rules_lines(
+        static, [_rail_line(rules)] if static.get("economy") else [],
+        [_cut_off_line(rules)] if static.get("supply") else []))
+    add("BAD ORDERS")
+    add("Each order is checked on its own. An invalid one (a unit not under your command, an "
+        "unknown region) is dropped and the rest are carried out; the reasons appear in your "
+        "next briefing.")
+    add("")
+    add("YOUR COMMAND")
+    add("- You order only the units under YOUR UNITS, with move or hold: no builds, recon, "
+        "bombing, landings, ships or messages.")
+    add("- Follow the directive; it stands until your leader changes it. He may overrule your "
+        "order for a turn and may add or take units.")
+    add("- You see only regions within "
+        f"{_plural(steps, 'step') if isinstance(steps, int) else _n(steps)} of your units, "
+        "and those the directive names with their neighbors.")
+    add(f"- Your report (up to {_n(report)} characters) reaches your leader next turn and "
+        "comes back to you: it is all you remember. A turn your nation cannot pay you for, "
+        "you are not asked.")
+    add("")
+    if fog:
+        fog_lines = _fog_rules_lines(rules)
+        lines.extend(["FOG OF WAR", fog_lines[1], fog_lines[4]])
+        add("")
+    add("UNIT TYPES (strength scales a unit's power; max is full strength)")
+    lines.extend(_general_unit_lines(static["unit_types"], fog))
+    add("")
+    add("TERRAIN")
+    rows = [["terrain", "defense multiplier", "rough"]]
+    for terrain_id, info in static["terrain"].items():
+        rows.append([terrain_id, _n(info["defense_mult"]), "yes" if info["rough"] else "no"])
+    lines.extend(_packed(rows))
+    add("")
+    lines.extend(_map_lines(static, "", {}, landlocked="island"))
+    add("")
+    regions = static["regions"]
+    move_target = (regions.get(me["capital"]) or {}).get("neighbors") or [me["capital"]]
+    add("ORDERS FORMAT")
+    add("Reply with one JSON object with exactly these two keys (ids only an example):")
+    add('{"unit_orders": [{"unit_ids": ["u1", "u4"], "action": "move", "target": "'
+        + move_target[0] + '"},')
+    add(' {"unit_ids": ["u7"], "action": "hold", "target": null}],')
+    add(' "report": "What you did and saw, and what you need."}')
+    add('- unit_orders: "move" needs a target region id, "hold" target null; only units under '
+        "YOUR UNITS; the last order for a unit counts. [] changes nothing.")
+    add(f"- report: to your leader, up to {_n(report)} characters.")
+    return "\n".join(lines) + "\n"
+
+
+def _general_unit_lines(units: dict, fog: bool) -> list[str]:
+    """A general's UNIT TYPES: one type a line, without what building one
+    takes, and a terrain list shared with an earlier type as "as <type>"."""
+    lines = [" ".join(["type", "attack", "defense", "speed"] + (["sight"] if fog else [])
+                      + ["max", "attack by terrain"])]
+    seen: list[tuple[str, dict]] = []
+    for type_id, info in units.items():
+        mults = info["terrain_attack"]
+        text = ", ".join(f"{t} {_n(m)}" for t, m in mults.items()) or "none"
+        same = next((other for other, record in seen if record == mults), None)
+        if mults and same is not None and len(text) > len(f"as {same}"):
+            text = f"as {same}"
+        if mults:
+            seen.append((type_id, mults))
+        row = [type_id, _n(info["attack"]), _n(info["defense"]), _n(info["speed"])]
+        if fog:
+            row.append(_n(info.get("sight")))
+        lines.append(" ".join(row + [_n(info["max_strength"]), text]))
+    return lines
+
+
+def _render_general_situation(static: dict, sit: dict) -> str:
+    """A general's situation text, from his static and situation dicts."""
+    me = static["nation"]
+    enemy = static["enemy"]["id"]
+    fog = bool(sit.get("fog"))
+    name_of, side = _namers(static)
+    lines: list[str] = []
+    add = lines.append
+    general = sit["general"]
+    last = sit["last_turn"]
+
+    add(f"TURN {sit['turn']} OF {sit['max_turns']} ({sit['date']}). "
+        f"{_plural(sit['turns_left'], 'turn')} left including this one.")
+    if sit["status"] != "running":
+        outcome = sit.get("outcome") or {}
+        add(f"The game is over: {outcome.get('type')}, winner {outcome.get('winner')}.")
+    add("")
+    add("YOUR COMMAND")
+    add(f"General {general['name']} ({general['id']}) of {me['name']}, appointed turn "
+        f"{general['appointed_turn']}, {_plural(len(sit['my_units']), 'unit')}.")
+    add(f"Directive from your leader (turn {general['directive_turn']}): "
+        f"{_quote(general['directive'])}")
+    report = last.get("report") if isinstance(last, dict) else None
+    add("Your report last turn: " + (_quote(report) if report else "none"))
+    add("")
+
+    owners = sit["owners"]
+    area = sorted(sit["area"], key=_region_key)
+    cut = sit.get("cut_off") or {}
+    add("REGIONS NEAR YOU")
+    for nid, label in ((me["id"], "Yours"), (enemy, "Enemy")):
+        held = [rid for rid in area if owners.get(rid) == nid]
+        pocket = set(cut.get(nid) or ())
+        add(f"{label} ({len(held)}): "
+            f"{_ids([f'{rid}!' if rid in pocket else rid for rid in held])}")
+    if sit.get("buildings"):
+        lines.extend(_building_lines(static, sit, name_of))
+    add("")
+    lines.extend(_front_lines(sit, name_of, GENERAL_FRONT_HEAD))
+    add("")
+    add("YOUR UNITS (id type region strength/max order)")
+    if not sit["my_units"]:
+        add("none")
+    lines.extend(_unit_line(unit) for unit in sit["my_units"])
+    if sit["other_units"]:
+        add("Other units of your nation here, not yours to order: "
+            + _by_region(sit["other_units"]))
+    add("")
+    lines.extend(_enemy_unit_lines(sit))
+    add("")
+    if fog:
+        lines.extend(_last_seen_lines(sit) if sit["last_seen"]
+                     else ["ENEMY UNITS LAST SEEN: none"])
+        add("")
+
+    if last is None:
+        add("LAST TURN: none, this is the first turn.")
+        return "\n".join(lines) + "\n"
+    add(f"LAST TURN (turn {last['turn']})")
+    if not last["called"]:
+        why = ("your nation could not pay you" if last["miss_reason"] == "unpaid"
+               else "you were appointed during it")
+        add(f"You were not asked last turn: {why}.")
+    elif last["missed_deadline"]:
+        reason = f" ({last['miss_reason']})" if last["miss_reason"] else ""
+        add(f"Your orders did not arrive{reason}: your units kept their orders.")
+    if last["overruled"]:
+        add(f"Overruled by your leader: {_ids(last['overruled'])}")
+    rejections = last["rejections"]
+    add("Your rejected orders:" if rejections else "Your rejected orders: none")
+    for rejection in rejections[:_TEXT_REJECTIONS]:
+        add(f"- {json.dumps(rejection.get('order'), ensure_ascii=False)}: "
+            f"{rejection.get('reason')}")
+    if len(rejections) > _TEXT_REJECTIONS:
+        add(f"- ... and {len(rejections) - _TEXT_REJECTIONS} more")
+    attacks = _attacks_made(last["events"])
+    names = _nation_names(static)
+    event_lines = []
+    for event in last["events"]:
+        line = (_command_event_line(event, general["id"]) if event.get("type") in COMMAND_EVENTS
+                else _event_line(event, side, name_of, attacks, fog, names))
+        if line:
+            event_lines.append(line)
+    add("Events near you:" if event_lines else "Events near you: none")
+    for line in event_lines[:_TEXT_EVENTS]:
+        add(f"- {line}")
+    if len(event_lines) > _TEXT_EVENTS:
+        add(f"- ... and {len(event_lines) - _TEXT_EVENTS} more")
+    return "\n".join(lines) + "\n"
