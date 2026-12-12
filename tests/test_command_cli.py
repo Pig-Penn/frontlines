@@ -87,12 +87,18 @@ def test_command_is_on_by_default_with_each_sides_own_spec(tmp_path, capsys, bui
     assert built == [(A, AGGRESSOR), (B, BALANCED)] + [(A, AGGRESSOR)] * 3 \
         + [(B, BALANCED)] * 3
     assert manifest["status"] == "finished"
+    appointed = 0
     for turn in range(1, manifest["latest_turn"] + 1):
         turn_file = run_dir.read_turn(turn)
-        assert turn_file["record"]["generals"] == {A: {}, B: {}}
-        assert turn_file["state"]["nations"][A]["generals"] == {}
-        # Scripted leaders give no rejected orders with command on.
+        assert set(turn_file["record"]["generals"]) == {A, B}
+        appointed += sum(1 for e in turn_file["record"]["events"]
+                         if e["type"] == "general_appointed")
+        # Scripted leaders and generals give no rejected orders with command on.
         assert turn_file["record"]["rejections"] == {A: [], B: []}
+        for entries in turn_file["record"]["generals"].values():
+            assert all(entry["rejections"] == [] for entry in entries.values())
+    # Scripted leaders with a staff appoint generals (17.11).
+    assert appointed > 0
     # The summary names the generals' spec.
     assert "ardenia  scripted:aggressor  generals scripted:aggressor  cost" in out
 
@@ -108,7 +114,8 @@ def test_a_side_without_generals(tmp_path, capsys, built):
     assert manifest["nations"][1]["generals"] == BALANCED
     assert built.count((A, AGGRESSOR)) == 1 and built.count((B, BALANCED)) == 4
     last = RunDir(tmp_path / "game").read_turn(manifest["latest_turn"])
-    assert last["record"]["generals"] == {A: {}, B: {}}
+    # Only the side with a staff has generals (its scripted leader appoints them).
+    assert sorted(last["record"]["generals"]) == [A, B] and last["record"]["generals"][A] == {}
     assert "generals" not in last["state"]["nations"][A]
 
 
@@ -265,7 +272,12 @@ def test_resume_keeps_the_command_settings_and_builds_the_same_generals(
     assert built == [(A, AGGRESSOR), (B, BALANCED)] + [(A, AGGRESSOR)] * 3 + [(B, claude)] * 3
     assert sorted(seen[0]["generals"]) == [A, B]
     assert all(len(objects) == 3 for objects in seen[0]["generals"].values())
-    assert run_dir.read_turn(5)["record"]["generals"] == {A: {}, B: {}}
+    # The scripted leaders appoint generals; each is played by an object of
+    # his nation's spec, built again on resume.
+    generals = run_dir.read_turn(5)["record"]["generals"]
+    assert sorted(generals) == [A, B]
+    assert all(entry["kind"] == "scripted" for entry in generals[A].values())
+    assert all(entry["kind"] == "claude" for entry in generals[B].values())
 
 
 def test_resume_of_a_run_without_command_passes_no_generals(tmp_path, capsys, monkeypatch):
