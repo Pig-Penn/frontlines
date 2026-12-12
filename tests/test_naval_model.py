@@ -129,7 +129,7 @@ def test_for_settings_strips_tech_and_navy_independently():
     # tech and navy in play there is nothing to strip.
     assert FULL.for_settings(replace(NAVYTECH, command=True, command_nations=(A,),
                                      adviser_nations=(A,), collapse=True,
-                                     peace=True)) is FULL
+                                     peace=True, designs=True)) is FULL
     tech_only = FULL.for_settings(replace(NAVYTECH, navy=False))
     assert written(tech_only) == PHASE5
     assert written(FULL.for_settings(replace(NAVYTECH, supply=False))) == PHASE5

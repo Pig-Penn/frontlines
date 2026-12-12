@@ -86,6 +86,19 @@ Phase 7 stage A (contracts 18.1, 18.2) adds collapse and structured peace:
   phase 6's turn files, byte for byte.
 - Four outcome types (``collapse``, ``mutual_collapse``, ``peace``,
   ``surrender``), the only ones that carry ``by``.
+
+Phase 7 stage B (contracts 19.1, 19.2) adds leader-designed units:
+
+- ``Settings.designs`` (written only when on; refused without the economy
+  and tech) and its six rules (``DESIGN_RULE_DEFAULTS``: whole numbers but
+  ``design_stat_mult``, each in its range), removed by ``Catalog.for_settings``
+  when designs are not in play, independently of every other group.
+- A unit or ship type id of the design form (``DESIGN_ID``, the pattern
+  ``designs.DESIGN_ID`` names) is refused in a catalog: those ids are a
+  nation's designs.
+- ``Design`` and ``NationState.designs`` (written as the nation's last key,
+  only when not None). A design's base is checked against a catalog only
+  where one is at hand (``designs.with_designs``): the state alone cannot.
 """
 
 from __future__ import annotations
@@ -218,6 +231,26 @@ PEACE_RULE_DEFAULTS = {
     "peace_earliest_turn": 10,
 }
 
+# Phase 7 stage B's rules (contracts 19.1): leader-designed units, removed by
+# ``Catalog.for_settings`` when designs are not in play.
+DESIGN_RULE_DEFAULTS = {
+    "design_cost": 20,
+    "design_max_live": 3,
+    "design_name_max_chars": 24,
+    "design_points_per_level": 1,
+    "design_speed_points": 4,
+    "design_stat_mult": 1.5,
+}
+# (minimum, maximum or None) of each; all whole numbers but design_stat_mult.
+_DESIGN_RULE_RANGES = {
+    "design_cost": (0, None),
+    "design_max_live": (1, None),
+    "design_name_max_chars": (1, 40),
+    "design_points_per_level": (0, None),
+    "design_speed_points": (0, None),
+    "design_stat_mult": (1, 3),
+}
+
 # The tech field the naval step's stage B adds (contracts 16.3). It goes with
 # the ships when navy is not in play.
 NAVAL_FIELD = "naval"
@@ -235,6 +268,9 @@ _GENERAL_ID = re.compile(r"g([0-9]+)")
 _DATE = re.compile(r"([0-9]{4})-([0-9]{2})")
 _ZONE_ID = re.compile(r"s[0-9]+")
 _HEX_COLOR = re.compile(r"#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})")
+# A design's id (contracts 19.3): ``<nation>_d<n>``, n from 1, fullmatch.
+# ``designs.DESIGN_ID`` is this pattern.
+DESIGN_ID = re.compile(r"(.+)_d([1-9][0-9]*)")
 
 
 # ---------------------------------------------------------------------------
@@ -1325,6 +1361,10 @@ class Catalog:
         """Whether this catalog holds the peace rule (18.1)."""
         return any(key in self.rules for key in PEACE_RULE_DEFAULTS)
 
+    def has_designs_content(self) -> bool:
+        """Whether this catalog holds the design rules (19.1)."""
+        return any(key in self.rules for key in DESIGN_RULE_DEFAULTS)
+
     def for_settings(self, settings: "Settings") -> "Catalog":
         """The catalog a game with these settings plays by (contracts 13.2,
         15.2, 17.1, 17.17). Without tech in play the phase 5 content is
@@ -1343,8 +1383,11 @@ class Catalog:
         no_adviser = not settings.adviser_nations and self.has_adviser_content()
         no_collapse = not settings.collapse and self.has_collapse_content()
         no_peace = not settings.peace and self.has_peace_content()
+        # designs.uses_designs, written out because designs.py imports this module.
+        no_designs = (not (settings.designs and settings.economy and settings.tech)
+                      and self.has_designs_content())
         if not (no_tech or no_navy or no_command or no_adviser
-                or no_collapse or no_peace):
+                or no_collapse or no_peace or no_designs):
             return self
         units = {uid: replace(unit, requires=dict(unit.requires),
                               terrain_attack=dict(unit.terrain_attack))
@@ -1387,6 +1430,9 @@ class Catalog:
         if no_peace:
             rules = {key: value for key, value in rules.items()
                      if key not in PEACE_RULE_DEFAULTS}
+        if no_designs:
+            rules = {key: value for key, value in rules.items()
+                     if key not in DESIGN_RULE_DEFAULTS}
         return Catalog(
             units=units,
             terrain={tid: replace(terrain) for tid, terrain in self.terrain.items()},
@@ -1424,6 +1470,8 @@ class Catalog:
             return COLLAPSE_RULE_DEFAULTS[key]
         if key in PEACE_RULE_DEFAULTS:
             return PEACE_RULE_DEFAULTS[key]
+        if key in DESIGN_RULE_DEFAULTS:
+            return DESIGN_RULE_DEFAULTS[key]
         raise KeyError(f"the catalog has no rule '{key}'")
 
     @classmethod
@@ -1496,6 +1544,18 @@ class Catalog:
             _int(rules["collapse_turns"], "rule 'collapse_turns'", 1)
         if "peace_earliest_turn" in rules:
             _int(rules["peace_earliest_turn"], "rule 'peace_earliest_turn'", 1)
+        for key, (low, high) in _DESIGN_RULE_RANGES.items():
+            if key not in rules:
+                continue
+            if key == "design_stat_mult":
+                _num(rules[key], f"rule '{key}'", low)
+            else:
+                _int(rules[key], f"rule '{key}'", low)
+            if high is not None and rules[key] > high:
+                raise ValueError(f"rule '{key}' must be at most {high}, got {rules[key]}")
+        for type_id in list(units) + list(_obj(data.get("ships", {}), "catalog ships")):
+            if isinstance(type_id, str) and DESIGN_ID.fullmatch(type_id):
+                raise ValueError(f"unit type id {type_id} is reserved for designs")
         raw_buildings = _obj(data.get("buildings", {}), "catalog buildings")
         buildings = {
             _str(bid, "building id"): BuildingType.from_dict(bid, record)
@@ -1570,6 +1630,7 @@ class Settings:
     adviser_paid: tuple[str, ...] = ()        # those whose adviser pays upkeep, sorted
     collapse: bool = False     # phase 7: a nation held to few regions loses
     peace: bool = False        # phase 7: offers of peace and surrender
+    designs: bool = False      # phase 7 stage B: leader-designed units
 
     def to_dict(self) -> dict:
         data = {
@@ -1618,6 +1679,8 @@ class Settings:
             data["collapse"] = True
         if self.peace:
             data["peace"] = True
+        if self.designs:                    # stage B (19.1)
+            data["designs"] = True
         return data
 
     @classmethod
@@ -1712,6 +1775,10 @@ class Settings:
             settings.collapse = _bool(data["collapse"], "settings collapse")
         if "peace" in data:
             settings.peace = _bool(data["peace"], "settings peace")
+        if "designs" in data:
+            settings.designs = _bool(data["designs"], "settings designs")
+        if settings.designs and not (settings.economy and settings.tech):
+            raise ValueError("designs needs the economy and tech")
         return settings
 
 
@@ -1946,6 +2013,89 @@ class TechState:
 
 
 @dataclass
+class Design:
+    """A unit type a nation made (contracts 19.2): a variant of ``base``, a
+    unit type of the catalog, with these stats; everything else is the
+    base's (``designs.unit_type``)."""
+    name: str
+    base: str                       # a unit type id of the catalog (never a ship, never a design)
+    attack: int
+    defense: int
+    speed: int                      # 1 or 2
+    max_strength: int
+    cost: int                       # production points per unit built
+    turn: int                       # the turn in which it was made
+    retired: int | None = None      # the turn in which it was retired
+
+    def to_dict(self) -> dict:
+        """Fields sorted, as the turn file writes them; ``retired`` always."""
+        return {"attack": self.attack, "base": self.base, "cost": self.cost,
+                "defense": self.defense, "max_strength": self.max_strength,
+                "name": self.name, "retired": self.retired, "speed": self.speed,
+                "turn": self.turn}
+
+    @classmethod
+    def from_dict(cls, data: dict, what: str = "design") -> "Design":
+        """Read one design. The caps are not re-checked (a catalog edit must
+        not make an old run unreadable); nor is the base against a catalog,
+        which the state does not hold: ``designs.with_designs`` refuses a base
+        its catalog lacks."""
+        data = _obj(data, what)
+        for key in ("attack", "base", "cost", "defense", "max_strength", "name",
+                    "retired", "speed", "turn"):
+            _get(data, key, what)
+        base = _str(data["base"], f"{what} base")
+        if DESIGN_ID.fullmatch(base):
+            raise ValueError(f"{what} base must be a unit type of the catalog, not a "
+                             f"design, got {base!r}")
+        speed = _int(data["speed"], f"{what} speed", 1)
+        if speed not in (1, 2):
+            raise ValueError(f"{what} speed must be 1 or 2, got {speed}")
+        turn = _int(data["turn"], f"{what} turn", 0)
+        retired = None if data["retired"] is None else _int(
+            data["retired"], f"{what} retired", 0)
+        if retired is not None and retired < turn:
+            raise ValueError(f"{what} was retired in turn {retired}, before it was made "
+                             f"in turn {turn}")
+        return cls(
+            name=_str(data["name"], f"{what} name"),
+            base=base,
+            attack=_int(data["attack"], f"{what} attack", 1),
+            defense=_int(data["defense"], f"{what} defense", 1),
+            speed=speed,
+            max_strength=_int(data["max_strength"], f"{what} max_strength", 1),
+            cost=_int(data["cost"], f"{what} cost", 0),
+            turn=turn,
+            retired=retired,
+        )
+
+
+def design_sort_key(design_id: str) -> tuple[str, int]:
+    """A design id's nation and number: "ardenia_d12" -> ("ardenia", 12)
+    (``designs.by_number``)."""
+    match = DESIGN_ID.fullmatch(design_id) if isinstance(design_id, str) else None
+    if match is None:
+        raise ValueError(f"not a design id: {design_id!r} (expected '<nation>_d' and a number)")
+    return match.group(1), int(match.group(2))
+
+
+def _designs_from(raw: object, what: str, nation_id: str | None) -> dict[str, Design] | None:
+    """A nation state's ``designs``: None when absent or null, otherwise the
+    designs by number. Each id is ``<nation_id>_d<n>`` (any nation when
+    ``nation_id`` is None)."""
+    if raw is None:
+        return None
+    raw = _obj(raw, f"{what} designs")
+    for design_id in raw:
+        owner, _ = design_sort_key(design_id)
+        if nation_id is not None and owner != nation_id:
+            raise ValueError(
+                f"{what} has the design id {design_id!r}, which is not {nation_id}_d<n>")
+    return {design_id: Design.from_dict(raw[design_id], f"{what} design '{design_id}'")
+            for design_id in sorted(raw, key=design_sort_key)}
+
+
+@dataclass
 class NationState:
     production_points: int
     income: int = 0
@@ -1959,6 +2109,7 @@ class NationState:
     research: dict[str, int] | None = None      # standing allocation; None when not in play
     generals: dict[str, General] | None = None   # phase 6: None when the nation has no staff
     adviser: Adviser | None = None     # stage B: None when the nation has no adviser now
+    designs: dict[str, Design] | None = None    # designs on: id -> design, retired ones kept
 
     def copy(self) -> "NationState":
         return replace(
@@ -1968,7 +2119,9 @@ class NationState:
             research=None if self.research is None else dict(self.research),
             generals=(None if self.generals is None
                       else {gid: replace(general) for gid, general in self.generals.items()}),
-            adviser=None if self.adviser is None else replace(self.adviser))
+            adviser=None if self.adviser is None else replace(self.adviser),
+            designs=(None if self.designs is None
+                     else {did: replace(design) for did, design in self.designs.items()}))
 
     def to_dict(self) -> dict:
         data = {"production_points": self.production_points, "income": self.income}
@@ -1992,10 +2145,17 @@ class NationState:
         # Written only while the nation has an adviser (17.18).
         if self.adviser is not None:
             data["adviser"] = self.adviser.to_dict()
+        # Phase 7 stage B (19.2): the last key, only with designs in play.
+        if self.designs is not None:
+            data["designs"] = {
+                did: self.designs[did].to_dict()
+                for did in sorted(self.designs, key=design_sort_key)}
         return data
 
     @classmethod
-    def from_dict(cls, data: dict) -> "NationState":
+    def from_dict(cls, data: dict, nation_id: str | None = None) -> "NationState":
+        """``nation_id`` (the key the state holds it under) checks the ids
+        of its designs; without it any nation's design id is read."""
         what = "nation state"
         data = _obj(data, what)
         return cls(
@@ -2023,6 +2183,7 @@ class NationState:
             generals=_generals_from(data.get("generals"), what),
             adviser=(None if data.get("adviser") is None
                      else Adviser.from_dict(data["adviser"], f"{what} adviser")),
+            designs=_designs_from(data.get("designs"), what, nation_id),
         )
 
 
@@ -2291,7 +2452,7 @@ class GameState:
                 _str(zone_id, "state sea_control zone"):
                     _str(raw_control[zone_id], f"state sea_control '{zone_id}'")
                 for zone_id in sorted(raw_control)}
-        nations = {nid: NationState.from_dict(record)
+        nations = {nid: NationState.from_dict(record, nid)
                    for nid, record in raw_nations.items()}
         for unit in units.values():
             if unit.general is None:

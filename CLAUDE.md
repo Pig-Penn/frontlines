@@ -80,6 +80,7 @@ frontlines/            Python package, run as `python -m frontlines`
   naval.py             ports, control of the sea, matching landings to transports (naval step)
   command.py           generals and the adviser: names, areas, who is paid and called (phase 6)
   endings.py           collapse and structured peace: limits, clocks, agreements (phase 7)
+  designs.py           leader-designed units: points, caps, the merged catalog (phase 7)
   briefing.py          what a leader is told each turn
   engine/              turn resolution: resolve.py, naval_phase.py, movement.py, combat.py
   leaders/             base.py (interface), scripted.py, claude.py, local.py (Ollama),

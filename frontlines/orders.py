@@ -172,6 +172,23 @@ Phase 7 stage A (collapse and structured peace, contracts 18.4):
   off a ``peace`` key other than nothing is rejected. Generals and advisers
   never send one; ``schema_for`` adds the property only to a leader's schema
   when the static has ``peace``.
+
+Phase 7 stage B (leader-designed units, contracts 19.4):
+
+- ``validate_orders`` merges the catalog with the state's designs once
+  (``designs.with_designs``): every lookup by a type reads the merged one, the
+  list of types in an unknown-type reason the un-merged one plus the nation's
+  own designs in use.
+- ``retire_design`` and then ``design`` are checked after the command items
+  and the upkeep, directly before the builds; the design's fee is taken from
+  the points the builds then see. A design is built by its id from the turn
+  after it was made; a retired design, this turn's new id, a design's name
+  and another nation's design id are each refused with their own reason.
+- Choice where 19.4 is silent: a design retired by this turn's
+  ``retire_design`` counts as retired for this turn's builds, as the engine
+  retires it before the builds.
+- ``schema_for`` adds ``design`` and ``retire_design`` directly before
+  ``builds`` when the static has ``designs``.
 """
 
 from __future__ import annotations
@@ -190,9 +207,18 @@ from .command import (
     has_staff,
     upkeep as command_upkeep,
 )
+from .designs import (
+    by_number,
+    check as check_design,
+    live as live_designs,
+    next_design_id,
+    uses_designs,
+    with_designs,
+)
 from .endings import normalize_peace
 from .model import (
     Catalog,
+    Design,
     GameMap,
     GameState,
     Settings,
@@ -232,6 +258,7 @@ NO_NAVY_REASON = "there is no navy in this game"
 NO_COMMAND_REASON = "you have no generals in this game"
 NO_PEACE_REASON = "there is no peace in this game; the peace order was ignored"
 NO_OFFER_REASON = "there is no enemy offer to accept; the peace order was ignored"
+NO_DESIGNS_REASON = "there are no designs in this game"
 BAD_PEACE = object()          # normalize_peace refused the value
 
 
@@ -263,6 +290,8 @@ class ValidOrders:
     landings: dict[str, Landing] = field(default_factory=dict)       # naval: unit id -> (target, ship id, zone)
     command: list["CommandItem"] = field(default_factory=list)       # phase 6: accepted items, in order
     peace: str | None = None                                         # phase 7: "offer_peace" | "offer_surrender" | "accept"
+    design: Design | None = None          # stage B: the accepted design, priced
+    retire_design: str | None = None      # stage B: the id of an own design to retire
 
 
 @dataclass
@@ -625,6 +654,42 @@ def _with_peace(base: dict) -> dict:
     return schema
 
 
+_DESIGN_PROPERTY: dict = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {"name": {"type": "string"}, "base": {"type": "string"},
+                       "attack": {"type": "integer"}, "defense": {"type": "integer"},
+                       "speed": {"type": "integer"}, "max_strength": {"type": "integer"}},
+        "required": ["name", "base", "attack", "defense", "speed", "max_strength"],
+        "additionalProperties": False,
+    },
+}
+_RETIRE_DESIGN_PROPERTY: dict = {"type": "string"}
+
+_DESIGNS_SCHEMAS: dict[tuple, dict] = {}
+
+
+def _with_designs(base: dict) -> dict:
+    """``base`` with the ``design`` and ``retire_design`` properties inserted
+    directly before ``builds`` and required there (contracts 19.4)."""
+    schema = copy.deepcopy(base)
+    properties = {}
+    for key, prop in schema["properties"].items():
+        if key == "builds":
+            properties["design"] = copy.deepcopy(_DESIGN_PROPERTY)
+            properties["retire_design"] = copy.deepcopy(_RETIRE_DESIGN_PROPERTY)
+        properties[key] = prop
+    schema["properties"] = properties
+    required = []
+    for key in schema["required"]:
+        if key == "builds":
+            required += ["design", "retire_design"]
+        required.append(key)
+    schema["required"] = required
+    return schema
+
+
 def schema_for(static: object) -> dict:
     """The JSON schema of what the reader of a briefing whose ``static`` dict
     this is must send (contracts 17.6, 17.22). A general's static gives
@@ -656,7 +721,13 @@ def schema_for(static: object) -> dict:
         key = (flags, "command" in static, "adviser" in static)
         if key not in _PEACE_SCHEMAS:
             _PEACE_SCHEMAS[key] = _with_peace(base)
-        return _PEACE_SCHEMAS[key]
+        base = _PEACE_SCHEMAS[key]
+    if "designs" in static:
+        # Stage B (19.4): after the command and peace insertions.
+        key = (flags, "command" in static, "adviser" in static, "peace" in static)
+        if key not in _DESIGNS_SCHEMAS:
+            _DESIGNS_SCHEMAS[key] = _with_designs(base)
+        base = _DESIGNS_SCHEMAS[key]
     return base
 
 
@@ -777,7 +848,8 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                     raw: object) -> tuple[ValidOrders, list[dict]]:
     """Check one nation's orders. Returns the accepted orders and the
     rejections, in the order the bad items appeared."""
-    catalog = catalog.for_settings(settings)       # contracts 13.2
+    plain = catalog.for_settings(settings)         # contracts 13.2
+    catalog = with_designs(plain, state)           # stage B (19.3): lookups by type
     valid = ValidOrders()
     rejections: list[dict] = []
     if raw is None:
@@ -905,13 +977,33 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                            fog=bool(settings.fog))
     valid.fleet = {sid: ships[sid] for sid in sorted(ships, key=ship_sort_key)}
 
+    # Stage B (19.4): a retirement, then a design, on what the upkeep left;
+    # the fee is taken before the builds see the points.
+    valid.retire_design = _check_retire(state, settings, nation_id,
+                                        raw.get("retire_design"), reject)
+    valid.design = _check_design(paying, plain, settings, nation_id, raw.get("design"),
+                                 valid.retire_design, reject)
+    if valid.design is not None:
+        fee = int(plain.rule("design_cost"))
+        if fee > 0:
+            nation = paying.nations[nation_id]
+            paying = replace(paying, nations={
+                **paying.nations,
+                nation_id: replace(nation, production_points=nation.production_points - fee)})
+    own = state.nations[nation_id].designs if nation_id in state.nations else None
+    build_designs = None
+    if own is not None:
+        build_designs = {
+            "own": own, "plain": plain, "retiring": valid.retire_design,
+            "new": (next_design_id(nation_id, own) if valid.design is not None else None)}
+
     resources = uses_resources(game_map, settings)    # stage B: oil and steel
     # Stage C: the regions cut off from the capital in the state given.
     pocket = (frozenset(cut_off(state, game_map, nation_id, catalog))
               if uses_supply(settings) else frozenset())
     for item in builds or []:
         _check_build(paying, game_map, catalog, settings, nation_id, item,
-                     valid.builds, reject, resources, pocket)
+                     valid.builds, reject, resources, pocket, build_designs)
 
     # Recon after builds: each mission is paid from the points they left.
     for item in recon or []:
@@ -1125,7 +1217,12 @@ def _check_build(state: GameState, game_map: GameMap, catalog: Catalog,
                  settings: Settings, nation_id: str, item: object,
                  accepted: list[tuple[str, str]], reject,
                  resources: bool = False,
-                 pocket: frozenset[str] = frozenset()) -> None:
+                 pocket: frozenset[str] = frozenset(),
+                 designs: dict | None = None) -> None:
+    """One build item. ``catalog`` is the merged one (19.3). ``designs``
+    (designs in play): ``{"own": the nation's designs, "plain": the
+    un-merged catalog, "retiring": this turn's retired id or None, "new":
+    the id this turn's design will get or None}``."""
     if not isinstance(item, dict):
         reject({"builds": [_echo(item)]}, "each build must be an object with unit_type, region "
                             f"and count, got {_kind(item)}")
@@ -1139,10 +1236,31 @@ def _check_build(state: GameState, game_map: GameMap, catalog: Catalog,
                 "count": _echo(count)}
 
     kind = catalog.buildable(unit_type) if isinstance(unit_type, str) else None
+    plain = designs["plain"] if designs is not None else catalog
+    own = designs["own"] if designs is not None else {}
+    if kind is not None and unit_type not in plain.units and unit_type not in plain.ships:
+        # A design (stage B, 19.4): only an own one in use.
+        if unit_type not in own:
+            kind = None
+        elif own[unit_type].retired is not None or unit_type == designs["retiring"]:
+            reject(narrowed(raw_count), f"{unit_type} is retired; it can no longer be built")
+            return
     if kind is None:
-        types = ", ".join(sorted(catalog.units))
-        if catalog.ships:
-            types += f"; the ships are {', '.join(sorted(catalog.ships))}"
+        if designs is not None and isinstance(unit_type, str):
+            if unit_type == designs["new"]:
+                reject(narrowed(raw_count), f"{unit_type} is the design you make this "
+                                            "turn; build it from next turn")
+                return
+            folded = unit_type.strip().casefold()
+            for key in sorted(own, key=by_number):
+                if own[key].name.casefold() == folded:
+                    reject(narrowed(raw_count), f"{_show(unit_type)} is the name of your "
+                                                f"design {key}; build it by its id")
+                    return
+        in_use = [key for key in live_designs(own) if key != (designs or {}).get("retiring")]
+        types = ", ".join(sorted(list(plain.units) + in_use))
+        if plain.ships:
+            types += f"; the ships are {', '.join(sorted(plain.ships))}"
         reject(narrowed(raw_count),
                f"{_show(unit_type)} is not a unit type; the types are {types}")
         return
@@ -1480,6 +1598,89 @@ def _check_peace(state: GameState, catalog: Catalog, settings: Settings,
     return peace
 
 
+def _nothing(value: object, empty_list: bool) -> bool:
+    """Whether ``value`` means "no design" / "retire nothing" (19.4)."""
+    if value is None or (empty_list and isinstance(value, list) and not value):
+        return True
+    return isinstance(value, str) and value.strip().lower() in ("", "none")
+
+
+def _check_retire(state: GameState, settings: Settings, nation_id: str,
+                  value: object, reject) -> str | None:
+    """The ``retire_design`` key (contracts 19.4): the id of an own design in
+    use, or None."""
+    if _nothing(value, empty_list=False):
+        return None
+    shown = {"retire_design": _echo(value)}
+    nation = state.nations.get(nation_id)
+    if not uses_designs(settings) or nation is None or nation.designs is None:
+        reject(shown, f"{NO_DESIGNS_REASON}; retire_design was ignored")
+        return None
+    if not isinstance(value, str):
+        reject(shown, 'retire_design must be "none" or the id of one of your designs; '
+                      "it was ignored")
+        return None
+    folded = value.strip().casefold()
+    found = None
+    for key in sorted(nation.designs, key=by_number):
+        if key.casefold() == folded or nation.designs[key].name.casefold() == folded:
+            found = key
+            break
+    if found is None:
+        reject(shown, f"{_show(value)} is not one of your designs; retire_design was ignored")
+        return None
+    if nation.designs[found].retired is not None:
+        reject(shown, f"{found} is already retired")
+        return None
+    return found
+
+
+def _check_design(state: GameState, catalog: Catalog, settings: Settings,
+                  nation_id: str, value: object, retiring: str | None,
+                  reject) -> Design | None:
+    """The ``design`` key (contracts 19.4) on ``state`` (the points the upkeep
+    left) and the un-merged ``catalog``: the accepted design, priced, or None."""
+    if _nothing(value, empty_list=True):
+        return None
+    nation = state.nations.get(nation_id)
+    if not uses_designs(settings) or nation is None or nation.designs is None:
+        reject({"design": _echo(value)}, f"{NO_DESIGNS_REASON}; the design was ignored")
+        return None
+    if isinstance(value, dict):
+        value = [value]
+    if not isinstance(value, list):
+        reject({"design": _echo(value)},
+               "design must be a list holding one design, or []; it was ignored")
+        return None
+    item = value[0]
+    accepted = None
+    if not isinstance(item, dict):
+        reject({"design": _echo(item)},
+               "a design must be an object with name, base, attack, defense, speed and "
+               "max_strength; it was ignored")
+    else:
+        try:
+            design = check_design(catalog, state, nation_id, item)
+        except ValueError as exc:
+            reject({"design": _echo(item)}, str(exc))
+        else:
+            in_use = len([key for key in live_designs(nation.designs) if key != retiring])
+            most = int(catalog.rule("design_max_live"))
+            fee = int(catalog.rule("design_cost"))
+            if in_use >= most:
+                reject({"design": _echo(item)},
+                       f"you have {in_use} designs in use, the most; retire one first")
+            elif nation.production_points < fee:
+                reject({"design": _echo(item)},
+                       f"not enough production points: a design costs {fee}, you have "
+                       f"{max(0, nation.production_points)}")
+            else:
+                accepted = design
+    for extra in value[1:]:
+        reject({"design": _echo(extra)}, "one design a turn; this one was ignored")
+    return accepted
+
+
 def _check_message(settings: Settings, message: object, reject) -> str | None:
     if message is None:
         return None
@@ -1693,7 +1894,7 @@ def validate_general_orders(state: GameState, game_map: GameMap, catalog: Catalo
     nation = state.nations.get(nation_id)
     if nation is None or not nation.generals or general_id not in nation.generals:
         raise ValueError(f"'{nation_id}' has no general '{general_id}' in this state")
-    catalog = catalog.for_settings(settings)
+    catalog = with_designs(catalog.for_settings(settings), state)    # stage B (19.3)
     valid = GeneralOrders()
     rejections: list[dict] = []
     if raw is None:

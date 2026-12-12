@@ -227,6 +227,20 @@ when its setting is on; with both off every step is exactly as before:
   ``peace_offered`` for each new one, and the turn runs as before.
 - Step 6a: the collapse clocks and the quiet count; 6b the capitals; 6c a
   collapse (when 6b ended nothing); 6d the era end.
+
+Leader-designed units (phase 7 stage B, contracts 19.5), only with designs in
+play; with them off every step is exactly as before:
+
+- ``settings.designs`` and each nation's ``designs`` must agree
+  (``ValueError``). The catalog is merged with the input state's designs once
+  (``designs.with_designs``): every later step reads a design's unit by its
+  type there, retired designs included. No unit of a design made this turn
+  exists before the next turn, so the input state's merge is enough.
+- Step 1, per nation, after ``research_set`` and before the builds: the
+  retirement (``design_retired``) and then the design (the fee paid,
+  ``design_made``). A design or retirement validation would refuse raises,
+  and so does a build of a retired design, of this turn's design or of
+  another nation's.
 """
 
 from __future__ import annotations
@@ -246,6 +260,13 @@ from frontlines.command import (
     units_of as general_units,
     upkeep,
     uses_command,
+)
+from frontlines.designs import (
+    check as check_design,
+    live as live_designs,
+    next_design_id,
+    uses_designs,
+    with_designs,
 )
 from frontlines.engine.movement import run_movement_phase
 from frontlines.engine.naval_phase import run_naval_phase
@@ -393,6 +414,16 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
         raise ValueError(
             f"the settings have peace {'on' if settings.peace else 'off'} but the "
             f"state says otherwise")
+    designs_on = uses_designs(settings)
+    if settings.designs and not designs_on:
+        raise ValueError("the settings have designs on without the economy and tech")
+    for nation_id in sorted(state.nations):
+        if (state.nations[nation_id].designs is not None) != designs_on:
+            raise ValueError(
+                f"the settings have designs {'on' if designs_on else 'off'} but the "
+                f"state's nations say otherwise")
+    plain = catalog
+    catalog = with_designs(plain, state)       # stage B (19.3): lookups by type
     peace = _peace_values(state, catalog, settings, orders)
     general_orders = general_orders or {}
     if general_orders and not command_on:
@@ -457,7 +488,8 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
                    "turn": state.turn + 1, "advised": advised,
                    "adviser_due": adviser_due}
     landings = _apply_orders(new, game_map, catalog, settings, orders, events,  # step 1
-                             resources, start_cut, tech_on, seen=state, command=command)
+                             resources, start_cut, tech_on, seen=state, command=command,
+                             plain=plain)
     if economy:
         _rail_moves(new, game_map, catalog, events)                   # rail (10.6)
     rng = rng_for(settings.seed, state.turn + 1, "movement")
@@ -560,13 +592,17 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                   start_cut: dict[str, set[str]] | None = None,
                   tech_on: bool = False,
                   seen: GameState | None = None,
-                  command: dict | None = None) -> dict[str, Landing]:
+                  command: dict | None = None,
+                  plain: Catalog | None = None) -> dict[str, Landing]:
     """Step 1. ``seen`` is the input state, the one the leaders saw; with navy
     in play ports and landings are judged on it. ``command`` (command in
     play): ``{"called", "due", "orders", "turn", "advised", "adviser_due"}``.
+    ``catalog`` is merged with ``seen``'s designs, ``plain`` (stage B) the
+    un-merged one (``catalog`` when not given).
     Returns every nation's
     landings together, as ``run_naval_phase`` takes them."""
     seen = seen if seen is not None else state
+    plain = plain if plain is not None else catalog
     landings: dict[str, Landing] = {}
     start_cut = start_cut or {}
     bombed_dead: set[str] = set()      # units a bombing destroyed earlier this step
@@ -638,6 +674,9 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
             events.append({"type": "research_set", "nation": nation_id,
                            "research": dict(allocation)})
 
+        # Stage B (19.5): retire, then design, before the builds.
+        _apply_designs(state, seen, plain, settings, nation_id, valid, events)
+
         # Builds: paid in full now, one queue item and one event per unit.
         # With the economy on a unit also costs its men (contracts 10.6).
         nation = state.nations[nation_id]
@@ -645,6 +684,16 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
             kind = catalog.buildable(unit_type)
             if kind is None:
                 raise ValueError(f"build of unknown unit type '{unit_type}'")
+            if unit_type not in plain.units and unit_type not in plain.ships:
+                # A design (19.4): an own one, not retired (this turn included).
+                own = nation.designs or {}
+                if unit_type not in own:
+                    raise ValueError(
+                        f"'{nation_id}' ordered a {unit_type}, which is not one of its "
+                        f"designs")
+                if own[unit_type].retired is not None:
+                    raise ValueError(
+                        f"'{nation_id}' ordered a {unit_type}, which is retired")
             is_ship = unit_type in catalog.ships
             if is_ship and (seen.owners.get(region_id) != nation_id
                             or not has_port(seen, region_id)):
@@ -705,6 +754,58 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
         if tech_on:
             _spend_research(state, catalog, nation_id, events)
     return landings
+
+
+def _apply_designs(state: GameState, seen: GameState, catalog: Catalog,
+                   settings: Settings, nation_id: str, valid: ValidOrders,
+                   events: list[dict]) -> None:
+    """Stage B (19.5): the retirement and then the design of one nation's
+    orders, on ``state``; ``catalog`` is the un-merged one. Raises for
+    anything validation refuses (19.4), judged as it judges: the design on
+    ``seen``'s levels, names and stats, the live count after the retirement,
+    the fee on the points left now (after the upkeep)."""
+    retiring = valid.retire_design
+    design = valid.design
+    if retiring is None and design is None:
+        return
+    nation = state.nations[nation_id]
+    if not uses_designs(settings) or nation.designs is None:
+        raise ValueError(f"'{nation_id}' gave a design order in a game without designs")
+    new_turn = seen.turn + 1
+    if retiring is not None:
+        if retiring not in nation.designs:
+            raise ValueError(f"'{nation_id}' retired '{retiring}', which is not one of "
+                             f"its designs")
+        if nation.designs[retiring].retired is not None:
+            raise ValueError(f"'{nation_id}' retired '{retiring}', which is already retired")
+        nation.designs[retiring].retired = new_turn
+        events.append({"type": "design_retired", "nation": nation_id, "design": retiring})
+    if design is None:
+        return
+    raw = {"name": design.name, "base": design.base, "attack": design.attack,
+           "defense": design.defense, "speed": design.speed,
+           "max_strength": design.max_strength}
+    try:
+        checked = check_design(catalog, seen, nation_id, raw)
+    except ValueError as exc:
+        raise ValueError(f"'{nation_id}' gave a design validation refuses: {exc}") from None
+    if checked != design:
+        raise ValueError(f"'{nation_id}' gave the design {design!r}, which validation "
+                         f"prices as {checked!r}")
+    if len(live_designs(nation.designs)) >= int(catalog.rule("design_max_live")):
+        raise ValueError(f"'{nation_id}' made a design with "
+                         f"{len(live_designs(nation.designs))} in use, the most")
+    fee = int(catalog.rule("design_cost"))
+    if fee > nation.production_points:
+        raise ValueError(f"'{nation_id}' cannot pay {fee} for a design: it has "
+                         f"{nation.production_points} production points")
+    nation.production_points -= fee
+    key = next_design_id(nation_id, nation.designs)
+    nation.designs[key] = copy.copy(design)
+    events.append({"type": "design_made", "nation": nation_id, "design": key,
+                   "name": design.name, "base": design.base, "attack": design.attack,
+                   "defense": design.defense, "speed": design.speed,
+                   "max_strength": design.max_strength, "cost": design.cost, "fee": fee})
 
 
 def _pay_upkeep(state: GameState, seen: GameState, catalog: Catalog, settings: Settings,

@@ -82,12 +82,25 @@ no unit's sight or recon radius covers it from elsewhere, and a recon aimed at
 it shows it alone. A ``battle`` event's ``bombard`` is never read here, so the
 shells reveal nothing of the ships' zone; the briefing shows it with the
 battle. The ``income`` event is not read either.
+
+Phase 7 stage B (contracts 19.6): ``update_beliefs`` reads the catalog merged
+with the new state's designs (``designs.with_designs``), so a design unit's
+sight and its base's ``requires`` (for ``enemy_tech_min``) are read as for any
+type. With fog on and designs in play each nation's beliefs gain
+``enemy_designs``, after the other keys: ``[{"id", "name", "base", "attack",
+"defense", "speed", "max_strength", "seen_turn"}]`` by number, an enemy design
+added the first time a unit of its type is in ``enemy_units`` with
+``seen_turn`` the state's turn, its stats the design's, and kept for the rest
+of the game with its first ``seen_turn`` (memory or not; whether the enemy
+retired it is not known). An earlier entry that cannot be read (not an object,
+no design id, no whole-number ``seen_turn``) is dropped.
 """
 
 from __future__ import annotations
 
 import copy
 
+from .designs import by_number, is_design_id, uses_designs, with_designs
 from .model import Catalog, GameMap, GameState, Settings, ship_sort_key, unit_sort_key
 from .naval import port_zones, uses_navy
 from .tech import uses_tech
@@ -240,7 +253,7 @@ def update_beliefs(prev: dict | None, state: GameState, game_map: GameMap,
     (``[]`` for turn 0). Returns ``{}`` when ``settings.fog`` is false."""
     if not settings.fog:
         return {}
-    catalog = catalog.for_settings(settings)     # contracts 13.2
+    catalog = with_designs(catalog.for_settings(settings), state)   # 13.2, 19.3
     prev = prev if isinstance(prev, dict) else {}
     events = events if isinstance(events, list) else []
     memory = int(catalog.rule("memory_turns"))
@@ -306,7 +319,45 @@ def update_beliefs(prev: dict | None, state: GameState, game_map: GameMap,
             beliefs[nation_id]["visible_zones"] = sorted(zones)
             beliefs[nation_id]["enemy_ships"] = _ship_beliefs(
                 previous, state, nation_id, zones, events, memory)
+        if uses_designs(settings):
+            previous = prev.get(nation_id)
+            previous = previous.get("enemy_designs") if isinstance(previous, dict) else None
+            beliefs[nation_id]["enemy_designs"] = _design_beliefs(
+                previous, state, nation_id, beliefs[nation_id]["enemy_units"])
     return beliefs
+
+
+def _design_beliefs(previous: object, state: GameState, nation_id: str,
+                    enemy_units: list[dict]) -> list[dict]:
+    """``beliefs[nation]["enemy_designs"]`` (contracts 19.6): the earlier
+    entries as they were, plus each enemy design a unit of which is seen now
+    for the first time."""
+    known: dict[str, dict] = {}
+    for entry in previous if isinstance(previous, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        seen_turn = entry.get("seen_turn")
+        if (not is_design_id(entry.get("id")) or isinstance(seen_turn, bool)
+                or not isinstance(seen_turn, int) or entry["id"] in known):
+            continue
+        known[entry["id"]] = copy.deepcopy(entry)
+    for unit in enemy_units:
+        type_id = unit.get("type")
+        if unit.get("seen_turn") != state.turn or type_id in known:
+            continue
+        for other in sorted(state.nations):
+            designs = state.nations[other].designs
+            if other == nation_id or not designs or type_id not in designs:
+                continue
+            design = designs[type_id]
+            known[type_id] = {
+                "id": type_id, "name": design.name, "base": design.base,
+                "attack": design.attack, "defense": design.defense,
+                "speed": design.speed, "max_strength": design.max_strength,
+                "seen_turn": state.turn,
+            }
+            break
+    return [known[key] for key in sorted(known, key=by_number)]
 
 
 def _ship_beliefs(previous: object, state: GameState, nation_id: str, zones: set[str],

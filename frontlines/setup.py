@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .command import has_staff
+from .designs import uses_designs
 from .model import (
     Catalog,
     GameMap,
@@ -111,6 +112,11 @@ def initial_state(game_map: GameMap, catalog: Catalog, settings: Settings) -> Ga
     if settings.peace:
         state.quiet_turns = 0
         state.peace_offers = {}
+    if uses_designs(settings):
+        # Phase 7 stage B (contracts 19.2): no design yet. The starting armies
+        # below read the un-merged catalog: there is no design at turn 0.
+        for nation_id in sorted(state.nations):
+            state.nations[nation_id].designs = {}
 
     if game_map.starting_units is not None:
         _deploy_listed(state, game_map, catalog, settings)

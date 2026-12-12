@@ -7825,3 +7825,16 @@ suite and fixed points 1 and 2 before it reports.
     emulation, so crossings will rise. B6 counts them; nothing fails at a
     crossing (Ollama takes 32,768), and the lever, if the owner minds, is a
     shorter DESIGNS part, not the rules.
+
+### 19.15 Decisions made while building stage B
+
+**B1 (settings, state, `designs.py`, validation, engine, fog):**
+
+1. `Design.from_dict` and `GameState.from_dict` have no catalog, so they cannot refuse a base the catalog lacks or check a unit's type against the merged catalog: `from_dict` refuses a base of the design form, and `with_designs` raises for a base the catalog lacks. `NationState.from_dict` gained an optional `nation_id` so it can check `<nation>_d<n>`; `GameState.from_dict` passes it.
+2. A design retired by this turn's `retire_design` cannot be built this turn, in validation (`<id> is retired; it can no longer be built`) and in the engine, which retires before the builds.
+3. The engine raises for a build of any design that is not the nation's own (an enemy design, this turn's new id), and re-runs `designs.check` on the input state, raising unless the result is exactly the `Design` it was given.
+4. The live-count reason prints the actual count (`you have 3 designs in use, the most; retire one first`); the fee reason prints `max(0, left)`.
+5. `can_be_base` also refuses any id of the design form, so a merged catalog passed by mistake is safe. A name is checked as an id against the catalog's unit and ship ids and `DESIGN_ID`, ignoring case; with the navy off there are no ships, so a ship's name is then allowed.
+6. `designs.check` gives the not-an-object reason itself and checks a missing key first; it imports `orders._show` inside the function, to avoid an import cycle.
+7. `retire_design` matches the id as well as the name, ignoring case.
+8. Unit-type reads routed through the merged catalog: `orders.validate_orders` and `validate_general_orders` (merge once; `_check_build`, `_spent`), `engine/resolve.resolve_turn` (merge once; movement speed, `combat._power`, the builds, `requirement_unmet`, `unit_bonus`, both recoveries, `new_unit`), `fog.update_beliefs` (merge; sight, `_tech_minimums`). `tech.py`, `supply.py`, `naval.py` and `setup.py` needed no change. Hiding `design_made` and `design_retired` from the enemy under fog is the briefing's event filter (B2).

@@ -15,6 +15,7 @@ from frontlines.model import (
     COLLAPSE_RULE_DEFAULTS,
     COMMAND_RULE_DEFAULTS,
     PEACE_RULE_DEFAULTS,
+    DESIGN_RULE_DEFAULTS,
     Adviser,
     Catalog,
     GameState,
@@ -34,7 +35,8 @@ SHIPPED = (Path(__file__).resolve().parent.parent / "frontlines" / "data"
 FULL = load_default_catalog()
 EVERYTHING = Settings(seed=1, economy=True, supply=True, tech=True, navy=True)
 STAGE_A_GAME = replace(EVERYTHING, command=True, command_nations=(A, B))
-SEATED = replace(STAGE_A_GAME, adviser_nations=(A, B), collapse=True, peace=True)
+SEATED = replace(STAGE_A_GAME, adviser_nations=(A, B), collapse=True, peace=True,
+                 designs=True)       # phase 7 stage B's rules stay too
 
 ADVISED = Settings(seed=7, command=True, command_nations=(A, B), command_paid=(A, B),
                    adviser_nations=(A, B), adviser_paid=(A, B))
@@ -187,7 +189,8 @@ def test_the_stage_a_fixture_is_the_catalog_before_this_stage():
     assert not set(ADVISER_RULE_DEFAULTS) & set(data["rules"])
     assert set(COMMAND_RULE_DEFAULTS) <= set(data["rules"])
     shipped = FULL.to_dict()
-    for key in (*ADVISER_RULE_DEFAULTS, *COLLAPSE_RULE_DEFAULTS, *PEACE_RULE_DEFAULTS):
+    for key in (*ADVISER_RULE_DEFAULTS, *COLLAPSE_RULE_DEFAULTS, *PEACE_RULE_DEFAULTS,
+                *DESIGN_RULE_DEFAULTS):
         del shipped["rules"][key]          # phase 7's rules too
     assert shipped == data
 

@@ -95,7 +95,8 @@ def test_for_settings_strips_each_group_alone():
     only_collapse = FULL.for_settings(replace(EVERYTHING6, collapse=True))
     assert set(COLLAPSE_RULE_DEFAULTS) <= set(only_collapse.rules)
     assert not set(PEACE_RULE_DEFAULTS) & set(only_collapse.rules)
-    assert FULL.for_settings(replace(EVERYTHING6, collapse=True, peace=True)) is FULL
+    assert FULL.for_settings(replace(EVERYTHING6, collapse=True, peace=True,
+                                     designs=True)) is FULL
 
 
 def test_both_off_is_the_phase_6_catalog_byte_for_byte():
