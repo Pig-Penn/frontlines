@@ -609,6 +609,39 @@ Settled by the coordinator on the owner's instruction of 2026-12-12:
 3. **No term or truce yet.** Peace ends the game as a draw; stage B (designs) does not depend on it.
 4. **Stage A is built;** stage B (leader-designed units) comes next, from the fixed point `tools/endings/stagea_baseline.json`.
 
+### Phase 7 stage B findings
+
+Playtest of 2026-12-12 on the final code (73b6f9d): the 9 scripted pairs, 60 turns, the default game with both endings on, the wide set (1,080 games an arm). Each scripted strategy makes one design on turn 1, at its base's points so at its base's price, and builds it wherever it bought the base: the aggressor a 12/1 tank (`Assault tank`), the turtle a 1/7 infantry (`Fortress infantry`), balanced a 4/4 infantry.
+
+| | Designs off (= stage A) | Designs on (default) |
+|---|---|---|
+| Capital capture / collapse / surrender / peace / era end | 123 / 375 / 194 / 248 / 140 | 96 / 395 / 197 / 234 / 158 |
+| Decided | 692 | 688 |
+| Wins, aggressor / balanced (turtle 0) | 477 / 215 | 461 / 227 |
+| Median end of decided games | 21 | 21 |
+| Turns played | 30,281 | 30,677 |
+| Captures a game | 29.9 | 28.0 |
+| Land builds that are designs | 0 | 39.2% (aggressor 14.5%, balanced 46.2%, turtle 78.8%) |
+| Leader nation-turns over 16,384 tokens | 63 | 832 |
+
+0 rejected orders and 0 misses from every seat; turn files replay byte-identical under two `PYTHONHASHSEED` values, and games resumed the turn after a design was made match straight play. `--no-designs` is the stage A game byte for byte.
+
+- **Designs help the defender.** Captures fall by 1.9 a game (paired z −3.6) and capital captures by 22%; the turtle loses 15 fewer of its non-mirror games (0-308-172 against 0-323-157) and balanced wins 12 more, the aggressor 16 fewer. Games are no longer and no more decided. The turtle's 1/7 infantry, which it builds almost always, holds lines; the aggressor's 12/1 tank is a smaller share of what it builds (14.5% of its land builds): tanks are one type in its mix of tanks, artillery, cavalry and infantry.
+- **The enemy learns a design by meeting it:** 1,970 of 2,160 designs are seen, at a median turn 4, three turns after they were made (the turtle's within a turn, the aggressor's after seven). The fog fuzz found no briefing that showed a design before that, over 192,436 briefings.
+- **Every legal design works:** the fuzz made all 36,989 legal designs on 32 bases and levels, refused each step past a cap with the pinned reason, and played 180 games with 1,032 designs on 8 bases, 190 of them retired, with no engine error.
+- **Tokens:** the DESIGNS part and the two order keys add 397 tokens to every leader prompt (budget 400). In play the design sections are at most 87 tokens. Nation-turns past Ollama's 16,384 rise from 63 to 832 (1.4%), 645 of them on the fixed text alone: still fewer than the phase 6 game's 994, all in late, large wars, and Ollama then takes 32,768.
+- **Review** (fresh, given the code): no high-severity defect. Fixed: two whole-game tests that never counted the leaders' rejections (the same slip as a stage A test, also fixed), the viewer's log showing the other nation's design lines in a nation's own view, and an empty `retire_design` list now read as none. The reviewer grepped every unit-type lookup for the merged catalog, probed every validation row and ran its own fog fuzz.
+- **Not run:** any model leader. Whether a model designs well, reads the point rules, or names its designs sensibly waits for the owner's PC.
+
+### Phase 7 decisions
+
+Settled by the coordinator on the owner's instruction of 2026-12-12:
+
+1. **Keep designs on by default** with the pinned rules. They change the war modestly and in the defender's favour, and they give a model leader a real choice of doctrine to make and to be watched making.
+2. **Keep the DESIGNS text as pinned.** The context crossings it adds stay below phase 6's, land on scripted seats in the longest wars, and the lever, a shorter DESIGNS part, is there if a model game ever needs it.
+3. **Scripted designers stay simple:** one design at the base's points, never retired. They test the path end to end without pretending to be clever.
+4. **Phase 7 is built.** The build order is complete. The model checks of the plan's section 7 (peace, surrender and designs from `qwen3.5:9b` and Claude, Claude's strict schema with `peace`, `design` and `retire_design`) wait for the owner's PC.
+
 ## Status
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
@@ -621,7 +654,7 @@ Settled by the coordinator on the owner's instruction of 2026-12-12:
 - **The naval step is approved** (2026-12-08, all twelve defaults of [docs/naval-plan.md](docs/naval-plan.md)). Stage A (sea zones, ports, fleets, landings, supply by sea) is built, reviewed and playtested (contracts section 15, findings above). Stage B (islands, port income and blockade, shore bombardment, naval technology) is built, reviewed and playtested (contracts section 16, findings above), with the demo game `runs/naval-b-demo`. **The naval step is done** (2026-12-09): the owner gave the go-ahead and settled the four stage B decisions with the recommended options (above). Phase 6 (command) comes next.
 - **Phase 6 (command) is approved** (2026-12-12, all thirteen defaults of [docs/phase6-plan.md](docs/phase6-plan.md), settled by the coordinator on the owner's instruction). Stage A (generals and command points) and stage B (staff officers: one adviser a nation who writes a paper the leader reads next turn) are built, reviewed and playtested (contracts section 17, findings above). **Phase 6 is built** (2026-12-12), with one item open: no model general or adviser has played, because this session had no Ollama server and no Anthropic credentials. On the owner's PC the first runs are a 15-turn `qwen3.5:9b` mirror with command on, then a scripted leader with `qwen3.5:9b` generals and the reverse ([docs/phase6-plan.md](docs/phase6-plan.md), section 7).
 
-- **Phase 7 (endings and invention) is approved** (2026-12-12, all fifteen defaults of [docs/phase7-plan.md](docs/phase7-plan.md), settled by the coordinator on the owner's instruction): collapse and structured peace in stage A, leader-designed units in stage B. Stage A (collapse and structured peace) is built, reviewed and playtested (contracts section 18, findings above). Stage B (leader-designed units) is being pinned.
+- **Phase 7 (endings and invention) is approved** (2026-12-12, all fifteen defaults of [docs/phase7-plan.md](docs/phase7-plan.md), settled by the coordinator on the owner's instruction): collapse and structured peace in stage A, leader-designed units in stage B. Stage A (collapse and structured peace) and stage B (leader-designed units) are built, reviewed and playtested (contracts sections 18 and 19, findings above). **Phase 7 is built** (2026-12-12), and with it the build order. Open: no model leader has played the endings or designs, for want of an Ollama server and Anthropic credentials in this session; on the owner's PC the first runs are those of [docs/phase7-plan.md](docs/phase7-plan.md), section 7.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 

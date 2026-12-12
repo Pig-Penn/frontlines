@@ -11,13 +11,12 @@ reproduces section 0's numbers in every game, with 0 rejected orders, and the
 review found no high or medium defect. Its fixed point is
 `tools/endings/phase6_baseline.json` (`--no-collapse --no-peace`).
 
-**Handoff to stage B (designs).** Start from `tools/endings/stagea_baseline.json`,
-the default game at 479d6f0: `--no-designs` must reproduce it with
-`tools/command/baseline.py . tools/endings/stagea_baseline.json --no-designs`.
-The coordinator pins section 19 first (B1 to B6 below, models from the
-table), then builds. The stage A playtest tools are `tools/endings/` and the
-`+collapse` / `+peace` arms of `tools/command/play.py` (`batch.py --stage=e`);
-stage B adds a `+designs` arm the same way. Open for the owner's PC: section 7.
+**Stage B (designs) is built** (2026-12-12, contracts section 19, findings
+and decisions in `Project Brainstormings.md`): the plan's set gives the
+pinning's estimate exactly, the wide set has 0 rejected orders and no fog
+leak, and the review found no high defect. Its fixed point is
+`tools/endings/stagea_baseline.json` (`--no-designs`). **Phase 7 is built.**
+Open: the model checks of section 7, on the owner's PC.
 
 Phase 7 is build-order item 7: "collapse, structured peace, and later
 leader-designed units". The design doc's "How a war ends" names four endings:
