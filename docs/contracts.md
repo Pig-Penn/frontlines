@@ -7066,3 +7066,14 @@ Shorter wars more than pay for the new text: crossings fall from 994 to 69
 2. The manifest's settings keys are written sorted, as `catalog.json`'s are, so `collapse` and `peace` are not its last two keys.
 3. The turn line's `offers:` and `collapse:` parts follow `missed:` and `unpaid:`; `collapse:` lists clocks above 0 only. A peace with `by` null prints "offered by both"; a surrender always has `by`.
 4. `--no-collapse` and `--no-peace` combine with every other flag, `--no-command` included.
+
+**A2 (briefing and tools):**
+
+1. `situation["endings"]` is the last key `_situation_dict` writes, after `messages` and before the keys `_leader_parts` adds; 18.7 does not pin its place.
+2. `endings["clocks"]` lists every nation of the state, sorted. A hand-built state missing a value reads clock 0, quiet count 0 and offers `{}`.
+3. Clock lines use the plural helper ("you hold 1 region"); the quiet line always reads "turns", since it starts at 3.
+4. The ENDINGS block is not suppressed once the game is over; it follows the same rules as any other turn.
+5. The lapse line takes the enemy's name from the static, "the enemy" if it is missing; a `peace_lapsed` whose kind is not `surrender` reads "of peace".
+6. The `peace` recovery runs after the existing array and object leniency, so it applies to a swallowed orders object too; if that leniency raises, the orders come back raw and peace is not recovered (as `research`).
+7. Measured budgets: leader turn 1 adds 225 to 226 tokens (≤ 250); ENDINGS worst case 92 (≤ 100); both clocks at once 114, which no 30-region map can produce; adviser static 5,519 to 5,615 (≤ 5,700) and static plus situation 6,820 to 7,095 (≤ 7,300); generals' texts and dicts identical to phase 6.
+8. `tests/test_endings_briefing.py` pins a hash of every briefing of a 14-turn scripted game with both settings off, recorded from 7211a8a; it relies on 18.10's rule that scripted leaders add nothing with peace off.

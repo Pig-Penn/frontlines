@@ -328,6 +328,18 @@ his leader's situation dict with ``documents`` emptied; his static text is the
 leader's from GOAL to the map with a title and paragraph of his own and YOUR
 PAPER in place of ORDERS FORMAT, and his situation text is the leader's
 without YOUR DOCUMENTS and YOUR ADVISER, then YOUR TASK.
+
+Phase 7 stage A, collapse and structured peace (contracts 18.6, 18.7), each
+only with its setting on: the static gains ``collapse`` ({"limit", "turns"})
+and ``peace`` ({"earliest_turn"}) after its other keys, and its ``rules`` the
+collapse and peace rules; the situation gains ``endings`` (the clocks, the
+quiet count and the standing offers: public, so the same for both nations,
+fog on or off). The texts gain a GOAL sentence on collapse, a PEACE part
+before HOW A TURN IS RESOLVED, the ``peace`` key in ORDERS FORMAT, an ENDINGS
+block after the TURN line when one of its lines applies, and a LAST TURN line
+for each ``peace_lapsed`` (the only endings event shown there). A general's
+static drops both keys and the rules, so his texts are phase 6's; the adviser
+reads GOAL, PEACE and ENDINGS as his leader does.
 """
 
 from __future__ import annotations
@@ -342,13 +354,16 @@ from .command import adviser_called, adviser_pays, adviser_upkeep, has_adviser_s
 from .command import area as general_area
 from .command import has_staff, named_regions, payable, pays_upkeep, uses_command
 from .command import upkeep as command_upkeep
+from .endings import QUIET_SHOWN_FROM, collapse_limit
 from .fog import event_radius, recon_coverage, update_beliefs
 from .model import (
     ADVISER_RULE_DEFAULTS,
+    COLLAPSE_RULE_DEFAULTS,
     COMMAND_RULE_DEFAULTS,
     ECONOMY_RULE_DEFAULTS,
     NAVAL_FIELD,
     NAVAL_RULE_DEFAULTS,
+    PEACE_RULE_DEFAULTS,
     SUPPLY_RULE_DEFAULTS,
     TECH_RULE_DEFAULTS,
     Catalog,
@@ -444,10 +459,17 @@ GENERAL_FRONT_HEAD = ("FRONT (border regions near you: your nation's units there
 # What a general's static leaves out of his leader's (17.9; stage B, 17.25:
 # the adviser too, and the adviser rules from its ``rules``).
 GENERAL_STATIC_DROPPED = ("doc_max_count", "doc_max_chars", "command", "tech", "navy",
-                          "ship_types", "sea_zones", "islands", "adviser")
+                          "ship_types", "sea_zones", "islands", "adviser", "collapse", "peace")
 # Stage B (17.17, 17.25): in static["rules"] only for a nation with an adviser
 # seat, defaults filled in.
 ADVISER_RULES = tuple(sorted(ADVISER_RULE_DEFAULTS))
+# Phase 7 stage A (contracts 18.1, 18.7): in static["rules"] only with
+# collapse, or peace, in play, defaults filled in; never in a general's.
+COLLAPSE_RULES = tuple(sorted(COLLAPSE_RULE_DEFAULTS))
+PEACE_RULES = tuple(sorted(PEACE_RULE_DEFAULTS))
+# Phase 7 stage A (18.6): the one endings event LAST TURN shows, to both
+# nations, fog on or off. Offers and clocks are in ENDINGS instead.
+ENDINGS_EVENTS = ("peace_lapsed",)
 # What an adviser's static leaves out of his leader's (17.25).
 ADVISER_STATIC_DROPPED = ("doc_max_count", "doc_max_chars")
 # The example question of the leader's ORDERS FORMAT (17.25).
@@ -455,7 +477,7 @@ ADVISER_EXAMPLE_QUESTION = "Where is the enemy weakest?"
 # What capture does to a building, as the BUILDINGS table says it.
 _ON_CAPTURE_TEXT = {"destroy": "destroyed", "lose_level": "loses a level", "keep": "kept"}
 _COUNT_WORDS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight",
-                9: "nine", 10: "ten"}
+                9: "nine", 10: "ten", 11: "eleven"}
 
 # Caps on how much of last turn is printed (the dicts keep everything).
 _TEXT_REJECTIONS = 30
@@ -730,6 +752,20 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
             "due": adviser_upkeep(state, catalog, settings, nation_id),
             "record": entry if isinstance(entry, dict) else None,
         }
+    # Phase 7 stage A (18.7): the clocks, the quiet count and the standing
+    # offers are public, so the same for both nations, fog on or off. None
+    # with neither collapse nor peace in play.
+    view["endings"] = None
+    if settings.collapse or settings.peace:
+        endings: dict = {}
+        if settings.collapse:
+            clocks = state.collapse if isinstance(state.collapse, dict) else {}
+            endings["clocks"] = {nid: clocks.get(nid, 0) for nid in sorted(state.nations)}
+        if settings.peace:
+            offers = state.peace_offers if isinstance(state.peace_offers, dict) else {}
+            endings["quiet_turns"] = state.quiet_turns or 0
+            endings["offers"] = {nid: offers[nid] for nid in sorted(offers)}
+        view["endings"] = endings
     economy = bool(settings.economy)
     resources = uses_resources(game_map, settings)
     view["resources"] = resources
@@ -797,7 +833,7 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
                             "manpower": state.nations[nid].manpower if economy else None,
                             **stock(nid)}
         shown = [index for index, e in enumerate(events)
-                 if e.get("type") in DIGEST_EVENTS + SUPPLY_PUBLIC_EVENTS
+                 if e.get("type") in DIGEST_EVENTS + SUPPLY_PUBLIC_EVENTS + ENDINGS_EVENTS
                  + (TECH_PUBLIC_EVENTS if tech_on else ())
                  or (e.get("type") in own_events and e.get("nation") == nation_id)
                  or _port_income_event(e, nation_id)
@@ -911,7 +947,7 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
             region = event.get("region")
             if isinstance(region, str) and region in visible:
                 keep(index, copy.deepcopy(event))
-        elif kind in FOG_ALWAYS_EVENTS + SUPPLY_PUBLIC_EVENTS:
+        elif kind in FOG_ALWAYS_EVENTS + SUPPLY_PUBLIC_EVENTS + ENDINGS_EVENTS:
             shown = copy.deepcopy(event)
             if kind == "game_over":
                 shown["outcome"] = _fogged_outcome(shown.get("outcome"))
@@ -1144,6 +1180,17 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
             rules[key] = _whole(catalog.rule(key))
         else:
             rules.pop(key, None)
+    # Phase 7 stage A (18.7): each group only with its feature in play.
+    for key in COLLAPSE_RULES:
+        if settings.collapse:
+            rules[key] = _whole(catalog.rule(key))
+        else:
+            rules.pop(key, None)
+    for key in PEACE_RULES:
+        if settings.peace:
+            rules[key] = _whole(catalog.rule(key))
+        else:
+            rules.pop(key, None)
     if not rules.get("research_grant"):
         rules.pop("research_grant", None)      # runs begun before the grant (13.12)
     terrain = {
@@ -1218,6 +1265,12 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
         # Stage B (17.25): what the adviser costs this nation a turn, 0 when free.
         extra["adviser"] = {"upkeep": _whole(catalog.rule("adviser_upkeep"))
                             if adviser_pays(settings, nation_id) else 0}
+    if settings.collapse:
+        # Phase 7 stage A (18.7): after the existing keys.
+        extra["collapse"] = {"limit": collapse_limit(game_map, catalog),
+                             "turns": _whole(catalog.rule("collapse_turns"))}
+    if settings.peace:
+        extra["peace"] = {"earliest_turn": _whole(catalog.rule("peace_earliest_turn"))}
     return {
         "nation": nation_info(nation_id),
         "enemy": nation_info(enemy_id),
@@ -1418,6 +1471,9 @@ def _situation_dict(view: dict, game_map: GameMap, catalog: Catalog,
         "last_seen": last_seen,
         "recon_report": recon_report,
         "messages": dict(view["messages"]),
+        # Phase 7 stage A (18.7): only with collapse or peace in play.
+        **({"endings": copy.deepcopy(view["endings"])} if view.get("endings") is not None
+           else {}),
     }
 
 
@@ -1613,8 +1669,10 @@ def _general_static(static: dict) -> dict:
     kept = {key: copy.deepcopy(value) for key, value in static.items()
             if key not in GENERAL_STATIC_DROPPED}
     # Stage B (17.25): nothing of the adviser, so his static is stage A's.
+    # Phase 7 stage A (18.7): nor of collapse and peace, so his texts are
+    # phase 6's.
     kept["rules"] = {key: value for key, value in kept["rules"].items()
-                     if key not in ADVISER_RULES}
+                     if key not in ADVISER_RULES + COLLAPSE_RULES + PEACE_RULES}
     kept["memory"] = False
     return {"role": "general", **kept}
 
@@ -1978,8 +2036,10 @@ def _render_static(static: dict, adviser: bool = False) -> str:
         "neighbors") else me["capital"]
     cheapest = next(iter(units), "infantry")
     add("ORDERS FORMAT")
+    peace = "peace" in static                       # phase 7 (18.7)
     keys = _COUNT_WORDS[3 + (2 if fog else 0) + (1 if economy else 0) + (1 if tech else 0)
-                        + (1 if aviation else 0) + (1 if navy else 0) + (1 if command else 0)]
+                        + (1 if aviation else 0) + (1 if navy else 0) + (1 if command else 0)
+                        + (1 if peace else 0)]
     if memory:
         add(f"The orders object you pass to submit_orders has exactly these {keys} keys "
             "(the ids here are only an example):")
@@ -2019,6 +2079,9 @@ def _render_static(static: dict, adviser: bool = False) -> str:
                 + json.dumps(ADVISER_EXAMPLE_QUESTION) + '}],')
         else:
             add(' "command": [' + item + '],')
+    if peace:
+        # Phase 7 (18.7): directly before message (commentary without fog).
+        add(' "peace": "none",')
     if fog:
         add(' "message": null,')
     add(' "commentary": "One or two sentences on what you are doing and why."}')
@@ -2051,6 +2114,8 @@ def _render_static(static: dict, adviser: bool = False) -> str:
             "replaces it, missing fields are 0.")
     if command:
         add("- command: see COMMAND; items apply in order. [] changes nothing.")
+    if peace:
+        add('- peace: "none", or a value from PEACE.')
     if fog:
         add("- message: text for the enemy leader, or null.")
         add("- commentary: a short note for the war diary, up to 500 characters; the enemy "
@@ -2077,6 +2142,20 @@ def _paper_lines(static: dict) -> list[str]:
         "- You remember nothing between turns but your last paper, shown under YOUR TASK."
         + (" On a turn your nation cannot pay for you, you are not asked." if cost else ""),
         '- Reply with one JSON object with exactly this key: {"paper": "Your answer."}',
+    ]
+
+
+def _peace_lines(static: dict) -> list[str]:
+    """PEACE (phase 7, contracts 18.7): the three bullets of the leader's and
+    the adviser's static text, peace in play only."""
+    earliest = (static.get("peace") or {}).get("earliest_turn")
+    return [
+        "PEACE",
+        f'- "offer_peace" (from turn {earliest}) proposes a draw; "offer_surrender" proposes '
+        "your defeat.",
+        '- The enemy sees an offer next turn and may "accept" it (or answer peace with peace); '
+        "the war then ends at once, before any order of that turn. Otherwise the offer lapses.",
+        "- \"accept\" takes the enemy's offer shown under ENDINGS. Surrender is final.",
     ]
 
 
@@ -2107,13 +2186,21 @@ def _shared_rules_lines(static: dict, movement_extra: list[str] = (),
     lines: list[str] = []
     add = lines.append
     add("GOAL")
+    collapse = static.get("collapse")             # phase 7 (18.7): never a general's
     add(f"Capture the enemy capital, {enemy['capital']} {name_of(enemy['capital'])}, and do "
         f"not lose your own, {me['capital']} {name_of(me['capital'])}. A nation that holds "
-        "the other's capital at the end of a turn wins. If both capitals fall in the same "
+        "the other's capital at the end of a turn wins."
+        + (f" A nation holding {_plural(collapse['limit'], 'region')} or fewer at the end of "
+           f"{_plural(collapse['turns'], 'turn')} in a row collapses and loses."
+           if isinstance(collapse, dict) else "")
+        + " If both capitals fall in the same "
         "turn, the game is a draw. If neither has fallen by the end of turn "
         f"{settings['max_turns']}, the game is a draw.")
     add(f"Each turn is {_plural(months, 'month')}; turn 1 begins in {settings['start_date']}.")
     add("")
+    if "peace" in static:
+        lines.extend(_peace_lines(static))      # phase 7 (18.7): never a general's
+        add("")
     add("HOW A TURN IS RESOLVED")
     if general:
         # A general's static has no navy (17.9), so no ships here.
@@ -2789,6 +2876,7 @@ def _render_situation(static: dict, sit: dict, adviser: bool = False) -> str:
         outcome = sit.get("outcome") or {}
         add(f"The game is over: {outcome.get('type')}, winner {outcome.get('winner')}.")
     add("")
+    lines.extend(_endings_lines(static, sit))      # phase 7 (18.7): with its blank line
 
     if memory:
         lines.extend(_document_lines(static, sit.get("documents") or []))
@@ -2910,6 +2998,44 @@ def _render_situation(static: dict, sit: dict, adviser: bool = False) -> str:
     lines.extend(_last_turn_lines(last, side, name_of, fog, _nation_names(static),
                                   static.get("ship_types")))
     return "\n".join(lines) + "\n"
+
+
+def _endings_lines(static: dict, sit: dict) -> list[str]:
+    """ENDINGS (phase 7, contracts 18.7): the collapse clocks above 0 (own,
+    then the enemy's), the standing offers (the enemy's, then the own) and
+    the quiet count from ``QUIET_SHOWN_FROM``, under its heading and followed
+    by a blank line; ``[]`` when no line applies."""
+    endings = sit.get("endings")
+    if not isinstance(endings, dict):
+        return []
+    me, enemy = static["nation"], static["enemy"]
+    lines: list[str] = []
+    add = lines.append
+    collapse = static.get("collapse")
+    clocks = endings.get("clocks") or {}
+    if isinstance(collapse, dict):
+        for nid in (me["id"], enemy["id"]):
+            clock = clocks.get(nid) or 0
+            if clock <= 0:
+                continue
+            regions = (sit["nations"].get(nid) or {}).get("regions")
+            who = "you hold" if nid == me["id"] else f"{enemy['name']} holds"
+            add(f"- Collapse: {who} {_plural(regions, 'region')}, turn {clock} of "
+                f"{collapse['turns']} at {collapse['limit']} or fewer.")
+    offers = endings.get("offers") or {}
+    theirs, mine = offers.get(enemy["id"]), offers.get(me["id"])
+    if theirs == "peace":
+        add(f'- {enemy["name"]} offers peace (a draw); "accept" ends the war now.')
+    elif theirs == "surrender":
+        add(f'- {enemy["name"]} offers to surrender (you win); "accept" ends the war now.')
+    if mine == "peace":
+        add(f"- Your offer of peace stands this turn; {enemy['name']} may accept it.")
+    elif mine == "surrender":
+        add(f"- Your offer to surrender stands this turn; {enemy['name']} may accept it.")
+    quiet = endings.get("quiet_turns")
+    if isinstance(quiet, int) and quiet >= QUIET_SHOWN_FROM:
+        add(f"- No region has changed hands for {_plural(quiet, 'turn')}.")
+    return ["ENDINGS", *lines, ""] if lines else []
 
 
 def _front_lines(sit: dict, name_of, head: str | None = None) -> list[str]:
@@ -3434,6 +3560,15 @@ def _event_line(event: dict, side, name_of, attacks: frozenset | set = frozenset
     kind = event.get("type")
     if kind in COMMAND_EVENTS:       # phase 6, own only
         return _command_event_line(event)
+    if kind == "peace_lapsed":       # phase 7 (18.7), shown to both nations
+        what = "to surrender" if event.get("kind") == "surrender" else "of peace"
+        nid = event.get("nation")
+        if side(nid) == "you":
+            other = next((name for n, name in (names or {}).items() if side(n) == "enemy"),
+                         "the enemy")
+            return f"Your offer {what} lapsed: {other} did not accept it."
+        whose = (names or {}).get(nid) or side(nid).capitalize()
+        return f"{whose}'s offer {what} lapsed."
     if kind in ("supply_cut", "supply_restored"):
         # Stage C: "r17, r21 cut off from your capital", "Valmark's r09 cut
         # off", "r17 rejoined".

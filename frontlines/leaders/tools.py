@@ -71,6 +71,15 @@ Phase 6 stage B (contracts 17.22): ``specs_for`` gives no tools for an
 adviser's static either (``role`` ``adviser``): he sends a paper in one call.
 For a leader with an adviser seat the ``command`` property of
 ``submit_orders`` is the one ``schema_for`` gives, with the action ``advise``.
+
+Phase 7 stage A (contracts 18.8): ``submit_orders`` has the ``peace`` string
+exactly when the static has ``peace`` (``schema_for``). ``peace`` is a string,
+so the array and object leniency above never touches it; instead, when the
+session's static has ``peace`` and the orders have the key, two shapes are
+recovered as ``research`` is, never raising: a list of exactly one string
+becomes that string, and a string that parses as JSON to a string
+(``"\"accept\""``) becomes that string. Anything else is left for
+``validate_orders``.
 """
 
 from __future__ import annotations
@@ -313,6 +322,22 @@ def _recover_research(value: object, fields: tuple[str, ...]) -> object:
     return recovered
 
 
+def _recover_peace(value: object) -> object:
+    """``peace`` in the shape ``validate_orders`` reads (contracts 18.8): a
+    list of exactly one string as that string, a string holding a JSON
+    string as that string; anything else as it came."""
+    if isinstance(value, list) and len(value) == 1 and isinstance(value[0], str):
+        return value[0]
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except (ValueError, RecursionError):
+            return value
+        if isinstance(parsed, str):
+            return parsed
+    return value
+
+
 class _BadCall(Exception):
     """A call the model can fix; the message is the reason."""
 
@@ -349,6 +374,7 @@ class ToolSession:
         self._log: list[dict] = []
         self._tech_fields = tech_fields_of(static)
         self._structured_keys = _structured_keys(schema_for(static))
+        self._peace = "peace" in static                 # phase 7 (18.8)
 
     @staticmethod
     def _limit(value: object, default: int) -> int:
@@ -436,6 +462,11 @@ class ToolSession:
             try:
                 decoded["research"] = _recover_research(decoded["research"],
                                                         self._tech_fields)
+            except Exception:
+                pass
+        if self._peace and "peace" in decoded:
+            try:
+                decoded["peace"] = _recover_peace(decoded["peace"])
             except Exception:
                 pass
         return decoded
