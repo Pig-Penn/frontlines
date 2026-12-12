@@ -311,6 +311,23 @@ area and his own units, the nation's other units there (not his to order),
 the enemy units his nation sees or remembers there, and last turn's events
 that touch his units or his area, his report and rejections and whether his
 leader overruled him. Nothing in it is unknown to his nation's leader.
+
+Stage B, the standing adviser (contracts 17.24, 17.25), only for a nation with
+an adviser seat (``command.has_adviser_seat``): the leader's ``static`` gains
+the three adviser rules and ``adviser`` ({"upkeep": points a turn, 0 when he
+is free}), its ``situation`` ``adviser`` (None without one, else his question,
+appointed and question turns, ``called`` and ``due`` this turn, and ``last``,
+his paper of last turn's record, or None), and ``command["due"]`` holds his
+upkeep too. The texts gain an adviser bullet at the end of COMMAND, a second
+``command`` item in ORDERS FORMAT and a YOUR ADVISER part after YOUR
+GENERALS. None of the five adviser events is shown in LAST TURN, and nothing
+of him reaches the enemy or a general, whose static drops him and his rules.
+``build_adviser_briefing`` (``Briefing.role`` "adviser") gives him his
+leader's static with ``memory`` false and without the documents' limits, and
+his leader's situation dict with ``documents`` emptied; his static text is the
+leader's from GOAL to the map with a title and paragraph of his own and YOUR
+PAPER in place of ORDERS FORMAT, and his situation text is the leader's
+without YOUR DOCUMENTS and YOUR ADVISER, then YOUR TASK.
 """
 
 from __future__ import annotations
@@ -321,11 +338,13 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Callable
 
+from .command import adviser_called, adviser_pays, adviser_upkeep, has_adviser_seat
 from .command import area as general_area
 from .command import has_staff, named_regions, payable, pays_upkeep, uses_command
 from .command import upkeep as command_upkeep
 from .fog import event_radius, recon_coverage, update_beliefs
 from .model import (
+    ADVISER_RULE_DEFAULTS,
     COMMAND_RULE_DEFAULTS,
     ECONOMY_RULE_DEFAULTS,
     NAVAL_FIELD,
@@ -422,9 +441,17 @@ GENERAL_NAMED_EVENTS = ("general_appointed", "general_assigned", "directive_set"
 # A general's FRONT heading, shorter than the leader's.
 GENERAL_FRONT_HEAD = ("FRONT (border regions near you: your nation's units there, then the "
                       "enemy's next to them; strength in brackets)")
-# What a general's static leaves out of his leader's (17.9).
+# What a general's static leaves out of his leader's (17.9; stage B, 17.25:
+# the adviser too, and the adviser rules from its ``rules``).
 GENERAL_STATIC_DROPPED = ("doc_max_count", "doc_max_chars", "command", "tech", "navy",
-                          "ship_types", "sea_zones", "islands")
+                          "ship_types", "sea_zones", "islands", "adviser")
+# Stage B (17.17, 17.25): in static["rules"] only for a nation with an adviser
+# seat, defaults filled in.
+ADVISER_RULES = tuple(sorted(ADVISER_RULE_DEFAULTS))
+# What an adviser's static leaves out of his leader's (17.25).
+ADVISER_STATIC_DROPPED = ("doc_max_count", "doc_max_chars")
+# The example question of the leader's ORDERS FORMAT (17.25).
+ADVISER_EXAMPLE_QUESTION = "Where is the enemy weakest?"
 # What capture does to a building, as the BUILDINGS table says it.
 _ON_CAPTURE_TEXT = {"destroy": "destroyed", "lose_level": "loses a level", "keep": "kept"}
 _COUNT_WORDS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight",
@@ -449,20 +476,24 @@ class Briefing:
     documents: dict = field(default_factory=dict)
     history: Callable[[int], str | None] | None = field(default=None, compare=False,
                                                          repr=False)
-    # Phase 6 (contracts 17.9): whose briefing this is.
-    role: str = "leader"                 # "leader" | "general"
+    # Phase 6 (contracts 17.9, 17.25): whose briefing this is.
+    role: str = "leader"                 # "leader" | "general" | "adviser"
     general_id: str | None = None
 
     def static_text(self) -> str:
         """Rules, catalog, map and orders format. Byte-identical every turn."""
         if self.static.get("role") == "general":
             return _render_general_static(self.static)
+        if self.static.get("role") == "adviser":
+            return _render_static(self.static, adviser=True)
         return _render_static(self.static)
 
     def situation_text(self) -> str:
         """This turn's situation."""
         if self.static.get("role") == "general":
             return _render_general_situation(self.static, self.situation)
+        if self.static.get("role") == "adviser":
+            return _render_adviser_situation(self.static, self.situation)
         return _render_situation(self.static, self.situation)
 
 
@@ -472,6 +503,18 @@ def build_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
                    beliefs: dict | None = None,
                    workspaces: dict | None = None,
                    history: Callable[[int], str | None] | None = None) -> Briefing:
+    static, situation, documents = _leader_parts(state, game_map, catalog, settings, nation_id,
+                                                 last_record, beliefs, workspaces)
+    return Briefing(nation_id=nation_id, turn=state.turn + 1,
+                    static=static, situation=situation,
+                    documents=documents, history=history)
+
+
+def _leader_parts(state: GameState, game_map: GameMap, catalog: Catalog,
+                  settings: Settings, nation_id: str, last_record: dict | None,
+                  beliefs: dict | None, workspaces: dict | None) -> tuple[dict, dict, dict]:
+    """The leader's static and situation dicts and its own documents, which
+    an adviser's briefing (17.25) is cut from too."""
     catalog = catalog.for_settings(settings)     # contracts 13.2: tech off sees phase 4's catalog
     view = _nation_view(state, game_map, catalog, settings, nation_id, last_record, beliefs)
     static = _static_dict(game_map, catalog, settings, nation_id)
@@ -488,9 +531,7 @@ def build_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
         situation.update(_naval_situation(view, game_map, catalog, nation_id))
     if view["staff"]:
         situation.update(_command_situation(view, catalog, static))     # phase 6 (17.9)
-    return Briefing(nation_id=nation_id, turn=state.turn + 1,
-                    static=static, situation=situation,
-                    documents=documents, history=history)
+    return static, situation, documents
 
 
 def build_general_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
@@ -513,6 +554,28 @@ def build_general_briefing(state: GameState, game_map: GameMap, catalog: Catalog
     return Briefing(nation_id=nation_id, turn=state.turn + 1,
                     static=static, situation=situation, documents={}, history=None,
                     role="general", general_id=general_id)
+
+
+def build_adviser_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
+                           settings: Settings, nation_id: str,
+                           last_record: dict | None,
+                           beliefs: dict | None = None) -> Briefing:
+    """The adviser's briefing (contracts 17.25): his leader's static with
+    ``role`` "adviser", ``memory`` false and without the documents' limits,
+    and his leader's situation dict with ``documents`` emptied, so he never
+    sees more than his leader. ValueError when the nation has no adviser in
+    ``state``."""
+    nation = state.nations.get(nation_id)
+    if not has_adviser_seat(settings, nation_id) or nation is None or nation.adviser is None:
+        raise ValueError(f"'{nation_id}' has no adviser")
+    static, situation, _ = _leader_parts(state, game_map, catalog, settings, nation_id,
+                                         last_record, beliefs, None)
+    kept = {key: value for key, value in static.items() if key not in ADVISER_STATIC_DROPPED}
+    kept["memory"] = False
+    situation["documents"] = []
+    return Briefing(nation_id=nation_id, turn=state.turn + 1,
+                    static={"role": "adviser", **kept}, situation=situation,
+                    documents={}, history=None, role="adviser")
 
 
 def past_turn_text(state: GameState, game_map: GameMap, catalog: Catalog,
@@ -652,6 +715,20 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
                        and event.get("nation") == nation_id],
             "area": (general_area(state, game_map, catalog, nation_id, general_id)
                      if general_id is not None else None),
+        }
+    view["adviser"] = None
+    if has_adviser_seat(settings, nation_id):
+        # Stage B (17.25): the nation's own adviser, read on the state the turn
+        # starts from, and his entry in the last record (a nation's own, like
+        # its orders: never the enemy's).
+        own = state.nations[nation_id].adviser
+        entries = record.get("advisers")
+        entry = entries.get(nation_id) if isinstance(entries, dict) else None
+        view["adviser"] = {
+            "adviser": copy.copy(own),
+            "called": adviser_called(state, catalog, settings, nation_id),
+            "due": adviser_upkeep(state, catalog, settings, nation_id),
+            "record": entry if isinstance(entry, dict) else None,
         }
     economy = bool(settings.economy)
     resources = uses_resources(game_map, settings)
@@ -1060,6 +1137,13 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
             rules[key] = _whole(catalog.rule(key))
         else:
             rules.pop(key, None)
+    # Stage B (17.25): likewise, only for a nation with an adviser seat.
+    seat = has_adviser_seat(settings, nation_id)
+    for key in ADVISER_RULES:
+        if seat:
+            rules[key] = _whole(catalog.rule(key))
+        else:
+            rules.pop(key, None)
     if not rules.get("research_grant"):
         rules.pop("research_grant", None)      # runs begun before the grant (13.12)
     terrain = {
@@ -1130,6 +1214,10 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
         # Phase 6 (17.9): what a general costs this nation a turn, 0 when free.
         extra["command"] = {"upkeep": _whole(catalog.rule("general_upkeep"))
                             if pays_upkeep(settings, nation_id) else 0}
+    if seat:
+        # Stage B (17.25): what the adviser costs this nation a turn, 0 when free.
+        extra["adviser"] = {"upkeep": _whole(catalog.rule("adviser_upkeep"))
+                            if adviser_pays(settings, nation_id) else 0}
     return {
         "nation": nation_info(nation_id),
         "enemy": nation_info(enemy_id),
@@ -1483,11 +1571,39 @@ def _command_situation(view: dict, catalog: Catalog, static: dict) -> dict:
             "called": gid in staff["called"],
             "last": _general_last(staff["records"].get(gid)),
         })
-    return {
+    command = {
         "command": {"max": _whole(catalog.rule("command_max_generals")),
                     "upkeep": static["command"]["upkeep"], "due": staff["due"]},
         "generals": generals,
     }
+    if view.get("adviser") is not None:
+        command["adviser"] = _adviser_situation(view)        # stage B (17.25)
+    return command
+
+
+def _adviser_situation(view: dict) -> dict | None:
+    """The leader's ``adviser`` (17.25): None when the nation has none now.
+    ``last`` is his entry in the last record, None without one and when he
+    was appointed in the last turn (a dismissed adviser's paper is not shown
+    to his successor's leader)."""
+    seat = view["adviser"]
+    adviser = seat["adviser"]
+    if adviser is None:
+        return None
+    entry = seat["record"]
+    last = None
+    if entry is not None and adviser.appointed_turn < view["turn"]:
+        paper, question = entry.get("paper"), entry.get("question")
+        reason, rejections = entry.get("miss_reason"), entry.get("rejections")
+        last = {"paper": paper if isinstance(paper, str) and paper else None,
+                "question": question if isinstance(question, str) else None,
+                "missed_deadline": bool(entry.get("missed_deadline", False)),
+                "miss_reason": reason if isinstance(reason, str) else None,
+                "rejections": [copy.deepcopy(r) for r in rejections if isinstance(r, dict)]
+                if isinstance(rejections, list) else []}
+    return {"question": adviser.question, "appointed_turn": adviser.appointed_turn,
+            "question_turn": adviser.question_turn, "called": seat["called"],
+            "due": seat["due"], "last": last}
 
 
 def _general_static(static: dict) -> dict:
@@ -1496,6 +1612,9 @@ def _general_static(static: dict) -> dict:
     sea. It takes no state and no general."""
     kept = {key: copy.deepcopy(value) for key, value in static.items()
             if key not in GENERAL_STATIC_DROPPED}
+    # Stage B (17.25): nothing of the adviser, so his static is stage A's.
+    kept["rules"] = {key: value for key, value in kept["rules"].items()
+                     if key not in ADVISER_RULES}
     kept["memory"] = False
     return {"role": "general", **kept}
 
@@ -1696,7 +1815,11 @@ def _plural(count: int, word: str) -> str:
 # Static text
 # ---------------------------------------------------------------------------
 
-def _render_static(static: dict) -> str:
+def _render_static(static: dict, adviser: bool = False) -> str:
+    """The leader's static text; with ``adviser`` (17.25), the adviser's: his
+    own title and paragraph, the leader's parts from GOAL up to ORDERS FORMAT,
+    and YOUR PAPER in place of ORDERS FORMAT (``static`` is his, with
+    ``memory`` false, so there is no MEMORY part)."""
     me = static["nation"]
     enemy = static["enemy"]
     settings = static["settings"]
@@ -1718,11 +1841,21 @@ def _render_static(static: dict) -> str:
     lines: list[str] = []
     add = lines.append
 
-    add(f"FRONTLINES: STANDING BRIEFING FOR {me['name'].upper()}")
-    add("")
-    add(f"You lead {me['name']} (nation id {me['id']}) and decide all of its orders each "
-        f"turn. The enemy is {enemy['name']} (nation id {enemy['id']}). There are no other "
-        "nations and no neutral land.")
+    if adviser:
+        add(f"FRONTLINES: STANDING BRIEFING FOR THE ADVISER OF {me['name'].upper()}")
+        add("")
+        add(f"You are the adviser of the leader of {me['name']} (nation id {me['id']}). The "
+            f"enemy is {enemy['name']} (nation id {enemy['id']}). There are no other nations "
+            "and no neutral land. You give no orders. Each turn you read what your leader reads "
+            "and write him one short paper that answers his standing question. The rules below "
+            'are written to your leader: in them "you" is your leader, and "your" units, '
+            "regions and orders are your nation's.")
+    else:
+        add(f"FRONTLINES: STANDING BRIEFING FOR {me['name'].upper()}")
+        add("")
+        add(f"You lead {me['name']} (nation id {me['id']}) and decide all of its orders each "
+            f"turn. The enemy is {enemy['name']} (nation id {enemy['id']}). There are no other "
+            "nations and no neutral land.")
     add("")
     lines.extend(_shared_rules_lines(static))
     add("BUILDING AND INCOME")
@@ -1838,6 +1971,9 @@ def _render_static(static: dict) -> str:
         lines.extend(_sea_lines(static))
         add("")
 
+    if adviser:
+        lines.extend(_paper_lines(static))
+        return "\n".join(lines) + "\n"
     move_target = regions[me["capital"]]["neighbors"][0] if regions.get(me["capital"], {}).get(
         "neighbors") else me["capital"]
     cheapest = next(iter(units), "infantry")
@@ -1874,8 +2010,15 @@ def _render_static(static: dict) -> str:
         add(' "research": ' + _research_example(tech) + ',')
     if command:
         # Phase 6: directly before message (commentary without fog), as in the schema.
-        add(' "command": [{"general": "Voss", "action": "assign", "unit_ids": ["u2", "u5"], '
-            '"directive": "Hold ' + move_target + '."}],')
+        item = ('{"general": "Voss", "action": "assign", "unit_ids": ["u2", "u5"], '
+                '"directive": "Hold ' + move_target + '."}')
+        if "adviser" in static:
+            # Stage B (17.25): a second item, the adviser's.
+            add(' "command": [' + item + ',')
+            add('  {"general": null, "action": "advise", "unit_ids": [], "directive": '
+                + json.dumps(ADVISER_EXAMPLE_QUESTION) + '}],')
+        else:
+            add(' "command": [' + item + '],')
     if fog:
         add(' "message": null,')
     add(' "commentary": "One or two sentences on what you are doing and why."}')
@@ -1915,6 +2058,26 @@ def _render_static(static: dict) -> str:
     else:
         add("- commentary: a short note for the war diary, up to 500 characters.")
     return "\n".join(lines) + "\n"
+
+
+def _paper_lines(static: dict) -> list[str]:
+    """YOUR PAPER (17.25): the adviser's part in place of ORDERS FORMAT; the
+    sentence on not being paid only when he costs points."""
+    chars = _n(static["rules"].get("paper_max_chars"))
+    cost = (static.get("adviser") or {}).get("upkeep") or 0
+    return [
+        "YOUR PAPER",
+        "- Your leader's standing question is at the end of each turn's briefing, under "
+        "YOUR TASK.",
+        f"- Answer it for the situation as it is now, in at most {chars} characters of plain "
+        "text; a longer paper is cut. Name regions and units by id. Give your conclusion and "
+        "the reasons that matter.",
+        "- He reads it at the start of next turn and never sees your reasoning. You are asked "
+        "at the same time as he is, so you do not know this turn's orders.",
+        "- You remember nothing between turns but your last paper, shown under YOUR TASK."
+        + (" On a turn your nation cannot pay for you, you are not asked." if cost else ""),
+        '- Reply with one JSON object with exactly this key: {"paper": "Your answer."}',
+    ]
 
 
 def _shared_rules_lines(static: dict, movement_extra: list[str] = (),
@@ -2130,7 +2293,25 @@ def _command_rules_lines(static: dict) -> list[str]:
         lines.append(f"- Upkeep: {_plural(cost, 'point')} a turn per general, taken before "
                      "builds. Those you cannot pay, newest first, are not asked; their units "
                      "keep their orders.")
+    if "adviser" in static:
+        lines.append(_adviser_rule_line(static))       # stage B (17.25): the last bullet
     return lines
+
+
+def _adviser_rule_line(static: dict) -> str:
+    """COMMAND's adviser bullet (17.25), numbers from the catalog; its upkeep
+    sentences only when the adviser costs points."""
+    rules = static["rules"]
+    cost = (static.get("adviser") or {}).get("upkeep") or 0
+    line = ('- Adviser (one): action "advise" with your question as directive (up to '
+            f"{_n(rules.get('question_max_chars'))} characters) appoints him or changes it; "
+            'action "dismiss" with general null dismisses him. Each turn he reads this briefing '
+            f"and answers in up to {_n(rules.get('paper_max_chars'))} characters, shown next "
+            "turn. He gives no orders.")
+    if cost:
+        line += (f" Upkeep {_plural(cost, 'point')} a turn, after your generals'; unpaid, he is "
+                 "not asked.")
+    return line
 
 
 def _compact_unit_lines(units: dict, economy: bool, resources: bool, fog: bool,
@@ -2590,7 +2771,9 @@ def _ids(values) -> str:
     return " ".join(str(v) for v in values) if values else "none"
 
 
-def _render_situation(static: dict, sit: dict) -> str:
+def _render_situation(static: dict, sit: dict, adviser: bool = False) -> str:
+    """The leader's situation text; with ``adviser`` (17.25) without YOUR
+    ADVISER, for the adviser's own text."""
     me = static["nation"]["id"]
     enemy = static["enemy"]["id"]
     fog = bool(sit.get("fog"))
@@ -2693,6 +2876,9 @@ def _render_situation(static: dict, sit: dict) -> str:
         # Phase 6 (17.9): the staff, then only the units under the leader.
         lines.extend(_generals_lines(sit))
         add("")
+        if "adviser" in sit and not adviser:
+            lines.extend(_adviser_lines(static, sit["adviser"]))     # stage B (17.25)
+            add("")
         own_units = [unit for unit in own_units if unit.get("general") is None]
         add("YOUR UNITS under your own command (id type region strength/max order)")
     else:
@@ -2799,7 +2985,9 @@ def _generals_lines(sit: dict) -> list[str]:
     generals = sit["generals"]
     head = f"YOUR GENERALS ({len(generals)} of {_n(command['max'])}"
     if command["upkeep"]:
-        head += (f"; {_plural(command['upkeep'], 'point')} each a turn, {command['due']} taken "
+        # Stage B (17.25): ``due`` holds the adviser's share too; this is the generals'.
+        due = command["due"] - ((sit.get("adviser") or {}).get("due") or 0)
+        head += (f"; {_plural(command['upkeep'], 'point')} each a turn, {due} taken "
                  "this turn before your builds")
     lines = [head + ")"]
     if not generals:
@@ -2829,6 +3017,68 @@ def _generals_lines(sit: dict) -> list[str]:
         if last is not None and last["rejections"]:
             lines.append(f"  {len(last['rejections'])} of his orders were rejected")
     return lines
+
+
+def _adviser_lines(static: dict, adviser: dict | None) -> list[str]:
+    """YOUR ADVISER (stage B, contracts 17.25). The question and the paper
+    are model-written, so each is one JSON string; his rejections are not
+    shown to the leader."""
+    if adviser is None:
+        return ["YOUR ADVISER: none"]
+    head = f"YOUR ADVISER (since turn {adviser['appointed_turn']}"
+    if (static.get("adviser") or {}).get("upkeep"):
+        head += (f"; {_plural(adviser['due'], 'point')} taken this turn before your builds"
+                 if adviser["called"] else "; NOT PAID this turn, he writes no paper")
+    last = adviser["last"]
+    earlier = (last is not None and last["paper"] is not None
+               and last["question"] != adviser["question"])
+    lines = [head + ")",
+             f"question (turn {adviser['question_turn']}"
+             + ("; the paper below answers your earlier one" if earlier else "")
+             + f"): {_quote(adviser['question'])}"]
+    if last is not None and last["paper"]:
+        lines.append(f"paper: {_quote(last['paper'])}")
+    elif last is None:
+        lines.append("paper: none (appointed last turn)")
+    elif last["miss_reason"] == "unpaid":
+        lines.append("paper: none (not paid last turn)")
+    elif last["missed_deadline"]:
+        lines.append(f"paper: none (missed last turn: {last['miss_reason']})")
+    else:
+        lines.append("paper: none")
+    return lines
+
+
+def _render_adviser_situation(static: dict, sit: dict) -> str:
+    """The adviser's situation text (17.25): his leader's, without YOUR
+    DOCUMENTS (his static has ``memory`` false) and YOUR ADVISER, then YOUR
+    TASK."""
+    lines = [_render_situation(static, sit, adviser=True).rstrip("\n"), "", "YOUR TASK"]
+    add = lines.append
+    adviser = sit.get("adviser")
+    if adviser is None:
+        # Only in a hand-built situation: build_adviser_briefing needs an adviser.
+        add("Question from your leader: none")
+        return "\n".join(lines) + "\n"
+    add(f"Question from your leader (turn {adviser['question_turn']}): "
+        f"{_quote(adviser['question'])}")
+    last = adviser["last"]
+    if last is not None and last["paper"]:
+        add(f"Your paper last turn: {_quote(last['paper'])}")
+    elif last is None:
+        add("Your paper last turn: none (you were appointed last turn)")
+    elif last["miss_reason"] == "unpaid":
+        add("Your paper last turn: none (you were not paid last turn)")
+    elif last["missed_deadline"]:
+        add(f"Your paper last turn: none (you missed last turn: {last['miss_reason']})")
+    else:
+        add("Your paper last turn: none")
+    rejections = last["rejections"] if last is not None else []
+    for rejection in rejections[:_TEXT_REJECTIONS]:
+        add(f"Rejected last turn: {rejection.get('reason')}")
+    if len(rejections) > _TEXT_REJECTIONS:
+        add(f"Rejected last turn: ... and {len(rejections) - _TEXT_REJECTIONS} more")
+    return "\n".join(lines) + "\n"
 
 
 def _sea_situation_lines(static: dict, sit: dict) -> list[str]:
