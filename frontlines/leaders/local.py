@@ -6,14 +6,15 @@ With memory off, each turn sends exactly one non-streaming
 - ``messages``: a ``system`` message holding ``briefing.static_text()``
   (byte-identical every turn, so Ollama can reuse its prompt cache) and a
   ``user`` message holding ``briefing.situation_text()``.
-- ``format``: ``orders.orders_schema(fog, economy)`` (phase 1's schema with
-  fog off, the one with ``recon`` and ``message`` with fog on; ``construct``
-  is added with the economy on, and the nullable ``research`` object and
-  the ``bomb`` array with tech in play: the briefing's ``static["tech"]``
-  field ids, sorted), so the reply is one JSON object. A ``construct``,
-  ``research`` or ``bomb`` in the reply is passed on raw, like the other
-  sections. With navy in play (``static["navy"]``) the schema also has
-  ``fleet`` and the action ``land``.
+- ``format``: ``orders.schema_for(briefing.static)`` (contracts 17.6:
+  phase 1's schema with fog off, the one with ``recon`` and ``message`` with
+  fog on; ``construct`` is added with the economy on, and the nullable
+  ``research`` object and the ``bomb`` array with tech in play: the
+  briefing's ``static["tech"]`` field ids, sorted), so the reply is one JSON
+  object. A ``construct``, ``research`` or ``bomb`` in the reply is passed on
+  raw, like the other sections. With navy in play (``static["navy"]``) the
+  schema also has ``fleet`` and the action ``land``, and for a nation with a
+  staff (``static["command"]``) the ``command`` array.
 - ``think``: from the constructor (default ``False``: these models otherwise
   think at length). If the server refuses the field for a model that cannot
   think, the turn is retried once without it and it is never sent again.
@@ -43,7 +44,7 @@ call counts against the deadline too.
 Memory on (``briefing.static["memory"]``, contracts 8.6 and 8.9): the turn is
 a tool loop of up to ``max_steps`` ``/api/chat`` calls. Every request holds the
 system and situation messages, the conversation so far and ``tools`` (the
-``tools.tool_specs(fog, economy, tech_fields, navy)`` definitions as Ollama functions), and **no
+``tools.specs_for(briefing.static)`` definitions as Ollama functions), and **no
 ``format``**: Ollama ignores the tools when both are sent. The tool calls of a
 reply run in order through one ``tools.ToolSession``; the assistant message
 goes back as it came (only string or malformed ``arguments`` are replaced by
@@ -69,6 +70,15 @@ situation and the JSON of the tool definitions, plus the reply allowance and
 time left before the deadline. Usage is summed over every step, latency is the
 whole loop, and every outcome carries the session's documents and tool log.
 
+A general (``briefing.static["role"] == "general"``, contracts 17.6) always
+gets the single call, also in a game with memory: ``format`` is the general's
+schema (``unit_orders`` and ``report``), the reply allowance (``num_predict``
+and the allowance in the context estimate) is the leader's own or
+``GENERAL_MAX_TOKENS``, whichever is lower, and there are no tools, no
+documents and no loop (``max_steps`` is not read). The context size is chosen
+as for any single call and shared per server and model, so a general on his
+leader's model runs at the leader's size.
+
 Every model-side problem becomes ``LeaderResult(missed_deadline=True,
 miss_reason=...)``; nothing here raises once the leader is built. Usage
 (``input_tokens`` = ``prompt_eval_count``, ``output_tokens`` =
@@ -91,9 +101,9 @@ import time
 from urllib.parse import urlsplit
 
 from ..briefing import Briefing
-from ..orders import orders_schema
+from ..orders import schema_for
 from .base import LeaderResult, _zero_usage
-from .tools import ToolSession, navy_of, tech_fields_of, tool_specs
+from .tools import ToolSession, specs_for, tool_specs
 
 log = logging.getLogger(__name__)
 
@@ -115,6 +125,7 @@ DEFAULT_OUTPUT_TOKENS_THINKING = 4096
 # caller gives none: tool-calling replies are 100 to 450 tokens, and a step cut
 # off while writing prose at 1536 took about 150 s of a 300 s deadline.
 DEFAULT_LOOP_OUTPUT_TOKENS = 1024
+GENERAL_MAX_TOKENS = 4000     # the reply cap of a general's call (contracts 17.6)
 TEMPLATE_TOKENS = 64          # chat template and role markers, roughly
 PROMPT_FIT_SLACK = 16         # a prompt_eval_count this close to num_ctx was cut
 TAGS_TIMEOUT_S = 3.0          # the check made when the leader is built
@@ -140,33 +151,16 @@ CUT_OFF_NOTE = ("Your reply was cut off because it was too long. Do not write yo
 START_HINT = "start it with `ollama serve` (or open the Ollama app)"
 
 
-def _fog(briefing: Briefing) -> bool:
-    """Whether the game has fog of war (the briefing's static ``fog``)."""
-    static = getattr(briefing, "static", None)
-    return isinstance(static, dict) and bool(static.get("fog"))
-
-
 def _memory(briefing: Briefing) -> bool:
     """Whether the game has memory (the briefing's static ``memory``)."""
     static = getattr(briefing, "static", None)
     return isinstance(static, dict) and bool(static.get("memory"))
 
 
-def _economy(briefing: Briefing) -> bool:
-    """Whether the game has the economy (the briefing's static ``economy``;
-    absent means off)."""
+def _general(briefing: Briefing) -> bool:
+    """Whether the briefing is a general's (its static ``role``, contracts 17.6)."""
     static = getattr(briefing, "static", None)
-    return isinstance(static, dict) and bool(static.get("economy", False))
-
-
-def _tech_fields(briefing: Briefing) -> tuple[str, ...]:
-    """The research field ids (``static["tech"]``), sorted; ``()`` without tech."""
-    return tech_fields_of(getattr(briefing, "static", None))
-
-
-def _navy(briefing: Briefing) -> bool:
-    """Whether navy is in play (the briefing's static ``navy``)."""
-    return navy_of(getattr(briefing, "static", None))
+    return isinstance(static, dict) and static.get("role") == "general"
 
 
 def ollama_tools(fog: bool, economy: bool = False,
@@ -174,10 +168,16 @@ def ollama_tools(fog: bool, economy: bool = False,
                  navy: bool = False) -> list[dict]:
     """``tools.tool_specs(fog, economy, tech_fields, navy)`` as Ollama
     function definitions, in order."""
+    return _functions(tool_specs(fog, economy, tech_fields, navy))
+
+
+def _functions(specs: list[dict]) -> list[dict]:
+    """Tool specs (``tools.tool_specs``, ``tools.specs_for``) as Ollama
+    function definitions, in order."""
     return [{"type": "function",
              "function": {"name": spec["name"], "description": spec["description"],
                           "parameters": spec["input_schema"]}}
-            for spec in tool_specs(fog, economy, tech_fields, navy)]
+            for spec in specs]
 
 
 def request_budget(deadline_s: float) -> float | None:
@@ -291,6 +291,12 @@ class OllamaLeader:
         """Tokens of the context kept for the reply (thinking included)."""
         return self.max_output_tokens
 
+    def single_output_tokens(self, briefing: Briefing) -> int:
+        """The reply allowance of the single call for this briefing: the
+        leader's own, and for a general no more than ``GENERAL_MAX_TOKENS``."""
+        allowance = self.output_allowance()
+        return min(allowance, GENERAL_MAX_TOKENS) if _general(briefing) else allowance
+
     def loop_output_tokens(self) -> int:
         """The reply allowance of one step of the tool loop: the constructor's
         ``max_output_tokens``, or ``DEFAULT_LOOP_OUTPUT_TOKENS`` when none was
@@ -333,19 +339,19 @@ class OllamaLeader:
         return (self.host, self.model)
 
     def request(self, briefing: Briefing, num_ctx: int) -> dict:
-        """The JSON body of this turn's ``/api/chat`` request."""
+        """The JSON body of this turn's ``/api/chat`` request. ``format`` is
+        the schema the briefing's reader must send."""
         body = {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": briefing.static_text()},
                 {"role": "user", "content": briefing.situation_text()},
             ],
-            "format": orders_schema(_fog(briefing), _economy(briefing), _tech_fields(briefing),
-                                    _navy(briefing)),
+            "format": schema_for(getattr(briefing, "static", None)),
             "stream": False,
             "options": {
                 "num_ctx": num_ctx,
-                "num_predict": self.max_output_tokens,
+                "num_predict": self.single_output_tokens(briefing),
                 "temperature": self.temperature,
             },
             "keep_alive": self.keep_alive,
@@ -355,11 +361,12 @@ class OllamaLeader:
         return body
 
     def take_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
-        if _memory(briefing):
+        # A general makes the single call whatever ``memory`` says (17.6).
+        if _memory(briefing) and not _general(briefing):
             return self._loop_turn(briefing, deadline_s)
         return self._single_turn(briefing, deadline_s)
 
-    # -- memory off: one call ------------------------------------------------
+    # -- memory off, or a general: one call ----------------------------------
 
     def _single_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
         started = time.perf_counter()
@@ -373,11 +380,12 @@ class OllamaLeader:
             log.warning("ollama %s: briefing could not be rendered: %r", self.model, err)
             return LeaderResult(orders=None, missed_deadline=True,
                                 miss_reason=f"error: {type(err).__name__}")
-        num_ctx = self.context_for(system, user)
+        allowance = self.single_output_tokens(briefing)
+        num_ctx = self.context_for(system, user, output=allowance)
         if num_ctx is None:
             log.warning("ollama %s: prompt of about %d tokens plus %d for the reply fits "
                         "none of %s", self.model, estimate_prompt_tokens(system, user),
-                        self.output_allowance(), CONTEXT_SIZES)
+                        allowance, CONTEXT_SIZES)
             return LeaderResult(orders=None, missed_deadline=True, miss_reason=REASON_NO_FIT)
 
         retried = False
@@ -439,7 +447,7 @@ class OllamaLeader:
                         "prompt was cut", self.model, prompt_tokens, num_ctx)
             self._grow_context(num_ctx)
             return missed(REASON_NO_FIT)
-        if prompt_tokens and prompt_tokens + self.output_allowance() > num_ctx:
+        if prompt_tokens and prompt_tokens + allowance > num_ctx:
             # The estimate was low: give the next call room for a full reply.
             self._grow_context(num_ctx)
         if done_reason == "length":
@@ -505,8 +513,7 @@ class OllamaLeader:
             except Exception as err:
                 log.warning("ollama %s: briefing could not be rendered: %r", self.model, err)
                 return finish(reason=f"error: {type(err).__name__}")
-            tools = ollama_tools(_fog(briefing), _economy(briefing), _tech_fields(briefing),
-                                 _navy(briefing))
+            tools = _functions(specs_for(getattr(briefing, "static", None)))
             tools_json = json.dumps(tools)
             # Chosen once for the whole turn: changing num_ctx mid-turn reloads the model.
             allowance = self.loop_output_tokens()

@@ -57,6 +57,15 @@ The naval step (contracts 15.5, 15.8): ``tool_specs(..., navy)`` gives
 ``submit_orders`` the schema with ``fleet`` and the action ``land``, and a
 session takes the flag from ``briefing.static["navy"]`` (``navy_of``; absent
 means off), so ``fleet`` is recovered from a JSON string as ``unit_orders`` is.
+
+Phase 6 stage A (contracts 17.6): ``specs_for(static)`` gives the tools of the
+reader of a briefing whose ``static`` dict this is: ``tool_specs`` for its
+flags, with ``orders.schema_for(static)`` as the schema of ``submit_orders``
+(so a leader with a staff gets the ``command`` section), and no tools at all
+for a general. The providers take their tools from it, and a session takes
+its array and object keys from ``schema_for(static)``, so ``command`` sent as
+a JSON string is recovered as ``unit_orders`` is; its items are passed on as
+they came, for ``validate_orders`` to check.
 """
 
 from __future__ import annotations
@@ -67,7 +76,7 @@ import logging
 from dataclasses import dataclass
 
 from ..briefing import Briefing
-from ..orders import orders_schema
+from ..orders import orders_schema, schema_for
 from ..workspace import (
     DEFAULT_DOC_MAX_CHARS,
     DEFAULT_DOC_MAX_COUNT,
@@ -152,13 +161,28 @@ def tool_specs(fog: bool, economy: bool = False,
     nullable ``research`` object and the ``bomb`` array, placed as there);
     with no ``tech_fields`` the specs are exactly as before phase 5. With
     ``navy`` the schema also has ``fleet`` and the action ``land`` (15.5)."""
+    return _specs(orders_schema(bool(fog), bool(economy), tuple(tech_fields), bool(navy)))
+
+
+def specs_for(static: object) -> list[dict]:
+    """The tools of the reader of a briefing whose ``static`` dict this is
+    (contracts 17.6): ``tool_specs`` for its flags, with
+    ``orders.schema_for(static)`` as the input schema of ``submit_orders``
+    (the ``command`` section for a leader with a staff). ``[]`` for a
+    general's static: a general has no tools. A fresh copy on every call."""
+    if isinstance(static, dict) and static.get("role") == "general":
+        return []
+    return _specs(schema_for(static))
+
+
+def _specs(schema: dict) -> list[dict]:
+    """The five document tools and ``submit_orders`` taking a copy of ``schema``."""
     specs = copy.deepcopy(_specs_without_orders())   # the name schema is shared within
     specs.append({
         "name": "submit_orders",
         "description": "Send your orders for this turn and end your turn. Takes the orders "
                        "object described under ORDERS FORMAT. Call it exactly once, last.",
-        "input_schema": copy.deepcopy(orders_schema(bool(fog), bool(economy),
-                                                    tuple(tech_fields), bool(navy))),
+        "input_schema": copy.deepcopy(schema),
     })
     return specs
 
@@ -318,9 +342,7 @@ class ToolSession:
         self._docs = dict(self._original)
         self._log: list[dict] = []
         self._tech_fields = tech_fields_of(static)
-        self._structured_keys = _structured_keys(
-            orders_schema(bool(static.get("fog")), bool(static.get("economy", False)),
-                          self._tech_fields, navy_of(static)))
+        self._structured_keys = _structured_keys(schema_for(static))
 
     @staticmethod
     def _limit(value: object, default: int) -> int:

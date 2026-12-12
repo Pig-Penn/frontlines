@@ -8,14 +8,15 @@ one ``messages.create`` request:
   turn on it is read from the cache (5-minute TTL, refreshed by every read).
 - ``messages``: one user turn holding ``briefing.situation_text()``.
 - ``output_config``: the effort level from the constructor (always sent: the
-  default differs between models) and a JSON-schema output format built from
-  ``orders.orders_schema(fog, economy)`` (phase 1's schema with fog off, the
-  one with ``recon`` and ``message`` with fog on, plus ``construct`` with the
-  economy on and, with tech in play, the nullable ``research`` object (from
-  the field ids of ``static["tech"]``, sorted) and the ``bomb`` array
-  (phase 5 stage B, after ``recon``, or ``builds`` without fog) and, with
-  navy in play (``static["navy"]``), ``fleet`` and the action ``land``, so the
-  reply is one JSON object.
+  default differs between models) and a JSON-schema output format,
+  ``orders.schema_for(briefing.static)`` (contracts 17.6: phase 1's schema
+  with fog off, the one with ``recon`` and ``message`` with fog on, plus
+  ``construct`` with the economy on and, with tech in play, the nullable
+  ``research`` object (from the field ids of ``static["tech"]``, sorted) and
+  the ``bomb`` array (phase 5 stage B, after ``recon``, or ``builds`` without
+  fog), with navy in play (``static["navy"]``) ``fleet`` and the action
+  ``land``, and for a nation with a staff (``static["command"]``) the
+  ``command`` array), so the reply is one JSON object.
 - ``thinking``: ``{"type": "adaptive"}``, accepted by Claude Haiku 5.5,
   Sonnet 5.5, Opus 5.5 and Fable 5.2. No disabled thinking, thinking budget,
   sampling parameters, prefill, betas or server-side fallbacks: each of those
@@ -34,7 +35,7 @@ With memory on the leader plays a turn as a tool loop of at most ``max_steps``
 calls (contracts 8.6 and 8.8). Every call carries the same ``system``,
 ``thinking`` and effort as above, plus:
 
-- ``tools``: ``tools.tool_specs(fog, economy, tech_fields, navy)`` in ``TOOL_NAMES`` order, each with
+- ``tools``: ``tools.specs_for(briefing.static)`` in ``TOOL_NAMES`` order, each with
   ``"strict": true``, and ``tool_choice`` ``{"type": "auto"}`` (a forced
   choice is a 400 on several current models). No ``output_config.format``:
   orders arrive only as ``submit_orders`` arguments.
@@ -55,6 +56,13 @@ reply are not run), or as a miss: ``no_orders`` (steps used up),
 the number of calls made; usage and cost are summed over every call, each
 call priced on its own.
 
+A general (``briefing.static["role"] == "general"``, contracts 17.6) always
+gets the single call above, also in a game with memory: the schema is the
+general's (``unit_orders`` and ``report``), ``max_tokens`` is the leader's or
+``GENERAL_MAX_TOKENS``, whichever is lower, and there are no tools, no
+documents and no loop (``max_steps`` is not read). Misses, usage and cost are
+the single call's.
+
 This module is the only one in the project that imports ``anthropic``.
 """
 
@@ -70,15 +78,16 @@ from pathlib import Path
 import anthropic
 
 from ..briefing import Briefing
-from ..orders import orders_schema
+from ..orders import schema_for
 from .base import LeaderResult, _zero_usage
-from .tools import ToolSession, navy_of, tech_fields_of, tool_specs
+from .tools import ToolSession, specs_for
 
 log = logging.getLogger(__name__)
 
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_MAX_STEPS = 6
 MAX_STEPS_LIMIT = 20
+GENERAL_MAX_TOKENS = 4000      # the reply cap of a general's call (contracts 17.6)
 
 # Contracts 8.6: what the model is told when it answers without a tool call,
 # and when only one step is left.
@@ -100,27 +109,9 @@ USAGE_FIELDS = ("input_tokens", "output_tokens",
                 "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
-def _fog(briefing: Briefing) -> bool:
-    """Whether the game has fog of war (the briefing's static ``fog``)."""
-    static = getattr(briefing, "static", None)
-    return isinstance(static, dict) and bool(static.get("fog"))
-
-
-def _economy(briefing: Briefing) -> bool:
-    """Whether the game has the economy (the briefing's static ``economy``;
-    absent means off)."""
-    static = getattr(briefing, "static", None)
-    return isinstance(static, dict) and bool(static.get("economy", False))
-
-
-def _tech_fields(briefing: Briefing) -> tuple[str, ...]:
-    """The research field ids (``static["tech"]``), sorted; ``()`` without tech."""
-    return tech_fields_of(getattr(briefing, "static", None))
-
-
-def _navy(briefing: Briefing) -> bool:
-    """Whether navy is in play (the briefing's static ``navy``)."""
-    return navy_of(getattr(briefing, "static", None))
+def _is_general(static: object) -> bool:
+    """Whether a briefing's ``static`` is a general's (contracts 17.6)."""
+    return isinstance(static, dict) and static.get("role") == "general"
 
 
 class MissingCredentialsError(ValueError):
@@ -230,19 +221,21 @@ class ClaudeLeader:
         self._client = client
 
     def request(self, briefing: Briefing, timeout) -> dict:
-        """The keyword arguments of this turn's ``messages.create`` call."""
+        """The keyword arguments of this turn's ``messages.create`` call. The
+        output schema is the one the briefing's reader must send; a general's
+        reply is capped at ``GENERAL_MAX_TOKENS``."""
+        static = getattr(briefing, "static", None)
         return {
             "model": self.model,
-            "max_tokens": self.max_tokens,
+            "max_tokens": (min(self.max_tokens, GENERAL_MAX_TOKENS) if _is_general(static)
+                           else self.max_tokens),
             "system": [{"type": "text", "text": briefing.static_text(),
                         "cache_control": {"type": "ephemeral"}}],
             "messages": [{"role": "user", "content": briefing.situation_text()}],
             "thinking": {"type": "adaptive"},
             "output_config": {
                 "effort": self.effort,
-                "format": {"type": "json_schema",
-                           "schema": orders_schema(_fog(briefing), _economy(briefing),
-                                                   _tech_fields(briefing), _navy(briefing))},
+                "format": {"type": "json_schema", "schema": schema_for(static)},
             },
             "timeout": timeout,
         }
@@ -268,7 +261,8 @@ class ClaudeLeader:
 
     def take_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
         static = getattr(briefing, "static", None)
-        if isinstance(static, dict) and static.get("memory"):
+        # A general makes the single call whatever ``memory`` says (17.6).
+        if isinstance(static, dict) and static.get("memory") and not _is_general(static):
             return self._take_turn_with_tools(briefing, deadline_s)
         timeout = request_timeout(deadline_s)
         if timeout is None:
@@ -326,8 +320,7 @@ class ClaudeLeader:
             # Built once: the tools render before the system prompt, so they
             # must be byte-identical on every step for the cache to hold.
             tools = [{**spec, "strict": True}
-                     for spec in tool_specs(_fog(briefing), _economy(briefing),
-                                            _tech_fields(briefing), _navy(briefing))]
+                     for spec in specs_for(getattr(briefing, "static", None))]
             first: str | list = briefing.situation_text()
             if self.max_steps == 1:      # no tool results will carry the note
                 first = [{"type": "text", "text": first},
