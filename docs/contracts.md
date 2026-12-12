@@ -6313,3 +6313,9 @@ first lever is `paper_max_chars`.
 3. The adviser's "Rejected last turn:" lines stop after 30, then one "... and k more" line, as the leader's list is capped; the dict keeps them all.
 4. An adviser situation with no `adviser` entry (hand-built only) prints "Question from your leader: none". `situation["adviser"]` comes last; `static["adviser"]` after `command`; the adviser's static has `"role"` first.
 5. Budget 3 "with a last paper" is measured on the briefing for turn 2, since no paper can show on turn 1. The pinning draft's "6,694 to 6,921 free" used the paying static: built, free is 6,664 to 6,890 and paying 6,712 to 6,938. The whole YOUR ADVISER section is 403 tokens at its limits (the draft's 404 counted a trailing blank line).
+
+**B3 (providers):**
+
+1. A provider recognises an adviser only by `static.get("role") == "adviser"`; a leader's static that carries `adviser` still plays the tool loop. An adviser always takes the single call, whatever `memory` says.
+2. Both providers cap the reply at their own `ADVISER_MAX_TOKENS` (4000, independent of `GENERAL_MAX_TOKENS`); Ollama's context estimate and growth check use the capped allowance, as for a general. A truncated reply is a miss at once, with no second ask.
+3. `specs_for` returns `[]` for an adviser; with `adviser` but no `command` a static reads as a plain leader's. No server-side fallbacks were added to the Claude request (A3.6 stands); a Claude adviser at high effort may come back `truncated` at the 4,000 cap, as a general may: open until credentials exist.

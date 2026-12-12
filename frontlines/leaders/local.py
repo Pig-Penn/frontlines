@@ -79,6 +79,13 @@ documents and no loop (``max_steps`` is not read). The context size is chosen
 as for any single call and shared per server and model, so a general on his
 leader's model runs at the leader's size.
 
+An adviser (``briefing.static["role"] == "adviser"``, contracts 17.22) gets
+exactly what a general gets: the single call, also in a game with memory,
+with ``format`` the adviser's schema (``paper``), the constructor's ``think``
+setting, and a reply allowance (``num_predict`` and the allowance in the
+context estimate) of the leader's own or ``ADVISER_MAX_TOKENS``, whichever is
+lower.
+
 Every model-side problem becomes ``LeaderResult(missed_deadline=True,
 miss_reason=...)``; nothing here raises once the leader is built. Usage
 (``input_tokens`` = ``prompt_eval_count``, ``output_tokens`` =
@@ -126,6 +133,7 @@ DEFAULT_OUTPUT_TOKENS_THINKING = 4096
 # off while writing prose at 1536 took about 150 s of a 300 s deadline.
 DEFAULT_LOOP_OUTPUT_TOKENS = 1024
 GENERAL_MAX_TOKENS = 4000     # the reply cap of a general's call (contracts 17.6)
+ADVISER_MAX_TOKENS = 4000     # the reply cap of an adviser's call (contracts 17.22)
 TEMPLATE_TOKENS = 64          # chat template and role markers, roughly
 PROMPT_FIT_SLACK = 16         # a prompt_eval_count this close to num_ctx was cut
 TAGS_TIMEOUT_S = 3.0          # the check made when the leader is built
@@ -161,6 +169,12 @@ def _general(briefing: Briefing) -> bool:
     """Whether the briefing is a general's (its static ``role``, contracts 17.6)."""
     static = getattr(briefing, "static", None)
     return isinstance(static, dict) and static.get("role") == "general"
+
+
+def _adviser(briefing: Briefing) -> bool:
+    """Whether the briefing is an adviser's (its static ``role``, contracts 17.22)."""
+    static = getattr(briefing, "static", None)
+    return isinstance(static, dict) and static.get("role") == "adviser"
 
 
 def ollama_tools(fog: bool, economy: bool = False,
@@ -293,9 +307,14 @@ class OllamaLeader:
 
     def single_output_tokens(self, briefing: Briefing) -> int:
         """The reply allowance of the single call for this briefing: the
-        leader's own, and for a general no more than ``GENERAL_MAX_TOKENS``."""
+        leader's own, for a general no more than ``GENERAL_MAX_TOKENS`` and
+        for an adviser no more than ``ADVISER_MAX_TOKENS``."""
         allowance = self.output_allowance()
-        return min(allowance, GENERAL_MAX_TOKENS) if _general(briefing) else allowance
+        if _general(briefing):
+            return min(allowance, GENERAL_MAX_TOKENS)
+        if _adviser(briefing):
+            return min(allowance, ADVISER_MAX_TOKENS)
+        return allowance
 
     def loop_output_tokens(self) -> int:
         """The reply allowance of one step of the tool loop: the constructor's
@@ -361,12 +380,13 @@ class OllamaLeader:
         return body
 
     def take_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
-        # A general makes the single call whatever ``memory`` says (17.6).
-        if _memory(briefing) and not _general(briefing):
+        # A general or an adviser makes the single call whatever ``memory``
+        # says (17.6, 17.22).
+        if _memory(briefing) and not _general(briefing) and not _adviser(briefing):
             return self._loop_turn(briefing, deadline_s)
         return self._single_turn(briefing, deadline_s)
 
-    # -- memory off, or a general: one call ----------------------------------
+    # -- memory off, a general or an adviser: one call ------------------------
 
     def _single_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
         started = time.perf_counter()

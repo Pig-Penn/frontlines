@@ -66,6 +66,11 @@ for a general. The providers take their tools from it, and a session takes
 its array and object keys from ``schema_for(static)``, so ``command`` sent as
 a JSON string is recovered as ``unit_orders`` is; its items are passed on as
 they came, for ``validate_orders`` to check.
+
+Phase 6 stage B (contracts 17.22): ``specs_for`` gives no tools for an
+adviser's static either (``role`` ``adviser``): he sends a paper in one call.
+For a leader with an adviser seat the ``command`` property of
+``submit_orders`` is the one ``schema_for`` gives, with the action ``advise``.
 """
 
 from __future__ import annotations
@@ -169,8 +174,9 @@ def specs_for(static: object) -> list[dict]:
     (contracts 17.6): ``tool_specs`` for its flags, with
     ``orders.schema_for(static)`` as the input schema of ``submit_orders``
     (the ``command`` section for a leader with a staff). ``[]`` for a
-    general's static: a general has no tools. A fresh copy on every call."""
-    if isinstance(static, dict) and static.get("role") == "general":
+    general's static (17.6) and for an adviser's (17.22): neither has tools.
+    A fresh copy on every call."""
+    if isinstance(static, dict) and static.get("role") in ("general", "adviser"):
         return []
     return _specs(schema_for(static))
 

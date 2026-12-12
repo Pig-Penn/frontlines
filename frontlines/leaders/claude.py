@@ -63,6 +63,13 @@ general's (``unit_orders`` and ``report``), ``max_tokens`` is the leader's or
 documents and no loop (``max_steps`` is not read). Misses, usage and cost are
 the single call's.
 
+An adviser (``briefing.static["role"] == "adviser"``, contracts 17.22) gets
+exactly what a general gets: the single call, also in a game with memory,
+with the adviser's schema (``paper``) and ``max_tokens`` the leader's or
+``ADVISER_MAX_TOKENS``, whichever is lower. His system block differs from his
+leader's from its first line, so it is a cache entry of its own, the same
+bytes on every turn.
+
 This module is the only one in the project that imports ``anthropic``.
 """
 
@@ -88,6 +95,7 @@ EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_MAX_STEPS = 6
 MAX_STEPS_LIMIT = 20
 GENERAL_MAX_TOKENS = 4000      # the reply cap of a general's call (contracts 17.6)
+ADVISER_MAX_TOKENS = 4000      # the reply cap of an adviser's call (contracts 17.22)
 
 # Contracts 8.6: what the model is told when it answers without a tool call,
 # and when only one step is left.
@@ -112,6 +120,22 @@ USAGE_FIELDS = ("input_tokens", "output_tokens",
 def _is_general(static: object) -> bool:
     """Whether a briefing's ``static`` is a general's (contracts 17.6)."""
     return isinstance(static, dict) and static.get("role") == "general"
+
+
+def _is_adviser(static: object) -> bool:
+    """Whether a briefing's ``static`` is an adviser's (contracts 17.22)."""
+    return isinstance(static, dict) and static.get("role") == "adviser"
+
+
+def _reply_cap(static: object) -> int | None:
+    """The most ``max_tokens`` a staff officer's single call may ask for:
+    ``GENERAL_MAX_TOKENS`` for a general, ``ADVISER_MAX_TOKENS`` for an
+    adviser, None for a leader, whose reply is not capped."""
+    if _is_general(static):
+        return GENERAL_MAX_TOKENS
+    if _is_adviser(static):
+        return ADVISER_MAX_TOKENS
+    return None
 
 
 class MissingCredentialsError(ValueError):
@@ -223,12 +247,13 @@ class ClaudeLeader:
     def request(self, briefing: Briefing, timeout) -> dict:
         """The keyword arguments of this turn's ``messages.create`` call. The
         output schema is the one the briefing's reader must send; a general's
-        reply is capped at ``GENERAL_MAX_TOKENS``."""
+        reply is capped at ``GENERAL_MAX_TOKENS`` and an adviser's at
+        ``ADVISER_MAX_TOKENS``."""
         static = getattr(briefing, "static", None)
+        cap = _reply_cap(static)
         return {
             "model": self.model,
-            "max_tokens": (min(self.max_tokens, GENERAL_MAX_TOKENS) if _is_general(static)
-                           else self.max_tokens),
+            "max_tokens": self.max_tokens if cap is None else min(self.max_tokens, cap),
             "system": [{"type": "text", "text": briefing.static_text(),
                         "cache_control": {"type": "ephemeral"}}],
             "messages": [{"role": "user", "content": briefing.situation_text()}],
@@ -261,8 +286,10 @@ class ClaudeLeader:
 
     def take_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
         static = getattr(briefing, "static", None)
-        # A general makes the single call whatever ``memory`` says (17.6).
-        if isinstance(static, dict) and static.get("memory") and not _is_general(static):
+        # A general or an adviser makes the single call whatever ``memory``
+        # says (17.6, 17.22).
+        if (isinstance(static, dict) and static.get("memory")
+                and not _is_general(static) and not _is_adviser(static)):
             return self._take_turn_with_tools(briefing, deadline_s)
         timeout = request_timeout(deadline_s)
         if timeout is None:
