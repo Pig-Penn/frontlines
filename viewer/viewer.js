@@ -247,7 +247,7 @@ class Game {
     }
     $('v-side').setAttribute('aria-pressed', String(sideOn));
     $('vb-note').textContent = !fog ? '' : sideOn ? 'Left: what happened. Right: what that nation believes.'
-      : plan[0].tag === 'Truth' ? '' : 'Showing only what this nation knows; the log below still tells the true story.';
+      : plan[0].tag === 'Truth' ? '' : 'Showing only what this nation knows; the log below still tells the true story, except the other side's generals.';
     this.mapView.render(plan[0].view);
     this.mapView.setSelected(this.selected);
     if (sideOn) {
