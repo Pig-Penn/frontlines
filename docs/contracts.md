@@ -1,4 +1,4 @@
-# Frontlines contracts (phases 1 to 5, the geography step, the naval step and phase 6 stage A)
+# Frontlines contracts (phases 1 to 6, the geography step, the naval step and phase 7 stage A)
 
 This file defines the file formats, the rules of turn resolution, and the Python
 interfaces that the parts of the project share. Code is built against this file.
@@ -37,6 +37,10 @@ technology) is section 16.
 
 Phase 6 (command) stage A is section 17: generals and command points. **With
 the `command` setting off, everything behaves exactly as in the naval step.**
+
+Phase 7 (endings) stage A is section 18: collapse and structured peace. **With
+the `collapse` and `peace` settings off, everything behaves exactly as in
+phase 6.**
 
 ## 1. Ground rules
 
@@ -6357,3 +6361,692 @@ or more. The ruling stands on these numbers (Phase 6 decisions in
 3. CLAUDE.md's layout line for `command.py` now names the adviser.
 4. Kept, as specified: the paper's 300-token limit holds under the characters ÷ 2.75 measure only (800 CJK or emoji characters are more tokens; Ollama then misses for no fit and grows its context, nothing breaks); format characters such as U+202E pass through questions and papers (control characters and line separators are removed or folded); a dismissed adviser is asked and charged on his last turn but his paper is never shown to the leader; three `error:` misses in a row by an adviser abort the game, as for any seat; with fog off a paying adviser's upkeep shows in the enemy's view of the points, as generals' does; the `command` schema's description still says "Changes to your generals" (17.20 changes only the enum).
 5. Budget 3 (7,100) holds on seeds 1 to 30, as pinned; on seed 42 a paying adviser's turn-2 prompt with an ordinary paper is 7,131. B8 measures the prompt in play.
+
+## 18. Phase 7 stage A: collapse and structured peace
+
+Stage A of `docs/phase7-plan.md` (its section 2 and choices 1 to 9 and 13 to
+15 as far as they touch stage A), all fifteen defaults approved. Where the
+plan and this section differ, this section holds; 18.14 lists the differences
+and what was decided while pinning. Stage B (leader-designed units) is not
+pinned yet.
+
+**Collapse is in play** when the new `collapse` setting is on, and **peace is
+in play** when the new `peace` setting is on. Each works without the other.
+Everything in this section happens only when its feature is in play. A game
+with both off, or begun before this phase (its manifest has neither key),
+plays exactly as in phase 6: the same `map.json` and `catalog.json`, the same
+turn files byte for byte, the same briefing texts and dicts, the same orders
+schema, tool definitions and validation.
+
+A nation **collapses** when it has held `collapse_limit` regions or fewer
+(18.3) at the end of `collapse_turns` turns in a row; it loses. Its **collapse
+clock** is the number of turns in a row it has ended at or under the limit
+(0 when it holds more). An **offer** is `peace` (a draw) or `surrender` (the
+offering nation loses); it is made with the `peace` key of a leader's orders
+(18.4). An offer made in turn t is **standing** in turn t + 1: the enemy sees
+it in its briefing for that turn and may take it with that turn's orders.
+Untaken, it **lapses** at the start of turn t + 1 and is gone. The **quiet
+count** is the number of turns in a row in which no region changed hands.
+
+"The turn" below means the turn being resolved, number `state.turn + 1` of
+the input state.
+
+### 18.1 Settings, manifest, catalog and command line
+
+```python
+@dataclass
+class Settings:
+    ...
+    collapse: bool = False     # phase 7: a nation held to few regions loses
+    peace: bool = False        # phase 7: offers of peace and surrender
+```
+
+- `to_dict` writes `"collapse": true` only when `collapse` is on and
+  `"peace": true` only when `peace` is on, in that order, after the adviser
+  keys (the last keys of the object). `from_dict` reads each with `_bool`, as
+  `command` is read; an absent key is off.
+- Neither setting needs the other or any other setting. Both work with fog,
+  memory, the economy, supply, tech, navy and command each on or off, and on
+  a flat map.
+- **Manifest.** Only the two settings keys. No nation object changes.
+- **Catalog.** Three new rules, written at the end of `rules` in
+  `frontlines/data/catalog.json` in this order, after the adviser rules:
+
+  | Rule | Group (`model.py`) | Default | Meaning |
+  |---|---|---|---|
+  | `collapse_region_share` | `COLLAPSE_RULE_DEFAULTS` | 0.1 | share of the map's regions at or under which a nation's clock runs (a number, 0 to 1) |
+  | `collapse_turns` | `COLLAPSE_RULE_DEFAULTS` | 3 | turns in a row at or under the limit that make a collapse (a whole number, 1 or more) |
+  | `peace_earliest_turn` | `PEACE_RULE_DEFAULTS` | 10 | first turn in which `offer_peace` may be sent (a whole number, 1 or more) |
+
+  `Catalog.from_dict` refuses a value outside its range, as for the earlier
+  groups; `_num` keeps a whole number whole, so `catalog.json` writes `3` and
+  `10`, not `3.0`. `Catalog.rule` falls back to the two groups' defaults.
+  `Catalog.for_settings` removes the two collapse rules when `collapse` is off
+  (`has_collapse_content`) and `peace_earliest_turn` when `peace` is off
+  (`has_peace_content`), each independently of the other and of what it does
+  for tech, navy, command and the adviser. So the `catalog.json` of a default
+  game with `--no-collapse --no-peace` is phase 6's file byte for byte: new
+  fixture `tests/fixtures/catalog_phase6.json`, written from the catalog as
+  it was before this stage. `catalog_naval.json` and `catalog_stagea.json`
+  keep matching their games with the new flags added.
+- **Command line, `run`:**
+  - `--no-collapse` turns collapse off and `--no-peace` turns peace off.
+    Without them both are on.
+  - The first printed line gains `, no collapse` and `, no peace`, in that
+    order, directly after `, no command`, when the flag was given.
+- `resume` reads both settings from the manifest and takes no new flag. A
+  phase 6 run resumes with both off and finishes as on the old code.
+
+### 18.2 State and turn file
+
+```python
+@dataclass
+class GameState:
+    ...
+    collapse: dict[str, int] | None = None      # collapse on: each nation's clock
+    quiet_turns: int | None = None              # peace on: the quiet count
+    peace_offers: dict[str, str] | None = None  # peace on: offers made last turn,
+                                                # nation id -> "peace" | "surrender"
+```
+
+- `setup.initial_state` sets `collapse` to `{nation: 0}` for every nation
+  when collapse is on, and `quiet_turns` to 0 and `peace_offers` to `{}` when
+  peace is on. Each stays `None` when its feature is off.
+- In the turn file's `state` the three keys come last, in the order above,
+  each only when it is not `None`: `"collapse": {"ardenia": 0, "valmark":
+  2}` (nations sorted), `"quiet_turns": 12`, `"peace_offers": {"valmark":
+  "peace"}` (nations sorted; `{}` when there is none). `from_dict` reads
+  each from its key's presence; it refuses a clock or count that is not a
+  whole number of 0 or more, a `collapse` that does not name exactly the
+  state's nations, an offer whose nation is not one of them, and a kind
+  other than `peace` or `surrender`. `copy()` copies both dicts.
+- Everything a turn needs is in the state, so a resumed game equals one
+  played straight.
+- `resolve_turn` raises `ValueError` when the settings and the state
+  disagree: `collapse` on and `state.collapse` `None` or the reverse; `peace`
+  on and `quiet_turns` or `peace_offers` `None`, or the reverse.
+- `state.outcome` gains the types and the field of 18.5.
+
+### 18.3 `frontlines/endings.py` (new)
+
+Pure functions: no randomness, no files. It imports `model` only. The texts
+that show these things live with their readers (`briefing.py`, `cli.py`, the
+viewer); this module holds the rules and the names.
+
+```python
+PEACE_VALUES = ("offer_peace", "offer_surrender", "accept")  # the orders' values
+PEACE_NONE = "none"                                          # the schema's "nothing"
+OFFER_KIND = {"offer_peace": "peace", "offer_surrender": "surrender"}
+OUTCOME_TYPES = ("collapse", "mutual_collapse", "peace", "surrender")
+QUIET_SHOWN_FROM = 3          # the quiet count shows in ENDINGS from this value
+
+@dataclass(frozen=True)
+class Agreement:
+    kind: str                 # "peace" | "surrender"
+    by: str | None            # whose offer was taken (the surrendering nation for
+                              # "surrender"); None when both offered peace this turn
+                              # or both surrenders were accepted
+    winner: str | None        # the nation that accepted a surrender; None for peace
+
+def collapse_limit(game_map: GameMap, catalog: Catalog) -> int: ...
+def regions_held(state: GameState, nation_id: str) -> int: ...
+def clocks_after(state: GameState, game_map: GameMap, catalog: Catalog,
+                 before: dict[str, int]) -> dict[str, int]: ...
+def collapsed(clocks: dict[str, int], catalog: Catalog) -> tuple[str, ...]: ...
+def normalize_peace(value: object) -> str | None: ...
+def agreement(state: GameState, peace: Mapping[str, str | None]) -> Agreement | None: ...
+def new_offers(peace: Mapping[str, str | None]) -> dict[str, str]: ...
+```
+
+- `collapse_limit` is `max(1, floor(round(len(game_map.regions) *
+  share, 9)))` with `share` the catalog's `collapse_region_share`; the
+  rounding keeps float error from taking a whole product below itself. 30
+  regions and 0.1 give 3. Sea zones are not regions and do not count.
+- `regions_held` counts the regions whose owner is the nation.
+- `clocks_after` is, for each nation of `before` (sorted), `before[n] + 1`
+  when `regions_held(state, n) <= collapse_limit`, else 0. `state` is the
+  state after the turn's captures.
+- `collapsed` is the nations whose clock is at least `collapse_turns`,
+  sorted.
+- `normalize_peace` turns an orders value into one of `PEACE_VALUES` or
+  `None`: `None` stays `None`; a string is stripped, lower-cased, and each run
+  of spaces or hyphens becomes `_`; then `""` and `"none"` give `None` and a
+  value in `PEACE_VALUES` gives itself. Anything else raises `ValueError`
+  (validation turns that into a rejection, 18.4).
+- `agreement` reads the standing offers `state.peace_offers` and `peace`,
+  each nation's validated value for the turn (a nation that sent nothing or
+  missed its deadline has `None`). With A and B the two nations, in order:
+  1. **Surrender.** If B's surrender stands and A sends `accept`: when A's
+     surrender also stands and B also sends `accept`, it is
+     `Agreement("peace", None, None)`; otherwise `Agreement("surrender", B,
+     A)`. The same with A and B swapped.
+  2. **Peace.** If B's peace stands and A sends `accept` or `offer_peace`:
+     `Agreement("peace", B, None)`. The same with A and B swapped.
+  3. **Both offer.** If both send `offer_peace`: `Agreement("peace", None,
+     None)`.
+  4. Otherwise `None`.
+
+  Only an offer of the same kind takes a standing one: `offer_peace` takes a
+  standing peace, never a standing surrender; `offer_surrender` takes
+  nothing. Two standing offers of peace cannot occur (rule 3 ends that game
+  the turn they are made).
+- `new_offers` is `{n: OFFER_KIND[v]}` for each nation whose value is
+  `offer_peace` or `offer_surrender`, nations sorted.
+
+### 18.4 The `peace` key
+
+```python
+@dataclass
+class ValidOrders:
+    ...
+    peace: str | None = None     # "offer_peace" | "offer_surrender" | "accept" | None
+```
+
+`validate_orders` checks `peace` after the command items and before
+`message` and `commentary`. A rejected value leaves `peace` `None`; nothing
+else in the orders is affected. The rejected order is `{"peace": <the value
+as sent, through _echo>}`.
+
+| Value sent | Peace in play | Result |
+|---|---|---|
+| absent, `null`, `""`, `"none"` (any case, spaces) | either | `None`, no rejection |
+| anything else | off | rejected: `there is no peace in this game; the peace order was ignored` |
+| a non-string, or a string that is not one of the four after `normalize_peace` | on | rejected: `peace must be "none", "offer_peace", "offer_surrender" or "accept"; it was ignored` |
+| `offer_peace`, the turn before `peace_earliest_turn` | on | rejected: `"offer_peace" is allowed from turn <earliest>; this is turn <turn>` |
+| `accept` with no standing enemy offer | on | rejected: `there is no enemy offer to accept; the peace order was ignored` |
+| `offer_peace`, `offer_surrender`, `accept` otherwise | on | accepted, normalized |
+
+- `offer_surrender` is allowed on every turn. Any value is allowed on the
+  final turn (an offer made then can never be taken).
+- With peace off, a value such as `"offer_peace"` is rejected; one that
+  normalizes to nothing is not, so a phase 6 leader's orders validate as
+  before.
+- A general's and an adviser's orders have no `peace`; a `peace` key there
+  is a stray key and is rejected as any stray key is (17.5, 17.20).
+- **Schema.** `schema_for(static)` adds, when `"peace" in static`, the
+  property
+
+  ```json
+  "peace": {"type": "string",
+            "enum": ["none", "offer_peace", "offer_surrender", "accept"],
+            "description": "See PEACE."}
+  ```
+
+  directly before `message` (before `commentary` without fog), and `peace`
+  in `required` in the same place. Without peace the schema is phase 6's
+  byte for byte. A general's and an adviser's schemas never change.
+- **Engine checks.** `resolve_turn` raises `ValueError` for a `peace` value
+  validation would refuse: any value with peace off, an `accept` with no
+  standing enemy offer, `offer_peace` before `peace_earliest_turn`.
+
+### 18.5 Turn resolution
+
+**Step 0, agreement** (peace in play): after the consistency checks and
+before anything else, `endings.agreement(state, peace)` with each nation's
+`orders.peace` (`None` for a nation with no orders).
+
+- **An agreement ends the war at once.** The events are one
+  `peace_agreed` and the `game_over`. The new state is a copy of the input
+  in which only these change: `turn` +1, `date` moved on by
+  `months_per_turn`, `status` `finished`, `outcome` set, `peace_offers`
+  `{}`. No order of either nation or of any general is applied; nothing
+  moves, fights, recovers, is built, researched, paid or earned; no
+  upkeep is charged; `income` keeps its input value; `quiet_turns` and the
+  clocks do not change; no `peace_lapsed` or `peace_offered` event is
+  written. The outcome is
+  `{"type": kind, "winner": winner, "by": by, "turn": <the turn>,
+  "strength": strength_summary(<the new state>)}`, with the values of the
+  `Agreement`.
+- **Otherwise** step 0 writes a `peace_lapsed` event for each standing
+  offer (nations sorted), then a `peace_offered` event for each new offer
+  (`new_offers`, nations sorted), and sets `peace_offers` to the new
+  offers. The turn then runs steps 1 to 6 as before. An offer recorded in a
+  turn that ends the game at step 6 stays in the final state; nothing reads
+  it.
+
+**Step 6** becomes, after `general_retired`:
+
+- **6a. Clocks.** With collapse in play, `collapse` becomes `clocks_after`
+  of the state after the turn's captures. For each nation (sorted) whose new
+  or old clock is above 0, a `collapse_clock` event `{nation, regions,
+  turns}` (regions held, the new clock); a reset therefore writes `turns`
+  0. With peace in play, `quiet_turns` becomes `quiet_turns + 1` when the
+  turn wrote no `capture` event, else 0. Both run on every turn, the last
+  one too and one in which a capital falls.
+- **6b. Capitals,** as before: `capital_capture` or `mutual_capture`.
+- **6c. Collapse,** with collapse in play and no outcome from 6b:
+  `collapsed(collapse)` of one nation gives `{"type": "collapse", "winner":
+  <the other>, "by": <the collapsed nation>, ...}`; of both, `{"type":
+  "mutual_collapse", "winner": null, "by": null, ...}`.
+- **6d. Era end,** as before, when neither 6b nor 6c ended the game.
+
+Each outcome sets `status` `finished` and writes `game_over` with the
+outcome, as before.
+
+**Outcome** (3.4): `"type"` gains `collapse`, `mutual_collapse`, `peace` and
+`surrender`. These four, and only these, carry `"by"`, written between
+`"winner"` and `"turn"`. `peace` and `mutual_collapse` are draws (`winner`
+null). `capital_capture`, `mutual_capture` and `era_end` outcomes are
+unchanged byte for byte. `strength` is `strength_summary` of the new state, as
+before.
+
+**Event order,** peace and collapse in play: `peace_lapsed`,
+`peace_offered`, then step 1 onwards as before through `general_retired`,
+then `collapse_clock`, then `game_over`. On an agreement: `peace_agreed`,
+`game_over`.
+
+New events (section 3.5):
+
+| Type | Fields | When |
+|---|---|---|
+| `peace_offered` | `nation`, `kind` (`peace` \| `surrender`) | step 0, a new offer |
+| `peace_lapsed` | `nation`, `kind` | step 0, a standing offer not taken |
+| `peace_agreed` | `kind` (`peace` \| `surrender`), `by` (as the outcome's) | step 0, an agreement |
+| `collapse_clock` | `nation`, `regions`, `turns` (the new clock) | step 6a, a clock above 0 before or after |
+
+### 18.6 Fog
+
+- Offers, clocks, the quiet count and the four events are public, with fog
+  on or off, as ownership is. `fog.py` does not change; `beliefs` do not
+  change.
+- `_fogged_outcome` keeps `by` (it removes only `strength`).
+- In `last_turn.events` (7.7 and the fog-off digest) the only new event is
+  `peace_lapsed`, shown to both nations with fog on or off. Offers and clocks
+  are shown in ENDINGS instead (18.7); `peace_agreed` ends the game, whose
+  `game_over` is shown as before.
+
+### 18.7 Briefing
+
+`build_briefing`, `build_general_briefing` and `build_adviser_briefing` keep
+their signatures.
+
+**Static dict.** `static["collapse"] = {"limit": <collapse_limit>, "turns":
+<collapse_turns>}` with collapse in play, and `static["peace"] =
+{"earliest_turn": <peace_earliest_turn>}` with peace in play, both after the
+existing keys. `static["rules"]` holds the new rules as the catalog does.
+`GENERAL_STATIC_DROPPED` gains `collapse` and `peace`, and a general's
+`rules` drop the three new rules, so **a general's two texts are
+byte-identical to phase 6's for the same state.** The adviser's static is
+the leader's as before (17.25), so he reads GOAL and PEACE; he has no ORDERS
+FORMAT and his schema has no `peace`.
+
+**Situation dict.** `situation["endings"]`, present when collapse or peace
+is in play, absent otherwise: `"clocks": {nation: clock}` (both nations,
+collapse in play), `"quiet_turns": <count>` and `"offers": {nation: kind}`
+(the standing offers, peace in play). It is built in `_nation_view` and is
+the same for both nations, fog on or off. The adviser's situation dict has
+it as the leader's does.
+
+**GOAL** (the leader's and the adviser's static text, collapse in play).
+In the GOAL paragraph, directly after "A nation that holds the other's
+capital at the end of a turn wins.", one sentence, joined by a space:
+
+```
+A nation holding 3 regions or fewer at the end of 3 turns in a row collapses and loses.
+```
+
+(`{limit} region(s)`, `{turns} turn(s)`, singular for 1.) `_shared_rules_lines`
+writes it only when `"collapse" in static`; a general's static has no such
+key.
+
+**PEACE** (peace in play), after the blank line that follows "Each turn is
+...", before HOW A TURN IS RESOLVED, followed by a blank line:
+
+```
+PEACE
+- "offer_peace" (from turn 10) proposes a draw; "offer_surrender" proposes your defeat.
+- The enemy sees an offer next turn and may "accept" it (or answer peace with peace); the war then ends at once, before any order of that turn. Otherwise the offer lapses.
+- "accept" takes the enemy's offer shown under ENDINGS. Surrender is final.
+```
+
+(`10` is `peace_earliest_turn`.) Written only when `"peace" in static`.
+
+**ORDERS FORMAT** (peace in play): the key count goes up by one
+(`_COUNT_WORDS` gains `11: "eleven"`; the default game says "these eleven
+keys"); the example gains ` "peace": "none",` directly after the `command`
+line (before ` "message": null,`, or before `commentary` without fog); and
+the rule lines gain, after the `- command:` line (where command is in play)
+and before the `- message:` or `- commentary:` line:
+
+```
+- peace: "none", or a value from PEACE.
+```
+
+**ENDINGS** (the situation text), directly after the TURN line and the
+blank line that follows it (before YOUR DOCUMENTS, or NATIONS without
+memory), only when some line below applies, followed by a blank line. Lines,
+in this order, each only when it applies:
+
+```
+ENDINGS
+- Collapse: you hold 2 regions, turn 2 of 3 at 3 or fewer.
+- Collapse: Valmark holds 3 regions, turn 1 of 3 at 3 or fewer.
+- Valmark offers peace (a draw); "accept" ends the war now.
+- Your offer of peace stands this turn; Valmark may accept it.
+- No region has changed hands for 12 turns.
+```
+
+- Clock lines: the nation's own when its clock is above 0, then the enemy's
+  when above 0 (collapse in play). `{regions}` is `nations[x]["regions"]`,
+  `{clock}` the clock, `{turns}` and `{limit}` from the static; the enemy is
+  named by its name (`static["enemy"]["name"]`).
+- Offer lines (peace in play): the enemy's standing offer, then the nation's
+  own. The enemy's: `- {Enemy} offers peace (a draw); "accept" ends the war
+  now.` or `- {Enemy} offers to surrender (you win); "accept" ends the war
+  now.` The own: `- Your offer of peace stands this turn; {Enemy} may accept
+  it.` or `- Your offer to surrender stands this turn; {Enemy} may accept
+  it.`
+- Quiet line: peace in play and the quiet count at least `QUIET_SHOWN_FROM`
+  (3): `- No region has changed hands for {n} turns.`
+- The game-over line and `last_turn` keep their forms; the new outcome types
+  print through the existing generic line.
+
+**LAST TURN.** A `peace_lapsed` event is one line: the nation's own offer,
+`- Your offer of peace lapsed: {Enemy} did not accept it.` (or `of peace`
+→ `to surrender`); the enemy's, `- {Enemy}'s offer of peace lapsed.` (or
+`to surrender`). `past_turn_text` shows it the same way.
+
+**Budgets,** tested as 17.9's are (characters divided by 2.75), on the
+default 30-region game with every rule on, seeds 1 to 30, both nations:
+
+1. A leader on turn 1: its static text, situation text and tool definitions
+   together are at most **250 tokens** more than with `--no-collapse
+   --no-peace` (measured 225 to 226: static +492 characters, tools +129).
+2. The ENDINGS block is at most **100 tokens** for the hand-built worst
+   case: an enemy clock at 2 of 3 holding 3 regions, a standing enemy
+   surrender, a standing own surrender, and a quiet count of 59 (measured
+   92). The same with both clocks is reported, not bounded (114; it was not
+   reached in 1,080 games).
+3. The adviser's static text is at most **5,700 tokens** (5,519 to 5,615),
+   and his static and situation texts together on turn 2 with a question and
+   a last paper at their limits at most **7,300** (6,820 to 7,095). 17.25's
+   5,600 and 7,100 hold for `--no-collapse --no-peace`.
+4. A general's two texts are byte-identical to phase 6's for the same state.
+5. `static_text()` is byte-identical on every turn of a run for the leader
+   and the adviser.
+
+### 18.8 Tools (`leaders/tools.py`)
+
+`specs_for` takes the schema from `schema_for`, so `submit_orders` carries
+`peace` exactly when the static has `peace`. `_structured_keys` does not
+change (`peace` is a string). In `_decode_strings`, when the session's static
+has `peace` and the decoded orders have the key, the value is recovered the
+way `research` is, never raising: a list of exactly one string becomes that
+string; a string that parses as JSON to a string (`"\"accept\""`) becomes
+that string. Anything else is left for `validate_orders`.
+
+### 18.9 Runner and command line
+
+- `runner.py` needs no change beyond passing the settings through; the
+  manifest's `outcome` is the state's, so it carries the new types and `by`.
+  `create_run`, `run_game` and `resume` keep their signatures.
+- **The turn line** (`cli.py`) gains two parts after `unpaid:`, each only
+  when it has entries: `offers: ` and the turn's `peace_offered` events as
+  `<nation> <kind>` joined by `, ` (`offers: valmark peace`), and `collapse:
+  ` and the turn's `collapse_clock` events with `turns` above 0 as `<nation>
+  <turns>` (`collapse: ardenia 2`).
+- **`_outcome_text`** (the Outcome line of the end-of-game summary) gains:
+
+  | Type | Text |
+  |---|---|
+  | `collapse` | `{Winner} ({winner}) won: {By} ({by}) collapsed on turn {turn} ({date})` |
+  | `mutual_collapse` | `draw: both nations collapsed on turn {turn} ({date})` |
+  | `peace`, `by` set | `draw: peace on turn {turn} ({date}), offered by {By} ({by})` |
+  | `peace`, `by` null | `draw: peace on turn {turn} ({date}), offered by both` |
+  | `surrender` | `{Winner} ({winner}) won: {By} ({by}) surrendered on turn {turn} ({date})` |
+
+  The rest of the summary does not change.
+
+### 18.10 Scripted leaders
+
+`leaders/scripted.py` adds `peace` to a leader's orders only when its
+static has `peace`, as the last key before `message` (before `commentary`
+without fog), so its orders follow the schema. Generals and advisers never
+send it. No random draw is made, so scripted games stay deterministic.
+
+```python
+SCRIPTED_PEACE_QUIET = 10        # quiet turns before a scripted peace
+SCRIPTED_PEACE_REGIONS = 10      # regions each nation must hold for it
+```
+
+The **condition** is: `endings["quiet_turns"]` at least 10 and both nations'
+`nations[x]["regions"]` at least 10. The value is the first that applies:
+
+1. The enemy's surrender stands: `accept` (every strategy).
+2. The enemy's peace stands and the condition holds: `accept` (every
+   strategy).
+3. Balanced, collapse in play, its own clock at least 1: `offer_surrender`.
+4. Balanced or turtle, the condition holds and the turn is at least
+   `peace_earliest_turn`: `offer_peace`.
+5. Otherwise `"none"`.
+
+The aggressor never offers. Without collapse in play balanced never
+surrenders. Every value is valid by construction: 0 rejections (fixed
+point 5).
+
+### 18.11 Viewer
+
+- **Banners** (`renderOutcome`): `collapse`: `{BY} COLLAPSED` in the
+  winner's colour; `surrender`: `{BY} SURRENDERED` in the winner's colour;
+  `peace`: `PEACE SIGNED`, drawn as a draw; `mutual_collapse`: `DRAW — BOTH
+  NATIONS COLLAPSED`. `{BY}` is the nation's name in capitals.
+- **Sentences** (`outcomeSentence`): `collapse`: `Game over on turn {n}:
+  {By} collapsed. {Winner} wins.`; `mutual_collapse`: `Game over on turn
+  {n}: both nations collapsed in the same turn. A draw.`; `peace` with
+  `by`: `Game over on turn {n}: {Other} accepted {By}'s offer of peace. A
+  draw.`; `peace` without: `Game over on turn {n}: both nations offered
+  peace. A draw.`; `surrender`: `Game over on turn {n}: {By} surrendered to
+  {Winner}.`
+- **Log:** the four events in a new category `endings`, titled "Peace and
+  collapse". The lines' wording is the viewer's own; `collapse_clock` with
+  `turns` 0 reads as the clock stopping.
+- **Clock badge:** on a nation's entry in the strip, `collapse {clock}/{turns}`
+  while `state.collapse[nation]` is above 0 (`{turns}` from the run's
+  `catalog.json`, `collapse_turns`).
+- **Offer mark:** on the offering nation's strip entry, `offers peace` or
+  `offers surrender` while `state.peace_offers` has its offer.
+- A run without the new keys looks as before. No `innerHTML`; unknown
+  event types are still ignored.
+
+### 18.12 Fixed points
+
+1. **Phase 6.** `tools/command/baseline.py . tools/endings/phase6_baseline.json
+   --no-collapse --no-peace` prints `different: none` (the file was recorded
+   at the commit this stage starts from). Until A3 adds the flags, the check
+   is the same command without them (both settings are off by default until
+   then).
+2. **The older fixed points,** with the flags added: `naval_baseline.json`
+   with `--no-command --no-collapse --no-peace`, and `stagea_baseline.json`
+   with `--a-adviser none --b-adviser none --no-collapse --no-peace`. A3
+   writes these commands into `tools/command/README.md`.
+3. **For stage B,** the coordinator records `tools/endings/stagea_baseline.json`
+   with today's default (both on) at the end of stage A.
+4. **Resume.** Phase 6 runs resumed on the new code finish as on the old,
+   byte for byte; a stage A run resumed at an offer standing, a clock at 2
+   and a quiet count of 9 equals one played straight.
+5. **Rejections.** Scripted leaders, generals and advisers: 0 rejected
+   orders, on the plan's set and the wide set, both settings on.
+6. **Signatures.** `LeaderResult`, `Leader.take_turn`, `make_leader`,
+   `build_briefing`, `validate_orders` and `resolve_turn` keep theirs.
+7. **Reproduction.** Endings change nothing before the turn that ends a
+   game, so the built engine's scripted games give the numbers measured
+   after the fact (18.14) on the wide set (seeds 101 to 160 and 201 to 260,
+   the nine strategy pairs, 1,080 games, 40 turns):
+
+   | Arm | collapse | surrender | capital capture | peace | era end | turns played |
+   |---|---|---|---|---|---|---|
+   | `--no-collapse --no-peace` | 0 | 0 | 323 | 0 | 757 | 54,763 |
+   | `--no-peace` | 563 | 0 | 136 | 0 | 381 | 40,199 |
+   | default (both on) | 375 | 194 | 123 | 248 | 140 | 30,281 |
+
+   `mutual_capture` and `mutual_collapse` are 0 in every arm. With both on
+   the median game ends on turn 21. On the plan's set (seeds 42 and 7, 18
+   games) both on gives 7 collapses, 4 surrenders, 3 capital captures, 3
+   peaces and 1 era end. A difference is a bug or a rule built differently
+   from this section, and is found game by game.
+
+### 18.13 Parts, and the tests each adds
+
+A2 and A3 run side by side after A1; A4 and A5 side by side after both. Each part runs the
+whole suite and fixed points 1 and 2 before it reports.
+
+- **A1** (`model.py`, `data/catalog.json`, `endings.py`, `orders.py`,
+  `engine/resolve.py`, `setup.py`, `tests/fixtures/catalog_phase6.json`;
+  tests): 18.1's settings and rules, 18.2 to 18.5, `schema_for`'s part of
+  18.4. Tests: `Settings` round trips and an old manifest; `for_settings`
+  strips each group alone and the phase 6 catalog is the fixture byte for
+  byte; rule range refusals; state round trips, the refusals of 18.2, a
+  phase 6 turn file read and written unchanged; `collapse_limit` on 30, 10,
+  7 and 1 regions and a share of 0.3 (float error); `clocks_after` rising,
+  resetting and at the limit exactly; `normalize_peace` on every form;
+  every row of 18.4's table; the schema with and without peace, fog on and
+  off, command on and off; `agreement` on accept with nothing standing (a
+  validation rejection), two offers of peace in one turn, a peace and a
+  surrender crossing, a peace answered with peace, a surrender answered with
+  a surrender, both surrenders accepted, a missed deadline with an offer
+  standing; an agreement turn's state against its input field by field (no
+  upkeep, no income, no unit or build change); an offer on the final turn;
+  collapse on the last turn (before era end); a capital captured on the turn
+  a clock reaches 3 (capital capture); `quiet_turns` with and without a
+  capture; every new event's fields and their order; the engine's
+  `ValueError`s; and that each feature off gives phase 6's turn files.
+- **A2** (`briefing.py`, `leaders/tools.py`; tests): 18.6 to 18.8. Tests:
+  the five budgets; GOAL with limits and turns of 1 and more; PEACE and the
+  orders lines, memory on and off, fog on and off; `eleven`; every ENDINGS
+  line and their order, the block absent when nothing applies, the quiet
+  line from 3; both lapse lines in LAST TURN and in `past_turn_text`; the
+  situation dicts with each feature alone; the enemy sees the same block;
+  phase 6 texts and dicts with both off; a general's texts unchanged; the
+  adviser's static and situation; the tools recovery of each odd shape.
+- **A3** (`runner.py`, `cli.py`, `tools/command/README.md`; tests): 18.1's
+  command line, 18.9. Tests: each flag and the manifest it writes; the first
+  printed line; every outcome text; the turn line's two parts; resume of a
+  phase 6 run and of a run with an offer standing.
+- **A4** (`leaders/scripted.py`; tests): 18.10. Tests: each rule on a
+  hand-built situation, its order of priority, each strategy, collapse off;
+  fixed points 4, 5 and 6; the plan's set reproduces 18.12's row.
+- **A5** (`viewer/`; the fixture run if it needs an ending): 18.11. Checks:
+  each banner and sentence, the log category, the badge and the mark, an old
+  run unchanged, no `innerHTML`, `tests/test_viewer_syntax.py` green.
+- **A6:** a fresh review of the stage, read-only.
+- **A7** (`tools/endings/`, `tools/command/metrics.py`, `tools/naval/metrics.py`,
+  `tools/naval/table.py`): the four outcome types and `by` in the metrics
+  and tables; fixed point 7 on the wide set and the plan's set; the leader's
+  loop need in play (18.14's table) from the built briefing; `det.py` with
+  both settings on.
+
+### 18.14 Decisions made while pinning
+
+Where the plan's outline left a detail open, or was wrong. The measurements
+are at the end.
+
+1. **`peace` is a string enum with `"none"`, not a nullable enum.** The
+   Claude API's structured outputs list `enum`, `anyOf` and the `null` type
+   as supported but do not say that `null` may sit inside an `enum`; a plain
+   string enum is what `unit_orders`' `action` already uses, so it needs no
+   live check. Validation still takes `null`, absence and `""` as nothing,
+   so local models and older shapes work. The plan's open item on the strict
+   schema (its section 7) no longer applies to `peace`.
+2. **Offers and lapses are written in step 0,** not step 1. Step 0 reads
+   the standing offers to judge an agreement; recording the lapses and new
+   offers in the same place keeps the rule in one function, and step 1's
+   events are left exactly as in phase 6.
+3. **A `peace_agreed` event** (not in the plan) is written on an agreement,
+   before `game_over`, so the record says what was agreed without reading the
+   outcome, and the viewer can log it.
+4. **`by` is null** when both nations offered peace in the same turn, when
+   both surrenders were accepted in the same turn, and for
+   `mutual_collapse`. It is written only on the four new types, so the old
+   outcomes stay byte-identical.
+5. **Both surrenders accepted is peace.** Neither nation can win; a draw is
+   the only symmetrical reading.
+6. **Only the same kind takes an offer.** `offer_peace` against a standing
+   peace is acceptance (the plan's "an offer matching the standing one");
+   `offer_peace` against a standing surrender is a new offer, and two
+   surrenders are two offers. Otherwise a nation could be ended by an offer
+   it never chose.
+7. **An agreement changes only turn, date, status, outcome and offers.**
+   "Before any order of that turn" means nothing at all happens: no upkeep,
+   no income (the input's `income` stays), no clock or quiet change. That is
+   easy to test field by field and matches the PEACE text.
+8. **`accept` with nothing standing is rejected,** not quietly dropped, so a
+   model learns its mistake from "Rejected last turn". An offer on the final
+   turn is allowed: a rule against it would need more text for no gain.
+9. **`offer_peace` is judged on the turn being played** (`state.turn + 1`),
+   the turn number the leader reads in its TURN line.
+10. **The limit rounds as `floor(round(n × share, 9))`, at least 1,** so
+    0.3 × 10 gives 3, not 2, and a tiny map still has a limit.
+11. **Clocks update before the capitals are judged and on every turn;
+    capitals win over collapse.** A capital capture is the older and more
+    specific win; when a capital falls on the turn a clock reaches its end,
+    the outcome is `capital_capture`. In the 1,080 games it never mattered.
+12. **`collapse_clock` is written while a clock runs and once when it
+    resets** (`turns` 0), so the viewer can clear its badge from events
+    alone.
+13. **The quiet count is held only with peace in play,** and counts turns
+    with no `capture` event (a landing's or a river's capture included).
+    Collapse does not need it.
+14. **The ENDINGS budget is 100, not 90.** The worst reachable block (one
+    clock, both surrenders standing, a two-digit quiet count) is 92. Both
+    clocks at once would be 114; it did not happen in 1,080 games.
+15. **New adviser budgets.** The GOAL sentence and PEACE part reach the
+    adviser through the leader's static, which takes him past 17.25's 5,600;
+    18.7 sets 5,700 and 7,300 for the endings game and keeps 17.25's for
+    `--no-collapse --no-peace`.
+16. **`agreement(state, peace)` takes the validated values,** not
+    `ValidOrders` as the plan wrote, so `endings.py` imports `model` only and
+    `orders.py` can import `endings` for `normalize_peace` without a cycle.
+17. **Texts live with their readers.** The plan put "their wording" in
+    `endings.py`; the briefing, the command line and the viewer each word
+    things for their own reader, as for every earlier feature. `endings.py`
+    holds the rules, the values and the names.
+18. **`"none"`, case and spacing are accepted** (`"Offer peace"`,
+    `"offer-peace"`), since a model writes them; the schema shows the exact
+    form.
+19. **Only `peace_lapsed` joins LAST TURN.** Offers and clocks are in
+    ENDINGS every turn they matter; printing their events too would say the
+    same thing twice. A lapse is the one fact ENDINGS cannot show next turn.
+20. **The enemy is named by name in ENDINGS** ("Valmark"), as GOAL names
+    capitals, and the regions held come from the NATIONS line, public under
+    fog.
+21. **`_COUNT_WORDS` gains eleven:** the default game now has eleven keys
+    and the dict stopped at ten.
+22. **GOAL is shared with a general's static** (`_shared_rules_lines`), so
+    the sentence and PEACE are gated on the static keys a general's static
+    drops; that is what keeps his prompt byte-identical.
+23. **Scripted balanced surrenders as soon as its clock runs,** and only
+    with collapse in play, so `--no-peace`'s and the control's games keep
+    their numbers and the scripted endings are the ones measured.
+
+**Measurements** (scratch, from the scripted trajectories of the plan's
+section 0 and the drafted texts; tokens are characters divided by 2.75,
+rounded up):
+
+| Text | Tokens |
+|---|---|
+| GOAL sentence | 32 |
+| PEACE part | 125 |
+| ORDERS FORMAT lines (example and rule) | 23 |
+| `peace` schema property in the tool definition | 47 |
+| Leader, turn 1, static + situation + tools, added | 225 to 226 (budget 250) |
+| Own clock line / enemy clock line | 22 / 23 |
+| Enemy peace offer / enemy surrender offer | 22 / 25 |
+| Own peace offer / own surrender offer | 23 / 24 |
+| Quiet line | 16 |
+| Own lapse line / enemy lapse line | 21 / 14 |
+| Worst ENDINGS block, one clock (two clocks) | 92 (114) |
+| Adviser static, free / paying (phase 6) | 5,519 to 5,567 / 5,567 to 5,615 (5,363 to 5,410 / 5,411 to 5,458) |
+| Adviser static + situation, turn 2, limits, free / paying (phase 6) | 6,820 to 7,047 / 6,868 to 7,095 (6,664 to 6,890 / 6,712 to 6,938) |
+
+The leader's loop need in play (`ceil((static + situation + tools) / 2.75) +
+64 + 1024 + 2048`, against Ollama's 16,384), every leader nation-turn of the
+wide set:
+
+| Arm | Nation-turns | Over 16,384 | Largest | Turns with ENDINGS | Largest ENDINGS block | Lapse lines |
+|---|---|---|---|---|---|---|
+| `--no-collapse --no-peace` | 109,526 | 994 | 16,968 | 0 | – | 0 |
+| `--no-peace` | 80,398 | 35 | 16,892 | 2,626 | 27 | 0 |
+| default | 60,562 | 69 | 17,115 | 15,428 | 52 | 10 |
+
+Shorter wars more than pay for the new text: crossings fall from 994 to 69
+(the plan estimated 71), while the largest prompt grows by 147 tokens.

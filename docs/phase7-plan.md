@@ -195,14 +195,16 @@ Every new key is left out of files when its setting is off.
   `peace_earliest_turn` 10 (peace).
 - **`frontlines/endings.py` (new, pure):** `collapse_limit(game_map,
   catalog)` (the region count, at least 1), the clocks after a turn,
-  `agreement(state, orders)` (what, if anything, the two nations agreed this
-  turn), the kinds and their wording. The engine, validation, briefing and
-  scripted leaders all use it, so they agree.
+  `agreement(state, peace)` (what, if anything, the two nations agreed this
+  turn, from their validated `peace` values), the values, kinds and outcome
+  names; each reader words them itself (contracts 18.3). The engine,
+  validation, briefing and scripted leaders all use it, so they agree.
 - **State:** `GameState.collapse: {nation: turns}` (consecutive turn ends at
   or under the limit), `GameState.quiet_turns` (turns since a region last
   changed hands; with peace on), `GameState.peace_offers: {nation: "peace" |
   "surrender"}` (made this turn, read next turn).
-- **Orders:** the `peace` key of choice 6, validated alone: an unknown
+- **Orders:** the `peace` key of choice 6, a string enum whose "nothing" is
+  `"none"` (null is also taken; contracts 18.4), validated alone: an unknown
   value, `accept` with no standing enemy offer, peace before
   `peace_earliest_turn` and any value in a game with peace off are rejected
   with a reason. One-shot: a missed deadline drops it. `tools.py` recovers it
@@ -211,23 +213,27 @@ Every new key is left out of files when its setting is off.
 - **Turn resolution:** a new step 0. If the nations agreed (an `accept` of
   the standing offer, both offering peace, an offer matching the standing
   one), the war ends before step 1: no order is applied and nothing moves,
-  is built or is paid; the turn advances and the outcome is `peace` or
-  `surrender`. Otherwise step 1 records this turn's offers
-  (`peace_offered`), a standing offer not taken lapses (`peace_lapsed`), and
-  step 6 runs: capitals as today, then the clocks (`collapse_clock` while
-  one runs) and `collapse`, then era end. Both nations collapsing in one
+  is built or is paid; the turn advances, a `peace_agreed` event is written
+  and the outcome is `peace` or `surrender`. Otherwise step 0 records that a
+  standing offer not taken lapses (`peace_lapsed`) and this turn's offers
+  (`peace_offered`), steps 1 to 5 run as before, and step 6 runs: the
+  clocks (`collapse_clock` while one runs), capitals as today, then
+  `collapse`, then era end. Both nations collapsing in one
   turn is a draw (`mutual_collapse`; it cannot happen on a 30-region map).
 - **Outcome:** types `collapse`, `peace` and `surrender`, and `by` (the
-  nation that collapsed, made the accepted offer, or surrendered). Its
-  `strength` summary is as today.
+  nation that collapsed, made the accepted offer, or surrendered; null when
+  both offered peace in one turn, both surrenders were accepted, or both
+  collapsed). Its `strength` summary is as today.
 - **Fog:** offers, clocks and the quiet count are public, like ownership.
 - **Briefing:** the leader's GOAL gains the collapse sentence and its static
   text a PEACE part and the `peace` line in ORDERS FORMAT; its situation
   gains an ENDINGS block only when a clock runs, an offer stands, or no
   region has changed hands for 3 turns or more. **Budgets** (Ollama
   estimate, turn 1, 30 regions, every rule on): at most 250 tokens for the
-  static text and tool definitions together, at most 90 for the ENDINGS
-  block; a general's prompt unchanged.
+  static text and tool definitions together, at most 100 for the ENDINGS
+  block (the worst reachable is 92); for the adviser, whose static text
+  carries GOAL and PEACE, at most 5,700 for the static text and 7,300 with
+  the situation; a general's prompt unchanged.
 - **Leaders and runner:** `LeaderResult`, `Leader.take_turn`, `make_leader`,
   `build_briefing` and `validate_orders` keep their signatures. The runner
   and `cli.py` print the new outcomes; the manifest's outcome carries them.
@@ -356,8 +362,8 @@ reachable.
   against `qwen3.5:9b` shows whether it accepts a scripted peace offer.
 - **Stage B:** does the model design at all, are its designs legal, does it
   build them, and does the briefing still fit 16,384 late in a game?
-- **Claude:** whether the strict schema takes `peace` (a string enum with
-  null) and `design` (an object or null), with `research` and `command`
+- **Claude:** whether the strict schema takes `peace` (a plain string enum
+  with `"none"`, contracts 18.14) and `design` (an object or null), with `research` and `command`
   still open from earlier phases. Needs credentials and the owner's word.
 - **Carried over from phase 6:** no model general or adviser has played yet
   (phase 6 plan, section 7).
