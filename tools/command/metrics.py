@@ -1,0 +1,132 @@
+"""Metrics of one game for the command playtest: the naval metrics (tools/naval/metrics.py, every key
+of its line) plus ``cmd``, the measurements of phase 6 stage A (contracts 17), from the map and the
+turn files only. With command off ``cmd`` has the same keys, all zero (fronts are still counted).
+
+``cmd`` (counts over the whole game; "turn" means a played turn 1..T):
+  appointed, retired, dismissed      general_appointed / general_retired / general_dismissed events,
+                                     by strategy of the nation (dicts)
+  tenure                             turns each general served, of those retired or dismissed
+  overruled, overruled_units         overruled events, and the units they name
+  unpaid                             general_unpaid events (unpaid general-turns), by strategy
+  upkeep                             command_upkeep points paid, by strategy
+  gturns                             general-turns: each general present when a turn began, by the
+                                     first word of the directive he held then ("attack", "hold",
+                                     other) and by whether he was called (``called``/``unpaid``)
+  gmissed, grejected                 general seats that missed other than unpaid; general rejections
+  gorders                            units ordered by generals: attack (a move into a region the enemy
+                                     owned when the turn began), move (elsewhere), hold
+  lorders                            the same for the leaders' own unit orders
+  gbattles, gbattles_won             battles whose attackers include a unit that had a general when
+                                     the turn began, and of those the attacker won
+  battles                            all battles
+  share                              per strategy: [sum over nation-turns of the share of the nation's
+                                     units under a general at the end of the turn, nation-turns,
+                                     unit-turns under generals, unit-turns]
+  ngen                               nation-turns with 0, 1, 2, 3 (or more) generals at the end of
+                                     the turn
+  fronts                             nation-turns with 0, 1, 2, 3 (or more) fronts at the end of the
+                                     turn (front regions joined through front regions, contracts 17.11)
+  fronts_max, ngen_max               the most in one nation-turn
+  covered                            nation-turns where generals >= min(fronts, max generals 3)
+"""
+from collections import Counter, deque
+
+import common
+
+STRATS = ("aggressor", "balanced", "turtle")
+
+
+def analyse(gm, catalog, turns, specs, bombard_cf=None):
+    m = common.naval("metrics").analyse(gm, catalog, turns, specs, bombard_cf=bombard_cf)
+    m["cmd"] = command(gm, turns, specs)
+    m["command"] = "generals" in (turns[-1].get("record") or {})
+    return m
+
+
+def fronts_of(gm, owners, nat):
+    """Number of fronts: nat's regions with an enemy-owned neighbour, joined through each other."""
+    front = {r for r, o in owners.items() if o == nat and
+             any(owners.get(n) not in (None, nat) for n in gm.regions[r].neighbors)}
+    seen, k = set(), 0
+    for r in sorted(front):
+        if r in seen: continue
+        k += 1; q = deque([r]); seen.add(r)
+        while q:
+            for n in gm.regions[q.popleft()].neighbors:
+                if n in front and n not in seen:
+                    seen.add(n); q.append(n)
+    return k
+
+
+def word(directive):
+    w = (directive or "").split()
+    w = w[0].strip(".,;:!?'\"").lower() if w else ""
+    return w if w in ("attack", "hold") else "other"
+
+
+def command(gm, turns, specs):
+    nats = [n.id for n in gm.nations]
+    foe = {nats[0]: nats[1], nats[1]: nats[0]}
+    by = lambda: {s: 0 for s in STRATS}
+    c = {"appointed": by(), "retired": by(), "dismissed": by(), "tenure": [], "overruled": 0,
+         "overruled_units": 0, "unpaid": by(), "upkeep": by(),
+         "gturns": {"attack": 0, "hold": 0, "other": 0, "called": 0, "unpaid": 0,
+                    "attack_called": 0, "hold_called": 0},
+         "gmissed": 0, "grejected": 0, "gorders": {"attack": 0, "move": 0, "hold": 0},
+         "lorders": {"attack": 0, "move": 0, "hold": 0}, "gbattles": 0, "gbattles_won": 0, "battles": 0,
+         "share": {s: [0.0, 0, 0, 0] for s in STRATS}, "ngen": [0, 0, 0, 0], "fronts": [0, 0, 0, 0],
+         "fronts_max": 0, "ngen_max": 0, "covered": 0, "miss_reasons": {}}
+    miss = Counter()
+    for i in range(1, len(turns)):
+        prev, t = turns[i - 1]["state"], turns[i]
+        st, rec = t["state"], t["record"]
+        owners0 = {r: v["owner"] for r, v in prev["regions"].items()}
+        gen0 = {u["id"]: u.get("general") for u in prev["units"]}
+        for e in rec["events"]:
+            k, n = e["type"], e.get("nation")
+            if k == "general_appointed": c["appointed"][specs[n]] += 1
+            elif k == "general_retired": c["retired"][specs[n]] += 1
+            elif k == "general_dismissed": c["dismissed"][specs[n]] += 1
+            elif k == "general_unpaid": c["unpaid"][specs[n]] += 1
+            elif k == "command_upkeep": c["upkeep"][specs[n]] += e["cost"]
+            elif k == "overruled":
+                c["overruled"] += 1; c["overruled_units"] += len(e["units"])
+            elif k == "order_set":
+                o = e.get("order") or {}
+                kind = "hold" if o.get("type") != "move" else \
+                    "attack" if owners0.get(o.get("target")) == foe[n] else "move"
+                c["gorders" if e.get("general") else "lorders"][kind] += len(e["units"])
+            elif k == "battle":
+                c["battles"] += 1
+                if any(gen0.get(u) for u in e.get("attacker_units", [])):
+                    c["gbattles"] += 1; c["gbattles_won"] += e.get("result") == "attacker_won"
+            if k in ("general_retired", "general_dismissed"):
+                g = (prev["nations"][n].get("generals") or {}).get(e["general"])
+                if g is not None: c["tenure"].append(t["turn"] - g["appointed_turn"])
+        for n in nats:
+            gs = prev["nations"][n].get("generals") or {}
+            entries = (rec.get("generals") or {}).get(n) or {}
+            for gid, g in gs.items():
+                w = word(g["directive"]); c["gturns"][w] += 1
+                e = entries.get(gid) or {}
+                if e.get("miss_reason") == "unpaid": c["gturns"]["unpaid"] += 1
+                else:
+                    c["gturns"]["called"] += 1
+                    if w in ("attack", "hold"): c["gturns"][w + "_called"] += 1
+            for gid, e in entries.items():
+                if e.get("missed_deadline") and e.get("miss_reason") != "unpaid":
+                    c["gmissed"] += 1; miss[str(e.get("miss_reason"))] += 1
+                c["grejected"] += len(e.get("rejections") or [])
+        owners = {r: v["owner"] for r, v in st["regions"].items()}
+        for n in nats:
+            us = [u for u in st["units"] if u["nation"] == n]
+            under = sum(bool(u.get("general")) for u in us)
+            sh = c["share"][specs[n]]
+            sh[0] += under / len(us) if us else 0.0; sh[1] += 1; sh[2] += under; sh[3] += len(us)
+            ng = len(st["nations"][n].get("generals") or {})
+            fr = fronts_of(gm, owners, n)
+            c["ngen"][min(ng, 3)] += 1; c["fronts"][min(fr, 3)] += 1
+            c["ngen_max"] = max(c["ngen_max"], ng); c["fronts_max"] = max(c["fronts_max"], fr)
+            c["covered"] += ng >= min(fr, 3)
+    c["miss_reasons"] = dict(miss)
+    return c

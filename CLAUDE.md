@@ -89,7 +89,8 @@ frontlines/            Python package, run as `python -m frontlines`
 viewer/                browser viewer: plain ES modules, no build step, no packages
 tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py
 tools/naval/           naval playtest tooling: arms, metrics, batch runs, baseline (see its README)
-tools/command/         phase 6: naval_baseline.json, the fixed point for --no-command
+tools/command/         phase 6 playtest tooling (batch, play, metrics, table, det, tokens) and
+                       naval_baseline.json, the fixed point for --no-command
 docs/                  contracts, coordination notes, phase plans
 runs/                  game output, one directory per run (git-ignored)
 ```
