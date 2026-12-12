@@ -927,7 +927,7 @@ export class MapView {
           if (t.oos && t.oos === t.count) g.setAttribute('class', 'oos');
           g.appendChild(s('rect', { class: 'counter', width: cw, height: ch, rx: 1.5 * k, fill: col.fill, 'stroke-width': 1 * k }));
           g.appendChild(unitGlyph(t.type, cw, ch, col.fg, k));
-          if (t.general) g.appendChild(s('rect', { class: 'general-ring', x: -2 * k, y: -2 * k, width: cw + 4 * k, height: ch + 4 * k, rx: 3 * k, fill: 'none', stroke: generalColor(t.general), 'stroke-width': 2.4 * k }));
+          if (t.general) g.appendChild(s('rect', { class: 'general-ring', x: -2 * k, y: -2 * k, width: cw + 4 * k, height: ch + 4 * k, rx: 3 * k, fill: 'none', stroke: generalColor(t.general, view), 'stroke-width': 2.4 * k }));
           const frac = clamp(t.strength / (t.count * this.model.maxStrength(t.type)), 0, 1);
           g.appendChild(s('rect', { class: 'bar-track', x: 0, y: ch + 1.5 * k, width: cw, height: 2.6 * k }));
           g.appendChild(s('rect', { class: 'bar-fill' + (frac < 0.4 ? ' low' : ''), x: 0, y: ch + 1.5 * k, width: cw * frac, height: 2.6 * k }));

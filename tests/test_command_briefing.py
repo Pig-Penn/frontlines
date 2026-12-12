@@ -92,8 +92,9 @@ def test_a_leader_briefing_is_a_leader_s():
 
 
 def test_a_nation_without_a_staff_reads_as_command_off():
-    """17.9: its texts are those of a game with command off; its dicts differ
-    only in static["rules"], which hold the five rules."""
+    """17.8 and 17.15 (review): its texts and dicts are those of a game with
+    command off, the static rules included, so nothing tells it the enemy has
+    generals."""
     units = [U("u1", A, "r01", "g1"), U("u2", B, "r05"), U("u3", B, "r06", move="r04")]
     with_staff = world(units, settings=ONLY_A, turn=2, generals={A: {"g1": G("Voss")}})
     off = world([replace(u, general=None) for u in units], settings=OFF, turn=2)
@@ -103,9 +104,7 @@ def test_a_nation_without_a_staff_reads_as_command_off():
         assert on_b.static_text() == off_b.static_text()
         assert on_b.situation_text() == off_b.situation_text()
         assert on_b.situation == off_b.situation
-        rules = dict(on_b.static["rules"])
-        assert {key: rules.pop(key) for key in COMMAND_RULES} == COMMAND_RULE_DEFAULTS
-        assert {**on_b.static, "rules": rules} == off_b.static
+        assert on_b.static == off_b.static
 
 
 def test_command_rules_are_in_the_static_only_with_command_on():

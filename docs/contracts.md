@@ -4824,7 +4824,7 @@ that reads the state (it may call `command.py`). `static_text()` and
 none of this: its texts are those of a game with command off, and its dicts
 differ only in `static["rules"]`.
 
-- `static["rules"]` holds the five rules of 17.1 (every nation, command on).
+- `static["rules"]` holds the five rules of 17.1 for a nation with a staff only (changed after the stage A review, 17.15: a nation without one must not learn from its rules that the enemy has generals).
 - `static["command"]`: `{"upkeep": <general_upkeep, or 0 when this nation's
   generals are free>}`. Its presence is what `schema_for` and scripted
   leaders read.
@@ -5328,3 +5328,13 @@ otherwise:
 5. The directive is `Attack <target>. Front: <ids>.` when the judge attacks from that front (the first such attack gives the target), else `Hold. Front: <ids>.`, cut to `directive_max_chars`.
 6. The scripted general reads the directive's first word (case and punctuation ignored), keeps its share of the capital garrison, attacks under Attack only targets in its area next to its border (the region the directive names first is tried first), never attacks under Hold (a pocket still walks out but never fights out), and sends its other units to the nearest front region of its area with room. It has no rail forecast. A balanced general's "stronger" test compares the units in his area; a turtle general under Attack attacks only the named region. Its report is a canned sentence.
 7. There is no affordability check before appointing, as pinned: with `--command-cost all`, 20 unpaid general-turns in 18 games.
+
+**Stage A review (a fresh reviewer, 2026-12-12) and what was done:**
+
+1. The viewer's sea-zone dossier threw `ReferenceError` (a general column header placed in the ship table), breaking every naval run; the header moved to the region table, where its cells were. Fixed.
+2. Two generals of one nation serving at once could share a ring colour, because both nations draw ids from one counter (g3 and g9). The viewer now picks colours per turn: each nation's generals of the previous and this turn, in id order, take the colour their id picks unless an earlier general of the same nation has it, then the first free one. Fixed.
+3. The five command rules were in every nation's `static["rules"]` with command on, so a nation without a staff could read that the enemy has one. They are now there for a nation with a staff only (17.9 amended). Fixed.
+4. With command off, or for a nation without a staff, a non-empty `command` list is rejected ("you have no generals in this game; ...") and a non-list too, where before this phase the key was ignored. Kept: it tells a leader its section was not read, a strict schema cannot produce the key, and the `--no-command` baseline is unchanged. A known exception to "the same validation" with command off.
+5. The command line's per-turn line listed unpaid generals under "missed"; they now have their own "unpaid:" part.
+6. Not changed (nits): `command.area` and `named_regions` sort region ids as plain strings (harmless with zero-padded ids); `next_general_seq` is not checked against the generals in a hand-edited state; a whitespace-only `general` gets the name check's reason.
+7. A coordinator slip found while checking the fixes: an apostrophe in a single-quoted string in `viewer/viewer.js` (commit 82c8f47) stopped the whole page. Fixed, and `tests/test_viewer_syntax.py` now checks every viewer module parses (skipped without Node).

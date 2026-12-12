@@ -283,8 +283,8 @@ the exact ``land`` order for one) and, with no transport at all (afloat or in
 the build queue), the order to build one.
 
 Phase 6 stage A, generals and command points (contracts 17.9), only when the
-nation has a staff (``command.has_staff``: command on and
-``command_max_generals`` above 0); otherwise both texts and both dicts are
+nation has a staff (``command.has_staff``: command on and the nation in
+``command_nations``); otherwise both texts and both dicts are
 exactly as before. The leader's ``static`` gains the command rules in
 ``rules`` and ``command`` ({"upkeep": points a turn per general, 0 when
 upkeep is not paid}, last); its ``situation`` gains ``command`` ({"max",
@@ -1052,7 +1052,9 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
             rules[key] = _whole(catalog.rule(key))
         else:
             rules.pop(key, None)
-    command = uses_command(settings)                    # phase 6 (contracts 17.9)
+    # Phase 6 (contracts 17.9): only for a nation with a staff, so a nation
+    # without one cannot read from its rules that the enemy has generals (17.8).
+    command = has_staff(settings, nation_id)
     for key in COMMAND_RULES:
         if command:
             rules[key] = _whole(catalog.rule(key))

@@ -344,14 +344,21 @@ def _turn_line(turn_file: dict, nation_ids: list[str], cost_so_far: float,
         for nation_id in nation_ids
         if record.get("leaders", {}).get(nation_id, {}).get("missed_deadline")
     ]
-    # Command on: a general who missed, or was not paid (contracts 17.10).
+    # Command on: a general who missed, and apart, one not paid (contracts 17.10).
+    unpaid = []
     for nation_id in nation_ids:
         staff = (record.get("generals") or {}).get(nation_id) or {}
-        missed += [f"{nation_id}/{general_id} ({entry.get('miss_reason')})"
-                   for general_id, entry in staff.items()
-                   if isinstance(entry, dict) and entry.get("missed_deadline")]
+        for general_id, entry in staff.items():
+            if not (isinstance(entry, dict) and entry.get("missed_deadline")):
+                continue
+            if entry.get("miss_reason") == "unpaid":
+                unpaid.append(f"{nation_id}/{general_id}")
+            else:
+                missed.append(f"{nation_id}/{general_id} ({entry.get('miss_reason')})")
     if missed:
         parts.append("missed: " + ", ".join(missed))
+    if unpaid:
+        parts.append("unpaid: " + ", ".join(unpaid))
     return " | ".join(parts)
 
 

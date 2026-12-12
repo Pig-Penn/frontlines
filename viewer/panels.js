@@ -186,7 +186,7 @@ function staffPanel(model, view, nid) {
     const unpaid = !!r && r.missed_deadline && r.miss_reason === 'unpaid';
     const missed = !!r && r.missed_deadline && !unpaid;
     const report = r && typeof r.report === 'string' ? r.report.trim() : '';
-    box.appendChild(h('div', { class: 'general' + (unpaid ? ' unpaid' : missed ? ' missed-g' : ''), style: { '--gc': generalColor(g.id) } },
+    box.appendChild(h('div', { class: 'general' + (unpaid ? ' unpaid' : missed ? ' missed-g' : ''), style: { '--gc': generalColor(g.id, view) } },
       h('div', { class: 'g-head' },
         h('span', { class: 'g-ring' }),
         h('strong', null, g.name),
@@ -501,7 +501,7 @@ function renderZoneDossier(host, model, view, zid, pinned, onClose) {
       h('td', { class: 'num' }, `${num(x.strength)}/${model.maxStrength(x.type)}`),
       h('td', null, x.believed ? (x.stale ? `seen T${x.seen_turn}` : 'seen now') : (x.order && x.order.type === 'move' ? `sail to ${model.zoneName(x.order.target)}` : 'hold'))));
     host.appendChild(h('table', { class: 'dz-units' },
-      h('thead', null, h('tr', null, h('th', null, 'id'), h('th', null, 'ship'), h('th', null, 'str'), h('th', null, 'order'), named ? h('th', null, 'general') : null)),
+      h('thead', null, h('tr', null, h('th', null, 'id'), h('th', null, 'ship'), h('th', null, 'str'), h('th', null, 'order'))),
       h('tbody', null, rows)));
   } else {
     host.appendChild(h('div', { class: 'dz-none' }, seen ? 'No ships here.' : 'Nothing known here (out of sight).'));
@@ -546,9 +546,9 @@ export function renderDossier(host, model, view, rid, pinned, onClose) {
       h('td', null, (model.nationName(u.nation).slice(0, 3)) + ' ' + (u.type || '?')),
       h('td', { class: 'num' }, `${num(u.strength)}/${model.maxStrength(u.type)}`),
       h('td', null, u.believed ? (u.stale ? `seen T${u.seen_turn}` : 'seen now') : orderText(model, u.order)),
-      named ? h('td', { class: 'g-cell', style: typeof u.general === 'string' ? { '--gc': generalColor(u.general) } : null }, typeof u.general === 'string' ? (view.generalNames.get(u.general) || u.general) : '') : null));
+      named ? h('td', { class: 'g-cell', style: typeof u.general === 'string' ? { '--gc': generalColor(u.general, view) } : null }, typeof u.general === 'string' ? (view.generalNames.get(u.general) || u.general) : '') : null));
     host.appendChild(h('table', { class: 'dz-units' },
-      h('thead', null, h('tr', null, h('th', null, 'id'), h('th', null, 'unit'), h('th', null, 'str'), h('th', null, 'order'))),
+      h('thead', null, h('tr', null, h('th', null, 'id'), h('th', null, 'unit'), h('th', null, 'str'), h('th', null, 'order'), named ? h('th', null, 'general') : null)),
       h('tbody', null, rows)));
   } else {
     host.appendChild(h('div', { class: 'dz-none' }, fog && !fog.visible.has(rid) ? 'Nothing known here (in the fog).' : 'No units here.'));

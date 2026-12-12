@@ -116,10 +116,40 @@ export function blockadedPorts(model, buildings, seaControl, owners) {
 function generalOrder(a, b) { return (parseInt(String(a).slice(1), 10) || 0) - (parseInt(String(b).slice(1), 10) || 0); }
 
 const GENERAL_COLORS = ['#e0457b', '#1fa88a', '#e8a317', '#7a5cf0', '#3d9be9', '#d9622b'];
-/** A general's ring colour: one per general, steady while he serves (his id picks it). */
-export function generalColor(id) {
+const preferredColor = (id) => {
   const n = (parseInt(String(id).slice(1), 10) || 1) - 1;
-  return GENERAL_COLORS[((n % GENERAL_COLORS.length) + GENERAL_COLORS.length) % GENERAL_COLORS.length];
+  return ((n % GENERAL_COLORS.length) + GENERAL_COLORS.length) % GENERAL_COLORS.length;
+};
+/** A general's ring colour. With a turn view, the colour chosen for him in it
+ * (no two generals of one nation serving at once share one); otherwise the one
+ * his id picks. */
+export function generalColor(id, view) {
+  const c = view && view.generalColors && view.generalColors.get(id);
+  return c || GENERAL_COLORS[preferredColor(id)];
+}
+
+/** Ring colours for one turn: each nation's generals of the previous and this
+ * turn, in id order, take the colour their id picks unless an earlier general of
+ * the same nation has it, and then the first free one. Both nations draw ids from
+ * one counter, so ids alone can clash (g3 and g9). A general keeps his colour
+ * while he serves unless an earlier, clashing general of his leaves. */
+function pickGeneralColors(model, states) {
+  const out = new Map();
+  for (const nid of model.nationIds) {
+    const ids = new Set();
+    for (const st of states) {
+      const g = st && st.nations && st.nations[nid] && st.nations[nid].generals;
+      if (isObj(g)) for (const gid of Object.keys(g)) ids.add(gid);
+    }
+    const taken = new Set();
+    for (const gid of [...ids].sort(generalOrder)) {
+      let c = preferredColor(gid);
+      for (let i = 0; taken.has(c) && i < GENERAL_COLORS.length; i++) c = (c + 1) % GENERAL_COLORS.length;
+      taken.add(c);
+      out.set(gid, GENERAL_COLORS[c]);
+    }
+  }
+  return out;
 }
 
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -167,6 +197,7 @@ export function buildTurnView(model, turn, prev) {
     }
   }
   for (const ev of events) if (ev && typeof ev.general === 'string' && typeof ev.name === 'string') generalNames.set(ev.general, ev.name);
+  const generalColors = pickGeneralColors(model, [prev && prev.state, state]);
   for (const nid of model.nationIds) {
     const g = state.nations && state.nations[nid] && state.nations[nid].generals;
     if (!isObj(g)) continue;
@@ -282,7 +313,7 @@ export function buildTurnView(model, turn, prev) {
     beliefs, messages, hasBeliefs: Object.keys(beliefs).length > 0,
     hasEconomy: !!buildings, buildings,
     hasSupply, cutOff,
-    hasStaff, staff, generalNames,
+    hasStaff, staff, generalNames, generalColors,
     hasShips, ships, shipsByZone, seaControl, shipIndex,
     blockaded: hasShips ? blockadedPorts(model, buildings, seaControl, owners) : new Map(),
     hasTech: Object.values(stats).some((x) => x.tech),
