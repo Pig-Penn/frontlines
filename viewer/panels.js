@@ -401,6 +401,7 @@ const TAGS = {
   order: 'ORDER', recon: 'RECON', message: 'MSG', build_started: 'BUILD', built: 'BUILT', construction_started: 'WORKS', construction_done: 'WORKS', construction_lost: 'LOST', rail_move: 'RAIL', recovery: 'RECOVER', build_delayed: 'DELAY', supply_cut: 'CUT OFF', supply_restored: 'REJOINED', attrition: 'ATTRITION', build_lost: 'LOST', income: 'INCOME', fleet_order_set: 'FLEET', ship_move: 'SAILED', sea_battle: 'SEA BATTLE', ship_sunk: 'SUNK', ship_retreat: 'RETREAT', landing: 'LANDING', landing_cancelled: 'CALLED OFF', ship_built: 'LAUNCHED', bombing: 'BOMBED', research_set: 'RESEARCH', research: 'RESEARCH', tech_breakthrough: 'BREAKTHROUGH', game_over: 'END',
   command_upkeep: 'UPKEEP', general_unpaid: 'UNPAID', overruled: 'OVERRULED', general_appointed: 'APPOINTED', general_assigned: 'ASSIGNED', directive_set: 'DIRECTIVE', general_dismissed: 'DISMISSED', general_retired: 'RETIRED',
   adviser_appointed: 'ADVISER', question_set: 'QUESTION', adviser_dismissed: 'DISMISSED', adviser_upkeep: 'UPKEEP', adviser_unpaid: 'UNPAID',
+  peace_offered: 'OFFER', peace_lapsed: 'LAPSED', peace_agreed: 'AGREED', collapse_clock: 'COLLAPSE',
 };
 
 function unitLine(model, view, id) {
@@ -480,7 +481,7 @@ export function renderEventLog(host, model, view, opts) {
   let lastCat = null;
   let shown = 0;
   for (const it of view.items) {
-    if (!showAll && it.cat !== 'fight' && it.cat !== 'comms' && it.cat !== 'tech' && it.cat !== 'command') continue;
+    if (!showAll && it.cat !== 'fight' && it.cat !== 'comms' && it.cat !== 'tech' && it.cat !== 'command' && it.cat !== 'endings') continue;
     // Outside the truth view only the viewed nation's command events are shown.
     if (it.cat === 'command' && opts && opts.lens && it.ev && it.ev.nation !== opts.lens) continue;
     if (it.kind === 'order' && it.ev && it.ev.general && opts && opts.lens && it.ev.nation !== opts.lens) continue;
@@ -606,9 +607,14 @@ export function renderOutcome(host, model, outcome) {
   const draw = !winner;
   host.classList.toggle('draw', draw);
   host.style.setProperty('--nc', safeColor(winner ? model.nationColor(winner) : '#6b5a3e'));
-  const headline = draw
-    ? (outcome.type === 'mutual_capture' ? 'DRAW — BOTH CAPITALS FELL' : 'DRAW — THE ERA ENDS')
-    : `${model.nationName(winner).toUpperCase()} VICTORIOUS`;
+  const byName = outcome.by ? model.nationName(outcome.by).toUpperCase() : '';
+  const headline = outcome.type === 'collapse' ? `${byName} COLLAPSED`
+    : outcome.type === 'surrender' ? `${byName} SURRENDERED`
+    : outcome.type === 'peace' ? 'PEACE SIGNED'
+    : outcome.type === 'mutual_collapse' ? 'DRAW — BOTH NATIONS COLLAPSED'
+    : draw
+      ? (outcome.type === 'mutual_capture' ? 'DRAW — BOTH CAPITALS FELL' : 'DRAW — THE ERA ENDS')
+      : `${model.nationName(winner).toUpperCase()} VICTORIOUS`;
   host.appendChild(h('div', { class: 'ob-main' },
     h('div', { class: 'ob-stamp' }, headline),
     h('p', null, outcomeSentence(model, outcome)),

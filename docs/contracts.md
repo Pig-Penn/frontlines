@@ -7077,3 +7077,11 @@ Shorter wars more than pay for the new text: crossings fall from 994 to 69
 6. The `peace` recovery runs after the existing array and object leniency, so it applies to a swallowed orders object too; if that leniency raises, the orders come back raw and peace is not recovered (as `research`).
 7. Measured budgets: leader turn 1 adds 225 to 226 tokens (≤ 250); ENDINGS worst case 92 (≤ 100); both clocks at once 114, which no 30-region map can produce; adviser static 5,519 to 5,615 (≤ 5,700) and static plus situation 6,820 to 7,095 (≤ 7,300); generals' texts and dicts identical to phase 6.
 8. `tests/test_endings_briefing.py` pins a hash of every briefing of a 14-turn scripted game with both settings off, recorded from 7211a8a; it relies on 18.10's rule that scripted leaders add nothing with peace off.
+
+**A5 (viewer):**
+
+1. The badge's `{turns}` is read from `catalog.rules.collapse_turns`, where the run's `catalog.json` keeps it; `?` if it is missing.
+2. The badge and the offer mark are small boxed tags in the strip, after the nation's value: the clock in dark red, the offer in the nation's colour.
+3. Log lines: "Valmark offered peace." / "Ardenia offered to surrender."; "Valmark's offer of peace lapsed: it was not taken."; "Ardenia's offer of peace was accepted." or, with no `by`, "Both nations offered peace; it was agreed."; "Ardenia holds only 2 regions: collapse clock at 3." and, with `turns` 0, "Valmark holds 5 regions: its collapse clock stopped." Tags OFFER, LAPSED, AGREED, COLLAPSE.
+4. The `endings` category is in the default log filter and is not narrowed by the nation view: every one of its events is public.
+5. Banners for peace and mutual collapse take the draw colour (`winner` null), as before.

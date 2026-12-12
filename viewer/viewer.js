@@ -490,7 +490,12 @@ class Game {
     const leg = clear($('strip-legend'));
     for (const nid of model.nationIds) {
       const v = sm && sm.nations[nid] ? (this.metric === 'regions' ? sm.nations[nid].regions : Math.round(sm.nations[nid].strength * 10) / 10) : '-';
-      leg.appendChild(h('span', { class: 'sl', style: { '--nc': safeColor(model.nationColor(nid)) } }, h('i'), `${model.nationName(nid)} ${v}`));
+      const clock = this.view.collapse && this.view.collapse[nid];
+      const offer = this.view.peaceOffers && this.view.peaceOffers[nid];
+      const turns = model.catalog && model.catalog.rules && model.catalog.rules.collapse_turns;
+      leg.appendChild(h('span', { class: 'sl', style: { '--nc': safeColor(model.nationColor(nid)) } }, h('i'), `${model.nationName(nid)} ${v}`,
+        clock > 0 ? h('b', { class: 'sl-badge sl-collapse' }, `collapse ${clock}/${turns ?? '?'}`) : null,
+        offer === 'peace' || offer === 'surrender' ? h('b', { class: 'sl-badge sl-offer' }, `offers ${offer}`) : null));
     }
   }
 

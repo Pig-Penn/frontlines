@@ -317,6 +317,12 @@ li[data-seq].pending { opacity: 0.16; }
 .strip-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-bottom: 4px; }
 .strip-legend { display: flex; gap: 14px; font-family: var(--mono); font-size: 12px; flex: 1; }
 .sl i { display: inline-block; width: 12px; height: 4px; background: var(--nc); margin-right: 5px; vertical-align: middle; }
+.sl { white-space: nowrap; }
+.sl-badge { margin-left: 6px; padding: 0 5px; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--nc); color: var(--nc); }
+.sl-collapse { color: #6a1a10; border-color: #6a1a10; }
+.ev-peace_offered .tag, .ev-peace_agreed .tag { color: var(--olive); font-weight: 700; }
+.ev-peace_lapsed .tag { color: var(--ink-3); }
+.ev-collapse_clock .tag { color: #6a1a10; font-weight: 700; }
 .seg { display: inline-flex; }
 .seg button { font: 11px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; padding: 3px 9px; background: var(--paper-2); border: 1px solid var(--ink); color: var(--ink); cursor: pointer; margin-left: -1px; }
 .seg button.on { background: var(--band); color: var(--brass); }

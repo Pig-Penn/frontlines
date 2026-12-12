@@ -89,6 +89,8 @@ const CAT = {
   adviser_appointed: 'command', question_set: 'command', adviser_dismissed: 'command', adviser_upkeep: 'command', adviser_unpaid: 'command',
   command_upkeep: 'command', general_unpaid: 'command', overruled: 'command', general_appointed: 'command',
   general_assigned: 'command', directive_set: 'command', general_dismissed: 'command', general_retired: 'command',
+  // Phase 7 stage A: peace and collapse; absent from runs without them.
+  peace_offered: 'endings', peace_lapsed: 'endings', peace_agreed: 'endings', collapse_clock: 'endings',
   ship_retreat: 'fight', landing: 'fight', landing_cancelled: 'fight', ship_built: 'econ',
 };
 /** A tech field's display name from the run's catalog, else its id. */
@@ -97,7 +99,7 @@ export function techFieldName(model, id) {
   return (f && typeof f.name === 'string' && f.name) || String(id);
 }
 
-export const CATEGORY_TITLES = { orders: 'Orders issued', fight: 'The fighting', econ: 'Production and income', tech: 'Breakthroughs', comms: 'Messages', command: 'Command' };
+export const CATEGORY_TITLES = { orders: 'Orders issued', fight: 'The fighting', econ: 'Production and income', tech: 'Breakthroughs', comms: 'Messages', command: 'Command', endings: 'Peace and collapse' };
 
 /**
  * Blockaded ports (contract 16.5): a region with a port whose every zone is held by a nation other than its owner.
@@ -341,6 +343,8 @@ export function buildTurnView(model, turn, prev) {
     hasTech: Object.values(stats).some((x) => x.tech),
     state, record, owners, units, unitsByRegion, unitIndex, stats,
     outcome: state.outcome || null,
+    collapse: isObj(state.collapse) ? state.collapse : null,
+    peaceOffers: isObj(state.peace_offers) ? state.peace_offers : null,
     items: [],
   };
   view.items = buildItems(model, view, events);
@@ -637,6 +641,20 @@ export function describe(model, view, it) {
       return `${N(ev.nation)} gave ${G(ev.general)} a new directive: "${ev.directive ?? ''}".`;
     case 'general_dismissed':
       return `${N(ev.nation)} dismissed ${G(ev.general, ev.name)}${(ev.units || []).length ? `, releasing ${unitPhrase(model, view, ev.units)}` : ''}.`;
+    case 'peace_offered':
+      return ev.kind === 'surrender' ? `${N(ev.nation)} offered to surrender.` : `${N(ev.nation)} offered peace.`;
+    case 'peace_lapsed':
+      return `${N(ev.nation)}'s offer of ${ev.kind === 'surrender' ? 'surrender' : 'peace'} lapsed: it was not taken.`;
+    case 'peace_agreed': {
+      const k = ev.kind === 'surrender' ? 'surrender' : 'peace';
+      return ev.by ? `${N(ev.by)}'s offer of ${k} was accepted.` : `Both nations offered ${k}; it was agreed.`;
+    }
+    case 'collapse_clock': {
+      const r = plural(ev.regions ?? 0, 'region');
+      return ev.turns > 0
+        ? `${N(ev.nation)} holds only ${r}: collapse clock at ${ev.turns}.`
+        : `${N(ev.nation)} holds ${r}: its collapse clock stopped.`;
+    }
     case 'general_retired':
       return `${G(ev.general, ev.name)} of ${N(ev.nation)} retired: he commands no units.`;
     case 'order': {
@@ -743,6 +761,15 @@ export function outcomeSentence(model, o) {
     return `Game over on turn ${o.turn}: ${N(o.winner)} captured ${cap ? model.regionName(cap) + ', ' : ''}the enemy capital.`;
   }
   if (o.type === 'mutual_capture') return `Game over on turn ${o.turn}: both capitals fell in the same turn. A draw.`;
+  const By = o.by ? N(o.by) : null;
+  if (o.type === 'collapse') return `Game over on turn ${o.turn}: ${By} collapsed. ${N(o.winner)} wins.`;
+  if (o.type === 'mutual_collapse') return `Game over on turn ${o.turn}: both nations collapsed in the same turn. A draw.`;
+  if (o.type === 'peace') {
+    const other = o.by ? model.otherNation(o.by) : null;
+    return o.by ? `Game over on turn ${o.turn}: ${other ? N(other) : 'The enemy'} accepted ${By}'s offer of peace. A draw.`
+      : `Game over on turn ${o.turn}: both nations offered peace. A draw.`;
+  }
+  if (o.type === 'surrender') return `Game over on turn ${o.turn}: ${By} surrendered to ${N(o.winner)}.`;
   if (o.type === 'era_end') return `Game over on turn ${o.turn}: the era ended with no capital taken. A draw.`;
   return `Game over on turn ${o.turn ?? '?'}.`;
 }
