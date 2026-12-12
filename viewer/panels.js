@@ -44,7 +44,7 @@ function describeOrder(model, o) {
     if (o.action === 'land') return `Land ${ids} at ${model.regionName(o.target)}`;
     return o.action === 'move' ? `Move ${ids} to ${model.regionName(o.target)}` : `Hold ${ids}`;
   }
-  if (o.unit_type) return `Build ${o.count ?? 1} ${o.unit_type} at ${model.regionName(o.region)}`;
+  if (o.unit_type) return `Build ${o.count ?? 1} ${model.typeLabel(o.unit_type)} at ${model.regionName(o.region)}`;
   try { return JSON.stringify(o); } catch (e) { return '?'; }
 }
 
@@ -107,7 +107,7 @@ export function renderNationPanel(host, ctx) {
 
   const q = st.queue || [];
   const queueText = q.length
-    ? `${q.length}: ` + q.map((b) => `${b.unit_type} (${b.turns_left})`).join(', ')
+    ? `${q.length}: ` + q.map((b) => `${model.typeLabel(b.unit_type)} (${b.turns_left})`).join(', ')
     : 'none';
   let rows;
   if (lens) {
@@ -141,6 +141,7 @@ export function renderNationPanel(host, ctx) {
   host.appendChild(h('dl', { class: 'stats' }, rows));
   if (view.hasEconomy) host.appendChild(economyPanel(ctx, st, !!lens));
   if (view.hasTech) host.appendChild(techPanel(ctx, st, lens));
+  if (ownView) { const dp = designsPanel(model, view, nid); if (dp) host.appendChild(dp); }
 
   // Tokens, cost, latency
   const u = (rec && rec.usage) || {};
@@ -333,6 +334,22 @@ function reachedTurns(store, nid, field) {
   return out;
 }
 
+/** Phase 7 stage B (contract 19.11): the nation's designs, retired ones too; null with no designs (or a run without them). */
+function designsPanel(model, view, nid) {
+  const n = view.state && view.state.nations && view.state.nations[nid];
+  const ds = n && n.designs;
+  if (!ds || typeof ds !== 'object' || Array.isArray(ds)) return null;
+  const ids = Object.keys(ds).sort((a, b) => (parseInt(String(a).split('_d').pop(), 10) || 0) - (parseInt(String(b).split('_d').pop(), 10) || 0));
+  if (!ids.length) return null;
+  return h('div', { class: 'designpanel' }, h('div', { class: 'usage-h' }, 'Designs'),
+    h('ul', { class: 'design-list' }, ids.map((id) => {
+      const d = ds[id] || {};
+      const retired = d.retired !== null && d.retired !== undefined;
+      return h('li', { class: retired ? 'retired' : '' },
+        `${d.name ?? id} (${id}), on ${d.base}: attack ${d.attack}, defense ${d.defense}, speed ${d.speed}, max ${d.max_strength}, cost ${d.cost}${retired ? `, retired on turn ${d.retired}` : ''}`);
+    })));
+}
+
 function techPanel(ctx, st, lens) {
   const { model, store, view, nid } = ctx;
   const box = h('div', { class: 'techpanel' }, h('div', { class: 'usage-h' }, 'Technology'));
@@ -409,7 +426,7 @@ function unitLine(model, view, id) {
   if (!info) return `${id}`;
   const before = info.start === null || info.start === undefined ? null : num(info.start);
   const after = info.alive ? num(info.end) : 'destroyed';
-  const prefix = `${info.type || 'unit'} ${id}`;
+  const prefix = `${model.typeLabel(info.type) || 'unit'} ${id}`;
   if (before === null) return `${prefix}: ${after}`;
   return `${prefix}: ${before} → ${after}`;
 }
@@ -418,7 +435,7 @@ function battleDetail(model, view, ev) {
   const side = (nid, ids, role) => h('div', { class: 'bd-side', style: { '--nc': safeColor(model.nationColor(nid)) } },
     h('div', { class: 'bd-h' }, `${model.nationName(nid)} (${role})`),
     h('ul', null, (ids || []).map((id) => h('li', null, unitLine(model, view, id)))));
-  const label = (id) => { const i = view.unitIndex.get(id); return i && i.type ? `${i.type} ${id}` : id; };
+  const label = (id) => { const i = view.unitIndex.get(id); return i && i.type ? `${model.typeLabel(i.type)} ${id}` : id; };
   // Units the battle did not destroy but that were gone by the end of the turn: a beaten
   // defender with no way to retreat is destroyed after the battle (a separate unit_destroyed
   // event), and a unit can also fall in a later battle of the same turn.
@@ -481,7 +498,7 @@ export function renderEventLog(host, model, view, opts) {
   let lastCat = null;
   let shown = 0;
   for (const it of view.items) {
-    if (!showAll && it.cat !== 'fight' && it.cat !== 'comms' && it.cat !== 'tech' && it.cat !== 'command' && it.cat !== 'endings') continue;
+    if (!showAll && it.cat !== 'fight' && it.cat !== 'comms' && it.cat !== 'tech' && it.cat !== 'command' && it.cat !== 'endings' && it.cat !== 'designs') continue;
     // Outside the truth view only the viewed nation's command events are shown.
     if (it.cat === 'command' && opts && opts.lens && it.ev && it.ev.nation !== opts.lens) continue;
     if (it.kind === 'order' && it.ev && it.ev.general && opts && opts.lens && it.ev.nation !== opts.lens) continue;
@@ -539,7 +556,7 @@ function renderZoneDossier(host, model, view, zid, pinned, onClose) {
   if (ships.length) {
     const rows = ships.map((x) => h('tr', null,
       h('td', { class: 'mono' }, x.id),
-      h('td', null, `${model.nationName(x.nation).slice(0, 3)} ${x.type || '?'}`),
+      h('td', null, `${model.nationName(x.nation).slice(0, 3)} ${model.typeLabel(x.type) || '?'}`),
       h('td', { class: 'num' }, `${num(x.strength)}/${model.maxStrength(x.type)}`),
       h('td', null, x.believed ? (x.stale ? `seen T${x.seen_turn}` : 'seen now') : (x.order && x.order.type === 'move' ? `sail to ${model.zoneName(x.order.target)}` : 'hold'))));
     host.appendChild(h('table', { class: 'dz-units' },
@@ -585,7 +602,7 @@ export function renderDossier(host, model, view, rid, pinned, onClose) {
     const named = units.some((u) => typeof u.general === 'string');
     const rows = units.map((u) => h('tr', null,
       h('td', { class: 'mono' }, u.id),
-      h('td', null, (model.nationName(u.nation).slice(0, 3)) + ' ' + (u.type || '?')),
+      h('td', null, (model.nationName(u.nation).slice(0, 3)) + ' ' + (model.typeLabel(u.type) || '?')),
       h('td', { class: 'num' }, `${num(u.strength)}/${model.maxStrength(u.type)}`),
       h('td', null, u.believed ? (u.stale ? `seen T${u.seen_turn}` : 'seen now') : orderText(model, u.order)),
       named ? h('td', { class: 'g-cell', style: typeof u.general === 'string' ? { '--gc': generalColor(u.general, view) } : null }, typeof u.general === 'string' ? (view.generalNames.get(u.general) || u.general) : '') : null));

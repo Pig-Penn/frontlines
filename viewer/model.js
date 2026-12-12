@@ -21,6 +21,7 @@ export class RunModel {
     const st = isObj(manifest.settings) ? manifest.settings : {};
     this.adviserNations = new Set(Array.isArray(st.adviser_nations) ? st.adviser_nations.filter((x) => typeof x === 'string') : []);
     for (const n of manifest.nations || []) if (n && isObj(n.adviser) && typeof n.id === 'string') this.adviserNations.add(n.id);
+    this.designDefs = new Map();
     this.nations = new Map();
     for (const id of ids) {
       const m = mapNations.get(id) || {};
@@ -56,7 +57,38 @@ export class RunModel {
   /** Naval stage B: some ship type bombards the shore (contract 16.6). */
   get shipsBombard() { const t = this.catalog.ships; return !!t && Object.values(t).some((d) => d && Number(d.bombard) > 0); }
   /** A type of unit or of ship: units are looked up first, then ships. */
-  unitDef(type) { return (this.catalog.units && this.catalog.units[type]) || this.shipDef(type); }
+  unitDef(type) {
+    const u = this.catalog.units && this.catalog.units[type];
+    if (u) return u;
+    const dd = this.designDefs.get(type);
+    if (dd) return dd;
+    return this.shipDef(type);
+  }
+  /**
+   * Phase 7 stage B (contract 19.11): remember the leader-designed unit types a turn's state holds. A design is never
+   * in catalog.json; its id is never reused, so the definitions gathered from any turn serve every turn.
+   * Each is its base's definition with the design's name, stats and cost and `design: true`.
+   */
+  noteDesigns(state) {
+    const nations = state && isObj(state.nations) ? state.nations : null;
+    if (!nations) return;
+    for (const nid of Object.keys(nations)) {
+      const ds = nations[nid] && nations[nid].designs;
+      if (!isObj(ds)) continue;
+      for (const id of Object.keys(ds)) {
+        const d = ds[id];
+        if (!isObj(d) || this.designDefs.has(id) || (this.catalog.units && this.catalog.units[id])) continue;
+        const base = (this.catalog.units && this.catalog.units[d.base]) || {};
+        this.designDefs.set(id, {
+          ...base, name: typeof d.name === 'string' && d.name ? d.name : id,
+          attack: d.attack, defense: d.defense, speed: d.speed, max_strength: d.max_strength, cost: d.cost,
+          design: true, base: d.base, nation: nid,
+        });
+      }
+    }
+  }
+  /** A unit type as a short label for lists of ids: a design's name, anything else as it is. */
+  typeLabel(type) { const d = this.designDefs.get(type); return d ? d.name : type; }
   unitName(type) { const d = this.unitDef(type); return (d && d.name) || titleCase(type); }
   maxStrength(type) { const d = this.unitDef(type); return (d && Number(d.max_strength)) || 10; }
   otherNation(id) { return this.nationIds.find((n) => n !== id) || null; }
@@ -91,6 +123,7 @@ const CAT = {
   general_assigned: 'command', directive_set: 'command', general_dismissed: 'command', general_retired: 'command',
   // Phase 7 stage A: peace and collapse; absent from runs without them.
   peace_offered: 'endings', peace_lapsed: 'endings', peace_agreed: 'endings', collapse_clock: 'endings',
+  design_made: 'designs', design_retired: 'designs',
   ship_retreat: 'fight', landing: 'fight', landing_cancelled: 'fight', ship_built: 'econ',
 };
 /** A tech field's display name from the run's catalog, else its id. */
@@ -99,7 +132,7 @@ export function techFieldName(model, id) {
   return (f && typeof f.name === 'string' && f.name) || String(id);
 }
 
-export const CATEGORY_TITLES = { orders: 'Orders issued', fight: 'The fighting', econ: 'Production and income', tech: 'Breakthroughs', comms: 'Messages', command: 'Command', endings: 'Peace and collapse' };
+export const CATEGORY_TITLES = { orders: 'Orders issued', fight: 'The fighting', econ: 'Production and income', tech: 'Breakthroughs', comms: 'Messages', command: 'Command', endings: 'Peace and collapse', designs: 'Designs' };
 
 /**
  * Blockaded ports (contract 16.5): a region with a port whose every zone is held by a nation other than its owner.
@@ -165,6 +198,8 @@ const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 
 export function buildTurnView(model, turn, prev) {
   const state = turn.state || {};
+  model.noteDesigns(prev && prev.state);
+  model.noteDesigns(state);
   const record = turn.record || {};
   const owners = {};
   for (const r of model.map.regions || []) {
@@ -530,7 +565,7 @@ function unitPhrase(model, view, ids) {
     const t = info ? info.type : null;
     counts.set(t, (counts.get(t) || 0) + 1);
   }
-  const parts = [...counts.entries()].map(([t, c]) => (t ? `${c} ${t}` : `${c} unit${c === 1 ? '' : 's'}`));
+  const parts = [...counts.entries()].map(([t, c]) => (t ? `${c} ${model.typeLabel(t)}` : `${c} unit${c === 1 ? '' : 's'}`));
   return parts.length ? parts.join(', ') : 'no units';
 }
 
@@ -599,7 +634,7 @@ export function describe(model, view, it) {
     }
     case 'destroyed': {
       const info = view.unitIndex.get(ev.unit);
-      const what = `${ev.unit_type || (info && info.type) || 'unit'} ${ev.unit}`;
+      const what = `${model.typeLabel(ev.unit_type || (info && info.type)) || 'unit'} ${ev.unit}`;
       if (ev.cause === 'bombing') return `${N(ev.nation)}'s ${what} was bombed out of existence at ${R(ev.region)}.`;
       if (ev.cause === 'attrition') return `${N(ev.nation)}'s ${what} withered out of supply at ${R(ev.region)}.`;
       const why = ev.cause === 'no_retreat' ? 'with no way to retreat' : 'in combat';
@@ -649,6 +684,15 @@ export function describe(model, view, it) {
       const k = ev.kind === 'surrender' ? 'surrender' : 'peace';
       return ev.by ? `${N(ev.by)}'s offer of ${k} was accepted.` : `Both nations agreed to peace.`;
     }
+    case 'design_made': {
+      if (typeof ev.design !== 'string') return null;
+      return `${N(ev.nation)} designs ${ev.name ?? ev.design} (${ev.design}) on ${ev.base}: attack ${ev.attack}, defense ${ev.defense}, speed ${ev.speed}, max ${ev.max_strength}, cost ${ev.cost}.`;
+    }
+    case 'design_retired': {
+      if (typeof ev.design !== 'string') return null;
+      const d = model.designDefs.get(ev.design);
+      return `${N(ev.nation)} retires ${d ? d.name : ev.design} (${ev.design}).`;
+    }
     case 'collapse_clock': {
       const r = plural(ev.regions ?? 0, 'region');
       return ev.turns > 0
@@ -670,13 +714,13 @@ export function describe(model, view, it) {
       return `${N(ev.nation)} ordered ${who} ${what}.`;
     }
     case 'build_started':
-      return `${N(ev.nation)} began building ${indef(ev.unit_type)} at ${R(ev.region)} (${ev.cost ?? '?'} points${ev.manpower ? `, ${ev.manpower} men` : ''}${paidText(ev)}).`;
+      return `${N(ev.nation)} began building ${indef(model.typeLabel(ev.unit_type))} at ${R(ev.region)} (${ev.cost ?? '?'} points${ev.manpower ? `, ${ev.manpower} men` : ''}${paidText(ev)}).`;
     case 'built':
-      return `${N(ev.nation)}'s new ${ev.unit_type || 'unit'} ${ev.unit || ''} was completed at ${R(ev.region)}.`.replace('  ', ' ');
+      return `${N(ev.nation)}'s new ${model.typeLabel(ev.unit_type) || 'unit'} ${ev.unit || ''} was completed at ${R(ev.region)}.`.replace('  ', ' ');
     case 'build_delayed':
-      return `${N(ev.nation)}'s ${ev.unit_type || 'unit'} at ${R(ev.region)} is held up (${ev.reason === 'cut_off' ? 'region cut off from the capital' : ev.reason || 'delayed'}).`;
+      return `${N(ev.nation)}'s ${model.typeLabel(ev.unit_type) || 'unit'} at ${R(ev.region)} is held up (${ev.reason === 'cut_off' ? 'region cut off from the capital' : ev.reason || 'delayed'}).`;
     case 'build_lost':
-      return `${N(ev.nation)}'s ${ev.unit_type || 'unit'} under construction at ${R(ev.region)} was lost.`;
+      return `${N(ev.nation)}'s ${model.typeLabel(ev.unit_type) || 'unit'} under construction at ${R(ev.region)} was lost.`;
     case 'fleet_order_set': {
       const o = ev.order || {};
       const what = o.type === 'move' ? `to sail to ${model.zoneName(o.target)}` : 'to hold position';

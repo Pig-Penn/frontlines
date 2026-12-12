@@ -88,6 +88,25 @@ export function unitGlyph(type, w, h, fg, k = 1) {
   }
 }
 
+/**
+ * A unit's glyph by type id, for a run that may hold designs (contract 19.11): a design draws its base's glyph and a small
+ * dot at the glyph's upper right, a light tint of the counter's colour. Anything else is exactly unitGlyph.
+ */
+function typeGlyph(model, type, w, h, col, k = 1) {
+  const d = model.unitDef(type);
+  if (!d || !d.design) return unitGlyph(type, w, h, col.fg, k);
+  const mark = s('circle', { class: 'design-mark', cx: w * 0.68, cy: h * 0.2, r: 2.3 * k, fill: tint(col.fill), stroke: col.fg, 'stroke-width': 0.6 * k });
+  return s('g', null, unitGlyph(d.base, w, h, col.fg, k), mark);
+}
+/** A colour mixed 70% of the way to white. */
+function tint(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex));
+  if (!m) return '#f6efdb';
+  const n = parseInt(m[1], 16);
+  const mix = (c) => Math.round(c + (255 - c) * 0.7);
+  return `#${[n >> 16, (n >> 8) & 255, n & 255].map((c) => mix(c & 255).toString(16).padStart(2, '0')).join('')}`;
+}
+
 /** Glyph for a ship type inside a counter of size w x h (origin top-left): a hull in profile, with what sets the type apart. */
 export function shipGlyph(type, w, h, fg, k = 1) {
   const a = { stroke: fg, fill: 'none', 'stroke-width': 1.4 * k, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
@@ -926,7 +945,7 @@ export class MapView {
           const g = s('g', { transform: `translate(${gx} ${gy})` });
           if (t.oos && t.oos === t.count) g.setAttribute('class', 'oos');
           g.appendChild(s('rect', { class: 'counter', width: cw, height: ch, rx: 1.5 * k, fill: col.fill, 'stroke-width': 1 * k }));
-          g.appendChild(unitGlyph(t.type, cw, ch, col.fg, k));
+          g.appendChild(typeGlyph(this.model, t.type, cw, ch, col, k));
           if (t.general) g.appendChild(s('rect', { class: 'general-ring', x: -2 * k, y: -2 * k, width: cw + 4 * k, height: ch + 4 * k, rx: 3 * k, fill: 'none', stroke: generalColor(t.general, view), 'stroke-width': 2.4 * k }));
           const frac = clamp(t.strength / (t.count * this.model.maxStrength(t.type)), 0, 1);
           g.appendChild(s('rect', { class: 'bar-track', x: 0, y: ch + 1.5 * k, width: cw, height: 2.6 * k }));
@@ -959,7 +978,7 @@ export class MapView {
     const cw = 26 * k, ch = 17 * k;
     const inner = s('g', { transform: `translate(${b[0] - cw / 2} ${b[1] - 4 * k})` },
       s('rect', { class: 'counter', width: cw, height: ch, rx: 1.5 * k, fill: col.fill, 'stroke-width': 1 * k }),
-      unitGlyph(info ? info.type : 'infantry', cw, ch, col.fg, k),
+      typeGlyph(this.model, info ? info.type : 'infantry', cw, ch, col, k),
       s('circle', { class: 'badge', cx: cw, cy: 1 * k, r: 6.4 * k, 'stroke-width': 0.9 * k }),
       s('text', { class: 'badge-n', x: cw, y: 4.2 * k, 'font-size': 9.5 * k, 'text-anchor': 'middle' }, String(it.units.length)));
     const g = s('g', { class: 'ghost' }, inner);
@@ -1108,7 +1127,7 @@ export class MapView {
       if (e.list.length > 1) {
         grp.appendChild(s('text', { class: 'grave-n', x: 8 * k, y: 10 * k, 'font-size': 10 * k }, String(e.list.length)));
       }
-      grp.appendChild(s('title', null, e.list.map((ev) => `${model.nationName(ev.nation)} ${ev.unit_type || 'unit'} ${ev.unit} destroyed`).join('\n')));
+      grp.appendChild(s('title', null, e.list.map((ev) => `${model.nationName(ev.nation)} ${model.typeLabel(ev.unit_type) || 'unit'} ${ev.unit} destroyed`).join('\n')));
       this.gMarks.appendChild(grp);
     }
   }

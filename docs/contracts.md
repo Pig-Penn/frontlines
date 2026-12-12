@@ -7859,3 +7859,10 @@ suite and fixed points 1 and 2 before it reports.
 6. The fee is subtracted after upkeep and before the research hold, the order validation uses.
 7. Plan's set, designs on (60 turns): 7 collapses, 4 surrenders, 2 capital captures, 3 peaces, 2 era ends, 440 turns played, 503 of 1,235 land builds designs (40.7%), 0 rejected orders: 19.14 point 14's estimate in every count. Five games end differently from `--no-designs`.
 8. Designs are on by default from this part, so tests pinned to stage A games gained `--no-designs`, and so do the fixed-point commands in `tools/command/README.md`. A4's plan's-set rejection count read a key the records do not have (`rejected`, not `rejections`) and could not fail; it now counts `rejections`, still 0.
+
+**B4 (viewer):**
+
+1. Designs are gathered from every turn the viewer builds and kept per run (ids are never reused), so `unitDef` needs no turn; `typeLabel(type)` gives a design's name and any other type unchanged, and every type shown in the unit and ship tables, battle lines, build queue, order text and tooltips goes through it, so old runs look as before.
+2. The mark is a dot at 68% of the counter's width and 20% of its height (clear of the count badge), the counter colour mixed 70% toward white with a thin outline.
+3. The Designs list follows the Technology panel, by design number, in the truth view and the nation's own view; a view through the other nation's eyes hides it.
+4. The `designs` log category is shown by default, as `endings` is. A `design_*` event without a string `design` is skipped; a retire line takes the name from the known designs, else the id. A design whose base is missing from the catalog is still defined from its own fields, with the first-letter glyph.
