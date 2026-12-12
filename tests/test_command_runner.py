@@ -477,18 +477,20 @@ def test_the_cost_limit_counts_the_generals(tmp_path):
 def test_a_generals_late_spend_goes_to_his_leaders_next_record(tmp_path):
     def slow_on_two(briefing, deadline_s):
         if briefing.turn == 2 and briefing.general_id == "g1":
-            time.sleep(0.8)
-            return LeaderResult(orders=hold_all(briefing), cost_usd=0.05, latency_s=0.8,
+            time.sleep(1.3)
+            return LeaderResult(orders=hold_all(briefing), cost_usd=0.05, latency_s=1.3,
                                 usage=dict(ZERO_USAGE, input_tokens=500))
         return LeaderResult(orders=hold_all(briefing))
 
-    run_dir = new_run(tmp_path, turns=3, deadline=0.4)
+    # Turn 3's call waits for the late one (at most 0.3 s of its 1 s), which
+    # leaves room for a loaded machine.
+    run_dir = new_run(tmp_path, turns=3, deadline=1.0)
     manifest = run_game(run_dir, {A: StubLeader(ardenia_plan), B: StubLeader()},
                         generals={A: staff(behave=slow_on_two), B: staff()})
     two = run_dir.read_turn(2)["record"]
     entry = two["generals"][A]["g1"]
     assert (entry["missed_deadline"], entry["miss_reason"], entry["latency_s"],
-            entry["cost_usd"], entry["orders"]) == (True, "timeout", 0.4, 0.0, None)
+            entry["cost_usd"], entry["orders"]) == (True, "timeout", 1.0, 0.0, None)
     assert "late_cost_usd" not in two["leaders"][A]
     # Turn 3 asks the same object again: its call waits for the late one, so
     # the spend is in hand when turn 3 is recorded.

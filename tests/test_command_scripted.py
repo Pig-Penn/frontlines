@@ -135,6 +135,13 @@ def resolve(state, settings=FREE, a=None, b=None, general_orders=None):
     return resolve_turn(state, MAP, CATALOG, settings, {A: a, B: b}, general_orders)
 
 
+@pytest.fixture(autouse=True)
+def small_fronts(monkeypatch):
+    """The fronts of this small world hold two or three units: a general is
+    appointed to one with 2 here (the real threshold has its own test)."""
+    monkeypatch.setattr(scripted, "STAFF_MIN_UNITS", 2)
+
+
 # A quiet board: a strong Valmark sitting on both of Ardenia's fronts, so
 # neither the leader nor its generals would attack.
 def quiet(*ardenia, generals=None, points=(20, 20)):
@@ -155,8 +162,9 @@ def test_each_front_gets_one_general_the_largest_first():
     assert [i["general"] for i in items] == ["Voss", "Adler"]
     big, small = items
     assert big["action"] == "assign" and big["unit_ids"] == ["u2", "u3", "u4"]
-    assert big["directive"] == "Hold. Front: r02, r07."
-    assert small["unit_ids"] == ["u5", "u6"] and small["directive"] == "Hold. Front: r03."
+    # The aggressor's standing stance: attack, naming its first target there.
+    assert big["directive"] == "Attack r04. Front: r02, r07."
+    assert small["unit_ids"] == ["u5", "u6"] and small["directive"] == "Attack r05. Front: r03."
     # The capital garrison stays the leader's.
     assert [c.action for c in valid.command] == ["appoint", "appoint"]
     result = resolve(state, a=valid)
@@ -167,12 +175,68 @@ def test_each_front_gets_one_general_the_largest_first():
         {"u2": "g1", "u3": "g1", "u4": "g1"}
 
 
-def test_a_front_with_too_few_units_gets_no_general():
-    assert STAFF_MIN_UNITS == 2
+def test_a_front_with_too_few_units_gets_no_general(monkeypatch):
     state = quiet(U("u1", A, "r01"), U("u2", A, "r02"), U("u3", A, "r07"), U("u5", A, "r03"))
     orders, _ = leader_turn(state)
     assert [(i["general"], i["unit_ids"]) for i in orders["command"]] == [
         ("Voss", ["u2", "u3"])]
+    # The real threshold: a front of 3 gets none, a front of 4 one.
+    assert STAFF_MIN_UNITS == 4
+    monkeypatch.setattr(scripted, "STAFF_MIN_UNITS", STAFF_MIN_UNITS)
+    state = quiet(U("u1", A, "r01"), U("u2", A, "r02"), U("u3", A, "r07"), U("u4", A, "r02"),
+                  *[U(f"u{5 + i}", A, "r03") for i in range(4)])
+    orders, _ = leader_turn(state)
+    assert [(i["general"], i["unit_ids"]) for i in orders["command"]] == [
+        ("Voss", ["u5", "u6", "u7", "u8"])]
+
+
+def test_fronts_sharing_an_enemy_neighbour_are_one_front():
+    # Valmark took the capital r01: r02 and r03 both touch it, so they are one
+    # front with r07 (r02 and r03 do not touch). On the usual board Valmark's
+    # r04 and r05 meet only through their own r06: two fronts.
+    owners = {rid: row[0] for rid, row in ROWS.items()} | {"r01": B}
+    units = [U("u2", A, "r02"), U("u3", A, "r03"), U("u60", B, "r01"), U("u61", B, "r06")]
+    state = world(units, owners=owners)
+    briefing = build_briefing(state, MAP, CATALOG, FREE, A, None)
+    planner = scripted._Planner(briefing, scripted.STYLES["turtle"], "turtle", None)
+    assert planner._fronts() == [["r02", "r03", "r07"]]
+    briefing = build_briefing(quiet(U("u1", A, "r01")), MAP, CATALOG, FREE, B, None)
+    planner = scripted._Planner(briefing, scripted.STYLES["turtle"], "turtle", None)
+    assert planner._fronts() == [["r04"], ["r05"]]
+
+
+def test_units_that_reach_a_front_this_turn_go_with_it():
+    # The aggressor sends u8 and u9 from the capital to r02 (one step): they
+    # go to that front's general now, not a turn later.
+    state = quiet(U("u1", A, "r01"), U("u8", A, "r01"), U("u9", A, "r01"),
+                  U("u2", A, "r02"), U("u3", A, "r07"), U("u5", A, "r03"), U("u6", A, "r03"))
+    orders, valid = leader_turn(state)
+    assert moves(orders) == {"u8": "r02", "u9": "r02"}
+    assert [(i["general"], i["unit_ids"]) for i in orders["command"]] == [
+        ("Voss", ["u2", "u3", "u8", "u9"]), ("Adler", ["u5", "u6"])]
+    result = resolve(state, a=valid)
+    assert result.state.units["u8"].general == "g1"
+    assert result.state.units["u8"].region == "r02"
+
+
+def test_a_general_with_no_front_takes_one_before_a_new_general_is_appointed():
+    # Ardenia took r05: r03 is no longer on the border, so g2's front is gone;
+    # he takes {r02, r07}, which has no general, and his old units go back.
+    owners = {rid: row[0] for rid, row in ROWS.items()} | {"r05": A}
+    units = [U("u1", A, "r01"), U("u2", A, "r02"), U("u3", A, "r07"),
+             U("u5", A, "r03", "g2"), U("u6", A, "r03", "g2"),
+             U("u60", B, "r04"), U("u61", B, "r04"), U("u62", B, "r04"), U("u63", B, "r04"),
+             U("u64", B, "r06"), U("u65", B, "r06"), U("u66", B, "r06"), U("u67", B, "r06")]
+    state = world(units, generals={A: {"g2": G("Adler", "Attack to retake. Front: r03.")}},
+                  owners=owners)
+    orders, valid = leader_turn(state, strategy="turtle")
+    assert orders["command"] == [
+        {"general": "g2", "action": "assign", "unit_ids": ["u2", "u3"],
+         "directive": "Attack to retake. Front: r02, r07."},
+        {"general": None, "action": "assign", "unit_ids": ["u5", "u6"], "directive": None}]
+    result = resolve(state, a=valid)
+    assert list(result.state.nations[A].generals) == ["g2"]
+    assert result.state.units["u2"].general == "g2"
 
 
 def test_no_more_generals_than_the_limit():
@@ -184,7 +248,7 @@ def test_no_more_generals_than_the_limit():
     # With the one slot taken, the other front stays the leader's.
     state = quiet(U("u1", A, "r01"), U("u2", A, "r02", "g1"), U("u3", A, "r07", "g1"),
                   U("u5", A, "r03"), U("u6", A, "r03"),
-                  generals={A: {"g1": G("Voss", "Hold. Front: r02, r07.")}})
+                  generals={A: {"g1": G("Voss", "Attack r04. Front: r02, r07.")}})
     orders, _ = leader_turn(state, catalog=catalog)
     assert orders["command"] == []
 
@@ -208,14 +272,14 @@ def test_a_new_general_takes_the_first_name_no_general_has_now():
     # Voss holds {r03}; the larger front gets the next free name, Adler.
     state = quiet(U("u1", A, "r01"), U("u2", A, "r02"), U("u3", A, "r07"),
                   U("u5", A, "r03", "g4"), U("u6", A, "r03", "g4"),
-                  generals={A: {"g4": G("Voss", "Hold. Front: r03.")}})
+                  generals={A: {"g4": G("Voss", "Attack r05. Front: r03.")}})
     orders, _ = leader_turn(state)
     assert [(i["general"], i["unit_ids"]) for i in orders["command"]] == [
         ("Adler", ["u2", "u3"])]
     # A name freed by a retired general is used again.
     state = quiet(U("u1", A, "r01"), U("u2", A, "r02"), U("u3", A, "r07"),
                   U("u5", A, "r03", "g4"), U("u6", A, "r03", "g4"),
-                  generals={A: {"g4": G("Adler", "Hold. Front: r03.")}})
+                  generals={A: {"g4": G("Adler", "Attack r05. Front: r03.")}})
     orders, _ = leader_turn(state)
     assert orders["command"][0]["general"] == "Voss"
 
@@ -231,22 +295,22 @@ def test_past_the_list_names_take_a_number():
 def test_a_standing_general_keeps_his_front_and_gets_its_new_units():
     state = quiet(U("u1", A, "r01"), U("u2", A, "r02", "g1"), U("u3", A, "r07", "g1"),
                   U("u4", A, "r02"), U("u5", A, "r03", "g2"), U("u6", A, "r03", "g2"),
-                  generals={A: {"g1": G("Voss", "Hold. Front: r02, r07."),
+                  generals={A: {"g1": G("Voss", "Attack r04. Front: r02, r07."),
                                 "g2": G("Adler", "Take r05.")}})
     orders, valid = leader_turn(state)
     # g1: only the new unit, directive unchanged (null); g2: a new directive only.
     assert orders["command"] == [
         {"general": "g1", "action": "assign", "unit_ids": ["u4"], "directive": None},
-        {"general": "g2", "action": "assign", "unit_ids": [], "directive": "Hold. Front: r03."},
+        {"general": "g2", "action": "assign", "unit_ids": [], "directive": "Attack r05. Front: r03."},
     ]
     result = resolve(state, a=valid)
     assert result.state.units["u4"].general == "g1"
-    assert result.state.nations[A].generals["g2"].directive == "Hold. Front: r03."
+    assert result.state.nations[A].generals["g2"].directive == "Attack r05. Front: r03."
 
 
 def test_nothing_changes_gives_no_item():
     state = quiet(U("u1", A, "r01"), U("u2", A, "r02", "g1"), U("u3", A, "r07", "g1"),
-                  generals={A: {"g1": G("Voss", "Hold. Front: r02, r07.")}})
+                  generals={A: {"g1": G("Voss", "Attack r04. Front: r02, r07.")}})
     orders, _ = leader_turn(state)
     assert orders["command"] == []
 
@@ -260,7 +324,7 @@ def test_the_general_with_most_of_a_fronts_units_takes_it():
     orders, valid = leader_turn(state)
     assert orders["command"] == [
         {"general": "g2", "action": "assign", "unit_ids": ["u2"],
-         "directive": "Hold. Front: r02, r07."}]
+         "directive": "Attack r04. Front: r02, r07."}]
     result = resolve(state, a=valid)
     retired = [e for e in result.events if e["type"] == "general_retired"]
     assert [e["general"] for e in retired] == ["g1"]
@@ -271,8 +335,8 @@ def test_units_off_their_front_and_the_capital_garrison_go_back_to_the_leader():
     # g2's front; nothing of his stands in his own front any more but u2.
     state = quiet(U("u1", A, "r01", "g1"), U("u2", A, "r02", "g1"), U("u3", A, "r07", "g1"),
                   U("u5", A, "r03", "g1"), U("u6", A, "r03", "g2"), U("u7", A, "r03", "g2"),
-                  generals={A: {"g1": G("Voss", "Hold. Front: r02, r07."),
-                                "g2": G("Adler", "Hold. Front: r03.")}})
+                  generals={A: {"g1": G("Voss", "Attack r04. Front: r02, r07."),
+                                "g2": G("Adler", "Attack r05. Front: r03.")}})
     orders, valid = leader_turn(state)
     assert orders["command"] == [
         {"general": "g2", "action": "assign", "unit_ids": ["u5"], "directive": None},
@@ -333,25 +397,27 @@ def test_the_leader_spends_only_what_upkeep_leaves():
 
 
 # ---------------------------------------------------------------------------
-# Directives: the leader's own judgement
+# Directives: the leader's standing stance
 # ---------------------------------------------------------------------------
 
-def test_attack_when_the_leader_would_attack_out_of_that_front():
-    # r05 is held by a broken unit: the aggressor would attack it from r03.
+def test_the_directive_names_the_attack_the_leader_makes_out_of_that_front():
+    # r05 is held by a broken unit: the aggressor attacks it from r03 and
+    # names it; on {r02, r07} it attacks nothing and names its first target.
     units = [U("u1", A, "r01"), U("u2", A, "r02"), U("u3", A, "r07"),
              U("u5", A, "r03", unit_type="tank"), U("u6", A, "r03", unit_type="tank"),
              U("u60", B, "r05", strength=1.0), U("u61", B, "r04"), U("u62", B, "r04"),
              U("u63", B, "r04"), U("u64", B, "r04"), U("u65", B, "r06")]
     orders, _ = leader_turn(world(units))
     directives = {i["general"]: i["directive"] for i in orders["command"]}
-    assert directives == {"Voss": "Hold. Front: r02, r07.", "Adler": "Attack r05. Front: r03."}
+    assert directives == {"Voss": "Attack r04. Front: r02, r07.",
+                          "Adler": "Attack r05. Front: r03."}
     # The leader itself attacks with them this turn (they are still its own).
     assert moves(orders)["u5"] == "r05"
 
 
-def test_the_judgement_counts_the_generals_units_too():
+def test_the_leader_plans_with_its_generals_units_but_never_orders_them():
     # The same board with the tanks already under g2: the leader cannot order
-    # them, but its judgement still sees the attack out of r03.
+    # them, but it plans the attack out of r03 with them and names it.
     units = [U("u1", A, "r01"), U("u5", A, "r03", "g2", unit_type="tank"),
              U("u6", A, "r03", "g2", unit_type="tank"),
              U("u60", B, "r05", strength=1.0), U("u61", B, "r04"), U("u65", B, "r06")]
@@ -362,12 +428,28 @@ def test_the_judgement_counts_the_generals_units_too():
     assert "u5" not in moves(orders)
 
 
+def test_a_turtle_names_every_region_it_would_retake_there():
+    # Valmark took Gorse (r07) and Brenn (r02) is next to it: the turtle's
+    # directive names it; with nothing to retake it says so.
+    owners = {rid: row[0] for rid, row in ROWS.items()} | {"r07": B}
+    units = [U("u1", A, "r01"), U("u2", A, "r02"), U("u3", A, "r02"),
+             U("u5", A, "r03"), U("u6", A, "r03"),
+             U("u60", B, "r04"), U("u61", B, "r04"), U("u62", B, "r04"), U("u63", B, "r04"),
+             U("u64", B, "r07"), U("u65", B, "r07"), U("u66", B, "r07"), U("u67", B, "r07"),
+             U("u68", B, "r05"), U("u69", B, "r05"), U("u70", B, "r05"), U("u71", B, "r05")]
+    state = world(units, owners=owners)
+    orders, _ = leader_turn(state, strategy="turtle")
+    directives = {i["general"]: i["directive"] for i in orders["command"]}
+    assert directives == {"Voss": "Attack r07. Front: r02.",
+                          "Adler": "Attack to retake. Front: r03."}
+
+
 def test_a_long_directive_is_cut_to_the_limit():
     catalog = calm_catalog(directive_max_chars=12)
     state = quiet(U("u1", A, "r01"), U("u2", A, "r02"), U("u3", A, "r07"))
     orders, valid = leader_turn(state, catalog=catalog)
-    assert orders["command"][0]["directive"] == "Hold. Front:"
-    assert valid.command[0].directive == "Hold. Front:"
+    assert orders["command"][0]["directive"] == "Attack r04."
+    assert valid.command[0].directive == "Attack r04."
 
 
 # ---------------------------------------------------------------------------
@@ -416,24 +498,23 @@ def test_any_other_first_word_is_an_attack(directive):
     assert moves(orders).get("u5") == "r05"
 
 
-@pytest.mark.parametrize("directive, target", [
-    ("Attack. Front: r02.", "r04"),                 # his own best: nearest the enemy capital
-    ("Attack Gorse, then r04. Front: r02.", "r07"),  # named first, by name
-    ("Attack r07. Front: r02.", "r07"),              # by id
+@pytest.mark.parametrize("directive", [
+    "Attack. Front: r02.", "Attack Gorse, then r04. Front: r02.", "Attack r07. Front: r02.",
 ])
-def test_the_named_region_comes_first_when_the_odds_allow(directive, target):
+def test_a_general_attacks_his_own_best_target_whatever_the_directive_names(directive):
     # Valmark holds r07 too: g1's one tank in r02 has two weak targets beside
-    # it, r04 and r07, and is enough for either.
+    # it, r04 and r07, and is enough for either. He takes the one his leader
+    # would (nearest the enemy capital), whatever region the directive names.
     owners = {rid: row[0] for rid, row in ROWS.items()} | {"r07": B}
     units = [U("u2", A, "r02", "g1", "tank"), U("u1", A, "r01"),
              U("u60", B, "r04", strength=1.0), U("u61", B, "r07", strength=1.0),
              U("u62", B, "r06")]
     state = world(units, generals={A: {"g1": G("Voss", directive)}}, owners=owners)
     orders, _ = general_turn(state, "g1")
-    assert moves(orders) == {"u2": target}
+    assert moves(orders) == {"u2": "r04"}
 
 
-def test_a_named_target_the_odds_refuse_falls_back_to_his_own_best():
+def test_a_target_the_odds_refuse_is_not_attacked():
     owners = {rid: row[0] for rid, row in ROWS.items()} | {"r07": B}
     units = [U("u2", A, "r02", "g1", "tank"), U("u1", A, "r01"),
              U("u60", B, "r04", strength=1.0)] + [U(f"u{70 + i}", B, "r07") for i in range(4)] \
@@ -462,7 +543,25 @@ def test_a_general_orders_only_his_own_units_and_counts_the_others_room():
     assert moves(orders) == {"u1": "r03"}
 
 
-def test_a_general_uses_his_own_random_stream(monkeypatch):
+def test_a_general_plans_with_the_leaders_units_in_his_area_but_orders_only_his():
+    # The leader's u10 and u11 stand in r03 with g1's tanks: his plan counts
+    # them (as his leader plans with every unit) and never orders them.
+    extra = [U("u10", A, "r03"), U("u11", A, "r03")]
+    state = general_world("Attack r05. Front: r03.", *extra)
+    briefing = build_general_briefing(state, MAP, CATALOG, FREE, A, "g1", None)
+    planner = scripted._Planner(briefing, scripted.STYLES["aggressor"], "aggressor",
+                                scripted.rng_for(42, state.turn + 1, "leader:ardenia"),
+                                role="general")
+    orders = planner.plan_general()
+    assert planner.commanded == {"u9", "u10", "u11"}
+    assert {"u10", "u11"} <= set(planner.units)
+    ordered = {uid for item in orders["unit_orders"] for uid in item["unit_ids"]}
+    assert ordered <= {"u1", "u5", "u6"}
+    _, rejections = validate_general_orders(state, MAP, CATALOG, FREE, A, "g1", orders)
+    assert rejections == []
+
+
+def test_a_general_draws_on_his_leaders_stream(monkeypatch):
     streams = []
     real = scripted.rng_for
 
@@ -472,7 +571,8 @@ def test_a_general_uses_his_own_random_stream(monkeypatch):
 
     monkeypatch.setattr(scripted, "rng_for", spy)
     general_turn(general_world("Attack r05."), "g1", seed=11)
-    assert streams == [(11, 4, "leader:ardenia:g1")]     # the turn being played
+    # The turn being played, on the leader's stream: his probes are its own.
+    assert streams == [(11, 4, "leader:ardenia")]
 
 
 def test_a_general_reads_only_his_briefing_and_gives_the_same_orders():

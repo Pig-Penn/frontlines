@@ -305,41 +305,53 @@ static has ``command`` (a staff); without it every decision and draw is as
 before. A general's briefing (``static["role"] == "general"``) gets a
 general's orders.
 
-- **Fronts:** its border regions joined through border regions; the one with
-  the most regions first, ties to the one holding the lowest region id. A
-  front's units are the nation's units standing in it, less the capital
-  garrison (those the planner keeps there or sends there this turn).
+- **Fronts:** its border regions joined through border regions, or through
+  an enemy region next to both; the one with the most regions first, ties to
+  the one holding the lowest region id. A front's units are the nation's
+  units standing in it and the leader's units its plan brings there this
+  turn (one move by their own path, or by rail), less the capital garrison
+  (those the planner keeps there or sends there this turn) and less the units
+  of an attack on a region its fleet shells, or standing next to one: a
+  general knows nothing of the fleet, so the leader keeps those.
 - **Staff:** each front goes to the general who commands most of its units
-  and is not taken by a larger front (ties to the lowest id): one ``assign``
-  gives him the rest of them, with the canned directive when it differs from
-  his. A front with no such general gets a new one when the nation has fewer
-  than ``command_max_generals`` (counting this turn's) and the front at least
-  ``STAFF_MIN_UNITS`` units. Every other unit of a general goes back to the
-  leader in one last item (``"general": null``); a general left with nothing
-  retires in the engine, so it never dismisses. Names: its half of
-  ``GENERAL_NAMES`` (even indexes for the nation whose id sorts first), the
-  first no general of the nation has, then the same with a number.
-- **Directive:** ``Attack <target>. Front: <regions>.`` when the leader's own
-  plan with every unit free (the "judge": a second planner on a fresh copy of
-  its stream, so the real plan's draws are untouched) attacks out of the
-  front, its first such attack; else ``Hold. Front: <regions>.``; cut to
-  ``directive_max_chars``.
-- **The leader itself** gives no unit order to a unit that had a general at
-  the start of the turn (it never overrules), plans everything else with the
-  rest, and spends its points less ``situation["command"]["due"]``.
-- **A general** plans with his units, his area and his view (``my_units``;
-  ``other_units`` take room), on ``rng_for(seed, turn,
-  "leader:<nation>:<general id>")``. He keeps his part of the capital
-  garrison, ranked with the other units there. ``Hold`` (the directive's
-  first word, ignoring case and punctuation): no attack, and no fighting out
-  of a pocket (walking out still); his units on a front region of his area
-  hold, the others walk to the nearest one with room. Anything else: as the
-  strategy holds its border and attacks, from the border of his area, the
-  enemy region the directive names first tried first (even by a turtle,
-  whose briefing has no ``lost``: its leader chose it), then the rest as
-  above. He knows no nation's totals: the balanced "stronger" test compares
-  the units of his area. No rail forecast, no builds. His report is a canned
-  sentence of what he ordered, cut to ``report_max_chars``.
+  and is not taken by a larger front (ties to the lowest id); a front left
+  with none takes a general left with no front (the lowest id first); one
+  ``assign`` gives him the rest of them, with the canned directive when it
+  differs from his. A front still with no general gets a new one when the
+  nation has fewer than ``command_max_generals`` (counting this turn's) and
+  the front at least ``STAFF_MIN_UNITS`` units. Every other unit of a general
+  goes back to the leader in one last item (``"general": null``); a general
+  left with nothing retires in the engine, so it never dismisses. Names: its
+  half of ``GENERAL_NAMES`` (even indexes for the nation whose id sorts
+  first), the first no general of the nation has, then the same with a
+  number.
+- **Directive:** the leader's standing stance on the front. ``Attack
+  <target>. Front: <regions>.``, the target being the first enemy region its
+  own plan attacks out of the front, else the first of its attack targets
+  next to the front; ``Hold. Front: <regions>.`` when it has none there. A
+  turtle names every region it would retake next to the front (``Attack to
+  retake.`` when there is none). Cut to ``directive_max_chars``.
+- **The leader itself** plans its breakouts and attacks with every unit, its
+  generals' too, so a front fights as one; it gives no unit order to a unit
+  that had a general at the start of the turn (it never overrules), plans the
+  rest of the turn with its own, and spends its points less
+  ``situation["command"]["due"]``.
+- **A general** plans on the leader's stream (``rng_for(seed, turn,
+  "leader:<nation>")``, so his probes are the ones it would make) with his
+  units and the leader's own units in his area (``other_units`` with no
+  general), ordering only his own; other generals' units take room. He keeps
+  his part of the capital garrison, ranked with the other units there.
+  ``Hold`` (the directive's first word, ignoring case and punctuation): no
+  attack, and no fighting out of a pocket (walking out still). Anything
+  else: attacks as the strategy does, from the border of his area. Either
+  way he holds the border as the strategy does (before attacks, or after
+  them for the turtle) and his other units go to the strategy's reserves
+  within his area, any left over to the nearest front region of his area
+  with room. A turtle general retakes the enemy regions his directive names
+  (his briefing has no ``lost``). He knows no nation's totals: the balanced
+  "stronger" test compares the units of his area. No rail forecast, no
+  builds. His report is a canned sentence of what his own units do, cut to
+  ``report_max_chars``.
 """
 
 from __future__ import annotations
@@ -405,7 +417,7 @@ BATTLESHIP_ARMY = 12       # units it needs, no weaker than the enemy's, to buy 
 BREAK_RATIO = 1.2          # fleet odds enough to fight for a zone of its blockaded port
 
 # Generals (phase 6 stage A, contracts 17.11). See the module docstring.
-STAFF_MIN_UNITS = 2        # units a front needs before a general is appointed to it
+STAFF_MIN_UNITS = 4        # units a front needs before a general is appointed to it
 # Names for scripted generals: the nation whose id sorts first takes the even
 # indexes, the other the odd ones, so the two staffs never share a name.
 GENERAL_NAMES = (
@@ -528,9 +540,9 @@ class ScriptedLeader:
 
     def take_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
         if briefing.static.get("role") == "general":
-            # A general's turn (contracts 17.11): his own stream, his briefing only.
-            general_id = (briefing.situation.get("general") or {}).get("id")
-            rng = rng_for(self.seed, briefing.turn, f"leader:{self.nation_id}:{general_id}")
+            # A general's turn (contracts 17.11): his briefing only, on his
+            # leader's stream, so a probe he makes is the one it would make.
+            rng = rng_for(self.seed, briefing.turn, f"leader:{self.nation_id}")
             orders = _Planner(briefing, STYLES[self.strategy], self.strategy, rng,
                               role="general").plan_general()
             return LeaderResult(orders=orders)
@@ -545,16 +557,8 @@ class ScriptedLeader:
             log = recon_log_text(briefing)
             skip = empty_recon_targets(log, briefing.turn)
             documents = _documents_with_log(briefing, log)
-        judge = None
-        if "command" in briefing.static:
-            # A staff (17.11): the leader's judgement of each front is the plan
-            # it would make with every unit its own, drawn on a fresh copy of
-            # its own stream so the real plan's draws are untouched.
-            judge = _Planner(briefing, STYLES[self.strategy], self.strategy,
-                             rng_for(self.seed, briefing.turn, f"leader:{self.nation_id}"),
-                             role="judge")
         orders = _Planner(briefing, STYLES[self.strategy], self.strategy, rng, talk,
-                          skip_recon=skip, judge=judge).plan()
+                          skip_recon=skip).plan()
         return LeaderResult(orders=orders, documents=documents)
 
 
@@ -663,8 +667,7 @@ def _documents_with_log(briefing: Briefing, log: str) -> dict | None:
 
 class _Planner:
     def __init__(self, briefing: Briefing, style: _Style, strategy: str, rng, talk=None,
-                 skip_recon: frozenset = frozenset(), role: str = "leader",
-                 judge: "_Planner | None" = None):
+                 skip_recon: frozenset = frozenset(), role: str = "leader"):
         self.b = briefing
         self.style = style
         self.strategy = strategy
@@ -672,12 +675,12 @@ class _Planner:
         self.talk = talk     # message rng, fog only
         self.skip_recon = skip_recon   # memory: targets recently found empty
         static, sit = briefing.static, briefing.situation
-        # Generals (contracts 17.11). ``role``: "leader", "general" (a scripted
-        # general's planner) or "judge" (a staff leader's plan with every unit
-        # its own, read only for its attacks). ``staff``: a leader with a
-        # staff, which leaves its generals' units alone.
+        # Generals (contracts 17.11). ``role``: "leader" or "general" (a
+        # scripted general's planner). ``staff``: a leader with a staff, which
+        # plans with every unit but orders only its own. ``commanded``: the
+        # units it plans with but never orders (a staff leader: its generals'
+        # units; a general: the leader's units in his area).
         self.role = role
-        self.judge = judge
         self.staff = role == "leader" and "command" in static
         self.commanded: set[str] = set()       # staff: units under a general now
         if self.staff:
@@ -1041,7 +1044,10 @@ class _Planner:
     # -- plan ---------------------------------------------------------------
 
     def plan(self) -> dict:
-        free = set(self.units) - self.commanded     # staff: its generals order the rest
+        # A staff leader plans its breakouts and attacks with every unit, its
+        # generals' too (17.11), so its fronts fight as one; it orders only
+        # its own, and the rest of the plan is for those alone.
+        free = set(self.units)
         if self.supply:
             free -= self._break_out()
         free -= self._garrison()
@@ -1051,6 +1057,7 @@ class _Planner:
             free -= self._hold_beachheads(free)
         self._attack(free)
         free -= {uid for _, ids in self.attacks for uid in ids}
+        free -= self.commanded
         if self.style.border_hold < 0:
             # Holding everything on the border: attacks (retakes) chose first.
             if self.navy and self._landed_near():
@@ -1104,24 +1111,11 @@ class _Planner:
 
     # -- generals (phase 6, contracts 17.11) ---------------------------------
 
-    def judged_attacks(self) -> list[tuple[str, list[str]]]:
-        """The judge's attacks: the start of ``plan`` with every unit free, up
-        to and including its attacks, in the order they were chosen."""
-        free = set(self.units)
-        if self.supply:
-            free -= self._break_out()
-        free -= self._garrison()
-        if self.style.border_hold >= 0:
-            free -= self._hold_border(free)
-        if self.navy:
-            free -= self._hold_beachheads(free)
-        self._attack(free)
-        return list(self.attacks)
-
     def _fronts(self) -> list[list[str]]:
-        """Its fronts: border regions joined through border regions, each in
-        region id order; the one with the most regions first, ties to the one
-        holding the lowest region id."""
+        """Its fronts: border regions joined through border regions, or
+        through an enemy region next to both, each in region id order; the one
+        with the most regions first, ties to the one holding the lowest region
+        id."""
         border = set(self.border)
         seen: set[str] = set()
         fronts = []
@@ -1133,7 +1127,10 @@ class _Planner:
             while queue:
                 current = queue.popleft()
                 group.append(current)
-                for n in self.regions[current]["neighbors"]:
+                near = list(self.regions[current]["neighbors"])
+                near += [m for n in self.regions[current]["neighbors"]
+                         if n in self.enemy_regions for m in self.regions[n]["neighbors"]]
+                for n in near:
                     if n in border and n not in seen:
                         seen.add(n)
                         queue.append(n)
@@ -1141,16 +1138,27 @@ class _Planner:
         fronts.sort(key=lambda group: (-len(group), _region_key(group[0])))
         return fronts
 
-    def _directive(self, front: list[str], attacks: list[tuple[str, list[str]]],
-                   limit: int) -> str:
-        """The canned directive of a front: ``Attack <target>.`` when the
-        judge attacks out of it (its first such attack), else ``Hold.``."""
+    def _directive(self, front: list[str], limit: int) -> str:
+        """The canned directive of a front, from the leader's standing stance:
+        ``Attack <target>.`` naming the enemy region its own plan attacks out
+        of the front first, else the first of its attack targets next to the
+        front; ``Hold.`` when there is none. A turtle names every region it
+        would retake there (``Attack to retake.`` when there is none), so its
+        general, whose briefing has no ``lost``, knows them. Cut to
+        ``limit``."""
         cells = set(front)
-        target = next((t for t, force in attacks
+        near = [t for t in self._attack_targets()
+                if any(n in cells for n in self.regions[t]["neighbors"])]
+        target = next((t for t, force in self.attacks
                        if any(self.units[uid]["region"] in cells for uid in force)), None)
+        if target is not None:
+            near = [target] + [t for t in near if t != target]
         where = ", ".join(front)
-        text = f"Attack {target}. Front: {where}." if target else f"Hold. Front: {where}."
-        return text[:max(1, limit)].strip()
+        if self.style.retake_only:
+            stance = f"Attack {', '.join(near)}" if near else "Attack to retake"
+        else:
+            stance = f"Attack {near[0]}" if near else "Hold"
+        return f"{stance}. Front: {where}."[:max(1, limit)].strip()
 
     def _new_general_name(self, taken: set[str]) -> str:
         """The first name of its half of ``GENERAL_NAMES`` that no general of
@@ -1168,7 +1176,10 @@ class _Planner:
     def _command_items(self) -> list[dict]:
         """This turn's ``command`` section (17.11): each front's units to one
         general, the front with the most regions first; the rest back to the
-        leader."""
+        leader. A front's units: those standing in it and those its plan
+        brings there this turn, less the capital garrison and the units of an
+        attack on a shelled region or next to one (the leader's: a general
+        knows nothing of the fleet)."""
         sit = self.b.situation
         generals = [g for g in sit.get("generals") or () if isinstance(g, dict)]
         standing = {g["id"]: g.get("directive") for g in generals}
@@ -1177,26 +1188,58 @@ class _Planner:
             limit = int(self.rules.get("command_max_generals", 0) or 0)
         longest = int(self.rules.get("directive_max_chars", 300) or 300)
         current = {uid: self.units[uid].get("general") for uid in self.units}
-        attacks = self.judge.judged_attacks() if self.judge is not None else []
         names = {str(g.get("name", "")).casefold() for g in generals}
         count = len(generals)
         taken: set[str] = set()
         placed: set[str] = set()      # units given a general this turn
         items: list[dict] = []
-        for front in self._fronts():
-            ids = sorted((uid for r in front for uid in self.mine_in.get(r, [])
-                          if uid not in self.garrison_ids), key=unit_sort_key)
+        fronts = self._fronts()
+        shelled = {uid for t, ids in self.attacks if t in self.bombarding for uid in ids}
+        shelled |= {uid for t, _ in self.attacks if t in self.bombarding
+                    for r in self.regions[t]["neighbors"] if self.owners.get(r) == self.me
+                    for uid in self.mine_in.get(r, [])}
+        on_front = {uid for front in fronts for r in front for uid in self.mine_in.get(r, [])}
+        plans = []
+        for front in fronts:
+            cells = set(front)
+            ids = [uid for r in front for uid in self.mine_in.get(r, [])
+                   if uid not in self.garrison_ids and uid not in shelled]
+            for uid in self.units:
+                # The leader's units that reach the front this turn.
+                if uid in on_front or uid in self.commanded or uid in self.garrison_ids:
+                    continue
+                want = self.desired.get(uid) or {}
+                goal = want.get("target")
+                if want.get("type") != "move" or goal not in cells:
+                    continue
+                here = self.units[uid]["region"]
+                speed = int(self.types.get(self.units[uid]["type"], {}).get("speed", 1) or 1)
+                path = self._own_path(here, goal)
+                if uid in self.rail_moved or (path and len(path) <= speed):
+                    ids.append(uid)
+            ids = sorted(ids, key=unit_sort_key)
             if not ids:
                 continue
-            directive = self._directive(front, attacks, longest)
+            directive = self._directive(front, longest)
             tally: dict[str, int] = {}
             for uid in ids:
                 gid = current[uid]
                 if gid in standing and gid not in taken:
                     tally[gid] = tally.get(gid, 0) + 1
+            gid = None
             if tally:
                 gid = min(tally, key=lambda g: (-tally[g], general_sort_key(g)))
                 taken.add(gid)
+            plans.append([gid, ids, directive])
+        # A general whose front is gone takes a front with none, before a
+        # new one is appointed.
+        idle = sorted((g for g in standing if g not in taken), key=general_sort_key)
+        for plan in plans:
+            if plan[0] is None and idle:
+                plan[0] = idle.pop(0)
+                taken.add(plan[0])
+        for gid, ids, directive in plans:
+            if gid is not None:
                 placed |= set(ids)
                 moving = [uid for uid in ids if current[uid] != gid]
                 new = directive if directive != standing[gid] else None
@@ -1225,36 +1268,32 @@ class _Planner:
         directive = general.get("directive") if isinstance(general.get("directive"), str) else ""
         word = re.match(r"[\W\d_]*([^\W\d_]*)", directive).group(1).casefold()
         attack = word != "hold"
+        own = set(self.units)
+        # The leader's own units in his area: planned with his, as the leader
+        # plans with every unit, but never ordered.
+        for u in self.others:
+            if u.get("general") is None and u["id"] not in self.units:
+                self.units[u["id"]] = dict(u)
+                self.mine_in.setdefault(u["region"], []).append(u["id"])
+        self.commanded = set(self.units) - own
         free = set(self.units)
         if self.supply:
             free -= self._break_out(attack=attack)
+            free -= {uid for uid in self.commanded if self._out_of_supply(self.units[uid])}
         free -= self._garrison()
+        if self.style.border_hold >= 0:
+            free -= self._hold_border(free)
         if attack:
-            if self.style.border_hold >= 0:
-                free -= self._hold_border(free)
-            self._attack(free, first=self._named_target(directive))
+            self._attack(free)
             free -= {uid for _, ids in self.attacks for uid in ids}
+        free -= self.commanded
+        if self.style.border_hold < 0:
+            free -= self._hold_border(free)
+        self._reserves({uid for uid in free if uid not in self.desired})
         self._to_front(free)
-        for uid in self.units:
+        for uid in own:
             self.desired.setdefault(uid, {"type": "hold"})
         return {"unit_orders": self._unit_orders(), "report": self._report()}
-
-    def _named_target(self, directive: str) -> str | None:
-        """The enemy region his directive names first (by where it stands in
-        the text), from the briefing's ``named``; None when it names none."""
-        best = None
-        for rid in self.b.situation.get("named") or ():
-            if rid not in self.enemy_regions:
-                continue
-            patterns = [re.compile(r"(?<!\w)" + re.escape(rid) + r"(?!\w)", re.IGNORECASE)]
-            name = self.regions[rid].get("name")
-            if name:
-                patterns.append(re.compile(r"(?<![^\W\d_])" + re.escape(name) + r"(?![^\W\d_])",
-                                           re.IGNORECASE))
-            where = [m.start() for m in (p.search(directive) for p in patterns) if m]
-            if where and (best is None or (min(where), _region_key(rid)) < best[0]):
-                best = ((min(where), _region_key(rid)), rid)
-        return best[1] if best else None
 
     def _to_front(self, free: set[str]) -> None:
         """A general's units with nothing else to do: each in a front region
@@ -1279,14 +1318,16 @@ class _Planner:
         def units(n: int) -> str:
             return f"{n} unit" if n == 1 else f"{n} units"
 
-        parts = [f"attacking {t} with {units(len(ids))}" for t, ids in self.attacks]
+        mine = [(t, [uid for uid in ids if uid not in self.commanded]) for t, ids in self.attacks]
+        parts = [f"attacking {t} with {units(len(ids))}" for t, ids in mine if ids]
         if self.breakouts:
             parts.append("breaking out of " + ", ".join(self.breakouts))
         attackers = {uid for _, ids in self.attacks for uid in ids}
-        moving = [uid for uid in self.moved if uid not in attackers]
+        moving = [uid for uid in self.moved if uid not in attackers and uid not in self.commanded]
         if moving:
             parts.append(f"moving {units(len(moving))} to the front")
-        holding = sum(1 for uid in self.units if self.desired[uid].get("type") == "hold")
+        holding = sum(1 for uid in self.units if uid not in self.commanded
+                      and self.desired[uid].get("type") == "hold")
         if holding:
             parts.append(f"holding with {units(holding)}")
         text = ("; ".join(parts) or "no units to order").capitalize() + "."
@@ -1372,15 +1413,20 @@ class _Planner:
         info = self.regions.get(region_id) or {}
         return int(info.get("oil", 0) or 0) + int(info.get("steel", 0) or 0)
 
-    def _attack_targets(self, first: str | None = None) -> list[str]:
+    def _attack_targets(self) -> list[str]:
         """Enemy regions next to the border, in the order attacks are tried.
-        A general (17.11) tries only regions of his area, and ``first``, the
-        region his directive names, before the rest; it is tried even by a
-        turtle, whose leader chose it (his briefing has no ``lost``)."""
+        A general (17.11) tries only regions of his area; a turtle general
+        retakes the enemy regions his directive names (his briefing has no
+        ``lost``: his leader named them)."""
         targets = sorted({n for r in self.border for n in self.regions[r]["neighbors"]
                           if n in self.enemy_regions and n in self.area})
         if self.style.retake_only:
-            lost = set(self.b.situation.get("lost", []))
+            if self.role == "general":
+                # His briefing has no ``lost``: the regions his directive
+                # names are the ones his leader would retake.
+                lost = set(self.b.situation.get("named") or ())
+            else:
+                lost = set(self.b.situation.get("lost", []))
             targets = [t for t in targets if t in lost]
         toward_capital = self.strategy == "aggressor" or (
             self.style.reserves == "auto" and self._advantage())
@@ -1412,8 +1458,6 @@ class _Planner:
                 capital_first = toward_capital and t == self.enemy_capital
                 return (not capital_first, t not in self.enemy_cut_off, -self._would_cut(t))
             targets.sort(key=supply_key)
-        if first is not None and first in self.enemy_regions and first in self.area:
-            targets = [first] + [t for t in targets if t != first]
         return targets
 
     def _would_cut(self, region_id: str) -> int:
@@ -1442,8 +1486,8 @@ class _Planner:
                     queue.append(n)
         return seen
 
-    def _attack(self, free: set[str], first: str | None = None) -> None:
-        targets = self._attack_targets(first)
+    def _attack(self, free: set[str]) -> None:
+        targets = self._attack_targets()
         best = None   # (odds, target, force) of the best jammed attack not made
         for target in targets:
             origins = [n for n in self.regions[target]["neighbors"]
@@ -1527,12 +1571,13 @@ class _Planner:
     def _break_out(self, attack: bool = True) -> set[str]:
         """Orders for every unit out of supply (contracts 12.8; see the module
         docstring). Returns their ids, so the rest of the plan leaves them
-        alone: no own path leads out of a pocket anyway. A staff leader leaves
-        its generals' units to them; ``attack`` False (a general told to hold)
+        alone: no own path leads out of a pocket anyway. A staff leader plans
+        its generals' units too (it orders only its own); a general leaves the
+        leader's units alone; ``attack`` False (a general told to hold)
         walks out but never fights out."""
         stranded: dict[str, list[str]] = {}
         for uid in sorted(self.units, key=unit_sort_key):
-            if uid in self.commanded:
+            if self.role == "general" and uid in self.commanded:
                 continue
             if self._out_of_supply(self.units[uid]):
                 stranded.setdefault(self.units[uid]["region"], []).append(uid)
@@ -1619,7 +1664,8 @@ class _Planner:
         far = 99
         ids = sorted(ids, key=lambda uid: (self.dist_enemy_capital.get(self.units[uid]["region"], far),
                                            unit_sort_key(uid)))
-        spots = sorted(self.my_regions, key=lambda r: (self.dist_enemy_capital.get(r, far), r))
+        spots = sorted((r for r in self.my_regions if r in self.area),
+                       key=lambda r: (self.dist_enemy_capital.get(r, far), r))
         for uid in ids:
             here = self.units[uid]["region"]
             here_dist = self.dist_enemy_capital.get(here, far)
@@ -1633,7 +1679,8 @@ class _Planner:
         """Move reserves to the threatened region whose defence is weakest
         against what faces it. Units already there stay."""
         threatened = [r for r in self.border if self._enemy_threat(r) > 0]
-        if self._capital_threatened() and self.my_capital not in threatened:
+        if (self._capital_threatened() and self.my_capital not in threatened
+                and self.my_capital in self.area):
             threatened.append(self.my_capital)
         if not threatened:
             threatened = list(self.border)

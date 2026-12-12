@@ -5087,20 +5087,26 @@ orders, leader and generals alike. A scripted leader changes only when its
 
 - A **front region** is one of its regions with an enemy-owned neighbour (the
   planner's border). A **front** is a set of front regions joined by being
-  neighbours of each other; two front regions that do not touch through
-  front regions are on different fronts.
+  neighbours of each other, or by both being next to one enemy region; two
+  front regions joined neither way, directly or through other front regions,
+  are on different fronts.
 - Each turn it goes through its fronts, the one with the most regions first,
   ties to the one holding the lowest region id. A front's units are all the
-  nation's units standing in its regions, except the ones the planner keeps
-  as its capital garrison. A front's general is the general who commands the
-  most of those units (ties to the lowest id) and has not been taken by an
-  earlier front.
+  nation's units standing in its regions and the leader's own units its plan
+  brings there this turn (one move by their own path within their speed, or
+  by rail), except the ones the planner keeps as its capital garrison and
+  the units of an attack on a region its fleet shells this turn, or standing
+  next to one: a general knows nothing of the fleet, so the leader keeps
+  those. A front's general is the general who commands the most of those
+  units (ties to the lowest id) and has not been taken by an earlier front;
+  a front with none takes a general left with no front (the lowest id
+  first) before any new one is appointed.
   - A front with a general: one `assign` item gives him the front's units he
     does not have, with the new directive when the canned text differs from
     his standing one, else null. No item when nothing would change.
   - A front without one, when the nation has fewer than
     `command_max_generals` generals (counting this turn's items) and the
-    front has at least `STAFF_MIN_UNITS` (2) units: one `assign` item with a
+    front has at least `STAFF_MIN_UNITS` (4) units: one `assign` item with a
     new name appoints one.
   - A unit of a general that is not one of his front's units (it stands
     elsewhere, or the planner wants it in the capital garrison) goes back to
@@ -5111,15 +5117,21 @@ orders, leader and generals alike. A scripted leader changes only when its
   nation whose id sorts before its enemy's uses the entries at even indexes,
   the other the odd ones, and a new general gets the first of them that no
   general of the nation has now. No random draw.
-- **Directive,** one of two canned forms, region ids in id order:
-  `Attack <target id>. Front: <front region ids>.` when the leader's own
-  strategy would attack out of that front this turn (the target is the one
-  it would choose), otherwise `Hold. Front: <front region ids>.`
-- It gives no `unit_orders` to a unit that was under a general at the start
-  of the turn, so it never overrules. It plans its builds, recon, bombing,
-  constructions, research, fleet, landings and reserves as before, with the
-  units that have no general, and spends from its points less
-  `situation["command"]["due"]`.
+- **Directive,** the leader's standing stance on that front, region ids in
+  id order: `Attack <target id>. Front: <front region ids>.`, the target
+  being the first enemy region its own plan attacks out of the front this
+  turn, else the first of its attack targets next to the front; `Hold.
+  Front: <front region ids>.` when it has none there (in play, aggressor and
+  balanced leaders almost always write Attack). A turtle names every region
+  it would retake next to the front (`Attack <ids>. Front: ...`), or writes
+  `Attack to retake. Front: ...` when there is none. Cut to
+  `directive_max_chars`.
+- It plans its breakouts and attacks with every unit, its generals' too, so
+  a front fights as one, but gives no `unit_orders` to a unit that was under
+  a general at the start of the turn, so it never overrules. It plans its
+  builds, recon, bombing, constructions, research, fleet, landings and
+  reserves as before, with the units that have no general, and spends from
+  its points less `situation["command"]["due"]`.
 - The leader's random streams (`leader:<nation>`, `leader:<nation>:talk`) are
   the ones it has.
 
@@ -5128,16 +5140,24 @@ with the strategy of its own spec, run on the general's briefing: his units,
 his area, the enemy as that briefing shows it.
 
 - It reads the first word of the directive, ignoring case and punctuation.
-  `Hold`: it starts no attack; its units hold, and a unit of his that is not
-  in a front region moves to the nearest front region of his area with room.
-  `Attack`: it plans attacks as its strategy does, on the region the
-  directive names first when its strategy accepts the odds, otherwise on its
-  own best target. Any other first word: as `Attack`.
-- It orders only units listed in `my_units`, with `move` and `hold`, and
-  counts `other_units` when it reckons a region's room.
-- Its report is a canned sentence of what it ordered, within the limit.
-- Its random stream is `rng_for(seed, briefing.turn,
-  "leader:<nation>:<general id>")`.
+  `Hold`: it starts no attack, and a pocket walks out but never fights out.
+  `Attack`: it plans attacks as its strategy does, from the border of his
+  area, on its own best target. Any other first word: as `Attack`. A turtle
+  general retakes only the enemy regions the directive names (his briefing
+  has no `lost`).
+- Under either word it holds the border as its strategy does (before
+  attacks, or after them for the turtle), sends its other units to the
+  strategy's reserves within his area, and any left over to the nearest
+  front region of his area with room.
+- It plans with his units and the leader's own units in his area
+  (`other_units` with no general), as the leader plans with every unit, but
+  orders only units listed in `my_units`, with `move` and `hold`; other
+  generals' units count only for room.
+- Its report is a canned sentence of what his own units do, within the
+  limit.
+- Its random stream is the leader's, `rng_for(seed, briefing.turn,
+  "leader:<nation>")`, so a probe he makes is the one his leader would make
+  (amended in step A9; it was `leader:<nation>:<general id>`).
 
 The numbers and lists named here are constants in `scripted.py`; the part
 may tune them and records the values in 17.15.
@@ -5255,7 +5275,8 @@ otherwise:
 18. **Scripted staff:** one general per front, a front being front regions
     that touch; no splitting of a long front; names from a fixed list
     without a random draw; `Attack` or `Hold` from the leader's own
-    judgement of that front.
+    stance on that front (step A9: its standing stance, not one turn's
+    attacks; see 17.15).
 19. **Budgets.** The plan's 450 tokens for a leader with no general became
     600: a draft with everything the leader must be told came to 675 (COMMAND
     part 352, ORDERS FORMAT 76, schema with descriptions 227, situation 19)
@@ -5321,13 +5342,42 @@ otherwise:
 
 **A5 (scripted leaders and generals):**
 
-1. `STAFF_MIN_UNITS` stays 2; `GENERAL_NAMES` holds 24 surnames, and past the list a name repeats with a number ("Voss 2").
+1. `STAFF_MIN_UNITS` stays 2 (raised to 4 in step A9, below); `GENERAL_NAMES` holds 24 surnames, and past the list a name repeats with a number ("Voss 2").
 2. The leader's judgement (which fronts attack) is its own plan up to and including attacks, run with every unit free on a second planner, the "judge", on a fresh copy of the leader's stream, so the real plan's draws are untouched. A leader without a staff runs exactly the old code.
 3. A staff leader gives no unit orders to units that had a general at the start of the turn (they still count for room and defence), and spends its points less `situation["command"]["due"]` on builds.
 4. Fronts are border regions joined through border regions, largest first, ties to the lowest region id. A front's units are its units less the capital garrison (all units in the capital, generals' too, and units walking there this turn). Each front goes to the general holding most of its units who is not yet taken (ties to the lowest id); one `assign` by id carries only the changes; every other unit of a general goes back in one last `"general": null` item. The leader never dismisses: a general left with no units retires.
 5. The directive is `Attack <target>. Front: <ids>.` when the judge attacks from that front (the first such attack gives the target), else `Hold. Front: <ids>.`, cut to `directive_max_chars`.
 6. The scripted general reads the directive's first word (case and punctuation ignored), keeps its share of the capital garrison, attacks under Attack only targets in its area next to its border (the region the directive names first is tried first), never attacks under Hold (a pocket still walks out but never fights out), and sends its other units to the nearest front region of its area with room. It has no rail forecast. A balanced general's "stronger" test compares the units in his area; a turtle general under Attack attacks only the named region. Its report is a canned sentence.
 7. There is no affordability check before appointing, as pinned: with `--command-cost all`, 20 unpaid general-turns in 18 games.
+
+**A9 (scripted staff, after the playtest; supersedes A5.1, 2, 4, 5 and 6 where they differ):**
+
+The stage A playtest found command on deciding far fewer games than command off (198 of the 1,080 wide-set games against 335, paired z −8.9; balanced wins 70 to 19), because 70% of general-turns were Hold (the directive followed one turn's attacks, read a turn late) and a general's plan did not match his leader's. The fix, in `scripted.py` only:
+
+1. The directive follows the leader's standing stance (17.11): Attack naming the first region its plan attacks out of the front, else its first attack target next to it; Hold only with none. A turtle names every region it would retake there. The judge planner is gone: the real plan's attacks give the same answer, and a 540-game rerun was identical.
+2. The leader plans breakouts and attacks with every unit, its generals' included, ordering only its own; a general plans with the leader's own units in his area, ordering only his own. Attacks of the leader's and a general's units, or of two generals', can now join.
+3. Fronts also join through an enemy region next to both. A front's units include the leader's units its plan brings there this turn (by own path within speed, or rail). The units of an attack on a region the fleet shells, and those next to such a region, stay with the leader (a general knows nothing of the fleet).
+4. A general left with no front takes a front with none before a new one is appointed. `STAFF_MIN_UNITS` is 4: appointments fall from 6.92 to 5.98 a game at no cost in decided games. Most remaining churn is generals losing their units in battle (41 of 51 retirements in an 18-game sample).
+5. A general holds his border as his strategy does under Hold and Attack, sends free units to his strategy's reserves within his area, then to the front; his random stream is the leader's (17.11 amended). His report counts his own units only.
+6. Known quirk, kept: a unit standing on one front that the leader moves to another this turn stays with the first front's general, since it still stands there.
+7. Not tested by a unit test: the release of shelled-attack units (the command test map has no coast); the playtests exercise it.
+
+Wide set (seeds 101-160 and 201-260, the 9 pairs, 60 turns, 1,080 games an arm), after A9:
+
+| | nocommand | command | paid (`--command-cost all`) | command before A9 | paid before A9 |
+|---|---|---|---|---|---|
+| decided | 335 | 323 | 345 | 198 | 209 |
+| wins aggressor / balanced / turtle | 265/70/0 | 273/50/0 | 275/70/0 | 179/19/0 | 195/14/0 |
+| median end turn | 26 | 26 | 24 | 25 | 21 |
+| captures a game | 32.6 | 31.6 | 29.6 | 26.9 | 24.8 |
+| longest quiet stretch (mean) | 22.9 | 24.1 | 23.6 | 26.9 | 26.7 |
+| generals appointed a game | – | 5.98 | 5.45 | 9.07 | 8.58 |
+| median / mean service (turns) | – | 5 / 10.0 | 5 / 10.5 | 3 / 6.4 | 3 / 6.6 |
+| Attack share of directives | – | 100% | 100% | 30.5% | 28.3% |
+| unpaid general-turns | – | 0 | 133 (60 games) | 0 | 340 (131 games) |
+| overruled / rejected orders | – | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+
+Paired z: command against nocommand −0.9, paid against nocommand +0.7, paid against command +1.5; any rule change moves about 90 games each way. Determinism (`tools/command/det.py command 42,7`): hash seeds 1 and 2 and resumes after turns 20 and 33 give identical turn files. The `--no-command` fixed point is unchanged.
 
 **Stage A review (a fresh reviewer, 2026-12-12) and what was done:**
 
