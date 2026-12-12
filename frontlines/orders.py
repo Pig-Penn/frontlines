@@ -627,6 +627,18 @@ def _kind(value: object) -> str:
     return "an unsupported value"
 
 
+_STRAY_KEYS_SHOWN = 5   # stray reply keys named one by one; the rest are counted
+
+
+def _stray_key(key: object) -> str:
+    """A stray reply key for a reason sentence: on one line (a model's key
+    must not print as lines of its own next prompt), cut to ``_SHOW_LIMIT``."""
+    shown = clean_line(key, len(key)) if isinstance(key, str) else _show(key)
+    if len(shown) > _SHOW_LIMIT:
+        shown = shown[:_SHOW_LIMIT] + "..."
+    return shown
+
+
 def _show(value: object) -> str:
     """A short rendering of a value for a reason sentence."""
     if isinstance(value, str):
@@ -1573,16 +1585,15 @@ def validate_adviser_paper(catalog: Catalog, raw: object) -> tuple[str, list[dic
                                         "it was ignored")
     elif isinstance(paper, str):
         kept = clean_quoted(paper, int(catalog.rule("paper_max_chars")))
-    for key, value in raw.items():
-        if key == "paper":
-            continue
-        if value is None or value == "" or value == [] or value == {}:
-            continue
-        shown = key if isinstance(key, str) else _show(key)
-        if len(shown) > _SHOW_LIMIT:
-            shown = shown[:_SHOW_LIMIT] + "..."
-        reject({_echo(shown): _echo(value)},
+    stray = [key for key, value in raw.items() if key != "paper"
+             and not (value is None or value == "" or value == [] or value == {})]
+    for key in stray[:_STRAY_KEYS_SHOWN]:
+        shown = _stray_key(key)
+        reject({_echo(shown): _echo(raw[key])},
                f'an adviser sends only a paper; "{shown}" was ignored')
+    if len(stray) > _STRAY_KEYS_SHOWN:
+        more = len(stray) - _STRAY_KEYS_SHOWN
+        reject({}, f"{more} more {'key was' if more == 1 else 'keys were'} ignored")
     return kept, rejections
 
 
@@ -1630,14 +1641,13 @@ def validate_general_orders(state: GameState, game_map: GameMap, catalog: Catalo
         report = None
     valid.report = clean_line(report or "", int(catalog.rule("report_max_chars")))
 
-    for key, value in raw.items():
-        if key in ("unit_orders", "report"):
-            continue
-        if value is None or value == "" or value == [] or value == {}:
-            continue
-        shown = key if isinstance(key, str) else _show(key)
-        if len(shown) > _SHOW_LIMIT:
-            shown = shown[:_SHOW_LIMIT] + "..."
-        reject({_echo(shown): _echo(value)},
+    stray = [key for key, value in raw.items() if key not in ("unit_orders", "report")
+             and not (value is None or value == "" or value == [] or value == {})]
+    for key in stray[:_STRAY_KEYS_SHOWN]:
+        shown = _stray_key(key)
+        reject({_echo(shown): _echo(raw[key])},
                f'a general gives only unit_orders and a report; "{shown}" was ignored')
+    if len(stray) > _STRAY_KEYS_SHOWN:
+        more = len(stray) - _STRAY_KEYS_SHOWN
+        reject({}, f"{more} more {'key was' if more == 1 else 'keys were'} ignored")
     return valid, rejections

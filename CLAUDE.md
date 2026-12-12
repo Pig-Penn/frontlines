@@ -77,7 +77,7 @@ frontlines/            Python package, run as `python -m frontlines`
   supply.py            which regions are cut off from their capital (phase 4 stage C)
   tech.py              research prices, bonuses and unit requirements (phase 5)
   naval.py             ports, control of the sea, matching landings to transports (naval step)
-  command.py           generals: names, areas, who is paid and called (phase 6)
+  command.py           generals and the adviser: names, areas, who is paid and called (phase 6)
   briefing.py          what a leader is told each turn
   engine/              turn resolution: resolve.py, naval_phase.py, movement.py, combat.py
   leaders/             base.py (interface), scripted.py, claude.py, local.py (Ollama),

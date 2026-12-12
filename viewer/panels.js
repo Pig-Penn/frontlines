@@ -232,7 +232,7 @@ function adviserBlock(model, view, nid) {
     return box;
   }
   const asked = typeof r.question === 'string' ? r.question : '';
-  if (asked && (!a.has || asked !== a.question)) box.appendChild(h('div', { class: 'a-q' }, h('span', { class: 'g-k' }, 'Answered'), ` ${asked}`));
+  if (asked && (!a.has || asked !== a.question || (a.dismissedNow && a.appointedNow))) box.appendChild(h('div', { class: 'a-q' }, h('span', { class: 'g-k' }, 'Answered'), ` ${asked}`));
   if (unpaid) box.appendChild(h('div', { class: 'g-flag' }, h('strong', null, 'UNPAID'), h('span', null, 'not called this turn')));
   else if (missed) box.appendChild(h('div', { class: 'g-flag' }, h('strong', null, 'MISSED'), h('span', null, r.miss_reason ? String(r.miss_reason) : 'no reason given')));
   else {

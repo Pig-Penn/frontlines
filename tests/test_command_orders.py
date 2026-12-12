@@ -532,3 +532,13 @@ def test_schema_for_a_leader_with_a_staff(static, keys):
     assert schema_for({**static, "command": {"upkeep": 0}}) is schema
     assert "command" not in base["properties"]
     assert copy.deepcopy(schema) == schema_for(copy.deepcopy({**static, "command": {}}))
+
+
+def test_a_generals_stray_keys_are_named_on_one_line_and_counted_past_five():
+    # B7 review: the same guard as the adviser's paper (orders._stray_key).
+    raw = {"unit_orders": [], "report": "r", "bad\nkey": 1, **{f"k{i}": 1 for i in range(6)}}
+    _, rejected = general(raw)
+    assert len(rejected) == 6
+    assert all("\n" not in r["reason"] for r in rejected)
+    assert '"bad key" was ignored' in rejected[0]["reason"]
+    assert rejected[5]["reason"] == "2 more keys were ignored"
