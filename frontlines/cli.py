@@ -74,6 +74,18 @@ starts, so a model with no price, missing credentials or an Ollama server
 that is not running stops it before turn 1. The first line printed names "no
 command" when the flag was given, and otherwise each side's generals after
 its leader. ``resume`` keeps the run's command settings and generals specs.
+
+The standing adviser (phase 6 stage B; contracts 17.17): each side with a
+staff has an adviser seat played by ``--a-adviser`` / ``--b-adviser`` (a
+leader spec, or ``none``); the default is the side's own leader spec. A side
+without a staff has no seat, and a spec other than ``none`` for it is an
+error, as is either flag with ``--no-command``. ``--a-adviser none
+--b-adviser none`` is the stage A game. ``--command-cost`` also says whose
+adviser pays upkeep, by the adviser's own spec. When ``--deadline`` is not
+given and some side's adviser is ``ollama``, the default is 60 seconds more.
+Every adviser's leader object is built before the game starts. The first line
+printed names each side's adviser after its generals; ``resume`` keeps the
+run's adviser settings and specs.
 """
 
 from __future__ import annotations
@@ -97,6 +109,7 @@ _PROG = "python -m frontlines"
 DEFAULT_DEADLINE_S = 120.0
 LOCAL_DEADLINE_S = 300.0         # the default when a leader runs on a local model
 COMMAND_LOCAL_DEADLINE_S = 420.0  # the default when generals run on a local model (17.1)
+ADVISER_LOCAL_EXTRA_S = 60.0     # added to the default when an adviser runs on one (17.17)
 # --command-cost: whose generals pay upkeep (contracts 17.1).
 COMMAND_COSTS = ("claude", "all", "none")
 # Whether ``run`` plays with navy when it can (contracts 15.2).
@@ -229,6 +242,41 @@ def parse_generals_spec(text: str | None, leader_spec: dict) -> dict | None:
     return parse_leader_spec(text)
 
 
+def parse_adviser_spec(text: str | None, leader_spec: dict, generals_spec: dict | None,
+                       flag: str = "--a-adviser") -> dict | None:
+    """``--a-adviser`` / ``--b-adviser`` (contracts 17.17): a leader spec, or
+    ``none`` (None: no adviser seat). Not given, the side's own leader spec
+    when it has a staff; a side without a staff has no seat, and any spec
+    but ``none`` for it is an error."""
+    if text is not None and text.strip().lower() == "none":
+        return None
+    if generals_spec is None:
+        if text is not None:
+            raise CliError(f"{flag} {text} needs generals: that side's generals are none "
+                           f"(an adviser sits on a staff), so give {flag} none or leave "
+                           f"it out")
+        return None
+    if text is None:
+        return dict(leader_spec)
+    return parse_leader_spec(text)
+
+
+def _make_advisers(specs: dict[str, dict], seed: int) -> dict[str, Leader]:
+    """One leader object per nation with an adviser seat, built from its
+    ``adviser`` spec (contracts 17.26)."""
+    advisers: dict[str, Leader] = {}
+    for nation_id in sorted(specs):
+        try:
+            advisers[nation_id] = make_leader(specs[nation_id], nation_id, seed)
+        except ImportError as exc:
+            raise CliError(f"cannot load the adviser {_spec_text(specs[nation_id])} "
+                           f"for {nation_id}: {exc}") from None
+        except Exception as exc:
+            raise CliError(f"cannot make the adviser {_spec_text(specs[nation_id])} "
+                           f"for {nation_id}: {exc}") from None
+    return advisers
+
+
 def _general_count(catalog) -> int:
     """How many leader objects to build for a nation's generals: one per
     general it may have at a time, and never none, so the spec is always
@@ -355,6 +403,15 @@ def _turn_line(turn_file: dict, nation_ids: list[str], cost_so_far: float,
                 unpaid.append(f"{nation_id}/{general_id}")
             else:
                 missed.append(f"{nation_id}/{general_id} ({entry.get('miss_reason')})")
+    # An adviser who missed, or was not paid (contracts 17.26).
+    for nation_id in nation_ids:
+        entry = (record.get("advisers") or {}).get(nation_id)
+        if not (isinstance(entry, dict) and entry.get("missed_deadline")):
+            continue
+        if entry.get("miss_reason") == "unpaid":
+            unpaid.append(f"{nation_id} adviser")
+        else:
+            missed.append(f"{nation_id} adviser ({entry.get('miss_reason')})")
     if missed:
         parts.append("missed: " + ", ".join(missed))
     if unpaid:
@@ -421,6 +478,8 @@ def _summary(run_dir: RunDir, runs_dir: Path, manifest: dict, elapsed_s: float |
         line = f"  {str(nation_id):<{width}}  {_spec_text(nation.get('leader'))}"
         if "generals" in nation:
             line += f"  generals {_spec_text(nation.get('generals'))}"
+        if "adviser" in nation:
+            line += f"  adviser {_spec_text(nation.get('adviser'))}"
         line += (f"  cost {_money(row.get('cost_usd'))}"
                 f"  tokens in {row.get('input_tokens', 0)} out {row.get('output_tokens', 0)}")
         # "in" is uncached input; cache reads and writes are counted apart.
@@ -454,7 +513,8 @@ def _summary(run_dir: RunDir, runs_dir: Path, manifest: dict, elapsed_s: float |
 
 def _play(run_dir: RunDir, runs_dir: Path, leaders: dict[str, Leader],
           max_cost: float | None, quiet: bool,
-          generals: dict[str, list[Leader]] | None = None) -> int:
+          generals: dict[str, list[Leader]] | None = None,
+          advisers: dict[str, Leader] | None = None) -> int:
     manifest = run_dir.read_manifest()
     nations = [n for n in manifest.get("nations", []) if isinstance(n, dict)]
     nation_ids = [n.get("id") for n in nations]
@@ -470,13 +530,19 @@ def _play(run_dir: RunDir, runs_dir: Path, leaders: dict[str, Leader],
         for staff in (record.get("generals") or {}).values():
             for entry in staff.values():
                 spent["usd"] += float(entry.get("cost_usd") or 0.0)
+        for entry in (record.get("advisers") or {}).values():
+            if isinstance(entry, dict):
+                spent["usd"] += float(entry.get("cost_usd") or 0.0)
         if not quiet:
             _say(_turn_line(turn_file, nation_ids, spent["usd"], efforts, timed))
 
     started = time.monotonic()
     try:
-        # With command off run_game is called exactly as before (17.10).
+        # With command off run_game is called exactly as before (17.10), and
+        # with no adviser seat as in stage A (17.26).
         extra = {"generals": generals} if generals else {}
+        if advisers:
+            extra["advisers"] = advisers
         manifest = run_game(run_dir, leaders, on_turn=on_turn, max_cost_usd=max_cost, **extra)
     except KeyboardInterrupt:
         _complain("")
@@ -513,18 +579,26 @@ def _cmd_run(args: argparse.Namespace) -> int:
     spec_b = parse_leader_spec(args.b)
     if args.no_command and (args.a_generals is not None or args.b_generals is not None):
         raise CliError("--a-generals and --b-generals cannot be given with --no-command")
+    if args.no_command and (args.a_adviser is not None or args.b_adviser is not None):
+        raise CliError("--a-adviser and --b-adviser cannot be given with --no-command")
     if args.no_command:
         generals_a = generals_b = None
     else:
         generals_a = parse_generals_spec(args.a_generals, spec_a)
         generals_b = parse_generals_spec(args.b_generals, spec_b)
+    # Contracts 17.17: an adviser seat for a side with a staff whose adviser is not none.
+    adviser_a = parse_adviser_spec(args.a_adviser, spec_a, generals_a, "--a-adviser")
+    adviser_b = parse_adviser_spec(args.b_adviser, spec_b, generals_b, "--b-adviser")
     command = generals_a is not None or generals_b is not None
     local = _is_local(spec_a) or _is_local(spec_b)
     local_generals = command and (_is_local(generals_a) or _is_local(generals_b))
+    local_adviser = _is_local(adviser_a) or _is_local(adviser_b)
     deadline = args.deadline
     if deadline is None:
         deadline = (COMMAND_LOCAL_DEADLINE_S if local_generals
                     else LOCAL_DEADLINE_S if local else DEFAULT_DEADLINE_S)
+        if local_adviser:
+            deadline += ADVISER_LOCAL_EXTRA_S
     if args.run_id is not None:
         _check_run_id(args.run_id)
 
@@ -556,6 +630,16 @@ def _cmd_run(args: argparse.Namespace) -> int:
                       if spec.get("kind") == "claude")
     else:
         paid = []
+    adviser_specs = {nation_id: spec for nation_id, spec in
+                     ((first.id, adviser_a), (second.id, adviser_b)) if spec is not None}
+    # --command-cost sets who pays for an adviser by the adviser's own spec (17.17).
+    if args.command_cost == "all":
+        adviser_paid = sorted(adviser_specs)
+    elif args.command_cost == "claude":
+        adviser_paid = sorted(nation_id for nation_id, spec in adviser_specs.items()
+                              if spec.get("kind") == "claude")
+    else:
+        adviser_paid = []
     settings = Settings(seed=args.seed, max_turns=args.turns, unit_cap=args.unit_cap,
                         deadline_s=float(deadline), fog=not args.no_fog,
                         memory=not args.no_memory, economy=not args.no_economy,
@@ -566,10 +650,13 @@ def _cmd_run(args: argparse.Namespace) -> int:
                         months_per_turn=args.months_per_turn,
                         command=command,
                         command_nations=tuple(sorted(general_specs)),
-                        command_paid=tuple(paid))
+                        command_paid=tuple(paid),
+                        adviser_nations=tuple(sorted(adviser_specs)),
+                        adviser_paid=tuple(adviser_paid))
     leaders = _make_leaders(specs, args.seed)
     generals = _make_generals(general_specs, args.seed,
                               _general_count(catalog.for_settings(settings)))
+    advisers = _make_advisers(adviser_specs, args.seed)
 
     runs_dir = Path(args.runs_dir)
     candidates = [args.run_id] if args.run_id is not None \
@@ -579,8 +666,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if args.run_id is None and (runs_dir / run_id).exists():
             continue
         try:
+            # With no adviser seat create_run is called exactly as in stage A.
+            extra = {"adviser_specs": adviser_specs} if adviser_specs else {}
             run_dir = create_run(runs_dir, run_id, game_map, catalog, settings, specs,
-                                 general_specs)
+                                 general_specs, **extra)
             break
         except FileExistsError:
             if args.run_id is not None:
@@ -593,18 +682,26 @@ def _cmd_run(args: argparse.Namespace) -> int:
                            f"{exc.strerror or exc}") from None
 
     if not args.quiet:
-        def side(spec: dict, generals_spec: dict | None) -> str:
+        def side(spec: dict, generals_spec: dict | None, adviser_spec: dict | None) -> str:
             if args.no_command:
                 return _spec_text(spec)
             return (f"{_spec_text(spec)}, generals "
-                    + (_spec_text(generals_spec) if generals_spec is not None else "none"))
+                    + (_spec_text(generals_spec) if generals_spec is not None else "none")
+                    + ", adviser "
+                    + (_spec_text(adviser_spec) if adviser_spec is not None else "none"))
 
         if local_generals:
-            default_note = " (the default with local generals)"
+            default_note = "local generals"
+        elif local:
+            default_note = "a local model"
         else:
-            default_note = " (the default with a local model)"
-        _say(f"Run {run_dir.path.name}: {first.name} ({side(spec_a, generals_a)}) vs "
-             f"{second.name} ({side(spec_b, generals_b)}), map {game_map.name!r} with "
+            default_note = ""
+        if local_adviser:
+            default_note = (f"{default_note} and a local adviser" if default_note
+                            else "a local adviser")
+        default_note = f" (the default with {default_note})"
+        _say(f"Run {run_dir.path.name}: {first.name} ({side(spec_a, generals_a, adviser_a)}) vs "
+             f"{second.name} ({side(spec_b, generals_b, adviser_b)}), map {game_map.name!r} with "
              f"{len(game_map.regions)} regions, up to {args.turns} turns, "
              + ("fog of war" if settings.fog else "no fog")
              + ("" if settings.memory else ", no memory")
@@ -615,8 +712,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
              + (", no command" if args.no_command else "")
              + (f", cost limit {_money(args.max_cost)}" if args.max_cost is not None else "")
              + (f", deadline {deadline:g}s a turn{default_note}"
-                if (local or local_generals) and args.deadline is None else ""))
-    return _play(run_dir, runs_dir, leaders, args.max_cost, args.quiet, generals)
+                if (local or local_generals or local_adviser) and args.deadline is None
+                else ""))
+    return _play(run_dir, runs_dir, leaders, args.max_cost, args.quiet, generals, advisers)
 
 
 def _cmd_resume(args: argparse.Namespace) -> int:
@@ -636,6 +734,8 @@ def _cmd_resume(args: argparse.Namespace) -> int:
         specs = {n["id"]: n["leader"] for n in manifest["nations"]}
         general_specs = {n["id"]: n["generals"] for n in manifest["nations"]
                          if "generals" in n}
+        adviser_specs = {n["id"]: n["adviser"] for n in manifest["nations"]
+                         if "adviser" in n}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise CliError(f"run '{args.run_id}' cannot be read: {exc}") from None
     # Contracts 17.1: each nation with a staff needs its generals spec.
@@ -646,6 +746,14 @@ def _cmd_resume(args: argparse.Namespace) -> int:
                            f"{nation_id} a staff, but its manifest has no generals spec "
                            f"for it")
     general_specs = {nation_id: general_specs[nation_id] for nation_id in staffed}
+    # Contracts 17.17: each nation with an adviser seat needs its adviser spec.
+    seated = settings.adviser_nations if settings.command else ()
+    for nation_id in seated:
+        if nation_id not in adviser_specs:
+            raise CliError(f"run '{args.run_id}' cannot be resumed: its settings give "
+                           f"{nation_id} an adviser seat, but its manifest has no adviser "
+                           f"spec for it")
+    adviser_specs = {nation_id: adviser_specs[nation_id] for nation_id in seated}
 
     if manifest.get("status") == "finished":
         _say(f"Run {args.run_id} is already finished.")
@@ -661,6 +769,7 @@ def _cmd_resume(args: argparse.Namespace) -> int:
             max_cost, kept = float(stored), True
     leaders = _make_leaders(specs, settings.seed)
     generals = _make_generals(general_specs, settings.seed, _general_count(catalog))
+    advisers = _make_advisers(adviser_specs, settings.seed)
     if not args.quiet:
         limit = ""
         if max_cost is not None:
@@ -671,7 +780,7 @@ def _cmd_resume(args: argparse.Namespace) -> int:
         supply = ", no supply" if settings.economy and not settings.supply else ""
         _say(f"Resuming run {args.run_id} after turn {latest} "
              f"(up to {settings.max_turns} turns{fog}{memory}{economy}{supply}{limit})")
-    return _play(run_dir, runs_dir, leaders, max_cost, args.quiet, generals)
+    return _play(run_dir, runs_dir, leaders, max_cost, args.quiet, generals, advisers)
 
 
 def _cmd_mapgen(args: argparse.Namespace) -> int:
@@ -716,7 +825,8 @@ def build_parser() -> argparse.ArgumentParser:
                     "(men, buildings, rail, oil and steel) and supply lines (regions cut "
                     "off from their capital) are on unless --no-fog, --no-memory, "
                     "--no-economy or --no-supply is given; --no-economy turns supply off "
-                    "too. Generals (command) are on unless --no-command is given. A "
+                    "too. Generals (command) and each side's standing adviser are on "
+                    "unless --no-command is given. A "
                     "generated map has coasts, rivers, peaks and lakes unless "
                     "--flat is given.")
     run.add_argument("--seed", type=int, required=True, help="seed for the map and the battles")
@@ -740,9 +850,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--runs-dir", default="runs", metavar="DIR",
                      help="where runs are kept (default runs)")
     run.add_argument("--deadline", type=float, default=None, metavar="SECONDS",
-                     help="time each leader and general has per turn (default 120, 300 "
-                          "when a leader is an ollama model, or 420 when some side's "
-                          "generals are)")
+                     help="time each leader, general and adviser has per turn (default "
+                          "120, 300 when a leader is an ollama model, or 420 when some "
+                          "side's generals are; 60 more when some side's adviser is)")
     run.add_argument("--unit-cap", type=int, default=40, help="most units per nation (default 40)")
     run.add_argument("--max-cost", type=float, metavar="USD",
                      help="stop the run once its total cost is above this "
@@ -774,9 +884,16 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--b-generals", default=None, metavar="SPEC",
                      help="who plays the second nation's generals (default: the same spec "
                           "as --b)")
+    run.add_argument("--a-adviser", default=None, metavar="SPEC",
+                     help="who plays the first nation's standing adviser: a leader spec as "
+                          "for --a, or none for no adviser (default: the same spec as --a "
+                          "when that side has generals)")
+    run.add_argument("--b-adviser", default=None, metavar="SPEC",
+                     help="who plays the second nation's adviser (default: the same spec "
+                          "as --b when that side has generals)")
     run.add_argument("--command-cost", choices=COMMAND_COSTS, default="claude",
-                     help="whose generals cost upkeep each turn: those played by Claude "
-                          "models (default), all, or none")
+                     help="whose generals and advisers cost upkeep each turn: those played "
+                          "by Claude models (default), all, or none")
     run.add_argument("--start-date", default="1918-01", metavar="YYYY-MM",
                      help="the game's first month (default 1918-01); research prices "
                           "depend on the year")
@@ -788,8 +905,8 @@ def build_parser() -> argparse.ArgumentParser:
     resume = commands.add_parser(
         "resume", help="continue a part-played or aborted game",
         description="Continue a part-played or aborted game with the settings it was "
-                    "started with (fog, memory, economy, supply, command, leaders and "
-                    "generals).")
+                    "started with (fog, memory, economy, supply, command, leaders, "
+                    "generals and advisers).")
     resume.add_argument("run_id", metavar="RUN_ID")
     resume.add_argument("--runs-dir", default="runs", metavar="DIR")
     resume.add_argument("--max-cost", type=float, metavar="USD",

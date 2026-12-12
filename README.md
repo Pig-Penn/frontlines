@@ -60,6 +60,12 @@ Claude generals cost the nation 4 production points a turn in upkeep
 `--no-command` plays without generals. The viewer shows each nation's staff,
 directives and reports, and rings each general's units on the map.
 
+Each side with generals also has a standing adviser, on the leader's spec
+unless `--a-adviser` / `--b-adviser` names another (or `none`): the leader
+sets him a question, and reads his short answer the next turn in its briefing
+and in the viewer's Staff panel. He gives no orders and is one more model call
+a turn; a Claude adviser pays upkeep (4 points) as a Claude general does.
+
 ## Documents
 
 | File | What it holds |

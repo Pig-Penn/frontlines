@@ -1,7 +1,9 @@
 """Stage A byte identity (phase 6). usage: baseline.py ROOT OUT.json [CLI FLAG ...] (every argument after OUT goes to `run`)
-A copy of tools/naval/baseline.py that keys each briefing by seat (turn, nation, general id), so a
-general's briefing and his leader's never overwrite each other. Plays scripted games through the CLI
-and hashes map, catalog, turn files and every briefing (texts, dicts) and schema."""
+A copy of tools/naval/baseline.py that keys each briefing by seat (turn, nation, and the general's id,
+`adviser` for an adviser's briefing, or ""), so no seat's briefing overwrites another's. Plays scripted
+games through the CLI and hashes map, catalog, turn files (without latency_s in record.leaders,
+record.generals and record.advisers) and every briefing (texts, dicts) and schema.
+The stage A game (contracts 17.29): baseline.py . tools/command/stagea_baseline.json --a-adviser none --b-adviser none"""
 import sys, os, json, hashlib, tempfile, io, contextlib, inspect
 from concurrent.futures import ProcessPoolExecutor
 ROOT,OUT=sys.argv[1:3]; EXTRA=sys.argv[3:]
@@ -16,7 +18,7 @@ def play(job):
     orig=scripted.ScriptedLeader.take_turn
     blobs={}
     def spy(self,br,dl):
-        blobs[(br.situation.get('turn'),self.nation_id if hasattr(self,'nation_id') else str(br.static.get('you')),str(getattr(br,'general_id',None) or ''))]=br.static_text()+br.situation_text()+json.dumps([br.static,br.situation],sort_keys=True,default=str)
+        blobs[(br.situation.get('turn'),self.nation_id if hasattr(self,'nation_id') else str(br.static.get('you')),('adviser' if getattr(br,'role',None)=='adviser' else str(getattr(br,'general_id',None) or '')))]=br.static_text()+br.situation_text()+json.dumps([br.static,br.situation],sort_keys=True,default=str)
         return orig(self,br,dl)
     scripted.ScriptedLeader.take_turn=spy
     try:
@@ -29,6 +31,8 @@ def play(job):
                 for l in ((t.get('record') or {}).get('leaders') or {}).values(): l.pop('latency_s',None)
                 for g in ((t.get('record') or {}).get('generals') or {}).values():
                     for e in g.values(): e.pop('latency_s',None)
+                for e in ((t.get('record') or {}).get('advisers') or {}).values():
+                    if isinstance(e,dict): e.pop('latency_s',None)
                 h.update(json.dumps(t,sort_keys=True).encode())
                 if n in('map.json','catalog.json'): files[n]=hashlib.sha256(open(os.path.join(p,n),'rb').read()).hexdigest()
     finally: scripted.ScriptedLeader.take_turn=orig

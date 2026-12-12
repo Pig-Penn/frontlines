@@ -73,8 +73,9 @@ def test_command_is_on_by_default_with_each_sides_own_spec(tmp_path, capsys, bui
     out, err = capsys.readouterr()
     assert err == "" and out.isascii()
     first = out.splitlines()[0]
-    assert ("Ardenia (scripted:aggressor, generals scripted:aggressor) vs "
-            "Valmark (scripted:balanced, generals scripted:balanced)") in first
+    assert ("Ardenia (scripted:aggressor, generals scripted:aggressor, adviser "
+            "scripted:aggressor) vs Valmark (scripted:balanced, generals scripted:balanced, "
+            "adviser scripted:balanced)") in first
     assert "no command" not in first
     run_dir = RunDir(tmp_path / "game")
     manifest = run_dir.read_manifest()
@@ -83,9 +84,10 @@ def test_command_is_on_by_default_with_each_sides_own_spec(tmp_path, capsys, bui
     assert "command_paid" not in settings       # scripted generals are free by default
     assert [(n["leader"], n["generals"]) for n in manifest["nations"]] == [
         (AGGRESSOR, AGGRESSOR), (BALANCED, BALANCED)]
-    # Every general's object is built before turn 1: three per staff.
+    # Every general's object is built before turn 1: three per staff; then
+    # one adviser per side (17.17, the default with a staff).
     assert built == [(A, AGGRESSOR), (B, BALANCED)] + [(A, AGGRESSOR)] * 3 \
-        + [(B, BALANCED)] * 3
+        + [(B, BALANCED)] * 3 + [(A, AGGRESSOR), (B, BALANCED)]
     assert manifest["status"] == "finished"
     appointed = 0
     for turn in range(1, manifest["latest_turn"] + 1):
@@ -100,19 +102,21 @@ def test_command_is_on_by_default_with_each_sides_own_spec(tmp_path, capsys, bui
     # Scripted leaders with a staff appoint generals (17.11).
     assert appointed > 0
     # The summary names the generals' spec.
-    assert "ardenia  scripted:aggressor  generals scripted:aggressor  cost" in out
+    assert ("ardenia  scripted:aggressor  generals scripted:aggressor  "
+            "adviser scripted:aggressor  cost") in out
 
 
 def test_a_side_without_generals(tmp_path, capsys, built):
     assert main(run_args(tmp_path, "--a-generals", "none")) == 0
     out, _ = capsys.readouterr()
-    assert ("Ardenia (scripted:aggressor, generals none) vs "
-            "Valmark (scripted:balanced, generals scripted:balanced)") in out.splitlines()[0]
+    assert ("Ardenia (scripted:aggressor, generals none, adviser none) vs "
+            "Valmark (scripted:balanced, generals scripted:balanced, "
+            "adviser scripted:balanced)") in out.splitlines()[0]
     manifest = RunDir(tmp_path / "game").read_manifest()
     assert manifest["settings"]["command_nations"] == [B]
     assert "generals" not in manifest["nations"][0]
     assert manifest["nations"][1]["generals"] == BALANCED
-    assert built.count((A, AGGRESSOR)) == 1 and built.count((B, BALANCED)) == 4
+    assert built.count((A, AGGRESSOR)) == 1 and built.count((B, BALANCED)) == 5
     last = RunDir(tmp_path / "game").read_turn(manifest["latest_turn"])
     # Only the side with a staff has generals (its scripted leader appoints them).
     assert sorted(last["record"]["generals"]) == [A, B] and last["record"]["generals"][A] == {}
@@ -122,7 +126,8 @@ def test_a_side_without_generals(tmp_path, capsys, built):
 def test_another_spec_for_the_generals(tmp_path, capsys, built):
     assert main(run_args(tmp_path, "--b-generals", "claude:claude-haiku-5-5@low")) == 0
     out, _ = capsys.readouterr()
-    assert "Valmark (scripted:balanced, generals claude:claude-haiku-5-5@low)" in out
+    assert ("Valmark (scripted:balanced, generals claude:claude-haiku-5-5@low, "
+            "adviser scripted:balanced)") in out
     manifest = RunDir(tmp_path / "game").read_manifest()
     claude = {"kind": "claude", "model": "claude-haiku-5-5", "effort": "low"}
     assert manifest["nations"][1]["generals"] == claude
@@ -145,8 +150,8 @@ def test_both_sides_none_is_the_game_without_command(tmp_path, capsys):
     assert main(run_args(tmp_path / "none", "--a-generals", "none", "--b-generals", "none",
                          "--command-cost", "all")) == 0
     out, _ = capsys.readouterr()
-    assert ("Ardenia (scripted:aggressor, generals none) vs "
-            "Valmark (scripted:balanced, generals none)") in out.splitlines()[0]
+    assert ("Ardenia (scripted:aggressor, generals none, adviser none) vs "
+            "Valmark (scripted:balanced, generals none, adviser none)") in out.splitlines()[0]
     assert main(run_args(tmp_path / "off", "--no-command")) == 0
     out, _ = capsys.readouterr()
     first = out.splitlines()[0]
@@ -201,8 +206,8 @@ def test_a_bad_command_cost_is_a_usage_error(tmp_path, capsys):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("extra, a, deadline, note", [
-    ((), "ollama:qwen3.5:9b", 420.0, "(the default with local generals)"),
-    (("--a-generals", "scripted:turtle"), "ollama:qwen3.5:9b", 300.0,
+    (("--a-adviser", "none"), "ollama:qwen3.5:9b", 420.0, "(the default with local generals)"),
+    (("--a-generals", "scripted:turtle", "--a-adviser", "none"), "ollama:qwen3.5:9b", 300.0,
      "(the default with a local model)"),
     (("--a-generals", "none"), "ollama:qwen3.5:9b", 300.0, "(the default with a local model)"),
     (("--no-command",), "ollama:qwen3.5:9b", 300.0, "(the default with a local model)"),
@@ -269,8 +274,10 @@ def test_resume_keeps_the_command_settings_and_builds_the_same_generals(
     assert after["settings"] == before["settings"]
     assert after["settings"]["command_paid"] == [A, B]
     assert after["nations"] == before["nations"]
-    assert built == [(A, AGGRESSOR), (B, BALANCED)] + [(A, AGGRESSOR)] * 3 + [(B, claude)] * 3
+    assert built == [(A, AGGRESSOR), (B, BALANCED)] + [(A, AGGRESSOR)] * 3 + [(B, claude)] * 3 \
+        + [(A, AGGRESSOR), (B, BALANCED)]
     assert sorted(seen[0]["generals"]) == [A, B]
+    assert sorted(seen[0]["advisers"]) == [A, B]
     assert all(len(objects) == 3 for objects in seen[0]["generals"].values())
     # The scripted leaders appoint generals; each is played by an object of
     # his nation's spec, built again on resume.

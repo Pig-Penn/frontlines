@@ -16,13 +16,14 @@ by hand; nothing is imported by the game or the tests.
   It must print `different: none`.
 
 - `baseline.py ROOT OUT.json [FLAG ...]` is `tools/naval/baseline.py` keyed by seat (turn, nation,
-  general id): with generals on, the naval copy's (turn, nation) key lets a general's briefing and
-  his leader's overwrite each other in whichever order their threads run. `stagea_baseline.json` is
-  the stage A game with command on (the default), recorded at 8cfcc36; stage B checks against it
-  with advisers off:
+  and the general's id, `adviser` for an adviser's briefing, or `""`): with generals on, the naval
+  copy's (turn, nation) key lets a general's briefing and his leader's overwrite each other in
+  whichever order their threads run. It drops `latency_s` from `record.leaders`, `record.generals`
+  and `record.advisers`. `stagea_baseline.json` is the stage A game with command on, recorded at
+  8cfcc36; stage B checks against it with advisers off (contracts 17.29, fixed point 2):
 
   ```powershell
-  & $env:FRONTLINES_PY tools/command/baseline.py . tools/command/stagea_baseline.json
+  & $env:FRONTLINES_PY tools/command/baseline.py . tools/command/stagea_baseline.json --a-adviser none --b-adviser none
   ```
 
 - `batch.py SCRATCH [--rev=REV] [--only=NAME,...] [--list] [--prepare] [--procs=K]`, run from the

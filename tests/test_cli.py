@@ -56,9 +56,10 @@ def test_run_plays_a_scripted_game_and_reports_it(tmp_path, capsys):
     # memory unless --no-memory is given (contracts 8.3, phase 3). (The
     # economy is off here: run_args passes --no-economy.) Command is on unless
     # --no-command is given, with each side's generals on its leader's spec
-    # (contracts 17.1).
+    # (contracts 17.1), and so is each side's adviser seat (17.17).
     assert manifest["settings"] == Settings(seed=3, max_turns=6, fog=True, memory=True,
-                                            command=True, command_nations=(A, B)).to_dict()
+                                            command=True, command_nations=(A, B),
+                                            adviser_nations=(A, B)).to_dict()
     # --a leads the map's first nation, --b the second.
     game_map = run_dir.load_map()
     assert game_map.to_dict() == generate_map(3, 10).to_dict()
@@ -66,7 +67,8 @@ def test_run_plays_a_scripted_game_and_reports_it(tmp_path, capsys):
         (game_map.nations[0].id, {"kind": "scripted", "strategy": "aggressor"}),
         (game_map.nations[1].id, {"kind": "scripted", "strategy": "balanced"})]
     assert read_json(run_dir.catalog_path) == load_default_catalog().for_settings(
-        Settings(seed=3, economy=False, command=True, command_nations=(A, B))).to_dict()
+        Settings(seed=3, economy=False, command=True, command_nations=(A, B),
+                 adviser_nations=(A, B))).to_dict()
 
     lines = out.splitlines()
     turn_lines = [line for line in lines if line.startswith("turn ")]
@@ -836,7 +838,8 @@ def test_run_plays_with_fog_unless_told_not_to(tmp_path, capsys):
     assert out.splitlines()[0].endswith("up to 6 turns, no fog, no economy")
     clear = RunDir(runs / "clear")
     assert clear.read_manifest()["settings"] == Settings(
-        seed=3, max_turns=6, memory=True, command=True, command_nations=(A, B)).to_dict()
+        seed=3, max_turns=6, memory=True, command=True, command_nations=(A, B),
+        adviser_nations=(A, B)).to_dict()
     for path in sorted(clear.turns_path.iterdir()):
         turn = read_json(path)
         assert turn["beliefs"] == {} and "messages" not in turn["record"]

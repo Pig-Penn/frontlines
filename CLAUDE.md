@@ -41,8 +41,9 @@ empty (a session older than that file), write the path out instead.
 # coasts, rivers, peaks and lakes unless --flat; --start-date and
 # --months-per-turn set the calendar, which paces technology; command (generals)
 # is on unless --no-command, generals play on the leader's spec unless
-# --a-generals / --b-generals SPEC or none, and --command-cost claude|all|none
-# says whose generals pay upkeep)
+# --a-generals / --b-generals SPEC or none, each side with generals has an
+# adviser on the leader's spec unless --a-adviser / --b-adviser SPEC or none,
+# and --command-cost claude|all|none says whose generals and advisers pay upkeep)
 & $env:FRONTLINES_PY -m frontlines run --seed 42 --a scripted:aggressor --b scripted:balanced --turns 15
 
 # A free game on local models (Ollama must be running)

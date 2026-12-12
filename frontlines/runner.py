@@ -115,6 +115,26 @@ Command (phase 6, contracts 17.10), only when ``settings.command`` is on:
   ``resolve_turn``, ``make_turn_file`` and ``RunDir.write_turn`` are called
   exactly as before.
 
+The adviser (phase 6 stage B, contracts 17.26), only for a nation with an
+adviser seat (``command.has_adviser_seat``):
+
+- ``create_run`` writes each such nation's ``adviser`` spec into its manifest
+  nation object; ``run_game`` is given one leader object per such nation.
+- His seat is ``(nation id, ADVISER_SEAT)``, on its own thread, asked with the
+  other seats under the same mailbox and deadline, but only on a turn
+  ``command.adviser_called`` says he is called. His answer is read as a
+  general's is, then checked with ``validate_adviser_paper``; nothing of his
+  reaches ``resolve_turn``.
+- ``record.advisers`` (a game with some adviser seat, played turns only) has
+  a key for every nation: null when it had no adviser when the turn began,
+  else his entry; one not called has ``miss_reason`` ``unpaid``. His spend
+  counts in his nation's totals and late spend, as a general's does; his
+  error streak is kept per nation, and a turn he is not called neither adds
+  to it nor clears it. Advisers are checked for the streak after leaders and
+  generals.
+- In a game with no adviser seat (the stage A game) nothing here is used and
+  the record has no ``advisers`` key.
+
 Choices made where 17.10 is silent: a general whose ``validate_general_orders``
 raises (it should never) still counts as having answered, with empty orders
 and the leader's one "could not be checked" rejection; the abort reason for a
@@ -147,14 +167,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from .briefing import build_briefing, build_general_briefing, past_turn_text
-from .command import has_staff, payable, units_of, uses_command
+from .briefing import (build_adviser_briefing, build_briefing, build_general_briefing,
+                       past_turn_text)
+from .command import adviser_called, has_adviser_seat, has_staff, payable, units_of, uses_command
 from .engine.resolve import resolve_turn
 from .fog import update_beliefs
 from .leaders.base import Leader, LeaderResult
 from .model import (FORMAT_VERSION, RUN_FORMAT, Catalog, GameMap, GameState, Settings,
                     general_sort_key)
-from .orders import GeneralOrders, ValidOrders, validate_general_orders, validate_orders
+from .orders import (GeneralOrders, ValidOrders, validate_adviser_paper,
+                     validate_general_orders, validate_orders)
 from .setup import initial_state
 from .storage import RunDir, make_turn_file
 from .workspace import check_documents, doc_limits, stamp
@@ -168,6 +190,10 @@ _SAFE_DEPTH = 32         # deepest nesting kept in a leader's raw orders
 _COST_PLACES = 8         # the Claude leader reports costs to 8 places
 
 ERROR_STREAK_LIMIT = 3   # turns in a row a leader may miss with an "error:" reason
+
+# The adviser's seat key (contracts 17.26): ``(nation id, ADVISER_SEAT)``. A
+# general's id is always "g" and digits, so the two never meet.
+ADVISER_SEAT = "adviser"
 
 
 # ---------------------------------------------------------------------------
@@ -186,13 +212,15 @@ def _empty_totals(nation_ids: list[str]) -> dict:
 
 def create_run(runs_root: Path, run_id: str, game_map: GameMap, catalog: Catalog,
                settings: Settings, leader_specs: dict[str, dict],
-               general_specs: dict[str, dict] | None = None) -> RunDir:
+               general_specs: dict[str, dict] | None = None,
+               adviser_specs: dict[str, dict] | None = None) -> RunDir:
     """Make ``runs_root/run_id`` with the manifest (status ``running``,
     ``latest_turn`` 0), the map, the catalog and ``turns/turn_0000.json``.
     ``leader_specs`` maps each nation id to its manifest ``leader`` object;
     ``general_specs`` (command on, contracts 17.10) each nation with a staff
     to its manifest ``generals`` object, and must name exactly those nations
-    (None and ``{}`` are the same).
+    (None and ``{}`` are the same); ``adviser_specs`` (17.26) likewise each
+    nation in ``settings.adviser_nations`` to its manifest ``adviser`` object.
     Raises ValueError for a map, catalog or settings that do not fit together
     or an unusable run id (before anything is written) and FileExistsError if
     the run exists.
@@ -217,6 +245,22 @@ def create_run(runs_root: Path, run_id: str, game_map: GameMap, catalog: Catalog
     for nation_id in staffed:
         if not isinstance(general_specs[nation_id], dict):
             raise ValueError(f"the generals spec of nation '{nation_id}' must be an object")
+    # Contracts 17.26: one adviser spec for each nation with an adviser seat.
+    adviser_specs = {} if adviser_specs is None else adviser_specs
+    if not isinstance(adviser_specs, dict):
+        raise ValueError(f"adviser specs must be a dict of nation id to spec, got "
+                         f"{type(adviser_specs).__name__}")
+    seated = sorted(settings.adviser_nations)
+    for nation_id in seated:
+        if not has_adviser_seat(settings, nation_id):
+            raise ValueError(f"settings adviser_nations names '{nation_id}', which has no staff")
+    if sorted(adviser_specs, key=str) != seated:
+        raise ValueError(
+            f"adviser specs must be given for exactly the nations with an adviser seat "
+            f"({', '.join(seated) or 'none'}), got {', '.join(map(str, adviser_specs)) or 'none'}")
+    for nation_id in seated:
+        if not isinstance(adviser_specs[nation_id], dict):
+            raise ValueError(f"the adviser spec of nation '{nation_id}' must be an object")
     # The same two refusals RunDir.create makes, made here first because turn
     # 0 is written before it is called.
     if (not isinstance(run_id, str) or not run_id or run_id in (".", "..")
@@ -236,7 +280,10 @@ def create_run(runs_root: Path, run_id: str, game_map: GameMap, catalog: Catalog
              "leader": json_safe(leader_specs[nation.id]),
              # Contracts 17.1: only a nation with a staff has the key.
              **({"generals": json_safe(general_specs[nation.id])}
-                if nation.id in general_specs else {})}
+                if nation.id in general_specs else {}),
+             # Contracts 17.17: only a nation with an adviser seat has the key.
+             **({"adviser": json_safe(adviser_specs[nation.id])}
+                if nation.id in adviser_specs else {})}
             for nation in game_map.nations
         ],
         "status": "running",
@@ -360,8 +407,9 @@ class _LeaderCalls:
     """Runs ``take_turn`` calls in daemon threads. One instance per game.
 
     A **seat** is anyone asked for orders in a turn (contracts 17): a
-    nation's leader, key ``(nation id, "")``, or one of its generals, key
-    ``(nation id, general id)``. Every seat of a turn is asked at once, each
+    nation's leader, key ``(nation id, "")``, one of its generals, key
+    ``(nation id, general id)``, or its adviser, key ``(nation id,
+    ADVISER_SEAT)`` (17.26). Every seat of a turn is asked at once, each
     in its own thread, with one mailbox and one deadline. Calls to one leader
     object never overlap, whichever seats it plays. Late spend is kept per
     nation, whichever of its seats spent it."""
@@ -389,8 +437,12 @@ class _LeaderCalls:
         for seat in sorted(seats):
             leader, briefing = seats[seat]
             nation_id, general_id = seat
-            name = (f"frontlines-general-{nation_id}-{general_id}" if general_id
-                    else f"frontlines-leader-{nation_id}")
+            if general_id == ADVISER_SEAT:
+                name = f"frontlines-adviser-{nation_id}"
+            elif general_id:
+                name = f"frontlines-general-{nation_id}-{general_id}"
+            else:
+                name = f"frontlines-leader-{nation_id}"
             threading.Thread(
                 target=self._work, name=name, daemon=True,
                 args=(seat, leader, briefing, deadline_s, ends_at, closed, mailbox),
@@ -678,16 +730,47 @@ def _unpaid_entry(name: str, leader: Leader, units: list[str]) -> dict:
     return _general_entry(name, units, None, "", [], entry)
 
 
+def _adviser_entry(question: str, raw: object, paper: str, rejections: list[dict],
+                   entry: dict) -> dict:
+    """One nation's ``record.advisers`` entry, keys in the pinned order
+    (contracts 17.26); ``entry`` is what ``_leader_turn`` made of his answer.
+    ``question`` is the one he held when the turn began."""
+    return {
+        "kind": entry["kind"],
+        "model": entry["model"],
+        "question": question,
+        "reply": None if entry["missed_deadline"] else raw,
+        "paper": paper,
+        "rejections": rejections,
+        "missed_deadline": entry["missed_deadline"],
+        "miss_reason": entry["miss_reason"],
+        "latency_s": entry["latency_s"],
+        "usage": entry["usage"],
+        "cost_usd": entry["cost_usd"],
+    }
+
+
+def _adviser_unpaid_entry(question: str, leader: Leader) -> dict:
+    """The entry of an adviser who was not called this turn (17.26)."""
+    kind, model = _who(leader)
+    entry = {"kind": kind, "model": model, "missed_deadline": True, "miss_reason": "unpaid",
+             "latency_s": 0.0, "usage": _usage(None), "cost_usd": 0.0}
+    return _adviser_entry(question, None, "", [], entry)
+
+
 def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
                game_map: GameMap, catalog: Catalog, settings: Settings,
                nation_ids: list[str], leaders: dict[str, Leader],
                calls: _LeaderCalls, workspaces: dict | None = None,
                run_dir: RunDir | None = None,
-               staff: _Staff | None = None) -> tuple[GameState, dict, dict, dict | None]:
+               staff: _Staff | None = None,
+               advisers: dict[str, Leader] | None = None
+               ) -> tuple[GameState, dict, dict, dict | None]:
     """Play one turn. Returns the new state, the turn's record, the new
     state's beliefs and (memory on) the new workspaces, else None. With
     command in play ``staff`` holds the generals' leader objects, seated for
-    ``state``."""
+    ``state``; with an adviser seat in the game ``advisers`` holds each such
+    nation's adviser object."""
     if settings.memory:
         briefings = {
             nation_id: build_briefing(
@@ -717,6 +800,18 @@ def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
                     staff.object_for(nation_id, general_id),
                     build_general_briefing(state, game_map, catalog, settings, nation_id,
                                            general_id, last_record, beliefs=beliefs))
+    # Contracts 17.26: an adviser is briefed and asked only when he is called
+    # this turn (he exists, and is free or can be paid).
+    adviser_game = any(has_adviser_seat(settings, nation_id) for nation_id in nation_ids)
+    advised: dict[str, bool] = {}
+    if adviser_game:
+        for nation_id in nation_ids:
+            advised[nation_id] = adviser_called(state, catalog, settings, nation_id)
+            if advised[nation_id]:
+                seats[(nation_id, ADVISER_SEAT)] = (
+                    advisers[nation_id],
+                    build_adviser_briefing(state, game_map, catalog, settings, nation_id,
+                                           last_record, beliefs=beliefs))
     answers = calls.ask(seats, settings.deadline_s)
     limits = doc_limits({key: catalog.rule(key) for key in ("doc_max_count", "doc_max_chars")})
     new_workspaces: dict | None = {} if settings.memory else None
@@ -814,6 +909,29 @@ def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
                               general_orders=general_orders)
     else:
         result = resolve_turn(state, game_map, catalog, settings, orders)
+    # Contracts 17.26: nothing of the advisers reaches resolve_turn.
+    adviser_records: dict[str, dict | None] = {}
+    if adviser_game:
+        for nation_id in nation_ids:
+            nation = state.nations.get(nation_id)
+            adviser = nation.adviser if nation is not None else None
+            if adviser is None or not has_adviser_seat(settings, nation_id):
+                adviser_records[nation_id] = None
+                continue
+            leader = advisers[nation_id]
+            if not advised[nation_id]:
+                adviser_records[nation_id] = _adviser_unpaid_entry(adviser.question, leader)
+                continue
+            raw, entry = _leader_turn(leader, answers.get((nation_id, ADVISER_SEAT)),
+                                      settings.deadline_s)
+            paper, rejected = "", []
+            if not entry["missed_deadline"]:
+                try:
+                    paper, rejected = validate_adviser_paper(catalog, raw)
+                except Exception as exc:   # should never raise; if it does, play on
+                    paper, rejected = "", [_unchecked(exc)]
+            adviser_records[nation_id] = _adviser_entry(adviser.question, raw, paper,
+                                                        rejected, entry)
     record = {
         "events": result.events,
         "orders": raw_orders,
@@ -824,6 +942,8 @@ def _play_turn(state: GameState, last_record: dict | None, beliefs: dict,
         record["messages"] = messages
     if command_on:
         record["generals"] = general_records
+    if adviser_game:
+        record["advisers"] = adviser_records
     record = json_safe(record)
     new_beliefs = update_beliefs(beliefs, result.state, game_map, catalog, settings,
                                  result.events)
@@ -843,13 +963,16 @@ def _unchecked(exc: Exception) -> dict:
 
 def _seat_spend(record: dict) -> dict[str, list[dict]]:
     """Every seat's record entry that holds spend, by nation: the leader's,
-    then (command on) each general's."""
+    then (command on) each general's, then (17.26) the adviser's."""
     spend: dict[str, list[dict]] = {}
     for nation_id, entry in record["leaders"].items():
         spend.setdefault(nation_id, []).append(entry)
     for nation_id, entries in (record.get("generals") or {}).items():
         for general_id in sorted(entries, key=general_sort_key):
             spend.setdefault(nation_id, []).append(entries[general_id])
+    for nation_id, entry in (record.get("advisers") or {}).items():
+        if entry is not None:
+            spend.setdefault(nation_id, []).append(entry)
     return spend
 
 
@@ -860,7 +983,8 @@ def _money(amount: float) -> str:
 def run_game(run_dir: RunDir, leaders: dict[str, Leader],
              on_turn: Callable[[dict], None] | None = None,
              max_cost_usd: float | None = None,
-             generals: dict[str, list[Leader]] | None = None) -> dict:
+             generals: dict[str, list[Leader]] | None = None,
+             advisers: dict[str, Leader] | None = None) -> dict:
     """Play the run in ``run_dir`` from its latest turn to the end and return
     the final manifest. ``on_turn`` is called with each new turn file's
     contents after the manifest has been updated.
@@ -874,7 +998,10 @@ def run_game(run_dir: RunDir, leaders: dict[str, Leader],
     ``generals`` (command in play, contracts 17.10) maps each nation with a
     staff to a list of at least ``command_max_generals`` interchangeable
     leader objects built from its ``generals`` spec; with command off it is
-    not read."""
+    not read. ``advisers`` (contracts 17.26) maps each nation with an adviser
+    seat to one leader object built from its ``adviser`` spec; entries for
+    other nations are ignored, and with no adviser seat in the game it is not
+    read."""
     if max_cost_usd is not None:
         if (isinstance(max_cost_usd, bool) or not isinstance(max_cost_usd, (int, float))
                 or not math.isfinite(max_cost_usd) or max_cost_usd < 0):
@@ -935,6 +1062,18 @@ def run_game(run_dir: RunDir, leaders: dict[str, Leader],
             objects[nation_id] = list(own)
         staff = _Staff(objects)
         staff.seat(state)
+    # Contracts 17.26: one adviser object for each nation with an adviser seat.
+    adviser_objects: dict[str, Leader] = {}
+    seated = [nation_id for nation_id in nation_ids if has_adviser_seat(settings, nation_id)]
+    if seated:
+        given_advisers = advisers if isinstance(advisers, dict) else {}
+        for nation_id in seated:
+            own = given_advisers.get(nation_id)
+            if not callable(getattr(own, "take_turn", None)):
+                raise ValueError(
+                    f"nation '{nation_id}' has an adviser seat: give one leader object "
+                    f"for its adviser, got {'none' if own is None else type(own).__name__}")
+            adviser_objects[nation_id] = own
 
     # Continuing (or starting): the manifest says so, and holds this call's
     # cost limit. Written only if something in it changes.
@@ -948,12 +1087,23 @@ def run_game(run_dir: RunDir, leaders: dict[str, Leader],
     everyone = [leaders[nation_id] for nation_id in nation_ids]
     if staff is not None:
         everyone += [leader for own in staff.objects.values() for leader in own]
+    everyone += [adviser_objects[nation_id] for nation_id in sorted(adviser_objects)]
     calls = _LeaderCalls(everyone)
     # Kept per seat: (nation id, "") for a leader, (nation id, general id)
-    # for a general (contracts 17.10).
+    # for a general (contracts 17.10), (nation id, ADVISER_SEAT) for an
+    # adviser (17.26).
     error_streak: dict[tuple[str, str], int] = {(nation_id, ""): 0 for nation_id in nation_ids}
     last_error: dict[tuple[str, str], str] = {}
     general_names: dict[tuple[str, str], str] = {}
+
+    def seat_order(seat: tuple[str, str]) -> tuple:
+        """Leaders first, then generals by nation and id, then advisers by nation."""
+        nation_id, who = seat
+        if not who:
+            return (0, nation_id, 0)
+        if who == ADVISER_SEAT:
+            return (2, nation_id, 0)
+        return (1, nation_id, general_sort_key(who))
 
     def fold_late() -> None:
         """Late spend that no turn file will hold goes into the totals alone."""
@@ -966,12 +1116,15 @@ def run_game(run_dir: RunDir, leaders: dict[str, Leader],
             if spent > max_cost_usd:
                 return (f"total cost {_money(spent)} is over the limit of "
                         f"{_money(max_cost_usd)}")
-        for seat in sorted(error_streak, key=lambda seat: (
-                seat[1] != "", seat[0], general_sort_key(seat[1]) if seat[1] else 0)):
+        for seat in sorted(error_streak, key=seat_order):
             if error_streak[seat] >= ERROR_STREAK_LIMIT:
                 nation_id, general_id = seat
-                who = (f"{nation_id}'s general {general_names.get(seat, '')} ({general_id})"
-                       if general_id else f"{nation_id}'s leader")
+                if general_id == ADVISER_SEAT:
+                    who = f"{nation_id}'s adviser"
+                elif general_id:
+                    who = f"{nation_id}'s general {general_names.get(seat, '')} ({general_id})"
+                else:
+                    who = f"{nation_id}'s leader"
                 return _one_line(
                     f"{who} failed {error_streak[seat]} turns in a "
                     f"row; the last reason was: {last_error[seat]}")
@@ -989,7 +1142,7 @@ def run_game(run_dir: RunDir, leaders: dict[str, Leader],
         while manifest["status"] == "running":
             new_state, record, new_beliefs, new_workspaces = _play_turn(
                 state, last_record, beliefs, game_map, catalog, settings,
-                nation_ids, leaders, calls, workspaces, run_dir, staff)
+                nation_ids, leaders, calls, workspaces, run_dir, staff, adviser_objects)
             # What a reader of the file will see; strict, so NaN can never slip in.
             if new_workspaces is None:
                 made = make_turn_file(new_state, record, new_beliefs)
@@ -1017,6 +1170,11 @@ def run_game(run_dir: RunDir, leaders: dict[str, Leader],
                         continue    # not called: neither adds to his streak nor clears it
                     general_names[(nation_id, general_id)] = entry["name"]
                     seat_entries.append(((nation_id, general_id), entry))
+            for nation_id, entry in sorted((last_record.get("advisers") or {}).items()):
+                if entry is None or (entry["missed_deadline"]
+                                     and entry["miss_reason"] == "unpaid"):
+                    continue    # no adviser, or not called: his streak stands as it is
+                seat_entries.append(((nation_id, ADVISER_SEAT), entry))
             for seat, entry in seat_entries:
                 miss = entry["miss_reason"] if entry["missed_deadline"] else None
                 if isinstance(miss, str) and miss.startswith("error:"):
