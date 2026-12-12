@@ -340,6 +340,23 @@ block after the TURN line when one of its lines applies, and a LAST TURN line
 for each ``peace_lapsed`` (the only endings event shown there). A general's
 static drops both keys and the rules, so his texts are phase 6's; the adviser
 reads GOAL, PEACE and ENDINGS as his leader does.
+
+Phase 7 stage B, leader-designed units (contracts 19.6, 19.7), only with
+designs in play: the static gains ``designs`` (the six rules, short names)
+after its other keys, its ``rules`` the six design rules, and each land type
+of ``unit_types`` its ``points``; the texts gain the ``pts`` column of UNIT
+TYPES, a DESIGNS part before TERRAIN and the ``design`` and ``retire_design``
+lines of ORDERS FORMAT. ``unit_types`` is built from the plain catalog, so no
+design is in the static and ``static_text()`` never changes. The situation
+gains ``designs`` (``in_use``, ``max_live``, ``own``, ``enemy``) and YOUR
+DESIGNS and ENEMY DESIGNS SEEN (ENEMY DESIGNS with fog off) before YOUR BUILD
+QUEUE; every lookup by a unit's or a queue item's type reads the merged
+catalog (``designs.with_designs``), made once per entry point on the state it
+reads. ``design_made`` and ``design_retired`` are a nation's own events with
+fog on and public with fog off, and LAST TURN prints no line for them. A
+general's static drops all of it; his situation gains ``designs`` and a
+DESIGNS section only when a unit in his lines is of a design his nation
+knows. The adviser reads all of it as his leader does.
 """
 
 from __future__ import annotations
@@ -354,12 +371,14 @@ from .command import adviser_called, adviser_pays, adviser_upkeep, has_adviser_s
 from .command import area as general_area
 from .command import has_staff, named_regions, payable, pays_upkeep, uses_command
 from .command import upkeep as command_upkeep
+from .designs import base_points2, by_number, is_design_id, live, uses_designs, with_designs
 from .endings import QUIET_SHOWN_FROM, collapse_limit
 from .fog import event_radius, recon_coverage, update_beliefs
 from .model import (
     ADVISER_RULE_DEFAULTS,
     COLLAPSE_RULE_DEFAULTS,
     COMMAND_RULE_DEFAULTS,
+    DESIGN_RULE_DEFAULTS,
     ECONOMY_RULE_DEFAULTS,
     NAVAL_FIELD,
     NAVAL_RULE_DEFAULTS,
@@ -459,7 +478,8 @@ GENERAL_FRONT_HEAD = ("FRONT (border regions near you: your nation's units there
 # What a general's static leaves out of his leader's (17.9; stage B, 17.25:
 # the adviser too, and the adviser rules from its ``rules``).
 GENERAL_STATIC_DROPPED = ("doc_max_count", "doc_max_chars", "command", "tech", "navy",
-                          "ship_types", "sea_zones", "islands", "adviser", "collapse", "peace")
+                          "ship_types", "sea_zones", "islands", "adviser", "collapse", "peace",
+                          "designs")
 # Stage B (17.17, 17.25): in static["rules"] only for a nation with an adviser
 # seat, defaults filled in.
 ADVISER_RULES = tuple(sorted(ADVISER_RULE_DEFAULTS))
@@ -470,6 +490,15 @@ PEACE_RULES = tuple(sorted(PEACE_RULE_DEFAULTS))
 # Phase 7 stage A (18.6): the one endings event LAST TURN shows, to both
 # nations, fog on or off. Offers and clocks are in ENDINGS instead.
 ENDINGS_EVENTS = ("peace_lapsed",)
+# Phase 7 stage B (19.1, 19.7): in static["rules"] only with designs in play,
+# defaults filled in; never in a general's.
+DESIGN_RULES = tuple(sorted(DESIGN_RULE_DEFAULTS))
+# Phase 7 stage B (19.6): the design events, a nation's own with fog on and
+# public with fog off. LAST TURN prints no line for them (YOUR DESIGNS shows
+# the result).
+DESIGN_EVENTS = ("design_made", "design_retired")
+# The fields of a design as the situation shows it (19.7).
+_DESIGN_STATS = ("attack", "defense", "speed", "max_strength")
 # What an adviser's static leaves out of his leader's (17.25).
 ADVISER_STATIC_DROPPED = ("doc_max_count", "doc_max_chars")
 # The example question of the leader's ORDERS FORMAT (17.25).
@@ -477,7 +506,7 @@ ADVISER_EXAMPLE_QUESTION = "Where is the enemy weakest?"
 # What capture does to a building, as the BUILDINGS table says it.
 _ON_CAPTURE_TEXT = {"destroy": "destroyed", "lose_level": "loses a level", "keep": "kept"}
 _COUNT_WORDS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight",
-                9: "nine", 10: "ten", 11: "eleven"}
+                9: "nine", 10: "ten", 11: "eleven", 12: "twelve", 13: "thirteen"}
 
 # Caps on how much of last turn is printed (the dicts keep everything).
 _TEXT_REJECTIONS = 30
@@ -540,7 +569,10 @@ def _leader_parts(state: GameState, game_map: GameMap, catalog: Catalog,
     catalog = catalog.for_settings(settings)     # contracts 13.2: tech off sees phase 4's catalog
     view = _nation_view(state, game_map, catalog, settings, nation_id, last_record, beliefs)
     static = _static_dict(game_map, catalog, settings, nation_id)
-    situation = _situation_dict(view, game_map, catalog, settings, nation_id)
+    # Stage B (19.3): lookups by a unit's type read the merged catalog, the
+    # static's lists of types the plain one.
+    situation = _situation_dict(view, game_map, with_designs(catalog, state), settings,
+                                nation_id)
     documents = _own_documents(workspaces, nation_id)
     situation["documents"] = _document_index(documents) if settings.memory else []
     situation.update(_economy_situation(view, game_map, catalog, settings))
@@ -553,6 +585,8 @@ def _leader_parts(state: GameState, game_map: GameMap, catalog: Catalog,
         situation.update(_naval_situation(view, game_map, catalog, nation_id))
     if view["staff"]:
         situation.update(_command_situation(view, catalog, static))     # phase 6 (17.9)
+    if view["designs"] is not None:
+        situation["designs"] = _designs_situation(view, nation_id)        # stage B (19.7)
     return static, situation, documents
 
 
@@ -571,7 +605,7 @@ def build_general_briefing(state: GameState, game_map: GameMap, catalog: Catalog
     view = _nation_view(state, game_map, catalog, settings, nation_id, last_record, beliefs,
                         general_id=general_id)
     static = _general_static(_static_dict(game_map, catalog, settings, nation_id))
-    whole = _situation_dict(view, game_map, catalog, settings, nation_id)
+    whole = _situation_dict(view, game_map, with_designs(catalog, state), settings, nation_id)
     situation = _general_situation(view, whole, game_map, catalog, general_id)
     return Briefing(nation_id=nation_id, turn=state.turn + 1,
                     static=static, situation=situation, documents={}, history=None,
@@ -610,7 +644,8 @@ def past_turn_text(state: GameState, game_map: GameMap, catalog: Catalog,
     catalog = catalog.for_settings(settings)     # contracts 13.2
     view = _nation_view(state, game_map, catalog, settings, nation_id, record, beliefs)
     static = _static_dict(game_map, catalog, settings, nation_id)
-    situation = _situation_dict(view, game_map, catalog, settings, nation_id)
+    situation = _situation_dict(view, game_map, with_designs(catalog, state), settings,
+                                nation_id)
     if view["ships"] is not None:
         situation.update(_naval_situation(view, game_map, catalog, nation_id))
     turn = state.turn
@@ -789,6 +824,21 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
         allocation = own_nation.research or {}
         view["research"] = {fid: allocation[fid] for fid in sorted(allocation)}
     view["enemy_tech_min"] = None
+    # Phase 7 stage B (19.6, 19.7): ``designs`` is None without designs in
+    # play; otherwise ``own``, every design of this nation (retired ones too),
+    # and ``enemy``, the enemy's as far as they are known (every one with fog
+    # off, ``beliefs.enemy_designs`` with fog on, filled in below).
+    designs_on = uses_designs(settings) and own_nation is not None \
+        and own_nation.designs is not None
+    view["designs"] = None
+    if designs_on:
+        own_designs = own_nation.designs or {}
+        view["designs"] = {
+            "own": {did: copy.copy(own_designs[did]) for did in sorted(own_designs,
+                                                                       key=by_number)},
+            "enemy": [],
+            "max_live": _whole(catalog.rule("design_max_live")),
+        }
     # The naval step (contracts 15.7, 15.8): ``ships`` is this nation's own,
     # exactly, ``enemy_ships`` the enemy's as far as they are known (all of
     # them with fog off, the beliefs' with fog on) and ``visible_zones`` the
@@ -835,6 +885,7 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
         shown = [index for index, e in enumerate(events)
                  if e.get("type") in DIGEST_EVENTS + SUPPLY_PUBLIC_EVENTS + ENDINGS_EVENTS
                  + (TECH_PUBLIC_EVENTS if tech_on else ())
+                 + (DESIGN_EVENTS if designs_on else ())
                  or (e.get("type") in own_events and e.get("nation") == nation_id)
                  or _port_income_event(e, nation_id)
                  or (navy and e.get("type") in NAVAL_EVENTS
@@ -854,6 +905,16 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
             view["enemy_tech_min"] = {
                 fid: {"level": enemy_tech[fid].level, "seen_turn": state.turn}
                 for fid in sorted(enemy_tech or {}) if enemy_tech[fid].level > 0}
+        if designs_on:
+            # Stage B (19.6): with fog off every enemy design is known, as it
+            # is in the state, retired ones too.
+            theirs = state.nations[enemy_id].designs if enemy_id in state.nations else None
+            view["designs"]["enemy"] = [
+                {"id": did, "name": design.name, "base": design.base,
+                 **{key: getattr(design, key) for key in _DESIGN_STATS},
+                 "retired": design.retired}
+                for did, design in sorted((theirs or {}).items(),
+                                          key=lambda item: by_number(item[0]))]
         return view
 
     # Fog on. What this nation believes; with no beliefs for it, what it sees
@@ -976,10 +1037,14 @@ def _nation_view(state: GameState, game_map: GameMap, catalog: Catalog,
             keep(index, copy.deepcopy(event))
         elif staff and kind in COMMAND_OWN_EVENTS and own:
             keep(index, copy.deepcopy(event))          # phase 6 (17.9)
+        elif designs_on and kind in DESIGN_EVENTS and own:
+            keep(index, copy.deepcopy(event))          # stage B (19.6): never the enemy's
 
     view["outcome"] = _fogged_outcome(view["outcome"])
     if view["tech"] is not None:
         view["enemy_tech_min"] = _tech_minimums(entry.get("enemy_tech_min"), catalog)
+    if designs_on:
+        view["designs"]["enemy"] = _design_beliefs(entry.get("enemy_designs"))
 
     sent = record.get("messages")
     sent = sent if isinstance(sent, dict) else {}
@@ -1056,6 +1121,29 @@ def _tech_minimums(entries: object, catalog: Catalog) -> dict:
     return minimums
 
 
+def _design_beliefs(entries: object) -> list[dict]:
+    """The readable part of ``beliefs.enemy_designs`` (stage B, 19.6), by
+    number: entries with a design id, a string name and base, whole-number
+    stats and ``seen_turn``, each with exactly 19.6's fields. Others (only
+    possible in a hand-edited file) are skipped, as is a second entry for an
+    id."""
+    def whole(value) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool)
+
+    found: dict[str, dict] = {}
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict) or not is_design_id(entry.get("id")):
+            continue
+        if (entry["id"] in found or not isinstance(entry.get("name"), str)
+                or not isinstance(entry.get("base"), str)
+                or not all(whole(entry.get(key)) for key in _DESIGN_STATS + ("seen_turn",))):
+            continue
+        found[entry["id"]] = {"id": entry["id"], "name": entry["name"], "base": entry["base"],
+                              **{key: entry[key] for key in _DESIGN_STATS},
+                              "seen_turn": entry["seen_turn"]}
+    return [found[did] for did in sorted(found, key=by_number)]
+
+
 def _building_entry_ok(entry: object) -> bool:
     """A readable ``beliefs.buildings`` entry (phase 4). Others (only possible
     in a hand-edited file) are skipped."""
@@ -1101,6 +1189,11 @@ def _whole(value):
     return value
 
 
+def _half(p2: int):
+    """Half-points (19.3) as a number: 46 -> 23, 47 -> 23.5."""
+    return p2 // 2 if p2 % 2 == 0 else p2 / 2
+
+
 def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
                  nation_id: str) -> dict:
     """Everything that stays the same for the whole run. Takes no state."""
@@ -1108,6 +1201,7 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
     economy = bool(settings.economy)
     resources = uses_resources(game_map, settings)      # stage B: oil and steel
     tech = uses_tech(settings)                          # phase 5: research
+    designs = uses_designs(settings)                    # phase 7 stage B (19.7)
     capitals = {nation.capital: nation.id for nation in game_map.nations}
 
     def nation_info(nid: str) -> dict:
@@ -1135,6 +1229,10 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
                                                    for f in sorted(unit.requires)}
             if unit.tech_field is not None:
                 unit_types[unit.id]["field"] = unit.tech_field
+        if designs:
+            # Stage B (19.7): the type's own points, the sum a design is
+            # weighed against (half-points when its max is odd).
+            unit_types[unit.id]["points"] = _half(base_points2(unit, catalog))
     rivers = bool(game_map.rivers)
     rules = dict(catalog.rules)
     if settings.fog:
@@ -1189,6 +1287,11 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
     for key in PEACE_RULES:
         if settings.peace:
             rules[key] = _whole(catalog.rule(key))
+        else:
+            rules.pop(key, None)
+    for key in DESIGN_RULES:
+        if designs:
+            rules[key] = _whole(catalog.rule(key))     # stage B (19.7)
         else:
             rules.pop(key, None)
     if not rules.get("research_grant"):
@@ -1271,6 +1374,12 @@ def _static_dict(game_map: GameMap, catalog: Catalog, settings: Settings,
                              "turns": _whole(catalog.rule("collapse_turns"))}
     if settings.peace:
         extra["peace"] = {"earliest_turn": _whole(catalog.rule("peace_earliest_turn"))}
+    if designs:
+        # Phase 7 stage B (19.7): after the existing keys.
+        extra["designs"] = {key[len("design_"):]: _whole(catalog.rule(key))
+                            for key in ("design_cost", "design_max_live",
+                                        "design_name_max_chars", "design_points_per_level",
+                                        "design_speed_points", "design_stat_mult")}
     return {
         "nation": nation_info(nation_id),
         "enemy": nation_info(enemy_id),
@@ -1662,6 +1771,27 @@ def _adviser_situation(view: dict) -> dict | None:
             "due": seat["due"], "last": last}
 
 
+def _designs_situation(view: dict, nation_id: str) -> dict:
+    """The leader's ``designs`` (stage B, 19.7), last: how many of the
+    nation's designs are in use against the most, its own designs (those not
+    retired and the retired ones that still have a unit or a queued build, by
+    number) and the enemy's as far as they are known."""
+    designs = view["designs"]
+    own = designs["own"]
+    present = {unit["type"] for unit in view["units"] if unit["nation"] == nation_id}
+    present |= {item.unit_type for item in view["build_queue"]}
+    return {
+        "in_use": len(live(own)),
+        "max_live": designs["max_live"],
+        "own": [{"id": did, "name": design.name, "base": design.base, "cost": design.cost,
+                 **{key: getattr(design, key) for key in _DESIGN_STATS},
+                 "turn": design.turn, "retired": design.retired}
+                for did, design in own.items()
+                if design.retired is None or did in present],
+        "enemy": copy.deepcopy(designs["enemy"]),
+    }
+
+
 def _general_static(static: dict) -> dict:
     """A general's static dict (17.9): his leader's, with ``role`` and
     ``memory`` false, without the documents' limits, command, tech and the
@@ -1672,7 +1802,10 @@ def _general_static(static: dict) -> dict:
     # Phase 7 stage A (18.7): nor of collapse and peace, so his texts are
     # phase 6's.
     kept["rules"] = {key: value for key, value in kept["rules"].items()
-                     if key not in ADVISER_RULES + COLLAPSE_RULES + PEACE_RULES}
+                     if key not in ADVISER_RULES + COLLAPSE_RULES + PEACE_RULES + DESIGN_RULES}
+    # Phase 7 stage B (19.7): nor of designs, so his static is stage A's.
+    for info in kept["unit_types"].values():
+        info.pop("points", None)
     kept["memory"] = False
     return {"role": "general", **kept}
 
@@ -1736,6 +1869,9 @@ def _general_situation(view: dict, whole: dict, game_map: GameMap, catalog: Cata
         last_seen=[copy.deepcopy(u) for u in whole["last_seen"] if u["region"] in near],
         front=[copy.deepcopy(entry) for entry in whole["front"] if entry["region"] in near],
     )
+    known = _general_designs(view, situation)
+    if known:
+        situation["designs"] = known                 # stage B (19.7): only then
     if view["economy"]:
         known = view["buildings"]
         situation["buildings"] = {rid: {kind: known[rid][kind] for kind in sorted(known[rid])}
@@ -1770,6 +1906,24 @@ def _general_situation(view: dict, whole: dict, game_map: GameMap, catalog: Cata
             "events": events,
         }
     return situation
+
+
+def _general_designs(view: dict, situation: dict) -> list[dict]:
+    """The designs of the units in a general's lines that his nation knows
+    (stage B, 19.7): its own, then the enemy's it has seen (any with fog
+    off), each by number, with the fields of the leader's ``enemy`` entries
+    without ``seen_turn`` and ``retired``. ``[]`` without designs in play."""
+    designs = view["designs"]
+    if designs is None:
+        return []
+    types = {unit["type"] for key in ("my_units", "other_units", "enemy_units", "last_seen")
+             for unit in situation[key] if is_design_id(unit["type"])}
+    own = [{"id": did, "name": design.name, "base": design.base,
+            **{key: getattr(design, key) for key in _DESIGN_STATS}}
+           for did, design in designs["own"].items() if did in types]
+    enemy = [{key: entry[key] for key in ("id", "name", "base") + _DESIGN_STATS}
+             for entry in designs["enemy"] if entry["id"] in types]
+    return own + enemy
 
 
 def _unit_key(unit_id: str):
@@ -1983,7 +2137,8 @@ def _render_static(static: dict, adviser: bool = False) -> str:
 
     add("UNIT TYPES (strength scales a unit's power; max is full strength)")
     if tech:
-        lines.extend(_compact_unit_lines(units, economy, resources, fog, aviation))
+        lines.extend(_compact_unit_lines(units, economy, resources, fog, aviation,
+                                         "designs" in static))
     head = ["type", "cost"] + (["men"] if economy else []) + (
         ["oil/steel"] if resources else []) + ["build turns", "attack", "defense", "speed"]
     rows = [head + (["sight"] if fog else []) + ["max", "attack multiplier by terrain"]]
@@ -2015,6 +2170,8 @@ def _render_static(static: dict, adviser: bool = False) -> str:
         lines.extend(_research_table_lines(tech, units, aviation,
                                            static.get("ship_types") if navy else None, rules))
         add("")
+    if "designs" in static:
+        lines.extend(_designs_rule_lines(static))      # phase 7 stage B (19.7)
     add("TERRAIN")
     rows = [["terrain", "defense multiplier", "rough"]]
     for terrain_id, info in terrain.items():
@@ -2037,9 +2194,10 @@ def _render_static(static: dict, adviser: bool = False) -> str:
     cheapest = next(iter(units), "infantry")
     add("ORDERS FORMAT")
     peace = "peace" in static                       # phase 7 (18.7)
+    designs = "designs" in static                   # phase 7 stage B (19.7)
     keys = _COUNT_WORDS[3 + (2 if fog else 0) + (1 if economy else 0) + (1 if tech else 0)
                         + (1 if aviation else 0) + (1 if navy else 0) + (1 if command else 0)
-                        + (1 if peace else 0)]
+                        + (1 if peace else 0) + (2 if designs else 0)]
     if memory:
         add(f"The orders object you pass to submit_orders has exactly these {keys} keys "
             "(the ids here are only an example):")
@@ -2056,6 +2214,10 @@ def _render_static(static: dict, adviser: bool = False) -> str:
             + next(iter(static["sea_zones"]), "s01") + '"}],')
     else:
         add('                 {"unit_ids": ["u7"], "action": "hold", "target": null}],')
+    if designs:
+        # Stage B (19.7): directly before builds, as in the schema.
+        add(' "design": [],')
+        add(' "retire_design": "none",')
     add(' "builds": [{"unit_type": "' + cheapest + '", "region": "' + me["capital"]
         + '", "count": 2}],')
     if fog:
@@ -2402,14 +2564,16 @@ def _adviser_rule_line(static: dict) -> str:
 
 
 def _compact_unit_lines(units: dict, economy: bool, resources: bool, fog: bool,
-                        aviation: bool = False) -> list[str]:
+                        aviation: bool = False, designs: bool = False) -> list[str]:
     """UNIT TYPES with tech in play (phase 5): the same columns, one type per
     line with single spaces (the padded table would cost about 300 tokens
     more for the eight researched types), and a terrain list shared with an
-    earlier type written "as <type>"."""
+    earlier type written "as <type>". With ``designs`` (stage B, 19.7) a
+    ``pts`` column after ``max``."""
     head = (["type", "cost"] + (["men"] if economy else []) + (["oil/steel"] if resources else [])
             + ["build_turns", "attack", "defense", "speed"] + (["sight"] if fog else [])
-            + ["max", "attack by terrain" if aviation else "attack multiplier by terrain"])
+            + ["max"] + (["pts"] if designs else [])
+            + ["attack by terrain" if aviation else "attack multiplier by terrain"])
     lines = [" ".join(head)]
     seen: list[tuple[str, dict]] = []
     for type_id, info in units.items():
@@ -2425,8 +2589,31 @@ def _compact_unit_lines(units: dict, economy: bool, resources: bool, fog: bool,
             _n(info["build_turns"]), _n(info["attack"]), _n(info["defense"]), _n(info["speed"])]
         if fog:
             row.append(_n(info.get("sight")))
-        lines.append(" ".join(row + [_n(info["max_strength"]), text]))
+        row.append(_n(info["max_strength"]))
+        if designs:
+            row.append(_n(info.get("points")))
+        lines.append(" ".join(row + [text]))
     return lines
+
+
+def _designs_rule_lines(static: dict) -> list[str]:
+    """DESIGNS (stage B, contracts 19.7), followed by a blank line; the
+    numbers are the rules'."""
+    rules = static["designs"]
+    return [
+        "DESIGNS",
+        '- "design": [one design], your own unit type on a base, a land type you can build. '
+        "You set name, attack, defense, speed (1-2) and max; the rest is the base's.",
+        f"- Points: attack + defense + max/2, +{_n(rules['speed_points'])} for speed 2; at most "
+        f"the base's pts +{_n(rules['points_per_level'])} per level of its field above the "
+        f"base's need. Attack, defense, max at most {_n(rules['stat_mult'])}x the base's, max "
+        "at least half, attack, defense at least 1.",
+        "- Cost: base cost x points / base pts, rounded up. A design costs "
+        f"{_n(rules['cost'])} points (before builds), one a turn, at most "
+        f"{_n(rules['max_live'])} in use; build it by id from next turn. \"retire_design\": "
+        "an id frees a slot.",
+        "",
+    ]
 
 
 def _packed(rows: list[list[str]]) -> list[str]:
@@ -2909,6 +3096,7 @@ def _render_situation(static: dict, sit: dict, adviser: bool = False) -> str:
         add(f"Unit cap {cap['cap']}: you have {cap['units']} units and {cap['queued']} "
             f"queued, {-cap['room']} over the cap; you cannot build.")
     add("")
+    lines.extend(_design_section_lines(sit))      # stage B (19.7): with their blank lines
 
     add("YOUR BUILD QUEUE")
     if not sit["build_queue"]:
@@ -2998,6 +3186,38 @@ def _render_situation(static: dict, sit: dict, adviser: bool = False) -> str:
     lines.extend(_last_turn_lines(last, side, name_of, fog, _nation_names(static),
                                   static.get("ship_types")))
     return "\n".join(lines) + "\n"
+
+
+def _design_line(design: dict, cost: bool = False, retired: bool = False) -> str:
+    """``ardenia_d1 Assault tank (tank) 30 12 1 2 12``: a design's line, its
+    cost only with ``cost``, ending `` retired`` with ``retired`` when it is."""
+    line = (f"{design['id']} {design['name']} ({design['base']})"
+            + (f" {_n(design['cost'])}" if cost else "") + " "
+            + " ".join(_n(design[key]) for key in _DESIGN_STATS))
+    return line + (" retired" if retired and design.get("retired") is not None else "")
+
+
+def _design_section_lines(sit: dict) -> list[str]:
+    """YOUR DESIGNS and ENEMY DESIGNS SEEN (ENEMY DESIGNS with fog off), each
+    followed by a blank line and left out when its list is empty (stage B,
+    19.7); ``[]`` without designs in play."""
+    designs = sit.get("designs")
+    if not isinstance(designs, dict):
+        return []
+    lines: list[str] = []
+    own, enemy = designs.get("own") or [], designs.get("enemy") or []
+    if own:
+        lines.append(f"YOUR DESIGNS ({designs['in_use']} of {designs['max_live']} in use; "
+                     "id name (base) cost attack defense speed max)")
+        lines.extend(_design_line(design, cost=True, retired=True) for design in own)
+        lines.append("")
+    if enemy:
+        fog = bool(sit.get("fog"))
+        lines.append(("ENEMY DESIGNS SEEN" if fog else "ENEMY DESIGNS")
+                     + " (id name (base) attack defense speed max)")
+        lines.extend(_design_line(design, retired=not fog) for design in enemy)
+        lines.append("")
+    return lines
 
 
 def _endings_lines(static: dict, sit: dict) -> list[str]:
@@ -3995,6 +4215,11 @@ def _render_general_situation(static: dict, sit: dict) -> str:
         add("Other units of your nation here, not yours to order: "
             + _by_region(sit["other_units"]))
     add("")
+    if sit.get("designs"):
+        # Stage B (19.7): the designs of the units in his lines.
+        add("DESIGNS (id name (base) attack defense speed max; the rest as the base)")
+        lines.extend(_design_line(design) for design in sit["designs"])
+        add("")
     lines.extend(_enemy_unit_lines(sit))
     add("")
     if fog:

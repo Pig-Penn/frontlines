@@ -7838,3 +7838,13 @@ suite and fixed points 1 and 2 before it reports.
 6. `designs.check` gives the not-an-object reason itself and checks a missing key first; it imports `orders._show` inside the function, to avoid an import cycle.
 7. `retire_design` matches the id as well as the name, ignoring case.
 8. Unit-type reads routed through the merged catalog: `orders.validate_orders` and `validate_general_orders` (merge once; `_check_build`, `_spent`), `engine/resolve.resolve_turn` (merge once; movement speed, `combat._power`, the builds, `requirement_unmet`, `unit_bonus`, both recoveries, `new_unit`), `fog.update_beliefs` (merge; sight, `_tech_minimums`). `tech.py`, `supply.py`, `naval.py` and `setup.py` needed no change. Hiding `design_made` and `design_retired` from the enemy under fog is the briefing's event filter (B2).
+
+**B2 (briefing and tools):**
+
+1. The static's `rules` gain the six `design_*` rules, as other groups do; `points` is the last field of every land type entry (bases or not); the static's `designs` comes after `peace`. A general's static drops the rules, `designs` and each type's `points`.
+2. The situation's `designs` is its last key. A general's `designs` sits after `front`, before `buildings`; his DESIGNS section follows YOUR UNITS and its blank line, before ENEMY UNITS, and lists only the designs of units in his lines: his nation's (retired ones included), then the enemy's.
+3. `design_made` and `design_retired` join the event lists only with designs in play (the enemy's hidden under fog); they appear in `last_turn.events` in the dicts but print no line. A general never gets them: they name no unit or region.
+4. The merged catalog goes only to `_situation_dict`, where the type lookups are; the static, the view and the economy, tech, naval and command parts take the plain catalog.
+5. Enemy designs read from beliefs are cleaned: an entry without a design id, a string name and base, and whole-number stats and `seen_turn` is skipped, as are duplicates and extra keys. `in_use` counts the designs not retired, with or without units.
+6. `_recover_design` converts the stats in a bare object too, keeping it bare (19.8's "left as it is" is about its shape); `"12.0"` becomes 12 as `_points` does. `_recover_retire` works as `_recover_peace`.
+7. Measured as built: budget 1 is 396 to 397 of 400; budget 2 187 of 200 (167 with ordinary names on two-digit stats); the adviser 5,743 to 5,839 of 5,900 and 7,231 to 7,506 of 7,600; a general's static is stage A's and his DESIGNS section with six designs is 160 of 160 at worst.

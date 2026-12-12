@@ -80,6 +80,16 @@ recovered as ``research`` is, never raising: a list of exactly one string
 becomes that string, and a string that parses as JSON to a string
 (``"\"accept\""``) becomes that string. Anything else is left for
 ``validate_orders``.
+
+Phase 7 stage B (contracts 19.8): ``submit_orders`` has ``design`` (an array)
+and ``retire_design`` (a string) exactly when the static has ``designs``
+(``schema_for``). ``design`` sent as JSON text is decoded with the other array
+keys; then, when the session's static has ``designs``, in each object of the
+list (or a bare object) ``attack``, ``defense``, ``speed``, ``max_strength``
+and ``max`` written as a whole number in a string (``"12"``, ``" 7 "``)
+become that number, as a research value does; ``"1.5"``, ``"twelve"``, a
+bare object's shape, ``null`` and ``"none"`` are left for ``validate_orders``.
+``retire_design`` is recovered as ``peace`` is.
 """
 
 from __future__ import annotations
@@ -338,6 +348,40 @@ def _recover_peace(value: object) -> object:
     return value
 
 
+# The stats a design's object may send as a string of a whole number (19.8).
+_DESIGN_NUMBERS = ("attack", "defense", "speed", "max_strength", "max")
+
+
+def _design_numbers(item: dict) -> dict:
+    """A design object with its stats written as whole numbers in strings
+    turned into numbers; a new dict, other keys as they came."""
+    recovered = dict(item)
+    for key in _DESIGN_NUMBERS:
+        if key in recovered:
+            recovered[key] = _points(recovered[key])
+    return recovered
+
+
+def _recover_design(value: object) -> object:
+    """``design`` in the shape ``validate_orders`` reads (contracts 19.8):
+    in each object of a list, and in a bare object, the stats sent as a
+    string of a whole number become that number. The shape is never changed
+    (a bare object, ``null`` and ``"none"`` stay as they are) and the value
+    sent is not changed."""
+    if isinstance(value, dict):
+        return _design_numbers(value)
+    if isinstance(value, list):
+        return [_design_numbers(item) if isinstance(item, dict) else item for item in value]
+    return value
+
+
+def _recover_retire(value: object) -> object:
+    """``retire_design`` in the shape ``validate_orders`` reads (contracts
+    19.8), as ``peace`` is: a list of exactly one string as that string, a
+    string holding a JSON string as that string; anything else as it came."""
+    return _recover_peace(value)
+
+
 class _BadCall(Exception):
     """A call the model can fix; the message is the reason."""
 
@@ -375,6 +419,7 @@ class ToolSession:
         self._tech_fields = tech_fields_of(static)
         self._structured_keys = _structured_keys(schema_for(static))
         self._peace = "peace" in static                 # phase 7 (18.8)
+        self._designs = "designs" in static             # phase 7 stage B (19.8)
 
     @staticmethod
     def _limit(value: object, default: int) -> int:
@@ -469,6 +514,14 @@ class ToolSession:
                 decoded["peace"] = _recover_peace(decoded["peace"])
             except Exception:
                 pass
+        if self._designs:
+            for key, recover in (("design", _recover_design),
+                                 ("retire_design", _recover_retire)):
+                if key in decoded:
+                    try:
+                        decoded[key] = recover(decoded[key])
+                    except Exception:
+                        pass
         return decoded
 
     def _decode_keys(self, args: dict, allow_whole: bool) -> dict:
