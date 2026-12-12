@@ -449,6 +449,11 @@ GENERAL_NAMES = (
 SCRIPTED_QUESTION = "How strong is each side on each front?"
 
 
+# Phase 7 stage A (contracts 18.10): when a scripted leader offers peace.
+SCRIPTED_PEACE_QUIET = 10        # quiet turns before a scripted peace
+SCRIPTED_PEACE_REGIONS = 10      # regions each nation must hold for it
+
+
 @dataclass(frozen=True)
 class _SeaStyle:
     lands: bool                # whether it lands at all
@@ -1204,9 +1209,34 @@ class _Planner:
             orders["recon"] = [{"region": r} for r in self.recon_targets]
         if self.staff:
             orders["command"] = self.command_items   # before message, as the schema has it
+        if "peace" in self.b.static:
+            orders["peace"] = self._peace()      # before message, as the schema has it
         if self.fog:
             orders["message"] = self._message()
         return orders
+
+    def _peace(self) -> str:
+        """The scripted peace order (contracts 18.10): the first rule that
+        applies, no random draw."""
+        static, sit = self.b.static, self.b.situation
+        endings = sit.get("endings") or {}
+        offer = (endings.get("offers") or {}).get(self.enemy)
+        if offer == "surrender":
+            return "accept"
+        nations = sit.get("nations") or {}
+        quiet = endings.get("quiet_turns") or 0
+        holds = (quiet >= SCRIPTED_PEACE_QUIET
+                 and all((nations.get(n) or {}).get("regions", 0) >= SCRIPTED_PEACE_REGIONS
+                         for n in (self.me, self.enemy)))
+        if offer is not None and holds:
+            return "accept"
+        if self.strategy == "balanced" and "collapse" in static \
+                and (endings.get("clocks") or {}).get(self.me, 0) >= 1:
+            return "offer_surrender"
+        if (self.strategy in ("balanced", "turtle") and holds
+                and self.b.turn >= static["peace"]["earliest_turn"]):
+            return "offer_peace"
+        return "none"
 
     # -- generals (phase 6, contracts 17.11) ---------------------------------
 

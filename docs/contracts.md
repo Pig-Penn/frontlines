@@ -6871,7 +6871,7 @@ point 5).
 7. **Reproduction.** Endings change nothing before the turn that ends a
    game, so the built engine's scripted games give the numbers measured
    after the fact (18.14) on the wide set (seeds 101 to 160 and 201 to 260,
-   the nine strategy pairs, 1,080 games, 40 turns):
+   the nine strategy pairs, 1,080 games, the default 60 turns):
 
    | Arm | collapse | surrender | capital capture | peace | era end | turns played |
    |---|---|---|---|---|---|---|
@@ -7085,3 +7085,11 @@ Shorter wars more than pay for the new text: crossings fall from 994 to 69
 3. Log lines: "Valmark offered peace." / "Ardenia offered to surrender."; "Valmark's offer of peace lapsed: it was not taken."; "Ardenia's offer of peace was accepted." or, with no `by`, "Both nations offered peace; it was agreed."; "Ardenia holds only 2 regions: collapse clock at 3." and, with `turns` 0, "Valmark holds 5 regions: its collapse clock stopped." Tags OFFER, LAPSED, AGREED, COLLAPSE.
 4. The `endings` category is in the default log filter and is not narrowed by the nation view: every one of its events is public.
 5. Banners for peace and mutual collapse take the draw colour (`winner` null), as before.
+
+**A4 (scripted leaders):**
+
+1. Rule 1 takes the enemy's `surrender` from `endings["offers"]`; rule 2 any other standing enemy offer (a peace) when the condition holds. A missing `endings` reads quiet 0 and no offers; "collapse in play" is `"collapse" in static`, and a missing own clock reads 0.
+2. `peace` follows `command` and comes before `message`; without fog the orders dict already writes `commentary` earlier, so `peace` follows it. Key order does not matter to validation.
+3. Rule 3 offers again every turn the clock runs, whether or not its offer already stands.
+4. Fixed point 4's case of a quiet count of 9 with a clock at 2 cannot arise in scripted play (a running clock means fighting, which resets the count); the resume test covers an offer standing with the clock at 2 (seed 7, aggressor against balanced, split after turns 38 and 39), and the counts' round trips are A1's and A3's tests.
+5. 18.12 point 7 first said 40 turns; the measurements were of the default 60-turn game, and at 60 the plan's set gives the row exactly (7, 4, 3, 3, 1). At 40 it gives 6, 3, 3, 3 and 3, the extra era ends being games whose clocks start after turn 40.
