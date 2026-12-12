@@ -1,20 +1,22 @@
 """play.py ARM SEEDS [--name=N] [--keep] [--noTT] [--procs=K] [--tokens]  -> data/N.jsonl
 
-The command playtest's player (phase 6 stage A): the 9 ordered scripted pairs on each seed, 60 turns,
-all rules on, 30 regions, one line of measurements a game (the naval metrics plus ``cmd``, see
-metrics.py). Uses the frozen package copy in pkg/ (see common.py and batch.py).
+The command playtest's player (phase 6 stages A and B): the 9 ordered scripted pairs on each seed,
+60 turns, all rules on, 30 regions, one line of measurements a game (the naval metrics plus ``cmd``
+and ``adv``, see metrics.py). Uses the frozen package copy in pkg/ (see common.py and batch.py).
 
 ARM is one of
   nocommand   --no-command: the naval step's game
-  command     the default: command on, both sides' generals scripted on the leader's spec, free
-              (--command-cost claude, which charges no scripted general)
-  paid        --command-cost all: the same, every general pays upkeep
-optionally joined with '+' to patches: rule.NAME=V (a catalog rule, e.g. rule.general_upkeep=8),
-const.NAME=V (a constant of leaders/scripted.py, e.g. const.STAFF_MIN_UNITS=3), nonavy, and any
-part tools/naval/arms.py knows (date=1935, regions=34, nofog, notech, ...).
+  command     the default: command on, both sides' generals and advisers scripted on the leader's
+              spec, free (--command-cost claude, which charges no scripted seat)
+  paid        --command-cost all: the same, every general and adviser pays upkeep
+optionally joined with '+' to patches: noadviser (--a-adviser none --b-adviser none: no adviser
+seat, so command+noadviser and paid+noadviser are the stage A game's two arms, contracts 17.29),
+rule.NAME=V (a catalog rule, e.g. rule.general_upkeep=8 or rule.adviser_upkeep=0), const.NAME=V
+(a constant of leaders/scripted.py, e.g. const.STAFF_MIN_UNITS=3), nonavy, and any part
+tools/naval/arms.py knows (date=1935, regions=34, nofog, notech, ...).
 
---tokens records every seat's briefing size (characters of the static text, the situation and, for
-a leader, its tool definitions) into the line's ``tok`` key; tokens.py --games reads it.
+--tokens records every seat's briefing size into the line's ``tok`` key, one entry a seat-turn
+(spy_tokens has the fields); tokens.py --games reads it.
 --keep writes the runs to runs/ARM/ and keeps them (det.py uses it); otherwise turn files are kept
 in memory only. A game that raises gives a line with "error" (its traceback) instead of
 measurements."""
@@ -44,9 +46,11 @@ def setup_arm(arm):
     cfg["command"] = parts[0] != "nocommand"
     cfg["paid"] = parts[0] == "paid"
     cfg["navy"] = True
+    cfg["adviser"] = cfg["command"]
     for part in parts[1:]:
         k, _, v = part.partition("=")
         if part == "nonavy": cfg["navy"] = False
+        elif part == "noadviser": cfg["adviser"] = False
         elif k.startswith("rule."):
             edits.append(lambda c, k=k[5:], v=float(v): c["rules"].__setitem__(k, int(v) if v == int(v) else v))
         elif k.startswith("const."):
@@ -79,22 +83,60 @@ def watch_bombard():
     M._watched = True
 
 
+QUESTION_FULL = ("Where is the enemy weakest, and which of our fronts can spare units for an attack "
+                 "there next turn without opening a gap? Name regions and units by id.") * 2
+PAPER_FULL = ("Weakest at r13: two divisions seen, none dug in, supply cut. r17 can spare u6 and u10. "
+              "Hold r22 with what stands there. ") * 10
+
+
 def spy_tokens():
-    """Record each scripted seat's briefing size as it is asked (keyed by seat, not by nation:
-    a nation's generals are asked in the same turn as its leader)."""
+    """Record each scripted seat's briefing size as it is asked, keyed by seat (turn, nation, and
+    the general's id, "adviser", or ""): a nation's generals and adviser are asked in the same turn
+    as its leader. One entry a seat-turn:
+      [turn, nation, seat, static chars, situation chars, tool-definition chars (0 for a general
+       or an adviser), units, units not under a general,
+       sec: the leader's YOUR ADVISER section in characters (0 without a seat; 0 for the others),
+       lim: a leader's section with a question of question_max_chars and a paper of
+            paper_max_chars (the longer question line, paying as the game pays; = sec while the
+            nation has no adviser), an adviser's situation in characters with the same two,
+       paper: characters of the last paper the seat's situation shows (0 none)]"""
+    from dataclasses import replace
+    from frontlines import briefing as B
     from frontlines.leaders import scripted
     from frontlines.leaders.local import _functions
     from frontlines.leaders.tools import specs_for
     if getattr(scripted, "_spied", False): return
     orig = scripted.ScriptedLeader.take_turn
+    def full(static, adv):
+        """The adviser entry with the question and the last paper at their limits."""
+        rules = static.get("rules") or {}
+        adv = dict(adv)
+        adv["question"] = QUESTION_FULL[:rules.get("question_max_chars", 160)]
+        adv["last"] = {"paper": PAPER_FULL[:rules.get("paper_max_chars", 800)], "question": "earlier?",
+                       "missed_deadline": False, "miss_reason": None, "rejections": []}
+        return adv
     def take_turn(self, br, deadline_s):
         static = br.static if isinstance(br.static, dict) else {}
-        general = static.get("role") == "general"
-        gid = (br.situation.get("general") or {}).get("id") if general else ""
-        tools = 0 if general else len(json.dumps(_functions(specs_for(static))))
-        TOK.append([br.turn, self.nation_id, gid or "", len(br.static_text()), len(br.situation_text()),
+        role = static.get("role") or "leader"
+        gid = ((br.situation.get("general") or {}).get("id") or "") if role == "general" else \
+            "adviser" if role == "adviser" else ""
+        tools = 0 if role != "leader" else len(json.dumps(_functions(specs_for(static))))
+        sit_text = br.situation_text()
+        adv = br.situation.get("adviser") if role != "general" else None
+        paper = len(((adv or {}).get("last") or {}).get("paper") or "")
+        sec = lim = 0
+        if adv is not None:
+            limits = full(static, adv)
+            if role == "leader":
+                sec = len("\n".join(B._adviser_lines(static, adv))) + 1
+                lim = len("\n".join(B._adviser_lines(static, limits))) + 1
+            else:
+                lim = len(replace(br, situation={**br.situation, "adviser": limits}).situation_text())
+        elif role == "leader" and "adviser" in static:
+            sec = lim = len("\n".join(B._adviser_lines(static, None))) + 1
+        TOK.append([br.turn, self.nation_id, gid, len(br.static_text()), len(sit_text),
                     tools, len(br.situation.get("my_units") or []),
-                    sum(not u.get("general") for u in br.situation.get("my_units") or [])])
+                    sum(not u.get("general") for u in br.situation.get("my_units") or []), sec, lim, paper])
         return orig(self, br, deadline_s)
     scripted.ScriptedLeader.take_turn = take_turn
     scripted._spied = True
@@ -131,17 +173,24 @@ def play_one(job):
     st = Settings(seed=seed, max_turns=60, unit_cap=40, deadline_s=120.0, fog=cfg["fog"], memory=cfg["fog"],
                   economy=True, supply=True, tech=cfg["tech"], navy=navy, start_date=cfg["start"],
                   months_per_turn=1, command=cfg["command"], command_nations=staff,
-                  command_paid=staff if cfg["paid"] else ())
+                  command_paid=staff if cfg["paid"] else (),
+                  adviser_nations=staff if cfg["adviser"] else (),
+                  adviser_paid=staff if cfg["adviser"] and cfg["paid"] else ())
     root = HERE / ("runs" if keep else "tmp") / arm.replace("=", "").replace("+", "_")
     rid = f"s{seed}-{a}-{b}"
     if (root / rid).exists(): shutil.rmtree(root / rid)
     gspecs = {n: dict(specs[n]) for n in staff} or None
-    rd = create_run(root, rid, gm, cat, st, specs, gspecs)
+    # Advisers as the command line seats them by default (contracts 17.17): every side with a
+    # staff, on its leader's spec; --command-cost all makes them pay too. With noadviser, none.
+    aspecs = {n: dict(specs[n]) for n in staff} if cfg["adviser"] else {}
+    rd = create_run(root, rid, gm, cat, st, specs, gspecs, **({"adviser_specs": aspecs} if aspecs else {}))
     leaders = {n: make_leader(specs[n], n, seed) for n in sorted(specs)}
     extra = {}
     if staff:
         k = max(1, int(cat.for_settings(st).rule("command_max_generals")))
         extra["generals"] = {n: [make_leader(specs[n], n, seed) for _ in range(k)] for n in staff}
+    if aspecs:
+        extra["advisers"] = {n: make_leader(aspecs[n], n, seed) for n in sorted(aspecs)}
     del BOMB[:]; del TOK[:]
     mem = {}
     old_write = st_.RunDir.write_turn

@@ -28,6 +28,23 @@ turn files only. With command off ``cmd`` has the same keys, all zero (fronts ar
                                      turn (front regions joined through front regions, contracts 17.11)
   fronts_max, ngen_max               the most in one nation-turn
   covered                            nation-turns where generals >= min(fronts, max generals 3)
+
+``adv``, the adviser (phase 6 stage B, contracts 17.16 to 17.27), from the events of 17.23 and
+``record.advisers`` (17.26); with no adviser seat in the game every count is zero and ``seat`` false:
+  seat                               whether some nation has an adviser seat (record.advisers)
+  appointed, dismissed, question_set adviser_appointed / adviser_dismissed / question_set events,
+                                     by strategy (dicts)
+  first                              the turns in which each nation first appointed one (a list)
+  turns                              adviser-turns: record.advisers entries that are not null
+  called, unpaid                     of those, the ones asked and the ones not paid (miss "unpaid"),
+                                     unpaid by strategy (a dict)
+  unpaid_events                      adviser_unpaid events (should equal unpaid's sum)
+  papers                             the lengths, in characters, of the papers kept (not "")
+  empty                              called adviser-turns that kept no paper
+  missed, rejected                   adviser seats that missed other than unpaid (reasons in
+                                     miss_reasons); rejections in his entries
+  upkeep                             adviser_upkeep points paid, by strategy
+  question_changes                   entries whose question differs from the nation's last one
 """
 from collections import Counter, deque
 
@@ -39,6 +56,7 @@ STRATS = ("aggressor", "balanced", "turtle")
 def analyse(gm, catalog, turns, specs, bombard_cf=None):
     m = common.naval("metrics").analyse(gm, catalog, turns, specs, bombard_cf=bombard_cf)
     m["cmd"] = command(gm, turns, specs)
+    m["adv"] = adviser(turns, specs)
     m["command"] = "generals" in (turns[-1].get("record") or {})
     return m
 
@@ -130,3 +148,39 @@ def command(gm, turns, specs):
             c["covered"] += ng >= min(fr, 3)
     c["miss_reasons"] = dict(miss)
     return c
+
+
+def adviser(turns, specs):
+    by = lambda: {s: 0 for s in STRATS}
+    a = {"seat": False,
+         "appointed": by(), "dismissed": by(), "question_set": by(), "first": [], "turns": 0,
+         "called": 0, "unpaid": by(), "unpaid_events": 0, "papers": [], "empty": 0, "missed": 0,
+         "rejected": 0, "miss_reasons": {}, "upkeep": by(), "question_changes": 0}
+    miss, seen, lastq = Counter(), set(), {}
+    for i in range(1, len(turns)):
+        rec = turns[i]["record"]
+        if "advisers" in rec: a["seat"] = True
+        for e in rec["events"]:
+            k, n = e["type"], e.get("nation")
+            if k == "adviser_appointed":
+                a["appointed"][specs[n]] += 1
+                if n not in seen: seen.add(n); a["first"].append(turns[i]["turn"])
+            elif k == "adviser_dismissed": a["dismissed"][specs[n]] += 1
+            elif k == "question_set": a["question_set"][specs[n]] += 1
+            elif k == "adviser_unpaid": a["unpaid_events"] += 1
+            elif k == "adviser_upkeep": a["upkeep"][specs[n]] += e["cost"]
+        for n, e in sorted((rec.get("advisers") or {}).items()):
+            if e is None: continue
+            a["turns"] += 1
+            if n in lastq and lastq[n] != e.get("question"): a["question_changes"] += 1
+            lastq[n] = e.get("question")
+            if e.get("miss_reason") == "unpaid":
+                a["unpaid"][specs[n]] += 1; continue
+            a["called"] += 1
+            if e.get("missed_deadline"):
+                a["missed"] += 1; miss[str(e.get("miss_reason"))] += 1
+            a["rejected"] += len(e.get("rejections") or [])
+            if e.get("paper"): a["papers"].append(len(e["paper"]))
+            else: a["empty"] += 1
+    a["miss_reasons"] = dict(miss)
+    return a

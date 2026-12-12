@@ -1,6 +1,6 @@
 # Command playtest tooling (phase 6)
 
-Scripts that play many scripted games with and without generals and measure
+Scripts that play many scripted games with and without generals and advisers and measure
 them. They build on the naval tooling in `tools/naval/` (its metrics, tables
 and arms) and add what command changes. Everything here is for playtests run
 by hand; nothing is imported by the game or the tests.
@@ -26,50 +26,94 @@ by hand; nothing is imported by the game or the tests.
   & $env:FRONTLINES_PY tools/command/baseline.py . tools/command/stagea_baseline.json --a-adviser none --b-adviser none
   ```
 
-- `batch.py SCRATCH [--rev=REV] [--only=NAME,...] [--list] [--prepare] [--procs=K]`, run from the
-  project root, copies these scripts and the naval ones it needs (`metrics.py`, `table.py` and
-  `arms.py`, as `naval_metrics.py`, `naval_table.py` and `arms.py`) to `SCRATCH`, the package (the
-  working tree's, or commit `REV`'s) to `SCRATCH/pkg`, plays every job and writes
-  `SCRATCH/report.txt`. The jobs are `plan_{nocommand,command,paid}` (seeds 42 and 7, with token
-  measurements) and `wide_{nocommand,command,paid}` (seeds 101-160 and 201-260, 1,080 games an arm).
-  About 12 minutes on 4 cores.
+- `batch.py SCRATCH [--stage=a|b] [--rev=REV] [--only=NAME,...] [--list] [--prepare] [--report]
+  [--procs=K]`, run from the project root, copies these scripts and the naval ones it needs
+  (`metrics.py`, `table.py` and `arms.py`, as `naval_metrics.py`, `naval_table.py` and `arms.py`) to
+  `SCRATCH`, the package (the working tree's, or commit `REV`'s) to `SCRATCH/pkg`, plays every job
+  and writes `SCRATCH/report.txt`. `--stage=b` (the default) is stage B's playtest: the arms
+  `stagea` (`command+noadviser`, the stage A game, the control), `advisers` (`command`, free
+  scripted advisers), `stagea_paid` (`paid+noadviser`) and `advisers_paid` (`paid`: generals and
+  advisers pay), each as `plan_*` (seeds 42 and 7, with token measurements) and `wide_*` (seeds
+  101-160 and 201-260, 1,080 games an arm). `--stage=a` is stage A's (`nocommand`, `command`,
+  `paid`), its command arms played with advisers none. One wide arm takes about 4 to 5 minutes on
+  4 cores, so to stay under ten minutes a call, play one wide job per call (`--only=wide_stagea`)
+  and finish with `--report`, which only writes the report from what is in `SCRATCH/data` (it lists
+  the package each job was played on, from `SCRATCH/stamps.txt`, and warns when they differ).
 
 - `play.py ARM SEEDS [--name=N] [--keep] [--noTT] [--procs=K] [--tokens]` plays the 9 ordered
   scripted pairs on each seed (60 turns, all rules on, 30 regions) and writes one line of
   measurements per game to `data/N.jsonl`. `ARM` is `nocommand` (`--no-command`), `command` (the
-  default: scripted generals, free) or `paid` (`--command-cost all`), optionally joined with `+` to
-  `rule.NAME=V` (a catalog rule), `const.NAME=V` (a constant of `leaders/scripted.py`), `nonavy`, or
-  any part of the naval `arms.py`. `--tokens` records each seat's briefing size, keyed by seat
-  (nation and general id), since `tools/naval/baseline.py` keys by nation only.
+  default: scripted generals and an adviser on each side, free) or `paid` (`--command-cost all`:
+  generals and advisers pay), optionally joined with `+` to `noadviser` (`--a-adviser none
+  --b-adviser none`: `command+noadviser` and `paid+noadviser` are the stage A game),
+  `rule.NAME=V` (a catalog rule), `const.NAME=V` (a constant of `leaders/scripted.py`), `nonavy`,
+  or any part of the naval `arms.py`. `--tokens` records each seat's briefing size, keyed by seat
+  (nation and general id, or `adviser`), with the leader's YOUR ADVISER section, the paper it
+  read, and both texts again with the question and paper at their limits (`spy_tokens` lists the
+  fields), since `tools/naval/baseline.py` keys by nation only. It changes no game.
 
 - `metrics.py` gives the naval metrics plus a `cmd` key: generals appointed and retired, the turns
   each served, unpaid general-turns, upkeep as a share of income, general-turns under Attack and
   Hold, unit orders by generals and by leaders, battles with a general's unit, the share of units
-  under generals, generals and fronts per nation-turn, and overruled events. Its docstring lists
-  every field.
+  under generals, generals and fronts per nation-turn, and overruled events; and an `adv` key
+  (stage B): advisers appointed, dismissed and questions changed, adviser-turns called and unpaid,
+  the papers' lengths, adviser misses, rejections and upkeep. Its docstring lists every field.
 
-- `table.py NAME... [--full]` prints the arms side by side; `--pairs` gives decided games by leader
-  pair; `table.py BASE NAME... --paired` compares decided games game by game (McNemar's z).
+- `table.py NAME... [--full]` prints the arms side by side (the adviser rows start with `ADV`);
+  `--pairs` gives decided games by leader pair; `table.py BASE NAME... --paired` compares game by
+  game: decided games (McNemar's z), then paired z values of the length, the captures and the turn
+  of decision. `table.py BASE NAME... --same` lists the games whose measurements differ in anything
+  but the adviser's own: free advisers against the stage A arm must print `differ: 0` (contracts
+  17.29, fixed point 3).
 
 - `det.py ARM SEEDS [--resume=SEED:A:B:K,...]` plays the 9 pairs twice in fresh processes under two
   `PYTHONHASHSEED` values and compares every turn file, and with `--resume` interrupts a game after
   turn K, resumes it in a fresh process and compares it with the game played straight through.
+  `command` and `paid` seat advisers, as the command line does; `+noadviser` resumes through the
+  command line with the two `none` flags.
 
 - `tokens.py [SEEDS]` measures turn-1 briefings (a leader with and without command, a general's
-  prompt); `tokens.py --games NAME...` measures whole games played with `--tokens`: the largest
-  leader loop need (static, situation, tools, the 1,024-token reply and 2,048 of headroom) and the
-  nation-turns past 16,384.
+  prompt, what an adviser seat adds to a leader, an adviser's static and prompt); `tokens.py --games
+  NAME... [--base=BASE]` measures whole games played with `--tokens`: the leader's loop need as
+  contracts 17.31 counts it (static, situation, tools, 64 for the template, the 1,024-token reply
+  and 2,048 of headroom), its largest, the nation-turns past 16,384 and within 1,000 of it; with
+  `--base`, what each seat-turn needs more than the same seat-turn of BASE; the YOUR ADVISER section,
+  the papers, the need with question and paper at their limits; the adviser's prompt and the
+  Ollama context its call would pick (8,192 / 16,384 / 32,768) with a 1,536-token reply and with
+  the 4,000 cap; and the generals' prompts.
 
 - `common.py` finds the `pkg/` copy, loads the naval modules from the scratch copy or `../naval`, and
   parses seed lists such as `42,7` or `101-160,201-260`.
 
+To reproduce the stage B playtest (B8), from the project root (each line under ten minutes):
+
+```powershell
+& $env:FRONTLINES_PY tools/command/batch.py "$env:TEMP\command-b" --only=plan_stagea,plan_advisers,plan_stagea_paid,plan_advisers_paid
+& $env:FRONTLINES_PY tools/command/batch.py "$env:TEMP\command-b" --only=wide_stagea
+& $env:FRONTLINES_PY tools/command/batch.py "$env:TEMP\command-b" --only=wide_advisers
+& $env:FRONTLINES_PY tools/command/batch.py "$env:TEMP\command-b" --only=wide_stagea_paid
+& $env:FRONTLINES_PY tools/command/batch.py "$env:TEMP\command-b" --only=wide_advisers_paid
+& $env:FRONTLINES_PY tools/command/batch.py "$env:TEMP\command-b" --report
+cd "$env:TEMP\command-b"
+& $env:FRONTLINES_PY det.py command 42,7
+& $env:FRONTLINES_PY det.py paid 42,7 --resume=42:aggressor:balanced:5,7:balanced:turtle:33
+& $env:FRONTLINES_PY det.py command+noadviser 42,7
+# the leader's need over the wide set (about 5 to 6 minutes each)
+& $env:FRONTLINES_PY play.py command+noadviser 101-160,201-260 --name=tokw_stagea --tokens
+& $env:FRONTLINES_PY play.py command 101-160,201-260 --name=tokw_advisers --tokens
+& $env:FRONTLINES_PY tokens.py --games tokw_advisers --base=tokw_stagea
+```
+
+The `stagea` arms reproduce the stage A findings' "Command" and "Paid" columns exactly (323 and 345
+of 1,080 wide-set games decided), which checks the tooling.
+
 To reproduce the stage A playtest, from the project root:
 
 ```powershell
-& $env:FRONTLINES_PY tools/command/batch.py "$env:TEMP\command-a"
+& $env:FRONTLINES_PY tools/command/batch.py "$env:TEMP\command-a" --stage=a
 cd "$env:TEMP\command-a"
-& $env:FRONTLINES_PY det.py command 42,7
-& $env:FRONTLINES_PY det.py paid 42,7
+& $env:FRONTLINES_PY det.py command+noadviser 42,7
+& $env:FRONTLINES_PY det.py paid+noadviser 42,7
 & $env:FRONTLINES_PY det.py nocommand 42
 ```
 

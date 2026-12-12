@@ -1,6 +1,8 @@
 """det.py ARM SEEDS [--resume=SEED:A:B:K,...]  (in the scratch folder, like play.py)
 
-The determinism check of contracts 17.13 point 3, for the command arms (command, paid, nocommand):
+The determinism check of contracts 17.13 point 3 and 17.29 point 6, for the command arms (command,
+paid, nocommand, and command+noadviser or paid+noadviser, the stage A game). command and paid seat
+an adviser on each side, as the command line does by default (stage B), so both halves cover them:
 
 1. Hash seeds: plays the 9 pairs on SEEDS twice with play.py --keep, in fresh processes with
    PYTHONHASHSEED 1 and then 2, the second time without the bombardment counterfactual
@@ -9,13 +11,22 @@ The determinism check of contracts 17.13 point 3, for the command arms (command,
    straight through the command line, then again interrupted after turn K (a KeyboardInterrupt in
    the turn callback, as Ctrl-C does: the run is left aborted) and resumed with `resume` in a fresh
    process under another PYTHONHASHSEED, and compares every turn file.
-Prints the files that differ, and whether they differ beyond the leaders' latency_s and run.json's
-"created" time."""
+Prints the files that differ, and whether they differ beyond the seats' latency_s (leaders,
+generals, advisers) and run.json's "created" time."""
 import sys, os, json, shutil, subprocess
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ARMFLAGS = {"command": [], "paid": ["--command-cost", "all"], "nocommand": ["--no-command"]}
+PARTFLAGS = {"noadviser": ["--a-adviser", "none", "--b-adviser", "none"]}
+
+
+def arm_flags(arm):
+    """The command line flags of an arm, or None when det.py cannot resume it through the CLI."""
+    base, *parts = arm.split("+")
+    if base not in ARMFLAGS or any(p not in PARTFLAGS for p in parts):
+        return None
+    return ARMFLAGS[base] + [f for p in parts for f in PARTFLAGS[p]]
 
 INTERRUPT = """
 import sys
@@ -39,6 +50,8 @@ def strip(p):
         l.pop("latency_s", None)
     for staff in ((t.get("record") or {}).get("generals") or {}).values():
         for g in staff.values(): g.pop("latency_s", None)
+    for a in ((t.get("record") or {}).get("advisers") or {}).values():
+        if isinstance(a, dict): a.pop("latency_s", None)
     return t
 
 
@@ -74,12 +87,12 @@ def hash_seeds(arm, seeds):
 
 
 def resume(arm, seed, a, b, k):
-    root = HERE / "det_resume" / arm
+    root = HERE / "det_resume" / arm.replace("+", "_")
     if root.exists(): shutil.rmtree(root)
     root.mkdir(parents=True)
     pkg = str(HERE / "pkg")
     base = ["run", "--seed", str(seed), "--a", "scripted:" + a, "--b", "scripted:" + b, "--turns", "60",
-            "--runs-dir", str(root)] + ARMFLAGS[arm.split("+")[0]]
+            "--runs-dir", str(root)] + arm_flags(arm)
     def py(code, hs):
         return subprocess.run([sys.executable, "-c", code], cwd=HERE, capture_output=True, text=True,
                               env={**os.environ, "PYTHONHASHSEED": str(hs)})
@@ -102,7 +115,7 @@ def main():
     spec = next((x[9:] for x in sys.argv if x.startswith("--resume=")),
                 "42:aggressor:balanced:20,7:balanced:turtle:33")
     ok = hash_seeds(arm, seeds)
-    if arm.split("+")[0] in ARMFLAGS and "+" not in arm:
+    if arm_flags(arm) is not None:
         for item in filter(None, spec.split(",")):
             s, a, b, k = item.split(":")
             ok &= resume(arm, int(s), a, b, int(k))

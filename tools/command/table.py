@@ -1,14 +1,21 @@
-"""table.py NAME... [--full] | NAME... --pairs | BASE NAME... --paired  (in the scratch folder)
+"""table.py NAME... [--full] | NAME... --pairs | BASE NAME... --paired | BASE NAME... --same
+(in the scratch folder)
 
 The command playtest's tables, side by side, from data/NAME.jsonl (play.py):
   default   the report's rows: decided games, wins by strategy, end turns, captures, the longest
-            stretch without a capture, landings, rejected orders and errors, and the command rows
-            (metrics.py's ``cmd``)
-  --full    every row of tools/naval/table.py's summary, then the command rows
+            stretch without a capture, landings, rejected orders and errors, the command rows
+            (metrics.py's ``cmd``) and the adviser rows (``adv``, stage B)
+  --full    every row of tools/naval/table.py's summary, then the command and adviser rows
   --pairs   decided games and median turn of decision by leader pair (the naval table's)
-  --paired  decided games game by game against BASE, McNemar's z (the naval table's)
+  --paired  game by game against BASE: decided games (McNemar's z, the naval table's), then the
+            paired z (mean difference over its standard error) of the game's length, its captures
+            and, of the games both decided, the turn of decision
+  --same    game by game against BASE: the games whose measurements differ in anything but the
+            adviser's own (``adv``, ``tok``, ``secs``, ``arm``), and the keys that differ. With free
+            scripted advisers against the stage A arm this is fixed point 3 (contracts 17.29):
+            it must print "differ: 0".
 Games that crashed are left out and named at the end."""
-import sys
+import sys, math
 from collections import Counter
 from pathlib import Path
 
@@ -55,6 +62,39 @@ def report(G):
     r["missed turns, leaders"] = s["missed"]
     r["status not finished"] = dict(Counter(m["status"] for m in G if m["status"] != "finished")) or 0
     r.update(command_rows(G))
+    r.update(adviser_rows(G))
+    return r
+
+
+def adviser_rows(G):
+    """The adviser's rows (stage B), from metrics.py's ``adv``; none for arms without the key or
+    without a seat."""
+    A = [m["adv"] for m in G if "adv" in m]
+    if not A or not any(a["seat"] for a in A):
+        return {"ADV adviser seat": "none"} if any(m.get("command") for m in G) else {}
+    N = len(G); D = lambda k: {s: sum(a[k][s] for a in A) for s in STR}; X = lambda k: sum(a[k] for a in A)
+    ap = D("appointed"); up = D("unpaid"); pay = D("upkeep")
+    first = [t for a in A for t in a["first"]]
+    r = {"ADV advisers appointed a game": round(sum(ap.values()) / N, 2)}
+    r["  advisers appointed by aggr/bal/turtle"] = "/".join(str(ap[s]) for s in STR)
+    r["  first appointed in turn (min / median / max)"] = f"{min(first)} / {med(first)} / {max(first)}" if first else "-"
+    r["  dismissed / questions changed"] = f'{sum(D("dismissed").values())} / {sum(D("question_set").values())}'
+    r["adviser-turns a game (called + unpaid)"] = round(X("turns") / N, 1)
+    r["  unpaid adviser-turns (aggr/bal/turtle)"] = f'{sum(up.values())} ({"/".join(str(up[s]) for s in STR)})'
+    r["  adviser_unpaid events"] = X("unpaid_events")
+    r["  games with an unpaid adviser-turn"] = sum(sum(a["unpaid"].values()) > 0 for a in A)
+    inc = sum(NT.S(m, "income") for m in G)
+    gen = sum(sum(m["cmd"]["upkeep"].values()) for m in G)
+    r["  adviser upkeep, % of income"] = pct(sum(pay.values()), inc)
+    r["  staff upkeep (generals + adviser), % of income"] = pct(sum(pay.values()) + gen, inc)
+    papers = sorted(x for a in A for x in a["papers"])
+    r["papers kept / called turns without one"] = f'{len(papers)} / {X("empty")}'
+    r["  paper chars, median / mean / longest"] = (
+        f"{med(papers)} / {sum(papers) / len(papers):.0f} / {papers[-1]}" if papers else "-")
+    r["  missed (not unpaid) / rejections, advisers"] = f'{X("missed")} / {X("rejected")}'
+    reasons = Counter()
+    for a in A: reasons.update(a.get("miss_reasons") or {})
+    if reasons: r["  adviser miss reasons"] = dict(reasons)
     return r
 
 
@@ -115,7 +155,7 @@ def show(names, full=False):
     R = []
     for n in names:
         if full:
-            x = NT.summary(G[n]); x.update(command_rows(G[n])); R.append(x)
+            x = NT.summary(G[n]); x.update(command_rows(G[n])); x.update(adviser_rows(G[n])); R.append(x)
         else:
             R.append(report(G[n]))
     keys = []
@@ -128,12 +168,59 @@ def show(names, full=False):
         print(f"{k[:51]:52}" + "".join(f"{str(r.get(k, '')):>{w}}" for r in R))
 
 
+def _key(m):
+    return (m["seed"], m["a"], m["b"])
+
+
+def paired_z(base, other):
+    """McNemar's z on decided games (the naval table's line), then paired z values of the length,
+    the captures and, where both decided, the turn of decision: the mean difference other - base
+    over its standard error (0 differences give z 0)."""
+    NT.paired(base, other)
+    A = {_key(m): m for m in load(base)}; B = {_key(m): m for m in load(other)}
+    keys = sorted(A.keys() & B.keys())
+    def z(label, f, keep=lambda a, b: True):
+        d = [f(B[k]) - f(A[k]) for k in keys if keep(A[k], B[k])]
+        if not d: return
+        n = len(d); mean = sum(d) / n
+        sd = math.sqrt(sum((x - mean) ** 2 for x in d) / (n - 1)) if n > 1 else 0.0
+        zz = mean / (sd / math.sqrt(n)) if sd else 0.0
+        print(f"  {label}: mean {other} - {base} {mean:+.2f} over {n} games "
+              f"({sum(x != 0 for x in d)} differ), paired z {zz:+.1f}")
+    z("length (turns)", lambda m: m["turns"])
+    z("captures", lambda m: NT.C(m, "captures"))
+    z("turn of decision, both decided", lambda m: m["turns"], lambda a, b: a["winner"] and b["winner"])
+    w = lambda G, s: sum(G[k]["win_strat"] == s for k in keys)
+    print("  wins aggr/bal/turtle: " + " / ".join(f"{w(A, s)} -> {w(B, s)}" for s in STR))
+
+
+SAME_SKIP = ("adv", "tok", "secs", "arm")
+
+
+def same(base, other):
+    """Fixed point 3: game by game, every measurement but the adviser's own."""
+    A = {_key(m): m for m in load(base)}; B = {_key(m): m for m in load(other)}
+    keys = sorted(A.keys() & B.keys())
+    bad = Counter(); games = []
+    for k in keys:
+        diff = [x for x in sorted(A[k].keys() | B[k].keys())
+                if x not in SAME_SKIP and A[k].get(x) != B[k].get(x)]
+        if diff:
+            games.append(k); bad.update(diff)
+    dec = sum(bool(A[k]["winner"]) != bool(B[k]["winner"]) for k in keys)
+    print(f"{other} against {base}: {len(keys)} games paired, differ: {len(games)}"
+          f" (decided differs in {dec}){'; keys ' + str(dict(bad)) if bad else ''}")
+    for k in games[:10]: print("  ", k)
+
+
 if __name__ == "__main__":
     a = [x for x in sys.argv[1:] if not x.startswith("--")]
     if "--pairs" in sys.argv:
         for n in a: NT.pairs(n)
     elif "--paired" in sys.argv:
-        for n in a[1:]: NT.paired(a[0], n)
+        for n in a[1:]: paired_z(a[0], n)
+    elif "--same" in sys.argv:
+        for n in a[1:]: same(a[0], n)
     else:
         show(a, "--full" in sys.argv)
     bad = {n: len(v) for n, v in NT.ERRORS.items() if v}
