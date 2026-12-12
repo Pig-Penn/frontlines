@@ -1,8 +1,11 @@
 """det.py ARM SEEDS [--resume=SEED:A:B:K,...]  (in the scratch folder, like play.py)
 
 The determinism check of contracts 17.13 point 3 and 17.29 point 6, for the command arms (command,
-paid, nocommand, and command+noadviser or paid+noadviser, the stage A game). command and paid seat
-an adviser on each side, as the command line does by default (stage B), so both halves cover them:
+paid, nocommand, and command+noadviser or paid+noadviser, the stage A game), and of phase 7 stage A
+(contracts 18.13, A7) with +collapse and +peace: command+collapse+peace is today's default game.
+command and paid seat an adviser on each side, as the command line does by default (stage B), so
+both halves cover them. An arm without +collapse resumes with --no-collapse, one without +peace
+with --no-peace, so the command line plays the game play.py does:
 
 1. Hash seeds: plays the 9 pairs on SEEDS twice with play.py --keep, in fresh processes with
    PYTHONHASHSEED 1 and then 2, the second time without the bombardment counterfactual
@@ -18,7 +21,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ARMFLAGS = {"command": [], "paid": ["--command-cost", "all"], "nocommand": ["--no-command"]}
-PARTFLAGS = {"noadviser": ["--a-adviser", "none", "--b-adviser", "none"]}
+PARTFLAGS = {"noadviser": ["--a-adviser", "none", "--b-adviser", "none"], "collapse": [], "peace": []}
+OFF_UNLESS = {"collapse": "--no-collapse", "peace": "--no-peace"}     # phase 7: on unless the flag
 
 
 def arm_flags(arm):
@@ -26,7 +30,8 @@ def arm_flags(arm):
     base, *parts = arm.split("+")
     if base not in ARMFLAGS or any(p not in PARTFLAGS for p in parts):
         return None
-    return ARMFLAGS[base] + [f for p in parts for f in PARTFLAGS[p]]
+    return (ARMFLAGS[base] + [f for p in parts for f in PARTFLAGS[p]]
+            + [flag for part, flag in OFF_UNLESS.items() if part not in parts])
 
 INTERRUPT = """
 import sys

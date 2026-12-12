@@ -10,11 +10,28 @@ def load(n):
 def S(m,k): return sum(m["spend"][n].get(k,0) for n in m["sides"])
 def C(m,k): return sum(m["cnt"][n].get(k,0) for n in m["sides"])
 def med(x): x=sorted(x); return x[len(x)//2] if x else None
+# Outcome types (contracts 3.4 and, phase 7, 18.5), in the order the tables print them.
+TYPES=("capital_capture","collapse","surrender","peace","mutual_capture","mutual_collapse","era_end")
+SHORT={"capital_capture":"cap","collapse":"coll","surrender":"surr","peace":"peace","mutual_capture":"mcap",
+       "mutual_collapse":"mcoll","era_end":"era"}
+def outcomes(G):
+    """Games by outcome type: every type of TYPES (0 when absent), then any other type seen."""
+    c=Counter(m["type"] for m in G)
+    return {**{t:c.get(t,0) for t in TYPES},**{t:n for t,n in sorted(c.items(),key=str) if t not in TYPES}}
+def outcome_line(G):
+    """'cap/coll/surr/peace/mcap/mcoll/era' counts, the phase 7 types included."""
+    return "/".join(str(v) for v in outcomes(G).values())
 def summary(G):
     N=len(G); r={}
     dec=[m for m in G if m["winner"]]
     r["games"]=N; r["decided"]=len(dec); r["draws"]=N-len(dec)
     r["mutual"]=sum(m["type"]=="mutual_capture" for m in G)
+    r["outcomes "+"/".join(SHORT.get(t,t) for t in outcomes(G))]=outcome_line(G)
+    r["turns played"]=sum(m["turns"] for m in G)
+    r["median end, all games"]=med([m["turns"] for m in G])
+    by=[m for m in G if m.get("by")]
+    if by:
+        r["ended by (collapsed/surrendered/offered) aggr/bal/turtle"]="/".join(str(sum(m.get("by_strat")==s for m in by)) for s in STR)
     r["side A/B wins"]=f'{sum(m["win_side"]=="A" for m in G)}/{sum(m["win_side"]=="B" for m in G)}'
     for s in STR:
         r["wins "+s]=sum(m["win_strat"]==s for m in G)
@@ -58,7 +75,7 @@ def summary(G):
             r["sea supply "+k if "unfed" not in k else k]=sum(m["sup"][n].get(k,0) for m in G for n in m["sides"])
         r["ports built"]=sum(C(m,"done_port") for m in G)
     if G[0]["navy"] and "sb" in G[0]: r.update(stage_b(G))
-    cap=[m["capital"] for m in dec]
+    cap=[m["capital"] for m in dec if m.get("capital")]
     if G[0]["navy"] and cap:
         r["wins with units landed <=5 turns before"]=sum(c["landed5"]>0 for c in cap); r["wins attack came from overseas group"]=sum(c["from_overseas"]>0 for c in cap)
         r["wins with a won landing <=2 steps, <=5 turns"]=sum(c["landing_near_5"] for c in cap)
@@ -108,13 +125,15 @@ def stage_b(G):
     return r
 
 def pairs(name):
-    """Decided games and the median turn of decision, by leader pair (first named is map side A)."""
+    """Decided games and the median turn of decision, by leader pair (first named is map side A),
+    then the games by outcome type (TYPES; a column only for a type some game of the arm has)."""
     G=load(name); print(name)
-    print(f'{"pair":24}{"games":>7}{"decided":>9}{"A/B wins":>10}{"med end":>9}{"<=10":>6}')
+    ts=[t for t,n in outcomes(G).items() if n]
+    print(f'{"pair":24}{"games":>7}{"decided":>9}{"A/B wins":>10}{"med end":>9}{"<=10":>6}'+"".join(f'{SHORT.get(t,t):>7}' for t in ts))
     for a in STR:
         for b in STR:
-            x=[m for m in G if m["a"]==a and m["b"]==b]; d=[m for m in x if m["winner"]]
-            print(f'{a+"-"+b:24}{len(x):>7}{len(d):>9}{str(sum(m["win_side"]=="A" for m in d))+"/"+str(sum(m["win_side"]=="B" for m in d)):>10}{str(med([m["turns"] for m in d])):>9}{sum(m["turns"]<=10 for m in d):>6}')
+            x=[m for m in G if m["a"]==a and m["b"]==b]; d=[m for m in x if m["winner"]]; o=outcomes(x)
+            print(f'{a+"-"+b:24}{len(x):>7}{len(d):>9}{str(sum(m["win_side"]=="A" for m in d))+"/"+str(sum(m["win_side"]=="B" for m in d)):>10}{str(med([m["turns"] for m in d])):>9}{sum(m["turns"]<=10 for m in d):>6}'+"".join(f'{o.get(t,0):>7}' for t in ts))
 
 def paired(base,other):
     """Decided games of two arms on the same games (seed and pair), with McNemar's z on the games

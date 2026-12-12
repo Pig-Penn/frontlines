@@ -14,6 +14,10 @@ The command playtest's tables, side by side, from data/NAME.jsonl (play.py):
             adviser's own (``adv``, ``tok``, ``secs``, ``arm``), and the keys that differ. With free
             scripted advisers against the stage A arm this is fixed point 3 (contracts 17.29):
             it must print "differ: 0".
+The outcome rows count every type, phase 7's collapse, mutual_collapse, peace and surrender among
+them (the naval table's TYPES), with the turns played; the END rows (metrics.py's ``end``) appear
+only for an arm with collapse or peace in play: offers, lapses, clocks, and each type's earliest
+and median turn. --pairs shows the types by leader pair.
 Games that crashed are left out and named at the end."""
 import sys, math
 from collections import Counter
@@ -47,6 +51,9 @@ def report(G):
     r["mean end turn (decided)"] = round(sum(e) / len(e), 1) if e else "-"
     r["ended by turn 5 / 10 / 20"] = f"{sum(x <= 5 for x in e)} / {sum(x <= 10 for x in e)} / {sum(x <= 20 for x in e)}"
     r["mean length, all games"] = s["mean length all"]
+    r["outcomes " + "/".join(NT.SHORT.get(t, t) for t in NT.outcomes(G))] = NT.outcome_line(G)
+    r["turns played"] = s["turns played"]
+    r["median end, all games"] = s["median end, all games"]
     r["longest game (turns)"] = max(m["turns"] for m in G)
     r["captures a game"] = s["captures/game"]
     r["longest stretch without a capture (mean)"] = s["longest quiet/game"]
@@ -63,6 +70,46 @@ def report(G):
     r["status not finished"] = dict(Counter(m["status"] for m in G if m["status"] != "finished")) or 0
     r.update(command_rows(G))
     r.update(adviser_rows(G))
+    r.update(ending_rows(G))
+    return r
+
+
+def ending_rows(G):
+    """Phase 7 stage A's rows (metrics.py's ``end``); none unless collapse or peace is in play."""
+    E = [m["end"] for m in G if "end" in m]
+    if not E or not any(e["collapse"] or e["peace"] for e in E):
+        return {}
+    r = {}
+    for t in ("collapse", "surrender", "peace", "capital_capture", "era_end"):
+        x = sorted(m["turns"] for m in G if m["type"] == t)
+        r[f"END {t}: games, first / median turn"] = f"{len(x)}, {x[0]} / {med(x)}" if x else "0"
+    r["  ended by turn 10 / 15 / 20 (all types)"] = " / ".join(
+        str(sum(m["turns"] <= k and m["type"] != "era_end" for m in G)) for k in (10, 15, 20))
+    # Standing offers only: an offer that makes an agreement in its own turn (both offering peace,
+    # or a peace answering a standing one) writes no peace_offered event (contracts 18.5).
+    by = lambda kind: {s: sum(e["offered"][kind][s] for e in E) for s in STR}
+    for kind in ("peace", "surrender"):
+        o = by(kind); first = [e["first_offer"][kind] for e in E if e["first_offer"][kind] is not None]
+        r[f"{kind} offers aggr/bal/turtle (games)"] = (
+            f'{"/".join(str(o[s]) for s in STR)} ({len(first)})')
+        r[f"  first {kind} offer, turn min / median"] = f"{min(first)} / {med(first)}" if first else "-"
+        r[f"  {kind} offers lapsed"] = sum(e["lapsed"][kind] for e in E)
+    pe = [m for m in G if m["type"] == "peace"]
+    if pe:
+        r["  peace taken from aggr/bal/turtle / both"] = (
+            "/".join(str(sum(m.get("by_strat") == s for m in pe)) for s in STR) + f' / {sum(not m.get("by") for m in pe)}')
+    su = [m for m in G if m["type"] == "surrender"]
+    if su:
+        r["  surrender: by aggr/bal/turtle"] = "/".join(str(sum(m.get("by_strat") == s for m in su)) for s in STR)
+    ct = {s: sum(e["clock_turns"][s] for e in E) for s in STR}
+    cf = [e["clock_first"] for e in E if e["clock_first"] is not None]
+    r["clock nation-turns aggr/bal/turtle"] = "/".join(str(ct[s]) for s in STR)
+    r["  games with a clock; first ran, median turn"] = f"{len(cf)}; {med(cf)}" if cf else "0"
+    r["  clocks stopped (reset to 0) / highest clock"] = (
+        f'{sum(e["clock_resets"] for e in E)} / {max(e["clock_max"] for e in E)}')
+    r["  games ending with a clock running"] = sum(any(v > 0 for v in e["clocks_at_end"].values()) for e in E)
+    r["quiet count: highest, mean of games' highest"] = (
+        f'{max(e["quiet_max"] for e in E)}, {sum(e["quiet_max"] for e in E) / len(E):.1f}')
     return r
 
 
@@ -155,7 +202,8 @@ def show(names, full=False):
     R = []
     for n in names:
         if full:
-            x = NT.summary(G[n]); x.update(command_rows(G[n])); x.update(adviser_rows(G[n])); R.append(x)
+            x = NT.summary(G[n]); x.update(command_rows(G[n])); x.update(adviser_rows(G[n]))
+            x.update(ending_rows(G[n])); R.append(x)
         else:
             R.append(report(G[n]))
     keys = []

@@ -45,6 +45,28 @@ turn files only. With command off ``cmd`` has the same keys, all zero (fronts ar
                                      miss_reasons); rejections in his entries
   upkeep                             adviser_upkeep points paid, by strategy
   question_changes                   entries whose question differs from the nation's last one
+
+``end``, collapse and structured peace (phase 7 stage A, contracts 18), from the turn files' state
+and the events of 18.5; with neither feature in play every count is zero and both flags false. The
+outcome's own ``by`` and ``by_strat`` are top-level keys (the naval metrics'):
+  collapse, peace                    whether each feature was in play (the state's keys, 18.2)
+  offered                            peace_offered events: {"peace": by strategy, "surrender": ...}
+                                     (offers that stood: one that made an agreement in its own turn
+                                     writes no event)
+  first_offer                        {"peace": turn, "surrender": turn} of the first of each, or None
+  lapsed                             peace_lapsed events: {"peace": n, "surrender": n}
+  agreed                             the peace_agreed event's kind, or None
+  clock_turns                        nation-turns with a collapse clock above 0 after the turn, by
+                                     strategy
+  clock_first, clock_max             the first turn a clock ran (None), the highest clock reached
+  clock_resets                       collapse_clock events with turns 0 (a clock stopped)
+  clocks_at_end                      {nation: clock} after the last turn (state.collapse; {} off)
+  quiet_max, quiet_at_end            the highest quiet count, and the last turn's (0 off)
+  regions                            after each played turn 1..T, the regions each side holds
+                                     ([side A, side B], the order of ``sides``)
+  captures                           after each played turn, its capture events
+``regions`` and ``captures`` are the trajectory tools/endings/ends.py needs to work out how a game
+would have ended under collapse and peace (in every arm, whatever is in play).
 """
 from collections import Counter, deque
 
@@ -57,6 +79,7 @@ def analyse(gm, catalog, turns, specs, bombard_cf=None):
     m = common.naval("metrics").analyse(gm, catalog, turns, specs, bombard_cf=bombard_cf)
     m["cmd"] = command(gm, turns, specs)
     m["adv"] = adviser(turns, specs)
+    m["end"] = endings(gm, turns, specs)
     m["command"] = "generals" in (turns[-1].get("record") or {})
     return m
 
@@ -184,3 +207,36 @@ def adviser(turns, specs):
             else: a["empty"] += 1
     a["miss_reasons"] = dict(miss)
     return a
+
+
+def endings(gm, turns, specs):
+    """The ``end`` key (phase 7 stage A): offers, lapses, clocks, the quiet count and the trajectory."""
+    by = lambda: {s: 0 for s in STRATS}
+    nats = [n.id for n in gm.nations]
+    last = turns[-1]["state"]
+    e = {"collapse": last.get("collapse") is not None, "peace": last.get("quiet_turns") is not None,
+         "offered": {"peace": by(), "surrender": by()}, "first_offer": {"peace": None, "surrender": None},
+         "lapsed": {"peace": 0, "surrender": 0}, "agreed": None, "clock_turns": by(), "clock_first": None,
+         "clock_max": 0, "clock_resets": 0, "clocks_at_end": dict(last.get("collapse") or {}),
+         "quiet_max": 0, "quiet_at_end": last.get("quiet_turns") or 0, "regions": [], "captures": []}
+    for t in turns[1:]:
+        turn = t["turn"]
+        owners = [v["owner"] for v in t["state"]["regions"].values()]
+        e["regions"].append([owners.count(n) for n in nats])
+        e["captures"].append(sum(ev["type"] == "capture" for ev in t["record"]["events"]))
+        for ev in t["record"]["events"]:
+            k, n = ev["type"], ev.get("nation")
+            if k == "peace_offered":
+                e["offered"][ev["kind"]][specs[n]] += 1
+                if e["first_offer"][ev["kind"]] is None: e["first_offer"][ev["kind"]] = turn
+            elif k == "peace_lapsed": e["lapsed"][ev["kind"]] += 1
+            elif k == "peace_agreed": e["agreed"] = ev["kind"]
+            elif k == "collapse_clock":
+                if ev["turns"] > 0:
+                    e["clock_turns"][specs[n]] += 1
+                    e["clock_max"] = max(e["clock_max"], ev["turns"])
+                    if e["clock_first"] is None: e["clock_first"] = turn
+                else:
+                    e["clock_resets"] += 1
+        e["quiet_max"] = max(e["quiet_max"], t["state"].get("quiet_turns") or 0)
+    return e

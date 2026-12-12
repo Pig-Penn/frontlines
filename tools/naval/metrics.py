@@ -1,4 +1,9 @@
-"""Metrics of one game, from its map, catalog and the list of turn files (dicts)."""
+"""Metrics of one game, from its map, catalog and the list of turn files (dicts).
+
+The outcome is ``type``, ``winner``, ``win_side``, ``win_strat`` and ``by`` (phase 7, contracts 18.5:
+the nation that collapsed, surrendered or whose offer of peace was taken; None for the older types,
+for peace offered by both and for mutual collapse) with ``by_strat`` its strategy. ``capital`` (how
+the capital fell) is measured only for a ``capital_capture``."""
 from collections import Counter, defaultdict, deque
 from frontlines.model import GameMap, GameState, Catalog
 from frontlines import supply, naval
@@ -47,7 +52,8 @@ def analyse(gm, catalog, turns, specs, bombard_cf=None):
     ships_cat = catalog.ships
     m = {"specs": specs, "sides": nats, "turns": T, "type": out.get("type"), "winner": out.get("winner"),
          "win_side": None if not out.get("winner") else ("A" if out["winner"] == nats[0] else "B"),
-         "win_strat": specs.get(out.get("winner")), "navy": navy}
+         "win_strat": specs.get(out.get("winner")), "by": out.get("by"), "by_strat": specs.get(out.get("by")),
+         "navy": navy}
     cnt = {n: Counter() for n in nats}
     spend = {n: Counter() for n in nats}
     owners_at = [{r: v["owner"] for r, v in t["state"]["regions"].items()} for t in turns]
@@ -160,7 +166,7 @@ def analyse(gm, catalog, turns, specs, bombard_cf=None):
             d["gone"] = len(d["gone"])
             ops.append(d)
         # the capital's fall
-        if turn == T and m["winner"]:
+        if turn == T and m["winner"] and m["type"] == "capital_capture":
             w = m["winner"]; cap = caps[foe[w]]
             mv = [e for e in ev if e["type"] == "move" and e["to"] == cap and e["nation"] == w]
             main, others = land_groups(gm, prev_o, w)

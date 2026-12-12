@@ -34,7 +34,7 @@ by hand; nothing is imported by the game or the tests.
   & $env:FRONTLINES_PY tools/command/baseline.py . tools/endings/phase6_baseline.json --no-collapse --no-peace
   ```
 
-- `batch.py SCRATCH [--stage=a|b] [--rev=REV] [--only=NAME,...] [--list] [--prepare] [--report]
+- `batch.py SCRATCH [--stage=a|b|e] [--rev=REV] [--only=NAME,...] [--list] [--prepare] [--report]
   [--procs=K]`, run from the project root, copies these scripts and the naval ones it needs
   (`metrics.py`, `table.py` and `arms.py`, as `naval_metrics.py`, `naval_table.py` and `arms.py`) to
   `SCRATCH`, the package (the working tree's, or commit `REV`'s) to `SCRATCH/pkg`, plays every job
@@ -47,6 +47,10 @@ by hand; nothing is imported by the game or the tests.
   4 cores, so to stay under ten minutes a call, play one wide job per call (`--only=wide_stagea`)
   and finish with `--report`, which only writes the report from what is in `SCRATCH/data` (it lists
   the package each job was played on, from `SCRATCH/stamps.txt`, and warns when they differ).
+  `--stage=e` is phase 7 stage A's playtest (A7): `phase6` (`command`, both endings off), `collapse`
+  (`command+collapse`) and `endings` (`command+collapse+peace`, today's default), every job with
+  `--tokens`; its report adds `ends.py project` (copied from `tools/endings/`) of the `phase6` games
+  against each other arm, game by game (contracts 18.12, fixed point 7). See `tools/endings/README.md`.
 
 - `play.py ARM SEEDS [--name=N] [--keep] [--noTT] [--procs=K] [--tokens]` plays the 9 ordered
   scripted pairs on each seed (60 turns, all rules on, 30 regions) and writes one line of
@@ -54,27 +58,37 @@ by hand; nothing is imported by the game or the tests.
   default: scripted generals and an adviser on each side, free) or `paid` (`--command-cost all`:
   generals and advisers pay), optionally joined with `+` to `noadviser` (`--a-adviser none
   --b-adviser none`: `command+noadviser` and `paid+noadviser` are the stage A game),
-  `rule.NAME=V` (a catalog rule), `const.NAME=V` (a constant of `leaders/scripted.py`), `nonavy`,
-  or any part of the naval `arms.py`. `--tokens` records each seat's briefing size, keyed by seat
+  `collapse` and `peace` (phase 7's settings, contracts 18.1: without them the arm plays phase 6's
+  game, as `--no-collapse --no-peace` does, so `command+collapse+peace` is today's default game and
+  `command+collapse` is `--no-peace`'s), `rule.NAME=V` (a catalog rule), `const.NAME=V` (a constant
+  of `leaders/scripted.py`), `nonavy`, or any part of the naval `arms.py`. `--tokens` records each seat's briefing size, keyed by seat
   (nation and general id, or `adviser`), with the leader's YOUR ADVISER section, the paper it
   read, and both texts again with the question and paper at their limits (`spy_tokens` lists the
-  fields), since `tools/naval/baseline.py` keys by nation only. It changes no game.
+  fields), since `tools/naval/baseline.py` keys by nation only; phase 7 adds each leader's ENDINGS
+  block and the lapse lines it read (`common.endings_chars`, `common.lapse_lines`). It changes no game.
 
 - `metrics.py` gives the naval metrics plus a `cmd` key: generals appointed and retired, the turns
   each served, unpaid general-turns, upkeep as a share of income, general-turns under Attack and
   Hold, unit orders by generals and by leaders, battles with a general's unit, the share of units
   under generals, generals and fronts per nation-turn, and overruled events; and an `adv` key
   (stage B): advisers appointed, dismissed and questions changed, adviser-turns called and unpaid,
-  the papers' lengths, adviser misses, rejections and upkeep. Its docstring lists every field.
+  the papers' lengths, adviser misses, rejections and upkeep; and an `end` key (phase 7 stage A):
+  offers by kind and strategy, lapses, clocks, the quiet count, and the regions each side held and
+  the captures after every turn (the trajectory `tools/endings/ends.py` projects). The outcome's
+  `by` and `by_strat` are the naval metrics'. Its docstring lists every field.
 
-- `table.py NAME... [--full]` prints the arms side by side (the adviser rows start with `ADV`);
-  `--pairs` gives decided games by leader pair; `table.py BASE NAME... --paired` compares game by
+- `table.py NAME... [--full]` prints the arms side by side (the adviser rows start with `ADV`; the
+  outcome row counts every type, phase 7's collapse, surrender, peace and mutual collapse among them,
+  with the turns played; the `END` rows, for an arm with collapse or peace in play, give each type's
+  first and median turn, the offers, lapses and clocks); `--pairs` gives decided games and the
+  outcome types by leader pair; `table.py BASE NAME... --paired` compares game by
   game: decided games (McNemar's z), then paired z values of the length, the captures and the turn
   of decision. `table.py BASE NAME... --same` lists the games whose measurements differ in anything
   but the adviser's own: free advisers against the stage A arm must print `differ: 0` (contracts
   17.29, fixed point 3).
 
-- `det.py ARM SEEDS [--resume=SEED:A:B:K,...]` plays the 9 pairs twice in fresh processes under two
+- `det.py ARM SEEDS [--resume=SEED:A:B:K,...]` (phase 7: `+collapse` and `+peace` too; an arm
+  without them resumes with `--no-collapse` / `--no-peace`, as play.py plays it) plays the 9 pairs twice in fresh processes under two
   `PYTHONHASHSEED` values and compares every turn file, and with `--resume` interrupts a game after
   turn K, resumes it in a fresh process and compares it with the game played straight through.
   `command` and `paid` seat advisers, as the command line does; `+noadviser` resumes through the
@@ -85,7 +99,9 @@ by hand; nothing is imported by the game or the tests.
   NAME... [--base=BASE]` measures whole games played with `--tokens`: the leader's loop need as
   contracts 17.31 counts it (static, situation, tools, 64 for the template, the 1,024-token reply
   and 2,048 of headroom), its largest, the nation-turns past 16,384 and within 1,000 of it; with
-  `--base`, what each seat-turn needs more than the same seat-turn of BASE; the YOUR ADVISER section,
+  `--base`, what each seat-turn needs more than the same seat-turn of BASE; with collapse or peace in
+  play (lines played since phase 7), the nation-turns with an ENDINGS block, its largest and the lapse
+  lines (contracts 18.14's second table); the YOUR ADVISER section,
   the papers, the need with question and paper at their limits; the adviser's prompt and the
   Ollama context its call would pick (8,192 / 16,384 / 32,768) with a 1,536-token reply and with
   the 4,000 cap; and the generals' prompts.

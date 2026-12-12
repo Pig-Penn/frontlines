@@ -18,7 +18,10 @@ SEEDS (default 1-60): turn 1 of the default game (30 regions, every rule on, 191
   - every leader nation-turn's loop need: static + situation + tool definitions + 64 template +
     1,024 reply + 2,048 headroom (local.DEFAULT_LOOP_OUTPUT_TOKENS, LOOP_HEADROOM_TOKENS), the
     need as contracts 17.31 counts it; the largest, its game and turn, how many pass 16,384 and how
-    many are within 1,000 of it;
+    many are within 1,000 of it; and (phase 7, contracts 18.14's second table) the nation-turns
+    whose situation has an ENDINGS block, the largest block in tokens (its heading and blank line
+    included) and the lapse lines the leaders read (the lines play.py wrote before
+    phase 7 have neither, and print nothing);
   - with --base=BASE (an arm on the same seeds, e.g. the stage A arm): what each leader seat-turn
     needs more than the same seat-turn of BASE (paired by game, turn and nation; with free
     scripted advisers the games are the same, otherwise only roughly);
@@ -186,6 +189,7 @@ def games(names, base=None):
             for row in m["tok"]:
                 turn, nat, gid, sc, uc, tc, nu, nd = row[:8]
                 sec, lim, paper = (row[8:11] if len(row) > 8 else (0, 0, 0))
+                end_chars, lapses = (row[11:13] if len(row) > 12 else (None, None))
                 if gid == "adviser":
                     adv.append((chars_tok(sc + uc) + TEMPLATE_TOKENS, chars_tok(sc), chars_tok(uc),
                                 chars_tok(sc + lim) + TEMPLATE_TOKENS, paper, g, turn, nat))
@@ -195,7 +199,8 @@ def games(names, base=None):
                     need = chars_tok(sc + uc + tc) + LOOP
                     need_lim = chars_tok(sc + uc - sec + lim + tc) + LOOP
                     lead.append((need, chars_tok(sc), chars_tok(uc), chars_tok(tc), nu, nd, g, turn, nat,
-                                 chars_tok(sec), chars_tok(lim), paper, need_lim))
+                                 chars_tok(sec), chars_tok(lim), paper, need_lim,
+                                 None if end_chars is None else chars_tok(end_chars), lapses))
         if not lead:
             print(f"{name}: no token records (play.py --tokens)"); continue
         lead.sort(); top = lead[-1]
@@ -210,6 +215,13 @@ def games(names, base=None):
               f"{sum(x[0] > LIMIT for x in lead)}); within 1,000 of it: {sum(x[0] + T > LIMIT - 1000 for x in lead)}")
         print(f"  leader situation: median {sit[len(sit) // 2]}, largest {sit[-1]}; static "
               f"{min(x[1] for x in lead)} to {max(x[1] for x in lead)}; tools {min(x[3] for x in lead)} to {max(x[3] for x in lead)}")
+        ends = [x for x in lead if x[13] is not None]
+        if ends:
+            blocks = [x for x in ends if x[13]]
+            big = max(blocks, key=lambda x: x[13]) if blocks else None
+            print(f"  ENDINGS (phase 7): {len(blocks)} of {len(ends)} nation-turns with the block; largest "
+                  + (f"{big[13]} tokens ({big[6]} turn {big[7]} {big[8]})" if big else "-")
+                  + f"; lapse lines {sum(x[14] for x in ends)}")
         if base_need is not None:
             added = sorted(x[0] - base_need[(x[6], x[7], x[8])] for x in lead if (x[6], x[7], x[8]) in base_need)
             if added:

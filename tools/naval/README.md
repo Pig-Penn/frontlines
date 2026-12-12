@@ -46,8 +46,13 @@ Development scripts, not part of the game. They use the scripted leaders only, s
   random stream, without its shells, before the real battle), how often the shells changed the
   result; ships built by type; naval levels and the turn each was first reached; assault landings
   made at naval level 3. `table.py N...` prints them under stage A's rows; `table.py N... --pairs`
-  prints decided games and the median turn of decision by leader pair; `table.py BASE N... --paired`
+  prints decided games, the median turn of decision and the games by outcome type by leader pair; `table.py BASE N... --paired`
   compares decided games game by game (McNemar's z).
+- **Outcomes** (phase 7, contracts 18.5): each line keeps the outcome's `type`, `winner` and, for
+  `collapse`, `mutual_collapse`, `peace` and `surrender`, `by` (with `by_strat`); `capital` (how the
+  capital fell) is measured only for a `capital_capture`. `table.py`'s summary counts every type
+  (`outcomes cap/coll/surr/peace/mcap/mcoll/era`, `TYPES`) with the turns played and the median end
+  of all games; lines written before phase 7 read as before (no `by`).
 - `batch.py SCRATCH [--rev=REV] [--only=NAME,...]` runs the whole stage B playtest in one command,
   from the project root: it copies these scripts to `SCRATCH`, the package (the working tree's, or
   commit `REV`'s) to `SCRATCH/pkg`, plays every job in its `JOBS` list and writes `SCRATCH/report.txt`.

@@ -7101,3 +7101,12 @@ Shorter wars more than pay for the new text: crossings fall from 994 to 69
 3. A surrender and a peace standing with both nations sending `accept` is a surrender by the nation that offered it: 18.3 rule 1 is judged first. Now tested.
 4. `test_endings_a1`'s generated-map test is renamed for what it checks (clocks and counts in step over three turns; the whole games are A4's and A7's).
 5. Left as they are: PEACE says "(from turn 10)" even in a game shorter than 10 turns, where `offer_peace` can never be valid (only short development games; the rejection names the turn); and the viewer's offer mark shows an offer made on the turn a game ended at step 6, which 18.11 pins.
+
+**A7 (playtest tooling and the stage A playtest):**
+
+1. Fixed point 7 holds exactly: the three arms of the wide set give 18.12's table, outcome by outcome and turn by turn; the control arm's trajectories equal the planning's in all 1,080 games, and `tools/endings/ends.py project`, an independent re-implementation of 18.3, 18.5 and 18.10, finds no game that differs from play. The median end with both on is 21 for decided games and 23 over all games; 18.12 is worded so now.
+2. Fixed point 5: 0 rejected orders and 0 misses from every seat in all three wide arms.
+3. The loop need in play matches 18.14's table except the default arm: 63 nation-turns over 16,384 (18.14: 69) and a largest of 17,105 (18.14: 17,115). The built game adds exactly 225 or 226 tokens a turn plus the ENDINGS block; the planning estimate was about 10 tokens high on block turns. The games are identical.
+4. The phase 6 arms (`command`, `paid`, `nocommand`) stay phase 6's game; phase 7 is the `+collapse` and `+peace` patches of `tools/command/play.py`, so earlier reproductions are unchanged. `det.py` resumes an arm with `--no-collapse` / `--no-peace` unless the arm has those patches.
+5. Offer counts count offers that stood: an offer agreed in its own turn writes no event.
+6. `tools/endings/stagea_baseline.json` is the default game at this commit, recorded twice, byte-identical; it is the fixed point of `--no-designs` in stage B.

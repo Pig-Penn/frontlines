@@ -1,4 +1,4 @@
-"""Shared by the command playtest scripts (phase 6 stage A).
+"""Shared by the command playtest scripts (phase 6 stage A; phase 7 adds the ENDINGS measures).
 
 The scripts run from a scratch folder that holds them, copies of three naval tools and the frozen
 package in ``pkg/`` (``batch.py`` makes one): ``naval_metrics.py``, ``naval_table.py`` and
@@ -44,3 +44,23 @@ def seeds_of(s):
         x, _, y = p.partition("-")
         out += range(int(x), int(y or x) + 1)
     return out
+
+
+# Phase 7 stage A (contracts 18.7, 18.14): what play.py --tokens measures of a leader's situation.
+LAPSED = (" offer of peace lapsed", " offer to surrender lapsed")
+
+
+def endings_chars(text):
+    """The ENDINGS block's characters, its heading and the blank line after it included, as
+    tests/test_endings_briefing_budget.endings_tokens counts them before dividing; 0 without one."""
+    lines = text.split("\n")
+    if "ENDINGS" not in lines:
+        return 0
+    start = lines.index("ENDINGS")
+    end = lines.index("", start) if "" in lines[start:] else len(lines) - 1
+    return len("\n".join(lines[start:end + 1]) + "\n")
+
+
+def lapse_lines(text):
+    """The lines of a situation text that report a lapsed offer (briefing._event_line's wordings)."""
+    return sum(any(w in line for w in LAPSED) for line in text.split("\n"))

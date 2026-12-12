@@ -11,12 +11,16 @@ ARM is one of
   paid        --command-cost all: the same, every general and adviser pays upkeep
 optionally joined with '+' to patches: noadviser (--a-adviser none --b-adviser none: no adviser
 seat, so command+noadviser and paid+noadviser are the stage A game's two arms, contracts 17.29),
+collapse and peace (phase 7's two settings, contracts 18.1; without them a game is phase 6's, as
+with --no-collapse --no-peace, so command+collapse+peace is today's default game, collapse alone
+--no-peace's),
 rule.NAME=V (a catalog rule, e.g. rule.general_upkeep=8 or rule.adviser_upkeep=0), const.NAME=V
 (a constant of leaders/scripted.py, e.g. const.STAFF_MIN_UNITS=3), nonavy, and any part
 tools/naval/arms.py knows (date=1935, regions=34, nofog, notech, ...).
 
 --tokens records every seat's briefing size into the line's ``tok`` key, one entry a seat-turn
-(spy_tokens has the fields); tokens.py --games reads it.
+(spy_tokens has the fields, the ENDINGS block and the lapse lines among them); tokens.py --games
+reads it.
 --keep writes the runs to runs/ARM/ and keeps them (det.py uses it); otherwise turn files are kept
 in memory only. A game that raises gives a line with "error" (its traceback) instead of
 measurements."""
@@ -47,10 +51,12 @@ def setup_arm(arm):
     cfg["paid"] = parts[0] == "paid"
     cfg["navy"] = True
     cfg["adviser"] = cfg["command"]
+    cfg["collapse"] = cfg["peace"] = False
     for part in parts[1:]:
         k, _, v = part.partition("=")
         if part == "nonavy": cfg["navy"] = False
         elif part == "noadviser": cfg["adviser"] = False
+        elif part in ("collapse", "peace"): cfg[part] = True
         elif k.startswith("rule."):
             edits.append(lambda c, k=k[5:], v=float(v): c["rules"].__setitem__(k, int(v) if v == int(v) else v))
         elif k.startswith("const."):
@@ -99,7 +105,10 @@ def spy_tokens():
        lim: a leader's section with a question of question_max_chars and a paper of
             paper_max_chars (the longer question line, paying as the game pays; = sec while the
             nation has no adviser), an adviser's situation in characters with the same two,
-       paper: characters of the last paper the seat's situation shows (0 none)]"""
+       paper: characters of the last paper the seat's situation shows (0 none),
+       endings: the ENDINGS block's characters, its heading and the blank line after it included,
+                as tests/test_endings_briefing_budget.py counts it (0 when there is none),
+       lapses: the lines of the situation that report a peace_lapsed event (contracts 18.7)]"""
     from dataclasses import replace
     from frontlines import briefing as B
     from frontlines.leaders import scripted
@@ -136,7 +145,8 @@ def spy_tokens():
             sec = lim = len("\n".join(B._adviser_lines(static, None))) + 1
         TOK.append([br.turn, self.nation_id, gid, len(br.static_text()), len(sit_text),
                     tools, len(br.situation.get("my_units") or []),
-                    sum(not u.get("general") for u in br.situation.get("my_units") or []), sec, lim, paper])
+                    sum(not u.get("general") for u in br.situation.get("my_units") or []), sec, lim, paper,
+                    common.endings_chars(sit_text), common.lapse_lines(sit_text)])
         return orig(self, br, deadline_s)
     scripted.ScriptedLeader.take_turn = take_turn
     scripted._spied = True
@@ -175,7 +185,8 @@ def play_one(job):
                   months_per_turn=1, command=cfg["command"], command_nations=staff,
                   command_paid=staff if cfg["paid"] else (),
                   adviser_nations=staff if cfg["adviser"] else (),
-                  adviser_paid=staff if cfg["adviser"] and cfg["paid"] else ())
+                  adviser_paid=staff if cfg["adviser"] and cfg["paid"] else (),
+                  collapse=cfg["collapse"], peace=cfg["peace"])
     root = HERE / ("runs" if keep else "tmp") / arm.replace("=", "").replace("+", "_")
     rid = f"s{seed}-{a}-{b}"
     if (root / rid).exists(): shutil.rmtree(root / rid)

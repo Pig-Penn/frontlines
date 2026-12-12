@@ -9,6 +9,12 @@ and writes SCRATCH/report.txt: the tables, the paired comparisons and the token 
 --prepare only copies; --report only writes report.txt from the jobs already played (no copy, no
 play). Every job is played again from clean.
 
+--stage=e is phase 7 stage A's (contracts 18.12 fixed point 7, 18.14, A7): the default game of phase 6
+(`command`, both endings off, the control), with collapse (`command+collapse`, as --no-peace) and
+with both (`command+collapse+peace`, today's default), every job with --tokens (the leader's loop
+need in play), and tools/endings/ends.py's projection of the control's games compared game by game
+with each arm (ends.py is copied too).
+
 --stage=b (the default) is stage B's playtest (contracts 17.30, B8): four arms, each on the plan's
 seeds and the wide set: the stage A game (advisers none, the control), the default game (free
 scripted advisers), paid (--command-cost all: generals and advisers pay) and paid with advisers
@@ -37,14 +43,23 @@ STAGES = {
           "same": [("stagea", "advisers")],
           "tokens": [("stagea", None), ("advisers", "stagea"), ("stagea_paid", None),
                      ("advisers_paid", "stagea_paid")]},
+    # Phase 7 stage A (contracts 18.12 fixed point 7, 18.14): the control is phase 6's game; the
+    # wide jobs carry --tokens too, for the leader's loop need in play; ``project`` compares each
+    # arm with the control's games worked out under its rules (ends.py project ... --against).
+    "e": {"arms": [("phase6", "command"), ("collapse", "command+collapse"), ("endings", "command+collapse+peace")],
+          "paired": [("phase6", "collapse"), ("collapse", "endings"), ("phase6", "endings")],
+          "same": [], "tokens": [("phase6", None), ("collapse", None), ("endings", None)],
+          "wide_tokens": True,
+          "project": [("phase6", "collapse", ["--no-peace"]), ("phase6", "endings", [])]},
 }
 
 
 def jobs_of(stage):
     """name, arm, seeds, extra flags: the plan's seeds (with tokens), then the wide set."""
     arms = STAGES[stage]["arms"]
+    wide = ["--tokens"] if STAGES[stage].get("wide_tokens") else []
     return ([(f"plan_{n}", arm, PLAN, ["--tokens"]) for n, arm in arms] +
-            [(f"wide_{n}", arm, WIDE, []) for n, arm in arms])
+            [(f"wide_{n}", arm, WIDE, wide) for n, arm in arms])
 
 
 JOBS = jobs_of("b")
@@ -62,6 +77,7 @@ def prepare(scratch: Path, rev=None):
         shutil.copy2(f, scratch / f.name)
     for src, dst in NAVAL.items():
         shutil.copy2(here.parent / "naval" / src, scratch / dst)
+    shutil.copy2(here.parent / "endings" / "ends.py", scratch / "ends.py")
     pkg = scratch / "pkg" / "frontlines"
     if pkg.exists(): shutil.rmtree(pkg)
     if rev:
@@ -101,10 +117,15 @@ def tables(scratch: Path, have, stage="b"):
                 run("table.py", pre + base, pre + other, "--paired")
     names = [f"wide_{n}" for n in arms if f"wide_{n}" in have]
     if names: run("table.py", *names, "--pairs")
+    for pre in ("plan_", "wide_"):
+        for base, other, flags in S.get("project", []):
+            if pre + base in have and pre + other in have:
+                run("ends.py", "project", f"data/{pre}{base}.jsonl", *flags, f"--against=data/{pre}{other}.jsonl")
     run("tokens.py", "1-60")
-    for n, base in S["tokens"] or [(n, None) for n in arms]:
-        if f"plan_{n}" in have:
-            run("tokens.py", "--games", f"plan_{n}", *([f"--base=plan_{base}"] if base and f"plan_{base}" in have else []))
+    for pre in ("plan_", "wide_") if S.get("wide_tokens") else ("plan_",):
+        for n, base in S["tokens"] or [(n, None) for n in arms]:
+            if f"{pre}{n}" in have:
+                run("tokens.py", "--games", f"{pre}{n}", *([f"--base={pre}{base}"] if base and f"{pre}{base}" in have else []))
     return "".join(parts)
 
 
