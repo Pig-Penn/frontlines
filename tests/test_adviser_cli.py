@@ -5,8 +5,9 @@ the default deadline, the first printed line, the per-turn line and
 
 Claude and Ollama specs are played by stand-ins (``cli.make_leader`` is
 replaced), so no model, key or server is used; scripted ones are real.
-Scripted leaders appoint no adviser yet (part B5), so a game in which an
-adviser is asked has a stand-in leader that appoints one on turn 1.
+A scripted leader appoints its adviser on turn 1 (part B5); a game whose
+adviser is played by a stand-in has a stand-in leader that appoints one on
+turn 1.
 """
 
 from __future__ import annotations
@@ -113,9 +114,13 @@ def test_each_side_with_a_staff_has_an_adviser_on_its_own_spec_by_default(
     rules = run_dir.load_catalog().rules
     assert (rules["adviser_upkeep"], rules["paper_max_chars"], rules["question_max_chars"]) \
         == (4, 800, 160)
-    # Scripted leaders appoint no adviser yet: every played turn's entry is null.
+    # Scripted leaders appoint their advisers on turn 1 (part B5); each is
+    # asked from turn 2 and writes a paper.
     assert manifest["status"] == "finished"
-    assert all(record["advisers"] == {A: None, B: None} for record in records(run_dir))
+    first, *rest = records(run_dir)
+    assert first["advisers"] == {A: None, B: None} and rest
+    assert all(record["advisers"][n]["kind"] == "scripted" and record["advisers"][n]["paper"]
+               for record in rest for n in (A, B))
     assert "adviser scripted:aggressor  cost" in out
 
 
@@ -136,15 +141,28 @@ def test_both_advisers_none_is_the_stage_a_game(tmp_path, capsys, built, flags):
     assert all("advisers" not in record for record in records(none))
     assert built.count((A, AGGRESSOR)) == 4             # the leader and three generals
 
-    # With scripted seats and no adviser appointed, the default game's turn
-    # files are this game's once record.advisers is taken out (17.29, 3).
+    # With scripted seats and free advisers, the default game's turn files
+    # are this game's once the advisers are taken out (17.29, 3): each
+    # nation's adviser key, the adviser events, record.advisers and the
+    # advise items of record.orders.
     assert main(run_args(tmp_path / "default", "--quiet")) == 0
     default = RunDir(tmp_path / "default" / "game")
     for turn in range(manifest["latest_turn"] + 1):
         with_seat, without = default.read_turn(turn), none.read_turn(turn)
+        for nation in with_seat["state"]["nations"].values():
+            assert (nation.pop("adviser", None) is not None) == (turn > 0)
         if turn > 0:
-            assert with_seat["record"].pop("advisers") == {A: None, B: None}
-            for entry in list(with_seat["record"]["leaders"].values()) + \
+            record = with_seat["record"]
+            advisers = record.pop("advisers")
+            assert (advisers == {A: None, B: None}) == (turn == 1)
+            kept = [e for e in record["events"] if not e["type"].startswith("adviser_")]
+            assert len(kept) == len(record["events"]) - (2 if turn == 1 else 0)
+            record["events"] = kept
+            for orders in record["orders"].values():
+                items = [i for i in orders["command"] if i["action"] != "advise"]
+                assert len(items) == len(orders["command"]) - (turn == 1)
+                orders["command"] = items
+            for entry in list(record["leaders"].values()) + \
                     list(without["record"]["leaders"].values()):
                 entry.pop("latency_s")
         assert with_seat == without

@@ -352,6 +352,17 @@ general's orders.
   "stronger" test compares the units of his area. No rail forecast, no
   builds. His report is a canned sentence of what his own units do, cut to
   ``report_max_chars``.
+
+The adviser (phase 6 stage B, contracts 17.27). A leader with an adviser seat
+(its static has ``adviser``) adds one ``advise`` item with
+``SCRIPTED_QUESTION`` at the end of its ``command`` list while
+``situation["adviser"]`` is null, so it has an adviser from turn 1; it never
+changes the question and never dismisses him. Nothing else of its orders
+reads ``situation["adviser"]`` (its builds already spend its points less
+``situation["command"]["due"]``, which holds his upkeep), so the paper can
+never change a scripted game. A scripted adviser (``role`` ``"adviser"``)
+answers with ``adviser_paper``: a strength count in a fixed form, read from
+the situation only, the same for every strategy, with no random draw.
 """
 
 from __future__ import annotations
@@ -362,7 +373,14 @@ from collections import deque
 from dataclasses import dataclass
 
 from ..briefing import Briefing
-from ..model import general_sort_key, rng_for, ship_sort_key, unit_sort_key
+from ..command import clean_quoted
+from ..model import (
+    ADVISER_RULE_DEFAULTS,
+    general_sort_key,
+    rng_for,
+    ship_sort_key,
+    unit_sort_key,
+)
 from ..workspace import DEFAULT_DOC_MAX_CHARS, DEFAULT_DOC_MAX_COUNT
 from .base import LeaderResult
 
@@ -425,6 +443,10 @@ GENERAL_NAMES = (
     "Novak", "Ostrow", "Pell", "Quist", "Rask", "Sorel", "Thal", "Ulm",
     "Varga", "Wend", "Yorke", "Zell", "Albrecht", "Baird", "Corvin", "Dane",
 )
+
+# The adviser (phase 6 stage B, contracts 17.27): the one question a scripted
+# leader asks, on turn 1, and never changes.
+SCRIPTED_QUESTION = "How strong is each side on each front?"
 
 
 @dataclass(frozen=True)
@@ -539,6 +561,9 @@ class ScriptedLeader:
         self.seed = seed
 
     def take_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult:
+        if briefing.role == "adviser" or briefing.static.get("role") == "adviser":
+            # An adviser's turn (contracts 17.27): a paper, no orders, no draw.
+            return LeaderResult(orders={"paper": adviser_paper(briefing)})
         if briefing.static.get("role") == "general":
             # A general's turn (contracts 17.11): his briefing only, on his
             # leader's stream, so a probe he makes is the one it would make.
@@ -560,6 +585,75 @@ class ScriptedLeader:
         orders = _Planner(briefing, STYLES[self.strategy], self.strategy, rng, talk,
                           skip_recon=skip).plan()
         return LeaderResult(orders=orders, documents=documents)
+
+
+def adviser_paper(briefing: Briefing) -> str:
+    """The scripted adviser's paper (contracts 17.27): a strength count in a
+    fixed form, built from ``briefing.situation`` alone (the limit is the
+    ``paper_max_chars`` rule of the static), whatever the strategy and the
+    question::
+
+        Strength count, turn 12. Ours: 23 units [212.0], 14 regions. Enemy:
+        16 regions, 9 units seen [80.5]. Fronts: r10 3 [28.0] against 5
+        [44.0]; r11 2 [17.5] against 0? [0.0]; +2 more. Weakest: r11.
+
+    Front entries follow ``situation["front"]`` for as long as the whole paper
+    stays within the limit (as ``clean_quoted`` counts it); the rest are
+    counted. Weakest is over every entry: the lowest own strength less enemy
+    strength (rounded to one decimal, as the strengths are, so that equal
+    differences tie), ties to the lowest region id."""
+    sit = briefing.situation
+    me = briefing.nation_id
+    nations = sit.get("nations") or {}
+    enemy = next((nid for nid in sorted(nations) if nid != me), None)
+    ours = nations.get(me) or {}
+    theirs = nations.get(enemy) or {}
+    limit = (briefing.static.get("rules") or {}).get(
+        "paper_max_chars", ADVISER_RULE_DEFAULTS["paper_max_chars"])
+    seen_units = sit.get("enemy_units") or []
+    seen = " seen" if sit.get("fog") else ""
+    head = (f"Strength count, turn {sit.get('turn', briefing.turn)}. "
+            f"Ours: {ours.get('units') or 0} units [{_one(ours.get('strength'))}], "
+            f"{ours.get('regions') or 0} regions. "
+            f"Enemy: {theirs.get('regions') or 0} regions, {len(seen_units)} units{seen} "
+            f"[{_one(sum(u.get('strength') or 0 for u in seen_units))}].")
+    front = sit.get("front") or []
+    if not front:
+        return f"{head} Fronts: none."
+    entries = []
+    weakest = None
+    for entry in front:
+        faces = entry.get("faces") or []
+        enemy_ids = {uid for face in faces for uid in face.get("units") or ()}
+        enemy_strength = sum(face.get("strength") or 0 for face in faces)
+        unseen = "?" if any(not face.get("seen", True) for face in faces) else ""
+        own_strength = entry.get("strength") or 0
+        entries.append(f"{entry['region']} {len(entry.get('units') or ())} "
+                       f"[{_one(own_strength)}] against {len(enemy_ids)}{unseen} "
+                       f"[{_one(enemy_strength)}]")
+        key = (round(own_strength - enemy_strength, 1), _region_key(entry["region"]))
+        if weakest is None or key < weakest[0]:
+            weakest = (key, entry["region"])
+    tail = f" Weakest: {weakest[1]}."
+
+    def paper(shown: int) -> str:
+        parts = entries[:shown]
+        if shown < len(entries):
+            parts.append(f"+{len(entries) - shown} more")
+        return f"{head} Fronts: {'; '.join(parts)}.{tail}"
+
+    shown = 0
+    while shown < len(entries):
+        longer = paper(shown + 1)
+        if clean_quoted(longer, limit) != longer:
+            break
+        shown += 1
+    return paper(shown)
+
+
+def _one(value) -> str:
+    """A strength with one decimal."""
+    return f"{float(value or 0):.1f}"
 
 
 def _region_key(region_id: str) -> tuple[int, str]:
@@ -1078,6 +1172,11 @@ class _Planner:
             self._settle_rail()
         if self.staff:
             self.command_items = self._command_items()
+            if "adviser" in self.b.static and self.b.situation.get("adviser") is None:
+                # Stage B (17.27): an adviser from turn 1, the one question,
+                # last in the list; never changed, never dismissed.
+                self.command_items.append({"general": None, "action": "advise",
+                                           "unit_ids": [], "directive": SCRIPTED_QUESTION})
         builds = self._builds()
         if self.navy:
             builds += self._ship_builds()

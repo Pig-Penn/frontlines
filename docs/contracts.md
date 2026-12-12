@@ -6008,7 +6008,7 @@ anything of this stage, and give 0 rejections.
 <text>}`, a strength count in a fixed form, built from `situation` only:
 
 ```
-Strength count, turn 12. Ours: 23 units [212.0], 14 regions. Enemy: 16 regions, 9 units seen [80.5]. Fronts: r10 3 [28.0] against 5 [44.0]; r11 2 [17.5] against 0? [0.0]; +2 more. Weakest: r11.
+Strength count, turn 12. Ours: 23 units [212.0], 14 regions. Enemy: 16 regions, 9 units seen [80.5]. Fronts: r10 3 [28.0] against 5 [44.0]; r11 2 [17.5] against 0? [0.0]; +2 more. Weakest: r10.
 ```
 
 - `Ours`: the nation's `units`, `strength` and `regions` in
@@ -6331,3 +6331,12 @@ first lever is `paper_max_chars`.
 
 1. A nation has an adviser seat for the viewer if `settings.adviser_nations` or its manifest `adviser` spec says so, or a turn shows an adviser or a record for one. The block sits under the generals in the Staff panel (a panel of its own when the nation has no generals block); the enemy's view drops it with the rest of that nation's panel, and the five events go in the Command log category, filtered by nation.
 2. Question shows the state's current question; an "Answered" line shows the record's question when it differs or after a dismissal. On the turn he is dismissed his last paper still shows ("he answered before he went"). The log lines' wording is the viewer's own.
+
+**B5 (scripted leader and adviser):**
+
+1. The 17.27 example said "Weakest: r11", against its own rule (r10's 28.0 − 44.0 is lower); corrected to r10.
+2. Weakest compares own strength less enemy strength rounded to one decimal, as printed, so differences that print the same tie; ties go to the lowest region id (`_region_key`, r9 before r10). It is taken over every front, those left out by `+k more` too.
+3. Entries are added in front order while the paper with the next entry and the new `+k more` still passes `clean_quoted` unchanged; with none fitting the sentence is `Fronts: +<k> more.`. Plurals stay fixed ("1 units"), as the form has them.
+4. The scripted question is `SCRIPTED_QUESTION`, "How strong is each side on each front?". The `advise` item is the last command item, after the return-to-leader item, on the turn the leader's situation shows no adviser (turn 1 in play). The adviser makes no random draw and returns no documents.
+5. `tools/command/det.py`'s hash-seed half plays through `play.py`, which seats no adviser; B8 gives `play.py` adviser specs. Until then determinism with advisers was checked through the command line: the nine pairs on seeds 42 and 7, default and `--command-cost all`, under two `PYTHONHASHSEED` values, 0 of 1,405 turn files differ.
+6. Measured on the nine pairs, seeds 42 and 7, 60 turns: 1,352 papers, median 214 characters, longest 389; with `--command-cost all`, 138 unpaid adviser turns. 0 rejections from leaders, generals and advisers.
