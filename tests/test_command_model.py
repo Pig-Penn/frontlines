@@ -11,6 +11,7 @@ import pytest
 
 from frontlines.mapgen import generate_map
 from frontlines.model import (
+    ADVISER_RULE_DEFAULTS,
     COMMAND_RULE_DEFAULTS,
     Catalog,
     GameState,
@@ -136,7 +137,8 @@ def test_command_off_strips_the_command_rules_to_the_naval_catalog():
 
 
 def test_command_on_keeps_them_and_strips_tech_and_navy_independently():
-    on = replace(EVERYTHING, command=True, command_nations=(A,))
+    # With an adviser seat too, so the stage B rules stay as well (17.17).
+    on = replace(EVERYTHING, command=True, command_nations=(A,), adviser_nations=(A,))
     assert FULL.for_settings(on) is FULL
     tech_off = FULL.for_settings(replace(on, tech=False))
     assert all(key in tech_off.rules for key in COMMAND_RULE_DEFAULTS)
@@ -153,7 +155,7 @@ def test_the_naval_fixture_is_the_catalog_before_this_stage():
     data = json.loads(NAVAL)
     assert not set(COMMAND_RULE_DEFAULTS) & set(data["rules"])
     shipped = FULL.to_dict()
-    for key in COMMAND_RULE_DEFAULTS:
+    for key in (*COMMAND_RULE_DEFAULTS, *ADVISER_RULE_DEFAULTS):
         del shipped["rules"][key]
     assert shipped == data
 

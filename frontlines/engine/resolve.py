@@ -198,6 +198,21 @@ is true; with it off no command code runs and every step is exactly as before:
   not made; a later item of the same list that names that general by name is
   skipped. Any other item naming a general the nation does not have raises.
 - Retirement follows the research step and comes before the victory check.
+
+The standing adviser (phase 6 stage B, contracts 17.23):
+
+- A nation without an adviser seat must have no adviser (``ValueError``).
+- ``due`` (``command.upkeep``) holds the adviser's share; ``adviser_called``
+  and ``adviser_upkeep`` are read on the input state too. Upkeep no longer
+  returns early for a nation whose generals are free: the generals' half
+  (``command_upkeep`` with their share, ``general_unpaid``) is written only
+  when they pay, and the adviser's half (``adviser_upkeep`` or
+  ``adviser_unpaid``) only when the nation had an adviser at the start of
+  the turn, he pays and his rule is above 0.
+- ``advise`` and ``dismiss_adviser`` items are applied among the other
+  command items, in order (``adviser_appointed``, ``question_set``,
+  ``adviser_dismissed``). An adviser is never retired. The paper never
+  reaches the engine.
 """
 
 from __future__ import annotations
@@ -206,7 +221,11 @@ import copy
 from dataclasses import dataclass
 
 from frontlines.command import (
+    adviser_called,
+    adviser_pays,
+    adviser_upkeep,
     find_general,
+    has_adviser_seat,
     has_staff,
     payable,
     pays_upkeep,
@@ -217,6 +236,7 @@ from frontlines.command import (
 from frontlines.engine.movement import run_movement_phase
 from frontlines.engine.naval_phase import run_naval_phase
 from frontlines.model import (
+    Adviser,
     TechState,
     BuildItem,
     Catalog,
@@ -337,6 +357,10 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
             raise ValueError(
                 f"the settings give '{nation_id}' {'a' if staff else 'no'} staff but the "
                 f"state says otherwise")
+        if (state.nations[nation_id].adviser is not None
+                and not has_adviser_seat(settings, nation_id)):
+            raise ValueError(
+                f"'{nation_id}' has an adviser but no adviser seat in the settings")
     general_orders = general_orders or {}
     if general_orders and not command_on:
         raise ValueError("general orders were given in a game without command")
@@ -344,10 +368,14 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
     # input state, before anything is applied.
     called: dict[str, list[str]] = {}
     due: dict[str, int] = {}
+    advised: dict[str, bool] = {}           # stage B (17.23): the adviser is called
+    adviser_due: dict[str, int] = {}        # and his share of ``due``
     if command_on:
         for nation_id in sorted(state.nations):
             called[nation_id] = payable(state, catalog, settings, nation_id)
             due[nation_id] = upkeep(state, catalog, settings, nation_id)
+            advised[nation_id] = adviser_called(state, catalog, settings, nation_id)
+            adviser_due[nation_id] = adviser_upkeep(state, catalog, settings, nation_id)
     for nation_id in sorted(general_orders):
         if nation_id not in state.nations:
             raise ValueError(f"general orders given for unknown nation '{nation_id}'")
@@ -381,7 +409,8 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
     command = None
     if command_on:
         command = {"called": called, "due": due, "orders": general_orders,
-                   "turn": state.turn + 1}
+                   "turn": state.turn + 1, "advised": advised,
+                   "adviser_due": adviser_due}
     landings = _apply_orders(new, game_map, catalog, settings, orders, events,  # step 1
                              resources, start_cut, tech_on, seen=state, command=command)
     if economy:
@@ -478,7 +507,8 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                   command: dict | None = None) -> dict[str, Landing]:
     """Step 1. ``seen`` is the input state, the one the leaders saw; with navy
     in play ports and landings are judged on it. ``command`` (command in
-    play): ``{"called", "due", "orders", "turn"}``. Returns every nation's
+    play): ``{"called", "due", "orders", "turn", "advised", "adviser_due"}``.
+    Returns every nation's
     landings together, as ``run_naval_phase`` takes them."""
     seen = seen if seen is not None else state
     landings: dict[str, Landing] = {}
@@ -489,8 +519,10 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
         staffed = command is not None and has_staff(settings, nation_id)
         if staffed:
             # Command (17.7 step 1): upkeep, then the generals' orders.
-            _pay_upkeep(state, seen, settings, nation_id, command["called"][nation_id],
-                        command["due"][nation_id], events)
+            _pay_upkeep(state, seen, catalog, settings, nation_id,
+                        command["called"][nation_id], command["due"][nation_id],
+                        command["advised"][nation_id], command["adviser_due"][nation_id],
+                        events)
             _apply_general_orders(state, seen, game_map, nation_id, valid,
                                   command["orders"].get(nation_id, {}), bombed_dead, events)
         elif valid is not None and valid.command:
@@ -534,7 +566,7 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
         # Command items (17.7 step 1.3), in the order given.
         if staffed:
             _apply_command(state, catalog, nation_id, valid.command, bombed_dead, events,
-                           command["turn"])
+                           command["turn"], seat=has_adviser_seat(settings, nation_id))
 
         # Fleet orders and landings (naval step, contracts 15.6).
         _apply_fleet(state, game_map, nation_id, valid.fleet, events)
@@ -619,14 +651,17 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
     return landings
 
 
-def _pay_upkeep(state: GameState, seen: GameState, settings: Settings, nation_id: str,
-                called: list[str], due: int, events: list[dict]) -> None:
-    """Upkeep (17.7 step 1.1): ``due`` comes off the points, with a
-    ``command_upkeep`` event when above 0, then one ``general_unpaid`` per
-    general with units who is not called, in id order. Nothing for a nation
-    that does not pay."""
-    if not pays_upkeep(settings, nation_id):
-        return
+def _pay_upkeep(state: GameState, seen: GameState, catalog: Catalog, settings: Settings,
+                nation_id: str, called: list[str], due: int, advised: bool,
+                adviser_due: int, events: list[dict]) -> None:
+    """Upkeep (17.7 step 1.1, 17.23 step 2): ``due``, the whole staff's,
+    comes off the points. For a nation whose generals pay: a
+    ``command_upkeep`` event with their share when above 0, then one
+    ``general_unpaid`` per general with units who is not called, in id order.
+    Then, for a nation that had an adviser at the start of the turn, whose
+    adviser pays and whose ``adviser_upkeep`` rule is above 0: an
+    ``adviser_upkeep`` event when he is called, ``adviser_unpaid`` when not.
+    The two halves are independent."""
     nation = state.nations[nation_id]
     if due > 0:
         if due > nation.production_points:
@@ -634,12 +669,23 @@ def _pay_upkeep(state: GameState, seen: GameState, settings: Settings, nation_id
                 f"'{nation_id}' cannot pay {due} upkeep: it has "
                 f"{nation.production_points} production points")
         nation.production_points -= due
-        events.append({"type": "command_upkeep", "nation": nation_id,
-                       "generals": list(called), "cost": due})
-    for general_id in sorted(seen.nations[nation_id].generals or {}, key=general_sort_key):
-        if general_id not in called and general_units(seen, nation_id, general_id):
-            events.append({"type": "general_unpaid", "nation": nation_id,
-                           "general": general_id})
+    if pays_upkeep(settings, nation_id):
+        generals_due = due - adviser_due
+        if generals_due > 0:
+            events.append({"type": "command_upkeep", "nation": nation_id,
+                           "generals": list(called), "cost": generals_due})
+        for general_id in sorted(seen.nations[nation_id].generals or {},
+                                 key=general_sort_key):
+            if general_id not in called and general_units(seen, nation_id, general_id):
+                events.append({"type": "general_unpaid", "nation": nation_id,
+                               "general": general_id})
+    if (seen.nations[nation_id].adviser is not None and adviser_pays(settings, nation_id)
+            and int(catalog.rule("adviser_upkeep")) > 0):
+        if advised:
+            events.append({"type": "adviser_upkeep", "nation": nation_id,
+                           "cost": adviser_due})
+        else:
+            events.append({"type": "adviser_unpaid", "nation": nation_id})
 
 
 def _apply_general_orders(state: GameState, seen: GameState, game_map: GameMap,
@@ -719,8 +765,9 @@ def _command_units(state: GameState, nation_id: str, unit_ids: list[str],
 
 def _apply_command(state: GameState, catalog: Catalog, nation_id: str,
                    items: list[CommandItem], bombed_dead: set[str],
-                   events: list[dict], turn: int) -> None:
-    """The leader's command items (17.7 step 1.3), in the order given."""
+                   events: list[dict], turn: int, seat: bool = False) -> None:
+    """The leader's command items (17.7 step 1.3), in the order given; with an
+    adviser ``seat`` also ``advise`` and ``dismiss_adviser`` (17.23 step 3)."""
     nation = state.nations[nation_id]
     generals = nation.generals
     most = int(catalog.rule("command_max_generals"))
@@ -792,6 +839,30 @@ def _apply_command(state: GameState, catalog: Catalog, nation_id: str,
             if changed:
                 events.append({"type": "general_assigned", "nation": nation_id,
                                "general": None, "units": changed})
+        elif item.action in ("advise", "dismiss_adviser"):
+            if not seat:
+                raise ValueError(
+                    f"'{nation_id}' gave an {item.action} item but has no adviser seat")
+            if item.action == "dismiss_adviser":
+                if nation.adviser is None:
+                    raise ValueError(f"'{nation_id}' has no adviser to dismiss")
+                nation.adviser = None
+                events.append({"type": "adviser_dismissed", "nation": nation_id})
+            elif nation.adviser is None:
+                if not isinstance(item.directive, str) or not item.directive:
+                    raise ValueError(f"'{nation_id}' appoints an adviser with no question")
+                nation.adviser = Adviser(question=item.directive, appointed_turn=turn,
+                                         question_turn=turn)
+                events.append({"type": "adviser_appointed", "nation": nation_id,
+                               "question": item.directive})
+            elif item.directive is not None:
+                if not isinstance(item.directive, str) or not item.directive:
+                    raise ValueError(f"an empty question for the adviser of '{nation_id}'")
+                if item.directive != nation.adviser.question:
+                    nation.adviser.question = item.directive
+                    nation.adviser.question_turn = turn
+                    events.append({"type": "question_set", "nation": nation_id,
+                                   "question": item.directive})
         else:
             raise ValueError(f"unknown command action {item.action!r} for '{nation_id}'")
 

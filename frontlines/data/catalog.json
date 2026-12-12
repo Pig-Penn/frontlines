@@ -37,6 +37,7 @@
  },
  "format": "frontlines.catalog",
  "rules": {
+  "adviser_upkeep": 4,
   "battle_rounds": 4,
   "bomb_cost": 15,
   "bomb_range": 3,
@@ -57,6 +58,8 @@
   "manpower_default_city": 2,
   "memory_turns": 6,
   "own_region_path_cost": 1,
+  "paper_max_chars": 800,
+  "question_max_chars": 160,
   "rail_moves_per_turn": 4,
   "random_spread": 0.15,
   "recon_cost": 8,

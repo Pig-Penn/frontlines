@@ -145,6 +145,21 @@ Phase 6 stage A (generals, contracts 17.4 to 17.6):
 - ``validate_general_orders`` checks a general's orders (17.5);
   ``GENERAL_ORDERS_JSON_SCHEMA`` is their schema and ``schema_for(static)`` the
   one place that turns a briefing's ``static`` into a schema (17.6).
+
+Phase 6 stage B (the standing adviser, contracts 17.20 to 17.22):
+
+- For a nation with an adviser seat a ``command`` item may also be
+  ``advise`` (the question in ``directive``; ``CommandItem`` action
+  ``advise``) or ``dismiss`` with ``"general": null`` (``dismiss_adviser``),
+  checked in order with the others, on whether the nation has an adviser
+  once the earlier items are applied. A nation without the seat keeps stage
+  A's actions and reasons.
+- The upkeep taken off before builds is ``command.upkeep``, which holds the
+  adviser's share.
+- ``validate_adviser_paper`` reads an adviser's reply; ``ADVISER_JSON_SCHEMA``
+  is its schema, which ``schema_for`` gives for ``role`` ``adviser``. A
+  leader's static with both ``command`` and ``adviser`` gets the ``command``
+  property with the three-value enum.
 """
 
 from __future__ import annotations
@@ -157,7 +172,9 @@ from dataclasses import dataclass, field, replace
 from .command import (
     check_general_name,
     clean_line,
+    clean_quoted,
     find_general,
+    has_adviser_seat,
     has_staff,
     upkeep as command_upkeep,
 )
@@ -235,6 +252,10 @@ class ValidOrders:
 class CommandItem:
     """One accepted item of a leader's ``command`` section (contracts 17.4)."""
     action: str                    # "appoint" | "assign" | "release" | "dismiss"
+                                   # | "advise" | "dismiss_adviser" (stage B, 17.20):
+                                   # advise: directive is the question, cleaned,
+                                   # or None to keep the standing one; name None,
+                                   # unit_ids []. dismiss_adviser: all defaults.
     name: str | None = None        # appoint: the new name, checked; assign and
                                    # dismiss: the general's name as stored, or
                                    # as appointed earlier in this list; release: None
@@ -517,18 +538,35 @@ GENERAL_ORDERS_JSON_SCHEMA: dict = {
     "additionalProperties": False,
 }
 
+# Stage B (contracts 17.20): the property for a nation with an adviser seat,
+# whose action enum also holds "advise".
+_ADVISER_COMMAND_PROPERTY: dict = copy.deepcopy(_COMMAND_PROPERTY)
+_ADVISER_COMMAND_PROPERTY["items"]["properties"]["action"]["enum"] = [
+    "assign", "dismiss", "advise"]
+
+# The adviser's reply (contracts 17.21): his paper and nothing else.
+ADVISER_JSON_SCHEMA: dict = {
+    "type": "object",
+    "properties": {"paper": {"type": "string",
+                             "description": "Your answer to your leader's question, read next turn."}},
+    "required": ["paper"],
+    "additionalProperties": False,
+}
+
 _COMMAND_SCHEMAS: dict[tuple, dict] = {}
 
 
-def _with_command(base: dict) -> dict:
+def _with_command(base: dict, adviser: bool = False) -> dict:
     """``base`` with the ``command`` property inserted directly before
-    ``message`` (before ``commentary`` without one) and required there."""
+    ``message`` (before ``commentary`` without one) and required there; with
+    ``adviser`` the property's action enum holds ``advise`` too (17.20)."""
     schema = copy.deepcopy(base)
     anchor = "message" if "message" in schema["properties"] else "commentary"
+    command = _ADVISER_COMMAND_PROPERTY if adviser else _COMMAND_PROPERTY
     properties = {}
     for key, prop in schema["properties"].items():
         if key == anchor:
-            properties["command"] = copy.deepcopy(_COMMAND_PROPERTY)
+            properties["command"] = copy.deepcopy(command)
         properties[key] = prop
     schema["properties"] = properties
     required = []
@@ -542,15 +580,18 @@ def _with_command(base: dict) -> dict:
 
 def schema_for(static: object) -> dict:
     """The JSON schema of what the reader of a briefing whose ``static`` dict
-    this is must send (contracts 17.6). A general's static gives
-    ``GENERAL_ORDERS_JSON_SCHEMA``; a leader's gives ``orders_schema`` for its
-    flags, with the ``command`` property when the static has ``command``.
-    Anything that is not a dict reads as a leader's static with every flag
-    off. Callers must not change the result."""
+    this is must send (contracts 17.6, 17.22). A general's static gives
+    ``GENERAL_ORDERS_JSON_SCHEMA``, an adviser's ``ADVISER_JSON_SCHEMA``; a
+    leader's gives ``orders_schema`` for its flags, with the ``command``
+    property when the static has ``command`` (its enum with ``advise`` when
+    it also has ``adviser``). Anything that is not a dict reads as a leader's
+    static with every flag off. Callers must not change the result."""
     if not isinstance(static, dict):
         return orders_schema(False)
     if static.get("role") == "general":
         return GENERAL_ORDERS_JSON_SCHEMA
+    if static.get("role") == "adviser":
+        return ADVISER_JSON_SCHEMA
     tech = static.get("tech")
     fields = tech.get("fields") if isinstance(tech, dict) else None
     tech_fields = (tuple(sorted(f for f in fields if isinstance(f, str)))
@@ -560,9 +601,10 @@ def schema_for(static: object) -> dict:
     base = orders_schema(*flags)
     if "command" not in static:
         return base
-    if flags not in _COMMAND_SCHEMAS:
-        _COMMAND_SCHEMAS[flags] = _with_command(base)
-    return _COMMAND_SCHEMAS[flags]
+    key = (flags, "adviser" in static)
+    if key not in _COMMAND_SCHEMAS:
+        _COMMAND_SCHEMAS[key] = _with_command(base, adviser=key[1])
+    return _COMMAND_SCHEMAS[key]
 
 
 # ---------------------------------------------------------------------------
@@ -1375,6 +1417,12 @@ def _check_command(state: GameState, catalog: Catalog, settings: Settings,
     most = int(catalog.rule("command_max_generals"))
     limit = int(catalog.rule("directive_max_chars"))
     fog = bool(settings.fog)
+    # Stage B (17.20): the adviser, for a nation with the seat, as the earlier
+    # items leave him.
+    seat = has_adviser_seat(settings, nation_id)
+    advised = seat and nation is not None and nation.adviser is not None
+    actions = ("assign", "dismiss", "advise") if seat else ("assign", "dismiss")
+    question_limit = int(catalog.rule("question_max_chars"))
 
     def lookup(ref: str) -> tuple[str | None, str] | None:
         known = {general_id: held[general_id] for general_id, _ in staff
@@ -1406,13 +1454,38 @@ def _check_command(state: GameState, catalog: Catalog, settings: Settings,
             return {"command": [{"general": _echo(general), "action": _echo(action),
                                  "unit_ids": _echo(ids), "directive": _echo(directive)}]}
 
-        if action not in ("assign", "dismiss"):
-            reject(narrowed(), f'action must be "assign" or "dismiss", got {_show(action)}')
+        if action not in actions:
+            if seat:
+                reject(narrowed(), 'action must be "assign", "dismiss" or "advise", '
+                                   f"got {_show(action)}")
+            else:
+                reject(narrowed(),
+                       f'action must be "assign" or "dismiss", got {_show(action)}')
+            continue
+        if action == "advise":
+            # general and unit_ids are not read (17.20).
+            if directive is not None and not isinstance(directive, str):
+                reject(narrowed(), f"directive must be a string or null, got {_kind(directive)}")
+                continue
+            question = (clean_quoted(directive, question_limit)
+                        if isinstance(directive, str) else "")
+            if not advised and not question:
+                reject(narrowed(), "a new adviser needs a question")
+                continue
+            advised = True
+            accepted.append(CommandItem("advise", directive=question or None))
             continue
         if general is not None and not (isinstance(general, str) and general):
             reject(narrowed(), f"general must be a general's name or null, got {_show(general)}")
             continue
         if action == "dismiss":
+            if general is None and seat:
+                if not advised:
+                    reject(narrowed(), "you have no adviser to dismiss")
+                    continue
+                advised = False
+                accepted.append(CommandItem("dismiss_adviser"))
+                continue
             if general is None:
                 reject(narrowed(), "dismiss needs a general's name")
                 continue
@@ -1478,6 +1551,39 @@ def _check_command(state: GameState, catalog: Catalog, settings: Settings,
         staff.append((None, name))
         accepted.append(CommandItem("appoint", name=name, unit_ids=ids, directive=cleaned))
     return accepted
+
+
+def validate_adviser_paper(catalog: Catalog, raw: object) -> tuple[str, list[dict]]:
+    """An adviser's reply (contracts 17.21): the paper as it is kept (``""``
+    when there is none) and the rejections. Never raises for anything a model
+    can send; takes no state and draws nothing."""
+    rejections: list[dict] = []
+
+    def reject(order: object, reason: str) -> None:
+        rejections.append({"order": order, "reason": reason})
+
+    if not isinstance(raw, dict):
+        reject({"reply": _echo(raw)}, "the reply must be a JSON object with the key paper, "
+                                      f"got {_kind(raw)}; nothing was kept")
+        return "", rejections
+    paper = raw.get("paper")
+    kept = ""
+    if paper is not None and not isinstance(paper, str):
+        reject({"paper": _echo(paper)}, f"paper must be a string, got {_kind(paper)}; "
+                                        "it was ignored")
+    elif isinstance(paper, str):
+        kept = clean_quoted(paper, int(catalog.rule("paper_max_chars")))
+    for key, value in raw.items():
+        if key == "paper":
+            continue
+        if value is None or value == "" or value == [] or value == {}:
+            continue
+        shown = key if isinstance(key, str) else _show(key)
+        if len(shown) > _SHOW_LIMIT:
+            shown = shown[:_SHOW_LIMIT] + "..."
+        reject({_echo(shown): _echo(value)},
+               f'an adviser sends only a paper; "{shown}" was ignored')
+    return kept, rejections
 
 
 def validate_general_orders(state: GameState, game_map: GameMap, catalog: Catalog,

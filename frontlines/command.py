@@ -23,6 +23,17 @@ Choices made where 17.3 leaves room:
 - ``clean_line`` removes the characters ``workspace.clean_text`` removes
   (control characters but newline and tab, lone surrogates), then folds every
   run of whitespace (``str.split``) into one space.
+
+Stage B (the standing adviser, contracts 17.19):
+
+- A nation **has an adviser seat** when it has a staff and its id is in
+  ``adviser_nations``; its **adviser pays** when it has the seat and its id is
+  in ``adviser_paid``.
+- ``clean_quoted`` is ``clean_line`` cut so that the text written as a JSON
+  string (each ``"`` and ``\\`` counted twice) is at most ``limit``.
+- ``adviser_called``: the generals are paid first, the adviser last, from the
+  points held at the start of the turn. ``upkeep`` now counts the whole staff:
+  the generals' share plus ``adviser_upkeep``.
 """
 
 from __future__ import annotations
@@ -57,6 +68,17 @@ def has_staff(settings: Settings, nation_id: str) -> bool:
 def pays_upkeep(settings: Settings, nation_id: str) -> bool:
     """Whether the nation's generals cost it upkeep each turn."""
     return has_staff(settings, nation_id) and nation_id in settings.command_paid
+
+
+def has_adviser_seat(settings: Settings, nation_id: str) -> bool:
+    """Whether the nation has an adviser seat (17.16): a staff, and the nation
+    named in ``adviser_nations``."""
+    return has_staff(settings, nation_id) and nation_id in settings.adviser_nations
+
+
+def adviser_pays(settings: Settings, nation_id: str) -> bool:
+    """Whether the nation's adviser costs it upkeep each turn."""
+    return has_adviser_seat(settings, nation_id) and nation_id in settings.adviser_paid
 
 
 # ---------------------------------------------------------------------------
@@ -105,6 +127,26 @@ def clean_line(text: object, limit: int) -> str:
     return folded[:max(0, limit)].strip()
 
 
+def clean_quoted(text: object, limit: int) -> str:
+    """A question or a paper as it is kept (17.19): ``clean_line`` without its
+    cut, then the longest prefix whose length, counting each ``"`` and each
+    ``\\`` twice, is at most ``limit``, then trimmed. ValueError if not a
+    string."""
+    if not isinstance(text, str):
+        raise ValueError("a question or a paper must be a string")
+    folded = clean_line(text, len(text))
+    budget = max(0, limit)
+    used = 0
+    end = 0
+    for ch in folded:
+        width = 2 if ch in '"\\' else 1
+        if used + width > budget:
+            break
+        used += width
+        end += 1
+    return folded[:end].strip()
+
+
 def find_general(generals: dict[str, General] | None, ref: str) -> str | None:
     """The id of the general that ``ref`` means, or None: ``ref`` trimmed is
     one of the ids, or equals one general's name ignoring case."""
@@ -149,13 +191,53 @@ def payable(state: GameState, catalog: Catalog, settings: Settings,
     return candidates[:max(0, nation.production_points) // cost]
 
 
-def upkeep(state: GameState, catalog: Catalog, settings: Settings,
-           nation_id: str) -> int:
-    """The points ``payable`` will cost the nation this turn."""
+def _generals_upkeep(state: GameState, catalog: Catalog, settings: Settings,
+                     nation_id: str) -> int:
+    """The points ``payable`` will cost the nation this turn (stage A's
+    ``upkeep``)."""
     if not pays_upkeep(settings, nation_id):
         return 0
     return len(payable(state, catalog, settings, nation_id)) * int(
         catalog.rule("general_upkeep"))
+
+
+def adviser_called(state: GameState, catalog: Catalog, settings: Settings,
+                   nation_id: str) -> bool:
+    """Whether the nation's adviser is asked (and, if he pays, charged) this
+    turn (17.19): he must exist; a free adviser, or one whose upkeep rule is
+    0, is always called; a paying one when the points held at the start of
+    the turn, less what the generals cost first, still cover his rule."""
+    if not has_adviser_seat(settings, nation_id):
+        return False
+    nation = state.nations.get(nation_id)
+    if nation is None or nation.adviser is None:
+        return False
+    cost = int(catalog.rule("adviser_upkeep"))
+    if not adviser_pays(settings, nation_id) or cost <= 0:
+        return True
+    left = max(0, nation.production_points) - _generals_upkeep(
+        state, catalog, settings, nation_id)
+    return left >= cost
+
+
+def adviser_upkeep(state: GameState, catalog: Catalog, settings: Settings,
+                   nation_id: str) -> int:
+    """The points the adviser will cost the nation this turn: the rule when
+    he pays and is called, else 0."""
+    if not adviser_pays(settings, nation_id):
+        return 0
+    if not adviser_called(state, catalog, settings, nation_id):
+        return 0
+    return int(catalog.rule("adviser_upkeep"))
+
+
+def upkeep(state: GameState, catalog: Catalog, settings: Settings,
+           nation_id: str) -> int:
+    """The points the whole staff will cost the nation this turn: what the
+    generals of ``payable`` cost when they pay, plus ``adviser_upkeep``
+    (17.19). For a nation without an adviser it is stage A's."""
+    return (_generals_upkeep(state, catalog, settings, nation_id)
+            + adviser_upkeep(state, catalog, settings, nation_id))
 
 
 # ---------------------------------------------------------------------------
