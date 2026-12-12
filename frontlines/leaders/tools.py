@@ -378,7 +378,10 @@ def _recover_design(value: object) -> object:
 def _recover_retire(value: object) -> object:
     """``retire_design`` in the shape ``validate_orders`` reads (contracts
     19.8), as ``peace`` is: a list of exactly one string as that string, a
-    string holding a JSON string as that string; anything else as it came."""
+    string holding a JSON string as that string, and an empty list as
+    ``"none"`` (as ``design`` reads ``[]``); anything else as it came."""
+    if isinstance(value, list) and not value:
+        return "none"
     return _recover_peace(value)
 
 

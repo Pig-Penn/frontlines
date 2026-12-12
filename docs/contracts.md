@@ -7866,3 +7866,11 @@ suite and fixed points 1 and 2 before it reports.
 2. The mark is a dot at 68% of the counter's width and 20% of its height (clear of the count badge), the counter colour mixed 70% toward white with a thin outline.
 3. The Designs list follows the Technology panel, by design number, in the truth view and the nation's own view; a view through the other nation's eyes hides it.
 4. The `designs` log category is shown by default, as `endings` is. A `design_*` event without a string `design` is skipped; a retire line takes the name from the known designs, else the id. A design whose base is missing from the catalog is still defined from its own fields, with the first-letter glyph.
+
+**B5 (review), and what was done with it.** No high finding.
+
+1. Medium: the leaders' rejections in two of B3's whole-game tests (`test_designs_scripted.py`, `test_designs_cli.py`) were never counted (a record's top-level `rejections` is `{nation: [...]}`, and the counter took only lists), the same defect B3 fixed in stage A's test. Both counters now count every seat, and a test checks the counter on a hand-made record. The games themselves are clean: 0 rejections over the plan's set.
+2. A design name may still read as another kind of id (`r01`, `g1`) or use letters outside ASCII that look like a type's (`ｔａｎｋ`): the code follows 19.4's table, which is narrower than 19.14 point 9's "not an id of any kind". 19.14 point 9 is read as the table: a name cannot be a design id or a unit or ship type id. No character that could break a prompt line passes (newlines, tabs, quotes other than `'`, controls are refused).
+3. The viewer's log showed the other nation's `design_made` lines in a nation's own view while its panel hid them; `designs` lines are now filtered by nation in that view, as `command` lines are.
+4. `retire_design: []` is now recovered as `"none"` by the tools, as `design` reads `[]`.
+5. Left as they are: the DESIGNS part does not state the name rules (24 characters, letters first, the characters allowed): budget 1 has 3 tokens of room, and a rejected design costs no fee, so a model learns them from the reason. Two B1 tests are weaker than their names (designs off checks the keys are absent; stage A identity is checked by the fixed points and B2's digest), and determinism under a second hash seed is fixed point 6's test.

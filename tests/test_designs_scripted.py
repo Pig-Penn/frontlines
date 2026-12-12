@@ -298,13 +298,30 @@ def test_a_general_reads_his_situations_designs(caught):
 # Whole games (they read B2's briefing)
 # ---------------------------------------------------------------------------
 
+def _count(v) -> int:
+    # a seat's ``rejections`` is a list; the leaders' is ``{nation: [...]}``
+    if isinstance(v, list):
+        return len(v)
+    if isinstance(v, dict):
+        return sum(len(x) for x in v.values() if isinstance(x, list))
+    return 0
+
+
 def rejections(value) -> int:
     if isinstance(value, dict):
-        return sum(len(v) if k == "rejections" and isinstance(v, list)
-                   else rejections(v) for k, v in value.items())
+        return sum(_count(v) if k == "rejections" else rejections(v)
+                   for k, v in value.items())
     if isinstance(value, list):
         return sum(rejections(v) for v in value)
     return 0
+
+
+def test_the_rejection_counter_counts_every_seat():
+    rejected = [{"order": {}, "reason": "bad"}]
+    record = {"rejections": {"ardenia": rejected, "valmark": []},
+              "generals": {"ardenia": {"g1": {"rejections": rejected}}},
+              "advisers": {"valmark": {"rejections": rejected * 2}}}
+    assert rejections(record) == 4
 
 
 def play(path, seed, a, b, *extra, turns="15", run_id="x"):

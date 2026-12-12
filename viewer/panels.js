@@ -501,6 +501,8 @@ export function renderEventLog(host, model, view, opts) {
     if (!showAll && it.cat !== 'fight' && it.cat !== 'comms' && it.cat !== 'tech' && it.cat !== 'command' && it.cat !== 'endings' && it.cat !== 'designs') continue;
     // Outside the truth view only the viewed nation's command events are shown.
     if (it.cat === 'command' && opts && opts.lens && it.ev && it.ev.nation !== opts.lens) continue;
+    // A design's name and stats are the designer's; the other nation's view leaves them out, as its panel does.
+    if (it.cat === 'designs' && opts && opts.lens && it.ev && it.ev.nation !== opts.lens) continue;
     if (it.kind === 'order' && it.ev && it.ev.general && opts && opts.lens && it.ev.nation !== opts.lens) continue;
     if (it.viaLanding) continue;   // said by the landing line
     let sentence = null;

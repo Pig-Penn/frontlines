@@ -654,7 +654,7 @@ def test_the_tools_recover_the_odd_shapes_of_design(sent, kept):
     ("ardenia_d1", "ardenia_d1"),
     ("none", "none"),
     (["ardenia_d1", "ardenia_d2"], ["ardenia_d1", "ardenia_d2"]),
-    ([], []),
+    ([], "none"),
     ([1], [1]),
     ("12", "12"),
     (None, None),
