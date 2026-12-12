@@ -5288,3 +5288,23 @@ otherwise:
 14. `schema_for` caches the schema per flag set; anything that is not a dict gives `orders_schema(False)`.
 15. With `command_max_generals` 0 the message still reads "you already have 0 generals; ...", as pinned.
 16. `tests/fixtures/catalog_naval.json` holds the catalog as it was before this stage; four identity tests in `test_naval_model.py` and `test_naval_stage_b.py` now pass settings with command on, because the default catalog holds the command rules and command off strips them.
+
+**A2 (briefings):**
+
+1. The leader's static has no `role` key; only a general's has `"role": "general"`.
+2. In the leader's `generals[].last`, `rejections` holds the full list; the text shows only the count.
+3. An empty report reads "report: none". A general who was not asked last turn shows why: appointed last turn, not paid, or missed with its reason.
+4. A general's events are the digest events touching his units or his area, plus his nation's command events that name him or touch his units, in record order; his units being given to another general are shown.
+5. **Two trims to a general's static text, for budget 3** (settled by the coordinator; this overrides "the leader's wording" and "the whole map as the leader has it" in 17.9): his MAP leaves out production, the "Men a turn" line, men and deposits, keeping terrain, capacity, city and capital marks, `~` river crossings, neighbours and "island"; its heading reads "id name: terrain, capacity, city or capital; borders (neighboring regions)". His HOW A TURN IS RESOLVED is one line: "All orders are sent at the same time; the enemy's are not seen. Then units move and fight, then recover; the victory check comes last." His static dict still holds every region's production, men and deposits; only the text leaves them out. Measured on seeds 1 to 30, both nations: static 3,219 to 3,265 tokens, static plus situation 3,700 to 3,881 with a short directive and 3,801 to 3,982 with a 300-character one.
+6. His REGIONS NEAR YOU has only Yours and Enemy lines; ENEMY UNITS LAST SEEN collapses to one line when empty; the buildings line is left out when empty, and he gets `buildings` only, not `buildings_seen`. His unpaid-upkeep sentence is always present, since the static text cannot depend on whether the nation pays.
+7. `last_turn` is non-null whenever `state.turn > 0`, as for the leader.
+8. Budget 1 measures the tool as the `ollama_tools` form of `schema_for` (no descriptions): 510 to 584 of 600. Budget 2: YOUR GENERALS 257 to 259 of 280, measured with upkeep paid; the whole situation grows by 46 to 47 of 80.
+
+**A3 (providers):**
+
+1. A general is recognised only by `static.get("role") == "general"`.
+2. Ollama's context estimate and its growth check for a general use the capped allowance (`single_output_tokens`), not the leader's full one.
+3. A general's truncated reply is a miss at once (the single call's rule; no "ask again").
+4. `tech_fields_of` and `navy_of` stay in `tools.py` (tests import them; `ToolSession` uses `tech_fields_of` for `research` recovery).
+5. A `ToolSession` on a static without `command` does not decode a `command` string; `validate_orders` rejects it like any other bad section.
+6. No server-side `fallbacks` on the Claude call, as before. Open risk: thinking counts against `max_tokens` on a non-streaming call, so a Claude general at the 4,000 cap may come back `truncated` at high effort; to check once credentials exist.
