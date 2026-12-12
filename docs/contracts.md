@@ -1,4 +1,4 @@
-# Frontlines contracts (phases 1 to 5, the geography step and the naval step)
+# Frontlines contracts (phases 1 to 5, the geography step, the naval step and phase 6 stage A)
 
 This file defines the file formats, the rules of turn resolution, and the Python
 interfaces that the parts of the project share. Code is built against this file.
@@ -32,7 +32,11 @@ section 14.
 
 The naval step's stage A is section 15: sea zones, ports, fleets, landings and
 supply by sea. **With the `navy` setting off, everything behaves exactly as in
-phase 5.**
+phase 5.** Stage B (islands, port income, blockade, bombardment and naval
+technology) is section 16.
+
+Phase 6 (command) stage A is section 17: generals and command points. **With
+the `command` setting off, everything behaves exactly as in the naval step.**
 
 ## 1. Ground rules
 
@@ -4256,3 +4260,1014 @@ wide set, adding islands to the same mainland costs about 30 to 45 decided
 games of 1,080 (363 to 335 at 26 regions, 377 to 332 at 30), while the
 mainland's size changes only 3 to 14. The islands themselves slow the war, and
 the smaller mainland they are carved from adds little.
+
+## 17. Phase 6 stage A: generals and command points
+
+Plan choices 1 to 11 and 13 of `docs/phase6-plan.md`, all defaults, approved
+2026-12-12. Where the plan and this section differ, this section holds; 17.14
+lists the differences and what was decided while pinning.
+
+**Command is in play** when the new `command` setting is on. A nation **has a
+staff** when command is in play and its id is in `command_nations` (17.1).
+Everything in this section happens only then. A game with command off, or begun
+before this phase (its manifest has no `command` key), plays exactly as before:
+the same `map.json` and `catalog.json`, the same turn files byte for byte, the
+same briefing texts and dicts, the same orders schema, tool definitions and
+validation.
+
+A **general** is a named commander of a list of the nation's units, with a
+**directive** (free text from the leader). Each turn he is asked for orders at
+the same time as the leader, sees only a part of what his nation sees, and
+answers with standing orders for his own units and a **report**. A **seat** is
+anyone asked for orders in a turn: each nation's leader, and each general who
+is called.
+
+"The turn" below means the turn being resolved, number `state.turn + 1` of the
+input state.
+
+### 17.1 Settings, manifest, catalog and command line
+
+```python
+@dataclass
+class Settings:
+    ...
+    command: bool = False                     # phase 6: generals
+    command_nations: tuple[str, ...] = ()     # nation ids that have a staff, sorted
+    command_paid: tuple[str, ...] = ()        # those whose generals pay upkeep, sorted
+```
+
+- `to_dict` writes `"command": true` and `"command_nations": [...]` only when
+  `command` is on, and `"command_paid": [...]` only when it is also not empty.
+  `from_dict` sorts and de-duplicates the two lists and refuses: a list that
+  is not a list of strings; `command` on with no `command_nations`;
+  `command_paid` with an id that is not in `command_nations`; either list not
+  empty with `command` off.
+- Command needs no other setting. It works with fog, memory, the economy,
+  supply, tech and navy each on or off.
+- `setup.initial_state` raises `ValueError` when `command_nations` names a
+  nation that is not on the map.
+- **Manifest.** The nation object of a nation with a staff gains
+  `"generals": <leader spec>`, in exactly the shape of its `leader` object
+  (3.3). Every general of that nation is played by that spec. The key is
+  absent for a nation without a staff.
+- **Catalog.** Five new rules, `COMMAND_RULE_DEFAULTS` in `model.py`, whole
+  numbers, written at the end of `rules` in `frontlines/data/catalog.json`:
+
+  | Rule | Default | Meaning |
+  |---|---|---|
+  | `command_max_generals` | 3 | most generals a nation has at one time (0 or more) |
+  | `general_upkeep` | 4 | production points a paying general costs each turn (0 or more) |
+  | `directive_max_chars` | 300 | longest directive kept (1 or more) |
+  | `report_max_chars` | 300 | longest report kept (1 or more) |
+  | `general_view_steps` | 2 | how far from his units a general sees (0 or more) |
+
+  `Catalog.rule` falls back to the defaults, as for the earlier phases.
+  `Catalog.for_settings` removes the five when `settings.command` is off
+  (`has_command_content`), independently of what it does for tech and navy.
+  So the `catalog.json` of a default game with `--no-command` is the naval
+  step's file byte for byte (new fixture `tests/fixtures/catalog_naval.json`,
+  written from the catalog as it was before this stage).
+- **Command line, `run`:**
+  - `--no-command` turns command off. Without it command is on.
+  - `--a-generals SPEC` and `--b-generals SPEC`: a leader spec as `--a` takes
+    (6.9), or `none`. The default is that side's own leader spec, so
+    `--a scripted:balanced` gets `scripted:balanced` generals and
+    `--a ollama:qwen3.5:9b@low` gets generals on the same model and think
+    setting. `none` gives that nation no staff.
+  - `command_nations` is the sides whose generals are not `none`. When both
+    are `none` the game is played with command off, exactly as `--no-command`.
+  - Giving `--a-generals` or `--b-generals` together with `--no-command` is an
+    error.
+  - `--command-cost claude|all|none` (default `claude`) sets `command_paid`:
+    `claude`: the nations with a staff whose generals' spec has kind `claude`;
+    `all`: every nation with a staff; `none`: nobody. It is ignored with
+    command off.
+  - When `--deadline` is not given the default is 420 seconds when command is
+    on and some side's generals are `ollama` (`COMMAND_LOCAL_DEADLINE_S`);
+    otherwise as before (300 with an `ollama` leader, else 120).
+  - The first printed line names "no command" when `--no-command` was given,
+    and otherwise each side's generals after its leader, in the form the
+    leader spec is printed in (`none` for a side without).
+  - Every general's leader object is built before turn 1 (17.10), so a Claude
+    model with no price, missing credentials or an Ollama server that is not
+    running stops the game before it starts, with the message a leader gets.
+- `resume` reads `command`, `command_nations`, `command_paid` and each
+  nation's `generals` spec from the manifest and builds the same objects. It
+  takes no new flag. A manifest whose settings name a staff for a nation that
+  has no `generals` spec cannot be resumed (`CliError`).
+
+### 17.2 State and turn file
+
+```python
+@dataclass
+class General:
+    name: str
+    directive: str
+    appointed_turn: int                # the turn in which he was appointed
+    directive_turn: int                # the turn in which his directive was last set
+
+@dataclass
+class Unit:
+    ...
+    general: str | None = None         # the id of the general who commands it
+
+@dataclass
+class NationState:
+    ...
+    generals: dict[str, General] | None = None   # None: the nation has no staff
+
+@dataclass
+class GameState:
+    ...
+    next_general_seq: int = 1
+
+def general_sort_key(general_id: str) -> int: ...   # model.py, as unit_sort_key
+```
+
+- A general's id is `g1`, `g2`, ... from the one counter `next_general_seq`,
+  shared by both nations as unit ids are, and never used again.
+- In the turn file a unit has `"general": "g2"` only when it is set. A nation
+  with a staff has `"generals": {"g1": {"name", "directive",
+  "appointed_turn", "directive_turn"}}` in id order (`{}` when it has none);
+  a nation without a staff has no such key. The state has `next_general_seq`
+  only when some nation has a `generals` key.
+- `GameState.from_dict` refuses a unit whose `general` is not a general of its
+  own nation. `copy()` copies the generals.
+- At the start every nation with a staff has `generals` `{}` and every unit
+  has no general. A unit that is built has no general.
+- `resolve_turn` raises `ValueError` when the settings and the state disagree
+  about which nations have a staff.
+- The turn file's `beliefs` do not change in any way. An enemy unit's belief
+  entry never has `general` (17.8).
+- `record` gains `generals` (17.10).
+
+### 17.3 `frontlines/command.py` (new)
+
+Pure functions: no randomness, no files. It imports `model` only.
+
+```python
+NAME_MAX_CHARS = 24
+
+def uses_command(settings: Settings) -> bool: ...
+def has_staff(settings: Settings, nation_id: str) -> bool: ...
+def pays_upkeep(settings: Settings, nation_id: str) -> bool: ...
+
+def check_general_name(name: object) -> str: ...
+    # The trimmed name, or ValueError saying what is wrong with it.
+def clean_line(text: object, limit: int) -> str: ...
+    # A directive or a report as it is kept. ValueError if not a string.
+def find_general(generals: dict[str, General] | None, ref: str) -> str | None: ...
+    # The id of the general that ref means, or None.
+
+def units_of(state: GameState, nation_id: str, general_id: str) -> list[Unit]: ...
+    # His units, by id.
+def payable(state: GameState, catalog: Catalog, settings: Settings,
+            nation_id: str) -> list[str]: ...
+    # The generals who are called and charged this turn, by id.
+def upkeep(state: GameState, catalog: Catalog, settings: Settings,
+           nation_id: str) -> int: ...
+    # The points payable() will cost the nation this turn.
+
+def named_regions(game_map: GameMap, text: str) -> list[str]: ...
+    # The regions a directive names, in region id order.
+def area(state: GameState, game_map: GameMap, catalog: Catalog,
+         nation_id: str, general_id: str) -> list[str]: ...
+    # The regions the general sees (17.9), in region id order.
+```
+
+- **`check_general_name`:** the name with spaces trimmed from both ends. It
+  must be 1 to `NAME_MAX_CHARS` characters; each a letter (`str.isalpha`), a
+  digit, a space or one of `- ' .`; the first a letter; and it must not read
+  as a general's id (`g` and digits only, in any case).
+- **`clean_line`:** control characters and lone surrogates are removed (as
+  `workspace.clean_text` does), every run of whitespace, newlines and tabs
+  included, becomes one space, the ends are trimmed, and the text is cut to
+  `limit` characters and trimmed again. The result may be empty.
+- **`find_general`:** `ref` trimmed. If it is the id of one of `generals`,
+  that id. Otherwise the general whose name equals it ignoring case
+  (`str.casefold`). Otherwise None. Two generals of one nation never have the
+  same name ignoring case; generals of different nations may.
+- **`payable`:** `[]` for a nation without a staff. Otherwise the candidates
+  are its generals who command at least one unit in `state`, in id order.
+  When the nation does not pay upkeep, or `general_upkeep` is 0, all of them.
+  When it pays: the first `k` of them, where `k` is the nation's
+  `production_points` in `state` (not below 0) divided by `general_upkeep`,
+  rounded down, and no more than there are candidates. So the oldest generals
+  are paid first, and the points read are the ones the nation holds at the
+  start of the turn, before anything of the turn is applied.
+- **`upkeep`:** `len(payable(...)) * general_upkeep` for a nation that pays, 0
+  otherwise.
+- The runner, the engine, validation and the briefing all call `payable` and
+  `upkeep` on the state the turn starts from, so they agree on who is called,
+  who is charged and what is left to spend.
+- **`named_regions`:** a region is named when its id stands in the text as a
+  whole word, in any case (`r13` in "Take R13, then hold."; not in "r130" or
+  "for13"), or when its name does, in any case, with no letter directly
+  before or after it ("Dunia" in "hold dunia!"). Nothing else names a region.
+- **`area`:** every region within `general_view_steps` steps of a region one
+  of his units stands in (a step goes to a neighbouring region, whoever owns
+  it; 0 steps is the region itself), plus every region his directive names
+  and each neighbour of such a region.
+
+### 17.4 The leader's `command` section
+
+```json
+"command": [
+  {"general": "Voss", "action": "assign", "unit_ids": ["u3", "u7"],
+   "directive": "Take r13, then hold it."},
+  {"general": "Voss", "action": "assign", "unit_ids": ["u11"], "directive": null},
+  {"general": null, "action": "assign", "unit_ids": ["u7"], "directive": null},
+  {"general": "Kern", "action": "dismiss", "unit_ids": [], "directive": null}
+]
+```
+
+The schema property, for a nation with a staff only. Every key is required and
+no other is allowed, as strict schemas need; a value that does not apply is
+`null` or `[]`.
+
+```json
+"command": {
+  "type": "array",
+  "description": "Changes to your generals, applied in order after this turn's unit orders.",
+  "items": {
+    "type": "object",
+    "properties": {
+      "general": {"type": ["string", "null"]},
+      "action": {"type": "string", "enum": ["assign", "dismiss"]},
+      "unit_ids": {"type": "array", "items": {"type": "string"}},
+      "directive": {"type": ["string", "null"]}
+    },
+    "required": ["general", "action", "unit_ids", "directive"],
+    "additionalProperties": false
+  }
+}
+```
+
+The part may add a short `description` to `general` and `directive` if the
+budget of 17.9 allows; nothing else in the property changes.
+
+What an item means:
+
+- **`assign` with a name no general of the nation has** appoints a new
+  general with that name, those units and that directive.
+- **`assign` with the name or the id of a general the nation has** puts the
+  units under him, taking each from whoever had it, and, when `directive` is
+  not null, replaces his directive. `unit_ids` may be `[]` (a new directive
+  only). Units he already has and a directive equal to his standing one
+  change nothing and are not an error, so a leader may repeat the item every
+  turn.
+- **`assign` with `"general": null`** takes the units back under the leader.
+  A unit that has no general is left as it is. `directive` is not read.
+- **`dismiss`** ends the general's command: his units go back to the leader
+  and he is gone. `unit_ids` and `directive` are not read.
+- There is no renaming. The same name, ignoring case, is always the same
+  general; a new name is always a new general. To rename, dismiss and appoint.
+- Items are checked and applied in the order given, each on what the earlier
+  ones left. So a unit named in two items ends with the last one, a general
+  appointed by one item can be given more units by a later one (by name; he
+  has no id yet), and a slot freed by a `dismiss` can be filled by a later
+  `assign`.
+- The section is one-shot, like builds. A leader that misses its deadline
+  appoints, moves and dismisses nobody; the generals and directives it has
+  stand.
+- Units that are still in the build queue have no id and cannot be named. A
+  unit built this turn appears without a general.
+
+`validate_orders` keeps its signature. `ValidOrders` gains
+`command: list[CommandItem]`, the accepted items in order:
+
+```python
+@dataclass
+class CommandItem:
+    action: str                    # "appoint" | "assign" | "release" | "dismiss"
+    name: str | None = None        # appoint: the new name, checked; assign and
+                                   # dismiss: the general's name as stored, or
+                                   # as appointed earlier in this list; release: None
+    unit_ids: list[str] = field(default_factory=list)   # by id; [] for dismiss
+    directive: str | None = None   # appoint: the directive, cleaned; assign:
+                                   # the new one, cleaned, or None to keep; else None
+```
+
+`release` is `assign` with `"general": null`. An item that changes nothing
+(every unit is already his, the directive is his standing one) is still
+accepted and passed on; the engine writes no event for a part that changes
+nothing.
+
+Rejections, each `{"order": {"command": [<the item, narrowed>]}, "reason"}`
+in the order found. A rejected item changes nothing unless the table says
+otherwise.
+
+| Case | Reason |
+|---|---|
+| `command` is not a list | `command must be a list, got <kind>; the whole section was ignored` (the `order` is `{"command": <echo>}`) |
+| not empty, and command is off or the nation has no staff | `you have no generals in this game; the whole command section was ignored` (`NO_COMMAND_REASON` is the first half) |
+| an item is not an object | `each command item must be an object with general, action, unit_ids and directive, got <kind>` |
+| `action` is not `assign` or `dismiss` (case and outer spaces ignored) | `action must be "assign" or "dismiss", got <shown>` |
+| `general` is neither a string nor null, or is an empty string | `general must be a general's name or null, got <shown>` |
+| `dismiss` with `"general": null` | `dismiss needs a general's name` |
+| `dismiss` of a name or id the nation does not have | `you have no general <shown>` |
+| `assign`: `unit_ids` is not a list | `unit_ids must be a list of unit ids such as ["u12"], got <kind>` |
+| `assign`: `directive` is neither a string nor null | `directive must be a string or null, got <kind>` |
+| `assign`: a unit id is not a string, or is not one of the nation's units | the reason `unit_orders` gives for it (section 4; under fog, the fog wording), with `unit_ids` narrowed to that id. Only that id is dropped; the rest of the item goes on |
+| a new name that `check_general_name` refuses | its message |
+| a new name when the nation already has `command_max_generals` generals, counting the earlier items | `you already have <n> generals; dismiss one before you appoint another` |
+| a new name with no unit left after the bad ids were dropped | `a new general needs at least one of your units` |
+| a new name with a null directive, or one that is empty once cleaned | `a new general needs a directive` |
+
+- A duplicate unit id inside one item is read once. `[]` and null for the
+  whole section change nothing and are not rejected, with or without a staff.
+- A directive longer than `directive_max_chars` is cut, not rejected
+  (`clean_line`).
+- **What the nation can afford.** With command in play every check of what
+  the nation can pay (builds, recon, bombing, constructions) starts from its
+  production points less `command.upkeep(state, catalog, settings,
+  nation_id)`, because upkeep is taken first (17.7). Nothing else in the
+  validation of the other sections changes.
+- A leader may still give `unit_orders` (and, with navy, `land`) to a unit of
+  a general. That is not rejected; it overrules him for the turn (17.7).
+
+### 17.5 A general's orders
+
+```json
+{"unit_orders": [{"unit_ids": ["u3", "u11"], "action": "move", "target": "r13"},
+                 {"unit_ids": ["u7"], "action": "hold", "target": null}],
+ "report": "Attacking r13 from r10 with two divisions. I need artillery."}
+```
+
+`orders.GENERAL_ORDERS_JSON_SCHEMA` is an object with exactly the two required
+keys and `additionalProperties` false: `unit_orders`, whose items are those of
+the base schema of section 4 (`unit_ids`, `action` with the enum `["move",
+"hold"]`, `target` string or null), and `report`, a string.
+
+```python
+@dataclass
+class GeneralOrders:
+    unit_orders: dict[str, UnitOrder] = field(default_factory=dict)   # by unit id
+    report: str = ""
+
+def validate_general_orders(state: GameState, game_map: GameMap, catalog: Catalog,
+                            settings: Settings, nation_id: str, general_id: str,
+                            raw: object) -> tuple[GeneralOrders, list[dict]]: ...
+```
+
+It never raises for anything in `raw`. It raises `ValueError` when the nation
+has no general `general_id` in `state` (a bug in the caller). `raw` None gives
+empty orders and no rejections.
+
+| Case | Reason |
+|---|---|
+| `raw` is not an object | `orders must be a JSON object with unit_orders and report, got <kind>; nothing was applied` |
+| `unit_orders` is not a list | `unit_orders must be a list, got <kind>; the whole section was ignored` |
+| an item is not an object; `unit_ids` is not a list; a move without a target; a target that is not a region; a unit id that is not a string | the reasons of section 4 |
+| `action` is anything but `move` or `hold`, `land` included | `action must be "move" or "hold", got <shown>` |
+| a unit id that is not a unit of the nation | `<id> is not one of your units` (the same words with fog on or off) |
+| a unit of the nation that is not under this general in `state` | `<id> is not under your command` |
+| `report` is not a string | `report must be a string, got <kind>; it was ignored` |
+| any other key whose value is not null, `""`, `[]` or `{}` | `a general gives only unit_orders and a report; "<key>" was ignored` (the `order` is `{"<key>": <echo>}`) |
+
+- The rules of `unit_orders` are the leader's: the last order for a unit
+  counts, a move to the unit's own region is a hold, `action` is read
+  ignoring case, and `unit_orders` in the result is in unit id order.
+- `report` is `clean_line(report, report_max_chars)`.
+- A rejection's `order` is narrowed as a leader's is.
+
+### 17.6 Schemas, tools and providers
+
+```python
+# orders.py
+def schema_for(static: object) -> dict: ...
+# leaders/tools.py
+def specs_for(static: object) -> list[dict]: ...
+```
+
+- **`schema_for`** is the one place that turns a briefing's `static` dict into
+  the JSON schema of what its reader must send. It reads only these:
+  `static.get("role")`, `static.get("fog")`, `static.get("economy", False)`,
+  the field ids of `static["tech"]["fields"]` (sorted; none when absent),
+  `static.get("navy", False)` and whether `static` has the key `command`.
+  - `role` is `"general"`: `GENERAL_ORDERS_JSON_SCHEMA`, whatever else is in
+    `static`.
+  - Otherwise `orders_schema(fog, economy, tech_fields, navy)` and, when
+    `static` has `command`, a copy of it with the `command` property of 17.4
+    inserted directly before `message` (before `commentary` when the schema
+    has no `message`) and added to `required` in that place.
+  - Anything that is not a dict is read as a leader's static with every flag
+    off. The result is the same object or an equal one on every call for an
+    equal `static`; callers do not change it.
+- **`specs_for`** is `tool_specs(...)` for the same flags, with
+  `schema_for(static)` as the input schema of `submit_orders`. For a general's
+  static it returns `[]`: a general has no tools.
+- `orders_schema`, `tool_specs` and `local.ollama_tools` keep their signatures
+  and their results. `claude.py`, `local.py` and `tools.py` stop building
+  schemas from separate flags: every schema and tool list they use comes from
+  these two functions (`ToolSession` takes its structured keys from
+  `schema_for(static)`, so `command` sent as a JSON string is recovered as
+  `unit_orders` is).
+- **A general's call.** When `static.get("role") == "general"` a provider
+  makes one model call, constrained to `schema_for(static)`, also in a game
+  with memory: no tools, no documents, no loop. `max_steps` is not read.
+  `LeaderResult.orders` is the object the model sent; `documents` and
+  `tool_log` are None.
+  - **Claude:** the request of the single-call path (6.9.1): `static_text()`
+    as the cached system block, `situation_text()` as the user message,
+    `output_config.format` with the schema, the leader's `effort`, and
+    `max_tokens` `min(self.max_tokens, GENERAL_MAX_TOKENS)`.
+  - **Ollama:** the request of the single-call path (6.9.2): `/api/chat` with
+    `format` set to the schema, `num_predict`
+    `min(self.output_allowance(), GENERAL_MAX_TOKENS)`, and the context size
+    chosen as for any single call. Context sizes stay shared per host and
+    model and only grow, so a general on the leader's model runs at the
+    leader's size.
+  - `GENERAL_MAX_TOKENS = 4000`, a constant in each of the two modules.
+  - Miss reasons are the single call's: `timeout`, `refusal`, `truncated`,
+    `invalid_output`, `error: ...`.
+- **Scripted:** `ScriptedLeader.take_turn` returns a general's orders when
+  `briefing.role == "general"` (17.11).
+- `LeaderResult`, `Leader.take_turn` and `make_leader` do not change. A
+  general's leader object is built by `make_leader(spec, nation_id, seed)`
+  from the nation's `generals` spec, and takes everything about the general it
+  plays from the briefing it is given, so one object can play any general of
+  its nation.
+
+### 17.7 Turn resolution
+
+```python
+def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
+                 settings: Settings, orders: dict[str, ValidOrders | None],
+                 general_orders: dict[str, dict[str, GeneralOrders]] | None = None
+                 ) -> TurnResult: ...
+```
+
+`general_orders` is `{nation id: {general id: his accepted orders}}`. A
+general who is not in it gave no orders this turn (he missed, or was not
+called). With command off it must be None or empty.
+
+Changes to section 5 and its later versions (10.6, 12.5, 13.6, 14.3, 15.6),
+command in play only:
+
+1. **Start of the turn.** For each nation, `called = payable(state, ...)`
+   and `due = upkeep(state, ...)` on the input state, before anything is
+   applied. The supply and tech sets of 12.5 and 13.6 are taken as before.
+2. **Step 1,** for each nation in sorted order, in this order:
+   1. **Upkeep.** `production_points -= due`, with a `command_upkeep` event
+      when `due` is above 0. Then one `general_unpaid` event for each general
+      who has units and is not in `called`, in id order. A nation that does
+      not pay upkeep writes neither. This happens whether or not its leader
+      sent orders.
+   2. **Unit orders.** For each general in `general_orders`, in id order, his
+      orders become the standing orders of his units, except for each unit
+      the leader's accepted orders also name this turn (in `unit_orders` or
+      `landings`): there the leader's order is the one applied. Events:
+      first, per general in id order, his `order_set` events for the orders
+      that were applied (grouped and ordered as 3.5 says, each with
+      `"general": <id>`); then, per general in id order, one `overruled`
+      event when the leader replaced any of his orders, naming those units;
+      then the leader's `order_set` events, exactly as before and without a
+      `general` key. A unit is overruled whenever both ordered it this turn,
+      also when the two orders are the same. A leader's order for a unit
+      whose general gave it no order this turn is an ordinary order.
+   3. **Command items,** the leader's, in the order given (none when the
+      leader missed):
+      - `appoint`: the general gets the id `g<next_general_seq>` and the
+        counter goes up; `appointed_turn` and `directive_turn` are the turn;
+        each unit's `general` becomes his id. Event `general_appointed`.
+      - `assign`: each unit whose general is not already him gets him; one
+        `general_assigned` event naming those units when there is any. Then,
+        when `directive` is not None and differs from his standing one, it
+        replaces it, `directive_turn` becomes the turn, and a `directive_set`
+        event is written.
+      - `release`: each unit that has a general loses him; one
+        `general_assigned` event with `"general": null` naming those units
+        when there is any.
+      - `dismiss`: his units lose their general and he is removed. Event
+        `general_dismissed`.
+   4. Fleet orders, landings, the research allocation, builds, recon,
+      bombing, constructions and research spending, as before. They spend
+      from the points upkeep left.
+3. A unit that an earlier nation's bombing destroyed in this step is skipped
+   in every list above, as it is for `order_set` today. An appointment none
+   of whose units is alive by then is not made.
+4. **Retirement,** a new step after research (13.6 step 5) and before the
+   victory check: for each nation in sorted order, each general in id order
+   who commands no unit is removed. Event `general_retired`. This is how a
+   general whose last unit died, or whose units were all taken from him,
+   ends.
+5. Nothing else changes. Changes of this turn reach the general next turn:
+   his briefing for the turn was built before they were applied, and his
+   orders of this turn are for the units he had when it began. On the turn a
+   general is appointed his units take the orders the leader gives them.
+6. The engine raises `ValueError` for anything validation would refuse: a
+   general in `general_orders` who is not in `called`; an order of his for a
+   unit that is not his in the input state; a command item naming a general
+   the nation does not have at that point, a new one beyond
+   `command_max_generals`, or a unit of another nation; `general_orders` or
+   command items with command off.
+
+Event order with command in play: step 1 per nation as above (`command_upkeep`,
+`general_unpaid`, generals' `order_set`, `overruled`, the leader's `order_set`,
+the command events in item order, then `fleet_order_set`, `research_set`,
+builds, recon, `bombing`, constructions, `research`), then everything as
+before through `tech_breakthrough`, then `general_retired` events, then
+`game_over`.
+
+New events (section 3.5), command in play only:
+
+| Type | Fields |
+|---|---|
+| `command_upkeep` | `nation`, `generals` (the ids paid for, in id order), `cost` (points, all of them together) |
+| `general_unpaid` | `nation`, `general` |
+| `overruled` | `nation`, `general`, `units` (ids, sorted) |
+| `general_appointed` | `nation`, `general`, `name`, `units` (sorted), `directive` |
+| `general_assigned` | `nation`, `general` (his id, or null for back to the leader), `units` (those that changed hands, sorted) |
+| `directive_set` | `nation`, `general`, `directive` |
+| `general_dismissed` | `nation`, `general`, `name`, `units` (those he had, sorted) |
+| `general_retired` | `nation`, `general`, `name` |
+
+`order_set` gains `general` (the id) when a general set the order; the key is
+absent on a leader's.
+
+### 17.8 Fog
+
+- The enemy learns nothing of a staff, with fog on or off: not that a nation
+  has generals, not which unit is under whom, no directive, no report, and
+  none of the events of 17.7. `order_set` was never shown to the enemy and
+  still is not.
+- `fog.py` does not change. A belief entry of an enemy unit has the keys it
+  has today.
+- `record.generals` and the `command` section of `record.orders` are a
+  nation's own, like its orders.
+- A general never sees more than his nation does: his briefing is cut from
+  the nation's own view (17.9).
+
+### 17.9 Briefing
+
+```python
+@dataclass
+class Briefing:
+    ...                                # the fields of 6.7 and 8.4, unchanged
+    role: str = "leader"               # "leader" | "general"
+    general_id: str | None = None
+
+def build_general_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
+                           settings: Settings, nation_id: str, general_id: str,
+                           last_record: dict | None,
+                           beliefs: dict | None = None) -> Briefing: ...
+```
+
+`build_briefing` keeps its signature and builds the leader's briefing.
+`build_general_briefing` raises `ValueError` when the nation has no such
+general in `state`. Both go through `_nation_view`, which stays the only code
+that reads the state (it may call `command.py`). `static_text()` and
+`situation_text()` render by `static.get("role")`.
+
+**The leader's briefing, a nation with a staff.** A nation without a staff has
+none of this: its texts are those of a game with command off, and its dicts
+differ only in `static["rules"]`.
+
+- `static["rules"]` holds the five rules of 17.1 (every nation, command on).
+- `static["command"]`: `{"upkeep": <general_upkeep, or 0 when this nation's
+  generals are free>}`. Its presence is what `schema_for` and scripted
+  leaders read.
+- Static text: a **COMMAND** part after BAD ORDERS, saying in a few lines:
+  how many generals the nation may have; what a general does (orders his own
+  units each turn at the same time as the leader, follows the directive,
+  sends a report); what he sees and cannot do (17.5, the area of 17.3: tell
+  the leader to name regions by id or name); how to appoint, add units, change
+  a directive, take units back and dismiss; that changes count from next turn
+  and that an order of the leader's for a general's unit overrules him for
+  that turn; that a general with no units left is retired; and, when the
+  nation pays, the upkeep, that it is taken before builds, and what happens
+  to a general who cannot be paid. **ORDERS FORMAT** gains the `command` key
+  in its example, in the place `schema_for` puts it, and one line on it.
+- `situation["my_units"]`: an entry of a unit under a general gains
+  `"general": <id>`. The list still holds every unit of the nation.
+- `situation["command"]`: `{"max": <command_max_generals>, "upkeep": <as in
+  static>, "due": <upkeep(...) this turn>}`.
+- `situation["generals"]`, in id order, one entry per general:
+
+  ```json
+  {"id": "g1", "name": "Voss", "appointed_turn": 3,
+   "directive": "Take r13, then hold it.", "directive_turn": 5,
+   "units": ["u3", "u7", "u11"], "strength": 28.0, "regions": ["r10"],
+   "called": true,
+   "last": {"report": "Holding r10.", "missed_deadline": false,
+            "miss_reason": null, "rejections": []}}
+  ```
+
+  `called` is whether he is in `payable(...)` this turn. `last` is from his
+  entry in the last record's `generals` (17.10), or null when he has none
+  (appointed last turn, or turn 1).
+- Situation text: **YOUR GENERALS**, after FRONT and before YOUR UNITS:
+
+  ```
+  YOUR GENERALS (2 of 3; 4 points each a turn, 8 taken this turn before your builds)
+  g1 Voss (since turn 3): 6 units [52.0] r10: u3 u7 u11; r11: u12 u15 u20
+    directive (turn 5): "Take r13, then hold it."
+    report: "Holding r10; r13 has four divisions. I need artillery."
+  g2 Kern (since turn 6): 3 units [28.0] r17: u6 u10 u14
+    directive (turn 6): "Hold r17."
+    report: none (appointed last turn)
+  ```
+
+  The header is `YOUR GENERALS (<n> of <max>)` when the nation's generals are
+  free, and the section's body is `none` when it has no general. The first
+  line of a general ends with `; NOT PAID this turn, his units keep their
+  orders` when `called` is false. Directive and report are written as JSON
+  strings. The report line is `report: none (<why>)` when there is none:
+  `appointed last turn`, `not paid last turn`, or `missed last turn:
+  <miss_reason>`; and it is followed by `  <k> of his orders were rejected`
+  when `last.rejections` is not empty.
+- **YOUR UNITS** lists only the units with no general, under the heading
+  `YOUR UNITS under your own command (id type region strength/max order)`,
+  with `none` when there is none. FRONT still names every unit of the nation
+  in each front region.
+- LAST TURN: the leader's own `command_upkeep`, `general_unpaid`,
+  `general_appointed`, `general_dismissed` and `general_retired` events are
+  in `last_turn.events` and each gives one line (`COMMAND_OWN_EVENTS`). The
+  other events of 17.7 are not shown to the leader; what they did is in YOUR
+  GENERALS. Rejections of `command` items appear with the other rejections.
+  `past_turn_text` follows the same rule.
+
+**A general's briefing.** `role` is `"general"`, `general_id` his id,
+`documents` `{}`, `history` None.
+
+- `static`: the leader's static dict of the same nation, with `"role":
+  "general"` added, `memory` false, and without `doc_max_count`,
+  `doc_max_chars`, `command`, `tech`, `navy`, `ship_types`, `sea_zones` and
+  `islands`. It takes no state and no general: `static_text()` is the same
+  bytes for every general of a nation on every turn of a run.
+- Static text, in this order, each part with the leader's wording unless
+  said: the title line `FRONTLINES: STANDING BRIEFING FOR A GENERAL OF <NATION
+  NAME>` and two or three sentences on who he is; GOAL; HOW A TURN IS
+  RESOLVED; ORDERS ARE STANDING; MOVEMENT, with the leader's rail line when
+  the economy is on; COMBAT; RECOVERY, with the leader's cut-off line when
+  supply is in play; BAD ORDERS, in a general's terms; **YOUR COMMAND** (he
+  orders only the units listed under YOUR UNITS; he cannot build, fly recon,
+  bomb, land units, order ships or send messages; he follows the directive,
+  which stands until the leader changes it; the leader may overrule an order
+  of his for a turn and may add or take units; what he sees; that his report,
+  of up to `report_max_chars` characters, goes to the leader next turn and
+  comes back to him, and is all he will remember; that a turn he is not paid
+  for he is not asked); FOG OF WAR, fog on only, with the lines on sight and
+  on units last seen and nothing on recon or messages; UNIT TYPES without the
+  cost, men, oil and steel, build turns and requirement columns and without
+  ships; TERRAIN; MAP, the whole map as the leader has it; ORDERS FORMAT, a
+  general's (the two keys, an example, the rules of `unit_orders`).
+  BUILDING AND INCOME, MEMORY, BUILDINGS, RESEARCH and SEA ZONES are left out.
+- `situation`, every key:
+  - `turn`, `date`, `max_turns`, `turns_left`, `status`, `outcome`, `fog`: as
+    the leader's.
+  - `general`: `{"id", "name", "appointed_turn", "directive",
+    "directive_turn"}`.
+  - `area`: `command.area(...)`. `named`: `named_regions` of his directive.
+  - `owners`: every region, as the leader's (ownership is public). `cut_off`:
+    as the leader's, when supply is in play.
+  - `visible`: the regions of the area the nation sees now (all of the area
+    with fog off).
+  - `my_units`: his units, entries as the leader's.
+  - `other_units`: the nation's other units standing in the area, by id:
+    `{"id", "type", "region", "strength", "max_strength", "general"}`
+    (`general` null for the leader's own).
+  - `enemy_units`: the leader's entries whose region is in the area.
+    `last_seen`: likewise, fog on; `[]` with fog off.
+  - `front`: the leader's entries whose own region is in the area, unchanged.
+  - `buildings`: what the nation knows of buildings in regions of the area,
+    as the leader's `buildings`, economy on only.
+  - `last_turn`: null on turn 1, otherwise `{"turn", "called", "report",
+    "missed_deadline", "miss_reason", "rejections", "overruled", "events"}`.
+    `called` is whether he was asked last turn: false when he has no entry
+    in the last record's `generals` (he was appointed during that turn) or
+    his entry's `miss_reason` is `unpaid`. `report`, `missed_deadline`,
+    `miss_reason` and `rejections` are his entry's (`report` null when it is
+    empty; null, false, null and `[]` without an entry).
+    `overruled` is the units of last turn's `overruled` event for him, `[]`
+    without one. `events` are the events of the nation's own `last_turn`
+    that touch him, plus last turn's `general_appointed`, `general_assigned`,
+    `directive_set` and `general_unpaid` events that name him. An event
+    touches him when it names one of his units (the ones in his record entry
+    last turn, or his now) in `unit`, `units`, `attacker_units`,
+    `defender_units` or a battle's `destroyed`, or when its `region`, `from`
+    or `to`, or one of its `origins`, is in his area.
+  - Nothing else: no nations' totals, queues, documents, recon report,
+    messages, research or sea.
+- Situation text, in this order: the `TURN n OF m` line; **YOUR COMMAND**
+  (`General <name> (<id>) of <nation name>, appointed turn <n>, <k> units.`,
+  then `Directive from your leader (turn <n>): <JSON string>`, then `Your
+  report last turn: <JSON string>` or `none`); REGIONS NEAR YOU (the area's
+  regions as the leader's two REGIONS lines give them, `!` marks included,
+  and the buildings known there); FRONT (the leader's lines for the area);
+  YOUR UNITS (`id type region strength/max order`, as the leader's); one
+  line `Other units of your nation here, not yours to order:` with ids
+  grouped by region, left out when there is none; ENEMY UNITS SEEN NOW (ENEMY
+  UNITS with fog off); ENEMY UNITS LAST SEEN, fog on; LAST TURN (that he was
+  not asked or missed and why; `Overruled by your leader: <ids>`; his
+  rejected orders; the events, in the leader's line forms, plus a line each
+  for the command events that name him).
+
+**Budgets,** tested as the naval budget is (the Ollama estimate, characters
+divided by 2.75), on the default 30-region game with every rule on, seeds 1
+to 30, both nations:
+
+1. A leader with a staff and no general, turn 1: its static text, situation
+   text and tool definitions together are at most **600 tokens** more than
+   with `--no-command`.
+2. In the leader's situation text, the lines of one general with 6 units
+   whose directive and report are both 300 characters are at most **280
+   tokens**. With a directive and a report of 100 characters each, the
+   situation text of a leader whose one general has 6 units is at most **80
+   tokens** longer than with the same units under the leader and no general
+   (each unit's YOUR UNITS line, about 11 tokens, goes; its id on the
+   general's line costs about 2).
+3. A general's static text is at most **3,500 tokens**; his static and
+   situation texts together are at most **4,000** on turn 1 with 6 units in
+   two front regions. With a reply of up to 4,000 tokens that call fits the
+   smallest context size (8,192).
+4. `static_text()` of a general is byte-identical for every general of a
+   nation on every turn, and the leader's is byte-identical on every turn, as
+   before.
+
+If the contents cannot fit, the part reports the smallest it reached and what
+it would cut.
+
+### 17.10 Runner
+
+```python
+def create_run(runs_root: Path, run_id: str, game_map: GameMap, catalog: Catalog,
+               settings: Settings, leader_specs: dict[str, dict],
+               general_specs: dict[str, dict] | None = None) -> RunDir: ...
+
+def run_game(run_dir: RunDir, leaders: dict[str, Leader],
+             on_turn: Callable[[dict], None] | None = None,
+             max_cost_usd: float | None = None,
+             generals: dict[str, list[Leader]] | None = None) -> dict: ...
+```
+
+- `create_run`: `general_specs` maps each nation with a staff to its manifest
+  `generals` object. Its keys must be exactly `settings.command_nations`
+  (None and `{}` are the same); otherwise `ValueError` before anything is
+  written.
+- `run_game`: with command on, `generals` must hold, for every nation with a
+  staff, a list of at least `command_max_generals` leader objects built from
+  that nation's `generals` spec (`ValueError` otherwise). The objects of one
+  nation are interchangeable. With command off the argument is not read.
+- **Slots.** A general plays on one object of his nation's list for as long
+  as he exists: a new general takes the lowest index that no general of the
+  nation holds. On `resume` the generals in the state take the indexes in id
+  order. Which object plays a general never changes an outcome.
+- **A turn,** command on:
+  1. The leaders' briefings as before. For each nation with a staff, a
+     general's briefing (`build_general_briefing`, with the same
+     `last_record` and `beliefs`) for each general in `payable(state, ...)`.
+     A general who is not payable is not briefed and not called.
+  2. Every seat is asked at once: one daemon thread per seat, one mailbox
+     and one deadline (`settings.deadline_s`) for all of them. Calls to one
+     leader object never overlap, as before. A seat that has not answered at
+     the deadline has missed with `timeout`; a late answer never becomes
+     orders and is only looked at for what it cost.
+  3. Each leader's answer is handled as before. Each general's answer goes
+     through the same reading of a `LeaderResult` (a raise is `error: ...`,
+     a wrong type likewise) and then
+     `validate_general_orders(state, game_map, catalog, settings, nation_id,
+     general_id, raw)`; if that raises, his orders are empty and he gets the
+     one rejection a leader gets in that case. His `documents`, `tool_log`
+     and `steps` are not read.
+  4. `resolve_turn(..., general_orders=...)` gets the accepted orders of every
+     general who answered in time. A leader's miss does not stop its
+     generals' orders from counting, and a general's miss leaves his units
+     their standing orders.
+- **`record.generals`,** command on, a key for every nation (`{}` for one
+  with no staff or no general), generals in id order, one entry for each
+  general the nation had at the start of the turn:
+
+  ```json
+  {"name": "Voss", "kind": "ollama", "model": "qwen3.5:9b",
+   "units": ["u3", "u7", "u11"],
+   "orders": {"unit_orders": [], "report": "Holding r10."},
+   "report": "Holding r10.",
+   "rejections": [],
+   "missed_deadline": false, "miss_reason": null,
+   "latency_s": 21.4,
+   "usage": {"input_tokens": 0, "output_tokens": 0,
+             "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0},
+   "cost_usd": 0.0}
+  ```
+
+  `units` are the ones he commanded at the start of the turn. `orders` is the
+  raw object made JSON-safe, null for any miss. `report` is the accepted
+  report, `""` when there is none. `kind` and `model` are read from his
+  leader object as a leader's are. A general who was not called has
+  `missed_deadline` true, `miss_reason` `"unpaid"`, `orders` null, `report`
+  `""`, `latency_s` 0.0 and zero usage and cost.
+- `record.orders`, `record.rejections` and `record.leaders` are the leaders'
+  as before; `record.orders[x]` now holds the `command` section the leader
+  sent.
+- **Money.** A general's `usage` and `cost_usd` are added to his nation's row
+  of the manifest totals with the leader's, so the cost limit counts them.
+  What a seat's timed-out call turns out to cost is kept per nation: a
+  general's late spend is added to his nation's leader record of the next
+  turn written and to its `late_cost_usd`, as the leader's own is, or to the
+  totals alone when no further turn is written.
+- **Three errors.** The run stops when one seat misses `ERROR_STREAK_LIMIT`
+  turns in a row with a reason starting `error:`. A general's streak is kept
+  by his id; a turn he is not called neither adds to it nor clears it. The
+  `abort_reason` names the nation and the general.
+- `resume` continues a run with command on like any other: the state holds
+  the generals, the last record their reports.
+- With command off `build_briefing`, `resolve_turn`, `make_turn_file` and
+  `RunDir.write_turn` are called exactly as before and the record has no
+  `generals` key.
+
+### 17.11 Scripted leaders and generals
+
+Scripted seats read only their briefing, use no clock, and give 0 rejected
+orders, leader and generals alike. A scripted leader changes only when its
+`static` has `command`.
+
+**A scripted leader with a staff:**
+
+- A **front region** is one of its regions with an enemy-owned neighbour (the
+  planner's border). A **front** is a set of front regions joined by being
+  neighbours of each other; two front regions that do not touch through
+  front regions are on different fronts.
+- Each turn it goes through its fronts, the one with the most regions first,
+  ties to the one holding the lowest region id. A front's units are all the
+  nation's units standing in its regions, except the ones the planner keeps
+  as its capital garrison. A front's general is the general who commands the
+  most of those units (ties to the lowest id) and has not been taken by an
+  earlier front.
+  - A front with a general: one `assign` item gives him the front's units he
+    does not have, with the new directive when the canned text differs from
+    his standing one, else null. No item when nothing would change.
+  - A front without one, when the nation has fewer than
+    `command_max_generals` generals (counting this turn's items) and the
+    front has at least `STAFF_MIN_UNITS` (2) units: one `assign` item with a
+    new name appoints one.
+  - A unit of a general that is not one of his front's units (it stands
+    elsewhere, or the planner wants it in the capital garrison) goes back to
+    the leader (`"general": null`), which uses it as a reserve again. A
+    general left with no front loses all his units this way and is retired
+    by the engine; the leader never needs `dismiss`.
+- **Names** come from the fixed list `GENERAL_NAMES` in `scripted.py`: the
+  nation whose id sorts before its enemy's uses the entries at even indexes,
+  the other the odd ones, and a new general gets the first of them that no
+  general of the nation has now. No random draw.
+- **Directive,** one of two canned forms, region ids in id order:
+  `Attack <target id>. Front: <front region ids>.` when the leader's own
+  strategy would attack out of that front this turn (the target is the one
+  it would choose), otherwise `Hold. Front: <front region ids>.`
+- It gives no `unit_orders` to a unit that was under a general at the start
+  of the turn, so it never overrules. It plans its builds, recon, bombing,
+  constructions, research, fleet, landings and reserves as before, with the
+  units that have no general, and spends from its points less
+  `situation["command"]["due"]`.
+- The leader's random streams (`leader:<nation>`, `leader:<nation>:talk`) are
+  the ones it has.
+
+**A scripted general** (`briefing.role == "general"`) is the same planner,
+with the strategy of its own spec, run on the general's briefing: his units,
+his area, the enemy as that briefing shows it.
+
+- It reads the first word of the directive, ignoring case and punctuation.
+  `Hold`: it starts no attack; its units hold, and a unit of his that is not
+  in a front region moves to the nearest front region of his area with room.
+  `Attack`: it plans attacks as its strategy does, on the region the
+  directive names first when its strategy accepts the odds, otherwise on its
+  own best target. Any other first word: as `Attack`.
+- It orders only units listed in `my_units`, with `move` and `hold`, and
+  counts `other_units` when it reckons a region's room.
+- Its report is a canned sentence of what it ordered, within the limit.
+- Its random stream is `rng_for(seed, briefing.turn,
+  "leader:<nation>:<general id>")`.
+
+The numbers and lists named here are constants in `scripted.py`; the part
+may tune them and records the values in 17.15.
+
+### 17.12 Viewer
+
+From the run files only, and only when the keys are there; a run without
+them looks exactly as before. Names, directives and reports are written by
+models, so every one goes in as text, never as HTML.
+
+It reads: `settings.command` and each nation's `generals` spec in the
+manifest; `state.nations[x].generals`; each unit's `general`;
+`record.generals`; the events of 17.7.
+
+It shows:
+
+- A **Staff panel** per nation: each general's name and id, the turn he was
+  appointed, his units (count and total strength), his directive and its
+  turn, his last report, and a mark for a turn he missed (with the reason)
+  or was not paid; and the spec that plays the nation's generals.
+- A **ring** on the units of each general, one colour per general of a
+  nation, steady for as long as he serves; a unit's details name its
+  general.
+- **Log lines** for `command_upkeep`, `general_unpaid`, `general_appointed`,
+  `general_assigned`, `directive_set`, `general_dismissed`, `general_retired`
+  and `overruled`. Where the log shows orders, an `order_set` with `general`
+  names him.
+- All of it in the truth view and in the nation's own view. In the enemy's
+  view none of it is shown.
+
+### 17.13 Fixed points
+
+1. **Command off is the naval-step game.** `tools/naval/baseline.py .
+   tools/command/naval_baseline.json --no-command` prints "different: none"
+   (maps, catalogs, turn files, every briefing text and dict, every schema
+   and tool definition), and so does `tools/naval/baseline.py .
+   tools/naval/phase5_baseline.json --no-navy --no-command`. A run begun
+   before this phase resumes and finishes as on the old code.
+2. **Signatures.** Nothing pinned in sections 3 to 16 is renamed or dropped.
+   `resolve_turn`, `create_run` and `run_game` gain one optional argument at
+   the end; `Briefing`, `Unit`, `NationState`, `GameState`, `Settings` and
+   `ValidOrders` gain fields with defaults at the end; `validate_orders`,
+   `build_briefing`, `orders_schema`, `tool_specs`, `ollama_tools`,
+   `LeaderResult`, `Leader.take_turn` and `make_leader` are unchanged.
+3. **Determinism.** With scripted seats the same seed and settings give
+   byte-identical turn files, under any `PYTHONHASHSEED`, whichever leader
+   object plays a general and however the seats' threads are scheduled. The
+   engine reads no clock and iterates generals by id.
+4. **Free and clean.** Scripted games with command on, all nine pairs, give 0
+   rejected orders from leaders and generals, with `--command-cost all` and
+   with the default.
+5. **Budgets:** the four of 17.9.
+6. **The rules that hold in every phase:** standard library only; all JSON
+   through `storage.atomic_write_json`; a seat sees the world only through
+   its `Briefing`; a leader object never raises for a model-side problem; the
+   viewer never uses `innerHTML` and ignores events it does not know.
+7. Engine tests that pin scripted outcomes of the default game for a seed
+   will need new seeds, as after every rule change; a test that passes
+   `--no-command` must not.
+
+### 17.14 Decisions made while pinning
+
+Where the plan left a detail open, or its outline (plan section 2) said
+otherwise:
+
+1. **`command_nations` is a third setting.** The plan had `command` and
+   `command_paid` only, but the state, the briefing and validation need to
+   know which nation has a staff without the manifest. A side with
+   `--a-generals none` is left out of it; with both sides `none` the game is
+   played with command off; an explicit generals spec with `--no-command` is
+   an error.
+2. **Names.** A general is named by name or by id. The same name, ignoring
+   case, is the same general, so there is no renaming; a name is 1 to 24
+   characters and may not look like an id. Names are unique within a nation
+   only.
+3. **Repeating is harmless.** An `assign` that changes nothing is accepted
+   and writes no event; a directive that is too long is cut, not rejected;
+   its whitespace is folded to single spaces so it prints on one line.
+4. **A unit named twice** ends with the last item. Items are applied in
+   order on what the earlier ones left. Units in the build queue cannot be
+   named, and new units belong to the leader.
+5. **Order in step 1:** upkeep first, then unit orders (generals', then the
+   leader's on top), then the command items, then everything else. So a
+   unit follows, this turn, whoever held it when the turn began.
+6. **`overruled`** is written whenever leader and general both ordered a
+   unit, also when the orders are equal: one rule, no comparison.
+7. **Who goes unpaid:** the newest generals. The points counted are those at
+   the start of the turn, and validation takes the upkeep off before it
+   checks builds, so a leader cannot spend the upkeep.
+8. **Retirement** is the last step before the victory check, and is also how
+   a general ends whose units were all taken away.
+9. **A region is named** by its id or its name, as a whole word in any case.
+   A general's area is the regions within 2 steps of his units plus each
+   named region and its neighbours, not 2 steps around those.
+10. **A general's static dict has `memory` false,** and providers make the
+    single call for `role` `general` whatever it says. The reply cap is a
+    constant of each provider; Ollama uses its own allowance when that is
+    lower.
+11. **`command` in the schema** stands directly before `message`
+    (`commentary` without fog).
+12. **A general's late spend** goes to his nation's leader record and
+    `late_cost_usd`, not to a field of his own: one place per nation, and
+    the general may be gone by then.
+13. **A general who is not called** has a record entry with `miss_reason`
+    `unpaid`, so the viewer and the next briefings need no extra key.
+14. **Slots** are sticky, and leader objects of one nation must be
+    interchangeable, so the mapping can never change an outcome.
+15. **What the leader sees of a general's rejections** is their number; the
+    general sees them in full.
+16. **Generals and the sea:** a general sees no sea and cannot land. A
+    landing the leader orders for one of his units overrules him like any
+    order.
+17. **The enemy's generals are hidden with fog off too,** as enemy orders
+    are.
+18. **Scripted staff:** one general per front, a front being front regions
+    that touch; no splitting of a long front; names from a fixed list
+    without a random draw; `Attack` or `Hold` from the leader's own
+    judgement of that front.
+19. **Budgets.** The plan's 450 tokens for a leader with no general became
+    600: a draft with everything the leader must be told came to 675 (COMMAND
+    part 352, ORDERS FORMAT 76, schema with descriptions 227, situation 19)
+    and to about 580 with the schema's descriptions left out. Its 250 for
+    one general became 280 (his lines at both text limits with 6 units are
+    258), and its "8 off per unit" became the 80-token test, because a short
+    unit line saves less than 8. The general's own 3,500 and 4,000 stand,
+    measured at 3,339 and 3,829 on a prototype without the rail, cut-off and
+    other-units lines.
+20. **The 420-second default** applies only when some side's generals are
+    `ollama`, not whenever a leader is.
+
+### 17.15 Decisions made while building stage A
+
+(Filled in by the parts.)
