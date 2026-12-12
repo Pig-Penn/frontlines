@@ -50,6 +50,17 @@ is not None). ``sea_control`` is stored the way ``cut_off`` is: the setup and
 the engine fill it in for the turn file, and no rule ever reads it.
 ``Catalog.buildable`` looks up what a queue item's ``unit_type`` names, a unit
 type or a ship type.
+
+Phase 6 stage A (contracts 17.1, 17.2) adds, in the same way:
+
+- ``Settings.command``, ``command_nations`` and ``command_paid`` (written only
+  when command is on, ``command_paid`` only when it is also not empty).
+- Five rules (``COMMAND_RULE_DEFAULTS``): optional, whole numbers, removed by
+  ``Catalog.for_settings`` with command off.
+- ``General``, ``Unit.general``, ``NationState.generals`` and
+  ``GameState.next_general_seq``: each written only when set (``generals``
+  only for a nation with a staff, ``next_general_seq`` only when some nation
+  has one), so a command-off turn file is the naval step's, byte for byte.
 """
 
 from __future__ import annotations
@@ -142,6 +153,23 @@ NAVAL_RULE_DEFAULTS = {
     "bombard_max_ships": 2,
 }
 
+# Phase 6 stage A's rules (contracts 17.1): optional, whole numbers, with
+# these defaults and these minimums.
+COMMAND_RULE_DEFAULTS = {
+    "command_max_generals": 3,
+    "general_upkeep": 4,
+    "directive_max_chars": 300,
+    "report_max_chars": 300,
+    "general_view_steps": 2,
+}
+_COMMAND_RULE_MINIMUMS = {
+    "command_max_generals": 0,
+    "general_upkeep": 0,
+    "directive_max_chars": 1,
+    "report_max_chars": 1,
+    "general_view_steps": 0,
+}
+
 # The tech field the naval step's stage B adds (contracts 16.3). It goes with
 # the ships when navy is not in play.
 NAVAL_FIELD = "naval"
@@ -155,6 +183,7 @@ _BUILDING_KEYS = frozenset((
 
 _UNIT_ID = re.compile(r"u([0-9]+)")
 _SHIP_ID = re.compile(r"n([0-9]+)")
+_GENERAL_ID = re.compile(r"g([0-9]+)")
 _DATE = re.compile(r"([0-9]{4})-([0-9]{2})")
 _ZONE_ID = re.compile(r"s[0-9]+")
 _HEX_COLOR = re.compile(r"#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})")
@@ -1232,18 +1261,24 @@ class Catalog:
             or any(level.ship_speed_bonus or level.landing_attack_bonus
                    for tech_field in self.tech.values() for level in tech_field.levels))
 
+    def has_command_content(self) -> bool:
+        """Whether this catalog holds anything phase 6 stage A added (17.1)."""
+        return any(key in self.rules for key in COMMAND_RULE_DEFAULTS)
+
     def for_settings(self, settings: "Settings") -> "Catalog":
         """The catalog a game with these settings plays by (contracts 13.2,
-        15.2). Without tech in play the phase 5 content is removed, and
-        without navy in play the naval step's, each independently of the
-        other. Returns ``self`` when there is nothing to strip, otherwise a
-        copy, whose ``to_dict`` is the earlier phase's catalog. Idempotent."""
+        15.2, 17.1). Without tech in play the phase 5 content is removed,
+        without navy in play the naval step's, and with command off the
+        command rules, each independently of the others. Returns ``self``
+        when there is nothing to strip, otherwise a copy, whose ``to_dict`` is
+        the earlier phase's catalog. Idempotent."""
         no_tech = (not (settings.economy and settings.tech)
                    and self.has_tech_content())
         # naval.uses_navy, written out because naval.py imports this module.
         no_navy = (not (settings.economy and settings.supply and settings.navy)
                    and self.has_navy_content())
-        if not no_tech and not no_navy:
+        no_command = not settings.command and self.has_command_content()
+        if not no_tech and not no_navy and not no_command:
             return self
         units = {uid: replace(unit, requires=dict(unit.requires),
                               terrain_attack=dict(unit.terrain_attack))
@@ -1274,6 +1309,9 @@ class Catalog:
                         replace(level, ship_speed_bonus=0, landing_attack_bonus=0.0)
                         for level in tech_field.levels])
                     for fid, tech_field in tech.items() if fid != NAVAL_FIELD}
+        if no_command:
+            rules = {key: value for key, value in rules.items()
+                     if key not in COMMAND_RULE_DEFAULTS}
         return Catalog(
             units=units,
             terrain={tid: replace(terrain) for tid, terrain in self.terrain.items()},
@@ -1281,10 +1319,11 @@ class Catalog:
 
     def rule(self, key: str):
         """A rule's value. Phase 2's, phase 3's, the river, economy,
-        supply, tech and naval rules fall back to their defaults (``PHASE2_RULE_DEFAULTS``,
-        ``PHASE3_RULE_DEFAULTS``, ``GEOGRAPHY_RULE_DEFAULTS``,
-        ``ECONOMY_RULE_DEFAULTS``, ``SUPPLY_RULE_DEFAULTS``,
-        ``TECH_RULE_DEFAULTS``, ``NAVAL_RULE_DEFAULTS``) when this catalog
+        supply, tech, naval and command rules fall back to their defaults
+        (``PHASE2_RULE_DEFAULTS``, ``PHASE3_RULE_DEFAULTS``,
+        ``GEOGRAPHY_RULE_DEFAULTS``, ``ECONOMY_RULE_DEFAULTS``,
+        ``SUPPLY_RULE_DEFAULTS``, ``TECH_RULE_DEFAULTS``,
+        ``NAVAL_RULE_DEFAULTS``, ``COMMAND_RULE_DEFAULTS``) when this catalog
         does not define them."""
         if key in self.rules:
             return self.rules[key]
@@ -1302,6 +1341,8 @@ class Catalog:
             return TECH_RULE_DEFAULTS[key]
         if key in NAVAL_RULE_DEFAULTS:
             return NAVAL_RULE_DEFAULTS[key]
+        if key in COMMAND_RULE_DEFAULTS:
+            return COMMAND_RULE_DEFAULTS[key]
         raise KeyError(f"the catalog has no rule '{key}'")
 
     @classmethod
@@ -1360,6 +1401,9 @@ class Catalog:
             _int(rules["bombard_max_ships"], "rule 'bombard_max_ships'", 0)
         if "research_grant" in rules:
             _int(rules["research_grant"], "rule 'research_grant'", 0)
+        for key in COMMAND_RULE_DEFAULTS:
+            if key in rules:
+                _int(rules[key], f"rule '{key}'", _COMMAND_RULE_MINIMUMS[key])
         raw_buildings = _obj(data.get("buildings", {}), "catalog buildings")
         buildings = {
             _str(bid, "building id"): BuildingType.from_dict(bid, record)
@@ -1427,6 +1471,9 @@ class Settings:
     supply: bool = False          # phase 4 stage C: supply lines; needs economy
     tech: bool = False            # phase 5: research; needs economy
     navy: bool = False            # naval step: ships, ports; needs economy and supply
+    command: bool = False                     # phase 6: generals
+    command_nations: tuple[str, ...] = ()     # nation ids that have a staff, sorted
+    command_paid: tuple[str, ...] = ()        # those whose generals pay upkeep, sorted
 
     def to_dict(self) -> dict:
         data = {
@@ -1459,6 +1506,12 @@ class Settings:
         # And navy (naval step): off is phase 5's manifest.
         if self.navy:
             data["navy"] = True
+        # And command (phase 6): off is the naval step's manifest.
+        if self.command:
+            data["command"] = True
+            data["command_nations"] = list(self.command_nations)
+            if self.command_paid:
+                data["command_paid"] = list(self.command_paid)
         return data
 
     @classmethod
@@ -1466,7 +1519,11 @@ class Settings:
         """Read the manifest's ``settings`` object. Only ``seed`` is required;
         the rest fall back to the defaults. Unknown keys are ignored. Supply
         on with the economy off is refused (contracts 12.1), and so is navy
-        without the economy or without supply (15.2)."""
+        without the economy or without supply (15.2). Command (17.1): the two
+        lists are sorted and de-duplicated; command on with no
+        ``command_nations``, a ``command_paid`` id that is not in
+        ``command_nations`` and either list not empty with command off are
+        refused."""
         data = _obj(data, "settings")
         settings = cls(seed=_int(_get(data, "seed", "settings"), "settings seed"))
         if "max_turns" in data:
@@ -1511,6 +1568,23 @@ class Settings:
             settings.navy = _bool(data["navy"], "settings navy")
         if settings.navy and not (settings.economy and settings.supply):
             raise ValueError("settings navy needs the economy and supply on")
+        if "command" in data:
+            settings.command = _bool(data["command"], "settings command")
+        for key in ("command_nations", "command_paid"):
+            if key in data:
+                setattr(settings, key, tuple(sorted({
+                    _str(item, f"settings {key} entry")
+                    for item in _list(data[key], f"settings {key}")})))
+        if settings.command and not settings.command_nations:
+            raise ValueError("settings command needs at least one nation in command_nations")
+        if not settings.command and (settings.command_nations or settings.command_paid):
+            raise ValueError(
+                "settings command_nations and command_paid must be empty with command off")
+        for nation_id in settings.command_paid:
+            if nation_id not in settings.command_nations:
+                raise ValueError(
+                    f"settings command_paid names '{nation_id}', which is not in "
+                    f"command_nations")
         return settings
 
 
@@ -1541,6 +1615,35 @@ class UnitOrder:
 
 
 @dataclass
+class General:
+    """A named commander of some of a nation's units (contracts 17.2)."""
+    name: str
+    directive: str
+    appointed_turn: int                # the turn in which he was appointed
+    directive_turn: int                # the turn in which his directive was last set
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "directive": self.directive,
+                "appointed_turn": self.appointed_turn,
+                "directive_turn": self.directive_turn}
+
+    @classmethod
+    def from_dict(cls, data: dict, what: str = "general") -> "General":
+        data = _obj(data, what)
+        directive = _get(data, "directive", what)
+        if not isinstance(directive, str):
+            raise ValueError(f"{what} directive must be a string, got {_kind(directive)}")
+        return cls(
+            name=_str(_get(data, "name", what), f"{what} name"),
+            directive=directive,
+            appointed_turn=_int(_get(data, "appointed_turn", what),
+                                f"{what} appointed_turn", 0),
+            directive_turn=_int(_get(data, "directive_turn", what),
+                                f"{what} directive_turn", 0),
+        )
+
+
+@dataclass
 class Unit:
     id: str
     nation: str
@@ -1548,9 +1651,10 @@ class Unit:
     region: str
     strength: float
     order: UnitOrder
+    general: str | None = None         # the id of the general who commands it (17.2)
 
     def to_dict(self) -> dict:
-        return {
+        data = {
             "id": self.id,
             "nation": self.nation,
             "type": self.type,
@@ -1558,6 +1662,10 @@ class Unit:
             "strength": float(self.strength),
             "order": self.order.to_dict(),
         }
+        # Written only when set, so a command-off turn file keeps its bytes.
+        if self.general is not None:
+            data["general"] = self.general
+        return data
 
     @classmethod
     def from_dict(cls, data: dict) -> "Unit":
@@ -1565,6 +1673,9 @@ class Unit:
         unit_id = _str(_get(data, "id", "unit"), "unit id")
         unit_sort_key(unit_id)
         what = f"unit '{unit_id}'"
+        general = data.get("general")
+        if general is not None:
+            general_sort_key(general)
         return cls(
             id=unit_id,
             nation=_str(_get(data, "nation", what), f"{what} nation"),
@@ -1572,6 +1683,7 @@ class Unit:
             region=_str(_get(data, "region", what), f"{what} region"),
             strength=float(_num(_get(data, "strength", what), f"{what} strength", 0)),
             order=UnitOrder.from_dict(_get(data, "order", what)),
+            general=general,
         )
 
 
@@ -1692,13 +1804,16 @@ class NationState:
     steel_income: int | None = None
     tech: dict[str, TechState] | None = None    # phase 5: None when tech is not in play
     research: dict[str, int] | None = None      # standing allocation; None when not in play
+    generals: dict[str, General] | None = None   # phase 6: None when the nation has no staff
 
     def copy(self) -> "NationState":
         return replace(
             self,
             tech=(None if self.tech is None
                   else {fid: replace(level) for fid, level in self.tech.items()}),
-            research=None if self.research is None else dict(self.research))
+            research=None if self.research is None else dict(self.research),
+            generals=(None if self.generals is None
+                      else {gid: replace(general) for gid, general in self.generals.items()}))
 
     def to_dict(self) -> dict:
         data = {"production_points": self.production_points, "income": self.income}
@@ -1715,6 +1830,10 @@ class NationState:
             data["research"] = {
                 fid: self.research[fid] for fid in sorted(self.research)
                 if self.research[fid] > 0}
+        if self.generals is not None:
+            data["generals"] = {
+                gid: self.generals[gid].to_dict()
+                for gid in sorted(self.generals, key=general_sort_key)}
         return data
 
     @classmethod
@@ -1743,7 +1862,26 @@ class NationState:
                     _int(points, f"{what} research.{fid}", 0)
                 for fid, points in sorted(
                     _obj(data["research"], f"{what} research").items())}),
+            generals=_generals_from(data.get("generals"), what),
         )
+
+
+def _generals_from(raw: object, what: str) -> dict[str, General] | None:
+    """A nation state's ``generals``: None when absent or null, otherwise the
+    generals in id order. Two names that are equal ignoring case are refused."""
+    if raw is None:
+        return None
+    raw = _obj(raw, f"{what} generals")
+    generals: dict[str, General] = {}
+    names: set[str] = set()
+    for general_id in sorted(raw, key=lambda key: general_sort_key(key)):
+        general = General.from_dict(raw[general_id], f"{what} general '{general_id}'")
+        if general.name.casefold() in names:
+            raise ValueError(
+                f"{what} has two generals named {general.name!r} (ignoring case)")
+        names.add(general.name.casefold())
+        generals[general_id] = general
+    return generals
 
 
 @dataclass
@@ -1768,6 +1906,7 @@ class GameState:
     sea_control: dict[str, str] = field(default_factory=dict)
         # zone id -> the nation controlling it (naval.sea_control), for the
         # turn file only: recomputed by whoever needs it, never read
+    next_general_seq: int = 1         # phase 6: the number of the next general's id
 
     def copy(self) -> "GameState":
         """A deep copy: nothing in the result is shared with this state."""
@@ -1794,6 +1933,7 @@ class GameState:
                 for sid, ship in self.ships.items()}),
             next_ship_seq=self.next_ship_seq,
             sea_control=dict(self.sea_control),
+            next_general_seq=self.next_general_seq,
         )
 
     def units_in(self, region_id: str, nation_id: str | None = None) -> list[Unit]:
@@ -1901,6 +2041,9 @@ class GameState:
             data["next_ship_seq"] = self.next_ship_seq
             data["sea_control"] = {
                 zid: self.sea_control[zid] for zid in sorted(self.sea_control)}
+        # Written only when some nation has a staff (17.2).
+        if any(nation.generals is not None for nation in self.nations.values()):
+            data["next_general_seq"] = self.next_general_seq
         return data
 
     @classmethod
@@ -1972,13 +2115,25 @@ class GameState:
                 _str(zone_id, "state sea_control zone"):
                     _str(raw_control[zone_id], f"state sea_control '{zone_id}'")
                 for zone_id in sorted(raw_control)}
+        nations = {nid: NationState.from_dict(record)
+                   for nid, record in raw_nations.items()}
+        for unit in units.values():
+            if unit.general is None:
+                continue
+            staff = nations[unit.nation].generals if unit.nation in nations else None
+            if not staff or unit.general not in staff:
+                raise ValueError(
+                    f"unit '{unit.id}' is under general '{unit.general}', who is not a "
+                    f"general of its nation '{unit.nation}'")
+        next_general_seq = 1
+        if "next_general_seq" in data:
+            next_general_seq = _int(data["next_general_seq"], "state next_general_seq", 1)
         return cls(
             turn=_int(_get(data, "turn", what), "state turn", 0),
             date=date,
             status=_str(_get(data, "status", what), "state status"),
             outcome=outcome,
-            nations={nid: NationState.from_dict(record)
-                     for nid, record in raw_nations.items()},
+            nations=nations,
             owners=owners,
             units=units,
             build_queue=[
@@ -1994,6 +2149,7 @@ class GameState:
             ships=ships,
             next_ship_seq=next_ship_seq,
             sea_control=sea_control,
+            next_general_seq=next_general_seq,
         )
 
 
@@ -2006,6 +2162,15 @@ def unit_sort_key(unit_id: str) -> int:
     match = _UNIT_ID.fullmatch(unit_id) if isinstance(unit_id, str) else None
     if match is None:
         raise ValueError(f"not a unit id: {unit_id!r} (expected 'u' and a number)")
+    return int(match.group(1))
+
+
+def general_sort_key(general_id: str) -> int:
+    """The number in a general's id: "g12" -> 12. Sorting by this puts g9
+    before g10 (contracts 17.2)."""
+    match = _GENERAL_ID.fullmatch(general_id) if isinstance(general_id, str) else None
+    if match is None:
+        raise ValueError(f"not a general's id: {general_id!r} (expected 'g' and a number)")
     return int(match.group(1))
 
 

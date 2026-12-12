@@ -185,7 +185,9 @@ def test_for_settings_takes_the_naval_field_with_the_ships_and_the_cruiser_with_
     assert navy_only.buildings["port"].income == 3
     assert navy_only.ships["battleship"].bombard == 6.0
     assert "naval" not in json.dumps(navy_only.to_dict())
-    assert FULL.for_settings(NAVYTECH) is FULL
+    # Phase 6 (17.1): the command rules go with command off, so nothing is
+    # left to strip only with command on too.
+    assert FULL.for_settings(replace(NAVYTECH, command=True, command_nations=(A,))) is FULL
     for settings in (NAVY, replace(NAVYTECH, navy=False)):
         once = FULL.for_settings(settings)
         assert once.for_settings(settings) is once
@@ -209,7 +211,9 @@ def test_any_stage_b_content_alone_counts_as_naval(part):
 
 
 def test_a_stage_a_catalog_has_none_of_it():
-    assert STAGE_A.for_settings(NAVYTECH) is STAGE_A
+    # Phase 6 (17.1): with command on, so its rules stay too.
+    assert STAGE_A.for_settings(
+        replace(NAVYTECH, command=True, command_nations=(A,))) is STAGE_A
     assert "cruiser" not in STAGE_A.ships and "naval" not in STAGE_A.tech
     assert STAGE_A.buildings["port"].income == 0 and STAGE_A.ships["battleship"].bombard == 0
 

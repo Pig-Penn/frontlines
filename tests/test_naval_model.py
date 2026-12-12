@@ -125,7 +125,9 @@ def test_a_bad_naval_catalog_is_refused(name):
 
 
 def test_for_settings_strips_tech_and_navy_independently():
-    assert FULL.for_settings(NAVYTECH) is FULL
+    # Phase 6 (17.1): with command off the command rules go; with it on and
+    # tech and navy in play there is nothing to strip.
+    assert FULL.for_settings(replace(NAVYTECH, command=True, command_nations=(A,))) is FULL
     tech_only = FULL.for_settings(replace(NAVYTECH, navy=False))
     assert written(tech_only) == PHASE5
     assert written(FULL.for_settings(replace(NAVYTECH, supply=False))) == PHASE5
@@ -415,7 +417,10 @@ def test_navy_by_default_when_the_constant_is_on(tmp_path, capsys, navy_default)
     run = play(tmp_path, "on")
     assert "no navy" not in capsys.readouterr().out
     assert run.read_manifest()["settings"]["navy"] is True
-    assert read_json(run.catalog_path) == FULL.to_dict()
+    # The catalog the settings play by (phase 6: without the command rules
+    # when command is off, 17.1).
+    settings = Settings.from_dict(run.read_manifest()["settings"])
+    assert read_json(run.catalog_path) == FULL.for_settings(settings).to_dict()
     assert read_json(run.map_path)["sea_zones"]
     assert len(run.read_turn(0)["state"]["ships"]) == 6
     assert run.read_manifest()["latest_turn"] == 4

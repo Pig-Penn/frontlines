@@ -177,6 +177,27 @@ run's catalog so that a stage A catalog plays as before:
   blockaded region's coastal buildings, before the industry bonus. The
   ``income`` event gains ``ports`` and ``blockaded`` only when some building
   type has ``income`` above 0.
+
+Command (phase 6 stage A, contracts 17.7), only when ``command.uses_command``
+is true; with it off no command code runs and every step is exactly as before:
+
+- A nation's ``generals`` must be set exactly when it has a staff
+  (``ValueError`` otherwise), and ``general_orders`` must be None or empty
+  with command off.
+- At the start of the turn ``payable`` and ``upkeep`` are taken on the input
+  state for each nation. A general in ``general_orders`` who is not payable,
+  or an order of his for a unit that was not his in the input state, raises.
+- Step 1 for a nation with a staff, before anything else of the nation:
+  upkeep (``command_upkeep``, then ``general_unpaid`` per unpaid general with
+  units, only for a nation that pays), then the generals' orders (their
+  ``order_set`` events, with ``general``, then ``overruled``), then the
+  leader's ``order_set`` as before, then the command items (after the unit
+  orders, before the fleet orders). A leader that missed has no items and no
+  unit orders, but its upkeep and its generals' orders still count.
+- An appointment none of whose units is alive (bombed earlier in step 1) is
+  not made; a later item of the same list that names that general by name is
+  skipped. Any other item naming a general the nation does not have raises.
+- Retirement follows the research step and comes before the victory check.
 """
 
 from __future__ import annotations
@@ -184,6 +205,15 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 
+from frontlines.command import (
+    find_general,
+    has_staff,
+    payable,
+    pays_upkeep,
+    units_of as general_units,
+    upkeep,
+    uses_command,
+)
 from frontlines.engine.movement import run_movement_phase
 from frontlines.engine.naval_phase import run_naval_phase
 from frontlines.model import (
@@ -193,11 +223,13 @@ from frontlines.model import (
     ConstructionItem,
     GameMap,
     GameState,
+    General,
     Settings,
     UnitOrder,
     add_months,
     factory_production,
     region_manpower,
+    general_sort_key,
     rng_for,
     ship_sort_key,
     unit_sort_key,
@@ -218,7 +250,7 @@ from frontlines.naval import (
 from frontlines.supply import cut_off_all, out_of_supply_units, uses_supply
 
 RAIL = "rail"   # the building kind rail moves use (contracts 10.2)
-from frontlines.orders import ValidOrders, building_max_level
+from frontlines.orders import CommandItem, GeneralOrders, ValidOrders, building_max_level
 from frontlines.tech import (
     bomb_missions,
     bomb_unit_damage,
@@ -244,10 +276,14 @@ class TurnResult:
 
 def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
                  settings: Settings,
-                 orders: dict[str, ValidOrders | None]) -> TurnResult:
+                 orders: dict[str, ValidOrders | None],
+                 general_orders: dict[str, dict[str, GeneralOrders]] | None = None
+                 ) -> TurnResult:
     """Play one turn. ``orders`` maps nation id to its validated orders, or to
     ``None`` (or nothing) for a nation that missed its deadline: its units
-    carry on with their standing orders and it builds nothing."""
+    carry on with their standing orders and it builds nothing.
+    ``general_orders`` (command in play, 17.7) maps nation id to general id to
+    his accepted orders; a general who is not in it gave none this turn."""
     if state.status != "running":
         raise ValueError(
             f"the game is {state.status} (turn {state.turn}); there is no turn to resolve")
@@ -294,6 +330,33 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
             f"the settings have navy {'on' if navy else 'off'} but the state "
             f"has {'no ships' if state.ships is None else 'ships'}")
 
+    command_on = uses_command(settings)
+    for nation_id in sorted(state.nations):
+        staff = has_staff(settings, nation_id)
+        if staff != (state.nations[nation_id].generals is not None):
+            raise ValueError(
+                f"the settings give '{nation_id}' {'a' if staff else 'no'} staff but the "
+                f"state says otherwise")
+    general_orders = general_orders or {}
+    if general_orders and not command_on:
+        raise ValueError("general orders were given in a game without command")
+    # Command (17.7 step 1): who is called and what upkeep is due, on the
+    # input state, before anything is applied.
+    called: dict[str, list[str]] = {}
+    due: dict[str, int] = {}
+    if command_on:
+        for nation_id in sorted(state.nations):
+            called[nation_id] = payable(state, catalog, settings, nation_id)
+            due[nation_id] = upkeep(state, catalog, settings, nation_id)
+    for nation_id in sorted(general_orders):
+        if nation_id not in state.nations:
+            raise ValueError(f"general orders given for unknown nation '{nation_id}'")
+        for general_id in sorted(general_orders[nation_id], key=str):
+            if general_id not in called.get(nation_id, []):
+                raise ValueError(
+                    f"orders given for general '{general_id}' of '{nation_id}', who is not "
+                    f"called this turn")
+
     new = state.copy()
     events: list[dict] = []
 
@@ -315,8 +378,12 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
                      in cut_off_all(state, game_map, catalog).items()}
         combat_set = out_of_supply_units(state, game_map, catalog)
 
+    command = None
+    if command_on:
+        command = {"called": called, "due": due, "orders": general_orders,
+                   "turn": state.turn + 1}
     landings = _apply_orders(new, game_map, catalog, settings, orders, events,  # step 1
-                             resources, start_cut, tech_on, seen=state)
+                             resources, start_cut, tech_on, seen=state, command=command)
     if economy:
         _rail_moves(new, game_map, catalog, events)                   # rail (10.6)
     rng = rng_for(settings.seed, state.turn + 1, "movement")
@@ -386,6 +453,8 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
     if tech_on:                                                       # research
         _research_step(new, catalog, rng_for(settings.seed, new_turn, "research"),
                        state.date, events)
+    if command_on:                                                    # retirement (17.7)
+        _retire_generals(new, events)
     _check_victory(new, game_map, settings, new_turn, events)         # step 6
     new.turn = new_turn                                               # step 7
     new.date = add_months(state.date, settings.months_per_turn)
@@ -405,9 +474,11 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                   events: list[dict], resources: bool = False,
                   start_cut: dict[str, set[str]] | None = None,
                   tech_on: bool = False,
-                  seen: GameState | None = None) -> dict[str, Landing]:
+                  seen: GameState | None = None,
+                  command: dict | None = None) -> dict[str, Landing]:
     """Step 1. ``seen`` is the input state, the one the leaders saw; with navy
-    in play ports and landings are judged on it. Returns every nation's
+    in play ports and landings are judged on it. ``command`` (command in
+    play): ``{"called", "due", "orders", "turn"}``. Returns every nation's
     landings together, as ``run_naval_phase`` takes them."""
     seen = seen if seen is not None else state
     landings: dict[str, Landing] = {}
@@ -415,6 +486,15 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
     bombed_dead: set[str] = set()      # units a bombing destroyed earlier this step
     for nation_id in sorted(state.nations):
         valid = orders.get(nation_id)
+        staffed = command is not None and has_staff(settings, nation_id)
+        if staffed:
+            # Command (17.7 step 1): upkeep, then the generals' orders.
+            _pay_upkeep(state, seen, settings, nation_id, command["called"][nation_id],
+                        command["due"][nation_id], events)
+            _apply_general_orders(state, seen, game_map, nation_id, valid,
+                                  command["orders"].get(nation_id, {}), bombed_dead, events)
+        elif valid is not None and valid.command:
+            raise ValueError(f"'{nation_id}' gave command items but has no staff")
         if valid is None:
             if tech_on:
                 # No orders, but the standing allocation is still paid.
@@ -450,6 +530,11 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                 "type": "order_set", "nation": nation_id, "units": unit_ids,
                 "order": UnitOrder(order_type, target).to_dict(),
             })
+
+        # Command items (17.7 step 1.3), in the order given.
+        if staffed:
+            _apply_command(state, catalog, nation_id, valid.command, bombed_dead, events,
+                           command["turn"])
 
         # Fleet orders and landings (naval step, contracts 15.6).
         _apply_fleet(state, game_map, nation_id, valid.fleet, events)
@@ -532,6 +617,199 @@ def _apply_orders(state: GameState, game_map: GameMap, catalog: Catalog,
         if tech_on:
             _spend_research(state, catalog, nation_id, events)
     return landings
+
+
+def _pay_upkeep(state: GameState, seen: GameState, settings: Settings, nation_id: str,
+                called: list[str], due: int, events: list[dict]) -> None:
+    """Upkeep (17.7 step 1.1): ``due`` comes off the points, with a
+    ``command_upkeep`` event when above 0, then one ``general_unpaid`` per
+    general with units who is not called, in id order. Nothing for a nation
+    that does not pay."""
+    if not pays_upkeep(settings, nation_id):
+        return
+    nation = state.nations[nation_id]
+    if due > 0:
+        if due > nation.production_points:
+            raise ValueError(
+                f"'{nation_id}' cannot pay {due} upkeep: it has "
+                f"{nation.production_points} production points")
+        nation.production_points -= due
+        events.append({"type": "command_upkeep", "nation": nation_id,
+                       "generals": list(called), "cost": due})
+    for general_id in sorted(seen.nations[nation_id].generals or {}, key=general_sort_key):
+        if general_id not in called and general_units(seen, nation_id, general_id):
+            events.append({"type": "general_unpaid", "nation": nation_id,
+                           "general": general_id})
+
+
+def _apply_general_orders(state: GameState, seen: GameState, game_map: GameMap,
+                          nation_id: str, valid: ValidOrders | None,
+                          given: dict[str, GeneralOrders], bombed_dead: set[str],
+                          events: list[dict]) -> None:
+    """The generals' orders (17.7 step 1.2): each becomes the standing order
+    of his unit, except where the leader's accepted orders also name the unit
+    (``unit_orders`` or ``landings``): the leader's is applied there and the
+    general is overruled. Writes each general's ``order_set`` events (with
+    ``general``), then one ``overruled`` per general who was."""
+    leader = set()
+    if valid is not None:
+        leader = set(valid.unit_orders) | set(valid.landings)
+    set_events: list[dict] = []
+    overruled_events: list[dict] = []
+    for general_id in sorted(given, key=general_sort_key):
+        orders = given[general_id]
+        groups: dict[tuple[str, str | None], list[str]] = {}
+        overruled: list[str] = []
+        for unit_id in sorted(orders.unit_orders, key=unit_sort_key):
+            order = orders.unit_orders[unit_id]
+            was = seen.units.get(unit_id)
+            if was is None or was.nation != nation_id or was.general != general_id:
+                raise ValueError(
+                    f"general '{general_id}' of '{nation_id}' ordered unit '{unit_id}', "
+                    f"which was not his at the start of the turn")
+            unit = state.units.get(unit_id)
+            if unit is None:
+                if unit_id in bombed_dead:
+                    continue
+                raise ValueError(f"unit '{unit_id}' is gone from the state")
+            if order.type == "move":
+                if not order.target or order.target not in game_map.regions:
+                    raise ValueError(f"move order for '{unit_id}' has no target region")
+                new_order = UnitOrder("move", order.target)
+            elif order.type == "hold":
+                new_order = UnitOrder("hold")
+            else:
+                raise ValueError(f"unknown order type {order.type!r} for '{unit_id}'")
+            if unit_id in leader:
+                overruled.append(unit_id)
+                continue
+            unit.order = new_order
+            groups.setdefault((new_order.type, new_order.target), []).append(unit_id)
+        for (order_type, target), unit_ids in sorted(
+                groups.items(), key=lambda group: unit_sort_key(group[1][0])):
+            set_events.append({
+                "type": "order_set", "nation": nation_id, "units": unit_ids,
+                "order": UnitOrder(order_type, target).to_dict(), "general": general_id,
+            })
+        if overruled:
+            overruled_events.append({"type": "overruled", "nation": nation_id,
+                                     "general": general_id, "units": overruled})
+    events.extend(set_events)
+    events.extend(overruled_events)
+
+
+def _command_units(state: GameState, nation_id: str, unit_ids: list[str],
+                   bombed_dead: set[str]) -> list[str]:
+    """The units a command item names that are still alive, sorted by id. A
+    unit an earlier bombing destroyed is skipped; any other that is not one
+    of the nation's raises."""
+    alive = []
+    for unit_id in unit_ids:
+        unit = state.units.get(unit_id)
+        if unit is None and unit_id in bombed_dead:
+            continue
+        if unit is None or unit.nation != nation_id:
+            raise ValueError(
+                f"a command item of '{nation_id}' names unit '{unit_id}', which is not "
+                f"one of its units in this state")
+        if unit_id not in alive:
+            alive.append(unit_id)
+    return sorted(alive, key=unit_sort_key)
+
+
+def _apply_command(state: GameState, catalog: Catalog, nation_id: str,
+                   items: list[CommandItem], bombed_dead: set[str],
+                   events: list[dict], turn: int) -> None:
+    """The leader's command items (17.7 step 1.3), in the order given."""
+    nation = state.nations[nation_id]
+    generals = nation.generals
+    most = int(catalog.rule("command_max_generals"))
+    unmade: set[str] = set()            # names of appointments that were not made
+    for item in items:
+        if item.action == "appoint":
+            name = item.name
+            if not isinstance(name, str) or not name:
+                raise ValueError(f"an appointment of '{nation_id}' has no name")
+            if find_general(generals, name) is not None:
+                raise ValueError(f"'{nation_id}' already has a general named {name!r}")
+            if len(generals) >= most:
+                raise ValueError(
+                    f"'{nation_id}' cannot appoint {name!r}: it has {len(generals)} "
+                    f"generals and the limit is {most}")
+            if not isinstance(item.directive, str) or not item.directive:
+                raise ValueError(f"the appointment of {name!r} has no directive")
+            alive = _command_units(state, nation_id, item.unit_ids, bombed_dead)
+            if not alive:
+                unmade.add(name.casefold())
+                continue
+            unmade.discard(name.casefold())
+            general_id = f"g{state.next_general_seq}"
+            state.next_general_seq += 1
+            generals[general_id] = General(name=name, directive=item.directive,
+                                           appointed_turn=turn, directive_turn=turn)
+            for unit_id in alive:
+                state.units[unit_id].general = general_id
+            events.append({"type": "general_appointed", "nation": nation_id,
+                           "general": general_id, "name": name, "units": alive,
+                           "directive": item.directive})
+        elif item.action in ("assign", "dismiss"):
+            general_id = find_general(generals, item.name) if item.name else None
+            if general_id is None:
+                if isinstance(item.name, str) and item.name.strip().casefold() in unmade:
+                    continue
+                raise ValueError(f"'{nation_id}' has no general {item.name!r}")
+            if item.action == "dismiss":
+                had = [unit.id for unit in general_units(state, nation_id, general_id)]
+                for unit_id in had:
+                    state.units[unit_id].general = None
+                general = generals.pop(general_id)
+                events.append({"type": "general_dismissed", "nation": nation_id,
+                               "general": general_id, "name": general.name, "units": had})
+                continue
+            alive = _command_units(state, nation_id, item.unit_ids, bombed_dead)
+            changed = [unit_id for unit_id in alive
+                       if state.units[unit_id].general != general_id]
+            for unit_id in changed:
+                state.units[unit_id].general = general_id
+            if changed:
+                events.append({"type": "general_assigned", "nation": nation_id,
+                               "general": general_id, "units": changed})
+            if item.directive is not None:
+                if not isinstance(item.directive, str) or not item.directive:
+                    raise ValueError(f"an empty directive for '{general_id}'")
+                general = generals[general_id]
+                if item.directive != general.directive:
+                    general.directive = item.directive
+                    general.directive_turn = turn
+                    events.append({"type": "directive_set", "nation": nation_id,
+                                   "general": general_id, "directive": item.directive})
+        elif item.action == "release":
+            alive = _command_units(state, nation_id, item.unit_ids, bombed_dead)
+            changed = [unit_id for unit_id in alive
+                       if state.units[unit_id].general is not None]
+            for unit_id in changed:
+                state.units[unit_id].general = None
+            if changed:
+                events.append({"type": "general_assigned", "nation": nation_id,
+                               "general": None, "units": changed})
+        else:
+            raise ValueError(f"unknown command action {item.action!r} for '{nation_id}'")
+
+
+def _retire_generals(state: GameState, events: list[dict]) -> None:
+    """Retirement (17.7 step 4): for each nation in sorted order, each general
+    in id order who commands no unit is removed (``general_retired``)."""
+    for nation_id in sorted(state.nations):
+        generals = state.nations[nation_id].generals
+        if not generals:
+            continue
+        commanding = {unit.general for unit in state.units.values()
+                      if unit.nation == nation_id and unit.general is not None}
+        for general_id in sorted(generals, key=general_sort_key):
+            if general_id not in commanding:
+                general = generals.pop(general_id)
+                events.append({"type": "general_retired", "nation": nation_id,
+                               "general": general_id, "name": general.name})
 
 
 def _apply_fleet(state: GameState, game_map: GameMap, nation_id: str,

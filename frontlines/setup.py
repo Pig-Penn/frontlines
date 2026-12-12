@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .command import has_staff
 from .model import (
     Catalog,
     GameMap,
@@ -90,6 +91,19 @@ def initial_state(game_map: GameMap, catalog: Catalog, settings: Settings) -> Ga
         # Phase 4 stage C (contracts 12.3): every list empty on a generated map.
         state.supply = True
         state.cut_off = cut_off_all(state, game_map, catalog)
+
+    if settings.command:
+        # Phase 6 (contracts 17.2): an empty staff for each nation that has
+        # one; every unit starts under its leader.
+        known = {nation.id for nation in game_map.nations}
+        for nation_id in settings.command_nations:
+            if nation_id not in known:
+                raise ValueError(
+                    f"settings command_nations names '{nation_id}', which is not a "
+                    f"nation on this map")
+        for nation_id in sorted(state.nations):
+            if has_staff(settings, nation_id):
+                state.nations[nation_id].generals = {}
 
     if game_map.starting_units is not None:
         _deploy_listed(state, game_map, catalog, settings)

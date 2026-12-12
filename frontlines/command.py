@@ -1,0 +1,211 @@
+"""Generals and command points (docs/contracts.md 17.3).
+
+Pure functions: no randomness, no files, no clock. This module imports
+``model`` only, so the engine, validation, the briefing and the runner can all
+use it and agree on who is called, who is charged and what is left to spend.
+
+- **Command is in play** when ``settings.command`` is on; a nation **has a
+  staff** when command is in play and its id is in ``command_nations``; it
+  **pays upkeep** when it has a staff and its id is in ``command_paid``.
+- ``payable`` and ``upkeep`` are always called on the state the turn starts
+  from: the points read are the ones the nation holds before anything of the
+  turn is applied, and the oldest generals are paid first.
+- ``named_regions`` finds the regions a directive names, by id or by name;
+  ``area`` is what a general sees: the regions within ``general_view_steps``
+  of his units, plus each named region and its neighbours.
+
+Choices made where 17.3 leaves room:
+
+- A name is trimmed of all surrounding whitespace (``str.strip``), as
+  ``find_general`` trims a reference. Its "digit" is an ASCII digit ``0`` to
+  ``9``; its letters are anything ``str.isalpha`` accepts. A name reads as an
+  id when it is ``g`` or ``G`` followed by one or more ASCII digits.
+- ``clean_line`` removes the characters ``workspace.clean_text`` removes
+  (control characters but newline and tab, lone surrogates), then folds every
+  run of whitespace (``str.split``) into one space.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+from .model import Catalog, GameMap, GameState, General, Settings, Unit, general_sort_key
+
+NAME_MAX_CHARS = 24
+
+_NAME_PUNCTUATION = "-'."
+_LOOKS_LIKE_ID = re.compile(r"[gG][0-9]+")
+_SHOW = 40          # longest piece of a bad name quoted back in a reason
+
+
+# ---------------------------------------------------------------------------
+# Who has a staff
+# ---------------------------------------------------------------------------
+
+def uses_command(settings: Settings) -> bool:
+    """Whether command is in play (contracts 17)."""
+    return bool(settings.command)
+
+
+def has_staff(settings: Settings, nation_id: str) -> bool:
+    """Whether the nation has a staff: command in play and the nation named in
+    ``command_nations``."""
+    return uses_command(settings) and nation_id in settings.command_nations
+
+
+def pays_upkeep(settings: Settings, nation_id: str) -> bool:
+    """Whether the nation's generals cost it upkeep each turn."""
+    return has_staff(settings, nation_id) and nation_id in settings.command_paid
+
+
+# ---------------------------------------------------------------------------
+# Names and lines of text
+# ---------------------------------------------------------------------------
+
+def _show(text: str) -> str:
+    """A name quoted safely and cut short, for a reason sentence."""
+    cut = text if len(text) <= _SHOW else text[:_SHOW] + "..."
+    shown = "".join(ch if ch.isprintable() and unicodedata.category(ch) != "Cs"
+                    else f"\\u{ord(ch):04x}" for ch in cut)
+    return '"' + shown.replace('"', "'") + '"'
+
+
+def check_general_name(name: object) -> str:
+    """The trimmed name, or ValueError saying what is wrong with it."""
+    if not isinstance(name, str):
+        raise ValueError("a general's name must be a string")
+    trimmed = name.strip()
+    if not trimmed:
+        raise ValueError("a general's name must not be empty")
+    if len(trimmed) > NAME_MAX_CHARS:
+        raise ValueError(f"the name {_show(trimmed)} is {len(trimmed)} characters long; "
+                         f"a general's name has at most {NAME_MAX_CHARS}")
+    for ch in trimmed:
+        if not (ch.isalpha() or "0" <= ch <= "9" or ch == " " or ch in _NAME_PUNCTUATION):
+            raise ValueError(f"the name {_show(trimmed)} has characters that are not "
+                             "allowed; use only letters, digits, spaces and - ' .")
+    if not trimmed[0].isalpha():
+        raise ValueError(f"the name {_show(trimmed)} must start with a letter")
+    if _LOOKS_LIKE_ID.fullmatch(trimmed):
+        raise ValueError(f"the name {_show(trimmed)} reads as a general's id; "
+                         "give a name such as Voss")
+    return trimmed
+
+
+def clean_line(text: object, limit: int) -> str:
+    """A directive or a report as it is kept: control characters and lone
+    surrogates removed, whitespace folded to single spaces, the ends trimmed,
+    cut to ``limit`` characters and trimmed again. ValueError if not a string."""
+    if not isinstance(text, str):
+        raise ValueError("a directive or a report must be a string")
+    kept = "".join(ch for ch in text
+                   if ch in "\n\t" or unicodedata.category(ch) not in ("Cc", "Cs"))
+    folded = " ".join(kept.split())
+    return folded[:max(0, limit)].strip()
+
+
+def find_general(generals: dict[str, General] | None, ref: str) -> str | None:
+    """The id of the general that ``ref`` means, or None: ``ref`` trimmed is
+    one of the ids, or equals one general's name ignoring case."""
+    if not generals or not isinstance(ref, str):
+        return None
+    wanted = ref.strip()
+    if wanted in generals:
+        return wanted
+    folded = wanted.casefold()
+    for general_id in sorted(generals, key=general_sort_key):
+        if generals[general_id].name.casefold() == folded:
+            return general_id
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Units, upkeep and who is called
+# ---------------------------------------------------------------------------
+
+def units_of(state: GameState, nation_id: str, general_id: str) -> list[Unit]:
+    """His units, by id."""
+    return [unit for unit in state.units_of(nation_id) if unit.general == general_id]
+
+
+def payable(state: GameState, catalog: Catalog, settings: Settings,
+            nation_id: str) -> list[str]:
+    """The generals who are called and charged this turn, by id: those who
+    command a unit, the oldest first as far as the nation's points at the
+    start of the turn pay for them (all of them when it does not pay)."""
+    if not has_staff(settings, nation_id):
+        return []
+    nation = state.nations.get(nation_id)
+    if nation is None or not nation.generals:
+        return []
+    commanding = {unit.general for unit in state.units.values()
+                  if unit.nation == nation_id and unit.general is not None}
+    candidates = [general_id for general_id in sorted(nation.generals, key=general_sort_key)
+                  if general_id in commanding]
+    cost = int(catalog.rule("general_upkeep"))
+    if not pays_upkeep(settings, nation_id) or cost <= 0:
+        return candidates
+    return candidates[:max(0, nation.production_points) // cost]
+
+
+def upkeep(state: GameState, catalog: Catalog, settings: Settings,
+           nation_id: str) -> int:
+    """The points ``payable`` will cost the nation this turn."""
+    if not pays_upkeep(settings, nation_id):
+        return 0
+    return len(payable(state, catalog, settings, nation_id)) * int(
+        catalog.rule("general_upkeep"))
+
+
+# ---------------------------------------------------------------------------
+# What a general sees
+# ---------------------------------------------------------------------------
+
+_LETTER_BEFORE = r"(?<![^\W\d_])"     # no letter directly before
+_LETTER_AFTER = r"(?![^\W\d_])"       # no letter directly after
+
+
+def named_regions(game_map: GameMap, text: str) -> list[str]:
+    """The regions a directive names, in region id order: by id as a whole
+    word, or by name with no letter directly before or after it, in any case."""
+    if not isinstance(text, str) or not text:
+        return []
+    found = []
+    for region_id in sorted(game_map.regions):
+        by_id = re.compile(r"(?<!\w)" + re.escape(region_id) + r"(?!\w)", re.IGNORECASE)
+        name = game_map.regions[region_id].name
+        by_name = re.compile(_LETTER_BEFORE + re.escape(name) + _LETTER_AFTER,
+                             re.IGNORECASE) if name else None
+        if by_id.search(text) or (by_name is not None and by_name.search(text)):
+            found.append(region_id)
+    return found
+
+
+def area(state: GameState, game_map: GameMap, catalog: Catalog,
+         nation_id: str, general_id: str) -> list[str]:
+    """The regions the general sees, in region id order: every region within
+    ``general_view_steps`` steps of a region one of his units stands in, plus
+    every region his directive names and each neighbour of such a region."""
+    nation = state.nations.get(nation_id)
+    if nation is None or not nation.generals or general_id not in nation.generals:
+        raise ValueError(f"'{nation_id}' has no general '{general_id}'")
+    steps = int(catalog.rule("general_view_steps"))
+    seen = {unit.region for unit in units_of(state, nation_id, general_id)
+            if unit.region in game_map.regions}
+    frontier = sorted(seen)
+    for _ in range(steps):
+        reached = []
+        for region_id in frontier:
+            for neighbor in game_map.regions[region_id].neighbors:
+                if neighbor in game_map.regions and neighbor not in seen:
+                    seen.add(neighbor)
+                    reached.append(neighbor)
+        if not reached:
+            break
+        frontier = sorted(reached)
+    for region_id in named_regions(game_map, nation.generals[general_id].directive):
+        seen.add(region_id)
+        seen.update(neighbor for neighbor in game_map.regions[region_id].neighbors
+                    if neighbor in game_map.regions)
+    return sorted(seen)

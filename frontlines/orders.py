@@ -127,6 +127,24 @@ The naval step (contracts 15.5), only when ``naval.uses_navy``:
 - Stage B (16.4): a ship type whose ``requires`` the nation lacks is rejected
   as such a unit type is ("cruiser needs naval 1 (you have naval 0)"), before
   the region is looked at. The ``naval`` field is researched like any other.
+
+Phase 6 stage A (generals, contracts 17.4 to 17.6):
+
+- A ``command`` section is checked item by item, in order, each on what the
+  earlier ones left (``CommandItem``: appoint, assign, release, dismiss). A
+  section that is not a list is rejected whole; one that is not empty from a
+  nation without a staff (or with command off) is rejected whole
+  (``NO_COMMAND_REASON``). Its items are checked after the unit orders and
+  landings and before the fleet, so their rejections come in that place.
+  ``CommandItem.unit_ids`` are sorted by id.
+- An ``assign`` to a general the nation has whose directive is empty once
+  cleaned keeps his standing directive (``directive`` None), as a null one
+  does; a new general's is rejected.
+- With command in play, builds, recon, bombing and constructions are checked
+  against the points less ``command.upkeep`` (taken first, 17.7).
+- ``validate_general_orders`` checks a general's orders (17.5);
+  ``GENERAL_ORDERS_JSON_SCHEMA`` is their schema and ``schema_for(static)`` the
+  one place that turns a briefing's ``static`` into a schema (17.6).
 """
 
 from __future__ import annotations
@@ -134,14 +152,22 @@ from __future__ import annotations
 import copy
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
+from .command import (
+    check_general_name,
+    clean_line,
+    find_general,
+    has_staff,
+    upkeep as command_upkeep,
+)
 from .model import (
     Catalog,
     GameMap,
     GameState,
     Settings,
     UnitOrder,
+    general_sort_key,
     ship_sort_key,
     unit_sort_key,
     uses_resources,
@@ -173,6 +199,7 @@ NO_ECONOMY_REASON = "there are no buildings in this game"
 NO_TECH_REASON = "there is no research in this game"
 NO_BOMBING_REASON = "there is no bombing in this game"
 NO_NAVY_REASON = "there is no navy in this game"
+NO_COMMAND_REASON = "you have no generals in this game"
 
 
 def cut_off_reason(region_id: str) -> str:
@@ -201,6 +228,26 @@ class ValidOrders:
     bomb: list[str] = field(default_factory=list)                    # phase 5 stage B: bombed regions, in order
     fleet: dict[str, UnitOrder] = field(default_factory=dict)        # naval: ship id -> new standing order
     landings: dict[str, Landing] = field(default_factory=dict)       # naval: unit id -> (target, ship id, zone)
+    command: list["CommandItem"] = field(default_factory=list)       # phase 6: accepted items, in order
+
+
+@dataclass
+class CommandItem:
+    """One accepted item of a leader's ``command`` section (contracts 17.4)."""
+    action: str                    # "appoint" | "assign" | "release" | "dismiss"
+    name: str | None = None        # appoint: the new name, checked; assign and
+                                   # dismiss: the general's name as stored, or
+                                   # as appointed earlier in this list; release: None
+    unit_ids: list[str] = field(default_factory=list)   # sorted by id; [] for dismiss
+    directive: str | None = None   # appoint: the directive, cleaned; assign:
+                                   # the new one, cleaned, or None to keep; else None
+
+
+@dataclass
+class GeneralOrders:
+    """A general's accepted orders (contracts 17.5)."""
+    unit_orders: dict[str, UnitOrder] = field(default_factory=dict)   # by unit id
+    report: str = ""
 
 
 ORDERS_JSON_SCHEMA: dict = {
@@ -439,6 +486,85 @@ def orders_schema(fog: bool, economy: bool = False,
     return ORDERS_JSON_SCHEMA_FOG if fog else ORDERS_JSON_SCHEMA
 
 
+# Phase 6 stage A (contracts 17.4): the leader's command section.
+_COMMAND_PROPERTY: dict = {
+    "type": "array",
+    "description": "Changes to your generals, applied in order after this turn's unit orders.",
+    "items": {
+        "type": "object",
+        "properties": {
+            "general": {"type": ["string", "null"]},
+            "action": {"type": "string", "enum": ["assign", "dismiss"]},
+            "unit_ids": {"type": "array", "items": {"type": "string"}},
+            "directive": {"type": ["string", "null"]},
+        },
+        "required": ["general", "action", "unit_ids", "directive"],
+        "additionalProperties": False,
+    },
+}
+
+# A general's orders (contracts 17.5): base unit orders and a report.
+GENERAL_ORDERS_JSON_SCHEMA: dict = {
+    "type": "object",
+    "properties": {
+        "unit_orders": copy.deepcopy(ORDERS_JSON_SCHEMA["properties"]["unit_orders"]),
+        "report": {
+            "type": "string",
+            "description": "Your report to your leader, read next turn.",
+        },
+    },
+    "required": ["unit_orders", "report"],
+    "additionalProperties": False,
+}
+
+_COMMAND_SCHEMAS: dict[tuple, dict] = {}
+
+
+def _with_command(base: dict) -> dict:
+    """``base`` with the ``command`` property inserted directly before
+    ``message`` (before ``commentary`` without one) and required there."""
+    schema = copy.deepcopy(base)
+    anchor = "message" if "message" in schema["properties"] else "commentary"
+    properties = {}
+    for key, prop in schema["properties"].items():
+        if key == anchor:
+            properties["command"] = copy.deepcopy(_COMMAND_PROPERTY)
+        properties[key] = prop
+    schema["properties"] = properties
+    required = []
+    for key in schema["required"]:
+        if key == anchor:
+            required.append("command")
+        required.append(key)
+    schema["required"] = required
+    return schema
+
+
+def schema_for(static: object) -> dict:
+    """The JSON schema of what the reader of a briefing whose ``static`` dict
+    this is must send (contracts 17.6). A general's static gives
+    ``GENERAL_ORDERS_JSON_SCHEMA``; a leader's gives ``orders_schema`` for its
+    flags, with the ``command`` property when the static has ``command``.
+    Anything that is not a dict reads as a leader's static with every flag
+    off. Callers must not change the result."""
+    if not isinstance(static, dict):
+        return orders_schema(False)
+    if static.get("role") == "general":
+        return GENERAL_ORDERS_JSON_SCHEMA
+    tech = static.get("tech")
+    fields = tech.get("fields") if isinstance(tech, dict) else None
+    tech_fields = (tuple(sorted(f for f in fields if isinstance(f, str)))
+                   if isinstance(fields, dict) else ())
+    flags = (bool(static.get("fog")), bool(static.get("economy", False)), tech_fields,
+             bool(static.get("navy", False)))
+    base = orders_schema(*flags)
+    if "command" not in static:
+        return base
+    if flags not in _COMMAND_SCHEMAS:
+        _COMMAND_SCHEMAS[flags] = _with_command(base)
+    return _COMMAND_SCHEMAS[flags]
+
+
 # ---------------------------------------------------------------------------
 # Small helpers for describing bad input safely
 # ---------------------------------------------------------------------------
@@ -623,6 +749,18 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                "the whole section was ignored")
         fleet = None
 
+    # Phase 6 (contracts 17.4): the command section.
+    command = raw.get("command")
+    if command is not None and not isinstance(command, list):
+        reject({"command": _echo(command)},
+               f"command must be a list, got {_kind(command)}; "
+               "the whole section was ignored")
+        command = None
+    elif command and not has_staff(settings, nation_id):
+        reject({"command": _echo(command)},
+               f"{NO_COMMAND_REASON}; the whole command section was ignored")
+        command = None
+
     assigned: dict[str, UnitOrder] = {}
     landing: dict[str, str] | None = {} if navy else None      # unit id -> target
     for item in unit_orders or []:
@@ -639,6 +777,21 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
     valid.unit_orders = {uid: assigned[uid]
                          for uid in sorted(assigned, key=unit_sort_key)}
 
+    if command:
+        valid.command = _check_command(state, catalog, settings, nation_id, command,
+                                       reject)
+
+    # With command in play the upkeep is taken first (17.4, 17.7), so every
+    # check of what the nation can pay starts from the points it leaves.
+    paying = state
+    if has_staff(settings, nation_id) and nation_id in state.nations:
+        due = command_upkeep(state, catalog, settings, nation_id)
+        if due > 0:
+            nation = state.nations[nation_id]
+            paying = replace(state, nations={
+                **state.nations,
+                nation_id: replace(nation, production_points=nation.production_points - due)})
+
     ships: dict[str, UnitOrder] = {}
     for item in fleet or []:
         _check_fleet_order(state, game_map, nation_id, item, ships, reject,
@@ -650,17 +803,17 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
     pocket = (frozenset(cut_off(state, game_map, nation_id, catalog))
               if uses_supply(settings) else frozenset())
     for item in builds or []:
-        _check_build(state, game_map, catalog, settings, nation_id, item,
+        _check_build(paying, game_map, catalog, settings, nation_id, item,
                      valid.builds, reject, resources, pocket)
 
     # Recon after builds: each mission is paid from the points they left.
     for item in recon or []:
-        _check_recon(state, game_map, catalog, settings, nation_id, item,
+        _check_recon(paying, game_map, catalog, settings, nation_id, item,
                      valid.builds, valid.recon, reject)
 
     # Bombing after recon (phase 5 stage B): paid from what they left.
     for item in bomb or []:
-        _check_bomb(state, game_map, catalog, nation_id, item,
+        _check_bomb(paying, game_map, catalog, nation_id, item,
                     valid.builds, valid.recon, valid.bomb, reject)
 
     # Constructions last (phase 4): paid from what builds, recon and bombing left.
@@ -669,7 +822,7 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
                f"{NO_ECONOMY_REASON}; the whole construct section was ignored")
     elif construct:
         for item in construct:
-            _check_construct(state, game_map, catalog, nation_id, item, valid, reject,
+            _check_construct(paying, game_map, catalog, nation_id, item, valid, reject,
                              resources, pocket)
 
     valid.message = _check_message(settings, raw.get("message"), reject)
@@ -721,9 +874,12 @@ def _check_research(state: GameState, catalog: Catalog, nation_id: str,
 def _check_unit_order(state: GameState, game_map: GameMap, nation_id: str,
                       item: object, assigned: dict[str, UnitOrder], reject,
                       fog: bool = False,
-                      landing: dict[str, str] | None = None) -> None:
+                      landing: dict[str, str] | None = None,
+                      allowed: frozenset[str] | None = None) -> None:
     """One ``unit_orders`` item. ``landing`` collects the units to land and
-    their targets; None without navy in play, where nobody can land."""
+    their targets; None without navy in play, where nobody can land.
+    ``allowed`` (a general's orders, 17.5) is the units he may order; a unit
+    of the nation outside it is rejected as not under his command."""
     if not isinstance(item, dict):
         reject({"unit_orders": [_echo(item)]}, "each unit order must be an object with unit_ids, "
                             f"action and target, got {_kind(item)}")
@@ -778,6 +934,9 @@ def _check_unit_order(state: GameState, game_map: GameMap, nation_id: str,
             reason = (f"{unit_id} is not one of your units" if fog
                       else f"{unit_id} is an enemy unit, not one of yours")
             reject(narrowed([unit_id]), reason)
+            continue
+        if allowed is not None and unit_id not in allowed:
+            reject(narrowed([unit_id]), f"{unit_id} is not under your command")
             continue
         if action == "land":
             landing[unit_id] = target
@@ -1194,3 +1353,185 @@ def _check_message(settings: Settings, message: object, reject) -> str | None:
         reject({"message": _echo(text)}, NO_MESSAGES_REASON)
         return None
     return text[:MESSAGE_LIMIT]
+
+
+# ---------------------------------------------------------------------------
+# Phase 6 stage A: the leader's command section and a general's orders
+# ---------------------------------------------------------------------------
+
+_COMMAND_ITEM_SHAPE = "general, action, unit_ids and directive"
+
+
+def _check_command(state: GameState, catalog: Catalog, settings: Settings,
+                   nation_id: str, items: list, reject) -> list[CommandItem]:
+    """The command items (contracts 17.4), checked in order, each on what the
+    earlier ones left: the generals the nation has, less those dismissed,
+    plus those appointed (by name; they have no id yet)."""
+    nation = state.nations.get(nation_id)
+    held = nation.generals if nation is not None and nation.generals else {}
+    # (id or None for one appointed in this list, name), oldest first.
+    staff: list[tuple[str | None, str]] = [
+        (general_id, held[general_id].name) for general_id in sorted(held, key=general_sort_key)]
+    most = int(catalog.rule("command_max_generals"))
+    limit = int(catalog.rule("directive_max_chars"))
+    fog = bool(settings.fog)
+
+    def lookup(ref: str) -> tuple[str | None, str] | None:
+        known = {general_id: held[general_id] for general_id, _ in staff
+                 if general_id is not None}
+        found = find_general(known, ref)
+        if found is not None:
+            return found, held[found].name
+        folded = ref.strip().casefold()
+        for entry in staff:
+            if entry[0] is None and entry[1].casefold() == folded:
+                return entry
+        return None
+
+    accepted: list[CommandItem] = []
+    for item in items:
+        if not isinstance(item, dict):
+            reject({"command": [_echo(item)]},
+                   f"each command item must be an object with {_COMMAND_ITEM_SHAPE}, "
+                   f"got {_kind(item)}")
+            continue
+        general = item.get("general")
+        action = item.get("action")
+        if isinstance(action, str):
+            action = action.strip().lower()
+        unit_ids = item.get("unit_ids")
+        directive = item.get("directive")
+
+        def narrowed(ids: object = unit_ids) -> dict:
+            return {"command": [{"general": _echo(general), "action": _echo(action),
+                                 "unit_ids": _echo(ids), "directive": _echo(directive)}]}
+
+        if action not in ("assign", "dismiss"):
+            reject(narrowed(), f'action must be "assign" or "dismiss", got {_show(action)}')
+            continue
+        if general is not None and not (isinstance(general, str) and general):
+            reject(narrowed(), f"general must be a general's name or null, got {_show(general)}")
+            continue
+        if action == "dismiss":
+            if general is None:
+                reject(narrowed(), "dismiss needs a general's name")
+                continue
+            found = lookup(general)
+            if found is None:
+                reject(narrowed(), f"you have no general {_show(general)}")
+                continue
+            staff.remove(found)
+            accepted.append(CommandItem("dismiss", name=found[1]))
+            continue
+
+        if not isinstance(unit_ids, list):
+            reject(narrowed(),
+                   f'unit_ids must be a list of unit ids such as ["u12"], got {_kind(unit_ids)}')
+            continue
+        if general is not None and directive is not None and not isinstance(directive, str):
+            reject(narrowed(), f"directive must be a string or null, got {_kind(directive)}")
+            continue
+        ids: list[str] = []
+        seen: set[str] = set()
+        for unit_id in unit_ids:
+            if not isinstance(unit_id, str):
+                reject(narrowed([unit_id]),
+                       f'unit ids must be strings such as "u12", got {_kind(unit_id)}')
+                continue
+            if unit_id in seen:
+                continue
+            seen.add(unit_id)
+            unit = state.units.get(unit_id) if _valid_id(unit_id, unit_sort_key) else None
+            if unit is None:
+                reject(narrowed([unit_id]), f"{_show(unit_id)} is not one of your units")
+                continue
+            if unit.nation != nation_id:
+                reject(narrowed([unit_id]), f"{unit_id} is not one of your units" if fog
+                       else f"{unit_id} is an enemy unit, not one of yours")
+                continue
+            ids.append(unit_id)
+        ids.sort(key=unit_sort_key)
+        if general is None:
+            accepted.append(CommandItem("release", unit_ids=ids))
+            continue
+        cleaned = clean_line(directive, limit) if isinstance(directive, str) else None
+        found = lookup(general)
+        if found is not None:
+            accepted.append(CommandItem("assign", name=found[1], unit_ids=ids,
+                                        directive=cleaned or None))
+            continue
+        try:
+            name = check_general_name(general)
+        except ValueError as error:
+            reject(narrowed(), str(error))
+            continue
+        if len(staff) >= most:
+            reject(narrowed(), f"you already have {len(staff)} generals; "
+                               "dismiss one before you appoint another")
+            continue
+        if not ids:
+            reject(narrowed(), "a new general needs at least one of your units")
+            continue
+        if not cleaned:
+            reject(narrowed(), "a new general needs a directive")
+            continue
+        staff.append((None, name))
+        accepted.append(CommandItem("appoint", name=name, unit_ids=ids, directive=cleaned))
+    return accepted
+
+
+def validate_general_orders(state: GameState, game_map: GameMap, catalog: Catalog,
+                            settings: Settings, nation_id: str, general_id: str,
+                            raw: object) -> tuple[GeneralOrders, list[dict]]:
+    """Check one general's orders (contracts 17.5). Never raises for anything
+    in ``raw``; raises ValueError when the nation has no general
+    ``general_id`` in ``state`` (a bug in the caller)."""
+    nation = state.nations.get(nation_id)
+    if nation is None or not nation.generals or general_id not in nation.generals:
+        raise ValueError(f"'{nation_id}' has no general '{general_id}' in this state")
+    catalog = catalog.for_settings(settings)
+    valid = GeneralOrders()
+    rejections: list[dict] = []
+    if raw is None:
+        return valid, rejections
+
+    def reject(order: object, reason: str) -> None:
+        rejections.append({"order": order, "reason": reason})
+
+    if not isinstance(raw, dict):
+        reject({"orders": _echo(raw)}, "orders must be a JSON object with unit_orders and "
+                                       f"report, got {_kind(raw)}; nothing was applied")
+        return valid, rejections
+
+    unit_orders = raw.get("unit_orders")
+    if unit_orders is not None and not isinstance(unit_orders, list):
+        reject({"unit_orders": _echo(unit_orders)},
+               f"unit_orders must be a list, got {_kind(unit_orders)}; "
+               "the whole section was ignored")
+        unit_orders = None
+    mine = frozenset(unit.id for unit in state.units_of(nation_id)
+                     if unit.general == general_id)
+    assigned: dict[str, UnitOrder] = {}
+    for item in unit_orders or []:
+        _check_unit_order(state, game_map, nation_id, item, assigned, reject,
+                          fog=True, landing=None, allowed=mine)
+    valid.unit_orders = {uid: assigned[uid] for uid in sorted(assigned, key=unit_sort_key)}
+
+    report = raw.get("report")
+    if report is not None and not isinstance(report, str):
+        reject({"report": _echo(report)},
+               f"report must be a string, got {_kind(report)}; it was ignored")
+        report = None
+    valid.report = clean_line(report or "", int(catalog.rule("report_max_chars")))
+
+    for key, value in raw.items():
+        if key in ("unit_orders", "report"):
+            continue
+        if value is None or value == "" or value == [] or value == {}:
+            continue
+        shown = key if isinstance(key, str) else _show(key)
+        if len(shown) > _SHOW_LIMIT:
+            shown = shown[:_SHOW_LIMIT] + "..."
+        reject({_echo(shown): _echo(value)},
+               f'a general gives only unit_orders and a report; "{shown}" was ignored')
+    return valid, rejections

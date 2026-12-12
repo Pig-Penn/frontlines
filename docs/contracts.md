@@ -5270,4 +5270,21 @@ otherwise:
 
 ### 17.15 Decisions made while building stage A
 
-(Filled in by the parts.)
+**A1 (model, catalog, `command.py`, orders, engine, setup):**
+
+1. The five rules sit in alphabetical order in `catalog.json` (the file is key-sorted, so place cannot matter).
+2. `check_general_name` trims all whitespace, like `find_general`; a name reads as an id when it is `g` or `G` followed by one or more ASCII digits, so a bare `G` is a valid name.
+3. An `assign` to an existing general whose directive is empty once cleaned keeps his standing one (`CommandItem.directive` None); a new general's empty directive is rejected.
+4. `CommandItem.unit_ids` are sorted by id, duplicates dropped.
+5. Command-item rejections come after the unit orders and landings and before the fleet, builds and the rest; a whole-section `command` rejection sits with the other whole-section checks, after `fleet`.
+6. The "no generals" rejection's `order` is `{"command": <echo>}`, like "not a list"; "not a list" applies with command off too, as for other sections. A narrowed item echoes the action lower-cased and trimmed.
+7. For `"general": null` the directive is not type-checked, since it is not read.
+8. An item may name an existing general by id or name, or one appointed earlier in the same list by name only. After a `dismiss` neither his name nor his id finds him; a later new item with his id as its name is refused as id-like.
+9. An appointment not made because all its units were bombed earlier in step 1 does not count towards the limit, and later items of the same list naming him are skipped silently. It is the only case where validation and the engine can disagree.
+10. `general_unpaid` lists generals with units in the input state (the candidates of `payable`). A unit bombed dead earlier in step 1 is skipped everywhere: no general's order, no overrule, no command change.
+11. The engine raises if upkeep due is above the points; it cannot happen, since points are read before the turn and only bombing touches a nation before its own step 1.
+12. Unknown keys in a general's orders are reported in the order they appear, after `unit_orders` and `report`, cut to 40 characters. "Empty" means null, `""`, `[]` or `{}`.
+13. `GENERAL_ORDERS_JSON_SCHEMA`'s `report` has the description "Your report to your leader, read next turn."; `unit_orders` copies the base property. The `command` property carries no descriptions on `general` or `directive` (left to the briefing part's budget).
+14. `schema_for` caches the schema per flag set; anything that is not a dict gives `orders_schema(False)`.
+15. With `command_max_generals` 0 the message still reads "you already have 0 generals; ...", as pinned.
+16. `tests/fixtures/catalog_naval.json` holds the catalog as it was before this stage; four identity tests in `test_naval_model.py` and `test_naval_stage_b.py` now pass settings with command on, because the default catalog holds the command rules and command off strips them.
