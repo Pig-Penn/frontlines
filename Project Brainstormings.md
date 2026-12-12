@@ -196,6 +196,24 @@ Decided with the owner on 2026-12-08 (all twelve defaults of [docs/naval-plan.md
 - **Supply by sea** needs a route the enemy does not control and either a port or a transport at the far end, so the sea does not save every pocket.
 - **Fog at sea:** a nation sees the zones where it has ships and those beside its ports, and for that turn a zone where it fought.
 
+### Phase 6 rules
+
+Settled on 2026-12-12 with every recommended default of [docs/phase6-plan.md](docs/phase6-plan.md), by the coordinator on the owner's instruction to settle questions itself. Stage A's exact formats are in section 17 of [docs/contracts.md](docs/contracts.md).
+
+- **Two stages.** A: generals, command points, scripted generals, briefings, runner and viewer. B: staff officers who advise. A report with numbers after A; the demo and the go-ahead after B.
+- **Command is a game setting,** on for new games; `--no-command` gives exactly the naval-step game. Old runs read as off.
+- **A general** is a named commander of a list of units with a directive of up to 300 characters, created, changed and dismissed through a `command` section of the leader's orders. Units stay his wherever they go; a general with no units left is retired. At most 3 a nation.
+- **Generals act at the same time as the leader,** on the directive they held when the turn began; a change reaches them next turn. Nobody waits for anybody.
+- **When both order a unit, the leader wins** for that turn and an `overruled` event says so. The leader's unit list shows only the units it commands directly.
+- **A general's turn** is one model call with no tools or documents. It returns move and hold orders for its own units and a report of up to 300 characters, which the leader reads next turn.
+- **A general sees less than its nation,** never more: its units, the regions within 2 steps of them and those its directive names.
+- **Generals' models are a game setting per side** (`--a-generals`, default the leader's spec, or `none`). A leader never picks a model, and an unpriced Claude model stops the game before turn 1.
+- **Command points** are upkeep in production points: 4 a turn for each general that pays, taken before builds; a general the points cannot cover is not called. By default Claude generals pay and local and scripted ones are free (`--command-cost claude`); `all` and `none` are the other settings.
+- **Missed turns:** a general that misses leaves its units on standing orders; a leader that misses loses its `command` changes, and its generals' orders still count. A game with Ollama generals defaults to 420 seconds a turn.
+- **Scripted leaders** hand each separate front to a scripted general, so the whole path runs free and deterministic.
+- **Staff officers (stage B):** one standing adviser a nation, writing a paper of up to 800 characters each turn for the leader's next situation.
+- **Viewer:** a Staff panel per nation, a ring on each general's units, and command events in the log.
+
 ### Phase 1 findings from scripted games
 
 Scripted leaders (aggressor, balanced, turtle) are test tools, so these are observations to check against AI games before changing any rule.
@@ -492,6 +510,7 @@ Settled by the owner on 2026-12-09 ("yes" to closing the naval step with the coo
 - **Phase 5 (technology) is approved** (2026-12-05, all ten defaults of [docs/phase5-plan.md](docs/phase5-plan.md), no changes): research, the era calendar and the new ground and industry entries in stage A, then aviation in stage B. Stage A is built and playtested (contracts section 13, findings above). The owner gave the go-ahead for stage B (aviation) on 2026-12-05, leaving the stage A decisions as they were. Stage B is built, reviewed and playtested (contracts section 14, findings above). The demo game is `runs/phase5-demo`. **Phase 5 is done** (2026-12-08).
   Closed on the owner's "Continue" of 2026-12-08, read as the go-ahead. The small decisions are under "Phase 5 end-of-phase decisions". The owner chose the free research grant the same day, and it is built.
 - **The naval step is approved** (2026-12-08, all twelve defaults of [docs/naval-plan.md](docs/naval-plan.md)). Stage A (sea zones, ports, fleets, landings, supply by sea) is built, reviewed and playtested (contracts section 15, findings above). Stage B (islands, port income and blockade, shore bombardment, naval technology) is built, reviewed and playtested (contracts section 16, findings above), with the demo game `runs/naval-b-demo`. **The naval step is done** (2026-12-09): the owner gave the go-ahead and settled the four stage B decisions with the recommended options (above). Phase 6 (command) comes next.
+- **Phase 6 (command) is approved** (2026-12-12, all thirteen defaults of [docs/phase6-plan.md](docs/phase6-plan.md), settled by the coordinator on the owner's instruction). Stage A (generals and command points) is being built.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 
