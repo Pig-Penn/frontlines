@@ -7059,3 +7059,10 @@ Shorter wars more than pay for the new text: crossings fall from 994 to 69
 2. Event field order: `peace_offered` and `peace_lapsed` `type, nation, kind`; `peace_agreed` `type, kind, by`; `collapse_clock` `type, nation, regions, turns`.
 3. A standing enemy offer is any entry of `peace_offers` whose nation is not the orderer, for the engine and validation alike; `accept` takes it whatever its kind (a surrender first, as 18.3 rule 1). `agreement` returns None unless the state has exactly two nations.
 4. The engine requires normalised peace values: `"Offer Peace"` handed to `resolve_turn` raises `ValueError`; validation normalises. `_check_victory` (private) gained a `catalog` parameter.
+
+**A3 (runner and command line):**
+
+1. `runner.py` needed no change. The `resume` banner is left as it was, so a phase 6 resume prints exactly what it did (resume takes no new flag).
+2. The manifest's settings keys are written sorted, as `catalog.json`'s are, so `collapse` and `peace` are not its last two keys.
+3. The turn line's `offers:` and `collapse:` parts follow `missed:` and `unpaid:`; `collapse:` lists clocks above 0 only. A peace with `by` null prints "offered by both"; a surrender always has `by`.
+4. `--no-collapse` and `--no-peace` combine with every other flag, `--no-command` included.

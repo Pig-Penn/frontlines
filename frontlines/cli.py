@@ -416,6 +416,15 @@ def _turn_line(turn_file: dict, nation_ids: list[str], cost_so_far: float,
         parts.append("missed: " + ", ".join(missed))
     if unpaid:
         parts.append("unpaid: " + ", ".join(unpaid))
+    # Phase 7 (contracts 18.9): offers made this turn, and collapse clocks running.
+    offers = [f"{event.get('nation')} {event.get('kind')}" for event in events
+              if event.get("type") == "peace_offered"]
+    if offers:
+        parts.append("offers: " + ", ".join(offers))
+    clocks = [f"{event.get('nation')} {event.get('turns')}" for event in events
+              if event.get("type") == "collapse_clock" and (event.get("turns") or 0) > 0]
+    if clocks:
+        parts.append("collapse: " + ", ".join(clocks))
     return " | ".join(parts)
 
 
@@ -433,6 +442,21 @@ def _outcome_text(manifest: dict, names: dict[str, str], date: str) -> str:
             return f"draw: both capitals fell on turn {turn} ({date})"
         if kind == "era_end":
             return f"draw: the era ended on turn {turn} ({date}) with both capitals standing"
+        by = outcome.get("by")
+        winner = outcome.get("winner")
+        if kind == "collapse":
+            return (f"{names.get(winner, winner)} ({winner}) won: {names.get(by, by)} ({by}) "
+                    f"collapsed on turn {turn} ({date})")
+        if kind == "mutual_collapse":
+            return f"draw: both nations collapsed on turn {turn} ({date})"
+        if kind == "peace":
+            if by:
+                return (f"draw: peace on turn {turn} ({date}), offered by "
+                        f"{names.get(by, by)} ({by})")
+            return f"draw: peace on turn {turn} ({date}), offered by both"
+        if kind == "surrender":
+            return (f"{names.get(winner, winner)} ({winner}) won: {names.get(by, by)} ({by}) "
+                    f"surrendered on turn {turn} ({date})")
         return f"{kind} on turn {turn} ({date})"
     if status == "aborted":
         return f"aborted after turn {turn} ({date}), no result"
@@ -652,7 +676,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
                         command_nations=tuple(sorted(general_specs)),
                         command_paid=tuple(paid),
                         adviser_nations=tuple(sorted(adviser_specs)),
-                        adviser_paid=tuple(adviser_paid))
+                        adviser_paid=tuple(adviser_paid),
+                        collapse=not args.no_collapse,
+                        peace=not args.no_peace)
     leaders = _make_leaders(specs, args.seed)
     generals = _make_generals(general_specs, args.seed,
                               _general_count(catalog.for_settings(settings)))
@@ -710,6 +736,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
              + (", no tech" if settings.economy and not settings.tech else "")
              + (", no navy" if args.no_navy and can_navy else "")
              + (", no command" if args.no_command else "")
+             + (", no collapse" if args.no_collapse else "")
+             + (", no peace" if args.no_peace else "")
              + (f", cost limit {_money(args.max_cost)}" if args.max_cost is not None else "")
              + (f", deadline {deadline:g}s a turn{default_note}"
                 if (local or local_generals or local_adviser) and args.deadline is None
@@ -878,6 +906,11 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--no-command", action="store_true",
                      help="play without generals: the leader orders every unit itself "
                           "(the naval step's rules)")
+    run.add_argument("--no-collapse", action="store_true",
+                     help="play without collapse: a nation held to few regions for "
+                          "several turns does not lose (phase 6 rules)")
+    run.add_argument("--no-peace", action="store_true",
+                     help="play without offers of peace and surrender (phase 6 rules)")
     run.add_argument("--a-generals", default=None, metavar="SPEC",
                      help="who plays the first nation's generals: a leader spec as for "
                           "--a, or none for no staff (default: the same spec as --a)")

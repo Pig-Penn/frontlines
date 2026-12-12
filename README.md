@@ -66,6 +66,19 @@ sets him a question, and reads his short answer the next turn in its briefing
 and in the viewer's Staff panel. He gives no orders and is one more model call
 a turn; a Claude adviser pays upkeep (4 points) as a Claude general does.
 
+### How a war ends
+
+A war ends when a capital falls, when the calendar runs out (a draw), or,
+unless switched off, when a nation collapses or the leaders make peace. A
+nation **collapses** and loses when it has held a tenth of the map's regions
+or fewer for three turns in a row (`--no-collapse` switches this off). A
+leader may also make an offer in its orders: `offer_peace` (a draw if the
+enemy takes it) or `offer_surrender` (the offering nation loses if the enemy
+takes it). An offer stands for one turn; the enemy accepts it with `accept`,
+or lets it lapse. An offer of peace cannot be made before turn 10 (`--no-peace` switches
+offers off). The end-of-game summary and the viewer say which way the war
+ended.
+
 ## Documents
 
 | File | What it holds |

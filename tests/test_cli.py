@@ -59,7 +59,8 @@ def test_run_plays_a_scripted_game_and_reports_it(tmp_path, capsys):
     # (contracts 17.1), and so is each side's adviser seat (17.17).
     assert manifest["settings"] == Settings(seed=3, max_turns=6, fog=True, memory=True,
                                             command=True, command_nations=(A, B),
-                                            adviser_nations=(A, B)).to_dict()
+                                            adviser_nations=(A, B), collapse=True,
+                                            peace=True).to_dict()
     # --a leads the map's first nation, --b the second.
     game_map = run_dir.load_map()
     assert game_map.to_dict() == generate_map(3, 10).to_dict()
@@ -68,7 +69,7 @@ def test_run_plays_a_scripted_game_and_reports_it(tmp_path, capsys):
         (game_map.nations[1].id, {"kind": "scripted", "strategy": "balanced"})]
     assert read_json(run_dir.catalog_path) == load_default_catalog().for_settings(
         Settings(seed=3, economy=False, command=True, command_nations=(A, B),
-                 adviser_nations=(A, B))).to_dict()
+                 adviser_nations=(A, B), collapse=True, peace=True)).to_dict()
 
     lines = out.splitlines()
     turn_lines = [line for line in lines if line.startswith("turn ")]
@@ -833,9 +834,10 @@ def test_run_plays_with_fog_unless_told_not_to(tmp_path, capsys):
     assert sorted(fogged.read_turn(0)["beliefs"]) == [A, B]
     assert "messages" in fogged.read_turn(1)["record"]
 
-    assert main(run_args(runs, "--run-id", "clear", "--no-fog")) == 0
+    assert main(run_args(runs, "--run-id", "clear", "--no-fog", "--no-collapse",
+                         "--no-peace")) == 0
     out, _ = capsys.readouterr()
-    assert out.splitlines()[0].endswith("up to 6 turns, no fog, no economy")
+    assert out.splitlines()[0].endswith("up to 6 turns, no fog, no economy, no collapse, no peace")
     clear = RunDir(runs / "clear")
     assert clear.read_manifest()["settings"] == Settings(
         seed=3, max_turns=6, memory=True, command=True, command_nations=(A, B),
@@ -850,7 +852,7 @@ def test_no_fog_plays_the_phase_1_game(tmp_path, capsys):
     with fog and memory off in code."""
     runs = tmp_path / "runs"
     assert main(run_args(runs, "--run-id", "clear", "--no-fog", "--no-memory", "--no-command",
-                         "--quiet")) == 0
+                         "--no-collapse", "--no-peace", "--quiet")) == 0
     capsys.readouterr()
     game_map = generate_map(3, 10)
     specs = {game_map.nations[0].id: {"kind": "scripted", "strategy": "aggressor"},
@@ -909,7 +911,8 @@ def test_run_plays_with_memory_unless_told_not_to(tmp_path, capsys):
 def test_no_memory_plays_the_phase_2_game(tmp_path, capsys):
     """--no-memory writes the same turn files as a fogged run made in code."""
     runs = tmp_path / "runs"
-    assert main(run_args(runs, "--run-id", "fog", "--no-memory", "--no-command", "--quiet")) == 0
+    assert main(run_args(runs, "--run-id", "fog", "--no-memory", "--no-command",
+                         "--no-collapse", "--no-peace", "--quiet")) == 0
     capsys.readouterr()
     game_map = generate_map(3, 10)
     specs = {game_map.nations[0].id: {"kind": "scripted", "strategy": "aggressor"},

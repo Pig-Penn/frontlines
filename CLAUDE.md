@@ -43,7 +43,8 @@ empty (a session older than that file), write the path out instead.
 # is on unless --no-command, generals play on the leader's spec unless
 # --a-generals / --b-generals SPEC or none, each side with generals has an
 # adviser on the leader's spec unless --a-adviser / --b-adviser SPEC or none,
-# and --command-cost claude|all|none says whose generals and advisers pay upkeep)
+# and --command-cost claude|all|none says whose generals and advisers pay upkeep;
+# collapse and peace offers are on unless --no-collapse / --no-peace)
 & $env:FRONTLINES_PY -m frontlines run --seed 42 --a scripted:aggressor --b scripted:balanced --turns 15
 
 # A free game on local models (Ollama must be running)
@@ -78,6 +79,7 @@ frontlines/            Python package, run as `python -m frontlines`
   tech.py              research prices, bonuses and unit requirements (phase 5)
   naval.py             ports, control of the sea, matching landings to transports (naval step)
   command.py           generals and the adviser: names, areas, who is paid and called (phase 6)
+  endings.py           collapse and structured peace: limits, clocks, agreements (phase 7)
   briefing.py          what a leader is told each turn
   engine/              turn resolution: resolve.py, naval_phase.py, movement.py, combat.py
   leaders/             base.py (interface), scripted.py, claude.py, local.py (Ollama),
