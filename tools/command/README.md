@@ -15,6 +15,16 @@ by hand; nothing is imported by the game or the tests.
 
   It must print `different: none`.
 
+- `baseline.py ROOT OUT.json [FLAG ...]` is `tools/naval/baseline.py` keyed by seat (turn, nation,
+  general id): with generals on, the naval copy's (turn, nation) key lets a general's briefing and
+  his leader's overwrite each other in whichever order their threads run. `stagea_baseline.json` is
+  the stage A game with command on (the default), recorded at 8cfcc36; stage B checks against it
+  with advisers off:
+
+  ```powershell
+  & $env:FRONTLINES_PY tools/command/baseline.py . tools/command/stagea_baseline.json
+  ```
+
 - `batch.py SCRATCH [--rev=REV] [--only=NAME,...] [--list] [--prepare] [--procs=K]`, run from the
   project root, copies these scripts and the naval ones it needs (`metrics.py`, `table.py` and
   `arms.py`, as `naval_metrics.py`, `naval_table.py` and `arms.py`) to `SCRATCH`, the package (the
