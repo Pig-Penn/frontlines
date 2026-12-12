@@ -4265,7 +4265,8 @@ the smaller mainland they are carved from adds little.
 
 Plan choices 1 to 11 and 13 of `docs/phase6-plan.md`, all defaults, approved
 2026-12-12. Where the plan and this section differ, this section holds; 17.14
-lists the differences and what was decided while pinning.
+lists the differences and what was decided while pinning. Stage B (plan choice
+12, the standing adviser) is 17.16 to 17.31.
 
 **Command is in play** when the new `command` setting is on. A nation **has a
 staff** when command is in play and its id is in `command_nations` (17.1).
@@ -5388,3 +5389,907 @@ Paired z: command against nocommand −0.9, paid against nocommand +0.7, paid ag
 5. The command line's per-turn line listed unpaid generals under "missed"; they now have their own "unpaid:" part.
 6. Not changed (nits): `command.area` and `named_regions` sort region ids as plain strings (harmless with zero-padded ids); `next_general_seq` is not checked against the generals in a hand-edited state; a whitespace-only `general` gets the name check's reason.
 7. A coordinator slip found while checking the fixes: an apostrophe in a single-quoted string in `viewer/viewer.js` (commit 82c8f47) stopped the whole page. Fixed, and `tests/test_viewer_syntax.py` now checks every viewer module parses (skipped without Node).
+
+### 17.16 Stage B: the standing adviser
+
+Plan choice 12, settled by the coordinator. Sections 17.16 to 17.31 are stage
+B; 17.1 to 17.15 hold unless one of them says otherwise. Where the plan's
+outline (plan section 3) and these differ, these hold; 17.31 lists what was
+decided while pinning and the measurements behind the budgets.
+
+A nation **has an adviser seat** when command is in play, the nation has a
+staff, and its id is in the new setting `adviser_nations` (17.17). Everything
+in 17.16 to 17.28 happens only for such a nation. A game in which no nation
+has an adviser seat is **the stage A game**: the same `catalog.json`, turn
+files, briefing texts and dicts, schemas and validation as stage A's code
+gives, byte for byte (17.29).
+
+An **adviser** is a standing staff officer with a **question** (free text from
+the leader). A nation has at most one. He has no name and no id, commands no
+unit and gives no orders. Each turn he is asked at the same time as the leader
+and the generals, on the question he held when the turn began; he reads what
+his leader reads (the leader's briefing without MEMORY and ORDERS FORMAT) and
+answers with a **paper**, which the leader reads in its next situation. He is
+a seat (17.10), the fourth kind.
+
+The lag, for an `advise` item sent in turn T: the adviser exists from the end
+of turn T, is first asked in turn T+1, and his first paper is read in turn
+T+2. A new question sent in turn T is the one he answers in turn T+1; the
+paper the leader reads in turn T+1 still answers the earlier one and is
+marked so.
+
+### 17.17 Settings, manifest, catalog and command line (stage B)
+
+```python
+@dataclass
+class Settings:
+    ...
+    adviser_nations: tuple[str, ...] = ()     # nation ids with an adviser seat, sorted
+    adviser_paid: tuple[str, ...] = ()        # those whose adviser pays upkeep, sorted
+```
+
+- `to_dict` writes `"adviser_nations": [...]` only when it is not empty, and
+  `"adviser_paid": [...]` only when that is not empty, after `command_paid`.
+  `from_dict` sorts and de-duplicates both and refuses: a list that is not a
+  list of strings; an id in `adviser_nations` that is not in
+  `command_nations`; an id in `adviser_paid` that is not in
+  `adviser_nations`. A manifest without the keys (every stage A run) reads as
+  two empty tuples.
+- `setup.initial_state` needs no check of its own: `adviser_nations` is a
+  subset of `command_nations`, which it checks already.
+- **Manifest.** The nation object of a nation with an adviser seat gains
+  `"adviser": <leader spec>`, in the shape of its `leader` object (3.3),
+  after `generals`. The key is absent for a nation without the seat.
+- **Catalog.** Three new rules, `ADVISER_RULE_DEFAULTS` in `model.py`, whole
+  numbers, in their alphabetical places in `frontlines/data/catalog.json`:
+
+  | Rule | Default | Meaning |
+  |---|---|---|
+  | `adviser_upkeep` | 4 | production points a paying adviser costs each turn (0 or more) |
+  | `paper_max_chars` | 800 | longest paper kept (1 or more) |
+  | `question_max_chars` | 160 | longest question kept (1 or more) |
+
+  `Catalog.rule` falls back to the defaults. `Catalog.for_settings` removes
+  the three when `settings.adviser_nations` is empty (`has_adviser_content`),
+  independently of what it does for command, tech and navy. So the
+  `catalog.json` of the stage A game is stage A's file byte for byte (new
+  fixture `tests/fixtures/catalog_stagea.json`, written from the catalog as
+  it was before this stage).
+- **Command line, `run`:**
+  - `--a-adviser SPEC` and `--b-adviser SPEC`: a leader spec as `--a` takes
+    (6.9), or `none` (read case-insensitively). The default, for a side that
+    has a staff, is that side's own leader spec: `--a scripted:balanced` gets
+    a `scripted:balanced` adviser, `--a ollama:qwen3.5:9b@low` an adviser on
+    the same model and think setting. A side without a staff has no adviser
+    seat.
+  - `adviser_nations` is the sides with a staff whose adviser is not `none`.
+  - **The stage A game** is `--a-adviser none --b-adviser none`.
+  - An error (`CliError`): either flag together with `--no-command`; a spec
+    other than `none` for a side whose generals are `none`.
+  - `--command-cost` (17.1) also sets `adviser_paid`, by the adviser's own
+    spec: `claude`: the nations with an adviser seat whose adviser's spec has
+    kind `claude`; `all`: every nation with the seat; `none`: nobody.
+    `command_paid` is set as before, by the generals' spec. So a Claude
+    adviser of an Ollama leader pays under the default, and that leader's
+    Ollama generals do not.
+  - When `--deadline` is not given and some side's adviser is `ollama`, the
+    default is `ADVISER_LOCAL_EXTRA_S` (60) seconds more than 17.1 gives: 480
+    with `ollama` generals, 360 with an `ollama` leader only, 180 otherwise.
+    It is a guess until a model adviser has played (plan section 7).
+  - The first printed line names each side's adviser after its generals, in
+    the form a leader spec is printed in (`none` for a side without).
+  - Every adviser's leader object is built before turn 1 (17.26), so a Claude
+    model with no price, missing credentials or an Ollama server that is not
+    running stops the game before it starts.
+- `resume` reads `adviser_nations`, `adviser_paid` and each nation's
+  `adviser` spec from the manifest and builds the same objects. It takes no
+  new flag. A manifest that names an adviser seat for a nation with no
+  `adviser` spec cannot be resumed (`CliError`). A stage A run resumes and
+  finishes with no adviser.
+
+### 17.18 State and turn file (stage B)
+
+```python
+@dataclass
+class Adviser:
+    question: str
+    appointed_turn: int                # the turn in which he was appointed
+    question_turn: int                 # the turn in which his question was last set
+
+@dataclass
+class NationState:
+    ...
+    adviser: Adviser | None = None     # None: the nation has no adviser now
+```
+
+- In the turn file a nation has `"adviser": {"question", "appointed_turn",
+  "question_turn"}` only while it has an adviser; otherwise the key is
+  absent, with or without a seat. `from_dict` reads an absent key as None;
+  `copy()` copies him.
+- At the start no nation has an adviser.
+- `resolve_turn` raises `ValueError` when a nation without an adviser seat
+  has an adviser in the state.
+- The paper is not part of the state. It is in `record.advisers` (17.26).
+- `beliefs` do not change (17.24).
+
+### 17.19 `frontlines/command.py` (stage B)
+
+```python
+def has_adviser_seat(settings: Settings, nation_id: str) -> bool: ...
+def adviser_pays(settings: Settings, nation_id: str) -> bool: ...
+
+def clean_quoted(text: object, limit: int) -> str: ...
+    # A question or a paper as it is kept. ValueError if not a string.
+
+def adviser_called(state: GameState, catalog: Catalog, settings: Settings,
+                   nation_id: str) -> bool: ...
+    # Whether the nation's adviser is asked (and, if he pays, charged) this turn.
+def adviser_upkeep(state: GameState, catalog: Catalog, settings: Settings,
+                   nation_id: str) -> int: ...
+    # The points the adviser will cost the nation this turn.
+def upkeep(state, catalog, settings, nation_id) -> int: ...
+    # CHANGED: the generals' upkeep of 17.3 plus adviser_upkeep(...).
+```
+
+- **`clean_quoted`:** `clean_line` (17.3) without its cut; then the longest
+  prefix whose length, counting each `"` and each `\` twice, is at most
+  `limit`; then trimmed. So the text written as a JSON string by the
+  briefing's `_quote` is never longer than `limit + 2` characters, whatever
+  it holds: this is what makes the 300-token paper line (17.25) a hard
+  limit. Plain text of `limit` characters is kept whole.
+- **`adviser_called`:** false when the nation has no adviser seat or no
+  adviser in `state`. Otherwise true when the adviser does not pay or
+  `adviser_upkeep` (the rule) is 0. When he pays: true when the nation's
+  `production_points` in `state` (not below 0), less what the generals of
+  `payable(...)` cost it (0 when its generals are free), is at least the
+  rule. So the generals are paid first and the adviser last, from the points
+  held at the start of the turn.
+- **`adviser_upkeep`:** the rule when the adviser pays and is called, else 0.
+- **`upkeep`** keeps its name and signature and now returns the whole staff's
+  cost: `len(payable(...)) * general_upkeep` for a nation whose generals pay,
+  plus `adviser_upkeep(...)`. For a nation without an adviser the result is
+  stage A's. Validation (17.4, "what the nation can afford"), the engine's
+  `due` (17.7) and `situation["command"]["due"]` (17.9) all read it, so they
+  agree without a change of their own. The generals' share, where it is
+  needed alone, is `upkeep(...) - adviser_upkeep(...)`.
+- `payable` does not change.
+
+### 17.20 The `advise` item
+
+```json
+"command": [
+  {"general": null, "action": "advise", "unit_ids": [],
+   "directive": "Where is the enemy weakest?"},
+  {"general": null, "action": "dismiss", "unit_ids": [], "directive": null}
+]
+```
+
+For a nation with an adviser seat the `action` enum of the `command`
+property (17.4) is `["assign", "dismiss", "advise"]`. Nothing else in the
+property changes, and a nation without the seat keeps stage A's property.
+
+What the new forms mean:
+
+- **`advise` with a string `directive`** is the leader's question. With no
+  adviser it appoints one with that question. With an adviser it replaces his
+  question when it differs from the standing one; an equal question changes
+  nothing and is not an error, so a leader may repeat the item.
+- **`advise` with `"directive": null`**, or a string that is empty once
+  cleaned, keeps the standing question when there is an adviser (as an
+  `assign` keeps a directive) and is rejected when there is none.
+- **`dismiss` with `"general": null`** dismisses the adviser.
+- For `advise`, `general` and `unit_ids` are not read and not checked; for a
+  `dismiss` of the adviser `unit_ids` and `directive` are not read.
+- A question longer than `question_max_chars` is cut, not rejected
+  (`clean_quoted`).
+- Items are checked and applied in order with the others (17.4), so a
+  `dismiss` followed by an `advise` in one list gives a new adviser,
+  appointed that turn. The section stays one-shot: a leader that misses
+  changes nothing, and the adviser and his question stand.
+- The adviser has no name. A general may be named "Adviser"; nothing reads
+  the word.
+
+`CommandItem.action` gains two values:
+
+```python
+    action: str    # ... | "advise" | "dismiss_adviser"
+    # advise: directive is the question, cleaned, or None to keep the
+    # standing one; name None, unit_ids []. dismiss_adviser: all defaults.
+```
+
+Rejections, in the form and place of 17.4's:
+
+| Case | Reason |
+|---|---|
+| adviser seat: `action` is none of the three | `action must be "assign", "dismiss" or "advise", got <shown>` |
+| no adviser seat: `advise` | stage A's `action must be "assign" or "dismiss", got <shown>` |
+| `advise`: `directive` is neither a string nor null | `directive must be a string or null, got <kind>` |
+| `advise` with no adviser (counting the earlier items) and a `directive` that is null or empty once cleaned | `a new adviser needs a question` |
+| adviser seat: `dismiss` with `"general": null` and no adviser (counting the earlier items) | `you have no adviser to dismiss` |
+| no adviser seat: `dismiss` with `"general": null` | stage A's `dismiss needs a general's name` |
+
+`validate_orders` keeps its signature. The upkeep taken off before builds is
+`command.upkeep(...)`, which now holds the adviser's (17.19).
+
+### 17.21 The adviser's paper
+
+```json
+{"paper": "Weakest at r13: two divisions seen, none dug in. r17 can spare u6 and u10."}
+```
+
+```python
+# orders.py
+ADVISER_JSON_SCHEMA = {
+    "type": "object",
+    "properties": {"paper": {"type": "string",
+                             "description": "Your answer to your leader's question, read next turn."}},
+    "required": ["paper"],
+    "additionalProperties": False,
+}
+
+def validate_adviser_paper(catalog: Catalog, raw: object) -> tuple[str, list[dict]]: ...
+    # The paper as it is kept ("" when there is none) and the rejections.
+```
+
+- `raw` is not an object: `""` and one rejection, `{"order": {"reply":
+  <echo>}, "reason": "the reply must be a JSON object with the key paper, got
+  <kind>; nothing was kept"}`.
+- `paper` is missing, null or not a string: `""`; a rejection only when it is
+  present and not null, `{"order": {"paper": <echo>}, "reason": "paper must
+  be a string, got <kind>; it was ignored"}`.
+- Otherwise the paper is `clean_quoted(paper, paper_max_chars)`. A paper that
+  is too long is cut, not rejected. An empty paper is kept as `""`.
+- Any other key with a value that is not empty (null, `""`, `[]`, `{}`) is
+  reported after that, in the order it appears, shown as 17.15 A1.12 shows a
+  general's: `an adviser sends only a paper; "<key>" was ignored`.
+- It never raises for anything a model can send, takes no state, and draws
+  nothing.
+
+### 17.22 Schemas and providers (stage B)
+
+- **`schema_for`** (17.6) also reads whether `static` has the key `adviser`.
+  - `role` is `"adviser"`: `ADVISER_JSON_SCHEMA`, whatever else is in
+    `static`.
+  - `role` is `"general"`: as before.
+  - Otherwise as before, and when `static` has both `command` and `adviser`
+    the `command` property carries the three-value enum of 17.20. A static
+    with `adviser` and no `command` is read as one without either.
+- **`specs_for`** returns `[]` for an adviser's static: he has no tools.
+- **The adviser's call.** When `static.get("role") == "adviser"` a provider
+  does exactly what it does for a general (17.6): one model call constrained
+  to `schema_for(static)`, also in a game with memory; no tools, no
+  documents, no loop; `max_steps` is not read; `LeaderResult.orders` is the
+  object the model sent; `documents` and `tool_log` are None.
+  - **Claude:** the single-call request of 6.9.1: `static_text()` as the
+    cached system block, `situation_text()` as the user message,
+    `output_config.format` with the schema, the spec's `effort`, `max_tokens`
+    `min(self.max_tokens, ADVISER_MAX_TOKENS)`. The adviser's system block
+    differs from the leader's from its first line and the leader's request
+    carries tools, so the two share no cache entry; the adviser's own block
+    is the same bytes every turn and caches on its own.
+  - **Ollama:** the single-call request of 6.9.2: `/api/chat` with `format`
+    set to the schema, `num_predict` `min(self.output_allowance(),
+    ADVISER_MAX_TOKENS)`, the spec's think setting, and the context size
+    chosen as for any single call from the capped allowance
+    (`single_output_tokens`, as 17.15 A3.2 does for a general). Measured
+    (17.31): the call needs the 16,384 context on nearly every turn and has
+    not needed 32,768; an adviser on the leader's model runs at the leader's
+    size, which is 16,384 or more already.
+  - `ADVISER_MAX_TOKENS = 4000`, a constant in each of the two modules, of
+    its own so that it can be tuned apart from `GENERAL_MAX_TOKENS`.
+  - Miss reasons are the single call's: `timeout`, `refusal`, `truncated`,
+    `invalid_output`, `error: ...`.
+- **Scripted:** `ScriptedLeader.take_turn` returns a paper when
+  `briefing.role == "adviser"` (17.27).
+- `LeaderResult`, `Leader.take_turn` and `make_leader` do not change. The
+  adviser's leader object is built by `make_leader(spec, nation_id, seed)`
+  from the nation's `adviser` spec, one object a nation, and takes everything
+  else from the briefing it is given.
+
+### 17.23 Turn resolution (stage B)
+
+`resolve_turn` keeps the signature of 17.7. The paper never reaches the
+engine: nothing an adviser writes can change an outcome.
+
+1. **Start of the turn.** `due = upkeep(state, ...)` now holds the adviser's
+   share. `adviser_called(state, ...)` and `adviser_upkeep(state, ...)` are
+   read on the input state too.
+2. **Step 1.1, upkeep,** after the `command_upkeep` and `general_unpaid`
+   events of 17.7, for a nation that has an adviser in the input state and
+   whose adviser pays, when the `adviser_upkeep` rule is above 0: an
+   `adviser_upkeep` event when he is called (his points are part of `due`),
+   an `adviser_unpaid` event when he is not. `command_upkeep`'s `cost` stays
+   the generals' share. A nation whose adviser is free writes neither, and
+   the two halves are independent: a nation may pay for its adviser and not
+   for its generals, or the other way round.
+3. **Step 1.3, command items,** in the order given with the others:
+   - `advise` with no adviser: `Adviser(question, turn, turn)`. Event
+     `adviser_appointed`.
+   - `advise` with an adviser: when `directive` is not None and differs from
+     his question, it replaces it, `question_turn` becomes the turn, and a
+     `question_set` event is written. Otherwise nothing.
+   - `dismiss_adviser`: he is removed. Event `adviser_dismissed`.
+4. An adviser is never retired. He stays until he is dismissed.
+5. The engine raises `ValueError` for anything validation would refuse: an
+   `advise` or `dismiss_adviser` item for a nation without an adviser seat; a
+   `dismiss_adviser` when the nation has no adviser at that point; an
+   `advise` with `directive` None when it has none.
+
+Event order in step 1 for a nation: `command_upkeep`, `general_unpaid`
+events, `adviser_upkeep` or `adviser_unpaid`, then as 17.7 says, the adviser
+events standing among the command events in item order.
+
+New events (section 3.5):
+
+| Type | Fields |
+|---|---|
+| `adviser_upkeep` | `nation`, `cost` |
+| `adviser_unpaid` | `nation` |
+| `adviser_appointed` | `nation`, `question` |
+| `question_set` | `nation`, `question` |
+| `adviser_dismissed` | `nation` |
+
+### 17.24 Fog (stage B)
+
+- The enemy learns nothing of an adviser, with fog on or off: not that a
+  nation has one, not his question, no paper, none of the five events.
+- `fog.py` does not change, and a belief entry has the keys it has today.
+- `record.advisers` is a nation's own, like its orders.
+- The adviser never sees more than his nation does: his situation is the
+  leader's own dict (17.25).
+- A general learns nothing of the adviser: nothing in his briefing changes.
+
+### 17.25 Briefing (stage B)
+
+```python
+@dataclass
+class Briefing:
+    ...
+    role: str = "leader"               # "leader" | "general" | "adviser"
+
+def build_adviser_briefing(state: GameState, game_map: GameMap, catalog: Catalog,
+                           settings: Settings, nation_id: str,
+                           last_record: dict | None,
+                           beliefs: dict | None = None) -> Briefing: ...
+```
+
+`build_briefing` and `build_general_briefing` keep their signatures.
+`build_adviser_briefing` raises `ValueError` when the nation has no adviser in
+`state`. All three go through `_nation_view`.
+
+**The leader's briefing, a nation with an adviser seat.** A nation without the
+seat has none of this: its texts and dicts are stage A's.
+
+- `static["rules"]` holds the three rules of 17.17, for such a nation only.
+- `static["adviser"]`: `{"upkeep": <adviser_upkeep, or 0 when this nation's
+  adviser is free>}`. Its presence is what `schema_for` and scripted leaders
+  read.
+- Static text, COMMAND: one more bullet, the last of the part. The numbers
+  are the rules'; the second sentence pair is there only when the adviser
+  pays:
+
+  ```
+  - Adviser (one): action "advise" with your question as directive (up to 160 characters) appoints him or changes it; action "dismiss" with general null dismisses him. Each turn he reads this briefing and answers in up to 800 characters, shown next turn. He gives no orders. Upkeep 4 points a turn, after your generals'; unpaid, he is not asked.
+  ```
+
+  ORDERS FORMAT: the `command` line of the example gets a second item, and
+  nothing else in the part changes:
+
+  ```
+   "command": [{"general": "Voss", "action": "assign", "unit_ids": ["u2", "u5"], "directive": "Hold r02."},
+    {"general": null, "action": "advise", "unit_ids": [], "directive": "Where is the enemy weakest?"}],
+  ```
+- `situation["command"]["due"]` is `upkeep(...)`, so it now holds the
+  adviser's share. The YOUR GENERALS header prints the generals' share, `due`
+  less the adviser's.
+- `situation["adviser"]`: the key exists for a nation with the seat only. It
+  is null when the nation has no adviser, otherwise:
+
+  ```json
+  {"question": "Where is the enemy weakest?", "appointed_turn": 3,
+   "question_turn": 5, "called": true, "due": 4,
+   "last": {"paper": "Weakest at r13: ...", "question": "Where is the enemy weakest?",
+            "missed_deadline": false, "miss_reason": null, "rejections": []}}
+  ```
+
+  `called` is `adviser_called(...)` and `due` is `adviser_upkeep(...)` this
+  turn. `last` is from the nation's entry in the last record's `advisers`
+  (17.26): its `paper` (null when it is empty), `question`,
+  `missed_deadline`, `miss_reason` and `rejections`. It is null when there is
+  no such entry, and when the adviser was appointed in the last turn (a
+  dismissed adviser's paper is not shown to his successor's leader).
+- Situation text: **YOUR ADVISER**, directly after YOUR GENERALS and before
+  YOUR UNITS:
+
+  ```
+  YOUR ADVISER (since turn 3; 4 points taken this turn before your builds)
+  question (turn 5): "Where is the enemy weakest?"
+  paper: "Weakest at r13: two divisions seen, none dug in. r17 can spare u6 and u10."
+  ```
+
+  - With no adviser the section is the one line `YOUR ADVISER: none`.
+  - The header is `YOUR ADVISER (since turn <n>)` when the adviser is free.
+    When he pays it ends `; <due> points taken this turn before your builds`
+    when he is called and `; NOT PAID this turn, he writes no paper` when he
+    is not.
+  - The question line is `question (turn <n>; the paper below answers your
+    earlier one): <JSON string>` when `last` is not null, has a paper, and
+    its `question` differs from the standing one.
+  - The paper line is `paper: <JSON string>`, or `paper: none (<why>)`:
+    `appointed last turn` when `last` is null, `not paid last turn`, or
+    `missed last turn: <miss_reason>`; and plain `paper: none` when he
+    answered with no paper. His rejections are not shown to the leader.
+  - Question and paper are written by `_quote`, as directives and reports
+    are.
+- LAST TURN gains nothing. None of the five events of 17.23 is in anyone's
+  `last_turn.events` (they are not added to `COMMAND_OWN_EVENTS`): what they
+  did is in YOUR ADVISER. Rejected `advise` items appear with the other
+  rejections. `past_turn_text` gains nothing.
+
+**A general's briefing does not change.** His static dict drops `adviser` and
+the three rules along with what 17.9 drops, so for the same state both of his
+texts are stage A's byte for byte, in a game with advisers too.
+
+**The adviser's briefing.** `role` is `"adviser"`, `general_id` None,
+`documents` `{}`, `history` None.
+
+- `static`: the leader's static dict of the same nation with `"role":
+  "adviser"` added, `memory` false, and without `doc_max_count` and
+  `doc_max_chars`. Nothing else is dropped: he keeps `command`, `adviser`,
+  `tech`, `navy` and the rest. It takes no state, so `static_text()` is the
+  same bytes on every turn of a run.
+- Static text: the title line `FRONTLINES: STANDING BRIEFING FOR THE ADVISER
+  OF <NATION NAME>` (upper case), a blank line, then this paragraph in place
+  of the leader's:
+
+  ```
+  You are the adviser of the leader of <Name> (nation id <id>). The enemy is <Name> (nation id <id>). There are no other nations and no neutral land. You give no orders. Each turn you read what your leader reads and write him one short paper that answers his standing question. The rules below are written to your leader: in them "you" is your leader, and "your" units, regions and orders are your nation's.
+  ```
+
+  Then every part of the leader's static text from GOAL up to and not
+  including ORDERS FORMAT, in the leader's order and wording, rendered with
+  `memory` false (so without MEMORY) and with the adviser bullet in COMMAND.
+  Then, in place of ORDERS FORMAT (the last sentence of the fourth bullet
+  only when the adviser pays):
+
+  ```
+  YOUR PAPER
+  - Your leader's standing question is at the end of each turn's briefing, under YOUR TASK.
+  - Answer it for the situation as it is now, in at most 800 characters of plain text; a longer paper is cut. Name regions and units by id. Give your conclusion and the reasons that matter.
+  - He reads it at the start of next turn and never sees your reasoning. You are asked at the same time as he is, so you do not know this turn's orders.
+  - You remember nothing between turns but your last paper, shown under YOUR TASK. On a turn your nation cannot pay for you, you are not asked.
+  - Reply with one JSON object with exactly this key: {"paper": "Your answer."}
+  ```
+- `situation`: the leader's situation dict for the same state, `last_record`
+  and `beliefs`, with `documents` `[]`. Nothing is added and nothing else is
+  taken away, so he can never see more than the leader. He finds his
+  question and his last paper in `situation["adviser"]`.
+- Situation text: the leader's situation text rendered with `memory` false
+  (no YOUR DOCUMENTS), without the YOUR ADVISER section, and after LAST TURN
+  a blank line and:
+
+  ```
+  YOUR TASK
+  Question from your leader (turn 5): "Where is the enemy weakest?"
+  Your paper last turn: "Weakest at r13: two divisions seen, none dug in."
+  ```
+
+  The last line is `Your paper last turn: none (<why>)` with `you were
+  appointed last turn`, `you were not paid last turn` or `you missed last
+  turn: <miss_reason>`, and plain `none` when he sent no paper. After it,
+  one line `Rejected last turn: <reason>` for each of his rejections. A
+  paper he wrote to an earlier question is shown as it is.
+
+**Budgets,** tested as 17.9's are (characters divided by 2.75), on the
+default 30-region game with every rule on, seeds 1 to 30, both nations:
+
+1. A leader with an adviser seat and no adviser, turn 1: its static text,
+   situation text and tool definitions together are at most **160 tokens**
+   more than in the stage A game when the adviser is free, and at most
+   **185** when he pays (measured 146 to 147 and 172 to 173).
+2. In the leader's situation text the paper line is at most **300 tokens**
+   for any paper, also one of 800 quote marks or backslashes (295 at the
+   limit). The whole YOUR ADVISER section, with a question of 160 characters,
+   a paper of 800, a paying adviser and the longer question line, is at most
+   **410 tokens** (404).
+3. The adviser's static text is at most **5,600 tokens** (5,363 to 5,458),
+   and his static and situation texts together are at most **7,100** on turn
+   1 with a question and a last paper at their limits (6,694 to 6,921 free,
+   48 more when he pays). The
+   prompt grows with the war as the leader's situation does; 17.31 has the
+   in-play numbers and the context size they need.
+4. A general's two texts are byte-identical to the stage A game's for the
+   same state.
+5. `static_text()` of an adviser is byte-identical on every turn, and the
+   leader's is too, as before.
+
+If the contents cannot fit, the part reports the smallest it reached and what
+it would cut.
+
+### 17.26 Runner (stage B)
+
+```python
+def create_run(runs_root: Path, run_id: str, game_map: GameMap, catalog: Catalog,
+               settings: Settings, leader_specs: dict[str, dict],
+               general_specs: dict[str, dict] | None = None,
+               adviser_specs: dict[str, dict] | None = None) -> RunDir: ...
+
+def run_game(run_dir: RunDir, leaders: dict[str, Leader],
+             on_turn: Callable[[dict], None] | None = None,
+             max_cost_usd: float | None = None,
+             generals: dict[str, list[Leader]] | None = None,
+             advisers: dict[str, Leader] | None = None) -> dict: ...
+```
+
+- `create_run`: `adviser_specs` maps each nation with an adviser seat to its
+  manifest `adviser` object. Its keys must be exactly
+  `settings.adviser_nations` (None and `{}` are the same); otherwise
+  `ValueError` before anything is written.
+- `run_game`: `advisers` must hold one leader object, built from the
+  nation's `adviser` spec, for every nation with an adviser seat
+  (`ValueError` otherwise). Entries for other nations are ignored. With no
+  adviser seat in the game the argument is not read.
+- **The seat** is `(nation, "adviser")` (`ADVISER_SEAT = "adviser"`; a
+  general's id is always `g` and digits, so the two cannot meet), on its own
+  thread `frontlines-adviser-<nation>`, sharing the turn's one mailbox and
+  deadline with the other seats (17.10). The busy lock is per leader object,
+  as before.
+- **A turn,** for each nation where `adviser_called(state, ...)`:
+  1. `build_adviser_briefing(...)` with the same `last_record` and `beliefs`
+     as the leader's. An adviser who is not called is not briefed.
+  2. He is asked with every other seat. At the deadline he has missed with
+     `timeout`; a late answer is only looked at for what it cost.
+  3. His answer goes through the same reading of a `LeaderResult` as a
+     general's (a raise is `error: ...`, a wrong type likewise) and then
+     `validate_adviser_paper(catalog, raw)`; if that raises (it should
+     never), the paper is `""` and he gets the one "could not be checked"
+     rejection. His `documents`, `tool_log` and `steps` are not read.
+  4. `resolve_turn` is called exactly as in 17.10. Nothing of his reaches
+     it.
+- **`record.advisers`,** in a game where some nation has an adviser seat and
+  for played turns only: a key for every nation, null for a nation that had
+  no adviser at the start of the turn, otherwise:
+
+  ```json
+  {"kind": "ollama", "model": "qwen3.5:9b",
+   "question": "Where is the enemy weakest?",
+   "reply": {"paper": "Weakest at r13: ..."},
+   "paper": "Weakest at r13: ...",
+   "rejections": [],
+   "missed_deadline": false, "miss_reason": null,
+   "latency_s": 18.2,
+   "usage": {"input_tokens": 0, "output_tokens": 0,
+             "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0},
+   "cost_usd": 0.0}
+  ```
+
+  `question` is the one he held at the start of the turn, the one he was
+  asked. `reply` is the raw object made JSON-safe, null for any miss.
+  `paper` is the accepted paper, `""` when there is none. An adviser who was
+  not called has `missed_deadline` true, `miss_reason` `"unpaid"`, `reply`
+  null, `paper` `""`, `latency_s` 0.0 and zero usage and cost. In the stage
+  A game the record has no `advisers` key.
+- **Money and late spend** as a general's (17.10): his `usage` and
+  `cost_usd` go to his nation's row of the manifest totals, so the cost
+  limit counts them; what his timed-out call turns out to cost goes to his
+  nation's leader record of the next turn written and its `late_cost_usd`.
+- **Three errors.** His streak is kept per nation; a turn he is not called,
+  or the nation has no adviser, neither adds to it nor clears it. The
+  `abort_reason` reads `"<nation>'s adviser failed N turns in a row; the
+  last reason was: ..."`. Advisers are checked after leaders and generals,
+  by nation.
+- The command line's per-turn line names a missed adviser `<nation>
+  adviser` under "missed" and an unpaid one under "unpaid".
+- `resume` continues like any run: the state holds the adviser, the last
+  record his paper.
+
+### 17.27 Scripted leaders and the scripted adviser
+
+Scripted seats read only their briefing, use no clock and no random draw for
+anything of this stage, and give 0 rejections.
+
+**A scripted leader with an adviser seat** (its `static` has `adviser`):
+
+- When `situation["adviser"]` is null it adds one item at the end of its
+  `command` list: `{"general": null, "action": "advise", "unit_ids": [],
+  "directive": SCRIPTED_QUESTION}`, with `SCRIPTED_QUESTION = "How strong is
+  each side on each front?"` in `scripted.py`. So it has an adviser from
+  turn 1, asked from turn 2. It does so whether or not the adviser pays, and
+  without checking what it can afford, as for generals (17.15 A5.7).
+- It never changes the question and never dismisses him.
+- **Its orders never depend on the paper.** It reads nothing of
+  `situation["adviser"]` but whether it is null. It spends its points less
+  `situation["command"]["due"]`, which holds the adviser's upkeep, so it
+  never orders what it cannot pay.
+- With a free adviser, then, a scripted game is stage A's game with an
+  adviser beside it (17.29, fixed point 3).
+
+**A scripted adviser** (`briefing.role == "adviser"`) returns `{"paper":
+<text>}`, a strength count in a fixed form, built from `situation` only:
+
+```
+Strength count, turn 12. Ours: 23 units [212.0], 14 regions. Enemy: 16 regions, 9 units seen [80.5]. Fronts: r10 3 [28.0] against 5 [44.0]; r11 2 [17.5] against 0? [0.0]; +2 more. Weakest: r11.
+```
+
+- `Ours`: the nation's `units`, `strength` and `regions` in
+  `situation["nations"]`. `Enemy`: the enemy's `regions` there, the number of
+  entries in `situation["enemy_units"]` and the sum of their strengths; the
+  word ` seen` only with fog on. Strengths have one decimal.
+- `Fronts`: one entry for each entry of `situation["front"]`, in its order:
+  `<region> <own units> [<own strength>] against <enemy units>[?]
+  [<enemy strength>]`, the enemy units being the distinct unit ids in the
+  entry's `faces`, the enemy strength the sum of the faces' strengths, and
+  `?` standing when some face is not seen. Entries are joined by `; `. They
+  are added in order for as long as the whole paper stays within
+  `paper_max_chars`; the ones left out are counted as `; +<k> more`. With no
+  front the sentence is `Fronts: none.` and there is no `Weakest`.
+- `Weakest`: the front region with the lowest own strength less enemy
+  strength over all entries, ties to the lowest region id.
+- The same paper for every strategy; it reads no question.
+
+### 17.28 Viewer (stage B)
+
+From the run files only, and only when the keys are there; a stage A run and
+a run without command look exactly as before. Questions and papers are
+written by models, so each goes in as text, never as HTML.
+
+It reads: `settings.adviser_nations` and each nation's `adviser` spec in the
+manifest; `state.nations[x].adviser`; `record.advisers`; the events of
+17.23.
+
+It shows:
+
+- In each nation's **Staff panel**, below the generals, an **Adviser** block
+  for a nation with an adviser seat: the turn he was appointed, his question
+  and its turn, the paper of this turn's record in full (all 800
+  characters, wrapped), a mark for a turn he missed (with the reason) or was
+  not paid, and the spec that plays him; `none` when the nation has no
+  adviser this turn. A paper answering a question that has since changed
+  shows the question it answered (the record entry's).
+- **Log lines** for `adviser_appointed`, `question_set`, `adviser_dismissed`,
+  `adviser_upkeep` and `adviser_unpaid`, in the `command` category.
+- All of it in the truth view and in the nation's own view. In the enemy's
+  view none of it is shown.
+
+### 17.29 Fixed points (stage B)
+
+1. **Command off** is still the naval-step game: both commands of 17.13
+   fixed point 1 print "different: none".
+2. **The stage A game.** `tools/command/baseline.py .
+   tools/command/stagea_baseline.json --a-adviser none --b-adviser none`
+   prints "different: none": maps, catalogs, turn files, every briefing text
+   and dict of leaders and generals. The recorded file is not written again.
+   Until part B4 adds the two flags the command is run without them and must
+   print the same. The tool's seat key becomes (turn, nation, and the
+   general's id, `adviser` for an adviser's briefing, or `""`), and it drops
+   `latency_s` from the entries of `record.advisers` as it does from the
+   others (B4 makes both changes).
+3. **Advisers beside the stage A game.** With scripted seats and free
+   advisers, every turn file of the default game equals the stage A game's
+   once these are taken out: each nation's `adviser` key, the events of
+   17.23, `record.advisers`, the `advise` item in `record.orders`, and
+   `latency_s`. Same units, battles, regions and outcome, turn for turn. With
+   `--command-cost all` the adviser's 4 points a turn make it another game.
+4. **Old runs.** A stage A run, and any earlier one, loads in the viewer,
+   resumes and finishes as on the old code.
+5. **Signatures.** Nothing pinned in sections 3 to 17.15 is renamed or
+   dropped. `create_run` and `run_game` gain one optional argument at the
+   end; `Settings` and `NationState` gain fields with defaults at the end;
+   `CommandItem.action` gains two values; `command.upkeep` keeps its
+   signature and now counts the adviser. `resolve_turn`, `validate_orders`,
+   `validate_general_orders`, `build_briefing`, `build_general_briefing`,
+   `orders_schema`, `tool_specs`, `ollama_tools`, `LeaderResult`,
+   `Leader.take_turn` and `make_leader` are unchanged.
+6. **Determinism.** With scripted seats the same seed and settings give
+   byte-identical turn files, under any `PYTHONHASHSEED` and however the
+   seats' threads are scheduled (`tools/command/det.py`).
+7. **Free and clean.** Scripted games with advisers, all nine pairs, give 0
+   rejected orders from leaders and generals and 0 rejections for advisers,
+   with `--command-cost all` and with the default.
+8. **Budgets:** the five of 17.25.
+9. **The rules that hold in every phase,** as 17.13 fixed point 6. The
+   adviser sees the world only through his `Briefing`, and a leader object
+   playing him never raises for a model-side problem.
+10. A test that pins a scripted outcome of the default game keeps its seed
+    (fixed point 3). One that compares whole turn files of the default game
+    with stored ones needs the stored ones written again, or the two
+    `none` flags.
+
+### 17.30 Parts, and the tests each adds
+
+B2 and B3 run side by side after B1; B5 and B6 after B4. Each part runs the
+whole suite and both baseline commands (fixed points 1 and 2) before it
+reports.
+
+- **B1** (`model.py`, `data/catalog.json`, `command.py`, `orders.py`,
+  `engine/resolve.py`, the catalog fixture; tests): 17.17's settings and
+  rules, 17.18 to 17.21, `schema_for`'s part of 17.22, 17.23. Tests:
+  `Settings` round trips and each refusal; `for_settings` strips the three
+  rules and the stage A catalog is the fixture byte for byte; `Adviser`
+  round trip and a turn file without the key; `clean_quoted` (control
+  characters, folding, the cut with plain text, with quote marks and with
+  backslashes, never over `limit + 2` once quoted); `adviser_called`,
+  `adviser_upkeep` and `upkeep` free, paid, with the points short by one,
+  and with generals taking the points first; every row of 17.20's table with
+  and without the seat, the keep and repeat cases, `dismiss` then `advise`
+  in one list; builds checked against points less the whole upkeep;
+  `validate_adviser_paper` (each rejection, the cut, an empty paper, an
+  extra key); `schema_for` for the three roles and the enum with and without
+  the seat; the engine's five events, their order and fields, a paying
+  adviser of free generals and the reverse, the engine's `ValueError`s, and
+  that a turn's outcome is the same with and without an adviser in the
+  state.
+- **B2** (`briefing.py`; tests): 17.24, 17.25. Tests: the five budgets; the
+  stage A texts and dicts for a nation without the seat; every form of the
+  header, the question line and the paper line; `last` null after an
+  appointment and after a dismiss and re-appoint; the adviser's static
+  against the leader's part by part (no MEMORY, no ORDERS FORMAT, the paid
+  sentence only when paid); the adviser's situation dict equal to the
+  leader's but for `documents`; YOUR TASK in each form; no adviser event in
+  any `last_turn.events`; the enemy's and a general's briefings unchanged
+  in a game with advisers, fog on and off.
+- **B3** (`leaders/claude.py`, `leaders/local.py`, `leaders/tools.py`; tests
+  on the fake servers): the adviser's call of 17.22. Tests: one request, no
+  tools, the schema, the capped `max_tokens` and `num_predict`, the context
+  estimate from the capped allowance, in a game with memory; each miss
+  reason; `specs_for` is `[]`; a leader's and a general's requests
+  unchanged.
+- **B4** (`runner.py`, `cli.py`, `tools/command/baseline.py`; tests): 17.26
+  and the command line of 17.17. Tests: the seat is asked with the others
+  and not when unpaid or absent; the record entry in each case and no key in
+  the stage A game; totals, the cost limit and late spend; the streak and
+  the abort reason; a raise and a wrong type from the adviser's object;
+  `create_run` and `run_game` refusals; every flag combination of 17.17
+  with its manifest; the deadline defaults; resume with an adviser, and of a
+  stage A run; the first printed line.
+- **B5** (`leaders/scripted.py`; tests): 17.27. Tests: the item on turn 1
+  and never again; the paper's form on a hand-built situation (fog on and
+  off, no front, an unseen face, a tie for weakest, more fronts than fit);
+  fixed point 3 on three seeds; fixed points 6 and 7.
+- **B6** (`viewer/`; the fixture run if it needs an adviser): 17.28. Checks:
+  the block in each state, the enemy view, a stage A run unchanged, no
+  `innerHTML`, `tests/test_viewer_syntax.py` green.
+- **B7:** a fresh review of the stage, read-only.
+- **B8** (`tools/command/`): `tokens.py --games` with the adviser's seat and
+  the leader's new need; the nine pairs with advisers against the stage A
+  arms, default and `--command-cost all`; `det.py`.
+
+### 17.31 Decisions made while pinning stage B
+
+Where choice 12 and the plan's outline left a detail open. The measurements
+are at the end.
+
+1. **No name and no id.** There is at most one adviser, so nothing needs to
+   tell two apart, and a name could meet a general's. The seat is keyed by
+   the word `adviser`.
+2. **One new action word, `advise`,** with the question in `directive`: the
+   strict item of 17.4 keeps its four keys, and the schema grows by one enum
+   value (about 4 tokens).
+3. **Dismissal is `dismiss` with `"general": null`,** not `advise` with a
+   null directive. Null means "keep what stands" for a general's directive,
+   and a model that repeats its `advise` item with null would otherwise
+   dismiss its adviser by accident. Stage A rejected that form of `dismiss`,
+   and still does for a nation without the seat.
+4. **A question is at most 160 characters** (`question_max_chars`), not the
+   300 of a directive: the leader's situation prints it every turn (67
+   tokens at the limit), and a question is one or two sentences.
+5. **Two more settings,** `adviser_nations` and `adviser_paid`, written only
+   when not empty, so a stage A manifest and a stage A game's manifest need
+   no migration. An adviser seat needs a staff, because the item lives in
+   the `command` section.
+6. **The default adviser is the side's own leader spec,** as generals are
+   (plan choice 2: a feature that is off by default is never seen). One rule
+   for both flags; scripted games then exercise the whole path for free; and
+   with scripted seats the default game's outcomes are stage A's (17.29,
+   fixed point 3), so the playtests of stage A still stand. What it costs is
+   in the measurements: about 147 tokens in every leader prompt, up to 527
+   (570 paying) with a full question and paper, one more model call a side
+   a turn, and on Ollama about a minute of deadline. `--a-adviser none
+   --b-adviser none` is the stage A game.
+7. **Rules of its own.** `adviser_upkeep` is 4, the value of
+   `general_upkeep`, but a rule of its own so that it can be tuned alone;
+   `Catalog.for_settings` strips the three rules in the stage A game.
+8. **The adviser is paid last.** An unpaid general leaves units on old
+   orders; an unpaid adviser only costs a paper. `payable` is unchanged, and
+   `upkeep` keeps its name and now counts both, so every caller agrees on
+   what is left to spend without a change.
+9. **Who pays is read from the adviser's own spec,** so `--command-cost
+   claude` charges a Claude adviser beside free Ollama generals. The engine's
+   upkeep step can no longer return early for a nation whose generals are
+   free.
+10. **`clean_quoted`.** `clean_line` cuts by characters, but the briefing
+    writes the text as a JSON string, where a quote mark or a backslash is
+    two characters. A paper of 800 quote marks would be about 585 tokens. Counting
+    them twice at the cut makes 300 tokens a limit no paper can pass. (Stage
+    A's directives and reports have the same gap; see the report to the
+    coordinator.)
+11. **The paper is not state.** It is in `record.advisers`, the engine never
+    sees it and `resolve_turn` keeps its signature, so no paper can change
+    an outcome and a scripted game stays deterministic whatever plays the
+    adviser.
+12. **Five events, none of them in LAST TURN.** YOUR ADVISER already says
+    what stands, what was paid and why there is no paper, so the leader's
+    situation grows by that section only.
+13. **The adviser's situation is the leader's dict** with `documents`
+    emptied: one filter, nothing to prove about what he may see. He keeps
+    COMMAND, RESEARCH and SEA ZONES, since the leader may ask about any of
+    them. He is shown his own last paper and nothing older.
+14. **A paper written to an earlier question** is still shown, marked on the
+    question line; marking it on the paper line would take the line past
+    300 tokens. After a dismissal and a new appointment in one turn the old
+    paper is not shown.
+15. **The reply cap is 4,000 tokens,** the general's, under its own name. A
+    paper needs about 300; the rest is room for a thinking model, whose
+    thinking counts against the cap on both providers.
+16. **`record.advisers` holds null for a nation with no adviser,** and the
+    key is absent in the stage A game.
+17. **A scripted leader always appoints,** also when the adviser pays, so
+    the unpaid path runs in free games; and its orders never read the paper,
+    because no reason to has been shown and fixed point 3 depends on it. The
+    paper is a strength count, the same for every strategy.
+18. **Sixty seconds more by default with an Ollama adviser:** one more
+    prompt of 7,000 to 10,000 tokens and up to 1,536 of reply on the same
+    GPU. A guess until one has played.
+19. **Not in stage B:** tools or documents for the adviser, more than one
+    adviser, an adviser for a general, a leader that picks his model, and a
+    scripted leader that acts on the paper.
+
+**Measurements** (2026-12-12, stage A code at 0974ddd with the texts of 17.25
+laid over today's renderers; characters divided by 2.75; all rules on).
+
+Turn 1, seeds 1 to 30, both nations:
+
+| | Tokens |
+|---|---|
+| Leader's static, situation, tool definitions (stage A) | 6,043 to 6,091; 952 to 1,131; 2,302 |
+| Added for a leader with a seat and no adviser, free / paying | 146 to 147 / 172 to 173 (bullet 100 / 126, example line 38, section 7, enum about 4) |
+| YOUR ADVISER at both limits, free / paying | 388 / 404 (header 27, question 82, paper 295) |
+| Adviser's static, free / paying | 5,363 to 5,410 / 5,411 to 5,458 |
+| Adviser's static and situation, scripted question, no paper | 6,323 to 6,550 |
+| The same with a 160-character question and an 800-character last paper | 6,694 to 6,921 (a paying adviser's static is 48 longer) |
+
+In play, the nine scripted pairs over 60 turns. "Need" is the leader's loop
+need as `local.py` counts it: static, situation and tool definitions, 64 for
+the template, 1,024 of reply and 2,048 of headroom.
+
+| | Seeds 42 and 7 (18 games, 1,388 nation-turns) | The same, `--command-cost all` (1,460) | Seeds 101 to 110 (90 games, 9,170) |
+|---|---|---|---|
+| Stage A: largest need / over 16,384 | 15,973 / 0 | 15,947 / 0 | 16,326 / 0 |
+| Seat, no adviser: added / largest / over | 146 to 147 / 16,120 / 0 | 172 to 173 / 16,120 / 0 | 146 to 147 / 16,473 / 8 |
+| Scripted adviser and paper: added / largest / over | 184 to 317 / 16,204 / 0 | 227 to 362 / 16,231 / 0 | 184 to 341 / 16,557 / 12 |
+| Question and paper at their limits: added / largest / over | 526 to 527 / 16,500 / 10 | 569 to 570 / 16,516 / 1 | 526 to 527 / 16,853 / 125 |
+| Adviser's prompt at the limits: median / largest | 7,323 / 10,158 | 7,451 / 10,180 | 7,418 / 10,511 |
+| Scripted paper, characters: median / longest | 215 / 389 | 214 / 397 | 186 / 456 |
+
+- **The leader's need can pass 16,384.** Stage A alone comes within 58
+  tokens of it on the wider seeds (seed 106, a balanced mirror, turn 58, 101
+  units). With advisers a few late turns of the largest wars pass it: 8 of
+  9,170 nation-turns for the seat alone, 12 with the scripted paper, 125
+  (1.4%) if every question and paper were full length. On Ollama the leader
+  then takes the 32,768 context for the rest of the game; nothing fails.
+  The stage A handoff's "15,909" is the first column without the template's
+  64. The paper line is the 295 of it that choice 12 set; a shorter
+  `paper_max_chars` is the rule to turn if the owner's GPU minds (500
+  characters would take 109 tokens off the worst case).
+- **The adviser's own call** needs, at its largest measured prompt, 12,111
+  tokens with a 1,536-token reply and 14,575 at the 4,000 cap: it fits the
+  16,384 context and has never needed 32,768. It fits 8,192 on 4 of 9,170
+  turns, so in practice it runs at 16,384, the size a leader on the same
+  model already uses.
+- **A general's prompt** is unchanged, byte for byte.
+- On Claude the adviser's static is one cached block of its own of about
+  5,400 tokens, well over the smallest cacheable prefix of the current
+  models.
+- Not measured, since no model has played an adviser: how long the call
+  takes, whether a small model writes a useful paper or a leader uses one,
+  and whether a Claude adviser at high effort hits the 4,000 cap
+  (`truncated`), the open risk of 17.15 A3.6.
+
+**Coordinator's ruling on the crossing (2026-12-12):** keep `paper_max_chars`
+800 and advisers on by default. The crossings come only late in 60-turn wars
+of 100 or more units, where stage A alone is already within 58 tokens of
+16,384, so they belong to the size of the war, not to the adviser; a 500-
+character paper would not prevent them. Games on Ollama, the only seats that
+pay for a larger context, are short and their armies small. B8 measures the
+leader's need again on the built code; if a model game ever crosses, the
+first lever is `paper_max_chars`.

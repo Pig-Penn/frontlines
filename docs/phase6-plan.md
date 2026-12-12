@@ -226,12 +226,44 @@ situation and takes 8 off per unit he commands; a general's own prompt is at mos
 
 ## 3. Stage B in outline
 
-Its contracts are written when it starts, from choice 12: the `adviser` item of
-`command`, the staff officer's briefing (the leader's, without MEMORY and ORDERS
-FORMAT, plus its standing question), the paper in the record and in the leader's
-situation (budget 300 tokens), its upkeep, a scripted adviser whose paper is a
-fixed-form strength count, and the viewer's paper view. A `--a-adviser SPEC`
-setting lets a small leader have a thinking adviser.
+Pinned as sections 17.16 to 17.31 of `docs/contracts.md` (2026-12-12), which
+hold where this outline and they differ.
+
+- **The adviser.** At most one a nation, with no name and no id. The leader
+  appoints him, or changes his question, with a `command` item whose action is
+  `advise` and whose `directive` is the question (up to 160 characters);
+  `dismiss` with `"general": null` dismisses him. He commands nothing and
+  gives no orders.
+- **His turn.** He is a fourth kind of seat, asked beside the leader and the
+  generals on the question he held when the turn began: one model call with
+  no tools, constrained to `{"paper": "..."}`, reply cap 4,000 tokens. He
+  reads the leader's own briefing without MEMORY and ORDERS FORMAT, plus his
+  question and his last paper. Appointed in turn T, he is first asked in T+1
+  and first read in T+2.
+- **The paper,** up to 800 characters, is kept in the turn's record
+  (`record.advisers`), never in the state, and never reaches the engine. The
+  leader's next situation prints it in a YOUR ADVISER section: the paper line
+  is at most 300 tokens whatever the paper holds, the section at most 410.
+- **Upkeep:** `adviser_upkeep`, 4 points a turn, a rule of its own, taken
+  after the generals'; an adviser the points cannot cover is not asked.
+  `--command-cost` decides who pays from the adviser's own spec.
+- **Who plays him:** `--a-adviser SPEC` and `--b-adviser SPEC`, by default
+  the side's own leader spec, or `none`. `--a-adviser none --b-adviser none`
+  is exactly the stage A game, checked against
+  `tools/command/stagea_baseline.json`.
+- **Scripted:** a scripted leader appoints an adviser on turn 1 with a fixed
+  question and never reads the paper, so with free advisers a scripted game
+  has stage A's outcomes turn for turn. A scripted adviser writes a
+  fixed-form strength count.
+- **Viewer:** an Adviser block in each Staff panel (question, paper, missed
+  and unpaid marks, the spec) and five log lines.
+- **What it costs a leader's prompt** (measured, 17.31): about 147 tokens
+  with a seat and no adviser, up to 527 (570 paying) with a full question
+  and paper. Stage A's leader already comes within 58 tokens of the 16,384
+  context on the largest scripted wars, so a few late turns pass it (8 of
+  9,170 nation-turns for the seat alone, 125 if every text were full length)
+  and an Ollama leader then takes 32,768. The adviser's own call fits 16,384.
+  A general's prompt does not change.
 
 Not in this phase: one shared tool loop for Claude and Ollama, a third provider,
 generals that build or land, and leader-chosen staff models.
@@ -240,7 +272,8 @@ generals that build or land, and leader-chosen staff models.
 
 One after another except where marked. Model and effort are from the table in
 `docs/coordinator.md`. The coordinator writes section 17 first (fable, high) and
-records the baseline of fixed point 1 before any code.
+records the baseline of fixed point 1 before any code. For stage B the
+contracts are 17.16 to 17.31, and 17.30 lists what each part builds and tests.
 
 | Part | Owns | Model, effort |
 |---|---|---|
@@ -252,7 +285,14 @@ records the baseline of fixed point 1 before any code.
 | A6. Viewer (in parallel with A5) | `viewer/` | sonnet, medium |
 | A7. Fresh code review of stage A | read-only | opus, high |
 | A8. Playtest tooling and analysis | `tools/command/`, scratch | opus, high |
-| B1 to B6 | the same split for staff officers | as above |
+| B1. Adviser settings, rules and state, `command.py` additions, the `advise` item, the paper's validation and schema, `schema_for`, upkeep and events | `model.py`, `data/catalog.json`, `command.py`, `orders.py`, `engine/resolve.py`, the catalog fixture, tests | opus, high |
+| B2. The leader's YOUR ADVISER section and COMMAND bullet, the adviser's briefing, the budgets (in parallel with B3) | `briefing.py`, tests | opus, high |
+| B3. Providers: the adviser's single call, `specs_for` (in parallel with B2) | `leaders/claude.py`, `leaders/local.py`, `leaders/tools.py`, tests on the fake servers | fable, high |
+| B4. The adviser's seat, `record.advisers`, totals, late spend, `--a-adviser` and `--b-adviser`, the baseline tool's seat key | `runner.py`, `cli.py`, `tools/command/baseline.py`, tests | opus, high |
+| B5. Scripted leaders that appoint an adviser, the scripted adviser (in parallel with B6) | `leaders/scripted.py`, tests | opus, high |
+| B6. Viewer: the Adviser block and log lines (in parallel with B5) | `viewer/` | sonnet, medium |
+| B7. Fresh code review of stage B | read-only | opus, high |
+| B8. Playtest tooling and analysis: tokens in play with the adviser's seat, the paid arm, determinism | `tools/command/`, scratch | opus, high |
 
 Between parts the coordinator reads the diff, runs the suite and plays a real
 scripted game end to end. It also keeps `CLAUDE.md`'s layout current.

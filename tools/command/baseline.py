@@ -1,4 +1,4 @@
-"""Stage A byte identity (phase 6). usage: baseline.py ROOT OUT.json [--extra FLAG ...]
+"""Stage A byte identity (phase 6). usage: baseline.py ROOT OUT.json [CLI FLAG ...] (every argument after OUT goes to `run`)
 A copy of tools/naval/baseline.py that keys each briefing by seat (turn, nation, general id), so a
 general's briefing and his leader's never overwrite each other. Plays scripted games through the CLI
 and hashes map, catalog, turn files and every briefing (texts, dicts) and schema."""
