@@ -195,6 +195,16 @@ _ADVISER_RULE_MINIMUMS = {
     "question_max_chars": 1,
 }
 
+# Phase 7 stage A's rules (contracts 18.1): collapse and peace, each group
+# removed by ``Catalog.for_settings`` when its setting is off.
+COLLAPSE_RULE_DEFAULTS = {
+    "collapse_region_share": 0.1,
+    "collapse_turns": 3,
+}
+PEACE_RULE_DEFAULTS = {
+    "peace_earliest_turn": 10,
+}
+
 # The tech field the naval step's stage B adds (contracts 16.3). It goes with
 # the ships when navy is not in play.
 NAVAL_FIELD = "naval"
@@ -1294,12 +1304,21 @@ class Catalog:
         """Whether this catalog holds anything phase 6 stage B added (17.17)."""
         return any(key in self.rules for key in ADVISER_RULE_DEFAULTS)
 
+    def has_collapse_content(self) -> bool:
+        """Whether this catalog holds the collapse rules (18.1)."""
+        return any(key in self.rules for key in COLLAPSE_RULE_DEFAULTS)
+
+    def has_peace_content(self) -> bool:
+        """Whether this catalog holds the peace rule (18.1)."""
+        return any(key in self.rules for key in PEACE_RULE_DEFAULTS)
+
     def for_settings(self, settings: "Settings") -> "Catalog":
         """The catalog a game with these settings plays by (contracts 13.2,
         15.2, 17.1, 17.17). Without tech in play the phase 5 content is
         removed, without navy in play the naval step's, with command off the
         command rules, and with no adviser seat the adviser rules, each
-        independently of the others. Returns ``self``
+        independently of the others (18.1: and with collapse off the collapse
+        rules, with peace off the peace rule). Returns ``self``
         when there is nothing to strip, otherwise a copy, whose ``to_dict`` is
         the earlier phase's catalog. Idempotent."""
         no_tech = (not (settings.economy and settings.tech)
@@ -1309,7 +1328,10 @@ class Catalog:
                    and self.has_navy_content())
         no_command = not settings.command and self.has_command_content()
         no_adviser = not settings.adviser_nations and self.has_adviser_content()
-        if not no_tech and not no_navy and not no_command and not no_adviser:
+        no_collapse = not settings.collapse and self.has_collapse_content()
+        no_peace = not settings.peace and self.has_peace_content()
+        if not (no_tech or no_navy or no_command or no_adviser
+                or no_collapse or no_peace):
             return self
         units = {uid: replace(unit, requires=dict(unit.requires),
                               terrain_attack=dict(unit.terrain_attack))
@@ -1346,6 +1368,12 @@ class Catalog:
         if no_adviser:
             rules = {key: value for key, value in rules.items()
                      if key not in ADVISER_RULE_DEFAULTS}
+        if no_collapse:
+            rules = {key: value for key, value in rules.items()
+                     if key not in COLLAPSE_RULE_DEFAULTS}
+        if no_peace:
+            rules = {key: value for key, value in rules.items()
+                     if key not in PEACE_RULE_DEFAULTS}
         return Catalog(
             units=units,
             terrain={tid: replace(terrain) for tid, terrain in self.terrain.items()},
@@ -1379,6 +1407,10 @@ class Catalog:
             return COMMAND_RULE_DEFAULTS[key]
         if key in ADVISER_RULE_DEFAULTS:
             return ADVISER_RULE_DEFAULTS[key]
+        if key in COLLAPSE_RULE_DEFAULTS:
+            return COLLAPSE_RULE_DEFAULTS[key]
+        if key in PEACE_RULE_DEFAULTS:
+            return PEACE_RULE_DEFAULTS[key]
         raise KeyError(f"the catalog has no rule '{key}'")
 
     @classmethod
@@ -1443,6 +1475,14 @@ class Catalog:
         for key in ADVISER_RULE_DEFAULTS:
             if key in rules:
                 _int(rules[key], f"rule '{key}'", _ADVISER_RULE_MINIMUMS[key])
+        if "collapse_region_share" in rules:
+            _num(rules["collapse_region_share"], "rule 'collapse_region_share'", 0)
+            if rules["collapse_region_share"] > 1:
+                raise ValueError("rule 'collapse_region_share' must be at most 1")
+        if "collapse_turns" in rules:
+            _int(rules["collapse_turns"], "rule 'collapse_turns'", 1)
+        if "peace_earliest_turn" in rules:
+            _int(rules["peace_earliest_turn"], "rule 'peace_earliest_turn'", 1)
         raw_buildings = _obj(data.get("buildings", {}), "catalog buildings")
         buildings = {
             _str(bid, "building id"): BuildingType.from_dict(bid, record)
@@ -1515,6 +1555,8 @@ class Settings:
     command_paid: tuple[str, ...] = ()        # those whose generals pay upkeep, sorted
     adviser_nations: tuple[str, ...] = ()     # stage B: nation ids with an adviser seat, sorted
     adviser_paid: tuple[str, ...] = ()        # those whose adviser pays upkeep, sorted
+    collapse: bool = False     # phase 7: a nation held to few regions loses
+    peace: bool = False        # phase 7: offers of peace and surrender
 
     def to_dict(self) -> dict:
         data = {
@@ -1558,6 +1600,11 @@ class Settings:
             data["adviser_nations"] = list(self.adviser_nations)
         if self.adviser_paid:
             data["adviser_paid"] = list(self.adviser_paid)
+        # Phase 7 (18.1): each written only when on.
+        if self.collapse:
+            data["collapse"] = True
+        if self.peace:
+            data["peace"] = True
         return data
 
     @classmethod
@@ -1648,6 +1695,10 @@ class Settings:
                 raise ValueError(
                     f"settings adviser_paid names '{nation_id}', which is not in "
                     f"adviser_nations")
+        if "collapse" in data:
+            settings.collapse = _bool(data["collapse"], "settings collapse")
+        if "peace" in data:
+            settings.peace = _bool(data["peace"], "settings peace")
         return settings
 
 
@@ -2003,6 +2054,10 @@ class GameState:
         # zone id -> the nation controlling it (naval.sea_control), for the
         # turn file only: recomputed by whoever needs it, never read
     next_general_seq: int = 1         # phase 6: the number of the next general's id
+    collapse: dict[str, int] | None = None      # collapse on: each nation's clock
+    quiet_turns: int | None = None              # peace on: the quiet count
+    peace_offers: dict[str, str] | None = None  # peace on: offers made last turn,
+                                                # nation id -> "peace" | "surrender"
 
     def copy(self) -> "GameState":
         """A deep copy: nothing in the result is shared with this state."""
@@ -2030,6 +2085,10 @@ class GameState:
             next_ship_seq=self.next_ship_seq,
             sea_control=dict(self.sea_control),
             next_general_seq=self.next_general_seq,
+            collapse=None if self.collapse is None else dict(self.collapse),
+            quiet_turns=self.quiet_turns,
+            peace_offers=(None if self.peace_offers is None
+                          else dict(self.peace_offers)),
         )
 
     def units_in(self, region_id: str, nation_id: str | None = None) -> list[Unit]:
@@ -2140,6 +2199,14 @@ class GameState:
         # Written only when some nation has a staff (17.2).
         if any(nation.generals is not None for nation in self.nations.values()):
             data["next_general_seq"] = self.next_general_seq
+        # Phase 7 (18.2): each only when not None, nations sorted.
+        if self.collapse is not None:
+            data["collapse"] = {nid: self.collapse[nid] for nid in sorted(self.collapse)}
+        if self.quiet_turns is not None:
+            data["quiet_turns"] = self.quiet_turns
+        if self.peace_offers is not None:
+            data["peace_offers"] = {
+                nid: self.peace_offers[nid] for nid in sorted(self.peace_offers)}
         return data
 
     @classmethod
@@ -2224,6 +2291,31 @@ class GameState:
         next_general_seq = 1
         if "next_general_seq" in data:
             next_general_seq = _int(data["next_general_seq"], "state next_general_seq", 1)
+        collapse = None
+        if "collapse" in data:
+            raw_clocks = _obj(data["collapse"], "state collapse")
+            if set(raw_clocks) != set(nations):
+                raise ValueError(
+                    "state collapse must name exactly the state's nations")
+            collapse = {nid: _int(raw_clocks[nid], f"state collapse '{nid}'", 0)
+                        for nid in sorted(raw_clocks)}
+        quiet_turns = None
+        if "quiet_turns" in data:
+            quiet_turns = _int(data["quiet_turns"], "state quiet_turns", 0)
+        peace_offers = None
+        if "peace_offers" in data:
+            raw_offers = _obj(data["peace_offers"], "state peace_offers")
+            peace_offers = {}
+            for nid in sorted(raw_offers):
+                if nid not in nations:
+                    raise ValueError(
+                        f"state peace_offers names '{nid}', which is not a nation of the state")
+                kind = _str(raw_offers[nid], f"state peace_offers '{nid}'")
+                if kind not in ("peace", "surrender"):
+                    raise ValueError(
+                        f"state peace_offers '{nid}' must be \"peace\" or \"surrender\", "
+                        f"got {kind!r}")
+                peace_offers[nid] = kind
         return cls(
             turn=_int(_get(data, "turn", what), "state turn", 0),
             date=date,
@@ -2246,6 +2338,9 @@ class GameState:
             next_ship_seq=next_ship_seq,
             sea_control=sea_control,
             next_general_seq=next_general_seq,
+            collapse=collapse,
+            quiet_turns=quiet_turns,
+            peace_offers=peace_offers,
         )
 
 

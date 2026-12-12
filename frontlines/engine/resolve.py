@@ -213,6 +213,20 @@ The standing adviser (phase 6 stage B, contracts 17.23):
   command items, in order (``adviser_appointed``, ``question_set``,
   ``adviser_dismissed``). An adviser is never retired. The paper never
   reaches the engine.
+
+Collapse and structured peace (phase 7 stage A, contracts 18.5), each only
+when its setting is on; with both off every step is exactly as before:
+
+- ``settings.collapse`` and ``state.collapse``, and ``settings.peace`` and
+  ``state.quiet_turns`` / ``state.peace_offers``, must agree (``ValueError``),
+  and so must a ``peace`` order validation would refuse.
+- Step 0: ``endings.agreement`` of the turn's validated ``peace`` values. An
+  agreement ends the war at once: ``peace_agreed`` and ``game_over``, a state
+  that differs from the input only in turn, date, status, outcome and
+  ``peace_offers``. Otherwise ``peace_lapsed`` for each standing offer and
+  ``peace_offered`` for each new one, and the turn runs as before.
+- Step 6a: the collapse clocks and the quiet count; 6b the capitals; 6c a
+  collapse (when 6b ended nothing); 6d the era end.
 """
 
 from __future__ import annotations
@@ -235,6 +249,15 @@ from frontlines.command import (
 )
 from frontlines.engine.movement import run_movement_phase
 from frontlines.engine.naval_phase import run_naval_phase
+from frontlines.endings import (
+    OUTCOME_TYPES,
+    agreement,
+    clocks_after,
+    collapsed,
+    new_offers,
+    normalize_peace,
+    regions_held,
+)
 from frontlines.model import (
     Adviser,
     TechState,
@@ -361,6 +384,16 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
                 and not has_adviser_seat(settings, nation_id)):
             raise ValueError(
                 f"'{nation_id}' has an adviser but no adviser seat in the settings")
+    if settings.collapse != (state.collapse is not None):
+        raise ValueError(
+            f"the settings have collapse {'on' if settings.collapse else 'off'} but the "
+            f"state says otherwise")
+    if settings.peace != (state.quiet_turns is not None) or (
+            settings.peace != (state.peace_offers is not None)):
+        raise ValueError(
+            f"the settings have peace {'on' if settings.peace else 'off'} but the "
+            f"state says otherwise")
+    peace = _peace_values(state, catalog, settings, orders)
     general_orders = general_orders or {}
     if general_orders and not command_on:
         raise ValueError("general orders were given in a game without command")
@@ -387,6 +420,18 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
 
     new = state.copy()
     events: list[dict] = []
+
+    if settings.peace:                                                # step 0 (18.5)
+        deal = agreement(state, peace)
+        if deal is not None:
+            return _agreed(state, settings, deal)
+        for nation_id in sorted(state.peace_offers):
+            events.append({"type": "peace_lapsed", "nation": nation_id,
+                           "kind": state.peace_offers[nation_id]})
+        new.peace_offers = new_offers(peace)
+        for nation_id in sorted(new.peace_offers):
+            events.append({"type": "peace_offered", "nation": nation_id,
+                           "kind": new.peace_offers[nation_id]})
 
     # Tech (contracts 13.6 step 1): each unit's multiplier from its own
     # nation's levels in the input state, only for units that have one.
@@ -484,7 +529,18 @@ def resolve_turn(state: GameState, game_map: GameMap, catalog: Catalog,
                        state.date, events)
     if command_on:                                                    # retirement (17.7)
         _retire_generals(new, events)
-    _check_victory(new, game_map, settings, new_turn, events)         # step 6
+    if settings.collapse:                                             # step 6a (18.5)
+        clocks = clocks_after(new, game_map, catalog, state.collapse)
+        for nation_id in sorted(clocks):
+            if clocks[nation_id] > 0 or state.collapse[nation_id] > 0:
+                events.append({"type": "collapse_clock", "nation": nation_id,
+                               "regions": regions_held(new, nation_id),
+                               "turns": clocks[nation_id]})
+        new.collapse = clocks
+    if settings.peace:
+        captured = any(event["type"] == "capture" for event in events)
+        new.quiet_turns = 0 if captured else state.quiet_turns + 1
+    _check_victory(new, game_map, catalog, settings, new_turn, events)  # step 6
     new.turn = new_turn                                               # step 7
     new.date = add_months(state.date, settings.months_per_turn)
     if supply:
@@ -1583,26 +1639,83 @@ def strength_summary(state: GameState) -> dict:
     return summary
 
 
-def _check_victory(state: GameState, game_map: GameMap, settings: Settings,
-                   new_turn: int, events: list[dict]) -> None:
+def _peace_values(state: GameState, catalog: Catalog, settings: Settings,
+                  orders: dict) -> dict[str, str | None]:
+    """Each nation's ``peace`` order, checked as validation checks it (18.4):
+    a value it would refuse raises ``ValueError``."""
+    values: dict[str, str | None] = {}
+    for nation_id in sorted(state.nations):
+        valid = orders.get(nation_id)
+        value = None if valid is None else valid.peace
+        if value is not None:
+            if not settings.peace:
+                raise ValueError(
+                    f"'{nation_id}' gave a peace order in a game without peace")
+            try:
+                normal = normalize_peace(value)
+            except ValueError:
+                normal = None
+            if normal != value:
+                raise ValueError(f"'{nation_id}' gave the peace order {value!r}")
+            if value == "offer_peace":
+                earliest = catalog.rule("peace_earliest_turn")
+                if state.turn + 1 < earliest:
+                    raise ValueError(
+                        f"'{nation_id}' offered peace in turn {state.turn + 1}, "
+                        f"before turn {earliest}")
+            elif value == "accept" and not any(
+                    other != nation_id for other in (state.peace_offers or {})):
+                raise ValueError(f"'{nation_id}' accepted an offer nobody made")
+        values[nation_id] = value
+    return values
+
+
+def _agreed(state: GameState, settings: Settings, deal) -> TurnResult:
+    """Step 0's agreement (18.5): nothing happens but the end of the war."""
+    new = state.copy()
+    new.turn = state.turn + 1
+    new.date = add_months(state.date, settings.months_per_turn)
+    new.status = "finished"
+    new.peace_offers = {}
+    new.outcome = {
+        "type": deal.kind,
+        "winner": deal.winner,
+        "by": deal.by,
+        "turn": new.turn,
+        "strength": strength_summary(new),
+    }
+    events = [{"type": "peace_agreed", "kind": deal.kind, "by": deal.by},
+              {"type": "game_over", "outcome": copy.deepcopy(new.outcome)}]
+    return TurnResult(state=new, events=events)
+
+
+def _check_victory(state: GameState, game_map: GameMap, catalog: Catalog,
+                   settings: Settings, new_turn: int, events: list[dict]) -> None:
     # A nation "holds the other's capital" when it owns that region.
     holders = [
         nation.id for nation in sorted(game_map.nations, key=lambda nation: nation.id)
         if state.owners.get(game_map.nation(game_map.enemy_of(nation.id)).capital) == nation.id
     ]
+    by = None
     if len(holders) >= 2:
         outcome_type, winner = "mutual_capture", None
     elif len(holders) == 1:
         outcome_type, winner = "capital_capture", holders[0]
+    elif settings.collapse and collapsed(state.collapse, catalog):
+        down = collapsed(state.collapse, catalog)
+        if len(down) >= 2:
+            outcome_type, winner, by = "mutual_collapse", None, None
+        else:
+            outcome_type, by = "collapse", down[0]
+            winner = game_map.enemy_of(by)
     elif new_turn >= settings.max_turns:
         outcome_type, winner = "era_end", None
     else:
         return
-    state.outcome = {
-        "type": outcome_type,
-        "winner": winner,
-        "turn": new_turn,
-        "strength": strength_summary(state),
-    }
+    state.outcome = {"type": outcome_type, "winner": winner}
+    if outcome_type in OUTCOME_TYPES:
+        state.outcome["by"] = by
+    state.outcome["turn"] = new_turn
+    state.outcome["strength"] = strength_summary(state)
     state.status = "finished"
     events.append({"type": "game_over", "outcome": copy.deepcopy(state.outcome)})

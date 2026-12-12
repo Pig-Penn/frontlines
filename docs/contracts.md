@@ -7050,3 +7050,12 @@ wide set:
 
 Shorter wars more than pay for the new text: crossings fall from 994 to 69
 (the plan estimated 71), while the largest prompt grows by 147 tokens.
+
+### 18.15 Decisions made while building stage A
+
+**A1 (settings, state, `endings.py`, validation, engine):**
+
+1. `catalog.json` is stored with sorted keys, so the three rules sit in sorted places (`collapse_*` after `break_threshold`, `peace_earliest_turn` after `paper_max_chars`), not at the end as 18.1 words it; the file round-trips byte for byte.
+2. Event field order: `peace_offered` and `peace_lapsed` `type, nation, kind`; `peace_agreed` `type, kind, by`; `collapse_clock` `type, nation, regions, turns`.
+3. A standing enemy offer is any entry of `peace_offers` whose nation is not the orderer, for the engine and validation alike; `accept` takes it whatever its kind (a surrender first, as 18.3 rule 1). `agreement` returns None unless the state has exactly two nations.
+4. The engine requires normalised peace values: `"Offer Peace"` handed to `resolve_turn` raises `ValueError`; validation normalises. `_check_victory` (private) gained a `catalog` parameter.

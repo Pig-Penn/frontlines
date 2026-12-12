@@ -105,6 +105,13 @@ def initial_state(game_map: GameMap, catalog: Catalog, settings: Settings) -> Ga
             if has_staff(settings, nation_id):
                 state.nations[nation_id].generals = {}
 
+    if settings.collapse:
+        # Phase 7 (contracts 18.2): every nation's collapse clock at 0.
+        state.collapse = {nation_id: 0 for nation_id in nation_ids}
+    if settings.peace:
+        state.quiet_turns = 0
+        state.peace_offers = {}
+
     if game_map.starting_units is not None:
         _deploy_listed(state, game_map, catalog, settings)
     else:

@@ -178,6 +178,7 @@ from .command import (
     has_staff,
     upkeep as command_upkeep,
 )
+from .endings import normalize_peace
 from .model import (
     Catalog,
     GameMap,
@@ -217,6 +218,9 @@ NO_TECH_REASON = "there is no research in this game"
 NO_BOMBING_REASON = "there is no bombing in this game"
 NO_NAVY_REASON = "there is no navy in this game"
 NO_COMMAND_REASON = "you have no generals in this game"
+NO_PEACE_REASON = "there is no peace in this game; the peace order was ignored"
+NO_OFFER_REASON = "there is no enemy offer to accept; the peace order was ignored"
+BAD_PEACE = object()          # normalize_peace refused the value
 
 
 def cut_off_reason(region_id: str) -> str:
@@ -246,6 +250,7 @@ class ValidOrders:
     fleet: dict[str, UnitOrder] = field(default_factory=dict)        # naval: ship id -> new standing order
     landings: dict[str, Landing] = field(default_factory=dict)       # naval: unit id -> (target, ship id, zone)
     command: list["CommandItem"] = field(default_factory=list)       # phase 6: accepted items, in order
+    peace: str | None = None                                         # phase 7: "offer_peace" | "offer_surrender" | "accept"
 
 
 @dataclass
@@ -578,6 +583,36 @@ def _with_command(base: dict, adviser: bool = False) -> dict:
     return schema
 
 
+_PEACE_PROPERTY: dict = {
+    "type": "string",
+    "enum": ["none", "offer_peace", "offer_surrender", "accept"],
+    "description": "See PEACE.",
+}
+
+_PEACE_SCHEMAS: dict[tuple, dict] = {}
+
+
+def _with_peace(base: dict) -> dict:
+    """``base`` with the ``peace`` property inserted directly before
+    ``message`` (before ``commentary`` without one) and required there
+    (contracts 18.4)."""
+    schema = copy.deepcopy(base)
+    anchor = "message" if "message" in schema["properties"] else "commentary"
+    properties = {}
+    for key, prop in schema["properties"].items():
+        if key == anchor:
+            properties["peace"] = copy.deepcopy(_PEACE_PROPERTY)
+        properties[key] = prop
+    schema["properties"] = properties
+    required = []
+    for key in schema["required"]:
+        if key == anchor:
+            required.append("peace")
+        required.append(key)
+    schema["required"] = required
+    return schema
+
+
 def schema_for(static: object) -> dict:
     """The JSON schema of what the reader of a briefing whose ``static`` dict
     this is must send (contracts 17.6, 17.22). A general's static gives
@@ -599,12 +634,18 @@ def schema_for(static: object) -> dict:
     flags = (bool(static.get("fog")), bool(static.get("economy", False)), tech_fields,
              bool(static.get("navy", False)))
     base = orders_schema(*flags)
-    if "command" not in static:
-        return base
-    key = (flags, "adviser" in static)
-    if key not in _COMMAND_SCHEMAS:
-        _COMMAND_SCHEMAS[key] = _with_command(base, adviser=key[1])
-    return _COMMAND_SCHEMAS[key]
+    if "command" in static:
+        key = (flags, "adviser" in static)
+        if key not in _COMMAND_SCHEMAS:
+            _COMMAND_SCHEMAS[key] = _with_command(base, adviser=key[1])
+        base = _COMMAND_SCHEMAS[key]
+    if "peace" in static:
+        # Phase 7 (18.4): the peace property goes in after the command one.
+        key = (flags, "command" in static, "adviser" in static)
+        if key not in _PEACE_SCHEMAS:
+            _PEACE_SCHEMAS[key] = _with_peace(base)
+        return _PEACE_SCHEMAS[key]
+    return base
 
 
 # ---------------------------------------------------------------------------
@@ -879,6 +920,8 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
             _check_construct(paying, game_map, catalog, nation_id, item, valid, reject,
                              resources, pocket)
 
+    valid.peace = _check_peace(state, catalog, settings, nation_id, raw.get("peace"),
+                               reject)
     valid.message = _check_message(settings, raw.get("message"), reject)
     valid.commentary = (commentary or "").strip()[:COMMENTARY_LIMIT]
     return valid, rejections
@@ -1391,6 +1434,38 @@ def _stock_left(nation, kind, spent_oil: int, spent_steel: int) -> list[tuple[in
 def _resource_reason(name: str, needs: int, left: int) -> str:
     """The reason for a resource that ran short (contracts 11.4)."""
     return f"not enough {name} (needs {needs}, has {max(0, left)})"
+
+
+def _check_peace(state: GameState, catalog: Catalog, settings: Settings,
+                 nation_id: str, value: object, reject) -> str | None:
+    """The ``peace`` key (contracts 18.4): the normalized value, or ``None``
+    with a rejection."""
+    try:
+        peace = normalize_peace(value)
+    except ValueError:
+        peace = BAD_PEACE
+    if peace is None:
+        return None
+    if not settings.peace:
+        reject({"peace": _echo(value)}, NO_PEACE_REASON)
+        return None
+    if peace is BAD_PEACE:
+        reject({"peace": _echo(value)},
+               'peace must be "none", "offer_peace", "offer_surrender" or "accept"; '
+               "it was ignored")
+        return None
+    turn = state.turn + 1
+    if peace == "offer_peace":
+        earliest = catalog.rule("peace_earliest_turn")
+        if turn < earliest:
+            reject({"peace": _echo(value)},
+                   f'"offer_peace" is allowed from turn {earliest}; this is turn {turn}')
+            return None
+    elif peace == "accept":
+        if not any(nid != nation_id for nid in (state.peace_offers or {})):
+            reject({"peace": _echo(value)}, NO_OFFER_REASON)
+            return None
+    return peace
 
 
 def _check_message(settings: Settings, message: object, reject) -> str | None:
