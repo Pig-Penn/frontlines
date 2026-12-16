@@ -5,7 +5,8 @@ games through the CLI and hashes map, catalog, turn files (without latency_s in 
 record.generals and record.advisers) and every briefing (`briefings`: texts and dicts; `views`: the
 static text and the dicts, so a change of situation wording alone moves only `briefings`) and schema.
 With FRONTLINES_BASELINE_IGNORE=briefings a comparison leaves that key out.
-The stage A game (contracts 17.29): baseline.py . tools/command/stagea_baseline.json --a-adviser none --b-adviser none"""
+The stage A game (contracts 17.29): baseline.py . tools/command/stagea_baseline_c20.json --a-adviser none --b-adviser none
+--no-collapse --no-peace --no-designs"""
 import sys, os, json, hashlib, tempfile, io, contextlib, inspect
 from concurrent.futures import ProcessPoolExecutor
 ROOT,OUT=sys.argv[1:3]; EXTRA=sys.argv[3:]

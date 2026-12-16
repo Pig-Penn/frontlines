@@ -1066,7 +1066,7 @@ that nation in `events`.
 - Orders gain `"message": "text" | null`, for the enemy leader.
 - Validation: a string or `null`. Anything else is rejected ("message must be
   a string or null") and no message is sent. Text is stripped. Blank text
-  becomes `null`. Text longer than 1,000 characters is cut to 1,000. With fog
+  becomes `null`, and so does the word itself (20.2). Text longer than 1,000 characters is cut to 1,000. With fog
   off, a non-null message is rejected ("there are no messages in this game").
 - With fog on, the turn record has `"messages": {"ardenia": "text" | null,
   "valmark": "text" | null}`, every nation present: the message each nation
@@ -7923,30 +7923,26 @@ Text that is only `none` or `null` (any case, less spaces, full stops and quote
 marks at its ends) is read as no message (7.4), as blank text is: models write
 the word for the value, and as often `None.`.
 
-### 20.3 Peace for a side that is losing
+### 20.3 Tried and taken out
 
-A model with a third of the map wrote "One step to victory" for ten turns.
-ENDINGS gains, as its last line, when peace is in play, the turn is
-`earliest_turn` or later, no offer stands from either side, and the nation
-holds less than 40% of all regions: `- You hold 10 of 30 regions and are
-behind; "peace": "offer_peace" proposes a draw.` Leaders
-only: never in an adviser's or a general's briefing.
-
-### 20.4 Budgets
-
-In tokens as 17.9 counts them: the peace line at most 40. 20.1 never adds more
-than 15 a line, and saves the repeats.
-
-### 20.5 Tried and taken out: examples for features not in use
-
-For one commit (e7eb876) a leader with no general and a FRONT region with 3 or
+**Examples for features not in use.** For one commit (e7eb876) a leader with no general and a FRONT region with 3 or
 more units read a ready `command` item with its own unit ids, and one with no
 design and points for two fees a legal `design`. In the next 15-turn
 `qwen3.5:9b` mirror they stood in 27 and 21 of 30 leader briefings; no general
 was appointed and no design made, as in the game before. They cost up to 90
 and 80 tokens a turn in a text that is short of room, so both are gone.
 
-### 20.6 Fixed points
+**A reminder of peace.** Until the commit after 2e8b29e a leader with less
+than 40% of all regions, from `earliest_turn` on and with no offer standing,
+read under ENDINGS `You hold 11 of 30 regions and are behind; "peace":
+"offer_peace" proposes a draw.` It works: asked again on four lost turns of
+`phase7-demo`, `qwen3.5:9b` offered peace in 7 of 8 replies and not once
+without it. But the side that was winning 19 or 21 regions to 11 or 9, shown
+that offer, took the draw in 7 of 8 replies too (6 `accept`, 1 `offer_peace`,
+which answers a standing offer). Together they would end most lopsided model
+wars in a draw soon after turn 10, which is for the owner to want.
+
+### 20.4 Fixed points
 
 Wherever an earlier section checks a `*_baseline.json` file of `tools/`, the
 file to check is now the one ending in `_c20.json`, with the same flags. The

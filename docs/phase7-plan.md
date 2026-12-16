@@ -16,7 +16,8 @@ and decisions in `Project Brainstormings.md`): the plan's set gives the
 pinning's estimate exactly, the wide set has 0 rejected orders and no fog
 leak, and the review found no high defect. Its fixed point is
 `tools/endings/stagea_baseline.json` (`--no-designs`). **Phase 7 is built.**
-Open: the model checks of section 7, on the owner's PC.
+The local-model checks of section 7 were played on 2026-12-15, and since then
+the fixed points to check are the `_c20.json` files (contracts 20.4).
 
 Phase 7 is build-order item 7: "collapse, structured peace, and later
 leader-designed units". The design doc's "How a war ends" names four endings:
@@ -365,7 +366,7 @@ runs the suite and plays a real scripted game end to end, and keeps
 
 **Played on 2026-12-15**, all but the Claude item: the findings are under "First
 model games on every rule" in `Project Brainstormings.md`. In short: the model
-accepts a peace offer, makes one when its briefing says it is behind, never
+accepts a peace offer even when it is winning, makes one only when reminded, never
 surrendered, and makes no designs; the text fits. The list as it stood:
 
 None can be done in these sessions. Each is a short run once the PC is

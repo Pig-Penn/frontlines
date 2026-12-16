@@ -1,18 +1,15 @@
 """What the first model games changed in a leader's situation text
-(docs/contracts.md 20): blocked builds in one line, and peace for a side that
-is losing."""
+(docs/contracts.md 20): blocked builds in one line."""
 
 from __future__ import annotations
 
-import math
 from dataclasses import replace
 from functools import lru_cache
 
-from frontlines.briefing import build_adviser_briefing, build_briefing
+from frontlines.briefing import build_briefing
 from frontlines.fog import update_beliefs
-from frontlines.leaders.local import CHARS_PER_TOKEN
 from frontlines.mapgen import generate_map
-from frontlines.model import Adviser, BuildItem, Settings, load_default_catalog
+from frontlines.model import BuildItem, Settings, load_default_catalog
 from frontlines.setup import initial_state
 
 CATALOG = load_default_catalog()
@@ -39,20 +36,10 @@ def scene(seed: int = 1, **changes):
             *sorted(nation.id for nation in game_map(seed).nations))
 
 
-def text_of(state, st: Settings, nation: str, record=None, build=build_briefing) -> str:
+def text_of(state, st: Settings, nation: str, record=None) -> str:
     gm = game_map(st.seed)
     beliefs = update_beliefs(None, state, gm, CATALOG.for_settings(st), st, [])
-    return build(state, gm, CATALOG, st, nation, record, beliefs=beliefs).situation_text()
-
-
-def line_with(text: str, start: str) -> str | None:
-    found = [line for line in text.split("\n") if line.startswith(start)]
-    assert len(found) <= 1
-    return found[0] if found else None
-
-
-def tokens(text: str) -> int:
-    return math.ceil(len(text) / CHARS_PER_TOKEN)
+    return build_briefing(state, gm, CATALOG, st, nation, record, beliefs=beliefs).situation_text()
 
 
 # ---------------------------------------------------------------------------
@@ -126,43 +113,3 @@ def test_waiting_builds_share_one_event_line():
         f"- Your 2 infantry in {where} are due but the city is full; they wait.",
         f"- Your tank in {where} is due but the city is full; it waits.",
         f"- Your 2 infantry in {where} wait: {city} is cut off."]
-
-
-# ---------------------------------------------------------------------------
-# 20.3 peace for a side that is losing
-# ---------------------------------------------------------------------------
-
-def test_a_losing_side_is_told_it_may_offer_peace():
-    st, state, a, b = scene()
-    capital = game_map(1).nation(a).capital
-
-    def hold(count: int) -> None:
-        for rid in state.owners:
-            state.owners[rid] = b
-        for rid in [capital, *(r for r in state.owners if r != capital)][:count]:
-            state.owners[rid] = a
-
-    def shown() -> str | None:
-        return line_with(text_of(state, st, a), "- You hold")
-
-    earliest = CATALOG.rule("peace_earliest_turn")
-    state.turn = earliest - 1                      # the briefing is for the next turn
-    hold(11)
-    expected = '- You hold 11 of 30 regions and are behind; "peace": "offer_peace" proposes a draw.'
-    assert shown() == expected and tokens(expected + "\n") <= 40
-    assert "ENDINGS\n" + expected in text_of(state, st, a)
-    state.nations[a].adviser = Adviser("Where?", 0, 0)          # the leader's alone
-    assert "and are behind" not in text_of(state, st, a, build=build_adviser_briefing)
-    state.nations[a].adviser = None
-    hold(12)                                       # 40% is not less than 40%
-    assert shown() is None
-    hold(11)
-    for offers in ({a: "peace"}, {b: "peace"}, {b: "surrender"}):
-        state.peace_offers = offers
-        assert shown() is None
-    state.peace_offers = {}
-    state.turn = earliest - 2
-    assert shown() is None
-    st = settings(peace=False)
-    state.turn, state.peace_offers = earliest, None
-    assert shown() is None

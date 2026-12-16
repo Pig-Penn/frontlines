@@ -559,7 +559,7 @@ def test_static_texts_do_not_change_as_designs_are_made_retired_and_seen():
 # First recorded with the briefing as stage A left it (301a319, before B2); again
 # for the situation wording of contracts 20, every dict and static text unchanged.
 STAGEA_TURNS = 16
-STAGEA_DIGEST = "c4ab23652567ca0249c6d30026684d0b933694a09293725b509a66113ffd5985"
+STAGEA_DIGEST = "38260ffadbe6dd6b33c4dc88839508b4650dbe5a2de7a44ef2eecb2d60883abd"
 
 
 def stagea_digest(root) -> str:

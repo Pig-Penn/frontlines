@@ -7,10 +7,11 @@ coordinator settled them with the recommended default in every row. Section 2
 becomes section 17 of `docs/contracts.md`, which holds where the two differ.
 Stage A and stage B are built, reviewed and playtested (2026-12-12; contracts
 section 17, findings in `Project Brainstormings.md`); step A9 was added after
-stage A's playtest. **Phase 6 is built**; the checks of section 7 wait for the
-owner's PC. The fixed points are `tools/command/naval_baseline.json`
+stage A's playtest. **Phase 6 is built**; the local-model checks of section 7
+were played on 2026-12-15. The fixed points are `tools/command/naval_baseline.json`
 (`--no-command`, recorded at 6915321) and `tools/command/stagea_baseline.json`
-(`--a-adviser none --b-adviser none`, recorded at 8cfcc36).
+(`--a-adviser none --b-adviser none`, recorded at 8cfcc36); since 2026-12-15
+check the `_c20.json` files instead (contracts 20.4).
 
 **Handoff for stage B (kept for the record; done).** Before writing its contracts, read 17.15 (every
 stage A decision) and the stage A findings. What stage B must respect:

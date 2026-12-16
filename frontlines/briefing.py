@@ -9,7 +9,8 @@ events filtered), then it turns that view into two plain, JSON-serialisable
 dicts. The two texts are rendered from those dicts alone, so the dicts and
 the texts always hold the same information.
 
-With fog off (``settings.fog`` false) both texts are byte for byte phase 1's;
+With fog off (``settings.fog`` false) both texts are byte for byte phase 1's,
+but for the build lines of contracts 20.1;
 the dicts only gain the keys marked "phase 2" below, with empty values.
 
 ``Briefing.static`` (the same every turn of a run; it does not depend on the
@@ -359,9 +360,7 @@ DESIGNS section only when a unit in his lines is of a design his nation
 knows. The adviser reads all of it as his leader does.
 
 Model readiness (contracts 20) changes the situation text only, no dict:
-builds that wait for the same thing share a line that says what it is, and a
-leader (never his adviser or a general) who is losing is told he may offer
-peace.
+builds that wait for the same thing share a line that says what it is.
 """
 
 from __future__ import annotations
@@ -516,7 +515,6 @@ _COUNT_WORDS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eigh
 # Caps on how much of last turn is printed (the dicts keep everything).
 _TEXT_REJECTIONS = 30
 _TEXT_EVENTS = 80
-_BEHIND_PERCENT = 40             # 20.3: fewer of all regions than this is losing
 
 # Phase 3: how much of a document's first line the index shows.
 FIRST_LINE_CHARS = 80
@@ -3069,7 +3067,7 @@ def _render_situation(static: dict, sit: dict, adviser: bool = False) -> str:
         outcome = sit.get("outcome") or {}
         add(f"The game is over: {outcome.get('type')}, winner {outcome.get('winner')}.")
     add("")
-    lines.extend(_endings_lines(static, sit, hint=not adviser))     # phase 7 (18.7): with its blank line
+    lines.extend(_endings_lines(static, sit))      # phase 7 (18.7): with its blank line
 
     if memory:
         lines.extend(_document_lines(static, sit.get("documents") or []))
@@ -3243,12 +3241,11 @@ def _design_section_lines(sit: dict) -> list[str]:
     return lines
 
 
-def _endings_lines(static: dict, sit: dict, hint: bool = False) -> list[str]:
+def _endings_lines(static: dict, sit: dict) -> list[str]:
     """ENDINGS (phase 7, contracts 18.7): the collapse clocks above 0 (own,
     then the enemy's), the standing offers (the enemy's, then the own) and
     the quiet count from ``QUIET_SHOWN_FROM``, under its heading and followed
-    by a blank line; ``[]`` when no line applies. With ``hint`` a side that is
-    losing is told it may offer peace (20.3)."""
+    by a blank line; ``[]`` when no line applies."""
     endings = sit.get("endings")
     if not isinstance(endings, dict):
         return []
@@ -3279,14 +3276,6 @@ def _endings_lines(static: dict, sit: dict, hint: bool = False) -> list[str]:
     quiet = endings.get("quiet_turns")
     if isinstance(quiet, int) and quiet >= QUIET_SHOWN_FROM:
         add(f"- No region has changed hands for {_plural(quiet, 'turn')}.")
-    peace = static.get("peace")
-    if (hint and isinstance(peace, dict) and sit["turn"] >= peace["earliest_turn"]
-            and theirs is None and mine is None):
-        total = len(sit["owners"])
-        held = sum(1 for owner in sit["owners"].values() if owner == me["id"])
-        if held * 100 < total * _BEHIND_PERCENT:
-            add(f'- You hold {held} of {total} regions and are behind; "peace": "offer_peace" '
-                "proposes a draw.")
     return ["ENDINGS", *lines, ""] if lines else []
 
 
