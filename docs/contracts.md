@@ -7909,7 +7909,8 @@ waited, and none said why or what to do.
 - A due land unit (`turns_left` 0 or less) says what it waits for, the first
   that applies: the region is in `cut_off` (`due, waiting: the region is cut
   off`, as a ship's line); the region holds its capacity (`due, but the city
-  is full (8 of 8 units): move units out. More builds here only wait too.`);
+  is full (8 of 8 units): move units out. An order for more here is refused
+  unless they fit too.`, section 21);
   else the old `due, waiting for room (tries again at the end of this turn)`.
 - `build_delayed` events with the same unit type, region and reason share one
   line, at the first one's place: `Your 12 infantry in r04 Orashire are due
@@ -7947,3 +7948,34 @@ wars in a draw soon after turn 10, which is for the owner to want.
 Wherever an earlier section checks a `*_baseline.json` file of `tools/`, the
 file to check is now the one ending in `_c20.json`, with the same flags. The
 first recordings stay: they differ from these in briefing text alone.
+
+## 21. No builds behind a blocked one (2026-12-15)
+
+Owner's decision of 2026-12-15. Local models went on ordering units into
+cities that were full with finished units waiting, although their briefing
+said so: points and men were paid for units that never appeared.
+
+- **The rule.** A build of a **land unit** in a city is refused when at least
+  one finished land unit of the nation waits there (`turns_left` 0 or less)
+  and the nation's units that **stay** in the city, plus all that wait, are at
+  least its capacity. Nothing is paid. The whole item is refused, whatever its
+  count.
+- **A unit stays** unless its order, as these orders leave it, is a move to
+  another region, or it lands. A standing move counts as leaving, a general's
+  unit by the order it has; whether the move succeeds is not looked at.
+- **The reason**: `r04 holds 8 units: 6 stay there and 5 finished units already
+  wait for room; move more units out first` (`1 finished unit already waits`).
+- **Its place** in a build's checks: after the cut-off check, before the count.
+- **Not covered:** a full city with nothing waiting, units still being built,
+  builds in other cities, and ships, which need no room.
+- Validation only. The engine, the state, the settings, the schema and the
+  static briefing do not change; the queue line of 20.1 states the rule where
+  it applies. There is no switch: a run begun before it is checked by it from
+  its next turn.
+- **Tried first:** refusing while the city was full at the start of the turn,
+  whatever was ordered out. It refused good orders: a scripted leader that
+  clears a city buys units for the room left over in the same turn. 640 of the
+  1,080 games of the wide set changed.
+- **Checked:** all 1,080 games of the wide set (designs on) are the same as
+  without the rule, trajectory for trajectory. The `_c20.json` fixed points were
+  recorded again for the queue line; only briefing text differs.

@@ -84,6 +84,10 @@ Phase 4 stage C (supply, contracts 12.4), only when ``supply.uses_supply``:
   ownership and before the count, points, men, oil and steel, so the item
   spends nothing. Without supply in play nothing changes.
 
+A build of a land unit in a city that its staying units and the finished ones
+already waiting there fill is rejected right after that check, in every game
+(contracts 21, ``_blocked_reason``).
+
 Phase 5 stage A (tech, contracts 13.5), only when ``tech.uses_tech``; the
 catalog is first passed through ``Catalog.for_settings``, so with tech off
 nothing below exists:
@@ -1001,9 +1005,10 @@ def validate_orders(state: GameState, game_map: GameMap, catalog: Catalog,
     # Stage C: the regions cut off from the capital in the state given.
     pocket = (frozenset(cut_off(state, game_map, nation_id, catalog))
               if uses_supply(settings) else frozenset())
+    staying = _staying(state, nation_id, valid) if builds else {}     # contracts 21
     for item in builds or []:
         _check_build(paying, game_map, catalog, settings, nation_id, item,
-                     valid.builds, reject, resources, pocket, build_designs)
+                     valid.builds, reject, resources, pocket, build_designs, staying)
 
     # Recon after builds: each mission is paid from the points they left.
     for item in recon or []:
@@ -1213,13 +1218,43 @@ def _spent(catalog: Catalog, builds: list[tuple[str, str]], what: str) -> int:
     return sum(getattr(catalog.buildable(type_id), what) for type_id, _ in builds)
 
 
+def _staying(state: GameState, nation_id: str, valid: ValidOrders) -> dict[str, int]:
+    """How many of the nation's units each region keeps under these orders:
+    not those ordered, now or earlier, to move elsewhere or to land."""
+    staying: dict[str, int] = {}
+    for unit_id, unit in state.units.items():
+        if unit.nation != nation_id or unit_id in valid.landings:
+            continue
+        order = valid.unit_orders.get(unit_id, unit.order)
+        if order.type != "move" or order.target == unit.region:
+            staying[unit.region] = staying.get(unit.region, 0) + 1
+    return staying
+
+
+def _blocked_reason(state: GameState, game_map: GameMap, catalog: Catalog,
+                    nation_id: str, region_id: str, staying: int) -> str | None:
+    """Why no land unit can be ordered in this city (contracts 21): finished
+    land units wait there, and with the units that stay they fill it."""
+    waiting = sum(1 for item in state.build_queue
+                  if item.nation == nation_id and item.region == region_id
+                  and item.turns_left <= 0 and item.unit_type not in catalog.ships)
+    capacity = game_map.regions[region_id].capacity
+    if not waiting or staying + waiting < capacity:
+        return None
+    units = "1 finished unit already waits" if waiting == 1 else (
+        f"{waiting} finished units already wait")
+    return (f"{region_id} holds {capacity} units: {staying} stay there and {units} for room; "
+            "move more units out first")
+
+
 def _check_build(state: GameState, game_map: GameMap, catalog: Catalog,
                  settings: Settings, nation_id: str, item: object,
                  accepted: list[tuple[str, str]], reject,
                  resources: bool = False,
                  pocket: frozenset[str] = frozenset(),
-                 designs: dict | None = None) -> None:
-    """One build item. ``catalog`` is the merged one (19.3). ``designs``
+                 designs: dict | None = None,
+                 staying: dict[str, int] | None = None) -> None:
+    """One build item. ``staying``: ``_staying`` of the orders so far. ``catalog`` is the merged one (19.3). ``designs``
     (designs in play): ``{"own": the nation's designs, "plain": the
     un-merged catalog, "retiring": this turn's retired id or None, "new":
     the id this turn's design will get or None}``."""
@@ -1293,6 +1328,11 @@ def _check_build(state: GameState, game_map: GameMap, catalog: Catalog,
         return
     if region_id in pocket:
         reject(narrowed(raw_count), cut_off_reason(region_id))
+        return
+    blocked = None if is_ship else _blocked_reason(
+        state, game_map, catalog, nation_id, region_id, (staying or {}).get(region_id, 0))
+    if blocked is not None:
+        reject(narrowed(raw_count), blocked)
         return
     count = 1 if raw_count is None else _whole_number(raw_count)
     if count is None:

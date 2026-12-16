@@ -454,7 +454,7 @@ PHASE1_TEXT_HASHES = {
     ("ardenia", "static"): "c3de570c371c5febf68eeca4539fce4064773d7ccd4921733832a3b836b10458",
     ("ardenia", "situation"): "302f74084e5421b0ee33076aae21e14f9787424d04d5a866b30b1eb95d1f545d",
     ("valmark", "static"): "e12b0bbf0ea18b3e35977a74c4ab53a0d1a9eaf1746d048e562f084547e605e5",
-    ("valmark", "situation"): "99333f709096fbb7806b3c5fcbe7ad92b130061293112a559363d099760a90d6",
+    ("valmark", "situation"): "240521dad0137bb2f0f545e095bac7578b55e417ad4e8414c913a68495daa102",
 }
 
 

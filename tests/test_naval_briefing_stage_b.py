@@ -127,18 +127,18 @@ STAGE_A_BRIEFINGS = {
         "3e33ac2555584bb8", "a2db1b36023de241", "5c3656928d700552", "893f4b740c079f7e",
         "49501eb99aa4c680", "2111a4894c6bd987", "ed270cca021e9fb8", "21a36d8ed13f398a",
         "575c7de43a9ff770", "5becf0fe8029a142", "c0b6c896eba55121", "68224bed9b9508c4",
-        "04814e840d1e5e34", "3f617446843c555a", "8a06958f0a2cd61e", "3fba05e422073213",
-        "070c4e4a1e6eca45", "a8b045242c854d6b", "99366a07ac038b75", "b865bf4f1d769b85",
-        "47aa1fe575872844", "f9a5474881a31828", "9c6afd33d32445cf", "b4ccfbf13c77820a",
-        "cb08ff405c9a20a1", "f4126922e78fe069"],
+        "4f85335c19bffe49", "769d836cdcd8ca61", "8a06958f0a2cd61e", "95c0f3d57203ccd1",
+        "1e36036864b5bcd3", "36ad3df869de9c65", "9a61e7de0a83b9c3", "61c1d15ba224443c",
+        "74ea59a8c74d58e6", "e46eb9e9ab409718", "0a4d1c82d7a1ec4c", "b4ccfbf13c77820a",
+        "3782facae14d8020", "9d3f5d4883bbda47"],
     (7, "balanced", "aggressor"): [
         "50d01eca96c14901", "5bcd2596c2e86b5f", "927647543b7db607", "376028bf9a4cbac6",
         "2fc779a702a54621", "c95bc4a35a87bd9e", "034ca213e88d1b05", "fd2d7692de58a1be",
-        "17cfc66f3198cd54", "43802c8cea7a5e02", "16509d91716f0984", "98f7e8cf0dd634e0",
-        "933b0e8cd79facfb", "6a83d31dfa14ce03", "e63f634b1913dc77", "7a59d1c112fee6fa",
-        "56a08a2d0114a9f4", "c61b70064303e0f2", "f774edcb7df6b47d", "54f5b58e9c8f0b5b",
-        "7752562641045964", "9f7fa63c47e3c4eb", "4778481a79761a7f", "25df8af1b042d275",
-        "df6355840d35bfe7", "769e6762ad31cb6d"],
+        "df7f1571435c70b6", "4ab0ca4439825758", "cfa6b8fceeed7ed2", "2404115b7844edac",
+        "68a250ec5c962aa1", "5f47831860a75f88", "223631c9ad450456", "a99cafd4c9de3d7e",
+        "f97681cb0e020a29", "561f9a519b8ab953", "0278165e44ca6b5f", "53ddc9fe8da7200e",
+        "d129122f82151be4", "61e4a51d09c0b79d", "0a89430c489df2c4", "ca938a914fc86b69",
+        "88518e9dfe99df85", "a41c816d313b5e83"],
 }
 
 

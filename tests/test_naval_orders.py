@@ -9,7 +9,7 @@ from dataclasses import replace
 
 import pytest
 
-from frontlines.model import UnitOrder
+from frontlines.model import BuildItem, UnitOrder
 from frontlines.naval import CAPITAL_REASON, plan_landing
 from frontlines.orders import NO_NAVY_REASON, orders_schema, validate_orders
 
@@ -391,3 +391,20 @@ def test_the_navy_schema(fog, fields):
 def test_navy_without_the_economy_changes_no_schema():
     for fog in (False, True):
         assert orders_schema(fog, False, (), navy=True) is orders_schema(fog)
+
+
+def test_a_blocked_city_still_builds_ships():
+    """Contracts 21: r02 is full and an infantry waits there. Ships need no
+    room in the region, and a ship that waits blocks nothing."""
+    room = MAP.regions["r02"].capacity
+    state = world(units=[U(f"u{n}", A, "infantry", "r02") for n in range(11, room + 11)],
+                  points=(100, 0), men=(60, 0))
+    state.build_queue = [BuildItem(A, "infantry", "r02", 0)]
+    valid, rejected = check({"builds": [build("infantry", "r02"),
+                                        build("destroyer", "r02")]}, state)
+    assert valid.builds == [("destroyer", "r02")]
+    assert reasons(rejected) == [f"r02 holds {room} units: {room} stay there and 1 finished "
+                                 "unit already waits for room; move more units out first"]
+    state.build_queue = [BuildItem(A, "destroyer", "r02", 0)]
+    valid, rejected = check({"builds": [build("infantry", "r02")]}, state)
+    assert rejected == [] and valid.builds == [("infantry", "r02")]

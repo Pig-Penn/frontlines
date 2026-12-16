@@ -3203,7 +3203,7 @@ def _build_queue_lines(static: dict, sit: dict, name_of) -> list[str]:
             here = sum(1 for unit in sit["my_units"] if unit["region"] == region)
             room = static["regions"][region]["capacity"]
             line += (f"due, but the city is full ({here} of {_n(room)} units): move units "
-                     "out. More builds here only wait too." if here >= room
+                     "out. An order for more here is refused unless they fit too." if here >= room
                      else "due, waiting for room (tries again at the end of this turn)")
         lines.append(line)
     return lines or ["empty"]

@@ -668,7 +668,23 @@ Settled by the coordinator under the owner's instruction of 2026-12-15 to finish
 1. **Keep the grouped build lines; drop the ready-made examples** for generals and designs, which cost up to 170 tokens a turn and changed nothing (contracts 20.3).
 2. **Drop the peace reminder too, until the owner chooses.** It would turn most lopsided model wars into draws soon after turn 10. That changes how the game feels to watch, so it is the owner's call.
 3. **Leave generals and designs to the models that want them.** They work, scripted leaders use them, and a stronger model may too. Forcing them on a 9B model is not worth prompt room it needs.
-4. **Do not change the build rule here.** Refusing a build in a city whose queue is already blocked would end the pile-up, but it changes the rules, so it is the owner's choice.
+4. **Do not change the build rule here.** Refusing a build in a city whose queue is already blocked would end the pile-up, but it changes the rules, so it is the owner's choice. (Chosen the same day; next section.)
+
+### The blocked-build rule
+
+The owner approved it on 2026-12-15 (contracts section 21): a land unit cannot be ordered in a city that the units staying there and the finished ones already waiting fill. It costs nothing to be refused, and the reason says what to do.
+
+- **Scripted games do not change:** all 1,080 of the wide set are the same, game for game. The first version also refused a leader who clears a city and buys for the room left over in the same orders; it changed 640 games, so units ordered out no longer count.
+- **The model's pile-ups end.** The same 15-turn `qwen3.5:9b` mirror (`blocked-builds-demo`, seed 42) against the two before it:
+
+| | `phase7-demo` | `phase7-demo-2` | with the rule |
+|---|---|---|---|
+| Units ordered / appeared | 39 / 18 | 55 / 26 | 30 / 28 |
+| Turns units spent waiting | 150 | 199 | 40 |
+| Most waiting at once, one side | 16 | 18 | 3 |
+| Builds refused by the rule | - | - | 6 |
+
+- **What it does not cure:** a leader that will not clear its city now keeps its points instead. Valmark ordered 8 units, wrote that it was waiting for room, and ended with 286 points unspent and 10 regions. One game each, so the direction is clear and the sizes are not.
 
 ## Status
 
@@ -684,7 +700,7 @@ Settled by the coordinator under the owner's instruction of 2026-12-15 to finish
 
 - **Phase 7 (endings and invention) is approved** (2026-12-12, all fifteen defaults of [docs/phase7-plan.md](docs/phase7-plan.md), settled by the coordinator on the owner's instruction): collapse and structured peace in stage A, leader-designed units in stage B. Stage A (collapse and structured peace) and stage B (leader-designed units) are built, reviewed and playtested (contracts sections 18 and 19, findings above). **Phase 7 is built** (2026-12-12), and with it the build order. Open: no model leader has played the endings or designs, for want of an Ollama server and Anthropic credentials in this session; on the owner's PC the first runs are those of [docs/phase7-plan.md](docs/phase7-plan.md), section 7.
 
-- **The build order is complete** (2026-12-15). The local-model checks of phases 6 and 7 were played that day (findings and decisions above, contracts section 20). The owner asked for the rest of the roadmap without checkpoints, so none was held. Open, each waiting for the owner: the live Claude checks (the strict schema with `command`, `research`, `peace`, `design` and `retire_design`, the cost per turn, the cache), which need credentials and the word to spend; whether to refuse builds in a blocked city; whether to remind a losing side of peace; and the backlog below.
+- **The build order is complete** (2026-12-15). The local-model checks of phases 6 and 7 were played that day (findings and decisions above, contracts section 20). The owner asked for the rest of the roadmap without checkpoints, so none was held. Open, each waiting for the owner: the live Claude checks (the strict schema with `command`, `research`, `peace`, `design` and `retire_design`, the cost per turn, the cache), which need credentials and the word to spend; whether to remind a losing side of peace; and the backlog below.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 

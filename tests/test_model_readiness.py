@@ -72,7 +72,7 @@ def test_the_queue_groups_builds_and_says_what_a_due_one_waits_for():
         f"- infantry in {where}: due, waiting for room (tries again at the end of this turn)"]
     units[room - 1].region = city                       # the last place taken
     full = (f"due, but the city is full ({room} of {room} units): move units out. "
-            "More builds here only wait too.")
+            "An order for more here is refused unless they fit too.")
     assert queue(("infantry", 0), ("infantry", 0), ("infantry", 2), ("infantry", 0)) == [
         f"- 3 infantry in {where}: {full}",
         f"- infantry in {where}: appears at the end of turn {ready}"]
