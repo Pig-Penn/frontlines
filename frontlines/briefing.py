@@ -360,8 +360,8 @@ knows. The adviser reads all of it as his leader does.
 
 Model readiness (contracts 20) changes the situation text only, no dict:
 builds that wait for the same thing share a line that says what it is, and a
-leader (never his adviser or a general) who does not use generals or designs,
-or who is losing and could offer peace, gets one line with an order to send.
+leader (never his adviser or a general) who is losing is told he may offer
+peace.
 """
 
 from __future__ import annotations
@@ -516,13 +516,7 @@ _COUNT_WORDS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eigh
 # Caps on how much of last turn is printed (the dicts keep everything).
 _TEXT_REJECTIONS = 30
 _TEXT_EVENTS = 80
-# 20.3 and 20.4: when the turn's text offers a feature the leader is not using.
-_HINT_UNITS = 3                  # a FRONT region with this many units
-_HINT_FEES = 2                   # points for this many design fees
-_BEHIND_PERCENT = 40             # fewer of all regions than this is losing
-# By the nations' ids, sorted; none of these is a name a scripted leader gives.
-_HINT_GENERALS = ("Rell", "Tarn")
-_HINT_DESIGNS = ("Guard", "Storm")
+_BEHIND_PERCENT = 40             # 20.3: fewer of all regions than this is losing
 
 # Phase 3: how much of a document's first line the index shows.
 FIRST_LINE_CHARS = 80
@@ -3109,8 +3103,6 @@ def _render_situation(static: dict, sit: dict, adviser: bool = False) -> str:
             f"queued, {-cap['room']} over the cap; you cannot build.")
     add("")
     lines.extend(_design_section_lines(sit))      # stage B (19.7): with their blank lines
-    if not adviser:
-        lines.extend(_design_hint_lines(static, sit))      # 20.3
 
     add("YOUR BUILD QUEUE")
     lines.extend(_build_queue_lines(static, sit, name_of))
@@ -3154,8 +3146,6 @@ def _render_situation(static: dict, sit: dict, adviser: bool = False) -> str:
     if "generals" in sit:
         # Phase 6 (17.9): the staff, then only the units under the leader.
         lines.extend(_generals_lines(sit))
-        if not adviser:
-            lines.extend(_general_hint_lines(static, sit))      # 20.3
         add("")
         if "adviser" in sit and not adviser:
             lines.extend(_adviser_lines(static, sit["adviser"]))     # stage B (17.25)
@@ -3221,51 +3211,6 @@ def _build_queue_lines(static: dict, sit: dict, name_of) -> list[str]:
     return lines or ["empty"]
 
 
-def _hint_name(static: dict, names: tuple[str, str]) -> str:
-    """The example name for this nation, so the two never share one."""
-    return names[static["nation"]["id"] > static["enemy"]["id"]]
-
-
-def _general_hint_lines(static: dict, sit: dict) -> list[str]:
-    """A ready ``command`` item for a leader without a general (20.3)."""
-    command = sit["command"]
-    points = sit["nations"][static["nation"]["id"]]["production_points"] or 0
-    if sit["generals"] or command["max"] < 1 or points < command["upkeep"]:
-        return []
-    entry = max(sit["front"], key=lambda e: len(e["units"]), default=None)    # the first of equals
-    if entry is None or len(entry["units"]) < _HINT_UNITS or not entry["faces"]:
-        return []
-    target = min(entry["faces"], key=lambda f: (not f.get("seen", True), f["strength"]))
-    item = {"general": _hint_name(static, _HINT_GENERALS), "action": "assign",
-            "unit_ids": list(entry["units"]),
-            "directive": f"Attack {target['region']} when stronger, else hold {entry['region']}."}
-    return ['To hand a front over, for example: "command": ' + json.dumps([item])]
-
-
-def _design_hint_lines(static: dict, sit: dict) -> list[str]:
-    """A ready ``design`` for a leader that never made one (20.3): a point of
-    defense swapped for one of attack, so points and cost stay the base's."""
-    designs, rules = sit.get("designs"), static.get("designs")
-    if not isinstance(designs, dict) or not isinstance(rules, dict) or designs.get("own"):
-        return []
-    points = sit["nations"][static["nation"]["id"]]["production_points"] or 0
-    if points - ((sit.get("command") or {}).get("due") or 0) < _HINT_FEES * rules["cost"]:
-        return []
-    levels = sit.get("tech") or {}
-    bases = [(type_id, info) for type_id, info in static["unit_types"].items()
-             if all((levels.get(field) or {}).get("level", 0) >= need
-                    for field, need in (info.get("requires") or {}).items())
-             and info["attack"] + 1 <= info["attack"] * rules["stat_mult"]
-             and info["defense"] - 1 >= 1]
-    if not bases:
-        return []
-    base, info = max(bases, key=lambda pair: pair[1]["cost"])
-    design = {"name": _hint_name(static, _HINT_DESIGNS), "base": base,
-              "attack": info["attack"] + 1, "defense": info["defense"] - 1,
-              "speed": info["speed"], "max_strength": info["max_strength"]}
-    return ['YOUR DESIGNS: none. For example: "design": ' + json.dumps([design]), ""]
-
-
 def _design_line(design: dict, cost: bool = False, retired: bool = False) -> str:
     """``ardenia_d1 Assault tank (tank) 30 12 1 2 12``: a design's line, its
     cost only with ``cost``, ending `` retired`` with ``retired`` when it is."""
@@ -3303,7 +3248,7 @@ def _endings_lines(static: dict, sit: dict, hint: bool = False) -> list[str]:
     then the enemy's), the standing offers (the enemy's, then the own) and
     the quiet count from ``QUIET_SHOWN_FROM``, under its heading and followed
     by a blank line; ``[]`` when no line applies. With ``hint`` a side that is
-    losing is told it may offer peace (20.4)."""
+    losing is told it may offer peace (20.3)."""
     endings = sit.get("endings")
     if not isinstance(endings, dict):
         return []

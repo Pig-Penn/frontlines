@@ -363,6 +363,11 @@ runs the suite and plays a real scripted game end to end, and keeps
 
 ## 7. Open items for the owner's PC
 
+**Played on 2026-12-15**, all but the Claude item: the findings are under "First
+model games on every rule" in `Project Brainstormings.md`. In short: the model
+accepts a peace offer, makes one when its briefing says it is behind, never
+surrendered, and makes no designs; the text fits. The list as it stood:
+
 None can be done in these sessions. Each is a short run once the PC is
 reachable.
 

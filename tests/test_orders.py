@@ -601,7 +601,7 @@ def test_message_with_fog(run):
     valid, rejections = check(run, {"message": "  We come in peace.  "}, settings=fogged(run))
     assert rejections == [] and valid.message == "We come in peace."
     # "None" and "null" are the word for the value (contracts 20.2).
-    for blank in ("", "   ", "\n\t", None, "None", " null "):
+    for blank in ("", "   ", "\n\t", None, "None", " null ", "None.", '"none"'):
         valid, rejections = check(run, {"message": blank}, settings=fogged(run))
         assert rejections == [] and valid.message is None
 

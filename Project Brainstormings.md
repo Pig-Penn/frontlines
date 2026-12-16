@@ -642,6 +642,33 @@ Settled by the coordinator on the owner's instruction of 2026-12-12:
 3. **Scripted designers stay simple:** one design at the base's points, never retired. They test the path end to end without pretending to be clever.
 4. **Phase 7 is built.** The build order is complete. The model checks of the plan's section 7 (peace, surrender and designs from `qwen3.5:9b` and Claude, Claude's strict schema with `peace`, `design` and `retire_design`) wait for the owner's PC.
 
+### First model games on every rule
+
+Games of 2026-12-15 on the owner's PC, all `qwen3.5:9b` on seed 42: the checks phases 6 and 7 left open (section 7 of both plans). One game of each kind, so they show what a model does, not how often.
+
+| Run | Who plays | Result |
+|---|---|---|
+| `phase7-demo` | model mirror with its own generals and adviser, 15 turns | era end, 10 regions to 20 |
+| `model-generals` | scripted aggressor with model generals against scripted balanced | Ardenia collapses, turn 13 |
+| `model-leader-scripted-staff` | model leader with a scripted staff against the scripted turtle | peace, turn 12 |
+| `phase7-demo-2` | the first mirror again, on contracts 20's text | era end, 13 regions to 17 |
+
+- **The load fits.** No leader missed a deadline in 72 model turns, no general in 11 calls; one adviser paper of 22 was cut off at its token cap. A mirror leader takes about 2 and a half minutes a turn (median 131 and 146 seconds by game), at most 292 seconds; an adviser about 30, at most 120; a general 15. The 480-second default is right for this. No game had model generals on top of model leaders, because no model appointed one, so the full load is still untested.
+- **Model generals work.** They followed their directives, wrote usable reports and had 1 order rejected in 11 calls. Their habit is to send everyone into a region that is full.
+- **Models do not delegate or invent.** No model leader appointed a general or made a design in 72 turns, even when the turn's text held a legal order ready to copy (27 and 21 of 30 briefings of `phase7-demo-2`). Four of the five model leaders asked an adviser something, two of them with the briefing's own example question. The papers are relevant and partly acted on, and sometimes wrong: one told its leader three turns running that the enemy capital was cut off, which a capital cannot be.
+- **Models end wars when it is put to them.** The model accepted a standing scripted peace offer the turn it saw it. A losing mirror leader never offered one and claimed to be a step from victory; with the line of contracts 20.3 in the same briefings (turns 12 to 15, asked twice each) it offered peace in 7 of 8 replies. No model surrendered, by mistake or otherwise.
+- **Builds pile up in full cities.** 150 waits in the first mirror and 199 in the second, although the second's text said the city was full and what to do: leaders wrote that they would clear the city and then moved too few units. The grouped line keeps the text short; it does not cure the habit.
+- **Fixed on the way:** a list the model left open is closed instead of lost (contracts 8.5), and a message of "None." is no message (20.2).
+- **Not tested:** Claude, for want of credentials.
+
+### Decisions from the model games
+
+Settled by the coordinator under the owner's instruction of 2026-12-15 to finish the roadmap without stopping; each can be reversed.
+
+1. **Keep the peace line and the grouped build lines; drop the ready-made examples** for generals and designs, which cost up to 170 tokens a turn and changed nothing (contracts 20.5).
+2. **Leave generals and designs to the models that want them.** They work, scripted leaders use them, and a stronger model may too. Forcing them on a 9B model is not worth prompt room it needs.
+3. **Do not change the build rule here.** Refusing a build in a city whose queue is already blocked would end the pile-up, but it changes the rules, so it is the owner's choice.
+
 ## Status
 
 - **Phase 1 is done** (2026-12-04), with one item open: the measured cost per turn on Claude. The Claude leader is built and tested against a fake server, but no live call has run because the machine has no Anthropic credentials. When they exist, the first live run is a 2 to 3 turn Haiku game against a scripted leader under a small cost cap, then the approved runs: up to three 15-turn games and one 60-turn game on Haiku 5.5.
@@ -655,6 +682,8 @@ Settled by the coordinator on the owner's instruction of 2026-12-12:
 - **Phase 6 (command) is approved** (2026-12-12, all thirteen defaults of [docs/phase6-plan.md](docs/phase6-plan.md), settled by the coordinator on the owner's instruction). Stage A (generals and command points) and stage B (staff officers: one adviser a nation who writes a paper the leader reads next turn) are built, reviewed and playtested (contracts section 17, findings above). **Phase 6 is built** (2026-12-12), with one item open: no model general or adviser has played, because this session had no Ollama server and no Anthropic credentials. On the owner's PC the first runs are a 15-turn `qwen3.5:9b` mirror with command on, then a scripted leader with `qwen3.5:9b` generals and the reverse ([docs/phase6-plan.md](docs/phase6-plan.md), section 7).
 
 - **Phase 7 (endings and invention) is approved** (2026-12-12, all fifteen defaults of [docs/phase7-plan.md](docs/phase7-plan.md), settled by the coordinator on the owner's instruction): collapse and structured peace in stage A, leader-designed units in stage B. Stage A (collapse and structured peace) and stage B (leader-designed units) are built, reviewed and playtested (contracts sections 18 and 19, findings above). **Phase 7 is built** (2026-12-12), and with it the build order. Open: no model leader has played the endings or designs, for want of an Ollama server and Anthropic credentials in this session; on the owner's PC the first runs are those of [docs/phase7-plan.md](docs/phase7-plan.md), section 7.
+
+- **The build order is complete** (2026-12-15). The local-model checks of phases 6 and 7 were played that day (findings and decisions above, contracts section 20). The owner asked for the rest of the roadmap without checkpoints, so none was held. Open, each waiting for the owner: the live Claude checks (the strict schema with `command`, `research`, `peace`, `design` and `retire_design`, the cost per turn, the cache), which need credentials and the word to spend; whether to refuse builds in a blocked city; and the backlog below.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 

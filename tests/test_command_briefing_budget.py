@@ -23,7 +23,7 @@ from frontlines.setup import initial_state
 CATALOG = load_default_catalog()
 SEEDS = range(1, 31)
 # 17.9's budgets.
-LEADER_ADDED = 690             # 17.9's 600, and 20.5's 90 for the example of a general
+LEADER_ADDED = 600
 GENERAL_LINES = 280
 GENERAL_ADDED = 80
 GENERAL_STATIC = 3500
@@ -108,8 +108,7 @@ def report_record(nation: str, report: str) -> dict:
 @pytest.mark.parametrize("paid", [True, False])
 def test_a_leader_with_a_staff_and_no_general(paid):
     """Budget 1: static text, situation text and tool definitions at most 600
-    tokens more than with --no-command (measured 510 to 584), and 90 for 20.3's
-    example of a general."""
+    tokens more than with --no-command (measured 510 to 584)."""
     for seed in SEEDS:
         on, off = settings(seed, paid=paid), settings(seed, command=False)
         for nation in game_map(seed).nations:
@@ -142,10 +141,7 @@ def test_one_general_s_lines_in_the_leader_s_situation():
             alone = with_general(seed, nation.id, st, under_general=False)
             alone.turn = 1
             added = (tokens(brief(state, seed, st, nation.id, last).situation_text())
-                     - tokens("".join(
-                         line for line in brief(alone, seed, st, nation.id, last)
-                         .situation_text().splitlines(keepends=True)
-                         if not line.startswith("To hand a front over"))))      # 20.3
+                     - tokens(brief(alone, seed, st, nation.id, last).situation_text()))
             assert 0 < added <= GENERAL_ADDED, (seed, nation.id)
 
 

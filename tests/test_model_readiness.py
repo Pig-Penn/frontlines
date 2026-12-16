@@ -1,10 +1,9 @@
 """What the first model games changed in a leader's situation text
-(docs/contracts.md 20): blocked builds in one line, an order ready to send for
-a feature not in use, and peace for a side that is losing."""
+(docs/contracts.md 20): blocked builds in one line, and peace for a side that
+is losing."""
 
 from __future__ import annotations
 
-import json
 import math
 from dataclasses import replace
 from functools import lru_cache
@@ -13,14 +12,10 @@ from frontlines.briefing import build_adviser_briefing, build_briefing
 from frontlines.fog import update_beliefs
 from frontlines.leaders.local import CHARS_PER_TOKEN
 from frontlines.mapgen import generate_map
-from frontlines.model import Adviser, BuildItem, General, Settings, load_default_catalog
-from frontlines.orders import validate_orders
+from frontlines.model import Adviser, BuildItem, Settings, load_default_catalog
 from frontlines.setup import initial_state
 
 CATALOG = load_default_catalog()
-SEEDS = range(1, 31)
-GENERAL_HINT = "To hand a front over, for example: "
-DESIGN_HINT = "YOUR DESIGNS: none. For example: "
 
 
 @lru_cache(maxsize=None)
@@ -134,93 +129,7 @@ def test_waiting_builds_share_one_event_line():
 
 
 # ---------------------------------------------------------------------------
-# 20.3 an order ready to send, while the feature is unused
-# ---------------------------------------------------------------------------
-
-def offered(line: str, start: str) -> dict:
-    return json.loads("{" + line[len(start):] + "}")
-
-
-def test_both_examples_are_accepted_as_they_stand():
-    """Every seed, both nations: the orders in the text pass validation, name
-    the nation's own units and cost no more than 20.5 allows."""
-    shown = 0
-    for seed in SEEDS:
-        st, state, *both = scene(seed)
-        for nation, names in zip(both, (("Rell", "Guard"), ("Tarn", "Storm"))):
-            state.nations[nation].production_points = 60
-            text = text_of(state, st, nation)
-            command, design = line_with(text, GENERAL_HINT), line_with(text, DESIGN_HINT)
-            assert design is not None and tokens(design + "\n\n") <= 80
-            raw = offered(design, DESIGN_HINT)
-            if command is not None:
-                shown += 1
-                assert tokens(command + "\n") <= 90
-                raw |= offered(command, GENERAL_HINT)
-                assert raw["command"][0]["general"] == names[0]
-                assert len(raw["command"][0]["unit_ids"]) >= 3
-            assert raw["design"][0]["name"] == names[1]
-            valid, rejections = validate_orders(state, game_map(seed), CATALOG, st, nation, raw)
-            assert rejections == [] and valid.design is not None
-            assert len(valid.command) == (command is not None)
-    assert shown > 30
-
-
-def test_the_general_s_example_names_the_weakest_region_seen():
-    st, state, a, b = scene()
-    gm = game_map(1)
-    text = text_of(state, st, a)
-    item = offered(line_with(text, GENERAL_HINT), GENERAL_HINT)["command"][0]
-    _, target, _, _, _, _, own = item["directive"].rstrip(".").split(" ")
-    assert {state.units[uid].region for uid in item["unit_ids"]} == {own}
-    assert state.owners[target] == b and target in gm.regions[own].neighbors
-
-
-def test_the_examples_go_once_the_feature_is_used_or_out_of_reach():
-    st, state, a, _ = scene()
-    state.nations[a].production_points = 60
-    text = text_of(state, st, a)
-    assert GENERAL_HINT in text and DESIGN_HINT in text
-    # Too few points for two fees: no design; a general is free here.
-    state.nations[a].production_points = 39
-    text = text_of(state, st, a)
-    assert GENERAL_HINT in text and DESIGN_HINT not in text
-    # Where generals are paid, the first one's upkeep must be there.
-    paid = replace(st, command_paid=st.command_nations)
-    state.nations[a].production_points = 1
-    assert GENERAL_HINT not in text_of(state, paid, a)
-    # With a general: gone.
-    unit = state.units_of(a)[0]
-    unit.general = "g1"
-    state.nations[a].generals = {"g1": General("Voss", "Hold.", 0, 0)}
-    state.next_general_seq = 2
-    assert GENERAL_HINT not in text_of(state, st, a)
-    # The features off: gone.
-    off = settings(command=False, command_nations=(), adviser_nations=(), designs=False)
-    state = initial_state(game_map(1), CATALOG, off)
-    state.nations[a].production_points = 60
-    text = text_of(state, off, a)
-    assert GENERAL_HINT not in text and "DESIGNS" not in text
-
-
-def test_an_adviser_reads_no_offer():
-    st, state, a, b = scene()
-    state.turn = 11
-    state.nations[a].production_points = 60
-    state.nations[a].adviser = Adviser("Where?", 0, 0)
-    own = [rid for rid, owner in state.owners.items()
-           if owner == a and rid != game_map(1).nation(a).capital]
-    for rid in own[4:]:
-        state.owners[rid] = b
-    leader = text_of(state, st, a)
-    adviser = text_of(state, st, a, build=build_adviser_briefing)
-    assert DESIGN_HINT in leader and "and are behind" in leader
-    for words in (GENERAL_HINT, DESIGN_HINT, "and are behind"):
-        assert words not in adviser
-
-
-# ---------------------------------------------------------------------------
-# 20.4 peace for a side that is losing
+# 20.3 peace for a side that is losing
 # ---------------------------------------------------------------------------
 
 def test_a_losing_side_is_told_it_may_offer_peace():
@@ -242,6 +151,9 @@ def test_a_losing_side_is_told_it_may_offer_peace():
     expected = '- You hold 11 of 30 regions and are behind; "peace": "offer_peace" proposes a draw.'
     assert shown() == expected and tokens(expected + "\n") <= 40
     assert "ENDINGS\n" + expected in text_of(state, st, a)
+    state.nations[a].adviser = Adviser("Where?", 0, 0)          # the leader's alone
+    assert "and are behind" not in text_of(state, st, a, build=build_adviser_briefing)
+    state.nations[a].adviser = None
     hold(12)                                       # 40% is not less than 40%
     assert shown() is None
     hold(11)

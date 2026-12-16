@@ -7919,46 +7919,35 @@ waited, and none said why or what to do.
 
 ### 20.2 A message that says "none"
 
-Text that is only `none` or `null` (any case, after stripping) is read as no
-message (7.4), as blank text is: models write the word for the value.
+Text that is only `none` or `null` (any case, less spaces, full stops and quote
+marks at its ends) is read as no message (7.4), as blank text is: models write
+the word for the value, and as often `None.`.
 
-### 20.3 Offers of help, only while unused
-
-The first games had no general and no design in 30 leader turns: the standing
-text names the orders, but nothing in the turn's own text asked for them. A
-leader that does not use a feature now gets one line with an order it could
-send as it stands, built from its own ids. The line goes once the feature is
-in use. Leaders only: never in an adviser's or a general's briefing. `<name>`
-is `Rell` and `<design>` is `Guard` for the nation whose id sorts first,
-`Tarn` and `Storm` for the other (no name the scripted leaders give).
-
-- **Generals.** Under YOUR GENERALS, after `none`, when the nation has no
-  general, its points cover one's upkeep, and some FRONT region holds 3 or
-  more of its units: `To hand a front over, for example: "command":
-  [{"general": "<name>", "action": "assign", "unit_ids": [...], "directive":
-  "Attack r14 when stronger, else hold r15."}]`. The region is the one with
-  the most units (the first on a tie), the ids are its units', and the target
-  is the enemy region it faces with the least strength seen (seen before
-  unseen, then the first).
-- **Designs.** After the design sections, followed by a blank line, when YOUR
-  DESIGNS is left out (no design in use, and no unit or build of a retired
-  one) and the nation's points, less `command.due`, are at least twice the
-  fee: `YOUR DESIGNS: none. For example:
-  "design": [{...}]`. The base is the dearest land type the nation can build
-  (the first on a tie) whose attack can rise by 1 within the stat cap and
-  whose defense can fall by 1; the design is that swap, so its points and cost
-  are the base's and `designs.check` accepts it. No such base: no line.
-
-### 20.4 Peace for a side that is losing
+### 20.3 Peace for a side that is losing
 
 A model with a third of the map wrote "One step to victory" for ten turns.
 ENDINGS gains, as its last line, when peace is in play, the turn is
 `earliest_turn` or later, no offer stands from either side, and the nation
 holds less than 40% of all regions: `- You hold 10 of 30 regions and are
-behind; "peace": "offer_peace" proposes a draw.` Leaders only, as 20.3.
+behind; "peace": "offer_peace" proposes a draw.` Leaders
+only: never in an adviser's or a general's briefing.
 
-### 20.5 Budgets
+### 20.4 Budgets
 
-Each line is a budget of its own over the text without it, in tokens as
-17.9 counts them: generals 90, designs 80, peace 40. 20.1 never adds more
+In tokens as 17.9 counts them: the peace line at most 40. 20.1 never adds more
 than 15 a line, and saves the repeats.
+
+### 20.5 Tried and taken out: examples for features not in use
+
+For one commit (e7eb876) a leader with no general and a FRONT region with 3 or
+more units read a ready `command` item with its own unit ids, and one with no
+design and points for two fees a legal `design`. In the next 15-turn
+`qwen3.5:9b` mirror they stood in 27 and 21 of 30 leader briefings; no general
+was appointed and no design made, as in the game before. They cost up to 90
+and 80 tokens a turn in a text that is short of room, so both are gone.
+
+### 20.6 Fixed points
+
+Wherever an earlier section checks a `*_baseline.json` file of `tools/`, the
+file to check is now the one ending in `_c20.json`, with the same flags. The
+first recordings stay: they differ from these in briefing text alone.

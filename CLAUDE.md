@@ -98,6 +98,7 @@ tools/command/         phase 6 playtest tooling (batch, play, metrics, table, de
                        naval_baseline.json, the fixed point for --no-command
 tools/endings/         phase 7 playtest tooling (traj, ends, fuzz_designs, fuzz_fog) and the fixed points
                        phase6_baseline.json (--no-collapse --no-peace) and stagea_baseline.json
+tools/models/          report.py RUN_DIR [--turns] [--texts]: a read-only digest of a model game
 docs/                  contracts, coordination notes, phase plans
 runs/                  game output, one directory per run (git-ignored)
 ```

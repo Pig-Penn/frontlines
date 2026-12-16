@@ -9,7 +9,7 @@ Development scripts, not part of the game. They use the scripted leaders only, s
   check that `--no-navy` still gives phase 5 like this:
 
   ```powershell
-  & $env:FRONTLINES_PY tools/naval/baseline.py . tools/naval/phase5_baseline.json --no-navy
+  & $env:FRONTLINES_PY tools/naval/baseline.py . tools/naval/phase5_baseline_c20.json --no-navy --no-command --no-collapse --no-peace --no-designs
   ```
 
 - `play.py ARM SEEDS [--name=N] [--keep]` plays the 9 ordered scripted pairs on each seed (60 turns,

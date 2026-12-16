@@ -8,7 +8,7 @@ Scripts that measure how scripted games end, and how they end under collapse and
   before phase 7. Check it after every change (it must print `different: none`):
 
   ```powershell
-  & $env:FRONTLINES_PY tools/command/baseline.py . tools/endings/phase6_baseline.json --no-collapse --no-peace --no-designs
+  & $env:FRONTLINES_PY tools/command/baseline.py . tools/endings/phase6_baseline_c20.json --no-collapse --no-peace --no-designs
   ```
 
 - `stagea_baseline.json` is fixed point 3: stage A's default game (collapse and peace on), recorded at
@@ -17,7 +17,7 @@ Scripts that measure how scripted games end, and how they end under collapse and
   off (contracts 19.12 point 1):
 
   ```powershell
-  & $env:FRONTLINES_PY tools/command/baseline.py . tools/endings/stagea_baseline.json --no-designs
+  & $env:FRONTLINES_PY tools/command/baseline.py . tools/endings/stagea_baseline_c20.json --no-designs
   ```
 
   `baseline.py` records when the file does not exist and compares when it does; to record it again,

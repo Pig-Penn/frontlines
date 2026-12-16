@@ -478,7 +478,7 @@ def test_the_adviser_reads_goal_peace_and_endings():
 # First recorded with the code at 7211a8a (A1 built, the briefing as phase 6 left
 # it); again for the situation wording of contracts 20, every dict unchanged.
 PHASE6_TURNS = 14
-PHASE6_DIGEST = "fb384a4d7dcc518cce0981e85a1b1583345d96c00ae7a0bb5d7c9d33198f8c43"
+PHASE6_DIGEST = "962ac1df722569b8b987e9463b5c762388a2cda4774e464ff89df65ce7c0c299"
 
 
 def phase6_digest(root) -> str:
