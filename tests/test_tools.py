@@ -234,7 +234,7 @@ def test_submit_orders_parses_list_sections_sent_as_json_text():
     assert outcome.orders == {"builds": {"unit_type": "x"}}
 
 
-@pytest.mark.parametrize("value", ["not json", "[1, 2", "5", "true", "null", '"[]"', ""])
+@pytest.mark.parametrize("value", ["not json", "{\"a\": 1", "5", "true", "null", '"[]"', ""])
 def test_submit_orders_leaves_strings_that_are_not_a_list_or_object(value):
     outcome = ToolSession(briefing()).call("submit_orders", {"unit_orders": value})
     assert not outcome.is_error and outcome.orders == {"unit_orders": value}
@@ -292,6 +292,26 @@ def test_submit_orders_keeps_the_leading_value_of_a_string_with_trailing_junk():
     sent = {"builds": '  {"unit_type": "x"} trailing'}
     assert ToolSession(briefing()).call("submit_orders", sent).orders == {
         "builds": {"unit_type": "x"}}
+
+
+@pytest.mark.parametrize("text, read", [
+    # As qwen3.5:9b sent "fleet" in runs/phase7-demo, turn 2.
+    ('[{"action": "hold", "unit_ids": ["u4", "u5"]}',
+     [{"action": "hold", "unit_ids": ["u4", "u5"]}]),
+    ('[{"unit_ids": ["u4", "u5"', [{"unit_ids": ["u4", "u5"]}]),
+    ('[{"target": "a ] \\" } b"}', [{"target": 'a ] " } b'}]),
+])
+def test_submit_orders_closes_a_list_left_open(text, read):
+    sent = {"unit_orders": text, "builds": []}
+    assert ToolSession(briefing()).call("submit_orders", sent).orders == {
+        "unit_orders": read, "builds": []}
+
+
+@pytest.mark.parametrize("text", [
+    '[{"unit_ids": ["u4", "u', '[{"unit_ids": ["u4",', "[", "[{]", '{"armor": 10', "[[" * 40])
+def test_submit_orders_leaves_a_text_that_closing_cannot_mend(text):
+    sent = {"unit_orders": text, "builds": []}
+    assert ToolSession(briefing()).call("submit_orders", sent).orders == sent
 
 
 def test_submit_orders_with_several_keys_keeps_the_others():

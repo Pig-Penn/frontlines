@@ -1689,7 +1689,7 @@ def _check_message(settings: Settings, message: object, reject) -> str | None:
                f"message must be a string or null, got {_kind(message)}; no message was sent")
         return None
     text = message.strip()
-    if not text:
+    if text.lower() in ("", "none", "null"):     # 20.2: the word for the value
         return None
     if not settings.fog:
         reject({"message": _echo(text)}, NO_MESSAGES_REASON)

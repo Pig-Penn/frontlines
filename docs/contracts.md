@@ -1426,8 +1426,12 @@ class ToolSession:
     that string), and the per-key leniency then runs once more without this
     step. (b) Otherwise the leading JSON value of the string, taken with
     `raw_decode`, replaces it when it is a list or an object; what follows is
-    ignored. (c) A value still a string is left as it came, and one warning is
-    logged with the key and its first 200 characters.
+    ignored. (c) Otherwise a list whose last closing brackets are missing is
+    read with them added, when that gives a non-empty list; a text cut off
+    inside a string is not, nor an object, because a partial `research` would
+    replace the allocation (added 2026-12-15). (d) A value still a string is
+    left as it came, and one warning is logged with the key and its first 200
+    characters.
   - `commentary`, `message` and unknown keys are never touched, and recovery
     never raises. The runner validates the orders with `validate_orders`, as
     with a phase 2 reply.
@@ -7884,3 +7888,77 @@ suite and fixed points 1 and 2 before it reports.
 5. Fog fuzz (`tools/endings/fuzz_fog.py`): 192,436 briefings and 61,354 `past_turn_text`s over 1,260 games, 0 leaks; the check shows enemy designs after sight 48,309 times, and a planted leak fails it.
 6. Loop need: 832 of 61,354 nation-turns over 16,384 (stage A 63), largest 17,466. 645 of them cross on the fixed 397 tokens of DESIGNS text and tools alone; the design sections are at most 87 tokens in play (budget 200), a general's at most 63 (160). Fewer crossings than phase 6's game (994); nothing fails, Ollama takes 32,768. Kept as pinned (19.14 point 15's lever, a shorter DESIGNS part, is not pulled).
 7. `det.py` with designs: identical under two `PYTHONHASHSEED` values, and resumed after the turn a design was made and after its first purchase, byte for byte.
+
+## 20. Model readiness (2026-12-15)
+
+What the first games with local models on every rule turned up, fixed in what a
+leader is told and in what validation forgives. Nothing here changes turn
+resolution, the state, the orders schema, the static briefing or either
+briefing **dict**; scripted leaders read the dicts, so their games are the
+same byte for byte. Only `situation_text` (and `past_turn_text`) differ.
+
+### 20.1 Blocked builds
+
+Models kept ordering units into full cities: twelve identical lines said they
+waited, and none said why or what to do.
+
+- YOUR BUILD QUEUE prints one line per unit type, region and ready turn, at
+  the first such item's place. More than one puts the count first: `- 3
+  infantry in r04 Orashire: appear at the end of turn 12`. One keeps the old
+  wording.
+- A due land unit (`turns_left` 0 or less) says what it waits for, the first
+  that applies: the region is in `cut_off` (`due, waiting: the region is cut
+  off`, as a ship's line); the region holds its capacity (`due, but the city
+  is full (8 of 8 units): move units out. More builds here only wait too.`);
+  else the old `due, waiting for room (tries again at the end of this turn)`.
+- `build_delayed` events with the same unit type, region and reason share one
+  line, at the first one's place: `Your 12 infantry in r04 Orashire are due
+  but the city is full; they wait.` and `Your 3 infantry in r04 Orashire wait:
+  r04 is cut off.` One event keeps the old wording. Events count toward the
+  80 lines shown after grouping.
+
+### 20.2 A message that says "none"
+
+Text that is only `none` or `null` (any case, after stripping) is read as no
+message (7.4), as blank text is: models write the word for the value.
+
+### 20.3 Offers of help, only while unused
+
+The first games had no general and no design in 30 leader turns: the standing
+text names the orders, but nothing in the turn's own text asked for them. A
+leader that does not use a feature now gets one line with an order it could
+send as it stands, built from its own ids. The line goes once the feature is
+in use. Leaders only: never in an adviser's or a general's briefing. `<name>`
+is `Rell` and `<design>` is `Guard` for the nation whose id sorts first,
+`Tarn` and `Storm` for the other (no name the scripted leaders give).
+
+- **Generals.** Under YOUR GENERALS, after `none`, when the nation has no
+  general, its points cover one's upkeep, and some FRONT region holds 3 or
+  more of its units: `To hand a front over, for example: "command":
+  [{"general": "<name>", "action": "assign", "unit_ids": [...], "directive":
+  "Attack r14 when stronger, else hold r15."}]`. The region is the one with
+  the most units (the first on a tie), the ids are its units', and the target
+  is the enemy region it faces with the least strength seen (seen before
+  unseen, then the first).
+- **Designs.** After the design sections, followed by a blank line, when YOUR
+  DESIGNS is left out (no design in use, and no unit or build of a retired
+  one) and the nation's points, less `command.due`, are at least twice the
+  fee: `YOUR DESIGNS: none. For example:
+  "design": [{...}]`. The base is the dearest land type the nation can build
+  (the first on a tie) whose attack can rise by 1 within the stat cap and
+  whose defense can fall by 1; the design is that swap, so its points and cost
+  are the base's and `designs.check` accepts it. No such base: no line.
+
+### 20.4 Peace for a side that is losing
+
+A model with a third of the map wrote "One step to victory" for ten turns.
+ENDINGS gains, as its last line, when peace is in play, the turn is
+`earliest_turn` or later, no offer stands from either side, and the nation
+holds less than 40% of all regions: `- You hold 10 of 30 regions and are
+behind; "peace": "offer_peace" proposes a draw.` Leaders only, as 20.3.
+
+### 20.5 Budgets
+
+Each line is a budget of its own over the text without it, in tokens as
+17.9 counts them: generals 90, designs 80, peace 40. 20.1 never adds more
+than 15 a line, and saves the repeats.

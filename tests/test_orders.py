@@ -600,7 +600,8 @@ def test_recon_cost_defaults_when_the_catalog_lacks_it(run):
 def test_message_with_fog(run):
     valid, rejections = check(run, {"message": "  We come in peace.  "}, settings=fogged(run))
     assert rejections == [] and valid.message == "We come in peace."
-    for blank in ("", "   ", "\n\t", None):
+    # "None" and "null" are the word for the value (contracts 20.2).
+    for blank in ("", "   ", "\n\t", None, "None", " null "):
         valid, rejections = check(run, {"message": blank}, settings=fogged(run))
         assert rejections == [] and valid.message is None
 

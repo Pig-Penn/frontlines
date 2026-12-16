@@ -357,6 +357,11 @@ fog on and public with fog off, and LAST TURN prints no line for them. A
 general's static drops all of it; his situation gains ``designs`` and a
 DESIGNS section only when a unit in his lines is of a design his nation
 knows. The adviser reads all of it as his leader does.
+
+Model readiness (contracts 20) changes the situation text only, no dict:
+builds that wait for the same thing share a line that says what it is, and a
+leader (never his adviser or a general) who does not use generals or designs,
+or who is losing and could offer peace, gets one line with an order to send.
 """
 
 from __future__ import annotations
@@ -511,6 +516,13 @@ _COUNT_WORDS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eigh
 # Caps on how much of last turn is printed (the dicts keep everything).
 _TEXT_REJECTIONS = 30
 _TEXT_EVENTS = 80
+# 20.3 and 20.4: when the turn's text offers a feature the leader is not using.
+_HINT_UNITS = 3                  # a FRONT region with this many units
+_HINT_FEES = 2                   # points for this many design fees
+_BEHIND_PERCENT = 40             # fewer of all regions than this is losing
+# By the nations' ids, sorted; none of these is a name a scripted leader gives.
+_HINT_GENERALS = ("Rell", "Tarn")
+_HINT_DESIGNS = ("Guard", "Storm")
 
 # Phase 3: how much of a document's first line the index shows.
 FIRST_LINE_CHARS = 80
@@ -3063,7 +3075,7 @@ def _render_situation(static: dict, sit: dict, adviser: bool = False) -> str:
         outcome = sit.get("outcome") or {}
         add(f"The game is over: {outcome.get('type')}, winner {outcome.get('winner')}.")
     add("")
-    lines.extend(_endings_lines(static, sit))      # phase 7 (18.7): with its blank line
+    lines.extend(_endings_lines(static, sit, hint=not adviser))     # phase 7 (18.7): with its blank line
 
     if memory:
         lines.extend(_document_lines(static, sit.get("documents") or []))
@@ -3097,20 +3109,11 @@ def _render_situation(static: dict, sit: dict, adviser: bool = False) -> str:
             f"queued, {-cap['room']} over the cap; you cannot build.")
     add("")
     lines.extend(_design_section_lines(sit))      # stage B (19.7): with their blank lines
+    if not adviser:
+        lines.extend(_design_hint_lines(static, sit))      # 20.3
 
     add("YOUR BUILD QUEUE")
-    if not sit["build_queue"]:
-        add("empty")
-    for item in sit["build_queue"]:
-        if item["turns_left"] <= 0 and item["unit_type"] in (static.get("ship_types") or {}):
-            add(f"- {item['unit_type']} in {name_of(item['region'])}: due, waiting: the region "
-                "is cut off")
-        elif item["turns_left"] <= 0:
-            add(f"- {item['unit_type']} in {name_of(item['region'])}: due, waiting for room "
-                "(tries again at the end of this turn)")
-        else:
-            add(f"- {item['unit_type']} in {name_of(item['region'])}: appears at the end of "
-                f"turn {item['ready_turn']}")
+    lines.extend(_build_queue_lines(static, sit, name_of))
     add("")
     if economy:
         add("YOUR CONSTRUCTION QUEUE")
@@ -3151,6 +3154,8 @@ def _render_situation(static: dict, sit: dict, adviser: bool = False) -> str:
     if "generals" in sit:
         # Phase 6 (17.9): the staff, then only the units under the leader.
         lines.extend(_generals_lines(sit))
+        if not adviser:
+            lines.extend(_general_hint_lines(static, sit))      # 20.3
         add("")
         if "adviser" in sit and not adviser:
             lines.extend(_adviser_lines(static, sit["adviser"]))     # stage B (17.25)
@@ -3188,6 +3193,79 @@ def _render_situation(static: dict, sit: dict, adviser: bool = False) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _build_queue_lines(static: dict, sit: dict, name_of) -> list[str]:
+    """YOUR BUILD QUEUE's body: a line per unit type, region and turn, and for
+    a due item what it waits for (contracts 20.1)."""
+    ships = static.get("ship_types") or {}
+    cut = set((sit.get("cut_off") or {}).get(static["nation"]["id"]) or ())
+    groups: dict[tuple, int] = {}
+    for item in sit["build_queue"]:
+        due = item["turns_left"] <= 0
+        key = (item["unit_type"], item["region"], None if due else item["ready_turn"])
+        groups[key] = groups.get(key, 0) + 1
+    lines = []
+    for (unit_type, region, ready), count in groups.items():
+        many = count > 1
+        line = f"- {f'{count} ' if many else ''}{unit_type} in {name_of(region)}: "
+        if ready is not None:
+            line += f"{'appear' if many else 'appears'} at the end of turn {ready}"
+        elif unit_type in ships or region in cut:
+            line += "due, waiting: the region is cut off"
+        else:
+            here = sum(1 for unit in sit["my_units"] if unit["region"] == region)
+            room = static["regions"][region]["capacity"]
+            line += (f"due, but the city is full ({here} of {_n(room)} units): move units "
+                     "out. More builds here only wait too." if here >= room
+                     else "due, waiting for room (tries again at the end of this turn)")
+        lines.append(line)
+    return lines or ["empty"]
+
+
+def _hint_name(static: dict, names: tuple[str, str]) -> str:
+    """The example name for this nation, so the two never share one."""
+    return names[static["nation"]["id"] > static["enemy"]["id"]]
+
+
+def _general_hint_lines(static: dict, sit: dict) -> list[str]:
+    """A ready ``command`` item for a leader without a general (20.3)."""
+    command = sit["command"]
+    points = sit["nations"][static["nation"]["id"]]["production_points"] or 0
+    if sit["generals"] or command["max"] < 1 or points < command["upkeep"]:
+        return []
+    entry = max(sit["front"], key=lambda e: len(e["units"]), default=None)    # the first of equals
+    if entry is None or len(entry["units"]) < _HINT_UNITS or not entry["faces"]:
+        return []
+    target = min(entry["faces"], key=lambda f: (not f.get("seen", True), f["strength"]))
+    item = {"general": _hint_name(static, _HINT_GENERALS), "action": "assign",
+            "unit_ids": list(entry["units"]),
+            "directive": f"Attack {target['region']} when stronger, else hold {entry['region']}."}
+    return ['To hand a front over, for example: "command": ' + json.dumps([item])]
+
+
+def _design_hint_lines(static: dict, sit: dict) -> list[str]:
+    """A ready ``design`` for a leader that never made one (20.3): a point of
+    defense swapped for one of attack, so points and cost stay the base's."""
+    designs, rules = sit.get("designs"), static.get("designs")
+    if not isinstance(designs, dict) or not isinstance(rules, dict) or designs.get("own"):
+        return []
+    points = sit["nations"][static["nation"]["id"]]["production_points"] or 0
+    if points - ((sit.get("command") or {}).get("due") or 0) < _HINT_FEES * rules["cost"]:
+        return []
+    levels = sit.get("tech") or {}
+    bases = [(type_id, info) for type_id, info in static["unit_types"].items()
+             if all((levels.get(field) or {}).get("level", 0) >= need
+                    for field, need in (info.get("requires") or {}).items())
+             and info["attack"] + 1 <= info["attack"] * rules["stat_mult"]
+             and info["defense"] - 1 >= 1]
+    if not bases:
+        return []
+    base, info = max(bases, key=lambda pair: pair[1]["cost"])
+    design = {"name": _hint_name(static, _HINT_DESIGNS), "base": base,
+              "attack": info["attack"] + 1, "defense": info["defense"] - 1,
+              "speed": info["speed"], "max_strength": info["max_strength"]}
+    return ['YOUR DESIGNS: none. For example: "design": ' + json.dumps([design]), ""]
+
+
 def _design_line(design: dict, cost: bool = False, retired: bool = False) -> str:
     """``ardenia_d1 Assault tank (tank) 30 12 1 2 12``: a design's line, its
     cost only with ``cost``, ending `` retired`` with ``retired`` when it is."""
@@ -3220,11 +3298,12 @@ def _design_section_lines(sit: dict) -> list[str]:
     return lines
 
 
-def _endings_lines(static: dict, sit: dict) -> list[str]:
+def _endings_lines(static: dict, sit: dict, hint: bool = False) -> list[str]:
     """ENDINGS (phase 7, contracts 18.7): the collapse clocks above 0 (own,
     then the enemy's), the standing offers (the enemy's, then the own) and
     the quiet count from ``QUIET_SHOWN_FROM``, under its heading and followed
-    by a blank line; ``[]`` when no line applies."""
+    by a blank line; ``[]`` when no line applies. With ``hint`` a side that is
+    losing is told it may offer peace (20.4)."""
     endings = sit.get("endings")
     if not isinstance(endings, dict):
         return []
@@ -3255,6 +3334,14 @@ def _endings_lines(static: dict, sit: dict) -> list[str]:
     quiet = endings.get("quiet_turns")
     if isinstance(quiet, int) and quiet >= QUIET_SHOWN_FROM:
         add(f"- No region has changed hands for {_plural(quiet, 'turn')}.")
+    peace = static.get("peace")
+    if (hint and isinstance(peace, dict) and sit["turn"] >= peace["earliest_turn"]
+            and theirs is None and mine is None):
+        total = len(sit["owners"])
+        held = sum(1 for owner in sit["owners"].values() if owner == me["id"])
+        if held * 100 < total * _BEHIND_PERCENT:
+            add(f'- You hold {held} of {total} regions and are behind; "peace": "offer_peace" '
+                "proposes a draw.")
     return ["ENDINGS", *lines, ""] if lines else []
 
 
@@ -3708,7 +3795,15 @@ def _last_turn_lines(last: dict, side, name_of, fog: bool,
         add(f"- ... and {len(rejections) - _TEXT_REJECTIONS} more")
     event_lines = []
     attacks = _attacks_made(last["events"])
+    delayed = _delayed_builds(last["events"])
     for event in last["events"]:
+        key = _delay_key(event)
+        if delayed.get(key, 0) > 1:           # 20.1: one line, at the first one's place
+            event_lines.append(_delayed_line(event, delayed[key], name_of))
+            delayed[key] = 0
+            continue
+        if delayed.get(key) == 0:
+            continue
         line = (_event_line(event, side, name_of, attacks, fog, names, ships)
                 if ships is None or event.get("unit_type") not in ships
                 else _ship_build_line(event, name_of))
@@ -3720,6 +3815,31 @@ def _last_turn_lines(last: dict, side, name_of, fog: bool,
     if len(event_lines) > _TEXT_EVENTS:
         add(f"- ... and {len(event_lines) - _TEXT_EVENTS} more")
     return lines
+
+
+def _delay_key(event: object) -> tuple | None:
+    """What a land unit's ``build_delayed`` event is grouped by (20.1)."""
+    if not isinstance(event, dict) or event.get("type") != "build_delayed":
+        return None
+    key = (event.get("unit_type"), event.get("region"), event.get("reason"))
+    return key if all(part is None or isinstance(part, str) for part in key) else None
+
+
+def _delayed_builds(events: list) -> dict[tuple, int]:
+    """How many ``build_delayed`` events each key has."""
+    counts: dict[tuple, int] = {}
+    for key in map(_delay_key, events):
+        if key is not None:
+            counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def _delayed_line(event: dict, count: int, name_of) -> str:
+    """Several builds that wait for the same thing, as one line."""
+    what = f"Your {count} {event['unit_type']} in {name_of(event['region'])}"
+    if event.get("reason") == "cut_off":
+        return f"{what} wait: {event['region']} is cut off."
+    return f"{what} are due but the city is full; they wait."
 
 
 def _render_past_turn(static: dict, sit: dict, turn: int, date: str | None) -> str:

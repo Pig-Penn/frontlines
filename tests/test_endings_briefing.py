@@ -475,9 +475,10 @@ def test_the_adviser_reads_goal_peace_and_endings():
 
 
 # The phase 6 game's briefings, every seat and turn (both settings off).
-# Recorded with the code at 7211a8a (A1 built, the briefing as phase 6 left it).
+# First recorded with the code at 7211a8a (A1 built, the briefing as phase 6 left
+# it); again for the situation wording of contracts 20, every dict unchanged.
 PHASE6_TURNS = 14
-PHASE6_DIGEST = "65084e33b4c17a51ce94874aef9e041f62bcd0919a6383ceb89d503d2b2d4bc9"
+PHASE6_DIGEST = "fb384a4d7dcc518cce0981e85a1b1583345d96c00ae7a0bb5d7c9d33198f8c43"
 
 
 def phase6_digest(root) -> str:

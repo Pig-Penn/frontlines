@@ -345,7 +345,7 @@ def test_empty_lists_leave_the_sections_out_but_the_dict_is_always_there():
     for st in (FOG, DESIGNS):
         b = brief(dstate(st, designs={}), st)
         assert b.situation["designs"] == {"in_use": 0, "max_live": 3, "own": [], "enemy": []}
-        assert "DESIGNS" not in b.situation_text()
+        assert "DESIGNS" not in b.situation_text().replace("YOUR DESIGNS: none. For", "")  # 20.3
     # Fog on, enemy designs unseen: only YOUR DESIGNS.
     state = dstate(FOG, designs={A: {"ardenia_d1": design()}, B: THEIRS},
                    units=[U("u1", A, "r01"), U("u4", B, "r06", "valmark_d1")])
@@ -354,11 +354,11 @@ def test_empty_lists_leave_the_sections_out_but_the_dict_is_always_there():
     # Only a seen enemy design: only its section.
     state = dstate(FOG, designs={A: {}, B: THEIRS}, units=[U("u4", B, "r03", "valmark_d1")])
     text = brief(state, FOG).situation_text()
-    assert "YOUR DESIGNS" not in text and "ENEMY DESIGNS SEEN" in text
+    assert "YOUR DESIGNS (" not in text and "ENEMY DESIGNS SEEN" in text
     # Only retired designs with nothing left: no section, in_use 0.
     state = dstate(FOG, designs={A: {"ardenia_d5": OURS["ardenia_d5"]}})
     b = brief(state, FOG)
-    assert b.situation["designs"]["own"] == [] and "YOUR DESIGNS" not in b.situation_text()
+    assert b.situation["designs"]["own"] == [] and "YOUR DESIGNS (" not in b.situation_text()
 
 
 def test_unreadable_enemy_design_beliefs_are_skipped():
@@ -556,9 +556,10 @@ def test_static_texts_do_not_change_as_designs_are_made_retired_and_seen():
 # ---------------------------------------------------------------------------
 
 # Every briefing of a stage A game (designs off), every seat and turn.
-# Recorded with the briefing as stage A left it (301a319, before B2).
+# First recorded with the briefing as stage A left it (301a319, before B2); again
+# for the situation wording of contracts 20, every dict and static text unchanged.
 STAGEA_TURNS = 16
-STAGEA_DIGEST = "149cfc48705f01468ca5f9dff5000d2bbc1c505f0f8e34558fbb9437f2c38da6"
+STAGEA_DIGEST = "046de205f1f8fedd511fb326880b21546363060dd919d182cf84c1ad78b61731"
 
 
 def stagea_digest(root) -> str:

@@ -120,24 +120,25 @@ def stage_a_briefing_hashes(root, seed: int, a: str, b: str, adjust=None) -> lis
 
 # Recorded with the committed code at f3820a5 (and the same at f34539b, the
 # stage A code), less ``bombard_max_ships`` in ``static["rules"]``, which
-# f3820a5 wrongly gave a run without bombardment: 16.8.
+# f3820a5 wrongly gave a run without bombardment: 16.8. The turns where several
+# builds wait or are queued together were recorded again for contracts 20.1.
 STAGE_A_BRIEFINGS = {
     (42, "aggressor", "balanced"): [
         "3e33ac2555584bb8", "a2db1b36023de241", "5c3656928d700552", "893f4b740c079f7e",
         "49501eb99aa4c680", "2111a4894c6bd987", "ed270cca021e9fb8", "21a36d8ed13f398a",
-        "7d82e3e49b43a576", "5becf0fe8029a142", "c0b6c896eba55121", "68224bed9b9508c4",
-        "b3bc04fccb69aaf6", "066d60d0172e5f6d", "f0c01c3d6e32ba1a", "1db8d2bc3c5b0aea",
-        "5fe1fadeb83f0a85", "bef463cb7c39e7de", "29686086df4e92f9", "e507fef3562cf206",
-        "a9243d8072ed4c23", "718ca1741a4e3f32", "fc1c5f71f0a37219", "e2c15f56ace5b48d",
-        "547923fb5c41020c", "998bf2e6eb687c9f"],
+        "575c7de43a9ff770", "5becf0fe8029a142", "c0b6c896eba55121", "68224bed9b9508c4",
+        "04814e840d1e5e34", "3f617446843c555a", "8a06958f0a2cd61e", "3fba05e422073213",
+        "070c4e4a1e6eca45", "a8b045242c854d6b", "99366a07ac038b75", "b865bf4f1d769b85",
+        "47aa1fe575872844", "f9a5474881a31828", "9c6afd33d32445cf", "b4ccfbf13c77820a",
+        "cb08ff405c9a20a1", "f4126922e78fe069"],
     (7, "balanced", "aggressor"): [
         "50d01eca96c14901", "5bcd2596c2e86b5f", "927647543b7db607", "376028bf9a4cbac6",
-        "2fc779a702a54621", "c95bc4a35a87bd9e", "034ca213e88d1b05", "f7e209c57fa39bfb",
-        "f5b5d30d7e9e6263", "d629645371053ddb", "8573c18c9573ef77", "f9818b39e6c2069a",
-        "879aa50dac9b5660", "5b9c90fe34f0574e", "0da4cd9e4fad3f7f", "b3273c7ae815828e",
-        "ea90e7604bb70825", "9ecdc7171e1aff0b", "d22939c487cfc83d", "bd83a100f7ce49a9",
-        "bdc2fad892523c1b", "5e68d74d35bd1b9f", "6be8da574dc1e3f5", "ed47ea1b37966be5",
-        "ca578743411d541b", "0e0ea8f742e189cb"],
+        "2fc779a702a54621", "c95bc4a35a87bd9e", "034ca213e88d1b05", "fd2d7692de58a1be",
+        "17cfc66f3198cd54", "43802c8cea7a5e02", "16509d91716f0984", "98f7e8cf0dd634e0",
+        "933b0e8cd79facfb", "6a83d31dfa14ce03", "e63f634b1913dc77", "7a59d1c112fee6fa",
+        "56a08a2d0114a9f4", "c61b70064303e0f2", "f774edcb7df6b47d", "54f5b58e9c8f0b5b",
+        "7752562641045964", "9f7fa63c47e3c4eb", "4778481a79761a7f", "25df8af1b042d275",
+        "df6355840d35bfe7", "769e6762ad31cb6d"],
 }
 
 

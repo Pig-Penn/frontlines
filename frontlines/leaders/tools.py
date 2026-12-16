@@ -21,6 +21,9 @@ parsed, and an object result replaces the arguments (the model swallowed the
 whole orders object into that one string; the per-key leniency then runs once
 more, without this step); (b) otherwise the leading JSON value of the string
 is taken when it is a list or an object, and what follows is ignored; (c) a
+list whose last brackets are missing is read with them added (qwen3.5:9b sent
+``fleet`` as ``[{...}`` on 2026-12-15), but not one cut off inside a string,
+nor an object, since a partial ``research`` would replace the allocation; (d) a
 value that is still a string is logged as one warning (the key and its first
 200 characters) and left as it came. It never raises. Strings such as
 ``commentary`` and ``message`` are never touched; everything else is left for
@@ -117,6 +120,7 @@ TOOL_NAMES = ("read_document", "write_document", "append_document",
 
 _LOG_CHARS = 40       # longest name or tool name kept in the log
 _SHOW_CHARS = 40      # longest unknown tool name quoted back in an error
+_CLOSE_DEPTH = 16     # deepest nesting of a list whose closing brackets are added
 
 _NAME_PROPERTY = {
     "type": "string",
@@ -278,6 +282,41 @@ def _leading_value(value: str) -> object:
         return json.JSONDecoder().raw_decode(value.lstrip())[0]
     except (ValueError, RecursionError):
         return None
+
+
+def _closed_list(value: str) -> list | None:
+    """The list in ``value`` with its missing closing brackets added, or None
+    when that does not make a non-empty list (cut off inside a string, a
+    bracket that does not match, not a list at all, nested too deep)."""
+    text = value.strip()
+    if not text.startswith("["):
+        return None
+    missing: list[str] = []          # the closers still owed, innermost last
+    in_string = escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in "[{":
+            missing.append("]" if char == "[" else "}")
+            if len(missing) > _CLOSE_DEPTH:
+                return None
+        elif char in "]}":
+            if not missing or missing.pop() != char:
+                return None
+    if in_string or not missing:
+        return None
+    try:
+        closed = json.loads(text + "".join(reversed(missing)))
+    except (ValueError, RecursionError):
+        return None
+    return closed if isinstance(closed, list) and closed else None
 
 
 def _points(value: object) -> object:
@@ -546,6 +585,8 @@ class ToolSession:
                 if whole is not None:
                     return self._decode_keys(whole, False)
             leading = _leading_value(value)
+            if leading is None:
+                leading = _closed_list(value)
             if isinstance(leading, (list, dict)):
                 decoded[key] = leading
             else:

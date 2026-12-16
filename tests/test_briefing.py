@@ -448,12 +448,13 @@ def test_a_region_the_enemy_takes_in_the_same_step_was_still_full_not_attacked()
 
 # sha256 of the six turns' texts of the fixture run, joined, as phase 1 wrote
 # them (taken before the phase 2 briefing existed). If make_fixture.py ever
-# rewrites the fixture, these change with it.
+# rewrites the fixture, these change with it. Valmark's situation moved with
+# contracts 20.1 (blocked builds share a line).
 PHASE1_TEXT_HASHES = {
     ("ardenia", "static"): "c3de570c371c5febf68eeca4539fce4064773d7ccd4921733832a3b836b10458",
     ("ardenia", "situation"): "302f74084e5421b0ee33076aae21e14f9787424d04d5a866b30b1eb95d1f545d",
     ("valmark", "static"): "e12b0bbf0ea18b3e35977a74c4ab53a0d1a9eaf1746d048e562f084547e605e5",
-    ("valmark", "situation"): "d47c46b1611fdb70b32a247e4ab0c456a0455b0ae0da9a0a25db5a3d4130c354",
+    ("valmark", "situation"): "99333f709096fbb7806b3c5fcbe7ad92b130061293112a559363d099760a90d6",
 }
 
 
