@@ -5,7 +5,7 @@ does and nothing about how machines fight. The last one plays the real thing.
 """
 
 import copy
-import importlib.util
+import hashlib
 import sys
 import types
 from dataclasses import asdict
@@ -251,13 +251,6 @@ def test_mistakes_are_refused_before_anything_is_written(tmp_path, fakes):
 def test_a_real_battle(tmp_path):
     """The real simulation: the same bytes twice, and the same again when taken
     up after the first round."""
-    for name in ("sight", "crew", "orders", "sim", "commanders"):
-        full = f"frontlines.battle.{name}"
-        # Only a module that does not exist yet is skipped; a broken one fails.
-        if importlib.util.find_spec(full) is None:
-            pytest.skip(f"{full} is not written yet")
-        pytest.importorskip(full)
-
     class Stop(Exception):
         pass
 
@@ -277,3 +270,15 @@ def test_a_real_battle(tmp_path):
     assert all(len(pose) == 9 * len(frames["ids"]) for pose in frames["poses"])
     assert all("type" in event and "t" in event for event in first["events"])
     assert {m["status"] for m in first["state"]["machines"]} <= {FIGHTING, "abandoned", "destroyed"}
+
+
+def test_the_same_on_every_machine(tmp_path):
+    """The fingerprint of a whole battle. CI plays it on Windows and Linux and on
+    two versions of Python. A change to the rules or to battle.json changes it:
+    then put the new one here. If only one platform disagrees, that is a bug."""
+    manifest = runner.run_battle(tmp_path, "x", 42, SPECS)
+    run, digest = tmp_path / "x", hashlib.sha256()
+    for path in ["arena.json", "forces.json"] + [f"rounds/round_{n + 1:04d}.json"
+                                                 for n in range(manifest["latest_turn"])]:
+        digest.update((run / path).read_bytes())
+    assert digest.hexdigest() == "a97d8f175a6df013854e01fce1849e5f129f1e06a881fe9bd610d2265e556391"

@@ -42,7 +42,7 @@
       }
     },
     "mount": {
-      "name": "Gun mount (fixed)", "fixed": true, "mass": 600, "max_mass": 8000, "cost": 10,
+      "name": "Gun mount (fixed)", "fixed": true, "mass": 600, "max_mass": 8000, "cost": 45,
       "length": 2.6, "width": 1.8, "height": 0.5, "clearance": 0.0, "hull_up": 0.0,
       "top_speed": 0.0, "max_ring": 0, "max_engine": 0, "ammo": 50,
       "slope": {"front": 0, "side": 0, "rear": 0},
@@ -121,7 +121,7 @@
     "75l": {"name": "75 mm long gun", "calibre": 75, "mass": 1400, "cost": 55, "length": 3.6, "velocity": 780, "shell": 6.8, "pen": 135, "drag": 0.00016, "reload": 6.0, "aim_s": 2.6, "spread": 0.0006, "he": {"pen": 22, "blast": 7.5, "velocity": 560}},
     "88": {"name": "88 mm gun", "calibre": 88, "mass": 2100, "cost": 80, "length": 4.9, "velocity": 800, "shell": 10.2, "pen": 165, "drag": 0.00014, "reload": 8.0, "aim_s": 3.0, "spread": 0.0005, "he": {"pen": 28, "blast": 9.5, "velocity": 780}}
   },
-  "armour": {"min": 10, "max": 200, "roof": 15, "density": 7850, "cost_per_tonne": 3.0},
+  "armour": {"min": 10, "max": 200, "roof": 15, "density": 7850, "cost_per_tonne": 6.0},
   "ammo_share": {"ap": 0.7, "he": 0.3},
   "suspension": {"travel": 0.4, "sag": 0.4, "damping": 0.35, "stop": 8.0},
   "physics": {"gravity": 9.81, "wood_drag": 2.5, "hull_friction": 0.5, "restitution": 0.1, "recoil": 1.5,
@@ -133,24 +133,24 @@
   "track": {"absorb": 20, "height": 0.8},
   "ricochet": {"from": 60, "to": 75, "overmatch": 3.0, "keeps": 0.4},
   "pen_spread": [0.92, 1.08],
-  "spall": {"count": 18, "most": 36, "cone": 0.6, "calibre": 75},
+  "spall": {"count": 12, "most": 24, "cone": 0.6, "calibre": 75},
   "hits": {
     "machine": {"hard": 0.75, "light": 0.5},
-    "crew": {"hard": 0.95, "light": 0.65},
+    "crew": {"hard": 0.85, "light": 0.35},
     "barrel": {"ap": 0.6, "he": 0.4},
     "track_he": 1.4
   },
-  "fire": {"engine": 0.6, "fuel": 0.8, "ammo_burn": 0.6, "ammo_explode": 0.35, "put_out": 0.05, "hurt": 0.08, "reach_ammo": 0.02, "bail_s": 5},
+  "fire": {"engine": 0.45, "fuel": 0.6, "ammo_burn": 0.6, "ammo_explode": 0.25, "put_out": 0.1, "hurt": 0.08, "reach_ammo": 0.02, "bail_s": 8},
   "crew": {"swap_s": 8.0, "hurt": 0.5, "stuck_s": 4.0, "back_s": 2.0, "tries": 3, "arrive": 6.0, "room": 16.0,
     "good_shot": 0.35, "fair_shot": 0.12, "patience": 6.0, "flank": 130.0, "near": 350.0, "blind_cover": 30.0,
     "face_from": 0.3, "face_to": 0.06, "return_s": 15.0, "alarm_s": 20.0, "forget_s": 90.0, "near_miss": 15.0,
     "attack_pace": 0.65, "blocked_s": 4.0, "go_s": 3.0},
-  "sight": {"base": 750, "size": {"light": 0.85, "medium": 1.0, "heavy": 1.15, "mount": 0.5}, "moving": 1.25, "fired": 1.6, "fired_s": 5.0, "in_wood": 0.4, "hurt": 0.6, "no_commander": 0.4, "buttoned": 0.9, "wood_depth": 40, "forget_s": 2.0},
+  "sight": {"base": 500, "size": {"light": 0.85, "medium": 1.0, "heavy": 1.15, "mount": 0.75}, "moving": 1.25, "fired": 1.6, "fired_s": 5.0, "in_wood": 0.4, "hurt": 0.6, "no_commander": 0.4, "buttoned": 0.9, "wood_depth": 40, "forget_s": 2.0},
   "gunnery": {"range_error": 0.16, "moving_spread": 4.0, "lead_error": 0.5, "lay_error": 0.001, "react_s": 2.0, "start_spread": 4.0, "after_shot": 0.5, "sure": 0.35, "wild": 1.5, "far": 300.0, "afresh": 60.0},
-  "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "draw_share": 0.05},
+  "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "quiet_s": 60, "draw_share": 0.05},
   "default_force": {
     "designs": [
-      {"name": "Standard tank", "hull": "medium", "engine": "e300", "tracks": "standard", "turret": "medium", "gun": "50", "armour": {"hull": {"front": 50, "side": 30, "rear": 20}, "turret": {"front": 50, "side": 30, "rear": 20}}}
+      {"name": "Standard tank", "hull": "medium", "engine": "e200", "tracks": "standard", "turret": "medium", "gun": "50", "armour": {"hull": {"front": 50, "side": 30, "rear": 20}, "turret": {"front": 50, "side": 30, "rear": 20}}}
     ],
     "force": [{"design": "Standard tank", "at": "start"}, {"design": "Standard tank", "at": "start"}, {"design": "Standard tank", "at": "start"}, {"design": "Standard tank", "at": "start"}, {"design": "Standard tank", "at": "start"}],
     "plan": "Hold together and take the hill."

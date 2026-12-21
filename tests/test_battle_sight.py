@@ -18,7 +18,7 @@ def field(woods=(), houses=(), ridge=None):
             row[ridge // 8] = 8.0
     return Arena(1, "Flat", 1024.0, 8.0, 129, heights, list(woods), [], list(houses),
                  {"id": "hill", "name": "Hill", "x": 512.0, "y": 900.0, "r": 60.0},
-                 {"a": [0.0, 340.0], "b": [684.0, 1024.0]}, [])
+                 {"a": [0.0, 240.0], "b": [784.0, 1024.0]}, [])
 
 
 def make_world(far, arena=None, foe="medium"):
@@ -54,7 +54,7 @@ def test_range_depends_on_what_the_enemy_shows():
     assert sees(firing)
     hidden = make_world(400, field(woods=[{"x": 600.0, "y": 500.0, "r": 30.0}]))
     assert not sees(hidden)
-    assert sees(make_world(200, field(woods=[{"x": 400.0, "y": 500.0, "r": 30.0}])))
+    assert sees(make_world(170, field(woods=[{"x": 370.0, "y": 500.0, "r": 30.0}])))
 
 
 @pytest.mark.parametrize("state", ["hurt", "lost"])

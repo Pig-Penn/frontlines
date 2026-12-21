@@ -20,8 +20,8 @@ LIGHT = {"name": "Light", "hull": "light", "engine": "e200", "tracks": "standard
 GUN = {"name": "Gun", "hull": "mount", "turret": "shield", "gun": "75l", "armour": {}}
 FLAT = Arena(1, "Flat", 1024.0, 8.0, 129, [[0.0] * 129 for _ in range(129)], [
     {"x": 512.0, "y": 200.0, "r": 150.0}], [], [], {"id": "hill", "name": "Hill", "x": 512.0, "y": 700.0, "r": 60.0},
-    {"a": [0.0, 340.0], "b": [684.0, 1024.0]}, [])
-REASONS = {"destroyed", "hill", "time"}
+    {"a": [0.0, 240.0], "b": [784.0, 1024.0]}, [])
+REASONS = {"destroyed", "hill", "time", "stalemate"}
 KEYS = {
     "shot": {"unit", "shell", "ammo", "pos", "vel"}, "impact": {"shell", "pos", "what"},
     "hit": {"shell", "unit", "by", "pos", "box", "face", "angle", "armour", "effective", "pen", "result"},
@@ -119,7 +119,7 @@ def test_another_seed_is_another_battle(played):
     battle, results, _ = played
     world = battle.fresh()
     world.seed = 2
-    assert [battle.round(world) for _ in range(2)] != results[:2]
+    assert [battle.round(world) for _ in range(3)] != results[:3]
 
 
 def test_frames(played):
@@ -144,7 +144,7 @@ def test_events(played):
     known = set(battle.world.machines)
     for i, result in enumerate(results):
         times = [e["t"] for e in result.events]
-        assert times == sorted(times) and 30 * i <= times[0] and times[-1] <= 30 * (i + 1)
+        assert times == sorted(times) and all(30 * i <= t <= 30 * (i + 1) for t in times)
         json.dumps(result.events, allow_nan=False)
         for e in result.events:
             assert KEYS[e["type"]] <= set(e) - {"type", "t"}
@@ -208,6 +208,17 @@ def test_a_gun_or_a_wreck_does_not_hold_the_hill():
     world.machines["a2"].status = ABANDONED
     sim.play_round(world, {})
     assert world.hill["side"] is None
+
+
+def test_a_stand_off():
+    """Two guns that cannot hurt each other are not watched until round 16."""
+    world = make_world([(GUN, 100, 200), (LIGHT, 100, 300)], [(GUN, 900, 200)])
+    sim.play_round(world, {})
+    sim.play_round(world, {})
+    assert world.outcome is None                        # a1's friend can still drive
+    world.machines["a2"].parts["engine"] = "out"
+    sim.play_round(world, {})
+    assert (world.outcome["type"], world.outcome["winner"], world.outcome["t"]) == ("stalemate", "a", 61.0)
 
 
 def test_time():

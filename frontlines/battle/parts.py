@@ -420,8 +420,9 @@ def check_force(catalog: dict, arena: Arena, side: str, raw: object) -> Force:
 
 
 def _at_spot(arena: Arena, side: str, at: object, path: str, rejs: list[dict]) -> tuple[float, float] | None:
-    """Where a machine asked to go, or None for the start line (a rejection is
-    added when what was sent could not be used)."""
+    """Where a machine asked to go, or None for the start line. A rejection is
+    added when what was sent could not be used, or lies outside the zone and was
+    moved to its edge."""
     zone = arena.zones[side]
     where = f"x from {zone[0]:.0f} to {zone[1]:.0f}"
     if at is None or (isinstance(at, str) and at.strip().lower() == "start"):
@@ -444,8 +445,8 @@ def _at_spot(arena: Arena, side: str, at: object, path: str, rejs: list[dict]) -
         return None
     if not (zone[0] <= x <= zone[1] and 0.0 <= y <= arena.size):
         rejs.append({"path": path, "reason": f"({x:.0f}, {y:.0f}) is outside your zone ({where}, y from 0 to "
-                                              f"{arena.size:.0f}); put at the start line instead"})
-        return None
+                                              f"{arena.size:.0f}); put as near to it as your zone allows"})
+        x, y = max(zone[0], min(zone[1], x)), max(0.0, min(arena.size, y))
     return x, y
 
 

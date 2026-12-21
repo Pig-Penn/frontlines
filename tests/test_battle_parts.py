@@ -56,7 +56,7 @@ def test_catalog_shape_is_checked(monkeypatch, tmp_path):
 def test_make_spec_builds_a_tank(catalog):
     spec, rejs = parts.make_spec(catalog, HUNTER)
     assert rejs == [] and spec.name == "Hunter" and spec.hull_id == "medium"
-    assert 22_000 <= spec.mass <= 32_000 and 150 <= spec.cost <= 250
+    assert 22_000 <= spec.mass <= 32_000 and 150 <= spec.cost <= 300
     assert spec.armour["hull"] == {"front": 80, "side": 40, "rear": 30, "top": 15, "bottom": 15}
     assert spec.armour["turret"]["top"] == 15 and spec.armour["turret"]["rear"] == 40
     assert spec.design["gun"] == "75l" and spec.design["engine"] == "e300"
@@ -88,7 +88,7 @@ def test_a_mount_is_thin_and_open(catalog):
     assert rejs == [] and spec.fixed and spec.engine is None and spec.tracks is None
     assert spec.armour["hull"] == {f: 10 for f in parts.FACES}
     assert spec.armour["turret"] == {"front": 15, "side": 0, "rear": 0, "top": 0, "bottom": 0}
-    assert spec.turret["open"] and spec.cost < 100 and spec.mass < 8000
+    assert spec.turret["open"] and spec.cost < 130 and spec.mass < 8000
     again, _ = parts.make_spec(catalog, {k: v for k, v in HEDGE.items() if k != "turret"})
     assert again.design["turret"] == "shield"
 
@@ -161,8 +161,8 @@ def test_the_sanity_numbers(catalog):
         "gun": "88", "armour": {"hull": {"front": 120, "side": 70, "rear": 60},
                                  "turret": {"front": 140, "side": 80, "rear": 60}}})
     mount, _ = parts.make_spec(catalog, HEDGE)
-    assert light.cost < 70 < 300 < heavy.cost <= 400 and light.mass < 14_000 < 50_000 < heavy.mass
-    assert mount.cost < 100
+    assert light.cost < 90 < 300 < heavy.cost <= 500 and light.mass < 14_000 < 50_000 < heavy.mass
+    assert mount.cost < 130
 
 
 # -- forces ------------------------------------------------------------------
@@ -173,7 +173,7 @@ def force_of(*designs, force=None, plan="Hold the hill."):
 
 
 def test_a_valid_force(catalog, arena):
-    home = next(p for p in arena.places if p["x"] < 340)
+    arena, home = next((a, p) for a in map(generate_arena, range(20)) for p in a.places if p["x"] < 230)
     raw = force_of(HUNTER, HEDGE, force=[
         {"design": "Hunter", "at": "start"}, {"design": "hunter", "at": [120, 400]},
         {"design": "Hedge gun", "at": home["name"]}, {"design": "Hedge gun"}])
@@ -186,12 +186,12 @@ def test_a_valid_force(catalog, arena):
 
 
 def test_sides_face_each_other(catalog, arena):
-    raw = force_of(HUNTER, force=[{"design": "Hunter"}] * 4)
+    raw = force_of(HUNTER, force=[{"design": "Hunter"}] * 3)
     a = parts.check_force(catalog, arena, "a", raw)
     b = parts.check_force(catalog, arena, "b", raw)
     assert all(m["heading"] == 0.0 and m["x"] <= arena.zones["a"][1] for m in a.machines)
     assert all(m["heading"] == maths.PI and m["x"] >= arena.zones["b"][0] for m in b.machines)
-    assert [m["id"] for m in b.machines] == ["b1", "b2", "b3", "b4"]
+    assert [m["id"] for m in b.machines] == ["b1", "b2", "b3"]
 
 
 @pytest.mark.parametrize("seed", range(12))
@@ -199,7 +199,7 @@ def test_start_spots_are_a_sensible_line(catalog, seed):
     arena = generate_arena(seed)
     for side in "ab":
         f = parts.check_force(catalog, arena, side, force_of(HUNTER, force=[{"design": "Hunter"}] * 8))
-        assert len(f.machines) == 8 or len(f.rejections) > 0       # 8 x 204 does not fit; see below
+        assert len(f.machines) == 8 or len(f.rejections) > 0       # 8 x 251 does not fit; see below
         for m in f.machines:
             n = arena.normal(m["x"], m["y"])
             assert maths.length2(n[0], n[1]) <= parts.STAND * n[2] + 1e-9
@@ -217,11 +217,11 @@ def sum_of(values):
 
 
 def test_machines_do_not_overlap_and_are_moved(catalog, arena):
-    raw = force_of(HUNTER, force=[{"design": "Hunter", "at": [250, 500]}] * 4)
+    raw = force_of(HUNTER, force=[{"design": "Hunter", "at": [150, 500]}] * 3)
     f = parts.check_force(catalog, arena, "a", raw)
-    assert len(f.machines) == 4
+    assert len(f.machines) == 3
     spots = [(m["x"], m["y"]) for m in f.machines]
-    assert len(set(spots)) == 4
+    assert len(set(spots)) == 3
     spec = f.specs["Hunter"]
     for i, p in enumerate(spots):
         for q in spots[i + 1:]:
@@ -230,8 +230,8 @@ def test_machines_do_not_overlap_and_are_moved(catalog, arena):
 
 
 def test_a_spot_on_a_house_is_moved(catalog, arena):
-    arena = next(a for a in map(generate_arena, range(20)) if any(h["x"] < 330 for h in a.houses))
-    house = next(h for h in arena.houses if h["x"] < 330)
+    arena = next(a for a in map(generate_arena, range(20)) if any(h["x"] < 230 for h in a.houses))
+    house = next(h for h in arena.houses if h["x"] < 230)
     side = "a"
     f = parts.check_force(catalog, arena, side, force_of(HUNTER, force=[
         {"design": "Hunter", "at": [house["x"], house["y"]]}]))
@@ -239,21 +239,24 @@ def test_a_spot_on_a_house_is_moved(catalog, arena):
     assert maths.length2(m["x"] - house["x"], m["y"] - house["y"]) > 5
 
 
-def test_outside_the_zone_falls_back_to_the_start(catalog, arena):
-    f = parts.check_force(catalog, arena, "a", force_of(HUNTER, force=[
+def test_what_lies_outside_the_zone(catalog, arena):
+    f = parts.check_force(catalog, arena, "a", force_of(design(armour={}), force=[
         {"design": "Hunter", "at": [800, 500]}, {"design": "Hunter", "at": "hill"},
         {"design": "Hunter", "at": "nowhere"}, {"design": "Hunter", "at": [1, 2, 3]}]))
-    assert len(f.machines) == 4 and all(m["x"] <= 340 for m in f.machines)
+    assert len(f.machines) == 4 and all(m["x"] <= 240 for m in f.machines)
     assert [r["path"] for r in f.rejections] == [f"force[{i}].at" for i in range(4)]
+    first = f.machines[0]                               # as near as it may go to where it was sent
+    assert first["x"] > 200 and abs(first["y"] - 500) < 40
     assert "zone" in f.rejections[0]["reason"] and "place" in f.rejections[2]["reason"]
 
 
 def test_budget_and_count_drop_from_the_end(catalog, arena):
-    raw = force_of(HUNTER, force=[{"design": "Hunter"}] * 6)          # 6 x 204 > 1000
+    raw = force_of(HUNTER, force=[{"design": "Hunter"}] * 6)          # 6 x 251 > 1000
     f = parts.check_force(catalog, arena, "a", raw)
-    assert len(f.machines) == 4 and f.rejections[0]["path"] == "force[4]"
+    assert len(f.machines) == 3 and f.rejections[0]["path"] == "force[3]"
     assert "budget" in f.rejections[0]["reason"]
-    raw = force_of(HEDGE, force=[{"design": "Hedge gun"}] * 11)       # 11 x 74 fits the count? no: 8
+    small = {**HEDGE, "gun": "20"}                                     # cheap enough for more than 8
+    raw = force_of(small, force=[{"design": "Hedge gun"}] * 11)
     f = parts.check_force(catalog, arena, "a", raw)
     assert len(f.machines) == 8 and "at most 8" in f.rejections[0]["reason"]
 

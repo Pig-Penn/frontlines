@@ -46,6 +46,7 @@ DESIGNS = {
     "steady": [
         _tank("Bulwark", "heavy", "e500", "wide", "large", "88", _plates((110, 60, 40), (120, 60, 45))),
         _tank("Trooper", "medium", "e300", "standard", "medium", "75l", _plates((80, 35, 25), (90, 40, 30))),
+        _tank("Runner", "light", "e100", "standard", "small", "37", _plates((25, 10, 10), (25, 10, 10))),
     ],
 }
 
@@ -62,15 +63,17 @@ class ScriptedCommander:
         y = arena.hill["y"]
         if self.name == "hunter":
             flank = _low_side(arena)
-            force = [("Hunter", [x, y + flank * (60 + 40 * i)]) for i in range(5)]
+            force = [(name, [x, y + flank * (60 + 40 * i)])
+                     for i, name in enumerate(("Hunter", "Hunter", "Hunter", "Hound", "Hound"))]
             plan = "Come round the low side of the hill together and hunt them down one by one."
         elif self.name == "steady":
             force = [("Bulwark", [x, y]), ("Trooper", [x, y + 40]), ("Trooper", [x, y - 40]),
-                     ("Trooper", [x - 40 * ahead, y])]
+                     ("Runner", [x - 40 * ahead, y])]
             plan = "Keep together, take the hill, and let them come."
         else:
             force = [("Hedge gun", spot) for spot in _gun_spots(catalog, arena, side, 4)]
-            force += [("Striker", [x - 80 * ahead, y + dy]) for dy in (90, 0, -90)]
+            force += [(name, [x - 80 * ahead, y + dy])
+                      for name, dy in (("Striker", 60), ("Striker", -60))]
             plan = "Hidden guns watch the hill; the tanks strike when the enemy shows himself."
         return {"designs": DESIGNS[self.name], "plan": plan,
                 "force": [{"design": name, "at": [round(at[0], 1), round(at[1], 1)]} for name, at in force]}

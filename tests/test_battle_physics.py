@@ -46,7 +46,7 @@ TANKS = ("light", "medium", "heavy")
 def make_arena(ground=lambda x, y: 0.0, houses=()):
     heights = [[float(ground(i * 8.0, j * 8.0)) for i in range(129)] for j in range(129)]
     return Arena(0, "test", 1024.0, 8.0, 129, heights, [], [], list(houses), {},
-                 {"a": [0.0, 340.0], "b": [684.0, 1024.0]}, [])
+                 {"a": [0.0, 240.0], "b": [784.0, 1024.0]}, [])
 
 
 FLAT = make_arena()

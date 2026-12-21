@@ -10,7 +10,7 @@ import copy
 from ..model import rng_for
 from . import crew, damage, physics, sight
 from .maths import length2
-from .model import DT, SIDES, TICKS_PER_S, Bump, Force, Machine, RoundResult, View, World
+from .model import DT, FIGHTING, SIDES, TICKS_PER_S, Bump, Force, Machine, RoundResult, View, World
 
 FRAME_TICKS = 6
 
@@ -115,6 +115,19 @@ def strength(world: World, side: str) -> int:
     return total
 
 
+def _stronger(world: World, left: dict) -> str | None:
+    if abs(left["a"] - left["b"]) <= world.catalog["end"]["draw_share"] * world.catalog["budget"]:
+        return None
+    return "a" if left["a"] > left["b"] else "b"
+
+
+def _stand_off(world: World, quiet: float) -> bool:
+    """Nothing left that can drive, and nobody has fired for a while."""
+    machines = world.machines.values()
+    return not any(m.status == FIGHTING and damage.can_move(m) and m.crew["driver"] != "lost" for m in machines) \
+        and world.t - max(0.0, *(m.fired_at for m in machines)) >= quiet
+
+
 def _outcome(world: World, number: int) -> dict | None:
     rule = world.catalog["end"]
     left = {side: strength(world, side) for side in SIDES}
@@ -125,9 +138,9 @@ def _outcome(world: World, number: int) -> dict | None:
     elif world.hill["side"] is not None and world.hill["clock"] >= rule["hill_s"]:
         how, winner = "hill", world.hill["side"]
     elif world.tick >= rule["rounds"] * rule["round_s"] * TICKS_PER_S:
-        how = "time"
-        if abs(left["a"] - left["b"]) > rule["draw_share"] * world.catalog["budget"]:
-            winner = "a" if left["a"] > left["b"] else "b"
+        how, winner = "time", _stronger(world, left)
+    elif _stand_off(world, rule["quiet_s"]):
+        how, winner = "stalemate", _stronger(world, left)
     else:
         return None
     return {"type": how, "winner": winner, "turn": number, "t": round(world.t, 3), "left": left}

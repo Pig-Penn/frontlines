@@ -71,8 +71,9 @@ most 16 rounds.
 - 1 to 4 designs; names are 1 to 24 characters and unique in the list,
   ignoring case. 1 to 8 machines whose costs together fit the budget.
 - `at` is a place id or name, `[x, y]`, or `"start"` (the default). It must
-  lie in the side's own zone (section 4); a machine asking for anything else is
-  kept, put on the start line, and told so in a rejection.
+  lie in the side's own zone (section 4). A machine sent outside it goes as near
+  as the zone allows, and one sent nowhere that makes sense to the start line;
+  either way a rejection says so and the machine is kept.
 - A machine that would overlap another, a house, or ground steeper than a
   machine can stand on is moved to the nearest free spot. Machines ids are
   `a1`, `a2`... and `b1`, `b2`... in force order.
@@ -120,7 +121,7 @@ height continues, and machines are kept in by a soft wall.
   "trees": [[301.5, 702.1, 7.5]],
   "houses": [{"id": "h1", "name": "Mill", "x": 500.0, "y": 420.0, "w": 12.0, "d": 9.0, "h": 7.0, "heading": 0.4}],
   "hill": {"id": "hill", "name": "Orn Hill", "x": 512.0, "y": 512.0, "r": 60.0},
-  "zones": {"a": [0.0, 340.0], "b": [684.0, 1024.0]},
+  "zones": {"a": [0.0, 240.0], "b": [784.0, 1024.0]},
   "places": [{"id": "hill", "name": "Orn Hill", "x": 512.0, "y": 512.0, "kind": "hill"}]
 }
 ```
@@ -437,5 +438,7 @@ Checked once a second, in this order:
    or an enemy comes on.
 3. After 16 rounds: the side whose fighting machines cost more wins (`time`);
    within 5% of the budget it is a draw.
+4. Nothing on either side can drive any more and nobody has fired for
+   `end.quiet_s`: decided the same way (`stalemate`).
 
 `outcome` is `{"type", "winner", "turn", "t", "left": {"a": cost, "b": cost}}`.

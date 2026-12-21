@@ -41,7 +41,7 @@ def test_shape(arenas):
         assert (a.size, a.cell, a.n) == (1024.0, 8.0, 129) and a.seed == seed
         assert len(a.heights) == 129 and all(len(row) == 129 for row in a.heights)
         assert all(v == round(v, 2) and v >= 0 for row in a.heights for v in row)
-        assert a.zones == {"a": [0.0, 340.0], "b": [684.0, 1024.0]}
+        assert a.zones == {"a": [0.0, 240.0], "b": [784.0, 1024.0]}
         assert 4 <= len(a.woods) <= 7 and 3 <= len(a.houses) <= 7
         assert 8 <= len(a.places) <= 14 and a.name
 

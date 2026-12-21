@@ -27,7 +27,7 @@ def field(houses=(), woods=()):
     houses = [{"x": x, "y": y, "w": 14.0, "d": 10.0, "h": 6.0, "heading": 0.0} for x, y in houses]
     return Arena(1, "Flat", 1024.0, 8.0, 129, [[0.0] * 129 for _ in range(129)], list(woods), [], houses,
                  {"id": "hill", "name": "Hill", "x": 512.0, "y": 512.0, "r": 60.0},
-                 {"a": [0.0, 340.0], "b": [684.0, 1024.0]}, [])
+                 {"a": [0.0, 240.0], "b": [784.0, 1024.0]}, [])
 
 
 def make_world(a=(), b=(), arena=None, seed=1):
@@ -231,12 +231,12 @@ def first_shots(far, seeds, move=False, count=3):
 
 
 def test_hit_rates():
-    near, far = first_shots(200, 12, count=1), first_shots(600, 25)
+    near, far = first_shots(200, 12, count=1), first_shots(430, 25)
     assert near[0] >= 0.75
-    assert 0.3 <= far[0] <= 0.9
+    assert 0.3 <= far[0] <= near[0]
     assert far[2] > far[0] - 0.05                       # it ranges in
-    moving = first_shots(600, 20, move=True, count=1)
-    assert moving[0] <= 0.7
+    moving = first_shots(430, 20, move=True, count=1)
+    assert moving[0] < near[0]
 
 
 def test_loading():
@@ -302,7 +302,7 @@ def test_chooses_a_round_and_a_target():
 
 
 def test_attack_stops_to_shoot():
-    world = make_world([(TANK, 100, 500, 0.0)], [(TANK, 700, 500, 1.5)])
+    world = make_world([(TANK, 100, 500, 0.0)], [(TANK, 500, 500, 1.5)])
     order(world, "a1", "attack", target="b1")
     speeds = []
     run(world, 60, lambda w, e: len(speeds) >= 3,

@@ -13,6 +13,7 @@ that runs and is fun to watch matters more than polish.
 | File formats, turn resolution, pinned Python interfaces | `docs/contracts.md` |
 | How work is run: delegation, model and effort per kind of work, owner checkpoints, notes on this machine | `docs/coordinator.md` |
 | The phase in progress | `docs/phase<N>-plan.md` |
+| Battle mode: plan and findings; formats, rules and interfaces | `docs/battle-plan.md`; `docs/battle-contracts.md` |
 
 This file does not restate them. For the current phase, read the Status
 section of `Project Brainstormings.md`. When you delegate, take the model and
@@ -51,8 +52,11 @@ empty (a session older than that file), write the path out instead.
 # A free game on local models (Ollama must be running)
 & $env:FRONTLINES_PY -m frontlines run --seed 42 --a ollama:qwen3.5:9b --b ollama:qwen3.5:9b --turns 15
 
+# A free battle between scripted commanders (hunter, ambusher, steady; --rounds up to 16)
+& $env:FRONTLINES_PY -m frontlines battle --seed 42 --a scripted:hunter --b scripted:ambusher
+
 & $env:FRONTLINES_PY -m frontlines view                  # viewer at http://127.0.0.1:8765
-& $env:FRONTLINES_PY -m frontlines --help                # run, resume, mapgen, view
+& $env:FRONTLINES_PY -m frontlines --help                # run, resume, mapgen, view, battle
 ```
 
 - In Git Bash the same commands start with `"$FRONTLINES_PY"`.
@@ -86,11 +90,15 @@ frontlines/            Python package, run as `python -m frontlines`
   engine/              turn resolution: resolve.py, naval_phase.py, movement.py, combat.py
   leaders/             base.py (interface), scripted.py, claude.py, local.py (Ollama),
                        tools.py (the memory tools and ToolSession, phase 3)
+  battle/              battle mode, a separate game (docs/battle-contracts.md): maths.py (exact arithmetic),
+                       model.py, parts.py (designs), arena.py, physics.py, damage.py, sight.py, route.py,
+                       crew.py (drivers and gunners), orders.py, sim.py (rounds), commanders.py, runner.py
   runner.py            creates a run and plays it turn by turn
   storage.py           reads and writes the files of a run
   server.py            read-only local HTTP server for the viewer
   cli.py               the command line
-  data/                catalog.json (units, terrain, tuning), prices.json (Claude prices)
+  data/                catalog.json (units, terrain, tuning), prices.json (Claude prices),
+                       battle.json (battle mode's parts and tuning)
 viewer/                browser viewer: plain ES modules, no build step, no packages
 tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py
 tools/naval/           naval playtest tooling: arms, metrics, batch runs, baseline (see its README)

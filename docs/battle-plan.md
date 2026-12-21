@@ -179,6 +179,23 @@ the length of `plan` in the schema, and say how much budget is unspent (forces
 cost 347 to 956 of 1,000). It also sends engines and side armour with a fixed
 gun, which are now ignored, and lists one design several times.
 
+**Balance and length of scripted battles** (2026-12-21, 504 battles, all nine
+pairings of the three scripted commanders):
+
+- Ends: destroyed 362, hill 108, stand-off 29, time 5. Sides 256 to 239, and
+  285 to 260 over 600 mirrored battles on arenas also played turned round.
+  Wins against the other two styles: ambusher 58%, steady 47%, hunter 42%.
+- Half the battles are over by round 5. The fight itself is short with four or
+  five tanks a side; softer damage hardly changed that (six settings tried).
+  Starting further apart (zones 240 m deep, not 340) and seeing less far (500 m,
+  not 750) moved the first shot from about 13 to 35 seconds and gives time to
+  manoeuvre.
+- A tank takes about two penetrating hits. Hits that go through: 50 to 60%.
+- Fixed guns were too good at their first price (the ambusher won 79%), so they
+  cost 45 more and are easier to see. Armour was nearly free, so it costs twice
+  as much.
+- A battle takes 2.8 seconds to simulate, 8 at most.
+
 ## 4. Checks
 
 - **The same everywhere:** one battle's files are byte-identical on Windows and

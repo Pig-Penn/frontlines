@@ -19,7 +19,7 @@ from .model import Arena
 SIZE = 1024.0
 CELL = 8.0
 N = 129
-ZONE = 340.0
+ZONE = 240.0
 MAX_SLOPE = 0.45
 HILL_RISE = 6.0
 ROUTE_GAP = 0.15
