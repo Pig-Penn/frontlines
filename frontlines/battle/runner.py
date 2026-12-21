@@ -1,0 +1,240 @@
+"""Playing a battle and saving it (battle contracts sections 8, 9 and 10).
+
+``run_battle`` is the whole of it: build the commanders, ``create_battle``
+(the battlefield, both forces and the files that never change), then
+``play_battle`` (rounds until the battle ends, a file each).
+
+- **Played from its files.** Every round starts from what a reader of the files
+  would get: ``play_battle`` begins with ``load_world``, and after each round the
+  world takes its state back from JSON. So a battle taken up again from any
+  round goes on exactly as one played straight through, dict order included
+  (the files have sorted keys).
+- ``run.json`` is written last when a battle is created and after each round's
+  file, so a viewer that follows it never looks for a file that is not there.
+- ``created`` in ``run.json`` is the only value that comes from a clock.
+- A battle stopped by Ctrl+C or an error gets ``status`` ``aborted`` and an
+  ``abort_reason``, and the exception goes on up. ``play_battle`` on such a run
+  goes on from its last round.
+- Both commanders see the same moment: neither's orders are applied before the
+  other has been asked.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from dataclasses import asdict, fields
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable
+
+from ..runner import json_safe
+from ..storage import MANIFEST_NAME, atomic_write_json, read_json
+from . import parts
+from .arena import generate_arena
+from .model import SIDES, Arena, Force, Spec, World
+
+RUN_FORMAT = "frontlines-battle-run"
+ARENA_FORMAT = "frontlines-battle-arena"
+PARTS_FORMAT = "frontlines-battle-parts"
+FORCES_FORMAT = "frontlines-battle-forces"
+ROUND_FORMAT = "frontlines-battle-round"
+VERSION = 1
+
+STRATEGIES = ("hunter", "ambusher", "steady")
+NATIONS = {"a": ("Red", "#b5483a"), "b": ("Blue", "#3a6ea5")}
+
+
+def round_path(run_dir: Path, number: int) -> Path:
+    return Path(run_dir) / "rounds" / f"round_{number:04d}.json"
+
+
+def _read(path: Path, expected: str) -> dict:
+    data = read_json(path)
+    if not isinstance(data, dict) or data.get("format") != expected or data.get("version") != VERSION:
+        raise ValueError(f"{path} is not a {expected} file of version {VERSION}")
+    return data
+
+
+def _as_read(data: object) -> object:
+    """What a reader of the file gets: sorted keys, and no NaN or infinity."""
+    return json.loads(json.dumps(data, sort_keys=True, ensure_ascii=False, allow_nan=False))
+
+
+# -- the forces, to and from their file ----------------------------------------
+
+def _force_out(force: Force) -> dict:
+    """A side's entry in ``forces.json``. ``designs`` and ``specs`` have the same
+    names; a spec leaves out its design, which stands beside it."""
+    specs = {}
+    for name, spec in force.specs.items():
+        specs[name] = asdict(spec)
+        del specs[name]["design"]
+    return {"raw": json_safe(force.raw), "designs": {n: s.design for n, s in force.specs.items()},
+            "specs": specs, "machines": force.machines, "rejections": force.rejections,
+            "plan": force.plan}
+
+
+def _force_in(side: str, data: dict) -> Force:
+    specs = {}
+    for name, saved in data["specs"].items():
+        values = {**saved, "design": data["designs"][name], "inertia": tuple(saved["inertia"])}
+        specs[name] = Spec(**{f.name: values[f.name] for f in fields(Spec)})
+    return Force(side=side, specs=specs, machines=data["machines"], rejections=data["rejections"],
+                 plan=data["plan"], raw=data["raw"])
+
+
+def load_world(run_dir: Path, round_number: int) -> World:
+    """The world of a saved battle as it stood after ``round_number`` rounds; 0
+    is the start. Built from the run's own files alone, the catalog included."""
+    from .sim import new_world
+    run_dir = Path(run_dir)
+    seed = _read(run_dir / MANIFEST_NAME, RUN_FORMAT)["seed"]
+    catalog = parts.ready(_read(run_dir / "parts.json", PARTS_FORMAT))
+    arena = Arena.from_dict(_read(run_dir / "arena.json", ARENA_FORMAT))
+    saved = _read(run_dir / "forces.json", FORCES_FORMAT)
+    world = new_world(catalog, arena, {side: _force_in(side, saved[side]) for side in SIDES}, seed)
+    if round_number:
+        world.load_state(_read(round_path(run_dir, round_number), ROUND_FORMAT)["state"])
+        world.physics = {}
+    return world
+
+
+# -- creating a battle --------------------------------------------------------
+
+def make_commanders(specs: dict[str, dict]) -> dict:
+    """A commander for each side from specs as ``cli.parse_leader_spec`` makes
+    them. Raises ValueError for one that cannot play."""
+    made = {}
+    for side in SIDES:
+        spec = specs.get(side)
+        kind = spec.get("kind") if isinstance(spec, dict) else None
+        if kind in ("claude", "ollama"):
+            raise ValueError(f"{kind} commanders cannot play battles yet; use scripted: with one of "
+                             f"{', '.join(STRATEGIES)}")
+        if kind != "scripted":
+            raise ValueError(f"no usable commander given for side {side}")
+        if spec.get("strategy") not in STRATEGIES:
+            raise ValueError(f"unknown scripted commander {spec.get('strategy')!r}; choose one of "
+                             f"{', '.join(STRATEGIES)}")
+        from .commanders import ScriptedCommander
+        made[side] = ScriptedCommander(spec["strategy"])
+    return made
+
+
+def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict],
+                  commanders: dict, rounds: int | None = None) -> Path:
+    """Draw the battlefield, let both commanders build, and write everything but
+    the rounds. Returns the run's directory. ``rounds`` makes the battle shorter
+    than the catalog's limit. Raises ValueError for an unusable run id or number
+    of rounds and FileExistsError if the run exists, before writing anything."""
+    if (not isinstance(run_id, str) or not run_id or run_id in (".", "..")
+            or any(char in run_id for char in '/\\:')):
+        raise ValueError(f"not a usable run id: {run_id!r}")
+    run_dir = Path(runs_root) / run_id
+    if (run_dir / MANIFEST_NAME).exists():
+        raise FileExistsError(f"a run already exists at {run_dir}")
+
+    # parts.json is the raw battle.json, with its angles in degrees as people wrote
+    # them, not the loaded catalog, whose angles are in radians.
+    raw_catalog = read_json(parts.DATA)
+    end = raw_catalog["end"]
+    if rounds is not None:
+        if isinstance(rounds, bool) or not isinstance(rounds, int) or not 1 <= rounds <= end["rounds"]:
+            raise ValueError(f"a battle has 1 to {end['rounds']} rounds, not {rounds}")
+        end["rounds"] = rounds      # the simulation ends the battle by this number
+    catalog = parts.ready(copy.deepcopy(raw_catalog))
+    arena = generate_arena(seed)
+    forces = {side: parts.check_force(catalog, arena, side, commanders[side].build(catalog, arena, side))
+              for side in SIDES}
+
+    manifest = {
+        "format": RUN_FORMAT, "version": VERSION, "mode": "battle", "run_id": run_id, "seed": seed,
+        "status": "running", "abort_reason": None,
+        "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "latest_turn": 0,
+        "settings": {"max_turns": end["rounds"], "round_s": end["round_s"],
+                     "budget": raw_catalog["budget"]},
+        "nations": [{"id": side, "name": NATIONS[side][0], "color": NATIONS[side][1],
+                     "leader": json_safe(specs[side])} for side in SIDES],
+        "outcome": None,
+    }
+    saved = _as_read({"format": FORCES_FORMAT, "version": VERSION,
+                      **{side: _force_out(forces[side]) for side in SIDES}})
+    (run_dir / "rounds").mkdir(parents=True, exist_ok=True)
+    atomic_write_json(run_dir / "arena.json", arena.to_dict(), compact=True)
+    atomic_write_json(run_dir / "parts.json", raw_catalog)
+    atomic_write_json(run_dir / "forces.json", saved)
+    atomic_write_json(run_dir / MANIFEST_NAME, manifest)
+    return run_dir
+
+
+# -- playing it ---------------------------------------------------------------
+
+def _play_round(world: World, commanders: dict) -> dict:
+    """Ask both commanders, play one round, and return the round's file."""
+    from .orders import check_orders
+    from .sim import play_round, view_of
+    number = world.round + 1
+    raw = {side: json_safe(commanders[side].command(view_of(world, side))) for side in SIDES}
+    orders, accepted = {}, {}
+    for side in SIDES:
+        accepted[side], rejections = check_orders(world, side, raw[side])
+        plan = raw[side].get("plan") if isinstance(raw[side], dict) else None
+        orders[side] = {"raw": raw[side], "accepted": copy.deepcopy(accepted[side]),
+                        "rejections": rejections,
+                        "plan": plan.strip()[:parts.PLAN_MAX] if isinstance(plan, str) else ""}
+    result = play_round(world, accepted)
+    if result.round != number or world.round != number:
+        raise RuntimeError(f"round {number} was played as round {result.round}, "
+                           f"and the world stands at {world.round}")
+    return _as_read({"format": ROUND_FORMAT, "version": VERSION, "round": number, "orders": orders,
+                     "frames": result.frames, "events": result.events, "state": world.to_dict()})
+
+
+def play_battle(run_dir: Path, commanders: dict,
+                on_round: Callable[[dict], None] | None = None) -> dict:
+    """Play a created battle from its last saved round to the end and return the
+    manifest. ``on_round`` is called with each round file's contents once the
+    manifest names it."""
+    run_dir = Path(run_dir)
+    manifest = _read(run_dir / MANIFEST_NAME, RUN_FORMAT)
+    if manifest["status"] == "finished":
+        return manifest
+    try:
+        world = load_world(run_dir, manifest["latest_turn"])
+        if manifest["status"] != "running":
+            manifest.update(status="running", abort_reason=None)
+            atomic_write_json(run_dir / MANIFEST_NAME, manifest)
+        while manifest["status"] == "running":
+            data = _play_round(world, commanders)
+            atomic_write_json(round_path(run_dir, data["round"]), data, compact=True)
+            manifest["latest_turn"] = data["round"]
+            manifest["outcome"] = data["state"]["outcome"]
+            if manifest["outcome"] is not None or data["round"] >= manifest["settings"]["max_turns"]:
+                manifest["status"] = "finished"
+            atomic_write_json(run_dir / MANIFEST_NAME, manifest)
+            world.load_state(copy.deepcopy(data["state"]))
+            world.physics = {}
+            if on_round is not None:
+                on_round(data)
+    except BaseException as exc:
+        if manifest["status"] == "running":
+            after = f"after round {manifest['latest_turn']}"
+            manifest["status"] = "aborted"
+            manifest["abort_reason"] = f"interrupted {after}" if isinstance(exc, KeyboardInterrupt) \
+                else " ".join(f"stopped by an error {after}: {type(exc).__name__}: {exc}".split())[:300]
+            try:
+                atomic_write_json(run_dir / MANIFEST_NAME, manifest)
+            except Exception:
+                pass            # the first error is the one to report
+        raise
+    return manifest
+
+
+def run_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict],
+               on_round: Callable[[dict], None] | None = None, rounds: int | None = None) -> dict:
+    """Play a whole battle and return its manifest."""
+    commanders = make_commanders(specs)
+    run_dir = create_battle(runs_root, run_id, seed, specs, commanders, rounds)
+    return play_battle(run_dir, commanders, on_round)

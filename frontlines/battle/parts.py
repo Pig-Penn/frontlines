@@ -50,10 +50,15 @@ def _is_number(v: object) -> bool:
 
 
 def load_catalog() -> dict:
-    """The parts catalog, checked, with slopes, turret elevation and arc, and the
-    ricochet angles in radians. A fresh copy every call."""
+    """The parts catalog, ready to use. A fresh copy every call."""
     with open(DATA, encoding="utf-8") as handle:
-        cat = json.load(handle)
+        return ready(json.load(handle))
+
+
+def ready(cat: dict) -> dict:
+    """Check a catalog as written in ``battle.json`` (or a battle's own
+    ``parts.json``) and turn its slopes, turret elevation and arc, and ricochet
+    angles into radians, in place."""
     if not isinstance(cat, dict):
         raise _bad("", "is not an object")
     for key in _TOP + tuple(_NUMBERS):

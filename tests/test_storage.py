@@ -78,6 +78,15 @@ def test_atomic_write_json_exact_bytes(tmp_path):
     assert path.read_bytes() == expected.encode("utf-8")
 
 
+def test_atomic_write_json_compact(tmp_path):
+    path = tmp_path / "out.json"
+    data = {"b": [1, 2.5, None], "a": {"name": "Köln, ok: yes", "x": []}}
+    atomic_write_json(path, data, compact=True)
+    assert path.read_bytes() == \
+        '{"a":{"name":"Köln, ok: yes","x":[]},"b":[1,2.5,null]}\n'.encode("utf-8")
+    assert read_json(path) == data
+
+
 def test_atomic_write_json_is_lf_only_and_byte_stable(tmp_path):
     state = sample_state()
     data = make_turn_file(state, None)

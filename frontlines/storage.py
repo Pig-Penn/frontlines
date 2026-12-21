@@ -36,15 +36,17 @@ _REPLACE_ATTEMPTS = 10
 _REPLACE_WAIT_S = 0.05
 
 
-def atomic_write_json(path: Path, data: dict) -> None:
+def atomic_write_json(path: Path, data: dict, compact: bool = False) -> None:
     """Write ``data`` as JSON so that a reader never sees a half-written file.
 
     The text is the same on every platform: one-space indent, sorted keys,
     UTF-8, LF line ends, one trailing newline. It goes to a temp file in the
-    same directory, which is then renamed over ``path``.
+    same directory, which is then renamed over ``path``. ``compact`` leaves out
+    the indent and every space between values, for files of many numbers.
     """
     path = Path(path)
-    text = json.dumps(data, indent=1, sort_keys=True, ensure_ascii=False) + "\n"
+    layout = {"separators": (",", ":")} if compact else {"indent": 1}
+    text = json.dumps(data, sort_keys=True, ensure_ascii=False, **layout) + "\n"
     temp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         with open(temp, "w", encoding="utf-8", newline="\n") as handle:

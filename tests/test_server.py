@@ -171,3 +171,21 @@ def test_api_runs_survives_any_bad_run(env):
     assert [r["run_id"] for r in data] == ["fine-but-odd", "sample_run"]
     assert data[0]["nations"] == [{"id": "a", "name": None, "color": None, "leader": None}]
     assert list_runs(runs) == data
+
+
+def test_api_runs_lists_a_battle(env, monkeypatch):
+    from frontlines.battle import runner
+    from test_battle_runner import SPECS, install_fakes
+    install_fakes(monkeypatch)
+    srv, runs, _ = env
+    runner.run_battle(runs, "fight", 42, SPECS, rounds=2)
+    listed = {r["run_id"]: r for r in json.loads(get(srv, "/api/runs")[2])}
+    assert set(listed) == {"sample_run", "fight"}
+    battle = listed["fight"]
+    assert battle["status"] == "finished"
+    assert (battle["latest_turn"], battle["max_turns"]) == (2, 2)
+    assert [(n["id"], n["name"]) for n in battle["nations"]] == [("a", "Red"), ("b", "Blue")]
+    assert battle["outcome"]["winner"] == "a" and battle["outcome"]["turn"] == 2
+    # The war viewer asks for map.json next; it must get an error, not a page.
+    assert get(srv, "/runs/fight/run.json")[0] == 200
+    assert get(srv, "/runs/fight/map.json")[0] == 404

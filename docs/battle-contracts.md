@@ -348,12 +348,16 @@ class ScriptedCommander:                            # hunter, ambusher, steady
     def command(self, view: View) -> dict: ...
 
 # runner.py
-def run_battle(runs_root, run_id, seed, specs: dict[str, dict], on_round=None) -> dict: ...  # the manifest
+def run_battle(runs_root, run_id, seed, specs: dict[str, dict], on_round=None, rounds=None) -> dict: ...  # the manifest
+def load_world(run_dir, round_number: int) -> World: ...    # as it stood after that round; 0 is the start
 ```
 
 `World.to_dict()` holds everything needed to go on: a battle loaded from any
 round's `state` and played on gives the same files as one played straight
-through.
+through. The runner makes sure of it by taking the state back from JSON after
+every round and emptying `World.physics`. `play_round` raises `world.round`,
+gets only the round's accepted orders (`{"a": {unit: order}, "b": {...}}`; others
+stand), and takes the round limit from the catalog's `end.rounds`.
 
 ### 8.1 Order within a tick
 
@@ -371,11 +375,14 @@ spaces); rounds and arenas use it. Other callers write what they did before.
   `"mode": "battle"`, `run_id`, `seed`, `status`, `created`, `latest_turn`
   (the last round), `settings` (`max_turns`, `round_s`, `budget`), `nations`
   (`id` "a" or "b", `name`, `color`, `leader`), `outcome`. These names let the
-  war viewer's list show it. The war's `resume` refuses it with one line.
-- `arena.json`, `parts.json` (the catalog used), `forces.json` (per side: raw
-  build, designs, specs, machines, rejections, plan).
+  war viewer's list show it. `status` is `running`, `finished` or `aborted`
+  (with `abort_reason`). The war's `resume` refuses it with one line.
+- `arena.json`; `parts.json`, the catalog used, in degrees like `battle.json`,
+  with the battle's own round limit; `forces.json`, format
+  "frontlines-battle-forces", with under `a` and `b`: `raw` build, `designs`,
+  `specs` (as built, in radians), `machines`, `rejections`, `plan`.
 - `rounds/round_NNNN.json`, from 1: `format` "frontlines-battle-round",
-  `version`, `round`, `orders` (raw, accepted, rejections, plan per side),
+  `version`, `round`, `orders` (per side `raw`, `accepted`, `rejections`, `plan`),
   `frames`, `events`, `state`.
 
 **Frames:** `{"t0", "dt": 0.1, "ids": [...], "poses": [[...]]}`: per frame one

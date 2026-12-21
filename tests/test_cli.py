@@ -1216,3 +1216,90 @@ def test_help_mentions_no_economy(capsys):
         assert main([command, "--help"]) == 0
         out, _ = capsys.readouterr()
         assert "--no-economy" in out and out.isascii()
+
+
+# ---------------------------------------------------------------------------
+# battle (docs/battle-contracts.md; the runner itself: test_battle_runner.py)
+# ---------------------------------------------------------------------------
+
+@pytest.fixture()
+def fake_battle(monkeypatch):
+    from test_battle_runner import install_fakes
+    install_fakes(monkeypatch)
+
+
+def battle_args(runs: Path, *extra: str, a: str = "scripted:hunter",
+                b: str = "scripted:ambusher") -> list[str]:
+    return ["battle", "--seed", "42", "--a", a, "--b", b, "--runs-dir", str(runs), *extra]
+
+
+def test_battle_plays_and_reports(tmp_path, capsys, fake_battle):
+    assert main(battle_args(tmp_path, "--rounds", "3")) == 0
+    out, err = capsys.readouterr()
+    assert err == "" and out.isascii()
+    run = tmp_path / "battle-seed42-hunter-vs-ambusher"
+    assert read_json(run / "run.json")["settings"]["max_turns"] == 3
+    lines = out.splitlines()
+    assert "scripted:hunter, 3 machines" in lines[0] and "up to 3 rounds" in lines[0]
+    assert read_json(run / "arena.json")["name"] in lines[0]
+    rounds = [line for line in lines if line.startswith("round ")]
+    assert rounds == [
+        "round  1  0:30 | fighting a 3 b 3 | lost: none | hill: a for 12s",
+        "round  2  1:00 | fighting a 3 b 2 | lost: b1 destroyed by a1 | hill: a for 12s",
+        "round  3  1:30 | fighting a 3 b 2 | lost: none | hill: a for 12s"]
+    assert "Outcome: Red (a) won in round 3 (1:30): time ran out and it had more left" in lines
+    assert "Left fighting, by cost: a 500, b 300" in lines
+
+    # The name is taken now, so the next battle gets a number.
+    assert main(battle_args(tmp_path, "--rounds", "1")) == 0
+    assert (tmp_path / "battle-seed42-hunter-vs-ambusher-2" / "run.json").is_file()
+
+
+@pytest.mark.parametrize("extra, expected", [
+    ({"a": "claude:claude-haiku-5-5"}, "claude commanders cannot play battles yet"),
+    ({"b": "ollama:qwen3.5:9b"}, "ollama commanders cannot play battles yet"),
+    ({"a": "scripted:aggressor"}, "hunter, ambusher, steady"),
+    ({"a": "hunter"}, "not a leader spec"),
+    (["--rounds", "0"], "1 to 16 rounds"),
+    (["--rounds", "17"], "1 to 16 rounds"),
+    (["--run-id", "../x"], "run id"),
+])
+def test_battle_mistakes(tmp_path, capsys, fake_battle, extra, expected):
+    args = battle_args(tmp_path, **extra) if isinstance(extra, dict) else battle_args(tmp_path, *extra)
+    assert main(args) == 1
+    assert expected in one_line_error(capsys)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_battle_refuses_a_run_id_that_exists(tmp_path, capsys, fake_battle):
+    args = battle_args(tmp_path, "--rounds", "1", "--run-id", "mine")
+    assert main(args) == 0
+    capsys.readouterr()
+    assert main(args) == 1
+    assert "'mine' already exists" in one_line_error(capsys)
+
+
+def test_ctrl_c_during_a_battle(tmp_path, capsys, fake_battle, monkeypatch):
+    from frontlines.battle import runner as battles
+    real = battles.play_battle
+
+    def interrupted(run_dir, commanders, on_round=None):
+        def stop(data):
+            on_round(data)
+            raise KeyboardInterrupt
+        return real(run_dir, commanders, stop)
+
+    monkeypatch.setattr(battles, "play_battle", interrupted)
+    assert main(battle_args(tmp_path, "--run-id", "cut")) == 130
+    out, err = capsys.readouterr()
+    assert "Interrupted" in err and "aborted after round 1, no result" in out
+    assert read_json(tmp_path / "cut" / "run.json")["status"] == "aborted"
+
+
+def test_resume_refuses_a_battle(tmp_path, capsys, fake_battle):
+    assert main(battle_args(tmp_path, "--rounds", "1", "--run-id", "fight")) == 0
+    capsys.readouterr()
+    before = (tmp_path / "fight" / "run.json").read_bytes()
+    assert main(["resume", "fight", "--runs-dir", str(tmp_path)]) == 1
+    assert "is a battle" in one_line_error(capsys)
+    assert (tmp_path / "fight" / "run.json").read_bytes() == before

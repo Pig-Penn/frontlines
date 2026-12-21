@@ -4,6 +4,7 @@
     resume  continue a part-played or aborted game
     mapgen  write a generated map to a file
     view    serve the browser viewer
+    battle  play a battle of a few built machines (docs/battle-contracts.md)
 
 Leader specs are ``scripted:<strategy>``, ``claude:<model id>``,
 ``claude:<model id>@<effort>``, ``ollama:<model>`` or ``ollama:<model>@<think>``
@@ -100,6 +101,10 @@ exactly when the economy and tech are, unless ``--no-designs`` is given (so
 line printed names "no designs" directly after "no peace" when the flag was
 given. ``resume`` reads the setting from the manifest: a stage A run resumes
 with designs off.
+
+``battle`` is the other mode: ``--a`` and ``--b`` take scripted commanders only
+for now, ``--rounds`` shortens the battle, and a line is printed per round.
+``resume`` continues wars and refuses a battle.
 """
 
 from __future__ import annotations
@@ -345,8 +350,8 @@ def _label(spec: dict) -> str:
     return label or re.sub(r"[^A-Za-z0-9._-]+", "-", str(spec.get("kind"))).strip("-.") or "leader"
 
 
-def _default_run_ids(seed: int, spec_a: dict, spec_b: dict):
-    base = f"seed{seed}-{_label(spec_a)}-vs-{_label(spec_b)}"
+def _default_run_ids(seed: int, spec_a: dict, spec_b: dict, prefix: str = ""):
+    base = f"{prefix}seed{seed}-{_label(spec_a)}-vs-{_label(spec_b)}"
     yield base
     number = 2
     while True:
@@ -769,6 +774,8 @@ def _cmd_resume(args: argparse.Namespace) -> int:
     run_dir = RunDir(runs_dir / args.run_id)
     if not run_dir.manifest_path.is_file():
         raise CliError(f"no run '{args.run_id}' in {runs_dir}")
+    if _is_battle(run_dir.manifest_path):
+        raise CliError(f"run '{args.run_id}' is a battle; resume continues only war games")
     try:
         manifest = run_dir.read_manifest()
         settings = Settings.from_dict(manifest.get("settings"))
@@ -826,6 +833,109 @@ def _cmd_resume(args: argparse.Namespace) -> int:
         _say(f"Resuming run {args.run_id} after turn {latest} "
              f"(up to {settings.max_turns} turns{fog}{memory}{economy}{supply}{limit})")
     return _play(run_dir, runs_dir, leaders, max_cost, args.quiet, generals, advisers)
+
+
+def _is_battle(manifest_path: Path) -> bool:
+    try:
+        manifest = read_json(manifest_path)
+    except (OSError, ValueError):
+        return False        # read_manifest says what is wrong with it
+    return isinstance(manifest, dict) and manifest.get("mode") == "battle"
+
+
+def _clock(seconds: float) -> str:
+    return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
+
+
+def _round_line(data: dict, lost: set[str]) -> str:
+    """One line for a battle's round: who can still fight, what was lost in it,
+    who holds the hill. ``lost`` holds the machines already reported and is
+    added to, so a wreck that burns out later is not lost twice."""
+    from .battle.model import FIGHTING, SIDES, TICKS_PER_S
+    state = data["state"]
+    left = {side: sum(1 for m in state["machines"]
+                      if m["side"] == side and m["status"] == FIGHTING) for side in SIDES}
+    news: dict[str, str] = {}
+    for event in data["events"]:
+        if event["type"] == "status" and event["status"] != FIGHTING and event["unit"] not in lost:
+            by = f" by {event['by']}" if event.get("by") else ""
+            news[event["unit"]] = f"{event['unit']} {event['status']}{by}"
+    lost.update(news)
+    hill = state["hill"]
+    return " | ".join([
+        f"round {data['round']:>2}  {_clock(state['tick'] / TICKS_PER_S):>4}",
+        "fighting " + " ".join(f"{side} {left[side]}" for side in SIDES),
+        "lost: " + (", ".join(news.values()) or "none"),
+        "hill: " + (f"{hill['side']} for {hill['clock']:.0f}s" if hill["side"] else "nobody")])
+
+
+def _battle_outcome(manifest: dict) -> str:
+    outcome, played = manifest["outcome"], manifest["latest_turn"]
+    if outcome is None:
+        return f"{manifest['status']} after round {played}, no result"
+    names = {n["id"]: f"{n['name']} ({n['id']})" for n in manifest["nations"]}
+    when = f"in round {outcome['turn']} ({_clock(outcome['t'])})"
+    winner, kind = outcome["winner"], outcome["type"]
+    if winner is None:
+        why = {"destroyed": "neither side has a machine left that can fight",
+               "time": "time ran out with the sides about even"}.get(kind, kind)
+        return f"draw {when}: {why}"
+    why = {"destroyed": "the enemy has no machine left that can fight",
+           "hill": "it held the hill alone",
+           "time": "time ran out and it had more left"}.get(kind, kind)
+    return f"{names[winner]} won {when}: {why}"
+
+
+def _cmd_battle(args: argparse.Namespace) -> int:
+    from .battle import runner as battles
+    specs = {"a": parse_leader_spec(args.a), "b": parse_leader_spec(args.b)}
+    if args.run_id is not None:
+        _check_run_id(args.run_id)
+    runs_dir = Path(args.runs_dir)
+    if args.run_id is not None:
+        run_id = args.run_id
+    else:
+        run_id = next(name for name in _default_run_ids(args.seed, specs["a"], specs["b"], "battle-")
+                      if not (runs_dir / name).exists())
+    try:
+        commanders = battles.make_commanders(specs)
+        run_dir = battles.create_battle(runs_dir, run_id, args.seed, specs, commanders, args.rounds)
+    except FileExistsError:
+        raise CliError(f"run '{run_id}' already exists in {runs_dir}; "
+                       f"choose another --run-id") from None
+    except ValueError as exc:
+        raise CliError(f"cannot start the battle: {exc}") from None
+    except OSError as exc:
+        raise CliError(f"cannot create the run in {runs_dir}: {exc.strerror or exc}") from None
+
+    manifest = read_json(run_dir / "run.json")
+    forces = read_json(run_dir / "forces.json")
+    sides = []
+    for nation in manifest["nations"]:
+        count = len(forces[nation["id"]]["machines"])
+        sides.append(f"{nation['name']} ({_spec_text(nation['leader'])}, {_count(count, 'machine')})")
+    _say(f"Battle {run_id}: {' vs '.join(sides)} at {read_json(run_dir / 'arena.json')['name']}, "
+         f"up to {_count(manifest['settings']['max_turns'], 'round')}")
+
+    lost: set[str] = set()
+    started = time.monotonic()
+    interrupted = False
+    try:
+        manifest = battles.play_battle(run_dir, commanders,
+                                       on_round=lambda data: _say(_round_line(data, lost)))
+    except KeyboardInterrupt:
+        interrupted = True
+        _complain("")
+        _complain("Interrupted: the run is marked aborted.")
+        manifest = read_json(run_dir / "run.json")
+    _say("")
+    _say(f"Outcome: {_battle_outcome(manifest)}")
+    left = (manifest["outcome"] or {}).get("left")
+    if left:
+        _say("Left fighting, by cost: " + ", ".join(f"{side} {left[side]}" for side in sorted(left)))
+    _say(f"Rounds played: {manifest['latest_turn']} ({time.monotonic() - started:.1f}s)")
+    _say(f"Run: {run_dir}")
+    return 130 if interrupted else 0
 
 
 def _cmd_mapgen(args: argparse.Namespace) -> int:
@@ -985,6 +1095,23 @@ def build_parser() -> argparse.ArgumentParser:
     view.add_argument("--port", type=int, default=8765)
     view.add_argument("--runs-dir", default="runs", metavar="DIR")
     view.set_defaults(handler=_cmd_view)
+
+    battle = commands.add_parser(
+        "battle", help="play a battle of a few built machines",
+        description="Play a battle: each commander builds a few machines from parts, then "
+                    "gives orders every 30 seconds while the physics plays out.")
+    battle.add_argument("--seed", type=int, required=True,
+                        help="seed for the battlefield and the shooting")
+    battle.add_argument("--a", required=True, metavar="SPEC",
+                        help="commander of the west side: scripted:hunter, scripted:ambusher or "
+                             "scripted:steady")
+    battle.add_argument("--b", required=True, metavar="SPEC", help="commander of the east side")
+    battle.add_argument("--rounds", type=int, default=None,
+                        help="most rounds of 30 seconds, up to 16 (default 16)")
+    battle.add_argument("--run-id", metavar="NAME", help="name of the run directory")
+    battle.add_argument("--runs-dir", default="runs", metavar="DIR",
+                        help="where runs are kept (default runs)")
+    battle.set_defaults(handler=_cmd_battle)
     return parser
 
 
