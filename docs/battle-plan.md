@@ -1,9 +1,9 @@
 # Battle mode plan
 
-Status: **waiting for the owner's approval.** The owner asked for it on
-2026-12-21: commanders build individual modelled machines, order them around,
-and the machines fight and take realistic damage, with good physics. No code
-is written yet.
+Status: **approved** by the owner on 2026-12-21, with all ten defaults. Stage A
+is being built. The owner's wish: commanders build individual modelled
+machines, order them around, and the machines fight and take realistic damage,
+with good physics.
 
 A second way to play, beside the war game: one battlefield, a few machines a
 side, watched in 3D. A commander first builds its force from parts, then gives
@@ -162,6 +162,22 @@ and Claude, fog in the viewer, and a local model battle as the demo.
 **Later, each with its own plan:** cars and wheels; planes, which need a
 flight model and anti-air guns; infantry; larger battles; and fighting the war
 game's battles this way.
+
+### 3.1 Findings so far
+
+**Can `qwen3.5:9b` build? Yes, with help** (2026-12-21, thinking off, six
+forces per wording, 20 to 45 seconds for most replies):
+
+| Rules text | Legal at once | Legal after one correction |
+|---|---|---|
+| Sizes given as numbers ("ring up to 2") | 0 of 6 | 3 of 6 |
+| Each hull lists the turrets and engines that fit it, each turret its guns | 3 of 6 | 5 of 6 |
+
+The sixth reply ran past its 2,500-token limit in the plan text. For stage C:
+list what fits by name, send the rejections back for up to two corrections, cap
+the length of `plan` in the schema, and say how much budget is unspent (forces
+cost 347 to 956 of 1,000). It also sends engines and side armour with a fixed
+gun, which are now ignored, and lists one design several times.
 
 ## 4. Checks
 
