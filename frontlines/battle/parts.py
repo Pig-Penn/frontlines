@@ -1,0 +1,547 @@
+"""Parts, designs and forces (battle contracts sections 3 and 8).
+
+``load_catalog`` reads ``data/battle.json`` and turns its degrees into radians
+once. ``make_spec`` builds one design into a ``Spec``. ``check_force`` takes
+whatever a commander sent and always returns a ``Force``, with a rejection for
+every rule that was broken; it never raises and never changes its input.
+"""
+
+from __future__ import annotations
+
+import json
+from math import ceil, floor, isfinite
+from pathlib import Path
+
+from .maths import PI, TAU, cos, length2, sin_cos
+from .model import Arena, Force, Spec
+
+DATA = Path(__file__).resolve().parent.parent / "data" / "battle.json"
+FACES = ("front", "side", "rear", "top", "bottom")
+CHOSEN = ("front", "side", "rear")
+STAND = 0.35            # the steepest ground (rise over run) a machine is put down on
+GAP = 0.5               # clear metres kept between a machine and what it is put beside
+PLAN_MAX = 300
+
+_NUMBERS = {
+    "hulls": ("mass", "max_mass", "cost", "length", "width", "height", "clearance", "hull_up",
+              "top_speed", "max_ring", "max_engine", "ammo"),
+    "engines": ("power", "mass", "size", "cost", "fire"),
+    "tracks": ("width", "mass", "grip", "rolling", "break", "cost"),
+    "turrets": ("ring", "max_calibre", "mass", "cost", "length", "width", "height", "x",
+                "traverse", "elevate", "arc", "eye"),
+    "guns": ("calibre", "mass", "cost", "length", "velocity", "shell", "pen", "drag", "reload",
+             "aim_s", "spread"),
+}
+_TOP = ("budget", "max_machines", "max_designs", "armour", "ammo_share", "suspension", "physics",
+        "ram", "track", "ricochet", "pen_spread", "spall", "hits", "fire", "crew", "sight",
+        "gunnery", "end", "default_force")
+
+
+def _radians(degrees: float) -> float:
+    return degrees * PI / 180.0
+
+
+def _bad(path: str, why: str) -> ValueError:
+    return ValueError(f"battle.json: {path} {why}")
+
+
+def _is_number(v: object) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def load_catalog() -> dict:
+    """The parts catalog, checked, with slopes, turret elevation and arc, and the
+    ricochet angles in radians. A fresh copy every call."""
+    with open(DATA, encoding="utf-8") as handle:
+        cat = json.load(handle)
+    if not isinstance(cat, dict):
+        raise _bad("", "is not an object")
+    for key in _TOP + tuple(_NUMBERS):
+        if key not in cat:
+            raise _bad(key, "is missing")
+    for section, keys in _NUMBERS.items():
+        if not isinstance(cat[section], dict) or not cat[section]:
+            raise _bad(section, "must be a table of parts")
+        for pid, part in cat[section].items():
+            if not isinstance(part, dict):
+                raise _bad(f"{section}.{pid}", "must be an object")
+            for key in keys:
+                if not _is_number(part.get(key)):
+                    raise _bad(f"{section}.{pid}.{key}", "must be a number")
+    for pid, hull in cat["hulls"].items():
+        if not isinstance(hull.get("fixed"), bool):
+            raise _bad(f"hulls.{pid}.fixed", "must be true or false")
+        for key in CHOSEN:
+            if not _is_number(hull.get("slope", {}).get(key)):
+                raise _bad(f"hulls.{pid}.slope.{key}", "must be a number")
+            hull["slope"][key] = _radians(hull["slope"][key])
+        if not isinstance(hull.get("inside"), dict):
+            raise _bad(f"hulls.{pid}.inside", "must be a table of boxes")
+    for pid, turret in cat["turrets"].items():
+        if not isinstance(turret.get("open"), bool):
+            raise _bad(f"turrets.{pid}.open", "must be true or false")
+        for key in CHOSEN:
+            if not _is_number(turret.get("slope", {}).get(key)):
+                raise _bad(f"turrets.{pid}.slope.{key}", "must be a number")
+            turret["slope"][key] = _radians(turret["slope"][key])
+        low_high = turret.get("elevation")
+        if not (isinstance(low_high, list) and len(low_high) == 2 and all(map(_is_number, low_high))):
+            raise _bad(f"turrets.{pid}.elevation", "must be [low, high] in degrees")
+        turret["elevation"] = [_radians(low_high[0]), _radians(low_high[1])]
+        turret["arc"] = _radians(turret["arc"])
+        if not isinstance(turret.get("inside"), dict):
+            raise _bad(f"turrets.{pid}.inside", "must be a table of boxes")
+    ricochet = cat["ricochet"]
+    for key in ("from", "to"):
+        if not _is_number(ricochet.get(key)):
+            raise _bad(f"ricochet.{key}", "must be a number")
+        ricochet[key] = _radians(ricochet[key])
+    for key in ("min", "max", "roof", "density", "cost_per_tonne"):
+        if not _is_number(cat["armour"].get(key)):
+            raise _bad(f"armour.{key}", "must be a number")
+    if not isinstance(cat["default_force"], dict):
+        raise _bad("default_force", "must be an object")
+    return cat
+
+
+# -- one design --------------------------------------------------------------
+
+def _name_list(ids: list) -> str:
+    return ", ".join(ids)
+
+
+def _lookup(table: dict, value: object) -> str | None:
+    """The id in ``table`` that ``value`` names, ignoring case and outer spaces."""
+    if not isinstance(value, str):
+        return None
+    wanted = value.strip().lower()
+    for pid in table:
+        if pid.lower() == wanted:
+            return pid
+    return None
+
+
+def _plate(value: object, low: int, high: int) -> int | None:
+    """A whole number of millimetres from ``low`` to ``high``, else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not isfinite(value) or value != floor(value) or not low <= value <= high:
+        return None
+    return int(value)
+
+
+def _box_mass(box: dict, slope: dict, plate: dict, density: float) -> float:
+    """Armour on the six faces of a box; a sloped face is longer by 1/cos."""
+    l, w, h = box["length"], box["width"], box["height"]
+    area_mm = (plate["front"] * (w * h) / cos(slope["front"])
+               + plate["rear"] * (w * h) / cos(slope["rear"])
+               + 2 * plate["side"] * (l * h) / cos(slope["side"])
+               + (plate["top"] + plate["bottom"]) * (l * w))
+    return area_mm * 0.001 * density
+
+
+def make_spec(catalog: dict, design: object) -> tuple[Spec | None, list[dict]]:
+    """Build one design. Returns ``(spec, [])`` or ``(None, rejections)``; the
+    rejection paths are relative to the design (``"gun"``, ``"armour.hull.front"``)."""
+    rejs: list[dict] = []
+
+    def reject(path: str, why: str) -> None:
+        rejs.append({"path": path, "reason": why})
+
+    if not isinstance(design, dict):
+        return None, [{"path": "", "reason": "a design must be an object with name, hull, engine, "
+                                              "tracks, turret, gun and armour"}]
+    name = design.get("name")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 24:
+        reject("name", "must be text of 1 to 24 characters")
+        name = ""
+    name = name.strip()
+
+    hulls, engines, tracks_t = catalog["hulls"], catalog["engines"], catalog["tracks"]
+    turrets, guns, arm = catalog["turrets"], catalog["guns"], catalog["armour"]
+
+    hull_id = _lookup(hulls, design.get("hull"))
+    if hull_id is None:
+        reject("hull", f"must be one of: {_name_list(list(hulls))}")
+    hull = hulls[hull_id] if hull_id else None
+    fixed = bool(hull and hull["fixed"])
+
+    engine_id = tracks_id = None
+    if hull is not None and not fixed:     # a mount's engine and tracks are ignored
+        engine_id = _lookup(engines, design.get("engine"))
+        if engine_id is None:
+            reject("engine", f"must be one of: {_name_list(list(engines))}")
+        elif engines[engine_id]["size"] > hull["max_engine"]:
+            fits = [e for e in engines if engines[e]["size"] <= hull["max_engine"]]
+            reject("engine", f"{engine_id} is too big for the {hull_id} hull; allowed: {_name_list(fits)}")
+            engine_id = None
+        tracks_id = _lookup(tracks_t, design.get("tracks"))
+        if tracks_id is None:
+            reject("tracks", f"must be one of: {_name_list(list(tracks_t))}")
+
+    turret_id = None
+    wanted = design.get("turret")
+    if fixed and wanted is None:
+        turret_id = "shield"
+    else:
+        turret_id = _lookup(turrets, wanted)
+        open_ones = [t for t in turrets if turrets[t]["open"]]
+        closed = [t for t in turrets if not turrets[t]["open"]]
+        if turret_id is None:
+            reject("turret", f"must be one of: {_name_list(open_ones if fixed else closed)}")
+        elif fixed and turret_id not in open_ones:
+            reject("turret", f"a mount takes only: {_name_list(open_ones)}")
+            turret_id = None
+        elif hull is not None and not fixed and turret_id in open_ones:
+            reject("turret", f"{turret_id} is only for the mount; allowed: {_name_list(closed)}")
+            turret_id = None
+        elif hull is not None and turrets[turret_id]["ring"] > hull["max_ring"]:
+            fits = [t for t in closed if turrets[t]["ring"] <= hull["max_ring"]]
+            reject("turret", f"{turret_id} is too big for the {hull_id} hull; allowed: {_name_list(fits)}")
+            turret_id = None
+    turret = turrets[turret_id] if turret_id else None
+
+    gun_id = _lookup(guns, design.get("gun"))
+    if gun_id is None:
+        reject("gun", f"must be one of: {_name_list(list(guns))}")
+    elif turret is not None and guns[gun_id]["calibre"] > turret["max_calibre"]:
+        fits = [g for g in guns if guns[g]["calibre"] <= turret["max_calibre"]]
+        reject("gun", f"{gun_id} is too big for the {turret_id} turret "
+                      f"(max {turret['max_calibre']} mm); allowed: {_name_list(fits)}")
+        gun_id = None
+
+    # armour: which faces the commander may set, and what the rest come to
+    low, high, roof = int(arm["min"]), int(arm["max"]), int(arm["roof"])
+    sent = design.get("armour")
+    if sent is None:
+        sent = {}
+    if not isinstance(sent, dict):
+        reject("armour", "must be {\"hull\": {...}, \"turret\": {...}} with front, side and rear in mm")
+        sent = {}
+    chosen: dict[str, dict] = {"hull": {}, "turret": {}}
+    for part in sent:
+        if part not in chosen:
+            reject(f"armour.{part}" if isinstance(part, str) else "armour",
+                   "only \"hull\" and \"turret\" take armour")
+            continue
+        faces = sent[part]
+        if not isinstance(faces, dict):
+            reject(f"armour.{part}", "must be {\"front\": mm, \"side\": mm, \"rear\": mm}")
+            continue
+        allowed = ("front",) if fixed and part == "turret" else () if fixed else CHOSEN
+        for face in faces:
+            if fixed and face in FACES and face not in allowed:
+                continue                   # a mount has no other plates: ignored
+            path = f"armour.{part}.{face}" if isinstance(face, str) else f"armour.{part}"
+            if face not in allowed:
+                if face in FACES and not fixed:
+                    reject(path, f"the {face} is fixed at {roof} mm; set only front, side and rear")
+                elif fixed:
+                    reject(path, "a mount takes armour only on armour.turret.front")
+                else:
+                    reject(path, "only front, side and rear can be set")
+                continue
+            mm = _plate(faces[face], low, high)
+            if mm is None:
+                reject(path, f"must be a whole number of mm from {low} to {high}")
+            else:
+                chosen[part][face] = mm
+    if rejs:
+        return None, rejs
+
+    open_turret = bool(turret["open"])
+    plates = {"hull": {}, "turret": {}}
+    for face in FACES:
+        if fixed:
+            plates["hull"][face] = low
+        elif face in CHOSEN:
+            plates["hull"][face] = chosen["hull"].get(face, low)
+        else:
+            plates["hull"][face] = roof
+        if face in CHOSEN:
+            thin = fixed and face != "front"
+            plates["turret"][face] = 0 if thin else chosen["turret"].get(face, low)
+        else:
+            plates["turret"][face] = 0 if open_turret else roof
+
+    density = arm["density"]
+    armour_kg = (_box_mass(hull, hull["slope"], plates["hull"], density)
+                 + _box_mass(turret, turret["slope"], plates["turret"], density))
+    gun = guns[gun_id]
+    engine = engines[engine_id] if engine_id else None
+    tracks = tracks_t[tracks_id] if tracks_id else None
+    share = catalog["ammo_share"]
+    rounds = int(hull["ammo"])
+    ap = min(rounds, int(floor(rounds * share["ap"] + 0.5)))
+    ammo = {"ap": ap, "he": rounds - ap}
+
+    mass = hull["mass"]
+    cost = hull["cost"] + turret["cost"] + gun["cost"]
+    for extra in (engine, tracks):
+        if extra is not None:
+            mass += extra["mass"]
+            cost += extra["cost"]
+    mass += turret["mass"] + gun["mass"] + armour_kg + rounds * gun["shell"] * 2
+    cost = int(ceil(cost + armour_kg / 1000.0 * arm["cost_per_tonne"]))
+
+    if mass > hull["max_mass"]:
+        return None, [{"path": "armour", "reason": (
+            f"the machine weighs {mass / 1000:.1f} t but the {hull_id} hull carries at most "
+            f"{hull['max_mass'] / 1000:.0f} t; use thinner armour or lighter parts")}]
+
+    l, w, h = hull["length"], hull["width"], hull["height"]
+    k = mass / 12.0
+    inertia = (k * (w * w + h * h), k * (l * l + h * h), k * (l * l + w * w))
+    accepted = {
+        "name": name, "hull": hull_id, "engine": engine_id, "tracks": tracks_id,
+        "turret": turret_id, "gun": gun_id,
+        "armour": {"hull": dict(plates["hull"]), "turret": dict(plates["turret"])},
+    }
+    spec = Spec(name=name, design=accepted, hull_id=hull_id, hull=hull, engine=engine,
+                tracks=tracks, turret=turret, gun=gun,
+                armour={"hull": dict(plates["hull"]), "turret": dict(plates["turret"])},
+                mass=mass, inertia=inertia, cost=cost, ammo=ammo)
+    return spec, []
+
+
+# -- placing machines --------------------------------------------------------
+
+def footprint(spec: Spec) -> float:
+    """The radius of the circle a machine is treated as when it is put down."""
+    return length2(spec.hull["length"] / 2, spec.hull["width"] / 2)
+
+
+def _house_clear(arena: Arena, x: float, y: float, r: float) -> bool:
+    for house in arena.houses:
+        s, c = sin_cos(house["heading"])
+        dx, dy = x - house["x"], y - house["y"]
+        lx, ly = dx * c + dy * s, -dx * s + dy * c
+        hw, hd = house["w"] / 2, house["d"] / 2
+        nx = max(-hw, min(hw, lx))
+        ny = max(-hd, min(hd, ly))
+        gx, gy = lx - nx, ly - ny
+        reach = r + GAP
+        if gx * gx + gy * gy < reach * reach:
+            return False
+    return True
+
+
+def _spot_ok(arena: Arena, side: str, r: float, x: float, y: float, taken: list) -> bool:
+    lo, hi = arena.zones[side]
+    lo, hi = max(lo, r + 4.0), min(hi, arena.size - r - 4.0)
+    if not (lo <= x <= hi and r + 4.0 <= y <= arena.size - r - 4.0):
+        return False
+    n = arena.normal(x, y)
+    if length2(n[0], n[1]) > STAND * n[2]:
+        return False
+    for ox, oy, orad in taken:
+        reach = r + orad + GAP
+        if (x - ox) * (x - ox) + (y - oy) * (y - oy) < reach * reach:
+            return False
+    return _house_clear(arena, x, y, r)
+
+
+def free_spot(arena: Arena, side: str, r: float, x: float, y: float,
+              taken: list) -> tuple[float, float] | None:
+    """The nearest spot to (x, y) in the side's zone where a machine of radius
+    ``r`` clears the others (``taken`` is ``[(x, y, radius)]``), the houses and
+    ground too steep to stand on. Searches rings 2 m apart, in a fixed order."""
+    if _spot_ok(arena, side, r, x, y, taken):
+        return x, y
+    for k in range(1, 151):
+        count = max(8, 6 * k)
+        for i in range(count):
+            s, c = sin_cos(TAU * i / count)
+            px, py = x + 2.0 * k * c, y + 2.0 * k * s
+            if _spot_ok(arena, side, r, px, py, taken):
+                return px, py
+    return None
+
+
+def heading_for(side: str) -> float:
+    """Machines face the enemy's side: a to the east, b to the west."""
+    return 0.0 if side == "a" else PI
+
+
+def start_spots(arena: Arena, side: str, count: int) -> list[tuple[float, float]]:
+    """A line of ``count`` spots in the side's zone, spread north to south about
+    the middle of the arena, a little staggered. Not yet checked for the ground."""
+    lo, hi = arena.zones[side]
+    line = hi - 60.0 if side == "a" else lo + 60.0
+    mid = arena.size / 2
+    gap = min(70.0, 640.0 / max(count, 1))
+    out = []
+    for i in range(count):
+        y = mid + (i - (count - 1) / 2) * gap
+        stagger = 12.0 if i % 2 else -12.0
+        out.append((line + (stagger if side == "b" else -stagger), y))
+    return out
+
+
+# -- a whole force -----------------------------------------------------------
+
+def _default_force(catalog: dict, arena: Arena, side: str, why: str, raw: object,
+                   rejections: list[dict]) -> Force:
+    base = catalog["default_force"]
+    force = _build(catalog, arena, side, base, raw, rejections, allow_default=False)
+    names = []
+    for m in force.machines:
+        if m["design"] not in names:
+            names.append(m["design"])
+    force.rejections.append({"path": "force", "reason": f"{why} Your side plays the standard force: "
+                                                       f"{len(force.machines)} x {', '.join(names)}."})
+    return force
+
+
+def _safe_raw(raw: object) -> object:
+    """A JSON copy of what was sent, or None if it does not survive that."""
+    try:
+        return json.loads(json.dumps(raw))
+    except Exception:
+        return None
+
+
+def check_force(catalog: dict, arena: Arena, side: str, raw: object) -> Force:
+    """Check what a commander sent. Never raises, never changes ``raw``."""
+    try:
+        return _build(catalog, arena, side, raw, raw, [], allow_default=True)
+    except Exception as exc:        # a bug here must not cost a side its battle
+        try:
+            return _default_force(catalog, arena, side, f"The build could not be read ({type(exc).__name__}).",
+                                  raw, [])
+        except Exception:
+            return Force(side=side, specs={}, machines=[], rejections=[
+                {"path": "", "reason": "The build could not be read."}], plan="", raw=None)
+
+
+def _at_spot(arena: Arena, side: str, at: object, path: str, rejs: list[dict]) -> tuple[float, float] | None:
+    """Where a machine asked to go, or None for the start line (a rejection is
+    added when what was sent could not be used)."""
+    zone = arena.zones[side]
+    where = f"x from {zone[0]:.0f} to {zone[1]:.0f}"
+    if at is None or (isinstance(at, str) and at.strip().lower() == "start"):
+        return None
+    x = y = None
+    if isinstance(at, str):
+        place = arena.place(at)
+        if place is None:
+            names = ", ".join(p["name"] for p in arena.places[:6])
+            rejs.append({"path": path, "reason": f"unknown place '{at[:30]}'; use \"start\", [x, y] or a place "
+                                                  f"such as {names}; put at the start line instead"})
+            return None
+        x, y = place["x"], place["y"]
+    elif isinstance(at, (list, tuple)) and len(at) == 2 and all(
+            _is_number(v) and isfinite(v) for v in at):
+        x, y = float(at[0]), float(at[1])
+    else:
+        rejs.append({"path": path, "reason": "must be \"start\", a place name or [x, y]; "
+                                              "put at the start line instead"})
+        return None
+    if not (zone[0] <= x <= zone[1] and 0.0 <= y <= arena.size):
+        rejs.append({"path": path, "reason": f"({x:.0f}, {y:.0f}) is outside your zone ({where}, y from 0 to "
+                                              f"{arena.size:.0f}); put at the start line instead"})
+        return None
+    return x, y
+
+
+def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
+           rejs: list[dict], allow_default: bool) -> Force:
+    data_ok = isinstance(data, dict)
+    designs_in = data.get("designs") if data_ok else None
+    force_in = data.get("force") if data_ok else None
+    plan = data.get("plan") if data_ok else ""
+    plan = plan.strip()[:PLAN_MAX] if isinstance(plan, str) else ""
+    if not data_ok:
+        rejs.append({"path": "", "reason": "the build must be an object with designs, force and plan"})
+
+    specs: dict[str, Spec] = {}
+    bad_designs: list[str] = []
+    if isinstance(designs_in, list):
+        limit = int(catalog["max_designs"])
+        if len(designs_in) > limit:
+            rejs.append({"path": "designs", "reason": f"at most {limit} designs; the rest are dropped"})
+        for i, design in enumerate(designs_in[:limit]):
+            spec, found = make_spec(catalog, design)
+            for rej in found:
+                rejs.append({"path": f"designs[{i}]" + ("." + rej["path"] if rej["path"] else ""),
+                             "reason": rej["reason"]})
+            label = design.get("name") if isinstance(design, dict) else None
+            label = label.strip().lower() if isinstance(label, str) else None
+            if spec is None:
+                if label:
+                    bad_designs.append(label)
+                continue
+            if any(k.lower() == spec.name.lower() for k in specs):
+                rejs.append({"path": f"designs[{i}].name", "reason": f"'{spec.name}' is already used; "
+                                                                      "names must differ, ignoring case"})
+                continue
+            specs[spec.name] = spec
+    elif data_ok:
+        rejs.append({"path": "designs", "reason": "must be a list of 1 to "
+                                                   f"{catalog['max_designs']} designs"})
+
+    entries: list[tuple[int, Spec, object]] = []
+    if isinstance(force_in, list):
+        for i, entry in enumerate(force_in):
+            if isinstance(entry, str):
+                entry = {"design": entry}
+            if not isinstance(entry, dict):
+                rejs.append({"path": f"force[{i}]", "reason": "must be {\"design\": name, \"at\": place}"})
+                continue
+            wanted = entry.get("design")
+            key = wanted.strip().lower() if isinstance(wanted, str) else None
+            spec = next((s for s in specs.values() if s.name.lower() == key), None)
+            if spec is None:
+                if key in bad_designs:
+                    why = f"design '{wanted.strip()[:24]}' was rejected, so this machine is dropped"
+                else:
+                    have = ", ".join(specs) or "none valid"
+                    why = f"no design with that name; use one of: {have}"
+                rejs.append({"path": f"force[{i}].design", "reason": why})
+                continue
+            entries.append((i, spec, entry.get("at")))
+    elif data_ok:
+        rejs.append({"path": "force", "reason": "must be a list of machines, each {\"design\": name, \"at\": place}"})
+
+    kept: list[tuple[int, Spec, object]] = []
+    spent = 0
+    cap, budget = int(catalog["max_machines"]), int(catalog["budget"])
+    for n, (i, spec, at) in enumerate(entries):
+        if len(kept) >= cap:
+            rejs.append({"path": f"force[{i}]", "reason": f"at most {cap} machines; this and the rest are dropped"})
+            break
+        if spent + spec.cost > budget:
+            rejs.append({"path": f"force[{i}]", "reason": f"over the budget of {budget} (this machine costs "
+                                                          f"{spec.cost}, {budget - spent} left); this and the rest are dropped"})
+            break
+        spent += spec.cost
+        kept.append((i, spec, at))
+
+    if not kept:
+        if allow_default:
+            return _default_force(catalog, arena, side, "No valid machines were left.", raw, rejs)
+        raise ValueError("the default force has no machines")
+
+    wants = [_at_spot(arena, side, at, f"force[{i}].at", rejs) for i, _, at in kept]
+    starts = [k for k, want in enumerate(wants) if want is None]
+    lines = start_spots(arena, side, len(starts))
+    for n, k in enumerate(starts):
+        wants[k] = lines[n]
+    taken: list[tuple[float, float, float]] = []
+    machines = []
+    for (i, spec, _), want in zip(kept, wants):
+        r = footprint(spec)
+        spot = free_spot(arena, side, r, want[0], want[1], taken)
+        if spot is None:
+            rejs.append({"path": f"force[{i}]", "reason": "no free ground in your zone for this machine; dropped"})
+            continue
+        taken.append((spot[0], spot[1], r))
+        machines.append({"id": f"{side}{len(machines) + 1}", "design": spec.name,
+                         "x": round(spot[0], 2), "y": round(spot[1], 2), "heading": heading_for(side)})
+    if not machines:
+        if allow_default:
+            return _default_force(catalog, arena, side, "No machine could be placed.", raw, rejs)
+        raise ValueError("the default force could not be placed")
+    return Force(side=side, specs=dict(specs), machines=machines, rejections=rejs, plan=plan,
+                 raw=_safe_raw(raw))
+

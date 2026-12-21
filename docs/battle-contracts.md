@@ -71,15 +71,17 @@ most 16 rounds.
 - 1 to 4 designs; names are 1 to 24 characters and unique in the list,
   ignoring case. 1 to 8 machines whose costs together fit the budget.
 - `at` is a place id or name, `[x, y]`, or `"start"` (the default). It must
-  lie in the side's own zone (section 4).
+  lie in the side's own zone (section 4); a machine asking for anything else is
+  kept, put on the start line, and told so in a rejection.
 - A machine that would overlap another, a house, or ground steeper than a
   machine can stand on is moved to the nearest free spot. Machines ids are
   `a1`, `a2`... and `b1`, `b2`... in force order.
 
 ### 3.2 Rules of a design
 
-- `mount` is the fixed gun: no `engine`, no `tracks`, only the `shield`
-  turret, and only the turret front takes armour. The other hulls need an
+- `mount` is the fixed gun: only the `shield` turret, and only the turret front
+  takes armour. An engine, tracks or other plates sent with it are ignored,
+  because small models often send them. The other hulls need an
   engine, tracks and a turret other than `shield`.
 - The turret's `ring` must fit the hull's `max_ring`, the engine's `size` the
   hull's `max_engine`, and the gun's `calibre` the turret's `max_calibre`.
@@ -157,7 +159,8 @@ A machine is one rigid body with a gun and turret that only aim.
 - **Turret and gun** turn towards the wanted angles at the turret's rates
   (`traverse`, `elevate`), slower with a damaged ring, stopped with a broken
   one or no crew to do it. Elevation stays within the turret's limits. The
-  `mount` turns the whole gun within its `arc`, and is fixed to the ground.
+  `mount` turns the whole gun within its `arc` either side of straight ahead,
+  and is fixed to the ground.
 - **Recoil** pushes the hull back by the shell's momentum x 1.5, at the gun.
 - **Shells** fly from the muzzle with the hull's velocity added, slowed by
   `drag` x speed squared and pulled by gravity. Each tick sweeps the segment
