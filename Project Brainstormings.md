@@ -666,7 +666,7 @@ Games of 2026-12-15 on the owner's PC, all `qwen3.5:9b` on seed 42: the checks p
 Settled by the coordinator under the owner's instruction of 2026-12-15 to finish the roadmap without stopping; each can be reversed.
 
 1. **Keep the grouped build lines; drop the ready-made examples** for generals and designs, which cost up to 170 tokens a turn and changed nothing (contracts 20.3).
-2. **Drop the peace reminder too, until the owner chooses.** It would turn most lopsided model wars into draws soon after turn 10. That changes how the game feels to watch, so it is the owner's call.
+2. **Drop the peace reminder too, until the owner chooses.** It would turn most lopsided model wars into draws soon after turn 10. That changes how the game feels to watch, so it is the owner's call. (The owner chose on 2026-12-21 to leave it out.)
 3. **Leave generals and designs to the models that want them.** They work, scripted leaders use them, and a stronger model may too. Forcing them on a 9B model is not worth prompt room it needs.
 4. **Do not change the build rule here.** Refusing a build in a city whose queue is already blocked would end the pile-up, but it changes the rules, so it is the owner's choice. (Chosen the same day; next section.)
 
@@ -700,7 +700,8 @@ The owner approved it on 2026-12-15 (contracts section 21): a land unit cannot b
 
 - **Phase 7 (endings and invention) is approved** (2026-12-12, all fifteen defaults of [docs/phase7-plan.md](docs/phase7-plan.md), settled by the coordinator on the owner's instruction): collapse and structured peace in stage A, leader-designed units in stage B. Stage A (collapse and structured peace) and stage B (leader-designed units) are built, reviewed and playtested (contracts sections 18 and 19, findings above). **Phase 7 is built** (2026-12-12), and with it the build order. Open: no model leader has played the endings or designs, for want of an Ollama server and Anthropic credentials in this session; on the owner's PC the first runs are those of [docs/phase7-plan.md](docs/phase7-plan.md), section 7.
 
-- **The build order is complete** (2026-12-15). The local-model checks of phases 6 and 7 were played that day (findings and decisions above, contracts section 20). The owner asked for the rest of the roadmap without checkpoints, so none was held. Open, each waiting for the owner: the live Claude checks (the strict schema with `command`, `research`, `peace`, `design` and `retire_design`, the cost per turn, the cache), which need credentials and the word to spend; whether to remind a losing side of peace; and the backlog below.
+- **The build order is complete** (2026-12-15). The local-model checks of phases 6 and 7 were played that day (findings and decisions above, contracts section 20). The owner asked for the rest of the roadmap without checkpoints, so none was held. Open, each waiting for the owner: the live Claude checks (the strict schema with `command`, `research`, `peace`, `design` and `retire_design`, the cost per turn, the cache), which need credentials and the word to spend.
+- **The 3D viewer is taken up from the backlog** (owner, 2026-12-21). Its plan, [docs/viewer3d-plan.md](docs/viewer3d-plan.md), waits for the owner's approval; no code is written.
 
 How the project is coordinated is in [docs/coordinator.md](docs/coordinator.md).
 
