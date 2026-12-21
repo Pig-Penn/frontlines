@@ -1,0 +1,297 @@
+"""The shared data of a battle (docs/battle-contracts.md section 8).
+
+``Spec`` is what a design comes to once built; it never changes. ``Machine``,
+``Shell`` and ``World`` are the changing state, and ``World.to_dict`` holds all
+of it, so a battle can go on from any round's file.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field, fields
+
+from .maths import unit
+
+TICKS_PER_S = 60
+DT = 1 / TICKS_PER_S
+SIDES = ("a", "b")
+CREW = ("driver", "commander", "gunner", "loader")
+OUTSIDE = ("track_l", "track_r", "barrel")
+
+FIGHTING, ABANDONED, DESTROYED = "fighting", "abandoned", "destroyed"
+
+
+def other(side: str) -> str:
+    return "b" if side == "a" else "a"
+
+
+@dataclass(frozen=True)
+class Spec:
+    """One built design: everything the engine needs, worked out once.
+
+    ``hull`` and ``turret`` are the catalog entries (slopes in radians), as are
+    ``engine``, ``tracks`` (None for a fixed gun) and ``gun``. ``armour`` is
+    ``{"hull": {face: mm}, "turret": {face: mm}}`` with the faces front, side,
+    rear, top and bottom.
+    """
+    name: str
+    design: dict                 # as accepted, with every armour face filled in
+    hull_id: str
+    hull: dict
+    engine: dict | None
+    tracks: dict | None
+    turret: dict
+    gun: dict
+    armour: dict
+    mass: float
+    inertia: tuple[float, float, float]     # about hull x, y, z
+    cost: int
+    ammo: dict                              # {"ap": rounds, "he": rounds} when full
+
+    @property
+    def fixed(self) -> bool:
+        return bool(self.hull["fixed"])
+
+    @property
+    def half(self) -> tuple[float, float, float]:
+        """Half the hull box's length, width and height. The box's centre is
+        ``hull["hull_up"]`` above the machine's origin."""
+        return (self.hull["length"] / 2, self.hull["width"] / 2, self.hull["height"] / 2)
+
+    @property
+    def turret_half(self) -> tuple[float, float, float]:
+        return (self.turret["length"] / 2, self.turret["width"] / 2, self.turret["height"] / 2)
+
+    @property
+    def turret_at(self) -> tuple[float, float, float]:
+        """The centre of the turret box in the hull frame; it turns about the
+        vertical line through this point. The barrel starts at the middle of the
+        turret's front face and is ``gun["length"]`` long."""
+        up = self.hull["hull_up"] + self.hull["height"] / 2 + self.turret["height"] / 2
+        return (self.turret["x"], 0.0, up)
+
+    @property
+    def seats(self) -> tuple[str, ...]:
+        """The crew this machine has, in the order of ``CREW``."""
+        inside = set(self.hull["inside"]) | set(self.turret["inside"])
+        return tuple(name for name in CREW if name in inside)
+
+    @property
+    def parts(self) -> tuple[str, ...]:
+        """Every part that is not crew, sorted; tracks only when it has them."""
+        inside = (set(self.hull["inside"]) | set(self.turret["inside"])) - set(CREW)
+        inside.add("barrel")
+        if self.tracks is not None:
+            inside |= {"track_l", "track_r"}
+        return tuple(sorted(inside))
+
+
+@dataclass
+class Force:
+    """What a side brings: checked designs and where its machines start."""
+    side: str
+    specs: dict[str, Spec]
+    machines: list[dict]         # {"id", "design", "x", "y", "heading"}
+    rejections: list[dict]
+    plan: str = ""
+    raw: object = None
+
+
+@dataclass
+class Machine:
+    id: str
+    side: str
+    spec: str                    # key into World.specs: "<side>:<design name>"
+    pos: list[float]
+    rot: list[float]
+    vel: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
+    spin: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])   # hull frame
+    turret: float = 0.0
+    gun: float = 0.0
+    # controls, set by the crew and obeyed by the physics
+    drive: float = 0.0
+    steer: float = 0.0
+    brake: float = 1.0
+    want_turret: float = 0.0
+    want_gun: float = 0.0
+    # condition
+    status: str = FIGHTING
+    parts: dict[str, str] = field(default_factory=dict)       # name -> ok, damaged, out
+    crew: dict[str, str] = field(default_factory=dict)        # seat -> ok, hurt, lost
+    swap: dict = field(default_factory=dict)                  # {"seat", "from", "at"} while changing seats
+    fire: float = 0.0            # seconds it has burned; 0 is no fire
+    tipped: float = 0.0          # seconds it has lain past 70 degrees
+    turret_off: bool = False
+    ammo: dict[str, int] = field(default_factory=dict)
+    loaded: str | None = "ap"
+    reload: float = 0.0          # seconds left
+    aim: float = 0.0             # 0 just turned or moved, 1 fully settled
+    fired_at: float = -1000.0
+    hit_at: float = -1000.0      # last time something struck it
+    hit_from: list[float] | None = None
+    order: dict = field(default_factory=lambda: {"action": "hold", "fire": "free", "speed": "full"})
+    mind: dict = field(default_factory=dict)   # the crew's own notes (route, target, range errors); JSON only
+
+
+@dataclass
+class Shell:
+    id: int
+    by: str                      # machine id
+    ammo: str                    # "ap" | "he"
+    gun: str                     # gun id in the catalog
+    pos: list[float]
+    vel: list[float]
+    muzzle: float                # speed relative to the gun when fired
+    age: float = 0.0
+    bounced: bool = False
+
+
+@dataclass
+class Impact:
+    """A shell met something this tick. For a machine, ``box`` is hull, turret,
+    track_l, track_r or barrel, and ``face`` front, left, right, rear, top or bottom."""
+    shell: Shell
+    pos: list[float]
+    vel: list[float]
+    what: str                    # "machine" | "ground" | "house" | "gone"
+    unit: str | None = None
+    box: str | None = None
+    face: str | None = None
+
+
+@dataclass
+class Bump:
+    """Two machines, or a machine and a house (``b`` None), met at ``speed``."""
+    a: str
+    b: str | None
+    pos: list[float]
+    speed: float
+
+
+@dataclass
+class Arena:
+    seed: int
+    name: str
+    size: float
+    cell: float
+    n: int
+    heights: list[list[float]]
+    woods: list[dict]
+    trees: list[list[float]]
+    houses: list[dict]
+    hill: dict
+    zones: dict[str, list[float]]
+    places: list[dict]
+
+    def height(self, x: float, y: float) -> float:
+        top = self.n - 1
+        u, v = x / self.cell, y / self.cell
+        u = 0.0 if u < 0 else (top if u > top else u)
+        v = 0.0 if v < 0 else (top if v > top else v)
+        i, j = min(int(u), top - 1), min(int(v), top - 1)
+        u -= i
+        v -= j
+        low, high = self.heights[j], self.heights[j + 1]
+        return ((low[i] * (1 - u) + low[i + 1] * u) * (1 - v)
+                + (high[i] * (1 - u) + high[i + 1] * u) * v)
+
+    def normal(self, x: float, y: float) -> list[float]:
+        """The ground's upward normal, from heights one metre either side."""
+        dx = (self.height(x + 1, y) - self.height(x - 1, y)) / 2
+        dy = (self.height(x, y + 1) - self.height(x, y - 1)) / 2
+        return unit([-dx, -dy, 1.0])
+
+    def in_wood(self, x: float, y: float) -> bool:
+        for wood in self.woods:
+            dx, dy = x - wood["x"], y - wood["y"]
+            if dx * dx + dy * dy < wood["r"] * wood["r"]:
+                return True
+        return False
+
+    def place(self, name: object) -> dict | None:
+        """The place with this id or name, ignoring case and outer spaces."""
+        if not isinstance(name, str):
+            return None
+        wanted = name.strip().lower()
+        for place in self.places:
+            if wanted in (place["id"].lower(), place["name"].lower()):
+                return place
+        return None
+
+    def to_dict(self) -> dict:
+        return {"format": "frontlines-battle-arena", "version": 1, **asdict(self)}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Arena":
+        return cls(**{f.name: data[f.name] for f in fields(cls)})
+
+
+@dataclass
+class World:
+    seed: int
+    catalog: dict
+    arena: Arena
+    specs: dict[str, Spec]
+    machines: dict[str, Machine]             # in id order: a1, a2 ... b1, b2 ...
+    tick: int = 0
+    round: int = 0                           # rounds finished
+    shells: list[Shell] = field(default_factory=list)
+    next_shell: int = 1
+    known: dict[str, dict] = field(default_factory=lambda: {"a": {}, "b": {}})
+    # known[side][enemy id] = {"seen": bool, "t": last seen, "pos": [x, y, z], "vel": [x, y, z],
+    #                          "status": str, "by": [ids that see it now]}
+    hill: dict = field(default_factory=lambda: {"side": None, "clock": 0.0})
+    outcome: dict | None = None
+
+    @property
+    def t(self) -> float:
+        return self.tick / TICKS_PER_S
+
+    def spec(self, machine: Machine) -> Spec:
+        return self.specs[machine.spec]
+
+    def fighting(self, side: str) -> list[Machine]:
+        return [m for m in self.machines.values() if m.side == side and m.status == FIGHTING]
+
+    def to_dict(self) -> dict:
+        """The changing state only: the seed, catalog, arena and specs are in the
+        run's other files."""
+        return {
+            "tick": self.tick, "round": self.round, "next_shell": self.next_shell,
+            "machines": [asdict(m) for m in self.machines.values()],
+            "shells": [asdict(s) for s in self.shells],
+            "known": {side: {uid: dict(entry) for uid, entry in self.known[side].items()}
+                      for side in SIDES},
+            "hill": dict(self.hill), "outcome": self.outcome,
+        }
+
+    def load_state(self, data: dict) -> None:
+        """Take over a state written by ``to_dict``."""
+        self.tick, self.round = data["tick"], data["round"]
+        self.next_shell = data["next_shell"]
+        self.machines = {m["id"]: Machine(**m) for m in data["machines"]}
+        self.shells = [Shell(**s) for s in data["shells"]]
+        self.known = {side: {uid: dict(e) for uid, e in data["known"][side].items()}
+                      for side in SIDES}
+        self.hill, self.outcome = dict(data["hill"]), data["outcome"]
+
+
+@dataclass
+class RoundResult:
+    round: int
+    frames: dict                 # contracts section 9
+    events: list[dict]
+
+
+@dataclass
+class View:
+    """What a scripted commander may know: its own machines whole, the enemy
+    only as ``known``. A copy; changing it changes nothing."""
+    side: str
+    round: int
+    t: float
+    arena: Arena
+    catalog: dict
+    specs: dict[str, Spec]       # its own designs only
+    machines: list[Machine]      # its own, wrecks included
+    known: dict[str, dict]       # as World.known[side], plus "hull": the enemy's hull id
+    hill: dict

@@ -1,0 +1,395 @@
+# Battle mode contracts
+
+The source of truth for battle mode: file formats, rules, and the pinned Python
+interfaces. The design and the stages are in [battle-plan.md](battle-plan.md).
+`docs/contracts.md` describes the war game, which this mode does not touch.
+If code and this file disagree, one of them has a bug: fix it in the same
+change. Tuning numbers live in `frontlines/data/battle.json`, not here.
+
+## 1. Ground rules
+
+1. Standard library only. Every tuning number is data in `battle.json`.
+2. **The same everywhere, to the last bit.** The same seed, builds and orders
+   give byte-identical files on Windows and Linux, on Python 3.11 to 3.15.
+   Inside `frontlines/battle/`, on floats:
+   - no `math.sin`, `cos`, `tan`, `atan2`, `exp`, `log`, `pow`, `hypot`, `dist`
+     or `fsum`: use `battle/maths.py`. `math.sqrt`, `floor` and `fabs` are exact
+     and allowed;
+   - no `**`: write `x * x`;
+   - **no built-in `sum()`**: Python 3.12 changed how it rounds. Use a loop;
+   - no iteration over a set, and dicts only in insertion or sorted order.
+3. Randomness comes only from `model.rng_for(seed, round, stream)`, with a
+   stream name starting `battle:`. Use only `random()`, `uniform()`,
+   `randrange()` and `shuffle()`; never `gauss()` (it calls `log` and `cos`).
+   A generator is made at the start of a round and never outlives it.
+4. A commander sees the battle only through its briefing (stage C) or
+   `View` (section 8). It never raises for a model-side problem.
+5. All JSON goes through `storage.atomic_write_json`.
+
+## 2. Units and axes
+
+Metres, seconds, kilograms, newtons, watts, radians. Armour and penetration
+are in millimetres. Slopes in `battle.json` are in degrees and turned into
+radians once, on load.
+
+- **World:** x east, y north, z up. The arena spans 0 to `size` on x and y.
+- **Hull frame:** x forward, y left, z up. The origin is the centre of mass.
+  The hull box's centre is `hull_up` metres above it.
+- **Attitude** is a unit quaternion `[w, x, y, z]`, hull to world. Spin is in
+  the hull frame. No Euler angles are stored.
+- **Turret angle** is about hull z, 0 forward, positive to the left, within
+  -pi to pi. **Gun elevation** is positive upward.
+- A direction on the map ("heading") is the angle from east, positive towards
+  north.
+
+Time runs in ticks of 1/60 s. A round is 1,800 ticks (30 s). A battle has at
+most 16 rounds.
+
+## 3. Building
+
+### 3.1 What a commander sends
+
+```json
+{
+  "designs": [
+    {"name": "Hunter", "hull": "medium", "engine": "e300", "tracks": "standard",
+     "turret": "medium", "gun": "75l",
+     "armour": {"hull": {"front": 80, "side": 40, "rear": 30},
+                "turret": {"front": 90, "side": 45, "rear": 40}}},
+    {"name": "Hedge gun", "hull": "mount", "turret": "shield", "gun": "75l",
+     "armour": {"turret": {"front": 15}}}
+  ],
+  "force": [
+    {"design": "Hunter", "at": "start"},
+    {"design": "Hunter", "at": [120, 400]},
+    {"design": "Hedge gun", "at": "north wood"}
+  ],
+  "plan": "One or two sentences for the viewer."
+}
+```
+
+- 1 to 4 designs; names are 1 to 24 characters and unique in the list,
+  ignoring case. 1 to 8 machines whose costs together fit the budget.
+- `at` is a place id or name, `[x, y]`, or `"start"` (the default). It must
+  lie in the side's own zone (section 4).
+- A machine that would overlap another, a house, or ground steeper than a
+  machine can stand on is moved to the nearest free spot. Machines ids are
+  `a1`, `a2`... and `b1`, `b2`... in force order.
+
+### 3.2 Rules of a design
+
+- `mount` is the fixed gun: no `engine`, no `tracks`, only the `shield`
+  turret, and only the turret front takes armour. The other hulls need an
+  engine, tracks and a turret other than `shield`.
+- The turret's `ring` must fit the hull's `max_ring`, the engine's `size` the
+  hull's `max_engine`, and the gun's `calibre` the turret's `max_calibre`.
+- Armour is a whole number of mm, from the catalog's `armour.min` to
+  `armour.max`; a missing face gets `armour.min`. Floors and roofs are
+  `armour.roof`, not chosen.
+- The total mass may not pass the hull's `max_mass`.
+- Every broken rule gives one rejection `{"path", "reason"}`; the reason says
+  what would be allowed. A bad design rejects the machines that use it, not the
+  rest of the force. Machines past the budget or the count are dropped from the
+  end. If nothing valid is left, the side plays the catalog's
+  `default_force`, with a rejection saying so.
+
+### 3.3 Mass and cost
+
+- Armour mass is area x thickness x 7,850 kg/m3 over the six faces of the
+  hull box and the turret box. Sloped faces are longer: area / cos(slope).
+- Mass = hull + engine + tracks + turret + gun + armour + ammunition (rounds x
+  shell mass x 2).
+- Cost = the parts' costs + armour tonnes x `armour.cost_per_tonne`, rounded
+  up to a whole number.
+- Inertia is that of a solid box of the hull's size with the total mass.
+
+## 4. The arena
+
+`size` is 1,024 m. `heights` is a grid of `n` x `n` points `cell` metres apart
+(129 x 129, 8 m), row by row from south to north, each row west to east,
+rounded to 0.01. Height between points is bilinear. Outside the arena the edge
+height continues, and machines are kept in by a soft wall.
+
+```json
+{
+  "format": "frontlines-battle-arena", "version": 1, "seed": 42, "name": "Orn Heath",
+  "size": 1024.0, "cell": 8.0, "n": 129, "heights": [[0.0]],
+  "woods": [{"id": "w1", "name": "North Wood", "x": 300.0, "y": 700.0, "r": 60.0}],
+  "trees": [[301.5, 702.1, 7.5]],
+  "houses": [{"id": "h1", "name": "Mill", "x": 500.0, "y": 420.0, "w": 12.0, "d": 9.0, "h": 7.0, "heading": 0.4}],
+  "hill": {"id": "hill", "name": "Orn Hill", "x": 512.0, "y": 512.0, "r": 60.0},
+  "zones": {"a": [0.0, 340.0], "b": [684.0, 1024.0]},
+  "places": [{"id": "hill", "name": "Orn Hill", "x": 512.0, "y": 512.0, "kind": "hill"}]
+}
+```
+
+- `woods` are circles. They hide and slow machines. `trees` (x, y, height) are
+  for the viewer only. `houses` are solid boxes that block movement, sight and
+  shells; `w` lies along `heading`.
+- `zones`: a side may start with x in this range. Side a is west, b east.
+- `places` names everything an order can use: the hill, each wood and house,
+  and other useful spots (ridges, hollows), 8 to 14 in all, with ids and names
+  unique ignoring case.
+- The generator rejects a draw unless: no slope is steeper than 0.45, the
+  hill is a real rise (6 m or more above the mean), each side has a driveable
+  route to it, and the two routes' costs differ by at most 15%.
+
+## 5. Moving (physics.py)
+
+A machine is one rigid body with a gun and turret that only aim.
+
+- **Contacts:** each track has three sprung contact points under the hull
+  (front, middle, rear). Each pushes along the ground's normal with spring and
+  damper, never pulls. The spring settles at `suspension.sag` of its travel
+  under the machine's own weight; past full travel a stiffer stop takes over.
+  The hull box's eight corners also collide, so a machine can roll over and
+  come to rest on its side or roof.
+- **Drive:** the controls are `drive` and `steer`, each -1 to 1, and `brake`,
+  0 to 1. Each track's force is limited by engine power / speed, by the hull's
+  `top_speed`, and by grip x load on its contacts. Tracks resist sliding
+  sideways up to the same grip (one friction circle per contact). Rolling
+  resistance is the catalog's, multiplied inside woods.
+- A broken track gives no drive and drags. Braked and parked machines hold on
+  any slope their grip allows, without creeping.
+- **Collisions** between machines use their oriented hull boxes, with an
+  impulse by mass; machines and houses the same, the house immovable. Closing
+  faster than `ram.speed` gives a `ram` event, and `damage.ram` decides harm.
+- **Turret and gun** turn towards the wanted angles at the turret's rates
+  (`traverse`, `elevate`), slower with a damaged ring, stopped with a broken
+  one or no crew to do it. Elevation stays within the turret's limits. The
+  `mount` turns the whole gun within its `arc`, and is fixed to the ground.
+- **Recoil** pushes the hull back by the shell's momentum x 1.5, at the gun.
+- **Shells** fly from the muzzle with the hull's velocity added, slowed by
+  `drag` x speed squared and pulled by gravity. Each tick sweeps the segment
+  flown against ground, houses, and every machine's boxes (hull, turret, both
+  tracks, gun barrel), and the first thing hit counts. A shell cannot hit its
+  own machine for 0.1 s. It is gone after 6 s or off the arena.
+- Wrecks stay as obstacles, block shells, and still obey physics.
+
+## 6. Hits and damage (damage.py)
+
+### 6.1 Armour
+
+- The plate hit is the face of the box, with its normal tilted back by that
+  face's slope. The angle is between the shell's path and the normal.
+- Penetration of an AP shell is `pen` x r x sqrt(r), r = speed / muzzle speed,
+  times a draw from 0.92 to 1.08.
+- Effective thickness = thickness / (c x sqrt(sqrt(c))), c = cosine of the
+  angle.
+- **Ricochet:** none below 60 degrees, certain above 75, rising evenly
+  between; never when the calibre is over three times the thickness. A
+  ricocheting shell flies on along the reflected path with 40% of its speed.
+- The barrel and tracks are hit outside the armour. Any AP or HE hit on a track
+  breaks it with the catalog's chance. A shell that hits a track from the side
+  goes on to the hull side behind it, with `track.absorb` mm lost.
+- HE does not need to get through. It breaks tracks and barrels more often,
+  gets through only armour thinner than `he.pen`, and hurts everyone within its
+  `he.blast` radius who is not behind armour: the crew of a `mount`.
+
+### 6.2 Inside
+
+- A shell that gets through goes on along its path inside the box, and throws
+  `spall.count` fragments in a cone around it, more when it had penetration to
+  spare. Every part the shell or a fragment crosses is hit; the shell hits hard,
+  a fragment lightly.
+- Parts are the boxes in the catalog's `inside` lists, for the hull and the
+  turret: `driver`, `commander`, `gunner`, `loader`, `engine`, `fuel`, `ammo`,
+  `ring`, `breech`. The outside parts are `track_l`, `track_r` and `barrel`.
+- A machine part is `ok`, `damaged` or `out`; a crew member is `ok`, `hurt` or
+  `lost`. A light hit moves one step down with the catalog's chance; a hard hit
+  goes straight to the end with its chance, otherwise one step.
+
+| Hit | Effect |
+|---|---|
+| engine | damaged: half power. out: none. Either may start a fire |
+| fuel | may start a fire |
+| ammo | may explode: everyone lost, the turret thrown off, `destroyed`. Otherwise may burn |
+| ring | damaged: a third of the speed. out: jammed |
+| breech or barrel | damaged: twice the spread. out: the gun cannot fire |
+| crew hurt | does its job half as fast |
+| crew lost | another takes the seat after `crew.swap_s`, the driver's and gunner's first; a job nobody has is not done |
+
+- **Fire** burns until the crew puts it out (a chance each second) or it
+  reaches the ammunition; it hurts the crew.
+- The crew **bails out** (`abandoned`) when the fire has burned `fire.bail_s`,
+  when the machine can neither move nor shoot, when it lies past 70 degrees for
+  10 s, or when one crew member is left of three or more.
+- A machine is `fighting`, `abandoned` or `destroyed`. Only a fighting one
+  acts, sees, holds the hill or counts as strength.
+
+## 7. The crew (crew.py, sight.py)
+
+### 7.1 Orders
+
+```json
+{
+  "orders": [
+    {"units": ["a1", "a2"], "action": "attack", "target": "b3", "fire": "free", "speed": "full"},
+    {"units": ["a3"], "action": "move", "to": "north wood", "face": "hill"}
+  ],
+  "plan": "One or two sentences for the viewer."
+}
+```
+
+| Action | Needs | What the crew does |
+|---|---|---|
+| `move` | `to` | drives there, firing on the way as the fire rule allows, then holds |
+| `attack` | `target` or `to` | closes on the enemy until it has a shot likely to get through, stops to fire, keeps after it; with `to`, fights its way there |
+| `hold` | | stays, turns its front and gun towards the threat |
+| `cover` | `to` optional | goes to the nearest spot out of the known enemies' sight, or hull-down towards them, near `to` or itself |
+| `retreat` | `to` optional | goes back to its own zone or `to`, front towards the enemy when near |
+
+- `to` and `face` are a place id or name, or `[x, y]`. `target` is an enemy
+  the side knows of. `fire` is `free` (default), `return` (only when shot at)
+  or `hold`. `speed` is `full` (default) or `careful` (half speed, steadier
+  gun).
+- Orders stay in force until replaced. A unit named twice follows the last.
+  An invalid order is rejected with `{"path", "reason"}`, and the units in it
+  keep their old order. A `mount` can only `hold` or `attack` a target.
+  A new machine starts with `hold`.
+
+### 7.2 Driving
+
+Routes come from A* over a 16 m grid, costing distance, slope, woods and
+houses, with wrecks and steep ground avoided. The driver steers for a point
+ahead on the route and slows for turns and rough ground. A machine that has
+wanted to move for 4 s without doing so backs off and plans again; after three
+tries it holds, with a `stuck` event.
+
+### 7.3 Seeing
+
+Checked five times a second. A fighting machine sees an enemy when a line from
+its commander's eye to the target's hull or turret clears the ground, houses and
+other machines' wrecks, and the distance is under the target's visibility:
+`sight.base` x size x (moving, just fired, in a wood, observer hurt or
+buttoned) factors. A line through a wood is good for `sight.wood_depth` metres
+of it. What one machine sees its side knows at once. An enemy not seen for 2 s
+becomes a last-known place, with its time.
+
+### 7.4 Shooting
+
+The gunner picks the ordered target, else the most dangerous enemy it can see
+and hurt. It estimates range with an error (`gunnery.range_error`), leads a
+moving target, and solves for drop. Spread starts wide after moving or turning
+and narrows to the gun's `spread` over the `aim_s` time. Each miss it sees halves the
+range error on that target. It loads AP for armour that AP can get through or
+HE cannot, HE for a `mount`. It does not fire through a friend, or without a
+line of fire. Reloading takes the gun's `reload` with a loader, twice that
+without.
+
+## 8. Python interfaces
+
+`frontlines/battle/model.py` holds the shared dataclasses, `maths.py` the
+arithmetic. Both are part of this contract; read them first. The rest:
+
+```python
+# parts.py
+def load_catalog() -> dict: ...                     # battle.json, checked, slopes in radians
+def make_spec(catalog, design: dict) -> tuple[Spec | None, list[dict]]: ...   # one design
+def check_force(catalog, arena, side: str, raw: object) -> Force: ...  # never raises for bad input
+
+# arena.py
+def generate_arena(seed: int) -> Arena: ...
+# Arena (model.py) gives height(x, y) and normal(x, y)
+
+# physics.py
+def rest_pose(world, spec, x, y, heading) -> tuple[list, list]: ...  # position and quaternion, settled
+def step(world, dt) -> list[Impact | Bump]: ...     # one tick; order: machines by id, then shells by id
+def muzzle(world, machine) -> tuple[list, list]: ... # world position and unit direction of the barrel
+def fire(world, machine, ammo: str, direction: list) -> Shell: ...     # makes the shell, applies recoil
+
+# damage.py
+def hit(world, impact: Impact, rng) -> list[dict]: ...   # the events, state changed in place
+def ram(world, bump: Bump, rng) -> list[dict]: ...
+def burn(world, rng) -> list[dict]: ...             # once a second: fires, seat swaps, bailing out
+def chance(world, shooter, target, ammo) -> float: ...  # rough odds of getting through, for the gunner
+
+# sight.py
+def update(world) -> list[dict]: ...                # 5 times a second; fills world.known
+def clear_line(world, a: list, b: list, ignore: tuple = ()) -> bool: ...
+
+# crew.py
+def think(world, rng) -> list[dict]: ...            # 10 times a second; sets controls, fires
+
+# orders.py
+def check_orders(world, side: str, raw: object) -> tuple[dict, list[dict]]: ...  # unit id -> order, rejections
+BUILD_SCHEMA: dict;  ORDERS_SCHEMA: dict
+
+# sim.py
+def new_world(catalog, arena, forces: dict[str, Force], seed: int) -> World: ...
+def play_round(world, orders: dict[str, dict]) -> RoundResult: ...   # changes world
+def view_of(world, side) -> View: ...               # what a scripted commander may know
+
+# commanders.py
+class ScriptedCommander:                            # hunter, ambusher, steady
+    def build(self, catalog, arena, side) -> dict: ...
+    def command(self, view: View) -> dict: ...
+
+# runner.py
+def run_battle(runs_root, run_id, seed, specs: dict[str, dict], on_round=None) -> dict: ...  # the manifest
+```
+
+`World.to_dict()` holds everything needed to go on: a battle loaded from any
+round's `state` and played on gives the same files as one played straight
+through.
+
+### 8.1 Order within a tick
+
+1. Every 12 ticks: `sight.update`. 2. Every 6 ticks: `crew.think`.
+3. `physics.step`. 4. `damage.hit` or `ram` for each result, in order.
+5. Every 60 ticks: `damage.burn`, then the hill clock and the end check.
+6. Every 6 ticks: a frame.
+
+## 9. Files
+
+`storage.atomic_write_json` gains `compact: bool = False` (no indent, no
+spaces); rounds and arenas use it. Other callers write what they did before.
+
+- `run.json`: `"format": "frontlines-battle-run"`, `"version": 1`,
+  `"mode": "battle"`, `run_id`, `seed`, `status`, `created`, `latest_turn`
+  (the last round), `settings` (`max_turns`, `round_s`, `budget`), `nations`
+  (`id` "a" or "b", `name`, `color`, `leader`), `outcome`. These names let the
+  war viewer's list show it. The war's `resume` refuses it with one line.
+- `arena.json`, `parts.json` (the catalog used), `forces.json` (per side: raw
+  build, designs, specs, machines, rejections, plan).
+- `rounds/round_NNNN.json`, from 1: `format` "frontlines-battle-round",
+  `version`, `round`, `orders` (raw, accepted, rejections, plan per side),
+  `frames`, `events`, `state`.
+
+**Frames:** `{"t0", "dt": 0.1, "ids": [...], "poses": [[...]]}`: per frame one
+flat list, nine numbers a machine: x, y, z (0.01), quaternion (0.0001), turret
+and gun (0.001). Round 1 begins with the frame at t = 0.
+
+**Events** all have `type`, `t` (seconds from the start of the battle, 0.001)
+and a `pos` where there is one:
+
+| Type | Keys |
+|---|---|
+| `shot` | `unit`, `shell`, `ammo`, `pos`, `vel` |
+| `impact` | `shell`, `pos`, `what`: `ground`, `house` or `gone` |
+| `hit` | `shell`, `unit`, `by`, `pos`, `box`, `face`, `angle` (degrees), `armour`, `effective`, `pen`, `result`: `through`, `stopped`, `ricochet`, `track`, `barrel`, `blast` |
+| `part` | `unit`, `part`, `state`, `by` |
+| `fire` | `unit`, `state`: `started`, `out` |
+| `explode` | `unit`, `pos`, `turret`: launch velocity of the turret |
+| `status` | `unit`, `status`, `reason`, `by` |
+| `ram` | `units`, `speed`, `pos` |
+| `spotted`, `lost_sight` | `side`, `unit`, `pos` |
+| `stuck`, `arrived` | `unit`, `pos` |
+| `hill` | `side` or null, `clock` |
+| `end` | the outcome |
+
+A viewer ignores types it does not know.
+
+## 10. How a battle ends
+
+Checked once a second, in this order:
+
+1. No fighting machine is left on one side: the other wins (`destroyed`); on
+   both: a draw.
+2. One side alone has had a fighting machine, not a `mount`, on the hill for 60
+   seconds without a break: it wins (`hill`). The clock resets when it leaves
+   or an enemy comes on.
+3. After 16 rounds: the side whose fighting machines cost more wins (`time`);
+   within 5% of the budget it is a draw.
+
+`outcome` is `{"type", "winner", "turn", "t", "left": {"a": cost, "b": cost}}`.

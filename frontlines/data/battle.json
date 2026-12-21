@@ -1,0 +1,151 @@
+{
+  "format": "frontlines-battle-parts",
+  "version": 1,
+  "budget": 1000,
+  "max_machines": 8,
+  "max_designs": 4,
+  "hulls": {
+    "light": {
+      "name": "Light hull", "fixed": false, "mass": 4500, "max_mass": 16000, "cost": 20,
+      "length": 4.6, "width": 2.2, "height": 1.0, "clearance": 0.4, "hull_up": 0.15,
+      "top_speed": 16.0, "max_ring": 1, "max_engine": 2, "ammo": 60,
+      "slope": {"front": 35, "side": 0, "rear": 10},
+      "inside": {
+        "driver": [0.55, 0.35, -0.1, 0.17, 0.3, 0.75],
+        "engine": [-0.65, 0.0, -0.1, 0.27, 0.55, 0.7],
+        "fuel": [-0.3, -0.6, -0.2, 0.15, 0.25, 0.6],
+        "ammo": [0.1, -0.6, -0.4, 0.2, 0.25, 0.45]
+      }
+    },
+    "medium": {
+      "name": "Medium hull", "fixed": false, "mass": 9000, "max_mass": 36000, "cost": 40,
+      "length": 5.8, "width": 2.7, "height": 1.2, "clearance": 0.45, "hull_up": 0.2,
+      "top_speed": 13.5, "max_ring": 2, "max_engine": 3, "ammo": 70,
+      "slope": {"front": 45, "side": 10, "rear": 20},
+      "inside": {
+        "driver": [0.6, 0.4, -0.1, 0.15, 0.27, 0.75],
+        "engine": [-0.65, 0.0, -0.1, 0.27, 0.55, 0.7],
+        "fuel": [-0.3, 0.7, -0.2, 0.15, 0.2, 0.6],
+        "ammo": [0.1, -0.65, -0.4, 0.22, 0.22, 0.45]
+      }
+    },
+    "heavy": {
+      "name": "Heavy hull", "fixed": false, "mass": 15000, "max_mass": 62000, "cost": 70,
+      "length": 7.0, "width": 3.3, "height": 1.3, "clearance": 0.45, "hull_up": 0.2,
+      "top_speed": 10.5, "max_ring": 3, "max_engine": 4, "ammo": 80,
+      "slope": {"front": 40, "side": 5, "rear": 15},
+      "inside": {
+        "driver": [0.62, 0.4, -0.1, 0.13, 0.23, 0.75],
+        "engine": [-0.65, 0.0, -0.1, 0.27, 0.55, 0.7],
+        "fuel": [-0.3, 0.7, -0.2, 0.15, 0.2, 0.6],
+        "ammo": [0.1, -0.65, -0.4, 0.25, 0.22, 0.45]
+      }
+    },
+    "mount": {
+      "name": "Gun mount (fixed)", "fixed": true, "mass": 600, "max_mass": 8000, "cost": 10,
+      "length": 2.6, "width": 1.8, "height": 0.5, "clearance": 0.0, "hull_up": 0.0,
+      "top_speed": 0.0, "max_ring": 0, "max_engine": 0, "ammo": 50,
+      "slope": {"front": 0, "side": 0, "rear": 0},
+      "inside": {
+        "ammo": [-0.75, 0.6, 0.0, 0.2, 0.3, 0.8]
+      }
+    }
+  },
+  "engines": {
+    "e100": {"name": "100 kW petrol engine", "power": 100000, "mass": 350, "size": 1, "cost": 8, "fire": 1.0},
+    "e200": {"name": "200 kW petrol engine", "power": 200000, "mass": 600, "size": 2, "cost": 16, "fire": 1.0},
+    "e300": {"name": "300 kW diesel engine", "power": 300000, "mass": 1000, "size": 3, "cost": 28, "fire": 0.6},
+    "e500": {"name": "500 kW petrol engine", "power": 500000, "mass": 1300, "size": 4, "cost": 45, "fire": 1.0}
+  },
+  "tracks": {
+    "narrow": {"name": "Narrow tracks", "width": 0.3, "mass": 700, "grip": 0.65, "rolling": 0.075, "break": 0.65, "cost": 4},
+    "standard": {"name": "Standard tracks", "width": 0.4, "mass": 1200, "grip": 0.75, "rolling": 0.06, "break": 0.5, "cost": 9},
+    "wide": {"name": "Wide tracks", "width": 0.6, "mass": 2200, "grip": 0.88, "rolling": 0.05, "break": 0.4, "cost": 16}
+  },
+  "turrets": {
+    "small": {
+      "name": "Small turret (1 man)", "ring": 1, "max_calibre": 50, "mass": 500, "cost": 8,
+      "length": 1.5, "width": 1.4, "height": 0.6, "x": 0.1, "traverse": 0.5, "elevate": 0.35,
+      "elevation": [-10, 20], "arc": 180, "open": false, "eye": 0.75,
+      "slope": {"front": 15, "side": 10, "rear": 10},
+      "inside": {
+        "commander": [-0.35, 0.0, -0.1, 0.35, 0.4, 0.8],
+        "breech": [0.55, 0.0, 0.0, 0.3, 0.2, 0.35],
+        "ring": [0.0, 0.0, -0.95, 0.8, 0.8, 0.06]
+      }
+    },
+    "medium": {
+      "name": "Medium turret (3 men)", "ring": 2, "max_calibre": 76, "mass": 1500, "cost": 25,
+      "length": 2.2, "width": 1.9, "height": 0.75, "x": 0.2, "traverse": 0.42, "elevate": 0.3,
+      "elevation": [-8, 20], "arc": 180, "open": false, "eye": 0.95,
+      "slope": {"front": 15, "side": 15, "rear": 10},
+      "inside": {
+        "gunner": [0.2, 0.55, -0.1, 0.22, 0.27, 0.8],
+        "commander": [-0.45, 0.5, -0.1, 0.25, 0.3, 0.85],
+        "loader": [-0.1, -0.5, -0.1, 0.3, 0.3, 0.85],
+        "breech": [0.45, 0.0, 0.0, 0.35, 0.17, 0.35],
+        "ring": [0.0, 0.0, -0.95, 0.8, 0.8, 0.06]
+      }
+    },
+    "large": {
+      "name": "Large turret (3 men)", "ring": 3, "max_calibre": 90, "mass": 3000, "cost": 42,
+      "length": 2.8, "width": 2.3, "height": 0.85, "x": 0.2, "traverse": 0.28, "elevate": 0.22,
+      "elevation": [-8, 17], "arc": 180, "open": false, "eye": 1.05,
+      "slope": {"front": 10, "side": 5, "rear": 5},
+      "inside": {
+        "gunner": [0.2, 0.55, -0.1, 0.2, 0.25, 0.8],
+        "commander": [-0.45, 0.5, -0.1, 0.22, 0.27, 0.85],
+        "loader": [-0.1, -0.5, -0.1, 0.28, 0.28, 0.85],
+        "breech": [0.45, 0.0, 0.0, 0.38, 0.17, 0.35],
+        "ring": [0.0, 0.0, -0.95, 0.8, 0.8, 0.06]
+      }
+    },
+    "shield": {
+      "name": "Gun shield (3 men, open)", "ring": 0, "max_calibre": 90, "mass": 200, "cost": 5,
+      "length": 1.8, "width": 1.8, "height": 0.9, "x": 0.0, "traverse": 0.3, "elevate": 0.25,
+      "elevation": [-6, 20], "arc": 35, "open": true, "eye": 0.6,
+      "slope": {"front": 20, "side": 0, "rear": 0},
+      "inside": {
+        "gunner": [0.1, 0.55, -0.1, 0.22, 0.25, 0.8],
+        "commander": [-0.7, 0.4, -0.1, 0.22, 0.25, 0.8],
+        "loader": [-0.4, -0.5, -0.1, 0.25, 0.25, 0.8],
+        "breech": [0.4, 0.0, 0.0, 0.4, 0.17, 0.35]
+      }
+    }
+  },
+  "guns": {
+    "20": {"name": "20 mm autocannon", "calibre": 20, "mass": 100, "cost": 10, "length": 1.4, "velocity": 800, "shell": 0.15, "pen": 38, "drag": 0.00075, "reload": 1.0, "aim_s": 1.5, "spread": 0.0009, "he": {"pen": 6, "blast": 0.8, "velocity": 800}},
+    "37": {"name": "37 mm gun", "calibre": 37, "mass": 300, "cost": 18, "length": 1.8, "velocity": 760, "shell": 0.7, "pen": 62, "drag": 0.00042, "reload": 3.0, "aim_s": 2.0, "spread": 0.0007, "he": {"pen": 9, "blast": 2.0, "velocity": 720}},
+    "50": {"name": "50 mm long gun", "calibre": 50, "mass": 700, "cost": 32, "length": 3.0, "velocity": 830, "shell": 2.1, "pen": 95, "drag": 0.00028, "reload": 4.0, "aim_s": 2.2, "spread": 0.0006, "he": {"pen": 13, "blast": 3.5, "velocity": 550}},
+    "75s": {"name": "75 mm short gun", "calibre": 75, "mass": 650, "cost": 26, "length": 1.8, "velocity": 420, "shell": 6.8, "pen": 56, "drag": 0.0002, "reload": 5.0, "aim_s": 2.5, "spread": 0.001, "he": {"pen": 24, "blast": 8.0, "velocity": 420}},
+    "75l": {"name": "75 mm long gun", "calibre": 75, "mass": 1400, "cost": 55, "length": 3.6, "velocity": 780, "shell": 6.8, "pen": 135, "drag": 0.00016, "reload": 6.0, "aim_s": 2.6, "spread": 0.0006, "he": {"pen": 22, "blast": 7.5, "velocity": 560}},
+    "88": {"name": "88 mm gun", "calibre": 88, "mass": 2100, "cost": 80, "length": 4.9, "velocity": 800, "shell": 10.2, "pen": 165, "drag": 0.00014, "reload": 8.0, "aim_s": 3.0, "spread": 0.0005, "he": {"pen": 28, "blast": 9.5, "velocity": 780}}
+  },
+  "armour": {"min": 10, "max": 200, "roof": 15, "density": 7850, "cost_per_tonne": 3.0},
+  "ammo_share": {"ap": 0.7, "he": 0.3},
+  "suspension": {"travel": 0.4, "sag": 0.4, "damping": 0.35, "stop": 8.0},
+  "physics": {"gravity": 9.81, "wood_drag": 2.5, "hull_friction": 0.5, "restitution": 0.1, "recoil": 1.5},
+  "ram": {"speed": 3.0, "track": 0.25, "crew": 0.1},
+  "track": {"absorb": 20, "height": 0.8},
+  "ricochet": {"from": 60, "to": 75, "overmatch": 3.0, "keeps": 0.4},
+  "pen_spread": [0.92, 1.08],
+  "spall": {"count": 8, "most": 16, "cone": 0.5},
+  "hits": {
+    "machine": {"hard": 0.75, "light": 0.35},
+    "crew": {"hard": 0.85, "light": 0.45},
+    "barrel": {"ap": 0.6, "he": 0.4},
+    "track_he": 1.4
+  },
+  "fire": {"engine": 0.3, "fuel": 0.45, "ammo_burn": 0.35, "ammo_explode": 0.4, "put_out": 0.12, "hurt": 0.08, "reach_ammo": 0.05, "bail_s": 10},
+  "crew": {"swap_s": 8.0, "hurt": 0.5},
+  "sight": {"base": 750, "size": {"light": 0.85, "medium": 1.0, "heavy": 1.15, "mount": 0.5}, "moving": 1.25, "fired": 1.6, "fired_s": 5.0, "in_wood": 0.4, "hurt": 0.6, "buttoned": 0.9, "wood_depth": 40, "forget_s": 2.0},
+  "gunnery": {"range_error": 0.06, "moving_spread": 6.0, "lead_error": 0.15, "start_spread": 4.0},
+  "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "draw_share": 0.05},
+  "default_force": {
+    "designs": [
+      {"name": "Standard tank", "hull": "medium", "engine": "e300", "tracks": "standard", "turret": "medium", "gun": "50", "armour": {"hull": {"front": 50, "side": 30, "rear": 20}, "turret": {"front": 50, "side": 30, "rear": 20}}}
+    ],
+    "force": [{"design": "Standard tank", "at": "start"}, {"design": "Standard tank", "at": "start"}, {"design": "Standard tank", "at": "start"}, {"design": "Standard tank", "at": "start"}, {"design": "Standard tank", "at": "start"}],
+    "plan": "Hold together and take the hill."
+  }
+}
