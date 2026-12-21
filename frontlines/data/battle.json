@@ -69,7 +69,7 @@
       "elevation": [-10, 20], "arc": 180, "open": false, "eye": 0.75,
       "slope": {"front": 15, "side": 10, "rear": 10},
       "inside": {
-        "commander": [-0.35, 0.0, -0.1, 0.35, 0.4, 0.8],
+        "commander": [-0.35, 0.0, -1.15, 0.35, 0.4, 1.85],
         "breech": [0.55, 0.0, 0.0, 0.3, 0.2, 0.35],
         "ring": [0.0, 0.0, -0.95, 0.8, 0.8, 0.06]
       }
@@ -80,9 +80,9 @@
       "elevation": [-8, 20], "arc": 180, "open": false, "eye": 0.95,
       "slope": {"front": 15, "side": 15, "rear": 10},
       "inside": {
-        "gunner": [0.2, 0.55, -0.1, 0.22, 0.27, 0.8],
-        "commander": [-0.45, 0.5, -0.1, 0.25, 0.3, 0.85],
-        "loader": [-0.1, -0.5, -0.1, 0.3, 0.3, 0.85],
+        "gunner": [0.2, 0.55, -1.11, 0.22, 0.27, 1.81],
+        "commander": [-0.45, 0.5, -1.08, 0.25, 0.3, 1.83],
+        "loader": [-0.1, -0.5, -1.08, 0.3, 0.3, 1.83],
         "breech": [0.45, 0.0, 0.0, 0.35, 0.17, 0.35],
         "ring": [0.0, 0.0, -0.95, 0.8, 0.8, 0.06]
       }
@@ -93,9 +93,9 @@
       "elevation": [-8, 17], "arc": 180, "open": false, "eye": 1.05,
       "slope": {"front": 10, "side": 5, "rear": 5},
       "inside": {
-        "gunner": [0.2, 0.55, -0.1, 0.2, 0.25, 0.8],
-        "commander": [-0.45, 0.5, -0.1, 0.22, 0.27, 0.85],
-        "loader": [-0.1, -0.5, -0.1, 0.28, 0.28, 0.85],
+        "gunner": [0.2, 0.55, -1.07, 0.2, 0.25, 1.77],
+        "commander": [-0.45, 0.5, -1.04, 0.22, 0.27, 1.79],
+        "loader": [-0.1, -0.5, -1.04, 0.28, 0.28, 1.79],
         "breech": [0.45, 0.0, 0.0, 0.38, 0.17, 0.35],
         "ring": [0.0, 0.0, -0.95, 0.8, 0.8, 0.06]
       }
@@ -124,19 +124,23 @@
   "armour": {"min": 10, "max": 200, "roof": 15, "density": 7850, "cost_per_tonne": 3.0},
   "ammo_share": {"ap": 0.7, "he": 0.3},
   "suspension": {"travel": 0.4, "sag": 0.4, "damping": 0.35, "stop": 8.0},
-  "physics": {"gravity": 9.81, "wood_drag": 2.5, "hull_friction": 0.5, "restitution": 0.1, "recoil": 1.5},
+  "physics": {"gravity": 9.81, "wood_drag": 2.5, "hull_friction": 0.5, "restitution": 0.1, "recoil": 1.5,
+    "track_arm": 0.4, "efficiency": 0.7, "governor_s": 0.05, "turn_rate": 0.9, "turn_grip": 0.55, "reverse": 0.45,
+    "engine_brake": 0.1, "turn_brake": 0.5, "steer_share": 0.9, "steer_power": 0.7, "side_slip": 0.2,
+    "dead_brake": 0.5, "broken_drag": 0.35, "wedge": 0.2, "steel_friction": 0.2, "wall": 20.0, "wall_at": 4.0,
+    "still_speed": 0.03, "still_ticks": 20, "max_speed": 60.0, "max_spin": 15.0},
   "ram": {"speed": 3.0, "track": 0.25, "crew": 0.1},
   "track": {"absorb": 20, "height": 0.8},
   "ricochet": {"from": 60, "to": 75, "overmatch": 3.0, "keeps": 0.4},
   "pen_spread": [0.92, 1.08],
-  "spall": {"count": 8, "most": 16, "cone": 0.5},
+  "spall": {"count": 18, "most": 36, "cone": 0.6, "calibre": 75},
   "hits": {
-    "machine": {"hard": 0.75, "light": 0.35},
-    "crew": {"hard": 0.85, "light": 0.45},
+    "machine": {"hard": 0.75, "light": 0.5},
+    "crew": {"hard": 0.95, "light": 0.65},
     "barrel": {"ap": 0.6, "he": 0.4},
     "track_he": 1.4
   },
-  "fire": {"engine": 0.3, "fuel": 0.45, "ammo_burn": 0.35, "ammo_explode": 0.4, "put_out": 0.12, "hurt": 0.08, "reach_ammo": 0.05, "bail_s": 10},
+  "fire": {"engine": 0.6, "fuel": 0.8, "ammo_burn": 0.6, "ammo_explode": 0.35, "put_out": 0.05, "hurt": 0.08, "reach_ammo": 0.02, "bail_s": 5},
   "crew": {"swap_s": 8.0, "hurt": 0.5},
   "sight": {"base": 750, "size": {"light": 0.85, "medium": 1.0, "heavy": 1.15, "mount": 0.5}, "moving": 1.25, "fired": 1.6, "fired_s": 5.0, "in_wood": 0.4, "hurt": 0.6, "buttoned": 0.9, "wood_depth": 40, "forget_s": 2.0},
   "gunnery": {"range_error": 0.06, "moving_spread": 6.0, "lead_error": 0.15, "start_spread": 4.0},

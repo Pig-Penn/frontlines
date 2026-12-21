@@ -29,8 +29,8 @@ change. Tuning numbers live in `frontlines/data/battle.json`, not here.
 ## 2. Units and axes
 
 Metres, seconds, kilograms, newtons, watts, radians. Armour and penetration
-are in millimetres. Slopes in `battle.json` are in degrees and turned into
-radians once, on load.
+are in millimetres. Slopes, turret elevation and arc, and ricochet angles in
+`battle.json` are in degrees and turned into radians once, on load.
 
 - **World:** x east, y north, z up. The arena spans 0 to `size` on x and y.
 - **Hull frame:** x forward, y left, z up. The origin is the centre of mass.
@@ -151,14 +151,26 @@ A machine is one rigid body with a gun and turret that only aim.
   `top_speed`, and by grip x load on its contacts. Tracks resist sliding
   sideways up to the same grip (one friction circle per contact). Rolling
   resistance is the catalog's, multiplied inside woods.
+- `steer` is positive to the left. `drive` asks for a share of the top speed
+  (`reverse` of it backwards) and `steer` for a share of `turn_rate`. Steering
+  has first call on grip and power, and a fast turn is limited to what the grip
+  allows. Rolling tracks give way sideways like a tyre (`side_slip`), so a
+  machine drifts downhill on a side slope and the driver must correct.
+- With nobody at the controls the brake is at least `dead_brake`.
+- A machine at rest is frozen until something moves it. `Machine.mind["still"]`
+  is the physics' own note of that; the crew must leave it alone.
 - A broken track gives no drive and drags. Braked and parked machines hold on
   any slope their grip allows, without creeping.
 - **Collisions** between machines use their oriented hull boxes, with an
-  impulse by mass; machines and houses the same, the house immovable. Closing
+  impulse by mass; machines and houses the same, the house immovable. The box
+  includes the tracks and, on a `mount`, the shield; a mount never moves. A
+  sloped plate gets under a steeper one (`wedge`), so a hard ram can turn a
+  machine over. Turrets and barrels do not collide. Closing
   faster than `ram.speed` gives a `ram` event, and `damage.ram` decides harm.
 - **Turret and gun** turn towards the wanted angles at the turret's rates
-  (`traverse`, `elevate`), slower with a damaged ring, stopped with a broken
-  one or no crew to do it. Elevation stays within the turret's limits. The
+  (`traverse`, `elevate`), a third as fast
+  with a damaged ring. A broken ring stops the turning but not the elevation,
+  and nothing moves without a gunner (the commander, in a one-man turret). Elevation stays within the turret's limits. The
   `mount` turns the whole gun within its `arc` either side of straight ahead,
   and is fixed to the ground.
 - **Recoil** pushes the hull back by the shell's momentum x 1.5, at the gun.
@@ -193,8 +205,11 @@ A machine is one rigid body with a gun and turret that only aim.
 
 - A shell that gets through goes on along its path inside the box, and throws
   `spall.count` fragments in a cone around it, more when it had penetration to
-  spare. Every part the shell or a fragment crosses is hit; the shell hits hard,
-  a fragment lightly.
+  spare and more from a bigger gun (in proportion to calibre /
+  `spall.calibre`). Every part the shell or a fragment crosses is hit; the
+  shell hits hard, a fragment lightly. Fire and explosion are drawn once per
+  shell and part, not once per fragment. A turret crew's boxes reach down
+  into the hull.
 - Parts are the boxes in the catalog's `inside` lists, for the hull and the
   turret: `driver`, `commander`, `gunner`, `loader`, `engine`, `fuel`, `ammo`,
   `ring`, `breech`. The outside parts are `track_l`, `track_r` and `barrel`.
@@ -210,13 +225,14 @@ A machine is one rigid body with a gun and turret that only aim.
 | ring | damaged: a third of the speed. out: jammed |
 | breech or barrel | damaged: twice the spread. out: the gun cannot fire |
 | crew hurt | does its job half as fast |
-| crew lost | another takes the seat after `crew.swap_s`, the driver's and gunner's first; a job nobody has is not done |
+| crew lost | another takes the seat after `crew.swap_s`, the driver's and gunner's first; until then he does neither job; a job nobody has is not done |
 
 - **Fire** burns until the crew puts it out (a chance each second) or it
   reaches the ammunition; it hurts the crew.
 - The crew **bails out** (`abandoned`) when the fire has burned `fire.bail_s`,
   when the machine can neither move nor shoot, when it lies past 70 degrees for
-  10 s, or when one crew member is left of three or more.
+  10 s, or when one crew member is left of three or more. A machine lost to a
+  fire is credited (`by`) to whoever hit it last.
 - A machine is `fighting`, `abandoned` or `destroyed`. Only a fighting one
   acts, sees, holds the hill or counts as strength.
 
@@ -297,9 +313,12 @@ def generate_arena(seed: int) -> Arena: ...
 
 # physics.py
 def rest_pose(world, spec, x, y, heading) -> tuple[list, list]: ...  # position and quaternion, settled
-def step(world, dt) -> list[Impact | Bump]: ...     # one tick; order: machines by id, then shells by id
+def step(world, dt) -> list[Impact | Bump]: ...     # one tick: bumps by machine id, then impacts by shell id; a shell that met something is gone
 def muzzle(world, machine) -> tuple[list, list]: ... # world position and unit direction of the barrel
-def fire(world, machine, ammo: str, direction: list) -> Shell: ...     # makes the shell, applies recoil
+def fire(world, machine, ammo: str, direction: list) -> Shell: ...     # makes the shell, applies recoil; the crew counts rounds
+def first_hit(world, start, end, ignore=()) -> tuple | None: ...  # (t 0..1, "machine"|"house"|"ground", unit, box, face)
+def boxes(world, machine) -> list: ...              # (name, centre, axes, half sizes) of each box
+# also ray_boxes, ray_houses(world, start, end), ray_ground(arena, start, end)
 
 # damage.py
 def hit(world, impact: Impact, rng) -> list[dict]: ...   # the events, state changed in place
@@ -371,6 +390,7 @@ and a `pos` where there is one:
 | `shot` | `unit`, `shell`, `ammo`, `pos`, `vel` |
 | `impact` | `shell`, `pos`, `what`: `ground`, `house` or `gone` |
 | `hit` | `shell`, `unit`, `by`, `pos`, `box`, `face`, `angle` (degrees), `armour`, `effective`, `pen`, `result`: `through`, `stopped`, `ricochet`, `track`, `barrel`, `blast` |
+|  | a `ricochet` also has `next`, the id of the shell that flies on, and its `vel` |
 | `part` | `unit`, `part`, `state`, `by` |
 | `fire` | `unit`, `state`: `started`, `out` |
 | `explode` | `unit`, `pos`, `turret`: launch velocity of the turret |
@@ -381,7 +401,9 @@ and a `pos` where there is one:
 | `hill` | `side` or null, `clock` |
 | `end` | the outcome |
 
-A viewer ignores types it does not know.
+A shell that hits a track from the side gives two `hit` events: the track,
+then the hull behind it. `explode` stands for everything inside; no `part`
+events follow it. A viewer ignores types it does not know.
 
 ## 10. How a battle ends
 

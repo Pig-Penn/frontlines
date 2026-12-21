@@ -117,7 +117,7 @@ class Machine:
     status: str = FIGHTING
     parts: dict[str, str] = field(default_factory=dict)       # name -> ok, damaged, out
     crew: dict[str, str] = field(default_factory=dict)        # seat -> ok, hurt, lost
-    swap: dict = field(default_factory=dict)                  # {"seat", "from", "at"} while changing seats
+    swap: dict = field(default_factory=dict)                  # {"seat", "from", "at"}: who moves, done at "at"
     fire: float = 0.0            # seconds it has burned; 0 is no fire
     tipped: float = 0.0          # seconds it has lain past 70 degrees
     turret_off: bool = False
@@ -127,7 +127,8 @@ class Machine:
     aim: float = 0.0             # 0 just turned or moved, 1 fully settled
     fired_at: float = -1000.0
     hit_at: float = -1000.0      # last time something struck it
-    hit_from: list[float] | None = None
+    hit_from: list[float] | None = None     # unit vector back along that shell's path
+    hit_by: str | None = None    # whose shell it was, so a fire it started counts as theirs
     order: dict = field(default_factory=lambda: {"action": "hold", "fire": "free", "speed": "full"})
     mind: dict = field(default_factory=dict)   # the crew's own notes (route, target, range errors); JSON only
 
@@ -241,6 +242,7 @@ class World:
     #                          "status": str, "by": [ids that see it now]}
     hill: dict = field(default_factory=lambda: {"side": None, "clock": 0.0})
     outcome: dict | None = None
+    physics: dict = field(default_factory=dict, repr=False, compare=False)   # a cache; never saved
 
     @property
     def t(self) -> float:
