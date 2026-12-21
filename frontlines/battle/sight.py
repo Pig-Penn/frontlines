@@ -1,0 +1,179 @@
+"""Who sees whom (docs/battle-contracts.md section 7.3).
+
+A machine sees an enemy when it is near enough for how much it shows, and a
+line from the commander's eye to its hull or turret is clear. What one machine
+sees its whole side knows: ``World.known`` is all a side may act on.
+"""
+
+from __future__ import annotations
+
+from math import sqrt
+
+from .maths import add, axes, scale, sub, to_world
+from .model import FIGHTING, SIDES, Arena, Machine, World
+from .physics import boxes, ray_box, ray_houses
+
+STEP = 8.0                  # metres between looks at the ground along a line: one grid cell
+
+
+def update(world: World) -> list[dict]:
+    """Look around, on both sides. Fills ``world.known`` and tells what was spotted
+    and lost."""
+    events: list[dict] = []
+    t, forget = world.t, world.catalog["sight"]["forget_s"]
+    shows = {m.id: shown(world, m) for m in world.machines.values()}
+    lines = world.physics.setdefault("lines", {})
+    for side in SIDES:
+        watchers = [(m, eye(world, m), _keen(world, m)) for m in world.fighting(side)]
+        known = world.known[side]
+        for foe in world.machines.values():
+            if foe.side == side:
+                continue
+            entry = known.get(foe.id)
+            alive = foe.status == FIGHTING
+            if entry is not None and not alive and entry["status"] == foe.status and foe.vel == [0.0, 0.0, 0.0]:
+                continue                                    # a wreck is noted once
+            points = _points(world, foe)
+            by = [m.id for m, at, keen in watchers
+                  if _sees(world, lines, m, at, keen * shows[foe.id], foe, points)]
+            if by:
+                if alive and (entry is None or not entry["seen"]):
+                    events.append({"type": "spotted", "t": round(t, 3), "side": side, "unit": foe.id,
+                                   "pos": _rounded(foe.pos)})
+                known[foe.id] = {"seen": alive, "t": t, "pos": list(foe.pos), "vel": list(foe.vel),
+                                 "status": foe.status, "by": by if alive else []}
+            elif entry is not None and entry["seen"]:
+                entry["by"] = []
+                if t - entry["t"] >= forget - 1e-9:
+                    entry["seen"] = False
+                    entry["vel"] = [0.0, 0.0, 0.0]
+                    events.append({"type": "lost_sight", "t": round(t, 3), "side": side,
+                                   "unit": foe.id, "pos": _rounded(entry["pos"])})
+        world.known[side] = {uid: known[uid] for uid in sorted(known)}      # as a saved state has it
+    return events
+
+
+def shown(world: World, m: Machine) -> float:
+    """From how many metres a sharp eye makes this machine out."""
+    rule, spec = world.catalog["sight"], world.spec(m)
+    far = rule["base"] * rule["size"][spec.hull_id]
+    vx, vy, _ = m.vel
+    if vx * vx + vy * vy > 0.25:
+        far *= rule["moving"]
+    if world.t - m.fired_at < rule["fired_s"]:
+        far *= rule["fired"]
+    if world.arena.in_wood(m.pos[0], m.pos[1]):
+        far *= rule["in_wood"]
+    return far
+
+
+def _keen(world: World, m: Machine) -> float:
+    rule = world.catalog["sight"]
+    keen = 1.0 if world.spec(m).turret["open"] else rule["buttoned"]
+    state = m.crew.get("commander", "ok")
+    if state == "lost" or "commander" in (m.swap.get("seat"), m.swap.get("from")):
+        return keen * rule["no_commander"]
+    return keen * rule["hurt"] if state == "hurt" else keen
+
+
+def eye(world: World, m: Machine) -> list[float]:
+    """Where the commander looks from: ``eye`` metres above the turret's floor."""
+    turret = world.spec(m).turret
+    x, y, z = world.spec(m).turret_at
+    return add(m.pos, to_world(axes(m.rot), (x, y, z - turret["height"] / 2 + turret["eye"])))
+
+
+def _points(world: World, m: Machine) -> list[list[float]]:
+    """What there is to see of a machine: the middle of its hull and of its turret."""
+    spec, frame = world.spec(m), axes(m.rot)
+    points = [add(m.pos, scale(frame[2], spec.hull["hull_up"]))]
+    if not m.turret_off:
+        points.append(add(m.pos, to_world(frame, spec.turret_at)))
+    return points
+
+
+def _sees(world: World, lines: dict, m: Machine, at: list, far: float, foe: Machine, points: list) -> bool:
+    d = sub(foe.pos, m.pos)
+    if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > far * far:
+        return False
+    key = (m.id, foe.id)
+    held = lines.get(key)                   # nothing that stands still moves the ground between
+    if held is None or held[0] != at or held[1] != points:
+        held = lines[key] = (at, points, [_open(world, at, p) for p in points])
+    for p, free in zip(points, held[2]):
+        if free and not _wreck_between(world, at, p, key):
+            return True
+    return False
+
+
+def clear_line(world: World, a: list, b: list, ignore: tuple = ()) -> bool:
+    """Whether one can see from ``a`` to ``b``: past the ground, houses, more than
+    ``wood_depth`` metres of wood, and wrecks (but not those in ``ignore``)."""
+    return _open(world, a, b) and not _wreck_between(world, a, b, ignore)
+
+
+def _open(world: World, a, b) -> bool:
+    return (over_ground(world.arena, a, b) and _wood(world.arena, a, b) <= world.catalog["sight"]["wood_depth"]
+            and ray_houses(world, a, b) is None)
+
+
+def over_ground(arena: Arena, a, b, sag: float = 0.0) -> bool:
+    """Whether the line clears the ground, looked at once every grid cell. With
+    ``sag`` it is an arc that rises this far above the straight line's middle."""
+    x, y, z = a
+    dx, dy, dz = b[0] - x, b[1] - y, b[2] - z
+    count = int(sqrt(dx * dx + dy * dy) / STEP) + 1
+    heights, cell, top = arena.heights, arena.cell, arena.n - 1
+    for k in range(1, count):
+        t = k / count
+        u, v = (x + dx * t) / cell, (y + dy * t) / cell
+        if u < 0 or v < 0 or u >= top or v >= top:
+            continue
+        i, j = int(u), int(v)
+        u -= i
+        v -= j
+        low, high = heights[j], heights[j + 1]
+        ground = (low[i] * (1 - u) + low[i + 1] * u) * (1 - v) + (high[i] * (1 - u) + high[i + 1] * u) * v
+        if ground > z + dz * t + 4 * sag * t * (1 - t):
+            return False
+    return True
+
+
+def _wood(arena: Arena, a, b) -> float:
+    """Metres of the line that lie inside woods."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    square = dx * dx + dy * dy
+    total = 0.0
+    if square == 0:
+        return total
+    for wood in arena.woods:
+        x, y, r = wood["x"] - a[0], wood["y"] - a[1], wood["r"]
+        t = (x * dx + y * dy) / square
+        gx, gy = x - dx * t, y - dy * t
+        gap = r * r - gx * gx - gy * gy
+        if gap > 0:
+            half = sqrt(gap / square)
+            total += max(0.0, min(1.0, t + half) - max(0.0, t - half))
+    return total * sqrt(square)
+
+
+def _wreck_between(world: World, a, b, ignore: tuple) -> bool:
+    d = sub(b, a)
+    square = d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+    for m in world.machines.values():
+        if m.status == FIGHTING or m.id in ignore:
+            continue
+        x, y, z = sub(m.pos, a)
+        t = (x * d[0] + y * d[1] + z * d[2]) / square if square > 0 else 0.0
+        t = 0.0 if t < 0 else (1.0 if t > 1 else t)
+        x, y, z = x - d[0] * t, y - d[1] * t, z - d[2] * t
+        if x * x + y * y + z * z > 25:
+            continue
+        for name, centre, frame, half in boxes(world, m):
+            if name != "barrel" and ray_box(a, d, centre, frame, half) is not None:
+                return True
+    return False
+
+
+def _rounded(pos) -> list[float]:
+    return [round(v, 2) for v in pos]

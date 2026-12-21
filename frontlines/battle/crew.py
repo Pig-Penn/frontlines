@@ -1,0 +1,832 @@
+"""The men inside (docs/battle-contracts.md section 7): they drive where they are
+sent, choose what to shoot at, lay the gun, load and fire.
+
+``think`` runs ten times a second and only sets a machine's controls, fires its
+gun and counts its rounds. A crew acts on what its side knows and on what it
+can see itself. Its notes are in ``Machine.mind``, all plain JSON:
+
+- ``nav``: the way it is driving: ``goal``, ``route``, when it was planned
+  (``t``), how often it got stuck (``tries``) and where (``bad``), until when it
+  backs off (``back``), and ``done`` once it is there or has given up;
+- ``mark``: where and when it last made headway;
+- ``aim``: what the gun is on: ``at`` (the enemy), ``part`` of it to aim at,
+  ``odds`` that a shot now does harm, ``clear`` when nothing is in the way;
+- ``errors``: by enemy, ``wrong``: how far off its range, its motion and the lay
+  to the left and upwards are judged, ``misses`` seen, and where it was then;
+- ``shots``: whom each shell in the air is meant for;
+- ``blocked``: an enemy that something hidden stands before, and until when;
+- ``next`` round to load, ``under`` fire since, ``halt`` since, ``go`` on until
+  then before the next halt, ``turning``.
+
+``mind["still"]`` belongs to the physics.
+"""
+
+from __future__ import annotations
+
+from math import sqrt
+
+from . import physics, route
+from .damage import can_move, can_shoot, chance, plate_odds
+from .maths import (HALF_PI, PI, add, atan2, axes, cos, cross, dot, length2, norm, scale, sin_cos, sub,
+                    to_body, to_world, unit, wrap)
+from .model import FIGHTING, Impact, Machine, World
+from .sight import clear_line, over_ground
+
+THINK_S = 0.1
+NEVER = -1000.0
+EXACT = (0.0, 0.0, 0.0, 0.0)
+
+
+def think(world: World, rng) -> list[dict]:
+    """Every crew looks at its orders, its surroundings and its gun."""
+    events: list[dict] = []
+    around = {"a": _standing(world, "a"), "b": _standing(world, "b")}
+    beat = world.tick // 6
+    for i, m in enumerate(world.machines.values()):
+        if m.status == FIGHTING:
+            _Crew(world, m, around[m.side], rng, events).work((beat + i) % 5 == 0)
+    return events
+
+
+def new_order(m: Machine, order: dict) -> None:
+    """The crew takes a new order. The same one again leaves it at what it is
+    doing, unless it had given up."""
+    nav = m.mind.get("nav")
+    if m.order == order and nav is not None and not nav.get("stuck"):
+        return
+    m.order = order
+    for note in ("nav", "mark", "halt", "go", "turning"):
+        m.mind.pop(note, None)
+
+
+def splash(world: World, impact: Impact) -> None:
+    """What crews make of a shell's end: whoever it was meant for or landed
+    beside is under fire, and the gunner corrects a miss that he saw."""
+    shell = impact.shell
+    shooter = world.machines[shell.by]
+    near = world.catalog["crew"]["near_miss"]
+    for m in world.machines.values():
+        if m.status == FIGHTING and m.side != shooter.side and (
+                m.id == impact.unit or norm(sub(m.pos, impact.pos)) < near):
+            m.mind["under"] = world.t
+    meant = shooter.mind.get("shots", {}).pop(str(shell.id), None)
+    if meant is None or meant == impact.unit:
+        return
+    note = shooter.mind.get("errors", {}).get(meant)
+    entry = world.known[shooter.side].get(meant)
+    if note is not None and entry is not None and entry["seen"]:
+        note["wrong"] = [share / 2 for share in note["wrong"]]
+        note["misses"] += 1
+
+
+def _standing(world: World, side: str) -> list[tuple]:
+    """Every machine this side has to drive round, as far as it knows:
+    ``(id, x, y, vx, vy, reach)``."""
+    out = []
+    for m in world.machines.values():
+        if m.side == side:
+            pos, vel = m.pos, m.vel
+        else:
+            entry = world.known[side].get(m.id)
+            if entry is None or (entry["status"] == FIGHTING and not entry["seen"]):
+                continue
+            pos, vel = entry["pos"], entry["vel"]
+        out.append((m.id, pos[0], pos[1], vel[0], vel[1], world.spec(m).half[1] + 1.0))
+    return out
+
+
+# -- a shell's way ------------------------------------------------------------------
+
+def flight(gun: dict, ammo: str, far: float, gravity: float) -> tuple[float, float]:
+    """Seconds to ``far`` metres and metres fallen by then, drag included: the
+    exact flat-fire solution, as series good to a millimetre at any range here."""
+    speed = gun["he"]["velocity"] if ammo == "he" else gun["velocity"]
+    y = gun["drag"] * far
+    z = 2 * y
+    time = far / speed * (1 + y / 2 * (1 + y / 3 * (1 + y / 4 * (1 + y / 5 * (1 + y / 6)))))
+    bend = 1 + z / 3 * (1 + z / 4 * (1 + z / 5 * (1 + z / 6 * (1 + z / 7 * (1 + z / 8)))))
+    return time, gravity * far * far / (2 * speed * speed) * bend
+
+
+class _Crew:
+    """One machine's crew for one tenth of a second."""
+
+    def __init__(self, world: World, m: Machine, around: list, rng, events: list):
+        self.world, self.m, self.around, self.rng, self.events = world, m, around, rng, events
+        self.spec = world.spec(m)
+        self.rule, self.gunnery = world.catalog["crew"], world.catalog["gunnery"]
+        self.gravity = world.catalog["physics"]["gravity"]
+        self.known = world.known[m.side]
+        self.frame = axes(m.rot)
+        self.yaw = atan2(self.frame[0][1], self.frame[0][0])
+        self.speed = length2(m.vel[0], m.vel[1])
+        self.t = world.t
+
+    def tell(self, type_: str) -> None:
+        self.events.append({"type": type_, "t": round(self.t, 3), "unit": self.m.id,
+                            "pos": [round(v, 2) for v in self.m.pos]})
+
+    def pace(self, seat: str) -> float:
+        """How fast this seat's job gets done: 1, less when hurt, 0 when nobody does it."""
+        m = self.m
+        if m.crew.get(seat, "lost") == "lost" or (m.swap and seat in (m.swap["seat"], m.swap["from"])):
+            return 0.0
+        return 1.0 if m.crew[seat] == "ok" else self.rule["hurt"]
+
+    def work(self, fresh: bool) -> None:
+        """``fresh`` is when the gunner takes another look at all there is to shoot at."""
+        gunner = self.pace("gunner" if "gunner" in self.m.crew else "commander")
+        self.load(gunner)
+        self.look(fresh, gunner)
+        self.move()
+        self.lay(gunner)
+
+    # -- loading
+
+    def load(self, gunner: float) -> None:
+        m = self.m
+        if m.loaded is not None:
+            return
+        loader = self.pace("loader")
+        m.reload = max(0.0, m.reload - THINK_S * (loader if loader > 0 else gunner / 2))
+        if m.reload > 1e-9:
+            return
+        kind = m.mind.pop("next", "ap")
+        if m.ammo[kind] <= 0:
+            kind = "he" if kind == "ap" else "ap"
+        if m.ammo[kind] > 0:
+            m.ammo[kind] -= 1
+            m.loaded = kind
+
+    def best_round(self, foe: Machine) -> tuple[str, float]:
+        """The round to use on an enemy and its odds of doing harm. HE for a gun
+        behind a shield, and for the tracks when nothing gets through."""
+        m = self.m
+        if self.world.spec(foe).turret["open"]:
+            kind, odds = "he", 0.9
+        else:
+            ap, he = chance(self.world, m, foe, "ap"), chance(self.world, m, foe, "he")
+            kind, odds = ("he", he) if he > ap or ap < 0.03 else ("ap", ap)
+        if m.ammo[kind] <= 0 and m.loaded != kind:
+            kind = "he" if kind == "ap" else "ap"
+            odds = chance(self.world, m, foe, kind)
+        return kind, odds
+
+    # -- whom to shoot at
+
+    def look(self, fresh: bool, gunner: float) -> None:
+        aim = self.m.mind.get("aim")
+        if aim is not None:
+            foe = self.world.machines[aim["at"]]
+            if foe.status != FIGHTING or not self.sees(foe):
+                self.m.mind.pop("aim")
+        if gunner == 0 or not can_shoot(self.m):
+            self.m.mind.pop("aim", None)
+        elif fresh:
+            self.choose()
+
+    def sees(self, foe: Machine) -> bool:
+        entry = self.known.get(foe.id)
+        return entry is not None and self.m.id in entry["by"]
+
+    def choose(self) -> None:
+        """The ordered target if it can be hit and hurt, else the most dangerous one."""
+        m, world = self.m, self.world
+        old, wanted = m.mind.get("aim"), m.order.get("target")
+        found = []
+        blocked, until = m.mind.get("blocked", ("", NEVER))
+        for foe in world.machines.values():
+            if foe.side == m.side or foe.status != FIGHTING or not self.sees(foe):
+                continue
+            far = norm(sub(foe.pos, m.pos))
+            kind, through = self.best_round(foe)
+            threat = chance(world, foe, m, "ap")
+            worth = (0.05 + through) * (0.3 + threat) / (1 + far / self.gunnery["far"])
+            turn = atan2(foe.pos[1] - m.pos[1], foe.pos[0] - m.pos[0]) - self.yaw - m.turret
+            worth /= 1 + abs(wrap(turn)) / self.spec.turret["traverse"] / 5     # seconds to come round
+            if old is not None and old["at"] == foe.id and old["clear"]:
+                worth *= 2
+            if wanted == foe.id and through > 0.1:
+                worth += 10
+            found.append((worth, foe.id, kind, through, far))
+        found.sort(key=lambda entry: (-entry[0], entry[1]))
+        best = None
+        for _, uid, kind, through, far in found:
+            if uid == blocked and self.t < until:
+                continue
+            foe = world.machines[uid]
+            for part in (("turret", "hull") if world.spec(foe).turret["open"] else ("hull", "turret")):
+                if part == "turret" and foe.turret_off:
+                    continue
+                if self.can_reach(foe, part, m.loaded or kind):
+                    odds = through * self.hit_odds(foe, part, far, m.loaded or kind)
+                    best = {"at": uid, "part": part, "odds": odds, "clear": True, "kind": kind}
+                    break
+            if best is not None:
+                break
+        if best is None and found:                      # nothing to be done from here: watch it
+            best = {"at": found[0][1], "part": "turret", "odds": 0.0, "clear": False, "kind": found[0][2]}
+        if best is None:
+            m.mind.pop("aim", None)
+            return
+        best["since"] = old["since"] if old is not None and old["at"] == best["at"] else self.t
+        m.mind["aim"] = best
+        if m.loaded is None and m.reload > 0.7 * self.spec.gun["reload"]:
+            m.mind["next"] = best["kind"]
+
+    def spot(self, foe: Machine, part: str) -> list[float]:
+        spec = self.world.spec(foe)
+        frame = axes(foe.rot)
+        if part == "turret":
+            return add(foe.pos, to_world(frame, spec.turret_at))
+        return add(foe.pos, scale(frame[2], spec.hull["hull_up"]))
+
+    def can_reach(self, foe: Machine, part: str, kind: str) -> bool:
+        """Whether the gun can be laid on a part of an enemy with nothing in the way."""
+        at, turret = self.spot(foe, part), self.spec.turret
+        side, gun, _, far = self.solve(at, foe.vel, kind, EXACT)
+        low, high = turret["elevation"]
+        if not low <= gun <= high or (turret["arc"] < 3.14 and abs(side) > turret["arc"]):
+            return False
+        if self.m.parts.get("ring") == "out" and abs(wrap(side - self.m.turret)) > 0.002 \
+                and (self.pace("driver") == 0 or not can_move(self.m)):
+            return False                                # neither turret nor hull can turn to it
+        root = add(self.m.pos, to_world(self.frame, self.spec.turret_at))
+        time, _ = flight(self.spec.gun, kind, far, self.gravity)
+        return (over_ground(self.world.arena, root, at, self.gravity * time * time / 8)
+                and physics.ray_houses(self.world, root, at) is None and not self.friend_near(root, at))
+
+    def friend_near(self, start, end) -> bool:
+        d = sub(end, start)
+        square = dot(d, d)
+        for m in self.world.machines.values():
+            if m.id == self.m.id or m.side != self.m.side or m.status != FIGHTING:
+                continue
+            to = sub(m.pos, start)
+            t = dot(to, d) / square if square > 0 else 0.0
+            if 0 < t < 1.05:
+                gap = (to[0] - d[0] * t, to[1] - d[1] * t, to[2] - d[2] * t)
+                if dot(gap, gap) < 16:
+                    return True
+        return False
+
+    def spread(self) -> float:
+        """The standard deviation of a shot fired now, in radians."""
+        m, rule = self.m, self.gunnery
+        wide = self.spec.gun["spread"] * (1 + (rule["start_spread"] - 1) * (1 - m.aim))
+        if "damaged" in (m.parts["breech"], m.parts["barrel"]):
+            wide *= 2
+        return wide * (1 + (rule["moving_spread"] - 1) * min(1.0, self.speed / 10))
+
+    def size(self, foe: Machine, part: str) -> tuple[float, float]:
+        """Half the width and half the height an enemy shows."""
+        spec = self.world.spec(foe)
+        f = axes(foe.rot)[0]
+        d = unit([foe.pos[0] - self.m.pos[0], foe.pos[1] - self.m.pos[1], 0.0])
+        along = min(1.0, abs(f[0] * d[0] + f[1] * d[1]))
+        if part == "turret":
+            return spec.turret_half[1], spec.turret_half[2]
+        length, width, height = spec.half
+        return width * along + length * sqrt(1 - along * along), height + spec.turret_half[2]
+
+    def hit_odds(self, foe: Machine, part: str, far: float, kind: str) -> float:
+        """Roughly how likely a settled shot is to hit, as the gunner knows it."""
+        rule = self.gunnery
+        wide, tall = self.size(foe, part)
+        time, drop = flight(self.spec.gun, kind, far, self.gravity)
+        note = self.m.mind.get("errors", {}).get(foe.id)
+        sure = 1.0
+        for _ in range(0 if note is None else min(note["misses"], 6)):
+            sure /= 2
+        up = 2 * drop * rule["range_error"] * sure
+        side = norm(foe.vel) * time * rule["lead_error"] * sure
+        own, lay = self.spec.gun["spread"] * far, rule["lay_error"] * sure * far
+        own = own * own + lay * lay + 1e-9
+        return (min(1.0, 0.8 * tall / sqrt(up * up + own)) * min(1.0, 0.8 * wide / sqrt(side * side + own)))
+
+    # -- laying and firing
+
+    def solve(self, at, vel, kind: str, wrong) -> tuple[float, float, list, float]:
+        """The turret and gun angles that send a shell to ``at``, moving with ``vel``,
+        as a gunner lays them who is ``wrong`` about it; also that direction in the
+        world and the true range."""
+        m, spec = self.m, self.spec
+        off, lead, left, high = wrong
+        root = add(m.pos, to_world(self.frame, spec.turret_at))
+        d = sub(at, root)
+        far = length2(d[0], d[1])
+        time, drop = flight(spec.gun, kind, far * (1 + off), self.gravity)
+        d = [d[i] + (vel[i] * (1 + lead) - m.vel[i]) * time for i in range(3)]
+        d = [d[0] - d[1] * left, d[1] + d[0] * left, d[2] + drop + far * high]
+        x, y, z = to_body(self.frame, d)
+        turret, gun = atan2(y, x), atan2(z, max(0.1, length2(x, y) - spec.turret["length"] / 2))
+        (s, c), (up, flat) = sin_cos(turret), sin_cos(gun)
+        return turret, gun, to_world(self.frame, (c * flat, s * flat, up)), far
+
+    def lay(self, gunner: float) -> None:
+        """Turn the gun to the target, or to where one may appear, and fire when it
+        is worth it."""
+        m = self.m
+        if gunner == 0:
+            m.want_turret, m.want_gun, m.aim = m.turret, m.gun, 0.0
+            return
+        aim = m.mind.get("aim")
+        settle = THINK_S / self.spec.gun["aim_s"] * gunner
+        if aim is None:
+            m.want_turret, m.want_gun = self.watch()
+            m.aim = min(1.0, m.aim + settle) if self.steady() else 0.0
+            return
+        foe = self.world.machines[aim["at"]]
+        kind = m.loaded or m.mind.get("next", "ap")
+        wrong, spot = self.judged(foe), self.spot(foe, aim["part"])
+        m.want_turret, m.want_gun, way, far = self.solve(spot, foe.vel, kind, wrong)
+        if abs(foe.vel[0]) + abs(foe.vel[1]) > 0.5:         # follow it: be there when it is
+            m.want_turret, m.want_gun, _, _ = self.solve(
+                add(spot, scale(foe.vel, THINK_S)), foe.vel, kind, wrong)
+        m.want_turret -= m.spin[2] * THINK_S
+        at, barrel = physics.muzzle(self.world, m)
+        off = norm(sub(barrel, way))
+        m.aim = min(1.0, m.aim + settle) if off < 0.02 and self.steady() else 0.0
+        if m.loaded is None or not aim["clear"] or not self.may_fire() \
+                or (self.t - aim["since"]) * gunner < self.gunnery["react_s"]:
+            return
+        least = min(self.size(foe, aim["part"]))
+        spread = self.spread()
+        if off * far > 0.3 * least:
+            return
+        if m.aim < 1 and spread * far > least * self.gunnery["sure" if self.speed < 0.5 else "wild"]:
+            return                                      # worth waiting for a steadier gun
+        if not self.free(at, foe, aim["part"], kind):
+            aim["clear"] = False
+            m.mind["blocked"] = [foe.id, self.t + self.rule["blocked_s"]]
+            return
+        self.fire(kind, barrel, spread, foe)
+
+    def steady(self) -> bool:
+        return self.speed < 0.5 and dot(self.m.spin, self.m.spin) < 0.01
+
+    def judged(self, foe: Machine) -> list:
+        """This gunner's mistakes about a target: drawn when he first lays on it, and
+        again when it has gone somewhere else."""
+        errors, rule = self.m.mind.setdefault("errors", {}), self.gunnery
+        note = errors.get(foe.id)
+        if note is None or length2(note["x"] - foe.pos[0], note["y"] - foe.pos[1]) > rule["afresh"]:
+            note = errors[foe.id] = {
+                "wrong": [rule[kind] * _draw(self.rng)
+                          for kind in ("range_error", "lead_error", "lay_error", "lay_error")],
+                "misses": 0, "x": foe.pos[0], "y": foe.pos[1]}
+        return note["wrong"]
+
+    def may_fire(self) -> bool:
+        rule = self.m.order.get("fire", "free")
+        if rule == "return":
+            return self.t - max(self.m.hit_at, self.m.mind.get("under", NEVER)) < self.rule["return_s"]
+        return rule == "free"
+
+    def free(self, at, foe: Machine, part: str, kind: str) -> bool:
+        """Whether a shell that flies as it should meets the target first."""
+        end = self.spot(foe, part)
+        d, before = sub(end, at), at
+        time, _ = flight(self.spec.gun, kind, norm(d), self.gravity)
+        pieces = 1 + int(norm(d) / 150)
+        for k in range(1, pieces + 1):
+            t = k / pieces
+            here = add(at, scale(d, t))
+            here[2] += self.gravity * time * time / 2 * t * (1 - t)
+            met = physics.first_hit(self.world, before, here, (self.m.id,))
+            if met is not None:
+                struck = self.world.machines.get(met[2]) if met[1] == "machine" else None
+                return struck is not None and struck.side != self.m.side and struck.status == FIGHTING
+            before = here
+        return not self.friend_near(at, end)
+
+    def fire(self, kind: str, barrel: list, spread: float, foe: Machine) -> None:
+        m, rng = self.m, self.rng
+        side = unit(cross([0.0, 0.0, 1.0], barrel))
+        up = cross(barrel, side)
+        way = unit(add(barrel, add(scale(side, spread * _draw(rng)), scale(up, spread * _draw(rng)))))
+        shell = physics.fire(self.world, m, kind, way)
+        m.fired_at, m.loaded, m.reload = self.t, None, float(self.spec.gun["reload"])
+        m.aim *= self.gunnery["after_shot"]
+        m.mind["next"] = m.mind["aim"]["kind"]
+        m.mind.setdefault("shots", {})[str(shell.id)] = foe.id
+        self.events.append({"type": "shot", "t": round(self.t, 3), "unit": m.id, "shell": shell.id,
+                            "ammo": kind, "pos": [round(v, 2) for v in shell.pos],
+                            "vel": [round(v, 2) for v in shell.vel]})
+
+    def watch(self) -> tuple[float, float]:
+        """Where the gun points with nothing to shoot at: level, towards the threat."""
+        if self.m.parts.get("ring") == "out":
+            return self.m.turret, 0.0
+        bearing = self.threat()
+        if bearing is None:
+            return 0.0, 0.0
+        s, c = sin_cos(bearing)
+        x, y, z = to_body(self.frame, (c, s, 0.0))
+        return atan2(y, x), atan2(z, length2(x, y))
+
+    # -- where the danger is
+
+    def threat(self) -> float | None:
+        """The bearing of what the front should be turned to: the target, the nearest
+        enemy in sight, whoever struck last, where the order says to look, or the
+        nearest enemy remembered."""
+        m = self.m
+        aim = m.mind.get("aim")
+        if aim is not None:
+            d = sub(self.world.machines[aim["at"]].pos, m.pos)
+            return atan2(d[1], d[0])
+        near = self.nearest()
+        if near is not None and self.known[near[1]]["seen"]:
+            return near[2]
+        if m.hit_from is not None and self.t - m.hit_at < self.rule["alarm_s"]:
+            return atan2(m.hit_from[1], m.hit_from[0])
+        if "face" in m.order:
+            return atan2(m.order["face"][1] - m.pos[1], m.order["face"][0] - m.pos[0])
+        return near[2] if near is not None else None
+
+    def nearest(self) -> tuple[float, str, float] | None:
+        """The nearest enemy thought to be fighting: (metres, id, bearing). One
+        seen now goes before one that is remembered."""
+        best = None
+        for uid, entry in self.known.items():
+            if entry["status"] != FIGHTING or self.t - entry["t"] > self.rule["forget_s"]:
+                continue
+            x, y = entry["pos"][0] - self.m.pos[0], entry["pos"][1] - self.m.pos[1]
+            far = length2(x, y)
+            key = (not entry["seen"], far)
+            if best is None or key < best[0]:
+                best = (key, far, uid, atan2(y, x))
+        return None if best is None else best[1:]
+
+    # -- driving
+
+    def move(self) -> None:
+        m = self.m
+        if self.spec.fixed or self.pace("driver") == 0 or not can_move(m):
+            m.drive = m.steer = 0.0
+            m.brake = 1.0
+            m.mind.pop("mark", None)
+            return
+        nav, uid = m.mind.get("nav", {}), self.quarry()
+        if uid is not None:
+            if nav.get("done") and not nav.get("stuck"):
+                m.mind.pop("nav")
+            goal = self.close_in(uid)
+        else:
+            goal = None if nav.get("done") else self.goal()
+        if goal is None or self.halt():
+            m.mind.pop("mark", None)
+            self.stay()
+            return
+        m.mind.pop("turning", None)
+        self.drive(goal)
+
+    def quarry(self) -> str | None:
+        """The enemy an attacker goes after: the one it was sent for, or, once that one
+        is dealt with or it is where it was sent, one in sight that it cannot hit from
+        where it stands."""
+        m, aim = self.m, self.m.mind.get("aim")
+        if m.order["action"] != "attack":
+            return None
+        uid, done = m.order.get("target"), m.mind.get("nav", {}).get("done")
+        if uid is None or self.known.get(uid, {}).get("status") != FIGHTING:
+            if not (uid is not None or done) or aim is None or aim["clear"] or not self.may_fire():
+                return None
+            uid = aim["at"]
+        entry = self.known[uid]
+        near = length2(entry["pos"][0] - m.pos[0], entry["pos"][1] - m.pos[1]) < 3 * self.rule["arrive"]
+        return None if done and (near or not entry["seen"]) else uid
+
+    def goal(self) -> list[float] | None:
+        """Where the order sends this machine now; None to stay."""
+        m, order = self.m, self.m.order
+        action, nav = order["action"], m.mind.get("nav")
+        if action == "hold" or (action == "attack" and "target" in order):
+            return None
+        if nav is not None:
+            return nav["goal"]
+        if action == "cover":
+            return self.cover(order.get("to", m.pos))
+        if "to" in order:
+            return self.free_spot(*order["to"])
+        low, high = self.world.arena.zones[m.side]
+        return self.free_spot(min(max(m.pos[0], low + 60), high - 60), m.pos[1])
+
+    def close_in(self, uid: str) -> list[float]:
+        """Towards an enemy, or to its flank while its front is too thick."""
+        m, entry = self.m, self.known[uid]
+        x, y = entry["pos"][0], entry["pos"][1]
+        foe = self.world.machines[uid]
+        spec = self.world.spec(foe)
+        if not entry["seen"] or spec.turret["open"]:
+            return [x, y]
+        f = axes(foe.rot)[0]
+        dx, dy = m.pos[0] - x, m.pos[1] - y
+        ahead = (dx * f[0] + dy * f[1]) / max(length2(dx, dy), 1.0)
+        front = plate_odds(self.world.catalog, self.spec.gun, "ap", 100.0, spec.armour["hull"]["front"],
+                           cos(spec.hull["slope"]["front"]))[2]
+        if front > 0.3 or ahead < 0.4:
+            return [x, y]
+        out, across = self.rule["flank"], dy * f[0] - dx * f[1]
+        left, nav = across > 0, m.mind.get("nav")
+        if nav is not None:
+            if abs(across) < 60:
+                left = nav.get("left", left)                # no dithering in front of it
+            nav["left"] = left
+        if not left:
+            out = -out
+        most = self.world.arena.size - 30
+        return [min(max(x - f[1] * out, 30.0), most), min(max(y + f[0] * out, 30.0), most)]
+
+    def halt(self) -> bool:
+        """An attacker stops when it has a shot that is worth it: for good if the shot
+        is likely to do harm, else just to fire it."""
+        m, aim = self.m, self.m.mind.get("aim")
+        if m.order["action"] != "attack" or aim is None or not aim["clear"] or not self.may_fire() \
+                or m.mind.get("nav", {}).get("back", NEVER) > self.t or m.mind.get("go", NEVER) > self.t:
+            if m.mind.pop("halt", NEVER) > m.fired_at:      # stopped for nothing: get well clear
+                m.mind["go"] = self.t + self.rule["go_s"]
+            return False
+        good, fair = self.rule["good_shot"], self.rule["fair_shot"]
+        if "halt" in m.mind:                                # not back and forth on the threshold
+            good, fair = 0.7 * good, 0.7 * fair
+        if not (aim["odds"] >= good or (aim["odds"] >= fair and (m.loaded is not None or m.reload < 1.0))):
+            m.mind.pop("halt", None)
+            return False
+        since = m.mind.setdefault("halt", self.t)
+        patience = self.rule["patience"]
+        waited = self.t - max(since, m.fired_at) - 2 * self.spec.gun["reload"]
+        if waited > 2 * patience:                           # it moved on for a while: try again
+            m.mind["halt"] = self.t
+        return not patience < waited <= 2 * patience
+
+    def stay(self) -> None:
+        """Stand, with the front to the danger."""
+        m = self.m
+        m.drive = m.steer = 0.0
+        m.brake = 1.0
+        bearing = self.threat()
+        if bearing is None or self.speed > 1.5:
+            m.mind.pop("turning", None)
+            return
+        off = wrap(bearing - self.yaw)
+        aim = m.mind.get("aim")
+        if m.parts["ring"] == "out" and aim is not None:    # the hull has to point the gun
+            off = wrap(m.want_turret - m.turret)
+            if abs(off) > 0.001:                            # less than 0.12 does not move it on a slope
+                turn = min(0.5, max(0.12, 3 * abs(off)))
+                m.brake, m.steer = 0.0, turn if off > 0 else -turn
+            return
+        busy = aim is not None and aim["clear"] and m.loaded is not None and self.may_fire() \
+            and abs(off) < 1.2 and abs(wrap(m.want_turret - m.turret)) < 0.2    # fire first, turn while loading
+        if not busy and abs(off) > self.rule["face_to" if "turning" in m.mind else "face_from"]:
+            m.mind["turning"] = True
+            m.brake, m.steer = 0.0, max(-1.0, min(1.0, 2.5 * off))
+        else:
+            m.mind.pop("turning", None)
+
+    def drive(self, goal: list[float]) -> None:
+        m = self.m
+        m.brake = 0.0                                       # which gear it is in still matters below
+        nav = m.mind.get("nav")
+        if nav is None:
+            nav = m.mind["nav"] = {"goal": goal, "route": [], "t": NEVER, "tries": 0, "bad": []}
+        if nav.get("back", NEVER) > self.t:
+            m.drive, m.steer = nav["gear"], nav["lock"]
+            return
+        moved = length2(goal[0] - nav["goal"][0], goal[1] - nav["goal"][1])
+        if not nav["route"] or (moved > 20 and self.t - nav["t"] > 2):
+            nav["goal"] = goal
+            self.plan(nav)
+        left = length2(nav["goal"][0] - m.pos[0], nav["goal"][1] - m.pos[1])
+        if left < self.rule["arrive"] or (left < 3 * self.rule["arrive"] and self.taken(nav["goal"])):
+            self.finish(nav, "arrived")
+            return
+        if self.stuck(nav):
+            return
+        points = nav["route"]
+        while len(points) > 1 and self.passed(points[0], points[1]):
+            points.pop(0)
+        self.steer(points, left)
+
+    def finish(self, nav: dict, what: str) -> None:
+        nav["done"] = True
+        nav["route"] = []
+        if what == "stuck":
+            nav["stuck"] = True
+        self.m.mind.pop("mark", None)
+        self.tell(what)
+        self.stay()
+
+    def plan(self, nav: dict) -> None:
+        m = self.m
+        nav["t"] = self.t
+        own = self.spec.half[1] + 2.0
+        standing = [(x, y, reach + own) for uid, x, y, vx, vy, reach in self.around
+                    if uid != m.id and vx * vx + vy * vy < 1]
+        standing += [(x, y, 6.0) for x, y in nav["bad"]]
+        nav["route"] = route.find(self.world, m.pos, nav["goal"], standing)
+        end = nav["route"][-1]
+        if length2(end[0] - nav["goal"][0], end[1] - nav["goal"][1]) > 1:
+            nav["goal"] = list(end)                         # as near as one can get
+
+    def passed(self, point, after) -> bool:
+        dx, dy = point[0] - self.m.pos[0], point[1] - self.m.pos[1]
+        square = dx * dx + dy * dy
+        if square > 400 or (square > 36 and dx * (after[0] - point[0]) + dy * (after[1] - point[1]) > 0):
+            return False
+        return square < 9 or not route.grid(self.world).house_on(
+            self.m.pos[0], self.m.pos[1], after[0], after[1], 3.5)
+
+    def taken(self, spot) -> bool:
+        """Whether something stands where this machine is going."""
+        return any(uid != self.m.id and vx * vx + vy * vy < 0.25 and length2(x - spot[0], y - spot[1]) < 7
+                   for uid, x, y, vx, vy, _ in self.around)
+
+    def stuck(self, nav: dict) -> bool:
+        """Wanting to move and not moving: back off, plan again, and in the end give up."""
+        m, mark = self.m, self.m.mind.get("mark")
+        x, y = m.pos[0], m.pos[1]
+        if mark is None or length2(x - mark[0], y - mark[1]) > 2 or abs(wrap(self.yaw - mark[2])) > 0.25:
+            m.mind["mark"] = [x, y, self.yaw, self.t]
+            if nav["bad"] and length2(x - nav["bad"][-1][0], y - nav["bad"][-1][1]) > 40:
+                nav["tries"], nav["bad"] = 0, []
+            return False
+        if self.t - mark[3] < self.rule["stuck_s"]:
+            return False
+        nav["tries"] += 1
+        if nav["tries"] > self.rule["tries"]:
+            self.finish(nav, "stuck")
+            return True
+        gear = 1.0 if self.backwards(nav["goal"]) else -1.0
+        s, c = sin_cos(self.yaw)
+        nav["bad"].append([x - c * gear * 7, y - s * gear * 7])
+        nav["back"] = self.t + self.rule["back_s"]
+        nav["gear"], nav["lock"] = gear, 0.4 if nav["tries"] % 2 else -0.4
+        nav["route"] = []
+        m.mind.pop("mark")
+        m.drive, m.steer = nav["gear"], nav["lock"]
+        return True
+
+    def backwards(self, point) -> bool:
+        """Falling back in sight of the enemy is done in reverse, and so is a short way
+        to a spot behind."""
+        dx, dy = point[0] - self.m.pos[0], point[1] - self.m.pos[1]
+        way = atan2(dy, dx)
+        if length2(dx, dy) < 40 and abs(wrap(way - self.yaw)) > (HALF_PI if self.m.drive < 0 else 2.2):
+            return True
+        if self.m.order["action"] not in ("retreat", "cover"):
+            return False
+        near = self.nearest()
+        if near is None or near[0] > self.rule["near"] or self.t - self.known[near[1]]["t"] > 15:
+            return False
+        return abs(wrap(way - near[2])) > HALF_PI
+
+    def steer(self, points: list, left: float) -> None:
+        """Set the controls to follow the route: towards a point ahead on it, slower
+        for bends, bumps, whatever is in the way and the end."""
+        m, top = self.m, self.spec.hull["top_speed"]
+        x, y = m.pos[0], m.pos[1]
+        point, bend = self.ahead(points, 7 + 0.6 * self.speed)
+        back = self.backwards(points[0])
+        way = atan2(point[1] - y, point[0] - x)
+        heading = wrap(self.yaw + PI) if back else self.yaw
+        most = top * (self.world.catalog["physics"]["reverse"] if back else 1.0)
+        want = most * (0.5 if m.order.get("speed") == "careful" else 1.0)
+        if m.order["action"] == "attack":               # feeling its way, ready to stop
+            want = min(want, most * self.rule["attack_pace"])
+        turn, slow = self.avoid(heading)
+        want = min(want, slow, bend, sqrt(4 * max(0.0, left - 3)) + 1.0, self.rough(way, want))
+        off = wrap(way + turn - heading)
+        if self.speed > 2:                              # hold the course, not the nose, against a slope
+            drift = wrap(atan2(m.vel[1], m.vel[0]) - heading)
+            if abs(drift) < 0.6:
+                off = wrap(off - max(-0.3, min(0.3, drift)))
+        if abs(off) > 0.9:
+            want = 0.0 if abs(off) > 1.3 or left < 25 else min(want, 2.5)
+        else:
+            want *= 1 - 0.75 * abs(off)
+        m.steer = max(-1.0, min(1.0, 2.2 * off))
+        m.drive = min(1.0, want / most) * (-1 if back else 1)
+        if self.speed > want + 1.5:
+            m.brake = min(0.6, 0.15 * (self.speed - want))
+
+    def ahead(self, points: list, reach: float) -> tuple[list[float], float]:
+        """The point ``reach`` metres along the route, and how fast its next bend may
+        be approached."""
+        x, y = self.m.pos[0], self.m.pos[1]
+        gap = length2(points[0][0] - x, points[0][1] - y)
+        if len(points) == 1:
+            return points[0], 99.0
+        dx, dy = points[1][0] - points[0][0], points[1][1] - points[0][1]
+        turn = abs(wrap(atan2(dy, dx) - atan2(points[0][1] - y, points[0][0] - x)))
+        pace = 3.0 if turn > 1.2 else (6.0 if turn > 0.5 else 99.0)
+        bend = sqrt(pace * pace + 4 * gap)
+        if gap >= reach:
+            return points[0], bend
+        share = min(1.0, (reach - gap) / max(length2(dx, dy), 0.1))
+        return [points[0][0] + dx * share, points[0][1] + dy * share], bend
+
+    def rough(self, way: float, want: float) -> float:
+        """Slower where the ground ahead changes its slope sharply."""
+        if self.speed < 4:
+            return want
+        s, c = sin_cos(way)
+        x, y, high = self.m.pos[0], self.m.pos[1], self.world.arena.height
+        a, b, d = high(x + 4 * c, y + 4 * s), high(x + 12 * c, y + 12 * s), high(x + 20 * c, y + 20 * s)
+        jolt = abs((d - b) - (b - a)) / 8
+        return want if jolt < 0.12 else max(4.0, want * (1 - 2.5 * (jolt - 0.12)))
+
+    def avoid(self, heading: float) -> tuple[float, float]:
+        """Round what stands or drives in the way: how far to turn off the course,
+        and the most speed."""
+        s, c = sin_cos(heading)
+        look, own = 10 + 1.5 * self.speed, self.spec.half[1] + 1.5
+        turn, slow = 0.0, 99.0
+        for uid, x, y, vx, vy, reach in self.around:
+            if uid == self.m.id:
+                continue
+            dx, dy = x - self.m.pos[0], y - self.m.pos[1]
+            ahead, side = dx * c + dy * s, dy * c - dx * s
+            if uid[0] == self.m.side and uid < self.m.id and ahead > 0:     # crossing ways: give way
+                rx, ry = vx - self.m.vel[0], vy - self.m.vel[1]
+                square = rx * rx + ry * ry
+                soon = -(dx * rx + dy * ry) / square if square > 1 else 0.0
+                if 0 < soon < 4 and length2(dx + rx * soon, dy + ry * soon) < 7:
+                    slow = min(slow, 1.5 * soon)
+            if not 0 < ahead < look or abs(side) > own + reach + 0.5:
+                continue
+            going = vx * c + vy * s
+            if going > self.speed + 0.5:
+                continue
+            push = (1 - ahead / look) * 0.8 + 0.1
+            if push > abs(turn):
+                turn = -push if side >= 0 else push
+            if abs(side) < own + reach - 1:
+                slow = min(slow, max(0.0, going) + max(1.5, (ahead - 7) * 0.7))
+        return turn, slow
+
+    # -- choosing ground
+
+    def free_spot(self, x: float, y: float) -> list[float]:
+        """The nearest ground to a place where nobody stands or is going to stand."""
+        return next(self.spots(x, y, 5), [x, y])
+
+    def spots(self, x: float, y: float, rings: int):
+        """Ground to stand on around a place, the nearest first: rings a machine's room
+        apart, beginning on this machine's own side."""
+        world, m = self.world, self.m
+        size, room = world.arena.size, self.rule["room"]
+        ground = route.grid(world)
+        others = [o.mind["nav"]["goal"] for o in world.machines.values()
+                  if o.side == m.side and o.id != m.id and o.status == FIGHTING and "nav" in o.mind]
+        others += [[o[1], o[2]] for o in self.around
+                   if o[0] != m.id and o[3] * o[3] + o[4] * o[4] < 0.25]
+        first = atan2(m.pos[1] - y, m.pos[0] - x)
+        for ring in range(rings + 1):
+            count = max(1, 6 * ring)
+            for k in range(count):
+                s, c = sin_cos(first + (k + 1) // 2 * (1 if k % 2 else -1) * 2 * PI / count)
+                px, py = x + ring * room * c, y + ring * room * s
+                if not (20 < px < size - 20 and 20 < py < size - 20) or ground.house_on(px, py, px + 0.1, py):
+                    continue
+                if world.arena.normal(px, py)[2] < 0.94 \
+                        or any(length2(px - o[0], py - o[1]) < room - 2 for o in others):
+                    continue
+                yield [px, py]
+
+    def cover(self, at) -> list[float]:
+        """The nearest spot where the enemies known of see nothing of this machine, or
+        nothing but its turret."""
+        world, spec = self.world, self.spec
+        threats = []
+        for entry in self.known.values():
+            if entry["status"] == FIGHTING and self.t - entry["t"] < self.rule["forget_s"]:
+                x, y, z = entry["pos"]
+                threats.append((length2(x - at[0], y - at[1]), [x, y, z + 1.2]))
+        threats.sort()
+        if not threats:
+            x, y = world.arena.hill["x"], world.arena.hill["y"]
+            threats = [(0.0, [x, y, world.arena.height(x, y) + 2.5])]
+        roof = spec.hull["clearance"] + spec.hull["height"]
+        best = None
+        for spot in self.spots(at[0], at[1], 7):
+            far = length2(spot[0] - self.m.pos[0], spot[1] - self.m.pos[1]) \
+                + length2(spot[0] - at[0], spot[1] - at[1])
+            if best is not None and far >= best[0]:
+                continue
+            ground = world.arena.height(*spot)
+            low, high = [*spot, ground + 0.7 * roof], [*spot, ground + roof + spec.turret["height"]]
+            if any(clear_line(world, eye, low) for _, eye in threats[:3]):
+                continue
+            shot = any(clear_line(world, eye, high) for _, eye in threats[:3])
+            cost = far + (0 if shot else self.rule["blind_cover"])
+            if best is None or cost < best[0]:
+                best = (cost, spot)
+        return best[1] if best is not None else self.free_spot(at[0], at[1])
+
+
+def _draw(rng) -> float:
+    """A bell-shaped draw with a standard deviation of 1 and no far outliers."""
+    return rng.uniform(-1, 1) + rng.uniform(-1, 1) + rng.uniform(-1, 1)

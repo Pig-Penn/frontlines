@@ -1,0 +1,154 @@
+"""A battle from start to end (docs/battle-contracts.md sections 8.1, 9 and 10):
+putting the forces on the field, playing a round tick by tick, and what a
+scripted commander may know.
+"""
+
+from __future__ import annotations
+
+import copy
+
+from ..model import rng_for
+from . import crew, damage, physics, sight
+from .maths import length2
+from .model import DT, SIDES, TICKS_PER_S, Bump, Force, Machine, RoundResult, View, World
+
+FRAME_TICKS = 6
+
+
+def new_world(catalog: dict, arena, forces: dict[str, Force], seed: int) -> World:
+    specs = {f"{side}:{name}": spec for side in SIDES for name, spec in sorted(forces[side].specs.items())}
+    world = World(seed, catalog, arena, specs, {})
+    for side in SIDES:
+        for entry in forces[side].machines:
+            key = f"{side}:{entry['design']}"
+            spec = specs[key]
+            pos, rot = physics.rest_pose(world, spec, entry["x"], entry["y"], entry["heading"])
+            # names in sorted order, as they come back from a saved state
+            ammo = {kind: spec.ammo[kind] for kind in sorted(spec.ammo)}
+            loaded = next((kind for kind in ammo if ammo[kind] > 0), None)
+            if loaded is not None:
+                ammo[loaded] -= 1
+            world.machines[entry["id"]] = Machine(
+                entry["id"], side, key, pos, rot, parts={part: "ok" for part in spec.parts},
+                crew={seat: "ok" for seat in sorted(spec.seats)}, ammo=ammo, loaded=loaded)
+    return world
+
+
+def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
+    """Play 30 seconds, or less if the battle ends. ``orders`` is, by side, what
+    ``check_orders`` accepted; a machine without a new order keeps its old one."""
+    if world.outcome is not None:
+        raise ValueError("this battle is over")
+    number = world.round + 1
+    for side in SIDES:
+        for uid, order in orders.get(side, {}).items():
+            crew.new_order(world.machines[uid], copy.deepcopy(order))
+    think, harm, fires = (rng_for(world.seed, number, f"battle:{stream}")
+                          for stream in ("crew", "damage", "burn"))
+    events: list[dict] = []
+    first = world.tick == 0                     # the battle's first frame shows it at rest
+    poses = [_pose(world)] if first else []
+    start = world.tick + (0 if first else FRAME_TICKS)
+    for _ in range(int(world.catalog["end"]["round_s"] * TICKS_PER_S)):
+        if world.tick % 12 == 0:
+            events += sight.update(world)
+        if world.tick % 6 == 0:
+            events += crew.think(world, think)
+        found = physics.step(world, DT)
+        world.tick += 1
+        for thing in found:
+            if isinstance(thing, Bump):
+                events += damage.ram(world, thing, harm)
+                continue
+            if thing.what != "machine":
+                events.append({"type": "impact", "t": round(world.t, 3), "shell": thing.shell.id,
+                               "pos": [round(v, 2) for v in thing.pos], "what": thing.what})
+            crew.splash(world, thing)
+            events += damage.hit(world, thing, harm)
+        if world.tick % TICKS_PER_S == 0:
+            events += damage.burn(world, fires)
+            events += _hill(world)
+            world.outcome = _outcome(world, number)
+        if world.tick % FRAME_TICKS == 0:
+            poses.append(_pose(world))
+        if world.outcome is not None:
+            events.append({"type": "end", "t": round(world.t, 3), "outcome": copy.deepcopy(world.outcome)})
+            break
+    world.round = number
+    frames = {"t0": round(start / TICKS_PER_S, 3), "dt": FRAME_TICKS / TICKS_PER_S,
+              "ids": list(world.machines), "poses": poses}
+    return RoundResult(number, frames, events)
+
+
+def _pose(world: World) -> list[float]:
+    out: list[float] = []
+    for m in world.machines.values():
+        out += [round(v, 2) for v in m.pos]
+        out += [round(v, 4) for v in m.rot]
+        out += [round(m.turret, 3), round(m.gun, 3)]
+    return out
+
+
+# -- how it ends ---------------------------------------------------------------------
+
+def _hill(world: World) -> list[dict]:
+    """Once a second: who stands on the hill alone, and for how long."""
+    hill, on = world.arena.hill, []
+    for side in SIDES:
+        if any(not world.spec(m).fixed
+               and length2(m.pos[0] - hill["x"], m.pos[1] - hill["y"]) <= hill["r"]
+               for m in world.fighting(side)):
+            on.append(side)
+    holder, before = on[0] if len(on) == 1 else None, world.hill["side"]
+    world.hill = {"side": holder,
+                  "clock": world.hill["clock"] + 1.0 if holder is not None and holder == before else 0.0}
+    if holder == before:
+        return []
+    return [{"type": "hill", "t": round(world.t, 3), "side": holder, "clock": 0.0}]
+
+
+def strength(world: World, side: str) -> int:
+    """What a side's machines that still fight cost."""
+    total = 0
+    for m in world.fighting(side):
+        total += world.spec(m).cost
+    return total
+
+
+def _outcome(world: World, number: int) -> dict | None:
+    rule = world.catalog["end"]
+    left = {side: strength(world, side) for side in SIDES}
+    winner = None
+    if not (left["a"] and left["b"]):
+        how = "destroyed"
+        winner = next((side for side in SIDES if left[side]), None)
+    elif world.hill["side"] is not None and world.hill["clock"] >= rule["hill_s"]:
+        how, winner = "hill", world.hill["side"]
+    elif world.tick >= rule["rounds"] * rule["round_s"] * TICKS_PER_S:
+        how = "time"
+        if abs(left["a"] - left["b"]) > rule["draw_share"] * world.catalog["budget"]:
+            winner = "a" if left["a"] > left["b"] else "b"
+    else:
+        return None
+    return {"type": how, "winner": winner, "turn": number, "t": round(world.t, 3), "left": left}
+
+
+# -- what a commander may know ---------------------------------------------------------
+
+def view_of(world: World, side: str) -> View:
+    """A copy of what a side knows. Its own machines are whole, but for what their
+    crews cannot know: how wrong they judge a range, and who fired the shell that
+    came from somebody the side has never seen."""
+    known = copy.deepcopy(world.known[side])
+    for uid, entry in known.items():
+        entry["hull"] = world.spec(world.machines[uid]).hull_id
+    machines = [copy.deepcopy(m) for m in world.machines.values() if m.side == side]
+    for m in machines:
+        m.mind.pop("errors", None)
+        if m.hit_by is not None and m.hit_by not in known and world.machines[m.hit_by].side != side:
+            m.hit_by = None
+    return View(side=side, round=world.round, t=world.t, arena=copy.deepcopy(world.arena),
+                catalog=copy.deepcopy(world.catalog),
+                specs={spec.name: copy.deepcopy(spec) for key, spec in world.specs.items()
+                       if key.startswith(f"{side}:")},
+                machines=machines, known=known, hill=dict(world.hill))

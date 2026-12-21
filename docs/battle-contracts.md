@@ -265,7 +265,12 @@ A machine is one rigid body with a gun and turret that only aim.
 - Orders stay in force until replaced. A unit named twice follows the last.
   An invalid order is rejected with `{"path", "reason"}`, and the units in it
   keep their old order. A `mount` can only `hold` or `attack` a target.
-  A new machine starts with `hold`.
+  A new machine starts with `hold`. `units` may be one name or `"all"`; at
+  most 16 orders count. An accepted order is `{"action", "fire", "speed"}` plus
+  `to` and `face` as `[x, y]`, `place` (the name used) and `target`. A bad
+  `face` is reported, but the order stands. `plan` is cut at 300 characters.
+- An attacker drives at `crew.attack_pace` of its top speed, ready to stop, and
+  goes for the flank of an enemy whose front is too thick.
 
 ### 7.2 Driving
 
@@ -283,15 +288,19 @@ other machines' wrecks, and the distance is under the target's visibility:
 `sight.base` x size x (moving, just fired, in a wood, observer hurt or
 buttoned) factors. A line through a wood is good for `sight.wood_depth` metres
 of it. What one machine sees its side knows at once. An enemy not seen for 2 s
-becomes a last-known place, with its time.
+becomes a last-known place, with its time. That an enemy is a wreck is known
+only once somebody sees it. The commander's eye is `eye` metres above the
+turret's floor. Without a commander, sight falls to `sight.no_commander`.
 
 ### 7.4 Shooting
 
 The gunner picks the ordered target, else the most dangerous enemy it can see
 and hurt. It estimates range with an error (`gunnery.range_error`), leads a
 moving target, and solves for drop. Spread starts wide after moving or turning
-and narrows to the gun's `spread` over the `aim_s` time. Each miss it sees halves the
-range error on that target. It loads AP for armour that AP can get through or
+and narrows to the gun's `spread` over the `aim_s` time. A gunner needs
+`react_s` before the first shot at a target, and also errs in the lead
+(`lead_error`) and in laying the gun (`lay_error`). Each miss it sees halves its
+errors on that target. It loads AP for armour that AP can get through or
 HE cannot, HE for a `mount`. It does not fire through a friend, or without a
 line of fire. Reloading takes the gun's `reload` with a loader, twice that
 without.
@@ -335,12 +344,16 @@ def think(world, rng) -> list[dict]: ...            # 10 times a second; sets co
 
 # orders.py
 def check_orders(world, side: str, raw: object) -> tuple[dict, list[dict]]: ...  # unit id -> order, rejections
-BUILD_SCHEMA: dict;  ORDERS_SCHEMA: dict
+BUILD_SCHEMA: dict;  ORDERS_SCHEMA: dict            # the general ones
+def build_schema(catalog, arena) -> dict: ...       # and those of one battle, with its names
+def orders_schema(units, targets, arena) -> dict: ...
+
+# route.py: the A* grid the drivers use (a cache in World.physics)
 
 # sim.py
 def new_world(catalog, arena, forces: dict[str, Force], seed: int) -> World: ...
 def play_round(world, orders: dict[str, dict]) -> RoundResult: ...   # changes world
-def view_of(world, side) -> View: ...               # what a scripted commander may know
+def view_of(world, side) -> View: ...               # what a scripted commander may know; not its gunners' errors
 
 # commanders.py
 class ScriptedCommander:                            # hunter, ambusher, steady
@@ -387,7 +400,8 @@ spaces); rounds and arenas use it. Other callers write what they did before.
 
 **Frames:** `{"t0", "dt": 0.1, "ids": [...], "poses": [[...]]}`: per frame one
 flat list, nine numbers a machine: x, y, z (0.01), quaternion (0.0001), turret
-and gun (0.001). Round 1 begins with the frame at t = 0.
+and gun (0.001). Round 1 begins with the frame at t = 0. The last round stops
+when the battle ends, so it may have fewer frames.
 
 **Events** all have `type`, `t` (seconds from the start of the battle, 0.001)
 and a `pos` where there is one:
@@ -405,8 +419,8 @@ and a `pos` where there is one:
 | `ram` | `units`, `speed`, `pos` |
 | `spotted`, `lost_sight` | `side`, `unit`, `pos` |
 | `stuck`, `arrived` | `unit`, `pos` |
-| `hill` | `side` or null, `clock` |
-| `end` | the outcome |
+| `hill` | `side` or null, `clock`; only when the holder changes |
+| `end` | `outcome` |
 
 A shell that hits a track from the side gives two `hit` events: the track,
 then the hull behind it. `explode` stands for everything inside; no `part`

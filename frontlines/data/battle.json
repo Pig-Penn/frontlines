@@ -141,9 +141,12 @@
     "track_he": 1.4
   },
   "fire": {"engine": 0.6, "fuel": 0.8, "ammo_burn": 0.6, "ammo_explode": 0.35, "put_out": 0.05, "hurt": 0.08, "reach_ammo": 0.02, "bail_s": 5},
-  "crew": {"swap_s": 8.0, "hurt": 0.5},
-  "sight": {"base": 750, "size": {"light": 0.85, "medium": 1.0, "heavy": 1.15, "mount": 0.5}, "moving": 1.25, "fired": 1.6, "fired_s": 5.0, "in_wood": 0.4, "hurt": 0.6, "buttoned": 0.9, "wood_depth": 40, "forget_s": 2.0},
-  "gunnery": {"range_error": 0.06, "moving_spread": 6.0, "lead_error": 0.15, "start_spread": 4.0},
+  "crew": {"swap_s": 8.0, "hurt": 0.5, "stuck_s": 4.0, "back_s": 2.0, "tries": 3, "arrive": 6.0, "room": 16.0,
+    "good_shot": 0.35, "fair_shot": 0.12, "patience": 6.0, "flank": 130.0, "near": 350.0, "blind_cover": 30.0,
+    "face_from": 0.3, "face_to": 0.06, "return_s": 15.0, "alarm_s": 20.0, "forget_s": 90.0, "near_miss": 15.0,
+    "attack_pace": 0.65, "blocked_s": 4.0, "go_s": 3.0},
+  "sight": {"base": 750, "size": {"light": 0.85, "medium": 1.0, "heavy": 1.15, "mount": 0.5}, "moving": 1.25, "fired": 1.6, "fired_s": 5.0, "in_wood": 0.4, "hurt": 0.6, "no_commander": 0.4, "buttoned": 0.9, "wood_depth": 40, "forget_s": 2.0},
+  "gunnery": {"range_error": 0.16, "moving_spread": 4.0, "lead_error": 0.5, "lay_error": 0.001, "react_s": 2.0, "start_spread": 4.0, "after_shot": 0.5, "sure": 0.35, "wild": 1.5, "far": 300.0, "afresh": 60.0},
   "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "draw_share": 0.05},
   "default_force": {
     "designs": [

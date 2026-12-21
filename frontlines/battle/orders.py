@@ -1,0 +1,208 @@
+"""Orders to machines, checked (docs/battle-contracts.md section 7.1), and the
+JSON schemas a model's builds and orders are held to.
+
+``check_orders`` never raises. An accepted order is
+``{"action", "fire", "speed"}`` with ``"to"`` and ``"face"`` as ``[x, y]``,
+``"place"`` (the name ``to`` was given by) and ``"target"`` where they apply.
+"""
+
+from __future__ import annotations
+
+from math import isfinite
+
+from .model import FIGHTING, Arena, World
+from .parts import load_catalog
+
+ACTIONS = ("move", "attack", "hold", "cover", "retreat")
+FIRE = ("free", "return", "hold")
+SPEED = ("full", "careful")
+MAX_ORDERS = 16
+PLAN_MAX = 300              # characters; longer plans are cut when read
+
+
+def check_orders(world: World, side: str, raw: object) -> tuple[dict, list[dict]]:
+    """``(unit id -> order, rejections)``. A unit named twice follows the last."""
+    accepted: dict[str, dict] = {}
+    rejections: list[dict] = []
+
+    def reject(path: str, why: str) -> None:
+        rejections.append({"path": path, "reason": why})
+
+    if not isinstance(raw, dict):
+        reject("", "must be an object with \"orders\" and \"plan\"")
+        return accepted, rejections
+    orders = raw.get("orders")
+    if not isinstance(orders, list):
+        reject("orders", "must be a list of orders")
+        return accepted, rejections
+    if len(orders) > MAX_ORDERS:
+        reject("orders", f"at most {MAX_ORDERS} orders; the rest are dropped")
+    for i, entry in enumerate(orders[:MAX_ORDERS]):
+        path = f"orders[{i}]"
+        if not isinstance(entry, dict):
+            reject(path, "must be an object with \"units\" and \"action\"")
+            continue
+        units = _units(world, side, entry.get("units", entry.get("unit")), path, reject)
+        if not units:
+            continue
+        order = _order(world, side, entry, path, reject)
+        if order is None:
+            continue
+        for uid in units:
+            if world.spec(world.machines[uid]).fixed and (
+                    order["action"] not in ("hold", "attack") or "to" in order):
+                reject(f"{path}.units", f"{uid} is a fixed gun: it can only hold, or attack a target")
+                continue
+            accepted[uid] = {k: list(v) if isinstance(v, list) else v for k, v in order.items()}
+    return accepted, rejections
+
+
+def _word(value: object) -> str | None:
+    return value.strip().lower() if isinstance(value, str) else None
+
+
+def _units(world: World, side: str, named: object, path: str, reject) -> list[str]:
+    own = [m.id for m in world.fighting(side)]
+    if _word(named) == "all" or named == ["all"]:
+        return own
+    if isinstance(named, str):
+        named = [named]
+    if not isinstance(named, list) or not named:
+        reject(f"{path}.units", f"must be a list of your machines: {', '.join(own)}")
+        return []
+    units = []
+    for name in named[:32]:
+        uid = _word(name)
+        machine = world.machines.get(uid) if uid else None
+        if machine is None or machine.side != side:
+            shown = f"'{uid[:20]}'" if uid else "that"
+            reject(f"{path}.units", f"{shown} is not one of your machines: {', '.join(own)}")
+        elif machine.status != FIGHTING:
+            reject(f"{path}.units", f"{uid} is {machine.status} and takes no more orders")
+        elif uid not in units:
+            units.append(uid)
+    return units
+
+
+def _order(world: World, side: str, entry: dict, path: str, reject) -> dict | None:
+    action = _word(entry.get("action"))
+    if action not in ACTIONS:
+        reject(f"{path}.action", f"must be one of: {', '.join(ACTIONS)}")
+        return None
+    order: dict = {"action": action}
+    for key, allowed in (("fire", FIRE), ("speed", SPEED)):
+        value = entry.get(key)
+        order[key] = allowed[0] if value is None else _word(value)
+        if order[key] not in allowed:
+            reject(f"{path}.{key}", f"must be one of: {', '.join(allowed)}")
+            return None
+    target = entry.get("target")
+    if action == "attack" and target is not None and target != "":
+        uid = _word(target)
+        known = world.known[side]
+        alive = [e for e in known if known[e]["status"] == FIGHTING]
+        if uid not in alive:
+            if uid in known:
+                why = f"{uid} is already out of the fight"
+            else:
+                why = "is not an enemy you know of"
+            reject(f"{path}.target", f"{why}; known: {', '.join(alive) or 'none yet, so attack with \"to\"'}")
+            return None
+        order["target"] = uid
+    to = entry.get("to")
+    if to is not None and to != "" and action != "hold" and "target" not in order:
+        spot = _spot(world.arena, to, f"{path}.to", reject)
+        if spot is None:
+            return None
+        order["to"] = spot
+        if isinstance(to, str):
+            order["place"] = world.arena.place(to)["name"]
+    if action == "move" and "to" not in order:
+        reject(f"{path}.to", "a move needs \"to\": a place or [x, y]")
+        return None
+    if action == "attack" and "to" not in order and "target" not in order:
+        reject(f"{path}.target", "an attack needs a \"target\" you know of, or a \"to\"")
+        return None
+    face = entry.get("face")
+    if face is not None and face != "":
+        spot = _spot(world.arena, face, f"{path}.face", reject)     # not worth losing the order for
+        if spot is not None:
+            order["face"] = spot
+    return order
+
+
+def _spot(arena: Arena, where: object, path: str, reject) -> list[float] | None:
+    if isinstance(where, str):
+        place = arena.place(where)
+        if place is None:
+            names = ", ".join(p["name"] for p in arena.places)
+            reject(path, f"unknown place '{where[:30]}'; use [x, y] or one of: {names}")
+            return None
+        return [float(place["x"]), float(place["y"])]
+    if isinstance(where, (list, tuple)) and len(where) == 2 and all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and -1e9 < v < 1e9 and isfinite(v)
+            for v in where):
+        x, y = float(where[0]), float(where[1])
+        if 0 <= x <= arena.size and 0 <= y <= arena.size:
+            return [x, y]
+        reject(path, f"({x:.0f}, {y:.0f}) is off the field; x and y run from 0 to {arena.size:.0f}")
+        return None
+    reject(path, "must be a place name or [x, y]")
+    return None
+
+
+# -- schemas -------------------------------------------------------------------------
+
+def _object(properties: dict, required: list[str]) -> dict:
+    return {"type": "object", "properties": properties, "required": required, "additionalProperties": False}
+
+
+def _place_or_point(places: list[str] | None) -> dict:
+    name = {"type": "string", "maxLength": 40} if places is None else {"type": "string", "enum": places}
+    return {"anyOf": [name, {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}]}
+
+
+def build_schema(catalog: dict, arena: Arena | None = None) -> dict:
+    """What a build must look like. Engine, tracks and hull armour are asked of
+    every design, also of a fixed gun, for which they are ignored: a model
+    leaves them out of its tanks otherwise."""
+    low, high = int(catalog["armour"]["min"]), int(catalog["armour"]["max"])
+    faces = {face: {"type": "integer", "minimum": low, "maximum": high} for face in ("front", "side", "rear")}
+    plates = _object(faces, list(faces))
+    design: dict = {"name": {"type": "string", "minLength": 1, "maxLength": 24}}
+    for key in ("hull", "engine", "tracks", "turret", "gun"):
+        table = catalog[key if key == "tracks" else f"{key}s"]
+        design[key] = {"type": "string", "enum": list(table)}
+    design["armour"] = _object({"hull": plates, "turret": plates}, ["hull", "turret"])
+    machine = {"design": {"type": "string", "maxLength": 24},
+               "at": _place_or_point(["start"] + [p["name"] for p in arena.places] if arena else None)}
+    return _object({
+        "designs": {"type": "array", "minItems": 1, "maxItems": int(catalog["max_designs"]),
+                    "items": _object(design, list(design))},
+        "force": {"type": "array", "minItems": 1, "maxItems": int(catalog["max_machines"]),
+                  "items": _object(machine, ["design", "at"])},
+        "plan": {"type": "string", "maxLength": PLAN_MAX},
+    }, ["designs", "force", "plan"])
+
+
+def orders_schema(units: list[str] | None = None, targets: list[str] | None = None,
+                  arena: Arena | None = None) -> dict:
+    """What orders must look like; with lists, only these names are allowed."""
+    unit = {"type": "string", "maxLength": 4} if units is None else {"type": "string", "enum": units}
+    where = _place_or_point([p["name"] for p in arena.places] if arena else None)
+    order = {"units": {"type": "array", "items": unit, "minItems": 1, "maxItems": 8},
+             "action": {"type": "string", "enum": list(ACTIONS)}, "to": where}
+    if targets != []:                       # with no enemy known there is nothing to name
+        order["target"] = {"type": "string", "maxLength": 4} if targets is None \
+            else {"type": "string", "enum": targets}
+    order["face"] = where
+    order["fire"] = {"type": "string", "enum": list(FIRE)}
+    order["speed"] = {"type": "string", "enum": list(SPEED)}
+    return _object({
+        "orders": {"type": "array", "maxItems": MAX_ORDERS, "items": _object(order, ["units", "action"])},
+        "plan": {"type": "string", "maxLength": PLAN_MAX},
+    }, ["orders", "plan"])
+
+
+BUILD_SCHEMA: dict = build_schema(load_catalog())
+ORDERS_SCHEMA: dict = orders_schema()
