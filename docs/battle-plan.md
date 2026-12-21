@@ -1,0 +1,185 @@
+# Battle mode plan
+
+Status: **waiting for the owner's approval.** The owner asked for it on
+2026-12-21: commanders build individual modelled machines, order them around,
+and the machines fight and take realistic damage, with good physics. No code
+is written yet.
+
+A second way to play, beside the war game: one battlefield, a few machines a
+side, watched in 3D. A commander first builds its force from parts, then gives
+orders at intervals. Between orders a deterministic physics engine drives, aims,
+fires and breaks things. The war game does not change.
+
+## 0. What was checked before writing this
+
+- **Physics in plain Python is fast enough.** A throwaway probe on the owner's
+  PC (2026-12-21) moved vehicles as rigid hulls on six sprung contact points
+  over a height field, with track drive, sideways grip and hull collisions, and
+  flew shells with gravity and drag against oriented hull boxes:
+
+  | Vehicles | Steps a second | Time per simulated minute | Replay, 10 frames a second |
+  |---|---|---|---|
+  | 10 | 60 | 0.4 s | 0.22 MB a minute |
+  | 24 | 60 | 1.0 s | 0.54 MB a minute |
+
+  Playing it twice gave identical output. The probe had no aiming, sight
+  checks or damage, so the real engine will be slower; the budget in section 4
+  allows ten times this.
+- **Identical on every machine needs care.** `sin`, `cos` and `atan2` come from
+  the system's maths library and may differ in the last digit between Windows
+  and Linux, which a physics simulation would magnify. The engine therefore
+  uses its own versions, built from plain arithmetic and `sqrt`, which are
+  exact by standard.
+- **AI commanders cannot steer live.** In the last local games `qwen3.5:9b`
+  took about two and a half minutes a turn. Orders come at intervals; the
+  engine does the rest, and the battle is watched as a replay.
+- **Models did not design units when it was optional:** none in 72 turns, even
+  with an order ready to copy. Here building is a required step of its own.
+  Whether a 9B model builds sensible machines is **not tested**, because
+  Ollama was not running. It is the first check of stage A.
+- **What carries over:** the leader connections (scripted, Ollama, Claude),
+  run directories and `storage.atomic_write_json`, seeded randomness, the
+  viewer's page, timeline and playback controls. New: the battlefield, the
+  parts, the engine, the orders, the replay format and the 3D view.
+
+## 1. The choices that shape how it feels to watch
+
+"Approve" means all ten defaults.
+
+| # | Choice | Recommended default | Alternative |
+|---|---|---|---|
+| 1 | **Size** | About 1 km by 1 km, and a budget that buys 4 to 8 machines a side. Each one matters and can be followed. | 15 or more a side. The engine can take it, but one commander cannot direct that many well. |
+| 2 | **First machines** | Tanks and anti-tank guns (a gun turret on a fixed mount). | Cars from the start. They come right after, as wheels instead of tracks. |
+| 3 | **Building** | Choose a hull, engine, tracks, turret and gun from lists, then set armour thickness for front, sides and rear. Weight follows, and speed, climbing and cost follow from weight. | Free shapes made of blocks. Exciting, but much harder for a model to build and for the engine to judge. |
+| 4 | **Physics that decides the fight** | Suspension, grip, slopes, momentum, ramming and overturning; shells with drop, drag and travel time; armour by thickness and angle, with ricochets; recoil. | Simple movement with dice for hits. |
+| 5 | **Physics only for looks** | Flying turrets, debris, smoke, dust and falling trees, simulated in the viewer. They never affect the result. | Everything in the engine. Slower, larger replays, no better to watch. |
+| 6 | **Damage** | No health bar. A shell that gets through travels on inside and hits what is there: driver, gunner, loader, commander, engine, fuel, ammunition, gun, turret ring. Tracks break from outside. A machine is out when its crew is lost or bails out, or it burns or explodes. | Health points for each part. Simpler, less believable. |
+| 7 | **Orders** | Every 30 simulated seconds, to each machine or a group: move, attack, hold, take cover, retreat, with a target or place and a fire rule. Drivers and gunners carry on by themselves between orders. | Every 10 seconds. Closer control, three times the model calls. |
+| 8 | **What a commander sees** | Fog of war: only what its machines can see past hills, woods and houses, and the last known place of what they saw. | Both see everything. |
+| 9 | **How a battle ends** | One side has nothing left that can fight, or holds the hill in the middle for 60 seconds alone, or 8 minutes pass and the side with more value left wins. | Destruction only. Two careful commanders might never meet. |
+| 10 | **The look** | Low-poly machines built from the chosen parts, so a thick front or a long gun is visible. Damage shows: holes, a thrown track, a jammed turret, fire. Free camera, and click a machine to follow it. | Detailed models. They would have to be made or bought, and could not match a custom build. |
+
+**Realism.** The numbers aim to be believable for the 1940s, not exact for any
+real vehicle, and are tuned so battles are good to watch.
+
+**Risks to watch.**
+
+1. A 9B model may build or command badly. Scripted commanders keep the mode
+   worth watching whatever it does.
+2. Physics can misbehave: machines stuck, shaking or thrown about. The checks
+   in section 4 look for this in hundreds of battles.
+3. Drivers finding their way round obstacles is the hardest single piece. The
+   first map is open, with few obstacles.
+
+**Cost.** None in stages A and B. In stage C a battle has at most 16 rounds of
+orders; at the speed of the last local games that is up to about 75 minutes
+for two local commanders, and probably less with shorter briefings. Claude
+commanders need the owner's word first, as always.
+
+## 2. Contracts
+
+Written in full into a new `docs/battle-contracts.md` before any code, because
+`docs/contracts.md` is long and describes the war game. The outline:
+
+### 2.1 Files
+
+```
+frontlines/battle/
+  parts.py        the catalog, building a machine, its weight, speed and cost
+  arena.py        the battlefield: seeded height field, woods, houses, the hill
+  maths.py        sin, cos and atan2 that are identical on every machine
+  physics.py      hulls, suspension, drive, collisions, shells
+  damage.py       armour, ricochets, what is hit inside, fire and explosion
+  crew.py         driving to a place, spotting, aiming, reloading
+  sim.py          one step, one round, and how a battle ends
+  orders.py       checking builds and orders, and their JSON schemas
+  briefing.py     what a commander is told, the only place its view is filtered
+  commanders.py   scripted commanders
+  runner.py       build, then rounds, then the result
+frontlines/data/battle.json     parts, materials and tuning, as data
+viewer/battle/                  the 3D battle page
+viewer/vendor/                  three.js 0.170.0 (one file, 692 KB) and its licence
+```
+
+### 2.2 Files in a run
+
+```
+run.json                 the manifest, with "mode": "battle"
+arena.json  parts.json   the battlefield and the catalog used
+forces.json              what each side built
+rounds/round_NNNN.json   the orders, 10 frames a second, the events, the state after
+```
+
+A frame holds each machine's position, heading, tilt and turret and gun
+angles. Events carry the exact time and place: shots, hits with angle and
+thickness, ricochets, what broke, kills. The viewer draws smoothly between
+frames. A run without `mode` is a war, so every old run loads as before.
+
+### 2.3 Commands
+
+```powershell
+& $env:FRONTLINES_PY -m frontlines battle --seed 42 --a scripted:hunter --b scripted:ambusher
+```
+
+`frontlines view` shows battles in the same list of runs.
+
+### 2.4 Rules
+
+The project's rules hold: standard library only, randomness only from the
+seed, the same seed and orders give byte-identical files, and a commander sees
+only its briefing. Physics runs at 60 fixed steps a second.
+
+## 3. Stages, parts and delegation
+
+Each stage runs in its own session and ends with something to look at and the
+owner's go-ahead. Model and effort follow `docs/coordinator.md`; physics and
+damage count as combat rules there.
+
+**Stage A: the engine.**
+
+| # | Part | Model / effort |
+|---|---|---|
+| A1 | Contracts; a quick test of whether `qwen3.5:9b` can build a machine from the parts list | coordinator |
+| A2 | Parts and arena | sonnet / medium |
+| A3 | Maths and physics | opus / high |
+| A4 | Armour and damage (beside A3, against the contract) | opus / high |
+| A5 | Crew, orders and scripted commanders | opus / high |
+| A6 | Runner, files, command line | sonnet / medium |
+| A7 | Fresh review, battle batches, tuning | opus / high; coordinator |
+
+It ends with scripted battles, a text account of one, and the numbers of
+section 4.
+
+**Stage B: the 3D viewer.** Machines built from their parts, the battlefield,
+smooth playback, shells, hits, smoke and debris, the camera, and a panel
+showing the damage inside the selected machine. This is the first stage to
+watch, so tuning by eye happens here. (sonnet / medium, then a review.)
+
+**Stage C: AI commanders.** The briefing, building and orders for local models
+and Claude, fog in the viewer, and a local model battle as the demo.
+(opus / high for the briefing and orders.)
+
+**Later, each with its own plan:** cars and wheels; planes, which need a
+flight model and anti-air guns; infantry; larger battles; and fighting the war
+game's battles this way.
+
+## 4. Checks
+
+- **The same everywhere:** one battle's files are byte-identical on Windows and
+  Linux in CI, and under two `PYTHONHASHSEED` values.
+- **Physics that behaves:** a parked machine stays still, one on a slope holds
+  or slides as its grip says, nothing sinks through the ground or gains energy
+  from nowhere, and a shell's flight matches a finer calculation.
+- **Armour that makes sense:** more angle, thickness or range never makes a hit
+  more likely to get through; side and rear shots matter.
+- **Batches:** 500 scripted battles with no engine error, no machine off the
+  map and few stuck. Reported: length, how battles end, what kills, and
+  whether any one build always wins.
+- **Speed:** a full 8-minute battle simulates in under 90 seconds.
+- **The war game is untouched:** its tests and fixed points do not change.
+
+## 5. Out of scope for the first version
+
+The owner steering machines by hand, sound, weather and night, digging in,
+craters that change the ground, repairs in battle, more than two sides, and
+online play.

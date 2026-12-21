@@ -1,8 +1,8 @@
 # 3D viewer plan
 
-Status: **waiting for the owner's approval.** The owner took the item up from
-the backlog on 2026-12-21 (`Project Brainstormings.md`, "Backlog"). No code is
-written yet.
+Status: **on hold, not approved.** The owner took the item up from the backlog
+on 2026-12-21 (`Project Brainstormings.md`, "Backlog") and the same day put it
+behind the battle mode ([battle-plan.md](battle-plan.md)). No code is written.
 
 A 3D view of the war beside the 2D map, behind a 2D/3D switch. It reads the
 same run files. The engine, the leaders and the file formats do not change,
