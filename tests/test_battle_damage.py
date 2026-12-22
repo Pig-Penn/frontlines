@@ -595,3 +595,13 @@ def test_rates_are_believable():
     assert 0.10 < medium["fire"] < 0.65, medium
     assert 0.03 < medium["stuck"] < 0.4, medium
     assert knock_outs("medium", "20", 800)["out"] < medium["out"]
+
+
+def test_a_shell_that_meets_a_turret_just_blown_off_has_its_end():
+    world = make_world("medium", "medium")
+    m = world.machines["b2"]
+    shot = strike(world, m, "turret", "front")
+    m.turret_off = True
+    events = damage.hit(world, shot, random.Random(1))
+    assert [(e["type"], e["what"], e["shell"]) for e in events] == [("impact", "gone", shot.shell.id)]
+    assert m.hit_by is None

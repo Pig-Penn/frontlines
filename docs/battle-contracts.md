@@ -280,6 +280,12 @@ A machine is one rigid body with a gun and turret that only aim.
   goes for the flank of an enemy whose front is too thick. When the enemy goes
   out of sight it drives on to where it was heading, then to the last place the
   enemy was seen.
+- A crew that is standing (it holds, or has done what it was told) and is hit
+  `crew.bear` times within `crew.bear_s` while its gunner has no target does not
+  sit it out: with a `falls_back` event it goes to the nearest spot out of sight
+  from where the last shell came, or straight away from there, and stands there.
+  It stops as soon as its gunner has a target. It knows where the shell came
+  from, not who fired it. The order itself does not change.
 
 ### 7.2 Driving
 
@@ -427,7 +433,7 @@ and a `pos` where there is one:
 | `status` | `unit`, `status`, `reason`, `by` |
 | `ram` | `units`, `speed`, `pos` |
 | `spotted`, `lost_sight` | `side`, `unit`, `pos` |
-| `stuck`, `arrived` | `unit`, `pos` |
+| `stuck`, `arrived`, `falls_back` | `unit`, `pos` |
 | `hill` | `side` or null, `clock`; only when the holder changes |
 | `end` | `outcome` |
 

@@ -412,6 +412,42 @@ def test_steers_away_from_what_is_in_the_way():
     assert -0.1 < turn < 0                              # hardly at all for what is nearly clear
 
 
+def struck(world, uid, times, gap=5.0):
+    """Hits from the east by someone nobody sees, and what the crew does then."""
+    m, events = world.machines[uid], []
+    for _ in range(times):
+        m.hit_at, m.hit_from = world.t, [1.0, 0.0, 0.0]
+        events += run(world, gap)
+    return events
+
+
+def test_falls_back_from_fire_it_cannot_answer():
+    house = (300, 500)
+    world = make_world([(TANK, 330, 500, 0.0)], arena=field([house]))
+    m = world.machines["a1"]
+    order(world, "a1", "hold")
+    assert not said(struck(world, "a1", 1), "falls_back") and gap(m, 330, 500) < 1    # once is borne
+    run(world, 25)
+    events = struck(world, "a1", 2) + run(world, 40)
+    assert len(said(events, "falls_back", unit="a1")) == 1 and not said(events, "arrived")
+    assert m.pos[0] < 300 and gap(m, 330, 500) < 130            # behind the house, or well away
+    assert m.order["action"] == "hold" and "away" not in m.mind
+    assert axes(m.rot)[0][0] > 0.5                              # it backed off, front to the danger
+    json.dumps(m.mind, allow_nan=False)
+    there = m.pos[:2]
+    run(world, 10)
+    assert gap(m, *there) < 1                                   # and there it stays
+
+
+def test_stands_and_fights_who_it_can_see():
+    world = make_world([(TANK, 200, 500, 0.0)], [(TANK, 450, 500, math.pi)])
+    order(world, "a1", "hold")
+    run(world, 3)
+    assert not said(struck(world, "a1", 4), "falls_back")
+    fixed = make_world([(GUN, 200, 500, 0.0)])
+    assert not said(struck(fixed, "a1", 4), "falls_back")
+
+
 def test_two_that_meet_head_on_pass_each_other():
     world = make_world([(TANK, 200, 500, 0.0), (TANK, 500, 501, math.pi)])
     order(world, "a1", "move", to=[500.0, 500.0])

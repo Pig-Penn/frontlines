@@ -28,7 +28,7 @@ KEYS = {
     "part": {"unit", "part", "state", "by"}, "fire": {"unit", "state"}, "explode": {"unit", "pos", "turret"},
     "status": {"unit", "status", "reason", "by"}, "ram": {"units", "speed", "pos"},
     "spotted": {"side", "unit", "pos"}, "lost_sight": {"side", "unit", "pos"}, "stuck": {"unit", "pos"},
-    "arrived": {"unit", "pos"}, "hill": {"side", "clock"}, "end": {"outcome"},
+    "arrived": {"unit", "pos"}, "falls_back": {"unit", "pos"}, "hill": {"side", "clock"}, "end": {"outcome"},
 }
 
 

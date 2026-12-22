@@ -281,7 +281,7 @@ def test_the_same_on_every_machine(tmp_path):
     for path in ["arena.json", "forces.json"] + [f"rounds/round_{n + 1:04d}.json"
                                                  for n in range(manifest["latest_turn"])]:
         digest.update((run / path).read_bytes())
-    assert digest.hexdigest() == "a70ba8771746c9d91a6f96e661768952444c8d3c065cd6ffc578ec42b50c70dd"
+    assert digest.hexdigest() == "404f01ee21386e366d9f7eeb650995f3f224d3f7626e8947bfcac56d9640dc2e"
 
 
 def test_a_build_no_file_can_hold(tmp_path, monkeypatch):

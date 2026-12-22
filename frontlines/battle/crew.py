@@ -15,6 +15,8 @@ can see itself. Its notes are in ``Machine.mind``, all plain JSON:
   to the left and upwards are judged, ``misses`` seen, and where it was then;
 - ``shots``: whom each shell in the air is meant for;
 - ``blocked``: an enemy that something hidden stands before, and until when;
+- ``struck``: when it was hit lately; ``away``: where it falls back to from fire it
+  cannot answer;
 - ``next`` round to load, ``under`` fire since, ``halt`` since, ``go`` on until
   then before the next halt, ``turning``.
 
@@ -55,7 +57,7 @@ def new_order(m: Machine, order: dict) -> None:
     if m.order == order and nav is not None and not nav.get("stuck"):
         return
     m.order = order
-    for note in ("nav", "mark", "halt", "go", "turning"):
+    for note in ("nav", "mark", "halt", "go", "turning", "away"):
         m.mind.pop(note, None)
 
 
@@ -469,18 +471,57 @@ class _Crew:
             m.mind.pop("mark", None)
             return
         nav, uid = m.mind.get("nav", {}), self.quarry()
+        if "away" in m.mind and (uid is not None or m.mind.get("aim") is not None):
+            m.mind.pop("away")                              # someone to fight after all
+            nav["done"], nav["route"] = True, []
+        battered = self.battered()
         if uid is not None:
             if nav.get("done"):
                 m.mind.pop("nav")
             goal = self.close_in(uid)
+        elif "away" in m.mind:
+            goal = None if nav.get("done") else m.mind["away"]
         else:
             goal = None if nav.get("done") else self.goal()
+        if goal is None and battered and not nav.get("stuck"):
+            goal = m.mind["away"] = self.shelter()
+            for note in ("nav", "struck"):
+                m.mind.pop(note, None)
+            self.tell("falls_back")
         if goal is None or self.halt():
             m.mind.pop("mark", None)
             self.stay()
             return
         m.mind.pop("turning", None)
         self.drive(goal)
+
+    def battered(self) -> bool:
+        """Whether it has been hit again and again lately and has nobody to shoot at."""
+        m, rule = self.m, self.rule
+        if self.t - m.hit_at > rule["bear_s"]:
+            m.mind.pop("struck", None)
+            return False
+        struck = m.mind.setdefault("struck", [])
+        if not struck or struck[-1] != m.hit_at:
+            struck.append(m.hit_at)
+        while self.t - struck[0] > rule["bear_s"]:
+            struck.pop(0)
+        return len(struck) >= rule["bear"] and m.mind.get("aim") is None and m.hit_from is not None
+
+    def shelter(self) -> list[float]:
+        """The nearest spot out of sight from where the last shell came, else straight
+        away from there."""
+        m, arena, far = self.m, self.world.arena, self.rule["bear_far"]
+        size = length2(m.hit_from[0], m.hit_from[1])
+        dx, dy = (m.hit_from[0] / size, m.hit_from[1] / size) if size > 0.1 else (self.frame[0][0], self.frame[0][1])
+        low, high = 1.0, arena.size - 1
+        x, y = min(max(m.pos[0] + far * dx, low), high), min(max(m.pos[1] + far * dy, low), high)
+        eye = [x, y, arena.height(x, y) + 2.5]
+        roof = self.spec.hull["clearance"] + self.spec.hull["height"] + self.spec.turret["height"]
+        for spot in self.spots(m.pos[0], m.pos[1], 7):
+            if not clear_line(self.world, eye, [*spot, arena.height(*spot) + roof]):
+                return spot
+        return self.free_spot(min(max(m.pos[0] - 90 * dx, 30.0), high - 30), min(max(m.pos[1] - 90 * dy, 30.0), high - 30))
 
     def quarry(self) -> str | None:
         """The enemy an attacker goes after: the one it was sent for, or, once that one
@@ -622,7 +663,9 @@ class _Crew:
         if what == "stuck":
             nav["stuck"] = True
         self.m.mind.pop("mark", None)
-        self.tell(what)
+        if what == "stuck" or "away" not in self.m.mind:
+            self.tell(what)
+        self.m.mind.pop("away", None)
         self.stay()
 
     def plan(self, nav: dict) -> None:
@@ -682,6 +725,8 @@ class _Crew:
         way = atan2(dy, dx)
         if length2(dx, dy) < 40 and abs(wrap(way - self.yaw)) > (HALF_PI if self.m.drive < 0 else 2.2):
             return True
+        if "away" in self.m.mind and self.m.hit_from is not None:
+            return abs(wrap(way - atan2(self.m.hit_from[1], self.m.hit_from[0]))) > HALF_PI
         if self.m.order["action"] not in ("retreat", "cover"):
             return False
         near = self.nearest()

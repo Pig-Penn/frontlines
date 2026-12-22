@@ -207,8 +207,6 @@ force, and tanks could hardly turn round in a wood ("stuck" fell from 56 to 2 in
 60 battles with random forces). Of 28 deliberate breakages of the engine the
 tests now catch all but one, which was dead code and is gone. Left open:
 
-- A crew that is hit by someone it cannot see does nothing about it while its
-  order is to hold. Backing off would look better; to judge by eye in stage B.
 - Now and then a route begins with a needless step to the side (10 of 980).
 - Tanks that pass close by each other still twitch for a moment in 23 of 60
   scripted battles (38 before the fix).
@@ -224,7 +222,7 @@ the engine was changed for it:
   right for some seconds (seed 53, a3 at 2:00 to 2:10). It looks like careful
   driving more than a fault.
 - **Holding under fire:** this does look odd. A gun or tank told to hold stands
-  still while shells keep hitting it.
+  still while shells keep hitting it. (Tanks fixed after stage B, see below.)
 - **A shelling that drags on:** in seed 15 a4 hits the gun b3 with 12
   high-explosive shells in 96 seconds before its crew is out, and nothing else
   happens in the last 50 seconds.
@@ -238,10 +236,19 @@ the engine was changed for it:
 designs: no crash, leak or security hole. Fixed: a tree fell late when several
 rounds loaded at once, the crew of an exploded gun hung in the air, a draw was
 explained with a winner's reason, a live battle's address froze at an old time,
-the slider could stop following, and smaller ones. Left open, in the engine:
-when a turret is blown off and a second shell hits it in the same tick, no event
+the slider could stop following, and smaller ones. Left open then, in the
+engine: when a turret is blown off and a second shell hits it in the same tick, no event
 says where that shell ended, so the viewer would draw it flying on for up to 6
 seconds (seen in none of the 40 battles).
+
+**Two engine fixes before stage C** (owner, 2026-12-21). A standing crew that is
+hit twice within 20 seconds and has nobody to shoot at now falls back out of
+sight of where the shells came from. In 180 battles that happened 230 times, and
+the machines that sat through four or more such hits fell from 31 to 12, nearly
+all of them unable to drive. A second shell at a turret blown off in the same
+tick now ends there (`impact`, `gone`). The balance hardly moved over 504
+battles: destroyed 351, hill 125, stand-off 26, time 2; sides 243 to 252, 9
+draws; ambusher 62%, steady 47%, hunter 40%; half are over in 2:17.
 
 ## 4. Checks
 

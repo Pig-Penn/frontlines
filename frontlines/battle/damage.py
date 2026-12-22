@@ -286,6 +286,8 @@ def hit(world: World, impact: Impact, rng) -> list[dict]:
             m.hit_by = shell.by
             _strike(blow, m, impact)
             blow.settle(m)
+        else:           # the turret flew off a moment ago: nothing there, but the shell has its end
+            blow.tell("impact", shell=shell.id, pos=_rounded(impact.pos), what="gone")
     if shell.ammo == "he" and impact.what != "gone":
         _blast(blow, impact)
     return blow.events
