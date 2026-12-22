@@ -52,8 +52,8 @@ empty (a session older than that file), write the path out instead.
 # A free game on local models (Ollama must be running)
 & $env:FRONTLINES_PY -m frontlines run --seed 42 --a ollama:qwen3.5:9b --b ollama:qwen3.5:9b --turns 15
 
-# A free battle between scripted commanders (hunter, ambusher, steady, and raider,
-# who brings cars; --round-seconds 5 to 60, default 30, is the time between orders; --rounds N ends it early)
+# A free battle between scripted commanders (hunter, ambusher, steady, raider, who
+# brings cars, and combined, who brings rifle squads; --round-seconds 5 to 60, default 30, is the time between orders; --rounds N ends it early)
 & $env:FRONTLINES_PY -m frontlines battle --seed 42 --a scripted:hunter --b scripted:ambusher
 
 # A free battle between local models, a few minutes long (Ollama must be running;
@@ -105,6 +105,7 @@ frontlines/            Python package, run as `python -m frontlines`
                        tools.py (the memory tools and ToolSession, phase 3)
   battle/              battle mode, a separate game (docs/battle-contracts.md): maths.py (exact arithmetic),
                        model.py, parts.py (designs), arena.py, physics.py (tracks and wheels), damage.py, sight.py, route.py,
+                       foot.py (squads: moving, cover, nerves), smallarms.py (rifles, machine guns, bursts on men),
                        crew.py (drivers and gunners), orders.py, sim.py (rounds, and what a side knows),
                        commanders.py (scripted), briefing.py (what a model is told), ai.py (asks it), runner.py
   runner.py            creates a run and plays it turn by turn
@@ -116,7 +117,7 @@ frontlines/            Python package, run as `python -m frontlines`
 viewer/                browser viewer: plain ES modules, no build step, no packages
   battle/              the 3D battle viewer (docs/battle-contracts.md, section 9): replay.js (what a battle
                        looks like at any moment; imports nothing), data.js (loads and polls the files),
-                       shapes.js, machines.js, field.js, effects.js, camera.js, panels.js, main.js
+                       shapes.js, machines.js, squads.js (men), field.js, effects.js, camera.js, panels.js, main.js
   vendor/              three.js 0.170.0, unmodified, with its licence
 tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py;
                        battle_*_check.mjs are run by test_battle_viewer.py, which skips them without Node
@@ -128,7 +129,9 @@ tools/endings/         phase 7 playtest tooling (traj, ends, fuzz_designs, fuzz_
                        (files without _c20 are the first recordings, with older briefing text)
 tools/battle/          play.py OUT_DIR --models M,M --seeds N-M [--no-cars]: many battles of local models against
                        scripted commanders; report.py RUN_DIR [--texts] | --table RUNS_DIR: what AI
-                       commanders built, said and did, and the numbers over many battles
+                       commanders built, said and did, and the numbers over many battles;
+                       arms.py play|balance|table OUT.jsonl: whether infantry does its job, scripted commanders only;
+                       fixed.py: 108 battles without squads against fixed_c3d6b57.json, byte for byte (about 70 s)
 tools/models/          report.py RUN_DIR [--turns] [--texts]: a read-only digest of a model game
 docs/                  contracts, coordination notes, phase plans
 runs/                  game output, one directory per run (git-ignored)

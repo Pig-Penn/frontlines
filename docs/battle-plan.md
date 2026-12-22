@@ -4,8 +4,9 @@ Status: **approved** by the owner on 2026-12-21, with all ten defaults. Stages
 A, B and C are built and reviewed. Cars and wheels (the owner's choice) are
 built, reviewed and measured in both stages (2026-12-22): the engine, the finished look and
 the AI commanders' part ([battle-cars-plan.md](battle-cars-plan.md), findings in sections 6
-and 8). Infantry is next, by the owner's choice; its plan is approved
-([battle-infantry-plan.md](battle-infantry-plan.md)). The
+and 8). Infantry is being added, by the owner's choice: stage 1 of 3, rifle
+squads in the engine, is built, reviewed and passed its test (2026-12-22;
+[battle-infantry-plan.md](battle-infantry-plan.md), section 10); rockets and the finished look are next. The
 owner's wish: commanders build individual modelled
 machines, order them around, and the machines fight and take realistic damage,
 with good physics.
@@ -166,7 +167,7 @@ and Claude, fog in the viewer, and a local model battle as the demo.
 
 **Later, each with its own plan:** cars and wheels
 ([built](battle-cars-plan.md)); planes, which need a
-flight model and anti-air guns; infantry ([planned](battle-infantry-plan.md)); larger battles; and fighting the war
+flight model and anti-air guns; infantry's rockets and AI commanders who use it ([planned](battle-infantry-plan.md)); larger battles; and fighting the war
 game's battles this way.
 
 ### 3.1 Findings so far

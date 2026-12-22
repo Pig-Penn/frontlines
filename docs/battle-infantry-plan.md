@@ -1,7 +1,8 @@
 # Battle mode: infantry
 
 Status: **approved** (owner, 2026-12-22), with all ten defaults of section 1; the owner left
-the details to the coordinator. Stage 1 is being built.
+the details to the coordinator. **Stage 1 (rifle squads in the engine) is built and passed its test**
+(2026-12-22; findings and the handoff to stage 2 in section 10). Stage 2 has not been started.
 
 The next addition after cars ([battle-cars-plan.md](battle-cars-plan.md)), chosen by the
 owner. Formats and rules go into [battle-contracts.md](battle-contracts.md) before any
@@ -336,3 +337,93 @@ Written before the infantry code. Section 6 says what has to be shown; this says
   than each of them, again with the range below 0.
 - If the test is run again after a further change, the later one uses new seeds (31001 to 31240) and both are
   reported.
+
+## 10. Stage 1: findings and handoff to stage 2 (2026-12-22)
+
+### The test: passed
+
+Section 9's test, played once, on the frozen rules of commit `2ae4008`: 480 battles an arm against `ambusher`.
+
+| Arm | Wins | Tanks lost to guns, a battle | Guns put out | Median length |
+|---|---|---|---|---|
+| `combined` | 94.2% | 0.27 | 1.31 (1.04 by squads) | 198 s |
+| `machines` | 83.0% | 0.89 | 0.41 | 236 s |
+| `machines_now` | 88.9% | 0.91 | 0.57 | 172 s |
+| `still` | 74.1% | 0.71 | 0.33 | 243 s |
+| `machines_late` (decides nothing) | 89.2% | 0.61 | 0.45 | 289 s |
+
+| `combined` minus | Wins, points (95% range) | Tanks lost to guns |
+|---|---|---|
+| `machines` | +11.1 ± 3.8 | -0.63 ± 0.08 |
+| `machines_now` | +5.3 ± 3.6 | -0.65 ± 0.09 |
+| `still` | +20.1 ± 4.3 | -0.44 ± 0.08 |
+| `machines_late` | +5.0 ± 3.3 | -0.35 ± 0.07 |
+
+Taking both battles on a seed as one observation gives the same ranges to within 0.3 points.
+
+**How to read it.** That squads save tanks from guns, and that using them beats owning them, is clear in
+every comparison made. The lead in wins is smaller, and depends on how the tanks are led:
+against tanks that wait as long as suits them it is about 5 points, and the longest wait of `combined` (90 s) was
+picked on tuning seeds because it did best there. `ambusher` was already losing to good tank play (four
+tanks win 83 to 89%), so there was little left to win.
+
+In a battle the four squads also made 2.1 guns duck for 10 s or more and were the ones to spot an enemy 9.9 times.
+1.3 of them were lost: 71% to turret machine guns, 26% to fixed guns' shells, 3% to tanks' shells.
+
+### The other checks of section 6 (tuning seeds)
+
+| Check | Limit | Measured |
+|---|---|---|
+| Best commander against all others (600 battles) | 60 to 65% | `combined` 58 ± 6; raider 54, steady 54, hunter 45, ambusher 40 |
+| Squads alone | usually lose | 0 of 160 won |
+| Median battle; ended by time | 180 s; 5% | 169 s; 1.3% |
+| Engine time a minute of battle, four squads | 2 s | 1.0 to 1.2 s (0.8 to 1.1 without) |
+| Files a minute of battle | twice as much | 1.3 times |
+| Men in houses, off the field, jumping | none | none in 49 battles with random orders |
+| Upright in poor cover under fire | a few seconds | 1% of the time under fire |
+| Without squads the same as `c3d6b57` | 108 of 108 | 108 of 108 |
+| Pictures a second | 60 | **not measured** (the GPU was in use) |
+
+### What was built differently from the plan
+
+- Fire is a file of its own, `smallarms.py`; `foot.py` has moving, cover and nerves.
+- A squad on the hill **stops** the enemy's clock and does not set it back; pinned, it does not even do that.
+- `combined` has four rifle squads until the rocket squads take two of the places.
+- The test got stricter: `machines_now`, tanks that wait for nobody, had to be beaten too.
+- Tanks sent at a squad they do not see go and look for it, as near as 25 m and into the wood. Without rockets that
+  costs them nothing. **With rockets it is the thing to change first.**
+
+### What the review changed
+
+A fresh reviewer found no crash and nothing that depends on chance or on where a battle is taken up. Fixed: tanks
+that stood for minutes before a wood with an unseen squad in it (26 of 60 such squads were beaten, now 58);
+squads held down by fire that passed over them; HE beside the own men; the first squad's head start; the name of an
+unseen squad in the viewer. Seven of its deliberate faults had passed the tests: six are caught now, one
+(a route's stuck timer after a pin) is not.
+
+### Known weak spots
+
+- **`ambusher` wins 5% against `combined`.** Rockets will not help it; squads of its own to guard the guns would.
+- **A squad caught in the open by a turret machine gun within 200 m is lost** (every time in 150 tries on flat ground, in about half a minute). Half
+  of all pins end so. Tuning was not needed for the limits, so this was left; if it looks bad in play,
+  `small_arms.turret_mg.weight` is the number.
+- A pin lasts 23 s at the median and up to 70 s, longer than the 10 to 20 s planned, because the fire goes on.
+- A squad shooting at a gun does not fall back from a tank that shoots at it, and a scouting squad that is hit may stay.
+- Machine guns do more against men in cover than planned: a quarter to a fifth of the harm in the open, not a sixth to a tenth.
+- Side a won 96% and side b 92% of the test's battles as `combined`: at the edge of chance, worth a look in a larger batch.
+- From far off men are specks, and only their labels tell where they are.
+- One of CI's four jobs takes up to 10 of its 15 minutes: do not add many more whole battles to the suite.
+
+### For stage 2
+
+1. Start from section 5 (stage 2) and contracts section 12. `fixed.py` must stay at 108 of 108.
+2. The rocket squad is a second entry in `squads.weapons` of `battle.json`; `combined` then has two of each. Write its
+   rules into the contracts first, and fix its test before tuning, as in section 9. Seeds 30001 to 30240 are used up.
+3. Look again at `chase` in `crew.py` (`stand_off`, `quarry`), and at the `hunter`, `steady` and `raider` pairs, where
+   rifles do nothing to closed tanks today.
+4. Measure the frame rate in `runs/battle-rifles-against-guns` with nothing else on the GPU.
+5. The fingerprint of a battle with squads in `test_battle_runner.py` changes with every rule: put the new one there.
+
+**To watch:** `runs/battle-rifles-against-guns` (seed 20246, `combined` against `ambusher`, 4:03; runs are not in
+git, so `python -m frontlines battle --seed 20246 --a scripted:combined --b scripted:ambusher` plays it again).
+The squads open fire at 2:01; all four guns fall by 3:42, three of them to rifles.
