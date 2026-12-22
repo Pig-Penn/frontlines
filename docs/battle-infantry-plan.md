@@ -1,7 +1,7 @@
 # Battle mode: infantry
 
-Status: **a plan, not approved yet** (2026-12-22). No code is written before the owner
-approves it.
+Status: **approved** (owner, 2026-12-22), with all ten defaults of section 1; the owner left
+the details to the coordinator. Stage 1 is next.
 
 The next addition after cars ([battle-cars-plan.md](battle-cars-plan.md)), chosen by the
 owner. Formats and rules go into [battle-contracts.md](battle-contracts.md) before any
@@ -77,7 +77,7 @@ within 200 m of the hill. Only 1.3 of the ambusher's 4 guns stand in a wood.
 
 ## 1. The choices that shape how it feels to watch
 
-"Approve" means all ten defaults.
+All ten defaults were chosen (2026-12-22).
 
 | # | Choice | Recommended default | Alternative |
 |---|---|---|---|
@@ -219,7 +219,9 @@ A squad that is hit and has nobody to shoot at falls back, as a tank does.
 ## 5. Stages
 
 Each runs in its own session, starts from this file and the contracts, and ends with its
-findings here, a battle to watch and the owner's go-ahead.
+findings and a handoff here, and a battle to watch. The next stage starts when the stage has
+passed its checks and the coordinator has gone over it; a failed test, or anything that would
+change a choice in section 1, goes to the owner first.
 
 **Stage 1: rifle squads in the engine.** The question: do they silence guns, and does it win
 battles?
@@ -293,7 +295,7 @@ abandoned gun, and more than 8 units a side.
 
 ## 8. Handoff
 
-To stage 1, once approved: read this file, the contracts (sections 1, 3, 6 to 9) and the code
+To stage 1: read this file, the contracts (sections 1, 3, 6 to 9) and the code
 of `sight.py`, `crew.py` (`choose`, `look`, `pace`), `damage.py` (`_blast`) and `sim.py`.
 Things found while planning:
 
