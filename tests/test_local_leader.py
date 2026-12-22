@@ -568,8 +568,8 @@ def test_make_leader_reports_ollama_not_running():
                      "host": f"http://127.0.0.1:{free_port()}"}, "ardenia", 1)
 
 
-def test_unknown_kind_names_all_three():
-    with pytest.raises(ValueError, match='"scripted", "claude" or "ollama"'):
+def test_unknown_kind_names_them_all():
+    with pytest.raises(ValueError, match='"scripted", "claude", "claude-code" or "ollama"'):
         make_leader({"kind": "robot"}, "ardenia", 1)
 
 

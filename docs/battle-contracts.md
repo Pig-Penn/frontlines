@@ -627,7 +627,8 @@ Checked once a second, in this order:
 ### 11.1 Who can play
 
 `--a` and `--b` take the war game's specs: `scripted:<style>`,
-`ollama:<model>[@<think>]`, `claude:<model id>[@<effort>]`. An AI commander asks
+`ollama:<model>[@<think>]`, `claude:<model id>[@<effort>]`, or `claude-code:<model>[@<effort>]`
+(a Claude plan, no API key: `docs/contracts.md` 6.9.3). An AI commander asks
 its model through the war game's leaders (`leaders/base.make_leader`), one call
 an answer, with a `Prompt` in place of the war briefing; a leader uses the
 prompt's `schema` when it has one. `--deadline` is the time for one call (300 s

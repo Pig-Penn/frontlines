@@ -108,7 +108,7 @@ def load_world(run_dir: Path, round_number: int) -> World:
 # -- creating a battle --------------------------------------------------------
 
 def _by_model(kind: object) -> bool:
-    return kind in ("claude", "ollama")
+    return kind in ("claude", "claude-code", "ollama")
 
 
 def make_commanders(specs: dict[str, dict], deadline_s: float | None = None) -> dict:

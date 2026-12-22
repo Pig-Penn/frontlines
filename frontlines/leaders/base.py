@@ -37,7 +37,7 @@ class LeaderResult:
 
 
 class Leader(Protocol):
-    kind: str                      # "scripted" | "claude" | "ollama" | ...
+    kind: str                      # "scripted" | "claude" | "claude-code" | "ollama" | ...
     model: str | None
 
     def take_turn(self, briefing: Briefing, deadline_s: float) -> LeaderResult: ...
@@ -70,6 +70,12 @@ def make_leader(spec: dict, nation_id: str, seed: int) -> Leader:
         options = {key: spec[key] for key in ("effort", "max_tokens", "max_steps")
                    if key in spec}
         return ClaudeLeader(model, nation_id, **options)
+    if kind == "claude-code":
+        model = spec.get("model")
+        if not isinstance(model, str) or not model:
+            raise ValueError("a claude-code leader spec needs a \"model\"")
+        from .claude_code import ClaudeCodeLeader
+        return ClaudeCodeLeader(model, nation_id, **{key: spec[key] for key in ("effort",) if key in spec})
     if kind == "ollama":
         model = spec.get("model")
         if not isinstance(model, str) or not model:
@@ -82,5 +88,5 @@ def make_leader(spec: dict, nation_id: str, seed: int) -> Leader:
                     "max_steps")
                    if key in spec}
         return OllamaLeader(model, nation_id, **options)
-    raise ValueError(f"unknown leader kind {kind!r}; expected \"scripted\", \"claude\" "
-                     f"or \"ollama\"")
+    raise ValueError(f"unknown leader kind {kind!r}; expected \"scripted\", \"claude\", "
+                     f"\"claude-code\" or \"ollama\"")

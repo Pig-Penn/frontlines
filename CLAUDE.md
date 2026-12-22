@@ -61,6 +61,10 @@ empty (a session older than that file), write the path out instead.
 # one answer, --max-cost USD stops asking Claude past that sum)
 & $env:FRONTLINES_PY -m frontlines battle --seed 42 --a ollama:qwen3.5:9b --b ollama:qwen3.5:9b
 
+# The same with Claude on the owner's Claude plan, no API key (the installed Claude Code
+# answers; it counts against the plan's limits; `run` takes it with --no-memory)
+& $env:FRONTLINES_PY -m frontlines battle --seed 42 --a claude-code:claude-haiku-5-5 --b scripted:raider
+
 # The viewer, for wars and battles, at http://127.0.0.1:8765 (add --port N if
 # another program has 8765: Windows lets both open it and gives no error)
 & $env:FRONTLINES_PY -m frontlines view
@@ -97,7 +101,7 @@ frontlines/            Python package, run as `python -m frontlines`
   designs.py           leader-designed units: points, caps, the merged catalog (phase 7)
   briefing.py          what a leader is told each turn
   engine/              turn resolution: resolve.py, naval_phase.py, movement.py, combat.py
-  leaders/             base.py (interface), scripted.py, claude.py, local.py (Ollama),
+  leaders/             base.py (interface), scripted.py, claude.py, claude_code.py (a Claude plan, no key), local.py (Ollama),
                        tools.py (the memory tools and ToolSession, phase 3)
   battle/              battle mode, a separate game (docs/battle-contracts.md): maths.py (exact arithmetic),
                        model.py, parts.py (designs), arena.py, physics.py (tracks and wheels), damage.py, sight.py, route.py,
@@ -167,6 +171,9 @@ runs/                  game output, one directory per run (git-ignored)
   development runs, and ask before any run on a stronger model or longer than
   a short test game. Scripted leaders and local models through Ollama are
   free; use them freely.
+- `claude-code:` commanders cost no money but use up the owner's Claude plan, which
+  their other work shares (allowed by the owner on 2026-12-22): Haiku or Sonnet, no
+  Opus for now, a few short battles at a time, and ask before a large batch.
 - A Claude model needs an entry in `frontlines/data/prices.json` before it can
   play. Check the current price page before adding one.
 - Never ask the owner to paste an API key. Check for existing credentials

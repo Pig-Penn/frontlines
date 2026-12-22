@@ -973,6 +973,29 @@ only.
 - **Building the leader** makes one `GET /api/tags` and raises `ValueError`
   if Ollama is not running or the model is not installed.
 
+### 6.9.3 Claude without an API key (`claude-code`)
+
+`leaders.claude_code.ClaudeCodeLeader(model, nation_id, *, effort="medium", program=None, run=run_program)`
+has `kind` `"claude-code"`; its spec is `claude-code:<model>[@<effort>]`. It asks Claude
+through the installed Claude Code program, unmodified and signed in by its own user
+with a Claude plan. The game never reads, stores or passes on the sign-in.
+
+- **Request:** one `claude -p` run per answer, in an empty temporary folder: the
+  rules as a system prompt file, the situation on standard input, the schema with
+  `--json-schema` (or at the end of the rules when it is over 20,000 characters or
+  the program is a `.cmd`), and no tools, settings, MCP servers, skills or saved session.
+- **No bill:** variables starting with `ANTHROPIC_` or `CLAUDE_CODE_USE_` are taken out
+  of its environment. Building the leader raises `ValueError` unless
+  `claude auth status` reports a claude.ai sign-in. Once an answer reports an API key
+  or paid extra usage, nothing more is asked. Cost is 0.0; tokens are
+  reported, and count against the plan's limits.
+- **Misses:** as for the other leaders, and `error: Claude plan limit reached`. The
+  program and what it started are stopped at the deadline.
+- **War game:** one answer a turn and no tool loop, so `run` refuses it as a
+  leader without `--no-memory`. `--command-cost claude` does not count it.
+- **Battles:** it gets the build and orders schemas a local model gets, and
+  `--max-cost` does not apply to it.
+
 ### 6.10 Viewer server (`server.py`)
 
 Standard-library HTTP server bound to `127.0.0.1`.

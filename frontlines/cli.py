@@ -8,7 +8,9 @@
 
 Leader specs are ``scripted:<strategy>``, ``claude:<model id>``,
 ``claude:<model id>@<effort>``, ``ollama:<model>`` or ``ollama:<model>@<think>``
-(``<think>`` is off, on, low, medium, high or max). When ``--deadline`` is not
+(``<think>`` is off, on, low, medium, high or max). ``claude-code:<model>[@<effort>]``
+plays Claude through the installed Claude Code program, on its user's plan and without
+an API key; in ``run`` it needs ``--no-memory``. When ``--deadline`` is not
 given, a game with an ``ollama`` leader gets 300 seconds a turn instead of 120:
 local models are slower, and two of them may queue behind each other.
 
@@ -177,8 +179,8 @@ def _count(number: object, word: str) -> str:
 
 def parse_leader_spec(text: str) -> dict:
     """``scripted:<strategy>``, ``claude:<model id>``,
-    ``claude:<model id>@<effort>``, ``ollama:<model>`` or
-    ``ollama:<model>@<think>`` as the manifest's ``leader`` object. Only the
+    ``claude:<model id>@<effort>``, the same with ``claude-code``,
+    ``ollama:<model>`` or ``ollama:<model>@<think>`` as the manifest's ``leader`` object. Only the
     first colon and the last ``@`` separate, so model names may hold colons
     (``ollama:qwen3.5:9b``). ``effort`` and ``think`` are left out of the
     object when the spec gives none (the leader's default then applies)."""
@@ -187,20 +189,21 @@ def parse_leader_spec(text: str) -> dict:
     if colon and rest:
         if kind == "scripted":
             return {"kind": "scripted", "strategy": rest}
-        if kind in ("claude", "ollama"):
+        if kind in ("claude", "claude-code", "ollama"):
             model, at, option = rest.rpartition("@")
             if not at:
                 return {"kind": kind, "model": rest}
             model, option = model.strip(), option.strip()
             if model and option:
-                if kind == "claude":
-                    return {"kind": "claude", "model": model, "effort": option}
+                if kind != "ollama":
+                    return {"kind": kind, "model": model, "effort": option}
                 if option not in THINK_SETTINGS:
                     raise CliError(f"unknown think setting {option!r} in {text!r}; choose one "
                                    f"of {', '.join(THINK_SETTINGS)}")
                 return {"kind": "ollama", "model": model, "think": THINK_SETTINGS[option]}
     raise CliError(f"not a leader spec: {text!r} (use scripted:<strategy>, "
-                   f"claude:<model id>[@<effort>] or ollama:<model>[@<think>])")
+                   f"claude:<model id>[@<effort>], claude-code:<model>[@<effort>] or "
+                   f"ollama:<model>[@<think>])")
 
 
 def _effort(spec: object) -> str | None:
@@ -230,7 +233,7 @@ def _spec_text(spec: object) -> str:
     if isinstance(spec, dict):
         if spec.get("kind") == "scripted":
             return f"scripted:{spec.get('strategy')}"
-        if spec.get("kind") in ("claude", "ollama"):
+        if spec.get("kind") in ("claude", "claude-code", "ollama"):
             variant = _variant(spec)
             return f"{spec.get('kind')}:{spec.get('model')}" + (f"@{variant}" if variant else "")
     return "unknown"
@@ -703,6 +706,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
                         peace=not args.no_peace,
                         designs=(not args.no_economy and not args.no_tech
                                  and not args.no_designs))
+    if settings.memory and any(spec.get("kind") == "claude-code" for spec in specs.values()):
+        raise CliError("a claude-code leader gives one answer a turn and has no memory tools: add --no-memory")
     leaders = _make_leaders(specs, args.seed)
     generals = _make_generals(general_specs, args.seed,
                               _general_count(catalog.for_settings(settings)))
@@ -1037,6 +1042,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="leader of the map's first nation: scripted:<strategy> "
                           "(aggressor, balanced, turtle), claude:<model id>, "
                           "claude:<model id>@<effort> (low, medium, high, xhigh, max), "
+                          "claude-code:<model>[@<effort>] (your Claude plan, no API key; "
+                          "needs --no-memory), "
                           "ollama:<model> or ollama:<model>@<think> (off, on, low, medium, "
                           "high, max), e.g. ollama:qwen3.5:9b")
     run.add_argument("--b", required=True, metavar="SPEC",
@@ -1152,8 +1159,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="seed for the battlefield and the shooting")
     battle.add_argument("--a", required=True, metavar="SPEC",
                         help="commander of the west side: scripted:hunter, scripted:ambusher, "
-                             "scripted:steady, scripted:raider, ollama:<model>[@<think>] or claude:<model id>[@<effort>], "
-                             "as for run")
+                             "scripted:steady, scripted:raider, ollama:<model>[@<think>], claude:<model id>[@<effort>] or "
+                             "claude-code:<model>[@<effort>] (your Claude plan, no API key), as for run")
     battle.add_argument("--b", required=True, metavar="SPEC", help="commander of the east side")
     battle.add_argument("--rounds", type=int, default=None,
                         help="end the battle after this many rounds (default: 8 minutes' worth, "
