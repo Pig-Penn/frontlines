@@ -374,6 +374,8 @@ def test_an_attacking_tank_stops_at_machine_gun_range(woods):
     for _ in range(2):
         sim.play_round(world, {})
         nearest = min(nearest, math.dist(world.machines["a1"].pos[:2], world.squads["b1"].at()))
+        if world.outcome is not None:                       # it went closer, and that was the end of them
+            break
     assert world.machines["a1"].fired_at > 0 and nearest < ARMS["chase"]["stop"] + 5
     assert nearest > 25 and not world.arena.in_wood(*world.machines["a1"].pos[:2])
 

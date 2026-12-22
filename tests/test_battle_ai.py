@@ -546,6 +546,9 @@ def test_a_batch_of_battles(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", [*argv[:5], "hunter,raider", *argv[6:]])
     with pytest.raises(SystemExit, match="raider"):
         play.main()
+    monkeypatch.setattr(sys, "argv", [*argv[:5], "hunter,combined", *argv[6:]])
+    with pytest.raises(SystemExit, match="not told about infantry"):
+        play.main()
 
 
 def test_the_report_tells_how_a_side_fought():

@@ -29,7 +29,8 @@ And only in battles with infantry:
   ``since`` when he is on it, ``on``: how well the machine gun is firing at it, 0 if not;
 - ``swapped``: when it last wanted HE for men; ``paused``: for which squad it stopped on
   its way somewhere, and when; ``nearer``: how often it went closer to a squad it was sent
-  at because the ground was in the way; ``duck``: until when small arms fire keeps heads down.
+  at because the ground was in the way or its fire did too little; ``duck``: until when
+  small arms fire keeps heads down.
 
 ``mind["still"]`` belongs to the physics.
 """
@@ -710,11 +711,13 @@ class _Crew:
             nav = m.mind.get("nav", {})                     # where it may drive to: not up to them
             if nav.get("stuck") or done and not self.known[uid]["seen"]:
                 return None
-            men = m.mind.get("men")
-            if done and men is not None and men["at"] == uid and not men["clear"] and not self.spec.turret["open"] \
-                    and m.mind.get("nearer", 0) < 2:
-                m.mind["nearer"] = m.mind.get("nearer", 0) + 1      # there, and a crest is in the way
-                return uid
+            men, closer = m.mind.get("men"), m.mind.get("nearer", 0)
+            if men is not None and closer < 2 and not self.spec.turret["open"]:
+                # there, and a crest is in the way (even if another squad can be shot at), or,
+                # but only once, it has fired at them for long and they still lie there
+                if closer < 1 and self.t - men["since"] > 15.0 if men["at"] == uid and men["clear"] else done:
+                    m.mind["nearer"] = closer + 1
+                    return uid
             x, y = self.stand_off(uid)
             return None if done and length2(x - nav["goal"][0], y - nav["goal"][1]) < 25 else uid
         if uid is None or self.known.get(uid, {}).get("status") != FIGHTING:
@@ -796,7 +799,7 @@ class _Crew:
                 or m.mind.get("nav", {}).get("back", NEVER) > self.t:
             return False
         if "target" in m.order:
-            return m.order["target"] == men["at"] and men["far"] < rule["stop"]
+            return m.order["target"] == men["at"] and men["far"] < rule["stop"] and "nearer" not in m.mind
         held = m.mind.get("paused")
         if held is None or self.t - held[1] > rule["again_s"]:
             held = m.mind["paused"] = [men["at"], self.t]

@@ -46,7 +46,7 @@ ROUND_FORMAT = "frontlines-battle-round"
 ROUND_S = (5, 60)            # the shortest and longest round that can be asked for
 VERSION = 1
 
-STRATEGIES = ("hunter", "ambusher", "steady", "raider")
+STRATEGIES = ("hunter", "ambusher", "steady", "raider", "combined")
 NATIONS = {"a": ("Red", "#b5483a"), "b": ("Blue", "#3a6ea5")}
 
 

@@ -440,7 +440,7 @@ def view_of(world, side, last=None) -> View: ...    # what a commander may know;
 def known_events(events, side, known) -> list[dict]: ...    # the events of a round this side may know of
 
 # commanders.py
-class ScriptedCommander:                            # hunter, ambusher, steady, raider
+class ScriptedCommander:                            # hunter, ambusher, steady, raider, combined
     def build(self, catalog, arena, side) -> dict: ...      # None from an AI commander: no usable answer
     def command(self, view: View) -> dict: ...
 
@@ -829,7 +829,12 @@ The six of section 7.1, for squads as follows. `speed: careful` is a walk.
   `squads.away.hide_s` and goes on with its order; at most once every `squads.away.again_s`.
 - Sent to a wood by name, it takes the edge that looks towards the threat.
 - **Machines and squads.** A machine sent to `attack` a squad stops at machine gun range with a free line
-  and does not drive into the wood. Scouts treat squads that notice them like other enemies.
+  and does not drive into the wood. If it has fired for 15 s and they still lie there, or a crest is in the way,
+  it goes closer, once for the first reason and at most twice in all. Scouts treat squads that notice them like other enemies.
+- **Scripted commanders.** `combined` brings three tanks and four rifle squads: the squads go for the guns, the
+  tanks wait behind the hill until those are busy, or 90 s. The other four send tanks at squads on the hill or
+  near their guns, at most half of them while they know of machines, and one to search when an unseen squad
+  stops their clock.
 
 ### 12.7 The hill, and the end
 

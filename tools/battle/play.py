@@ -1,12 +1,14 @@
 """Many battles of AI commanders against scripted ones, one after the other.
 
     python tools/battle/play.py OUT_DIR --models qwen3.5:9b,gemma4:e4b --foes hunter,ambusher,steady
-        --seeds 2001-2004 [--no-cars]
+        --seeds 2001-2004 [--no-cars] [--infantry]
 
 Every model meets every scripted commander on every seed, once from each side.
 ``--no-cars`` takes the hulls on wheels and their tyres out of the parts on offer
 (not the ``scout`` order), by giving the engine a shorter parts file: the battles'
-own ``parts.json`` then says so too. Local models only, so nothing is spent.
+own ``parts.json`` then says so too. ``combined`` is refused as a foe without
+``--infantry``: he brings rifle squads, and models are not told about those yet.
+Local models only, so nothing is spent.
 
 Battles that are there already are not played again, and one that was
 interrupted is taken up, so a batch can be stopped and started. A battle in which
@@ -72,9 +74,13 @@ def main() -> None:
     parser.add_argument("--foes", default="hunter,ambusher,steady", help="scripted commanders, with commas between")
     parser.add_argument("--seeds", required=True, help="one seed, or FIRST-LAST")
     parser.add_argument("--no-cars", action="store_true")
+    parser.add_argument("--infantry", action="store_true", help="allow the foe combined, who brings infantry")
     args = parser.parse_args()
     if args.no_cars and "raider" in args.foes.split(","):
         sys.exit("the raider brings cars, so it cannot play with --no-cars")
+    if "combined" in args.foes.split(",") and not args.infantry:
+        sys.exit("combined brings rifle squads, and models are not told about infantry yet; "
+                 "add --infantry to play against him all the same")
     try:
         urllib.request.urlopen(f"{SERVER}/api/version", timeout=10).close()
     except OSError as exc:
