@@ -1,8 +1,9 @@
-"""Who sees whom (docs/battle-contracts.md section 7.3).
+"""Who sees whom (docs/battle-contracts.md sections 7.3 and 12.4).
 
 A machine sees an enemy when it is near enough for how much it shows, and a
 line from the commander's eye to its hull or turret is clear. What one machine
-sees its whole side knows: ``World.known`` is all a side may act on.
+sees its whole side knows: ``World.known`` is all a side may act on. A squad sees
+from its leader's eyes and is seen when one of its men is.
 """
 
 from __future__ import annotations
@@ -14,34 +15,47 @@ from .model import FIGHTING, SIDES, Arena, Machine, World
 from .physics import boxes, ray_box, ray_houses
 
 STEP = 8.0                  # metres between looks at the ground along a line: one grid cell
+SQUAD_LOOKS = 3             # squads look, and are looked for, only every third time, one after the other
 
 
 def update(world: World) -> list[dict]:
     """Look around, on both sides. Fills ``world.known`` and tells what was spotted
-    and lost."""
+    and lost. Between two looks at or by a squad those who saw go on seeing."""
     events: list[dict] = []
     t, forget = world.t, world.catalog["sight"]["forget_s"]
     shows = {m.id: shown(world, m) for m in world.machines.values()}
     lines = world.physics.setdefault("lines", {})
+    due: dict[str, bool] = {}               # by squad: whether it is its turn
+    if world.squads:
+        from . import foot                  # which itself asks for clear lines
+        for k, s in enumerate(world.squads.values()):
+            due[s.id] = world.tick == 0 or (world.tick // 12 + k) % SQUAD_LOOKS == 0
+            shows[s.id] = foot.shown(world, s) if due[s.id] else 0.0
     for side in SIDES:
-        watchers = [(m, eye(world, m), _keen(world, m)) for m in world.fighting(side)]
+        watchers = [(m.id, m.pos, eye(world, m), _keen(world, m)) for m in world.fighting(side)]
+        watchers += [(s.id, foot.middle(world, s), foot.eye(world, s) if due[s.id] else None, 1.0)
+                     for s in world.squads_of(side)]
         known = world.known[side]
-        for foe in world.machines.values():
+        for foe in [*world.machines.values(), *world.squads.values()]:
             if foe.side == side:
                 continue
-            entry = known.get(foe.id)
+            entry, squad = known.get(foe.id), foe.id in due
             alive = foe.status == FIGHTING
-            if entry is not None and not alive and entry["status"] == foe.status and foe.vel == [0.0, 0.0, 0.0]:
+            pos, vel = (foot.middle(world, foe), foot.pace(foe)) if squad else (foe.pos, foe.vel)
+            if entry is not None and not alive and entry["status"] == foe.status and vel == [0.0, 0.0, 0.0]:
                 continue                                    # a wreck is noted once
-            points = _points(world, foe)
-            by = [m.id for m, at, keen in watchers
-                  if _sees(world, lines, m, at, keen * shows[foe.id], foe, points)]
+            now, before = due.get(foe.id, True), entry["by"] if entry is not None else ()
+            points = (foot.points(world, foe) if now else []) if squad else _points(world, foe)
+            by = [uid for uid, own, at, keen in watchers
+                  if (_sees(world, lines, (uid, foe.id), own, at, keen * shows[foe.id], pos, points)
+                      if now and at is not None else uid in before)]
             if by:
                 if alive and (entry is None or not entry["seen"]):
                     events.append({"type": "spotted", "t": round(t, 3), "side": side, "unit": foe.id,
-                                   "pos": _rounded(foe.pos)})
-                known[foe.id] = {"seen": alive, "t": t, "pos": list(foe.pos), "vel": list(foe.vel),
-                                 "status": foe.status, "by": by if alive else []}
+                                   "pos": _rounded(pos), **({"squad": by[0]} if by[0] in due else {})})
+                known[foe.id] = {"seen": alive, "t": t, "pos": list(pos), "vel": list(vel),
+                                 "status": foe.status, "by": by if alive else [],
+                                 **({"men": len(foe.up())} if squad else {})}
             elif entry is not None and entry["seen"]:
                 entry["by"] = []
                 if t - entry["t"] >= forget - 1e-9:
@@ -92,11 +106,12 @@ def _points(world: World, m: Machine) -> list[list[float]]:
     return points
 
 
-def _sees(world: World, lines: dict, m: Machine, at: list, far: float, foe: Machine, points: list) -> bool:
-    d = sub(foe.pos, m.pos)
+def _sees(world: World, lines: dict, key: tuple, own, at: list, far: float, pos, points: list) -> bool:
+    """Whether the first of two units (their ids are ``key``), which is at ``own`` with its
+    eye at ``at``, sees the second one at ``pos``, which shows ``far`` metres."""
+    d = sub(pos, own)
     if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > far * far:
         return False
-    key = (m.id, foe.id)
     held = lines.get(key)                   # nothing that stands still moves the ground between
     if held is None or held[0] != at or held[1] != points:
         held = lines[key] = (at, points, [_open(world, at, p) for p in points])
@@ -113,7 +128,7 @@ def clear_line(world: World, a: list, b: list, ignore: tuple = ()) -> bool:
 
 
 def _open(world: World, a, b) -> bool:
-    return (over_ground(world.arena, a, b) and _wood(world.arena, a, b) <= world.catalog["sight"]["wood_depth"]
+    return (over_ground(world.arena, a, b) and wood_between(world.arena, a, b) <= world.catalog["sight"]["wood_depth"]
             and ray_houses(world, a, b) is None)
 
 
@@ -139,7 +154,7 @@ def over_ground(arena: Arena, a, b, sag: float = 0.0) -> bool:
     return True
 
 
-def _wood(arena: Arena, a, b) -> float:
+def wood_between(arena: Arena, a, b) -> float:
     """Metres of the line that lie inside woods."""
     dx, dy = b[0] - a[0], b[1] - a[1]
     square = dx * dx + dy * dy

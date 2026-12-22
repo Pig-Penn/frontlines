@@ -129,6 +129,8 @@ _SQUAD_NUMBERS = {
     "move.route": ("steep", "slope", "lean", "wood", "open"),
     "sight": ("size", "upright"),
     "nerves": ("pin", "free", "most", "calm_s"),
+    "attack": ("near", "far", "past", "side", "meet"),
+    "post": ("reach", "turn"),
 }
 _ARMS_NUMBERS = {"rifle": ("good", "reach", "weight"), "mg": ("good", "reach", "weight"),
                  "turret_mg": ("good", "reach", "weight"), "duck": ("s", "pace", "sight"),
@@ -161,6 +163,8 @@ def _ready_infantry(cat: dict) -> None:
         for key in keys:
             if not _is_number(arms[name].get(key)):
                 raise _bad(f"small_arms.{name}.{key}", "must be a number")
+    for path, key in (("attack", "past"), ("attack", "side"), ("post", "turn")):
+        squads[path][key] = _radians(squads[path][key])
     weapons = squads.get("weapons")
     if not isinstance(weapons, dict) or not weapons:
         raise _bad("squads.weapons", "must be a table of weapons")

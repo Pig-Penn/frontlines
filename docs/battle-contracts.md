@@ -31,7 +31,7 @@ section of its own, 12; the others say "machine" and mean that.
 ## 2. Units and axes
 
 Metres, seconds, kilograms, newtons, watts, radians. Armour and penetration
-are in millimetres. Slopes, turret elevation and arc, and ricochet angles in
+are in millimetres. Slopes, turret elevation and arc, ricochet angles and those of the `squads` table in
 `battle.json` are in degrees and turned into radians once, on load.
 
 - **World:** x east, y north, z up. The arena spans 0 to `size` on x and y.
@@ -772,7 +772,8 @@ squads. A model may meet squads of a scripted enemy; its briefing then calls the
 
 ### 12.4 Seeing
 
-- A squad sees as an open turret does, from the eyes of its leader, lower when he lies.
+- A squad sees as an open turret does, from the eyes of its leader, lower when he lies. To save time squads look, and
+  are looked for, every third time (0.6 s), one after the other; between, who saw goes on seeing.
 - It shows from `sight.base` x `squads.sight.size` metres, with the factors for a wood and
   for having just fired that machines have, and `squads.sight.upright` for a squad that is on
   its feet or moves instead of `moving`. The line has to be clear to a man who is up.
@@ -818,7 +819,9 @@ The six of section 7.1, for squads as follows. `speed: careful` is a walk.
 | `cover` | goes out of sight of the known enemies |
 | `scout` | as a machine: watches from where it sees and is hard to see, does not shoot first, backs off when noticed |
 
-- A squad that is hit, sees nobody to shoot at and is not pinned falls back out of sight (`falls_back`).
+- A squad that is hit, has nobody to shoot at and is not pinned falls back out of sight (`falls_back`), waits
+  `squads.away.hide_s` and goes on with its order; at most once every `squads.away.again_s`.
+- Sent to a wood by name, it takes the edge that looks towards the threat.
 - **Machines and squads.** A machine sent to `attack` a squad stops at machine gun range with a free line
   and does not drive into the wood. Scouts treat squads that notice them like other enemies.
 

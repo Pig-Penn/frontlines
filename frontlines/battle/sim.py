@@ -1,4 +1,4 @@
-"""A battle from start to end (docs/battle-contracts.md sections 8.1, 9 and 10):
+"""A battle from start to end (docs/battle-contracts.md sections 8.1, 9, 10 and 12):
 putting the forces on the field, playing a round tick by tick, and what a
 commander may know.
 """
@@ -8,11 +8,12 @@ from __future__ import annotations
 import copy
 
 from ..model import rng_for
-from . import crew, damage, physics, sight
+from . import crew, damage, foot, physics, sight
 from .maths import length2
 from .model import DT, FIGHTING, SIDES, TICKS_PER_S, Bump, Force, Machine, RoundResult, View, World
 
 FRAME_TICKS = 6
+MEN_TICKS = 12
 
 
 def new_world(catalog: dict, arena, forces: dict[str, Force], seed: int) -> World:
@@ -31,6 +32,12 @@ def new_world(catalog: dict, arena, forces: dict[str, Force], seed: int) -> Worl
             world.machines[entry["id"]] = Machine(
                 entry["id"], side, key, pos, rot, parts={part: "ok" for part in spec.parts},
                 crew={seat: "ok" for seat in sorted(spec.seats)}, ammo=ammo, loaded=loaded)
+    for side in SIDES:
+        for name, spec in sorted(forces[side].squad_specs.items()):
+            world.squad_specs[f"{side}:{name}"] = spec
+        for entry in forces[side].squads:
+            world.squads[entry["id"]] = foot.place(world, entry["id"], side, f"{side}:{entry['design']}",
+                                                   entry["x"], entry["y"], entry["heading"])
     return world
 
 
@@ -42,10 +49,24 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
     number = world.round + 1
     for side in SIDES:
         for uid, order in orders.get(side, {}).items():
-            crew.new_order(world.machines[uid], copy.deepcopy(order))
+            if uid in world.squads:
+                foot.new_order(world.squads[uid], copy.deepcopy(order))
+            else:
+                crew.new_order(world.machines[uid], copy.deepcopy(order))
     think, harm, fires = (rng_for(world.seed, number, f"battle:{stream}")
                           for stream in ("crew", "damage", "burn"))
     events: list[dict] = []
+    smallarms = men = None
+    if world.squads:
+        walks, fight = (rng_for(world.seed, number, f"battle:{stream}") for stream in ("foot", "fire"))
+        try:
+            from . import smallarms             # not there yet: until then nobody on foot shoots
+        except ImportError:
+            pass
+        men = {"t0": round(world.t if world.tick == 0 else (world.tick + MEN_TICKS) / TICKS_PER_S, 3),
+               "dt": MEN_TICKS / TICKS_PER_S,
+               "ids": [f"{s.id}.{i + 1}" for s in world.squads.values() for i in range(len(s.men))],
+               "poses": [foot.poses(world)] if world.tick == 0 else []}
     first = world.tick == 0                     # the battle's first frame shows it at rest
     poses = [_pose(world)] if first else []
     start = world.tick + (0 if first else FRAME_TICKS)
@@ -54,6 +75,8 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
             events += sight.update(world)
         if world.tick % 6 == 0:
             events += crew.think(world, think)
+            if world.squads:
+                events += foot.think(world, walks)
         found = physics.step(world, DT)
         world.tick += 1
         for thing in found:
@@ -65,19 +88,25 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
                                "pos": [round(v, 2) for v in thing.pos], "what": thing.what})
             crew.splash(world, thing)
             events += damage.hit(world, thing, harm)
+            if smallarms is not None:
+                events += smallarms.blast(world, thing, fight)
         if world.tick % TICKS_PER_S == 0:
+            if smallarms is not None:
+                events += smallarms.volley(world, fight)
             events += damage.burn(world, fires)
             events += _hill(world)
             world.outcome = _outcome(world, number)
         if world.tick % FRAME_TICKS == 0:
             poses.append(_pose(world))
+        if men is not None and world.tick % MEN_TICKS == 0:
+            men["poses"].append(foot.poses(world))
         if world.outcome is not None:
             events.append({"type": "end", "t": round(world.t, 3), "outcome": copy.deepcopy(world.outcome)})
             break
     world.round = number
     frames = {"t0": round(start / TICKS_PER_S, 3), "dt": FRAME_TICKS / TICKS_PER_S,
               "ids": list(world.machines), "poses": poses}
-    return RoundResult(number, frames, events)
+    return RoundResult(number, frames, events, men)
 
 
 def _pose(world: World) -> list[float]:
@@ -92,7 +121,8 @@ def _pose(world: World) -> list[float]:
 # -- how it ends ---------------------------------------------------------------------
 
 def _hill(world: World) -> list[dict]:
-    """Once a second: who stands on the hill alone, and for how long."""
+    """Once a second: who stands on the hill alone, and for how long. An enemy squad there
+    stops the clock where it is (12.7)."""
     hill, on = world.arena.hill, []
     for side in SIDES:
         if any(not world.spec(m).fixed
@@ -100,18 +130,38 @@ def _hill(world: World) -> list[dict]:
                for m in world.fighting(side)):
             on.append(side)
     holder, before = on[0] if len(on) == 1 else None, world.hill["side"]
-    world.hill = {"side": holder,
-                  "clock": world.hill["clock"] + 1.0 if holder is not None and holder == before else 0.0}
-    if holder == before:
+    stopped, clock = world.hill.get("stopped"), 0.0
+    if holder is not None and holder == before:             # a second counts if the clock ran as it began
+        clock = world.hill["clock"] + (1.0 if stopped is None else 0.0)
+    world.hill = {"side": holder, "clock": clock}
+    now = _stopper(world, holder, stopped) if world.squads and holder is not None else None
+    if now is not None:
+        world.hill["stopped"] = now
+    if holder == before and now == stopped:
         return []
-    return [{"type": "hill", "t": round(world.t, 3), "side": holder, "clock": 0.0}]
+    return [{"type": "hill", "t": round(world.t, 3), "side": holder, "clock": clock,
+             **({"stopped": now} if now is not None else {})}]
+
+
+def _stopper(world: World, holder: str, before: str | None) -> str | None:
+    """The enemy squad that stops the holder's clock: with its middle on the hill and
+    not pinned. The one that did goes on doing so as long as it can."""
+    hill, found = world.arena.hill, []
+    for squad in world.squads.values():
+        if squad.side != holder and squad.status == FIGHTING and not squad.pinned:
+            x, y = squad.at()
+            if length2(x - hill["x"], y - hill["y"]) <= hill["r"]:
+                found.append(squad.id)
+    return before if before in found else (found[0] if found else None)
 
 
 def strength(world: World, side: str) -> int:
-    """What a side's machines that still fight cost."""
+    """What a side's machines and squads that still fight cost."""
     total = 0
     for m in world.fighting(side):
         total += world.spec(m).cost
+    for squad in world.squads_of(side):
+        total += world.unit_spec(squad.id).cost
     return total
 
 
@@ -122,7 +172,9 @@ def _stronger(world: World, left: dict) -> str | None:
 
 
 def _stand_off(world: World, quiet: float) -> bool:
-    """Nothing left that can drive, and nobody has fired for a while."""
+    """Nothing left that can drive or walk, and nobody has fired for a while."""
+    if any(squad.status == FIGHTING for squad in world.squads.values()):
+        return False
     machines = world.machines.values()
     return not any(m.status == FIGHTING and damage.can_move(m) and m.crew["driver"] != "lost" for m in machines) \
         and world.t - max(0.0, *(m.fired_at for m in machines)) >= quiet
@@ -148,7 +200,8 @@ def _outcome(world: World, number: int) -> dict | None:
 
 # -- what a commander may know ---------------------------------------------------------
 
-OWN = ("shot", "part", "fire", "status", "explode", "stuck", "arrived", "falls_back", "backs_off")
+OWN = ("shot", "part", "fire", "status", "explode", "stuck", "arrived", "falls_back", "backs_off",
+       "burst", "man", "pinned", "duck")
 SECRET = ("shell", "next", "vel", "turret")
 THEIRS = SECRET + ("armour", "effective", "angle", "reason")
 
@@ -182,6 +235,8 @@ def known_events(events: list[dict], side: str, known: dict) -> list[dict]:
 
         if "by" in told:
             told["by"] = name(told["by"])
+        if "stopped" in told:                               # the squad on the hill
+            told["stopped"] = name(told["stopped"])
         if "units" in told:
             told["units"] = [name(u) for u in told["units"]]
         out.append(told)
@@ -195,17 +250,26 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
     just played, for what happened in it."""
     known = copy.deepcopy(world.known[side])
     for uid, entry in known.items():
-        entry["hull"] = world.spec(world.machines[uid]).hull_id
+        entry["hull"] = world.unit_spec(uid).hull_id
     machines = [copy.deepcopy(m) for m in world.machines.values() if m.side == side]
     for m in machines:
         m.mind.pop("errors", None)
-        if m.hit_by is not None and m.hit_by not in known and world.machines[m.hit_by].side != side:
+        if m.hit_by is not None and m.hit_by not in known and world.unit(m.hit_by).side != side:
             m.hit_by = None
+    squads = [copy.deepcopy(s) for s in world.squads.values() if s.side == side]
+    for squad in squads:
+        if squad.hit_by is not None and squad.hit_by not in known and world.unit(squad.hit_by).side != side:
+            squad.hit_by = None
+    hill = dict(world.hill)
+    if hill.get("stopped") is not None and hill["stopped"] not in known and world.unit(hill["stopped"]).side != side:
+        hill["stopped"] = None
     return View(side=side, round=world.round, t=world.t, arena=copy.deepcopy(world.arena),
                 catalog=copy.deepcopy(world.catalog),
                 specs={spec.name: copy.deepcopy(spec) for key, spec in world.specs.items()
                        if key.startswith(f"{side}:")},
-                machines=machines, known=known, hill=dict(world.hill), last=_last(last, side, world.known[side]))
+                machines=machines, known=known, hill=hill, last=_last(last, side, world.known[side]),
+                squad_specs={key[2:]: copy.deepcopy(spec) for key, spec in world.squad_specs.items()
+                             if key.startswith(f"{side}:")}, squads=squads)
 
 
 def _last(data: dict | None, side: str, known: dict) -> dict | None:

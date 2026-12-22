@@ -1,8 +1,9 @@
 """Ways across the arena (docs/battle-contracts.md section 7.2): A* on a 16 m
 grid that costs distance, slope and woods, keeps off houses, and goes round
-what stands in the way. There is one grid for tracks and one for wheels, which
-pay more for slopes and woods. Both follow from the arena and the catalog alone
-and are kept in ``World.physics``.
+what stands in the way. There is one grid for tracks, one for wheels, which
+pay more for slopes and woods, and one for men, who pay for open ground and more
+where known enemies look (section 12.3). The grids follow from the arena and the
+catalog alone and are kept in ``World.physics``.
 """
 
 from __future__ import annotations
@@ -18,12 +19,17 @@ PAD = 4.5                   # from a house's wall to the middle of a machine pas
 TRACKS = {"steep": 0.4, "slope": 4, "lean": 3, "wood": 2.2}     # the steepest ground, what climbing and
 #                             leaning cost, and how many metres outside a metre in a wood is worth
 STANDING = 400.0            # what it costs to brush past something that stands there
+PLAIN = {"open": 1.0, "pad": PAD, "by": 3.0, "guess": 1.0}      # what only men have otherwise: a metre in the
+#                             open, how far off a house's wall a way keeps and may begin, and how eagerly the
+#                             search makes for the goal
+SHORT = 40.0                # metres that men go without looking for cover on the way
 
 
 class Grid:
     def __init__(self, arena, rule: dict = TRACKS):
         self.arena = arena
         self.steep, self.slope, self.lean, self.wood = (rule[key] for key in ("steep", "slope", "lean", "wood"))
+        self.open, self.pad, self.by, self.guess = (rule.get(key, PLAIN[key]) for key in PLAIN)
         self.n = int(arena.size / STEP) + 1
         self.houses = []
         for house in arena.houses:
@@ -49,7 +55,7 @@ class Grid:
     def cost(self, ax, ay, bx, by) -> float | None:
         """What a straight drive costs, in metres of flat ground; None if it
         cannot be done."""
-        if self.house_on(ax, ay, bx, by):
+        if self.house_on(ax, ay, bx, by, self.pad):
             return None
         arena, dx, dy = self.arena, bx - ax, by - ay
         far = length2(dx, dy)
@@ -64,7 +70,7 @@ class Grid:
             if slope > self.steep:
                 return None
             lean = abs(arena.height(x - dy / far * 2, y + dx / far * 2) - here) / 2
-            total += (1 + self.slope * slope + self.lean * lean) * (self.wood if arena.in_wood(x, y) else 1.0)
+            total += (1 + self.slope * slope + self.lean * lean) * (self.wood if arena.in_wood(x, y) else self.open)
             before = here
         return total * far / pieces
 
@@ -96,25 +102,102 @@ class Grid:
         i, j, n = int(x / STEP), int(y / STEP), self.n
         around = [b * n + a for b in range(j - 1, j + 3) for a in range(i - 1, i + 3)
                   if 0 < a < n - 1 and 0 < b < n - 1 and self.ways[b * n + a]]
-        free = [k for k in around if not self.house_on(x, y, *self.at(k), pad=3.0)]
+        free = [k for k in around if not self.house_on(x, y, *self.at(k), pad=self.by)]
         if free or around:
             return free or around
         return [min((k for k in range(n * n) if self.ways[k]),
                     key=lambda k: (length2(self.at(k)[0] - x, self.at(k)[1] - y), k))]
 
 
-def grid(world: World, wheels: bool = False) -> Grid:
-    name = "grid of wheels" if wheels else "grid"
+class Watched(Grid):
+    """The grid of men, with every metre that known enemies look at charged ``watched``
+    times over, and ``beside`` times close to one of them. ``eyes`` are ``(x, y, z, reach,
+    fx, fy, arc)``: whoever stands there looks ``reach`` metres far, to where the cosine of
+    the angle from (fx, fy) is above ``arc``. ``seen`` keeps what was found out about a
+    node, by eye."""
+
+    def __init__(self, ground: Grid, eyes: list[tuple], rule: dict, seen: dict):
+        self.__dict__.update(ground.__dict__)
+        self.plain, self.close = ground.ways, rule["close"]
+        self.charges = (1.0, rule["watched"], rule["beside"])
+        self.eyes = [(eye, seen.setdefault(eye, {})) for eye in eyes]
+        self.ways = self                    # ``ways[node]`` asks __getitem__
+
+    def __getitem__(self, node: int) -> list[tuple[int, float]]:
+        return [(to, cost * self.charge(to)) for to, cost in self.plain[node]]
+
+    def cost(self, ax, ay, bx, by) -> float | None:
+        total = super().cost(ax, ay, bx, by)
+        if total is None:
+            return None
+        pieces = int(length2(bx - ax, by - ay) / STEP) + 1
+        charge = 0.0
+        for k in range(1, pieces + 1):
+            x, y = ax + (bx - ax) * k / pieces, ay + (by - ay) * k / pieces
+            charge += self.charge(int(y / STEP + 0.5) * self.n + int(x / STEP + 0.5))
+        return total * charge / pieces
+
+    def charge(self, node: int) -> float:
+        most = 0
+        for eye, seen in self.eyes:
+            held = seen.get(node)
+            if held is None:
+                held = seen[node] = self._look(eye, *self.at(node))
+            if held > most:
+                most = held
+        return self.charges[most]
+
+    def _look(self, eye: tuple, x: float, y: float) -> int:
+        """2 beside whoever looks, 1 where he sees a man who runs, else 0: roughly, by the
+        ground every 16 m."""
+        ex, ey, ez, reach, fx, fy, arc = eye
+        dx, dy = x - ex, y - ey
+        far = length2(dx, dy)
+        if far < self.close:
+            return 2
+        if far > reach or dx * fx + dy * fy < arc * far or self.arena.in_wood(x, y):
+            return 0
+        heights, cell, top = self.arena.heights, self.arena.cell, self.arena.n - 1
+        z = self.arena.height(x, y) + 1.2
+        pieces = int(far / STEP) + 1
+        for k in range(1, pieces):
+            t = k / pieces
+            i, j = int((ex + dx * t) / cell + 0.5), int((ey + dy * t) / cell + 0.5)
+            if heights[min(j, top)][min(i, top)] > ez + (z - ez) * t:
+                return 0
+        return 1
+
+
+def grid(world: World, wheels: bool = False, men: bool = False) -> Grid:
+    name = "grid of men" if men else ("grid of wheels" if wheels else "grid")
     held = world.physics.get(name)
     if held is None or held.arena is not world.arena:
-        held = world.physics[name] = Grid(world.arena, world.catalog["wheels"]["route"] if wheels else TRACKS)
+        rule = world.catalog["squads"]["move"]["route"] if men else (
+            world.catalog["wheels"]["route"] if wheels else TRACKS)
+        held = world.physics[name] = Grid(world.arena, rule)
     return held
+
+
+def find_on_foot(world: World, start, goal, eyes: list[tuple]) -> list[list[float]]:
+    """``find`` for men: through cover, and round ground that ``eyes`` look at (see
+    ``Watched``). What one eye sees follows from the eye alone, so it may be forgotten
+    between rounds and found out again."""
+    ground = grid(world, men=True)
+    if length2(goal[0] - start[0], goal[1] - start[1]) < SHORT and not ground.house_on(*start, *goal, ground.by):
+        return [[goal[0], goal[1]]]
+    if eyes:
+        ground = Watched(ground, eyes, world.catalog["squads"]["move"]["route"],
+                         world.physics.setdefault("watched", {}))
+    return _search(ground, start, goal, [])
 
 
 def find(world: World, start, goal, standing=(), wheels: bool = False) -> list[list[float]]:
     """The points to drive through from ``start`` to ``goal``, the goal last.
     ``standing`` is what to go round: ``(x, y, radius)``."""
-    ground = grid(world, wheels)
+    return _search(grid(world, wheels), start, goal, standing)
+
+
+def _search(ground: Grid, start, goal, standing) -> list[list[float]]:
     sx, sy, gx, gy = start[0], start[1], goal[0], goal[1]
     standing = [o for o in standing
                 if length2(o[0] - sx, o[1] - sy) > 3 and length2(o[0] - gx, o[1] - gy) > 3]
@@ -130,7 +213,7 @@ def find(world: World, start, goal, standing=(), wheels: bool = False) -> list[l
         x, y = ground.at(k)
         cost = _drive(ground, sx, sy, x, y, standing) or 1.5 * length2(x - sx, y - sy)
         best[k] = cost
-        heapq.heappush(queue, (cost + length2(gx - x, gy - y), k))
+        heapq.heappush(queue, (cost + ground.guess * length2(gx - x, gy - y), k))
     brushes = _brushes(ground, standing)
     done: dict[int, bool] = {}
     last, least = None, 1e18
@@ -148,7 +231,7 @@ def find(world: World, start, goal, standing=(), wheels: bool = False) -> list[l
             if total < best.get(to, 1e18):
                 best[to], back[to] = total, k
                 x, y = ground.at(to)
-                heapq.heappush(queue, (total + length2(gx - x, gy - y), to))
+                heapq.heappush(queue, (total + ground.guess * length2(gx - x, gy - y), to))
     if last is None:                                        # cut off: as near as one gets
         last = min(done, key=lambda k: (length2(ground.at(k)[0] - gx, ground.at(k)[1] - gy), k))
         gx, gy = ground.at(last)

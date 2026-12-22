@@ -260,7 +260,8 @@ def _play_round(world: World, commanders: dict, last: dict | None, cost: float,
         raise RuntimeError(f"round {number} was played as round {result.round}, "
                            f"and the world stands at {world.round}")
     return _as_read({"format": ROUND_FORMAT, "version": VERSION, "round": number, "orders": orders,
-                     "frames": result.frames, "events": result.events, "state": world.to_dict()})
+                     "frames": result.frames, "events": result.events, "state": world.to_dict(),
+                     **({"men": result.men} if result.men is not None else {})})
 
 
 def play_battle(run_dir: Path, commanders: dict,

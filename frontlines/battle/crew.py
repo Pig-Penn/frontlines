@@ -536,6 +536,8 @@ class _Crew:
         if m.order["action"] != "attack":
             return None
         uid, done = m.order.get("target"), m.mind.get("nav", {}).get("done")
+        if uid in self.world.squads:                        # for now a machine sent at infantry stays
+            return None
         if uid is None or self.known.get(uid, {}).get("status") != FIGHTING:
             if not (uid is not None or done) or aim is None or aim["clear"] or not self.may_fire():
                 return None

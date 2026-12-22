@@ -378,6 +378,7 @@ class RoundResult:
     round: int
     frames: dict                 # contracts section 9
     events: list[dict]
+    men: dict | None = None      # the frames of men (12.8), only if there is a squad
 
 
 @dataclass
