@@ -3,7 +3,7 @@
 // through text nodes only.
 
 import { h, s, clear, num, plural, titleCase } from '../util.js';
-import { CREW, clock, lastAt } from './replay.js';
+import { CREW, HEAVY, clock, lastAt } from './replay.js';
 
 export const RESULT = {
   through: 'Went through', stopped: 'Stopped by the armour', ricochet: 'Bounced off', track: 'Hit the track', wheel: 'Hit a wheel',
@@ -15,6 +15,8 @@ const ENDS = {
   destroyed: 'the enemy has no machine left that can fight', hill: 'held the hill',
   time: 'time ran out with more left fighting', stalemate: 'nobody could move or fire; more left fighting',
 };
+const GUN_WORD = { rifle: 'rifle', mg: 'light machine gun', rocket: 'rocket launcher', at_rifle: 'anti-tank rifle' };
+const gunWord = (g) => GUN_WORD[g] || 'rifle';
 const DRAWS = {
   destroyed: 'neither side has a machine left that can fight', time: 'time ran out with the sides even',
   stalemate: 'nobody could move or fire, and the sides were even',
@@ -60,6 +62,22 @@ export function statusText(state) {
   return `${titleCase(state.status)} at ${clock(state.since)}${state.reason ? ': ' + state.reason : ''}`;
 }
 
+/** The kind of squad, by what its men carried at the start. */
+export function squadKind(q) { return q.guns.includes('rocket') ? 'rockets' : q.guns.includes('at_rifle') ? 'at_rifle' : 'rifles'; }
+
+/** The heavy weapon by whose shell `by` last hit `unit`, within a moment of t: 'rocket', 'anti-tank rifle' or ''. */
+function shellOf(replay, unit, by, t) {
+  const u = replay.units.get(unit);
+  if (!u) return '';
+  for (let i = lastAt(u.hits, t); i >= 0 && t - u.hits[i].t < 1; i--) {
+    const hit = u.hits[i];
+    if (hit.by !== by) continue;
+    const shell = replay.shells.get(hit.shell);
+    return shell && shell.kind ? gunWord(shell.kind === 'rocket' ? 'rocket' : shell.kind).replace(' launcher', '') : '';
+  }
+  return '';
+}
+
 /** What is worth telling, up to t, newest first: {t, text, side, unit}. Through one side's eyes
  * only what it saw, and an enemy's end once it is known to be out (contracts 9.3). */
 export function story(replay, t, count, view = 'both') {
@@ -81,7 +99,15 @@ export function story(replay, t, count, view = 'both') {
       if (one && u.side !== view && replay.sight(view, u.id, t).state !== 'wreck') continue;
       const known = !one || u.side === view || sees(u.id, e.t), who = by && by !== u && name(by.id, e.t);
       const why = known && e.reason ? `: ${e.reason}` : '';
-      out.push({ t: e.t, unit: u.id, side: by && who ? by.side : u.side, text: e.status === 'destroyed' ? `${u.id} blew up` : `${who ? `${who} knocked out ${u.id}` : `${u.id} is out`}${why}` });
+      const weapon = who && by.squad ? shellOf(replay, u.id, by.id, e.t) : '';
+      const doer = weapon ? `${who}’s ${weapon}` : who;
+      out.push({ t: e.t, unit: u.id, side: by && who ? by.side : u.side, text: e.status === 'destroyed' ? `${u.id} blew up${weapon ? ` under ${doer}` : ''}` : `${who ? `${doer} knocked out ${u.id}` : `${u.id} is out`}${why}` });
+    } else if (e.type === 'hit' && u && !u.squad && e.result !== 'blast' && by && by.squad && replay.shells.get(e.shell)?.kind && sees(u.id, e.t)) {
+      const word = replay.shells.get(e.shell).kind === 'rocket' ? 'A rocket' : 'An anti-tank round', who = name(by.id, e.t), from = who ? ` from ${who}` : '';
+      const what = { through: `went through the armour of ${u.id}`, stopped: `was stopped by the armour of ${u.id}`, ricochet: `bounced off ${u.id}`, track: `hit a track of ${u.id}`, wheel: `hit a wheel of ${u.id}`, barrel: `hit the gun of ${u.id}` }[e.result];
+      if (what) out.push({ t: e.t, unit: u.id, side: by.side, text: `${word}${from} ${what}` });
+    } else if (e.type === 'takes' && u && u.squad && HEAVY.includes(e.gun) && Number(e.man) >= 1 && Number(e.man) <= u.n && sees(u.id, e.t)) {
+      out.push({ t: e.t, unit: u.id, side: u.side, text: `${u.id}: man ${Number(e.man)} takes over the ${gunWord(e.gun)}` });
     } else if (e.type === 'hit' && u && !u.squad && (e.result === 'track' || e.result === 'wheel' || e.result === 'ricochet') && sees(u.id, e.t)) {
       const shooter = name(e.by, e.t);
       out.push({ t: e.t, unit: u.id, side: by ? by.side : u.side, text: e.result === 'track' || e.result === 'wheel' ? `${shooter || 'An enemy'} hit a ${e.result} of ${u.id}` : `A shell from ${shooter || 'an unseen gun'} bounced off ${u.id}` });
@@ -219,7 +245,8 @@ export class SidePanel {
     const { replay } = this, c = replay.condition(id, t), last = replay.order(id, t), m = replay.muster(id, t);
     const word = c.status !== 'fighting' ? 'Gave up' : c.pinned ? 'Pinned' : m.hurt || m.down ? 'Hurt' : 'Ready';
     item.hidden = false; put(name, design);
-    put(state, `${word === 'Pinned' ? 'Pinned, ' : ''}${m.up} of ${m.n} up`);
+    const rockets = replay.rocketsLeft(id, t);
+    put(state, `${word === 'Pinned' ? 'Pinned, ' : ''}${m.up} of ${m.n} up${rockets === null ? '' : `, ${plural(rockets, 'rocket')}`}`);
     state.dataset.is = word;
     put(order, c.status === 'fighting' ? orderText(last && last.order, replay.places, replay.falling(id, t)) : `gave up at ${clock(c.since)}`);
     row.classList.toggle('out', c.status !== 'fighting');
@@ -276,31 +303,72 @@ export class UnitPanel {
     put(this.tally, `${plural(shots, 'shot')}, ${plural(kills, 'machine')} knocked out`);
   }
 
-  /** A squad: its men one by one, with what each carries and how he is. */
+  /** A squad: its men one by one, with what each carries and how he is, its teams, what it fires at and has done. */
   _squadUpdate(t, following, view) {
     const { replay, id } = this, q = replay.squads.get(id), act = this.actions;
     if (!replay.open(view, q.side, t)) return this._scout(q, t, following, view);
     const c = replay.condition(id, t), m = replay.muster(id, t), order = replay.order(id, t), fall = replay.falling(id, t);
-    const states = Array.from({ length: q.n }, (_, i) => replay.manState(q, i, t));
-    const key = [id, 'squad', states.join(''), c.pinned, c.status, order && order.round, following, fall && fall.type, view].join();
+    const states = Array.from({ length: q.n }, (_, i) => replay.manState(q, i, t)), guns = states.map((_, i) => replay.gunAt(q, i, t));
+    const rockets = replay.rocketsLeft(id, t), nerves = replay.nerves(id, t), done = replay.putOut(view, id, t);
+    const target = this._target(q, c, t, view), rocket = this._lastRocket(q, t, view);
+    const key = [id, 'squad', states.join(''), guns.join(), c.pinned, c.status, order && order.round, following, fall && fall.type, view, rockets, nerves && nerves.t, done.length, target, rocket].join();
     if (key !== this.key) {
       this.key = key;
-      const root = clear(this.root), gun = (g) => (g === 'mg' ? 'light machine gun' : 'rifle');
+      const root = clear(this.root);
       root.style.setProperty('--nc', this.colors[q.side]);
       this.speed = this.tally = this.turret = null;
       const word = c.status !== 'fighting' ? `Gave up at ${clock(c.since)}${c.reason ? ': ' + c.reason : ''}` : c.pinned ? 'Pinned down' : 'Fighting';
-      root.append(
+      const pin = Number(replay.parts.squads?.nerves?.pin) || 1;
+      const shaken = nerves && c.status === 'fighting' ? `Nerves at ${clock(nerves.t)}: ${nerves.stress >= pin ? 'broken by the fire' : nerves.stress >= pin * 0.4 ? 'shaken' : 'steady'}` : '';
+      const line = (label, text) => (text ? h('p', { class: 'u-line' }, h('b', null, label), text) : null);
+      const man = (i) => {
+        const st = states[i], team = replay.team(q, i, t);
+        const role = team ? (team.gunner === i ? (team.took ? ', took over as gunner' : ', gunner') : team.took ? '' : ', assistant') : '';
+        return h('li', { class: `pt ${st === 'ok' ? 'ok' : st === 'hurt' ? 'hurt' : 'out'}` }, h('i'), `${i + 1}: ${gunWord(guns[i])}${role}`, h('span', null, st === 'ok' ? 'ok' : st));
+      };
+      // The teams first, gunner then assistant, then the others by number.
+      const paired = new Set(), lists = [];
+      for (let k = 0; k < q.teams.length; k++) {
+        const team = replay.team(q, q.teams[k][0], t);
+        if (!team || team.gunner >= q.n || team.assistant >= q.n) continue;
+        paired.add(team.gunner); paired.add(team.assistant);
+        lists.push(h('h3', null, `Team ${team.n}`), h('ul', null, man(team.gunner), man(team.assistant)));
+      }
+      const rest = states.map((_, i) => i).filter((i) => !paired.has(i));
+      if (rest.length) lists.push(h('h3', null, lists.length ? 'Others' : 'Men'), h('ul', null, rest.map(man)));
+      root.append(...[
         h('header', null, h('span', { class: 'sw' }), h('h2', null, q.id, ' ', h('span', null, q.name)),
           h('button', { type: 'button', class: 'x', title: 'Close (Esc)', 'aria-label': 'Close', onclick: act.close }, '×')),
         h('p', { class: 'u-status', 'data-is': c.status !== 'fighting' || c.pinned ? 'out' : 'in' }, word),
         h('p', { class: 'u-line' }, h('b', null, 'Order '), c.status === 'fighting' ? orderText(order && order.order, replay.places, fall) : 'none, it has given up'),
-        h('p', { class: 'u-line dim' }, `${m.up} of ${m.n} men up${m.hurt ? `, ${m.hurt} hurt` : ''}${m.down ? `, ${m.down} down` : ''}`, ' · ', this.tally = h('span')),
-        h('div', { class: 'u-parts u-men' }, h('h3', null, 'Men'), h('ul', null, states.map((st, i) => h('li', { class: `pt ${st === 'ok' ? 'ok' : st === 'hurt' ? 'hurt' : 'out'}` }, h('i'), `${i + 1}: ${gun(q.guns[i])}`, h('span', null, st === 'ok' ? 'ok' : st))))),
+        h('p', { class: 'u-line dim' }, `${{ rifles: 'Rifle squad', rockets: 'Rocket squad', at_rifle: 'Anti-tank squad' }[squadKind(q)]}: ${m.up} of ${m.n} men up${m.hurt ? `, ${m.hurt} hurt` : ''}${m.down ? `, ${m.down} down` : ''}`),
+        rockets === null ? null : h('p', { class: 'u-line dim' }, `${plural(rockets, 'rocket')} left`),
+        shaken ? h('p', { class: 'u-line dim' }, shaken) : null,
+        line('Firing at ', target), line('Last rocket ', rocket),
+        line('Put out ', done.length ? done.map((k) => `${k.unit} (${clock(k.t)})`).join(', ') : ''),
+        h('p', { class: 'u-line dim' }, this.tally = h('span')),
+        h('div', { class: 'u-parts u-men' }, lists),
         h('button', { type: 'button', class: 'u-follow', 'aria-pressed': String(following), onclick: act.follow }, following ? 'Stop following' : 'Follow with the camera (F)'),
-        h('details', null, h('summary', null, 'Design'), h('dl', null, h('dt', null, 'Weapon'), h('dd', null, String(q.design.weapon || q.name)), h('dt', null, 'Men'), h('dd', null, String(q.n)), h('dt', null, 'Cost'), h('dd', null, String(q.cost)))));
+        h('details', null, h('summary', null, 'Design'), h('dl', null, h('dt', null, 'Weapon'), h('dd', null, String(q.design.weapon || q.name)), h('dt', null, 'Men'), h('dd', null, String(q.n)), h('dt', null, 'Cost'), h('dd', null, String(q.cost))))].filter(Boolean));
     }
-    const volleys = lastAt(q.bursts, t) + 1, kills = replay.kills(view, id, t);
-    if (this.tally) put(this.tally, `${plural(volleys, 'burst')} fired, ${plural(kills, 'enemy', 'enemies')} put out`);
+    const volleys = lastAt(q.bursts, t) + 1, shots = lastAt(q.shots, t) + 1;
+    if (this.tally) put(this.tally, [plural(volleys, 'burst'), shots ? plural(shots, 'shot') : ''].filter(Boolean).join(' and ') + ' fired');
+  }
+
+  /** Whom a squad is firing at now, or ''. */
+  _target(q, c, t, view) {
+    if (c.status !== 'fighting') return '';
+    const b = q.bursts[lastAt(q.bursts, t)];
+    return b && t - b.t < 2.5 && this.replay.who(b.at) && this.replay.shown(view, b.at, t) ? b.at : '';
+  }
+
+  /** What came of the squad's last rocket, in words, or ''. */
+  _lastRocket(q, t, view) {
+    const { replay } = this, shot = q.shots[lastAt(q.shots, t)], shell = shot && replay.shells.get(shot.shell);
+    if (!shell || shell.kind !== 'rocket') return '';
+    const end = shell.end && shell.end.t <= t ? shell.last : null;
+    let what = end ? (end.type === 'impact' ? 'missed' : `${(RESULT[end.result] || 'hit').toLowerCase()}${replay.shown(view, end.unit, t) ? ` (${end.unit})` : ''}`) : t - shell.t < 6 ? 'in the air' : 'lost';
+    return `at ${clock(shot.t)}: ${what}`;
   }
 
   /** An enemy through one side's eyes: its type, whether it is in sight, where it was last seen. Nothing inside it. */

@@ -263,18 +263,23 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
 {
   const ground = new Ground(made.arena), scene = new THREE.Scene(), colors = { a: '#b5483a', b: '#3a6ea5' };
   const draw = new Squads3D(scene, replay, ground, colors);
-  assert.equal(scene.children.filter((c) => c.isInstancedMesh).length, 10);
+  assert.equal(scene.children.filter((c) => c.isInstancedMesh).length, 22);
+  const PARTS = ['body', 'head', 'thigh', 'shin', 'upper', 'fore', 'rifle', 'mg', 'tube', 'atr', 'pouch'];
   for (const [view, t, count] of [['both', 100, 32], ['a', 100, 16], ['a', 120, 24], ['b', 100, 24], ['both', replay.end, 32]]) {
     draw.update(t, view, 300);
     const total = draw.sides.a.body.count + draw.sides.b.body.count;
     assert.equal(total, count, `${view} at ${t}`);
-    assert.equal(draw.sides.a.thigh.count, draw.sides.a.body.count * 2);
-    for (const side of ['a', 'b']) for (const k of ['body', 'thigh', 'shin', 'arms', 'gun']) {
+    for (const k of ['thigh', 'shin', 'upper', 'fore']) assert.equal(draw.sides.a[k].count, draw.sides.a.body.count * 2);
+    assert.equal(draw.sides.a.head.count, draw.sides.a.body.count);
+    assert.equal(draw.sides.a.rifle.count + draw.sides.a.mg.count, draw.sides.a.body.count);
+    assert.equal(draw.sides.a.tube.count + draw.sides.a.atr.count + draw.sides.a.pouch.count, 0, 'no launchers, no teams');
+    for (const side of ['a', 'b']) assert.ok(PARTS.filter((k) => draw.sides[side][k].visible).length <= 8, 'eight draws a side of riflemen');
+    for (const side of ['a', 'b']) for (const k of PARTS) {
       const mesh = draw.sides[side][k], p = new THREE.Vector3(), m = new THREE.Matrix4();
       for (let i = 0; i < mesh.count; i++) {
         mesh.getMatrixAt(i, m); p.setFromMatrixPosition(m);
         assert.ok(Number.isFinite(p.x + p.y + p.z), `${side} ${k} ${i} is somewhere`);
-        assert.ok(p.z > ground.height(p.x, p.y) - 0.3 && p.z < ground.height(p.x, p.y) + 2.5, `${side} ${k} ${i} is ${p.z - ground.height(p.x, p.y)} m off the ground`);
+        assert.ok(p.z > ground.height(p.x, p.y) - 0.3 && p.z < ground.height(p.x, p.y) + 2.8, `${side} ${k} ${i} is ${p.z - ground.height(p.x, p.y)} m off the ground`);
       }
     }
   }
@@ -287,7 +292,10 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
   // A man who lies lies low, one who stands is about as tall as a man.
   draw.update(100, 'both', 100);
   const box = (mesh, i) => { const m = new THREE.Matrix4(), g = mesh.geometry.boundingBox || mesh.geometry.computeBoundingBox() || mesh.geometry.boundingBox; mesh.getMatrixAt(i, m); return g.clone().applyMatrix4(m); };
-  const height = (side, man) => { const b = box(draw.sides[side].body, man); return b.max.z - b.min.z; };
+  const height = (side, man) => {       // from the lower boot to the top of the helmet
+    const d = draw.sides[side];
+    return Math.max(box(d.head, man).max.z, box(d.body, man).max.z) - Math.min(box(d.shin, man * 2).min.z, box(d.shin, man * 2 + 1).min.z);
+  };
   const stand = replay.menAt('b10', 100, {}), standing = [...Array(8).keys()].filter((m) => stand.pose[m] === 0 || stand.pose[m] === 2);
   assert.ok(standing.length === 0 || height('b', 0) > 0);
   draw.update(70, 'both', 100);                         // a9 kneels at 60, lies from 100; b10 stands from 40
@@ -295,7 +303,7 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
   assert.ok(standsAt > 0.9 && standsAt < 2.1, `a man stands ${standsAt} m tall`);
   draw.update(130, 'both', 100);
   const lyingAt = Math.min(...[...Array(8).keys()].map((m) => height('a', m)));
-  assert.ok(lyingAt < 1.0, `a man who lies is ${lyingAt} m high`);
+  assert.ok(lyingAt < 0.8, `a man who lies is ${lyingAt} m high`);
 
   // The tracers and the dust of a burst, from a machine's view and not from one that is not seen.
   const machines = new Map([...replay.units.values()].map((u) => [u.id, new Machine3D(u, colors[u.side], { ground, suspension: replay.parts.suspension })]));
@@ -309,13 +317,20 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
   const lines = () => fx.tracers.count;
   const all = fx.volleys, alone = (v) => { fx.volleys = [v]; };         // one burst at a time, or others cover for it
   alone(e); const rifles = busiest(e, lines);
-  assert.ok(rifles >= 1 && rifles <= 3, `a burst of rifles has ${rifles} tracers at most`);
+  assert.ok(rifles >= 1 && rifles <= 8, `a burst of rifles has ${rifles} tracers at most`);
+  // Every man who can fire does, from where he is; the machine gunner more than once.
+  const shots = fx._rounds(e), men = replay.menAt('a9', e.t, {});
+  assert.ok(shots.length >= 6 && shots.length <= 10, `${shots.length} shots in a second of a squad`);
+  assert.ok(shots.filter((x) => x.mg).length === 3 || men.pose[0] === 1);
+  for (const x of shots) assert.ok([...men.x.slice(0, 8)].some((mx, i) => Math.hypot(x.from[0] - mx, x.from[1] - men.y[i]) < 1.6), 'a tracer starts at a man');
+  assert.deepEqual(fx._rounds(e), shots);
   fx.view = 'b'; assert.equal(busiest(e, lines), rifles);                       // b has seen a9 since t = 20
   const hidden = all.find((v) => v.unit === 'b9' && v.t < 105);       // a has not seen b9
   alone(hidden); fx.view = 'a'; assert.equal(busiest(hidden, lines), 0, 'nothing from a unit the view does not see');
-  fx.view = 'both'; assert.ok(busiest(hidden, lines) >= 2);
+  fx.view = 'both'; assert.ok(busiest(hidden, lines) >= 1);
   const mg = all.find((v) => v.with === 'mg');
-  alone(mg); assert.ok(busiest(mg, lines) > rifles, 'a machine gun fires more tracers');
+  alone(mg); assert.ok(busiest(mg, lines) >= 1);
+  assert.equal(fx._rounds(mg).length, 9, 'a turret\'s machine gun fires a stream of tracers');
   fx.volleys = all;
   fx.update(e.t + 0.6, camera, 100);
   assert.ok(fx.smoke.count === 0 || fx.smoke.count > 0);
@@ -327,5 +342,84 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
   duckers.update(1, { pos: [800, 544, 8], rot: [1, 0, 0, 0], turret: 0, gun: 0, left: 0, right: 0, steer: 0 }, c, 9, null, true);
   if (duckers.crew.size) assert.ok(tall() < up * 0.7, 'a crew that ducks is lower');
 }
+
+// ---- rockets, teams and an anti-tank rifle, on a made-up battle ----------------------------------
+{
+  const arena = { cell: 8, n: 3, size: 16, heights: [[0, 0, 0], [0, 0, 0], [0, 0, 0]] };
+  const parts = { small_arms: { rocket: { carries: 5, calibre: 80, drag: 0.001, reload: 6 }, at_rifle: { calibre: 14, drag: 0.0003, reload: 4 } }, squads: { nerves: { pin: 1 } } };
+  const squad = (name, men, teams) => ({ name, weapon: name, kind: { name, men, teams }, design: { name } });
+  const tank = { hull: { inside: {}, length: 6, width: 3 }, turret: { inside: {} }, gun: { calibre: 50, drag: 0.0005 }, cost: 100 };
+  const forces = { a: { squad_specs: { R: squad('R', ['rocket', 'rifle', 'rocket', 'rifle', 'rifle', 'rifle'], [[0, 1], [2, 3]]) }, squads: [{ id: 'a1', design: 'R', x: 100, y: 100, heading: 0 }] },
+    b: { machines: [{ id: 'b1', design: 'T', x: 200, y: 100, heading: 0 }], specs: { T: tank }, designs: {}, squad_specs: { A: squad('A', ['at_rifle', 'rifle'], [[0, 1]]) }, squads: [{ id: 'b2', design: 'A', x: 200, y: 140, heading: 3.14 }] } };
+  const ids = [...[1, 2, 3, 4, 5, 6].map((m) => `a1.${m}`), 'b2.1', 'b2.2'];
+  const frame = [100, 100, 2, 101, 101, 2, 100, 96, 2, 101, 97, 2, 97, 100, 3, 97, 96, 3, 200, 140, 3, 201, 141, 3];
+  const men = (guns, rockets) => guns.map((gun) => ({ gun, state: 'ok' }));
+  const still = (n, t0, events, state, count = 51) => ({ round: n, frames: { t0, dt: 0.1, ids: [], poses: Array.from({ length: 101 }, () => []) }, orders: {}, events,
+    men: { t0, dt: 0.2, ids, poses: Array.from({ length: count }, () => frame) }, state });
+  const rounds = [
+    still(1, 0, [
+      { type: 'shot', t: 3, shell: 7, unit: 'a1', man: 1, ammo: 'rocket', pos: [101, 100, 1.1], vel: [90, 0, 8] },
+      { type: 'hit', t: 4.2, shell: 7, unit: 'b1', by: 'a1', pos: [198, 100, 1.2], result: 'through', box: 'hull', face: 'front' },
+      { type: 'shot', t: 5, shell: 8, unit: 'b2', man: 1, ammo: 'ap', pos: [199, 140, 0.3], vel: [-600, 0, 2] },
+      { type: 'status', t: 4.2, unit: 'b1', status: 'destroyed', reason: 'ammunition exploded', by: 'a1' },
+    ], { squads: [{ id: 'a1', rockets: 4, stress: 0.5, pinned: false, men: men(['rocket', 'rifle', 'rocket', 'rifle', 'rifle', 'rifle']) }] }),
+    still(2, 10, [
+      { type: 'man', t: 12, unit: 'a1', man: 1, state: 'down' },
+      { type: 'takes', t: 15, unit: 'a1', man: 2, from: 1, gun: 'rocket', pos: [100, 100] },
+      { type: 'shot', t: 17, shell: 9, unit: 'a1', man: 2, ammo: 'rocket', pos: [101, 101, 1.1], vel: [90, 0, 8] },
+      { type: 'takes', t: 18, unit: 'a1', man: 99, from: 1, gun: 'rocket' }, { type: 'takes', t: 18, unit: 'zz', man: 1, from: 2, gun: 'rocket' },
+    ], {}),
+  ];
+  const r = build({ manifest: {}, forces, parts, rounds });
+  const rocket = r.shells.get(7), round = r.shells.get(8);
+  assert.deepEqual([rocket.kind, rocket.calibre, rocket.drag, rocket.man], ['rocket', 80, 0.001, 1]);
+  assert.deepEqual([round.kind, round.calibre, round.drag], ['at_rifle', 14, 0.0003]);
+  // The rocket flies with its own drag and under gravity, and ends where it hit.
+  const free = r.path({ ...rocket, end: null }, 1), k = 0.001 * Math.hypot(90, 8);
+  near(free[0], 101 + 90 * Math.log(1 + k) / k, 1e-9, 'drag');
+  near(free[2], 1.1 + 8 * Math.log(1 + k) / k - 4.905, 1e-9, 'gravity');
+  assert.deepEqual(r.shellAt(rocket, 4.2), [198, 100, 1.2]); assert.equal(r.shellAt(rocket, 4.3), null);
+  // Rockets left: what the squad carries, less its shots; the round's state has the last word.
+  assert.deepEqual([r.rocketsLeft('a1', 0), r.rocketsLeft('a1', 3), r.rocketsLeft('a1', 16.9), r.rocketsLeft('a1', 17)], [5, 4, 4, 3]);
+  assert.equal(r.rocketsLeft('b2', 17), null); assert.equal(r.nerves('a1', 11).stress, 0.5); assert.equal(r.nerves('a1', 9), null);
+  // The assistant takes the weapon over, and scrubbing back undoes it.
+  const q = r.squads.get('a1'), held = (t) => [r.gunAt(q, 0, t), r.gunAt(q, 1, t)];
+  assert.deepEqual([held(14), held(15), held(0)], [['rocket', 'rifle'], ['rifle', 'rocket'], ['rocket', 'rifle']]);
+  assert.deepEqual(r.team(q, 0, 14), { n: 1, gunner: 0, assistant: 1, took: false });
+  assert.deepEqual(r.team(q, 0, 16), { n: 1, gunner: 1, assistant: 0, took: true });
+  assert.equal(r.team(q, 4, 16), null);
+  const told = story(r, 30, 20).map((n) => n.text);
+  for (const word of [/A rocket from a1 went through the armour of b1/, /b1 blew up under a1’s rocket/, /a1: man 2 takes over the rocket launcher/]) assert.ok(told.some((x) => word.test(x)), `${word} is not in ${told.join(' | ')}`);
+  // Drawn: two tubes a rocket squad, the rifle long and apart, a pouch on each assistant who still has his rifle.
+  const ground = new Ground(arena), colors = { a: '#b5483a', b: '#3a6ea5' }, draw = new Squads3D(new THREE.Scene(), r, ground, colors);
+  const counts = (t) => { draw.update(t, 'both', 100); return ['tube', 'rifle', 'pouch'].map((k) => draw.sides.a[k].count).concat(draw.sides.b.atr.count); };
+  assert.deepEqual(counts(2), [2, 4, 2, 1]);
+  assert.deepEqual(counts(16), [2, 4, 1, 1], 'the fallen man no longer has it');
+  assert.deepEqual(counts(2), [2, 4, 2, 1], 'and scrubbing back gives it to him again');
+  const pic = (t) => { draw.update(t, 'both', 100); return JSON.stringify(Object.values(draw.sides).map((side) => ['body', 'fore', 'tube', 'atr'].map((k) => [...side[k].instanceMatrix.array.slice(0, side[k].count * 16)]))); };
+  const first = [3.2, 4.5, 12.3, 15.5].map(pic);
+  assert.deepEqual([15.5, 12.3, 4.5, 3.2].map(pic), [...first].reverse(), 'scrubbing changes the figures');
+  assert.ok(first[1] !== pic(2), 'the assistant loads after a shot');
+  // The effects: a trail for the rocket, none for the rifle round; nothing of an unseen squad's shot in the other side's view.
+  const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2('#aaaaaa', 0.0004);
+  const fx = new Effects(scene, r, ground, new Map()), camera = new THREE.PerspectiveCamera(42, 1.5, 0.5, 4000);
+  camera.position.set(100, 40, 30); camera.up.set(0, 0, 1); camera.lookAt(150, 100, 0); fx.sync();
+  fx.scarList = [];
+  const seen = (t, view) => { fx.view = view; fx.bursts.sort((p, q) => p.t - q.t); let glow = 0, smoke = 0; const g = fx.glow.finish, m = fx.smoke.finish;
+    fx.glow.finish = function (...a) { glow = this.count; g.apply(this, a); }; fx.smoke.finish = function (...a) { smoke = this.count; m.apply(this, a); };
+    fx.update(t, camera, 100); fx.glow.finish = g; fx.smoke.finish = m; return { glow, smoke, lines: fx.tracers.count }; };
+  const flying = seen(3.6, 'both');
+  assert.ok(flying.glow >= 2 && flying.smoke > 40 && flying.lines === 1, JSON.stringify(flying));
+  assert.ok(seen(6, 'both').smoke > 0, 'the trail hangs after the rocket is gone');
+  assert.deepEqual(seen(3.6, 'b'), { glow: 0, smoke: 0, lines: 0 }, 'b has not seen a1');
+  assert.ok(seen(4.25, 'b').glow > 0, 'it shows where it strikes');
+  const slug = seen(5.05, 'both'), quiet = seen(5.05, 'a');
+  assert.ok(slug.lines === 1 && quiet.lines === 0, 'the rifle round is a tracer, and b2 is unseen by a');
+}
+
+// A battle saved before there were teams or `weapon` or `rockets`: nothing of them.
+assert.equal(replay.rocketsLeft('a9', 100), null);
+assert.equal(replay.team(replay.squads.get('a9'), 0, 100), null);
+assert.equal(replay.gunAt(replay.squads.get('a9'), 0, 100), 'mg');
 
 console.log(`ok ${replay.squads.size} squads, ${replay.events.length} events`);

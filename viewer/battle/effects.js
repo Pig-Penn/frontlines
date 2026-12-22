@@ -5,13 +5,16 @@
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, pixels, smooth } from './shapes.js';
-import { lastAt, noise } from './replay.js';
+import { HEAVY, lastAt, noise, shotDelay } from './replay.js';
 import { soldierGeometry } from './machines.js';
 
 const G = 9.81, WIND = [1.3, 0.5];
 const LONGEST = 12;                  // seconds the longest burst lasts
 const RUN_S = [0.9, 4.2];            // seconds between men leaving, their speed
 const FIRE_FADE = 100;               // seconds after which a wreck only smoulders
+const MUZZLE_UP = [1.34, 1.08, 1.0, 0.24], MUZZLE_AHEAD = [0.85, 0.7, 0.85, 1.35];      // a rifle's muzzle by pose (stand, run, kneel, lie)
+const MG_SHOTS = 3, TURRET_SHOTS = 9;      // tracers of one man's machine gun, and of a turret's, in the second a burst stands for
+const TRAIL_S = 4.5, TRAIL_EVERY = 0.008;  // a rocket's smoke: how long it hangs, and a puff every so many seconds of flight
 
 // ---- soft round puffs that face the camera -------------------------------------
 
@@ -104,6 +107,9 @@ export class Effects {
     this.flights = new Map();            // unit -> the way its turret flew
     this.men = [];
     this.volleys = [];                   // `burst` events of squads and turret machine guns, in order of time
+    this.rounds = new Map();             // burst event -> the shots it is drawn as
+    this.menBuffer = {};
+    this.line3 = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     this.belts = [];                     // tracks lying on the ground
     this.pose = { pos: [0, 0, 0], rot: [1, 0, 0, 0] };
     this._meshes();
@@ -145,6 +151,7 @@ export class Effects {
     const { replay } = this;
     for (; this.read < replay.events.length; this.read++) this._event(replay.events[this.read], this.read);
     this.shells = [...replay.shells.values()];
+    this.rounds.clear();
   }
 
   _event(e, seed) {
@@ -152,14 +159,20 @@ export class Effects {
     const shell = this.replay.shells.get(e.shell), size = Math.max(0.35, (shell ? shell.calibre : 50) / 75);
     const ok = Array.isArray(e.pos), unit = this.replay.units.get(e.unit);
     const mine = [e.unit];          // a shot, a hit and a blast are told only where their machine is drawn; a shell's landing always is
-    if (e.type === 'shot' && ok && Array.isArray(e.vel)) add(this._muzzle(e.pos, norm(e.vel), size, seed), mine);
-    else if (e.type === 'impact' && ok && e.what !== 'gone') {
+    const small = shell && shell.kind && shell.kind !== 'rocket';        // an anti-tank rifle's shot
+    if (e.type === 'shot' && ok && Array.isArray(e.vel)) {
+      const way = norm(e.vel);
+      add(shell && shell.kind === 'rocket' ? this._backblast(e.pos, way, seed) : small ? this._puff(e.pos, way, seed) : this._muzzle(e.pos, way, size, seed), mine);
+    } else if (e.type === 'impact' && ok && e.what !== 'gone' && shell && shell.kind === 'rocket') {
+      this._scar(e, 1.4, null); add(this._burst(e.pos, 0.95, seed, true, e.what === 'house' ? [0.62, 0.52, 0.42] : [0.36, 0.3, 0.21]));
+    } else if (e.type === 'impact' && ok && e.what !== 'gone') {
       const he = shell && shell.ammo === 'he';
       if (e.what === 'house') add(this._burst(e.pos, he ? size * 1.3 : size * 0.7, seed, he, [0.62, 0.52, 0.42]));
       else { this._scar(e, he ? size * 2.4 : 0.8, null); add(this._burst(e.pos, he ? size * 1.4 : size * 0.75, seed, he, [0.36, 0.3, 0.21])); }
     } else if (e.type === 'hit' && ok) {
       const he = e.result === 'blast' || (shell && shell.ammo === 'he');
-      if (he) add(this._burst(e.pos, size, seed, true, [0.3, 0.27, 0.23]), mine);
+      if (shell && shell.kind === 'rocket') { add(this._burst(e.pos, 0.95, seed, true, [0.3, 0.27, 0.23]), mine); add(this._strike(e, 1.1, seed + 1, shell), mine); }
+      else if (he) add(this._burst(e.pos, size, seed, true, [0.3, 0.27, 0.23]), mine);
       else add(this._strike(e, size, seed, shell), mine);
     } else if (e.type === 'explode' && ok) { this._scar(e, 5.5, mine); add(this._explosion(e, seed), mine); if (unit) this._throw(unit, e, seed); }
     else if (e.type === 'ram' && ok) add(this._burst(e.pos, Math.min(1, (e.speed || 3) / 8), seed, false, [0.45, 0.4, 0.3]), Array.isArray(e.units) ? e.units : null);
@@ -203,6 +216,43 @@ export class Effects {
             const a = i * 0.628 + noise(seed, i + 9), r = (0.8 + grown(age, 3) * 3.4) * k;
             this.smoke.add(p[0] + Math.cos(a) * r, p[1] + Math.sin(a) * r, floor + 0.35 + age * 0.4, (0.5 + grown(age, 1.4) * 1.5) * k, a, 0.62, 0.56, 0.43, 0.24 * (1 - age / 2.8));
           }
+        }
+      }
+    };
+  }
+
+  /** A rocket leaving: a flash at both ends of the tube and a cloud thrown out behind the man. */
+  _backblast(p, d, seed) {
+    const floor = this.ground.height(p[0], p[1]);
+    return (age) => {
+      if (age < 0.18) {
+        const f = 1 - age / 0.18;
+        for (let i = 0; i < 6; i++) this.glow.add(p[0] - d[0] * (0.7 + i * 0.6), p[1] - d[1] * (0.7 + i * 0.6), p[2] - d[2] * (0.7 + i * 0.6), 0.45 + i * 0.12, seed + i, 1, 0.6, 0.24, f * (0.7 - i * 0.1));
+        this.glow.add(p[0] + d[0] * 0.7, p[1] + d[1] * 0.7, p[2] + d[2] * 0.7, 0.5, seed, 1, 0.8, 0.45, 0.8 * f);
+        this._lamp(p, 60 * f);
+      }
+      if (age < 4) {
+        const f = 1 - age / 4;
+        for (let i = 0; i < 18; i++) {
+          const n = noise(seed, i + 20), out = 0.9 + grown(age, 3.5) * (0.6 + n * 6), side = (noise(seed, i + 60) - 0.5) * (0.4 + grown(age, 2) * 3);
+          this.smoke.add(p[0] - d[0] * out - d[1] * side + WIND[0] * age * 0.6, p[1] - d[1] * out + d[0] * side + WIND[1] * age * 0.6,
+            Math.max(floor + 0.3, p[2] - d[2] * out) + age * 0.3 * n, 0.4 + grown(age, 1.4) * 1.5 * (0.5 + n), n * 6.28, 0.8, 0.76, 0.66, 0.5 * f * f);
+        }
+      }
+    };
+  }
+
+  /** The puff at an anti-tank rifle's muzzle, and the dust it blows off the ground. */
+  _puff(p, d, seed) {
+    const floor = this.ground.height(p[0], p[1]);
+    return (age) => {
+      if (age < 0.09) { const f = 1 - age / 0.09; this.glow.add(p[0] + d[0] * 0.3, p[1] + d[1] * 0.3, p[2] + d[2] * 0.3, 0.7, seed, 1, 0.75, 0.35, f); this._lamp(p, 50 * f); }
+      if (age < 1.8) {
+        const f = 1 - age / 1.8;
+        for (let i = 0; i < 8; i++) {
+          const n = noise(seed, i), out = grown(age, 4) * (0.3 + n * 1.8), side = (noise(seed, i + 30) - 0.5) * (0.4 + age);
+          this.smoke.add(p[0] + d[0] * out - d[1] * side + WIND[0] * age * 0.5, p[1] + d[1] * out + d[0] * side + WIND[1] * age * 0.5,
+            i < 4 ? p[2] + age * 0.3 : floor + 0.15 + age * 0.3, 0.2 + grown(age, 2) * 0.7, n * 6.28, 0.76, 0.71, 0.6, 0.4 * f * f);
         }
       }
     };
@@ -481,7 +531,9 @@ export class Effects {
     m.count = 0;
     const line = (p0, p1, wide, r, g, bl) => {
       if (m.count >= 400) return;
-      a.set(...p0); b.set(...p1); d.subVectors(b, a);
+      if (p0.isVector3) a.copy(p0); else a.set(...p0);
+      if (p1.isVector3) b.copy(p1); else b.set(...p1);
+      d.subVectors(b, a);
       const long = d.length();
       if (long < 0.01) return;
       const near = Math.max(wide, a.distanceTo(camera.position) * wide * 0.022);
@@ -492,6 +544,7 @@ export class Effects {
       const s = this.shells[i], age = t - s.t;
       if (age > 7.5) break;
       if (!this.sees([s.by], s.t)) continue;           // from an unseen gun it shows only where it lands
+      if (s.kind) { this._squadShell(s, age, i, line, distance); continue; }
       const stop = s.end ? s.end.t - s.t : 6, now = Math.min(age, stop), k = Math.max(0.5, s.calibre / 75), v = Math.hypot(...s.vel);
       if (age <= stop) {
         const head = this.replay.path(s, now);
@@ -511,34 +564,92 @@ export class Effects {
     m.visible = m.count > 0;
   }
 
-  /** A burst of rifles or a machine gun: a few thin tracers, quick enough to cross the whole range in a fraction of a second,
-   * spread over the second it lasts; and a puff of dust where each one lands. Nothing from a unit the view does not see. */
+  /** What a squad sends: a rocket with its motor alight and a trail that hangs and drifts, or the flat fast tracer
+   * of an anti-tank rifle. */
+  _squadShell(shell, age, i, line, distance) {
+    const stop = shell.end ? shell.end.t - shell.t : 6, now = Math.min(age, stop);
+    if (shell.kind !== 'rocket') {
+      if (age > stop) return;
+      const head = this.replay.path(shell, now), v = Math.hypot(...shell.vel);
+      line(this.replay.path(shell, Math.max(0, now - 18 / v)), head, 0.07, 1, 0.9, 0.6);
+      this.glow.add(head[0], head[1], head[2], Math.max(0.3, distance * 0.004), i, 1, 0.85, 0.5, 0.9);
+      return;
+    }
+    if (age <= stop) {
+      const head = this.replay.path(shell, now), flicker = 0.85 + 0.3 * noise(Math.floor(age * 40), i);
+      line(this.replay.path(shell, Math.max(0, now - 0.025)), head, 0.11, 1, 0.6, 0.2);
+      this.glow.add(head[0], head[1], head[2], Math.max(0.75, distance * 0.008) * flicker, i, 1, 0.72, 0.3, 1.4);
+      this.glow.add(head[0], head[1], head[2], 0.3, i, 1, 0.95, 0.8, 1.5);
+    }
+    const last = Math.floor(now / TRAIL_EVERY);
+    for (let k = Math.max(1, Math.ceil((age - TRAIL_S) / TRAIL_EVERY)); k <= last; k++) {
+      const born = k * TRAIL_EVERY, old = age - born, f = 1 - old / TRAIL_S;
+      if (f <= 0) continue;
+      const p = this.replay.path(shell, born), n = noise(k, i + 17), m = noise(k, i + 41);
+      this.smoke.add(p[0] + WIND[0] * old * (0.5 + n * 0.5) + (n - 0.5) * old * 0.8, p[1] + WIND[1] * old * (0.5 + n * 0.5) + (m - 0.5) * old * 0.8,
+        p[2] + old * 0.25 + (m - 0.5) * 0.15, 0.26 + grown(old, 1.5) * 0.9 + distance * 0.0006, n * 6.28, 0.86, 0.85, 0.82, 0.34 * f * f * Math.min(1, 0.35 + old * 4));
+    }
+  }
+
+  /** The shots one `burst` is drawn as: {begin (seconds into it), from, to, mg, seed}. From a squad every man who can
+   * fire a rifle or its machine gun does, from where he is; an `mg` burst is a turret's gun, from the event's `pos`. */
+  _rounds(e) {
+    let out = this.rounds.get(e);
+    if (out) return out;
+    const { replay, ground } = this, q = replay.squads.get(e.unit);
+    const mg = e.with === 'mg', goal = [e.to[0], e.to[1], Number.isFinite(e.to[2]) ? e.to[2] : ground.height(e.to[0], e.to[1]) + 0.5];
+    out = [];
+    const shot = (begin, from, spread, heavy) => {
+      const seed = e.index * 31 + out.length;
+      const x = goal[0] + (noise(seed, 2) - 0.5) * spread, y = goal[1] + (noise(seed, 3) - 0.5) * spread;
+      const to = [x, y, ground.height(x, y) + 0.1], length = Math.hypot(x - from[0], y - from[1], to[2] - from[2]);
+      out.push({ begin, from, to, mg: heavy, seed, flight: Math.min(0.45, Math.max(0.06, length / 380)) });
+    };
+    if (q && q.n && !mg) {
+      const men = replay.menAt(q.id, e.t, this.menBuffer);
+      for (let m = 0; m < men.n; m++) {
+        const gun = replay.gunAt(q, m, e.t), pose = men.pose[m];
+        if (men.state[m] === 2 || pose === 1 || pose === 4 || men.speed[m] > 1.2 || HEAVY.includes(gun)) continue;
+        const ahead = MUZZLE_AHEAD[pose], x = men.x[m] + Math.cos(men.face[m]) * ahead, y = men.y[m] + Math.sin(men.face[m]) * ahead;
+        const from = [x, y, ground.height(x, y) + MUZZLE_UP[pose]], begin = shotDelay(e.index, m);
+        if (gun === 'mg') for (let k = 0; k < MG_SHOTS; k++) shot(begin * 0.5 + k * 0.11, from, 6, true);
+        else shot(begin, from, 6, false);
+      }
+    }
+    if (!out.length) {          // a turret's machine gun, or a squad whose men the files do not give
+      const from = [e.pos[0], e.pos[1], Number.isFinite(e.pos[2]) ? e.pos[2] : ground.height(e.pos[0], e.pos[1]) + 1.1];
+      const count = mg ? TURRET_SHOTS : 6;
+      for (let k = 0; k < count; k++) shot((k + noise(e.index, k) * 0.5) / count * 0.9, from, 7, mg);
+    }
+    this.rounds.set(e, out);
+    return out;
+  }
+
+  /** A burst of rifles or a machine gun: a flash at each muzzle, short tracers that cross the range in a fraction of a
+   * second, spread over the second it lasts, and a puff of dust where each lands. Nothing from a unit the view does not see. */
   _volleys(t, line, distance) {
-    const { ground } = this;
+    const [a, b] = this.line3;
     for (let i = lastAt(this.volleys, t); i >= 0; i--) {
       const e = this.volleys[i], age = t - e.t;
-      if (age > 2.4) break;
+      if (age > 2.6) break;
       if (!this.sees([e.unit], e.t)) continue;
-      const mg = e.with === 'mg', count = mg ? 6 : 3, from = [e.pos[0], e.pos[1], Number.isFinite(e.pos[2]) ? e.pos[2] : ground.height(e.pos[0], e.pos[1]) + 1.1];
-      const goal = [e.to[0], e.to[1], Number.isFinite(e.to[2]) ? e.to[2] : ground.height(e.to[0], e.to[1]) + 0.7];
-      const length = Math.hypot(goal[0] - from[0], goal[1] - from[1], goal[2] - from[2]), flight = Math.min(0.4, Math.max(0.05, length / 400));
-      for (let k = 0; k < count; k++) {
-        const seed = this.volleys.length * 7 + i * 13 + k, begin = (k + noise(seed, 1) * 0.7) / count * 0.9, a = age - begin;
-        if (a < 0) continue;
-        const miss = [(noise(seed, 2) - 0.5) * 7, (noise(seed, 3) - 0.5) * 7], side = (noise(seed, 4) - 0.5) * 1.6;
-        const start = [from[0] + side, from[1] - side * 0.5, from[2]], end = [goal[0] + miss[0], goal[1] + miss[1], ground.height(goal[0] + miss[0], goal[1] + miss[1]) + 0.1];
-        const at = (f) => [start[0] + (end[0] - start[0]) * f, start[1] + (end[1] - start[1]) * f, start[2] + (end[2] - start[2]) * f];
-        const head = Math.min(1, a / flight), tail = Math.max(0, (a - 0.07) / flight);
+      for (const s of this._rounds(e)) {
+        const since = age - s.begin;
+        if (since < 0) continue;
+        const { from, to, flight, seed, mg } = s;
+        if (since < 0.07) this.glow.add(from[0], from[1], from[2], Math.max(mg ? 0.55 : 0.36, distance * 0.0016), seed, 1, 0.78, 0.36, 1.2 - since * 10);
+        const head = Math.min(1, since / flight), tail = Math.max(0, (since - 0.022) / flight);
         if (tail < 1) {
-          if (mg) line(at(tail), at(head), 0.13, 1, 0.74, 0.22); else line(at(tail), at(head), 0.08, 1, 0.93, 0.62);
-          this.glow.add(...at(head), Math.max(mg ? 0.28 : 0.2, distance * (mg ? 0.0035 : 0.0025)), seed, 1, mg ? 0.7 : 0.85, 0.35, 0.9);          // a bright head, so that it shows from afar
-          if (a < 0.05) this.glow.add(...start, mg ? 0.9 : 0.55, seed, 1, 0.8, 0.4, 1 - a / 0.05);
+          a.set(from[0] + (to[0] - from[0]) * tail, from[1] + (to[1] - from[1]) * tail, from[2] + (to[2] - from[2]) * tail);
+          b.set(from[0] + (to[0] - from[0]) * head, from[1] + (to[1] - from[1]) * head, from[2] + (to[2] - from[2]) * head);
+          if (mg) line(a, b, 0.055, 1, 0.7, 0.2); else line(a, b, 0.032, 1, 0.9, 0.55);
+          this.glow.add(b.x, b.y, b.z, Math.max(mg ? 0.17 : 0.12, distance * (mg ? 0.002 : 0.0014)), seed, 1, mg ? 0.7 : 0.85, 0.35, 0.8);      // a bright head, so that it shows from afar
         }
-        const land = a - flight;
-        if (land > 0 && land < 1.8) {          // dust kicked up where it lands
-          const f = 1 - land / 1.8, n = noise(seed, 5);
-          if (land < 0.08) this.glow.add(...end, 0.35, seed, 1, 0.85, 0.5, 1 - land / 0.08);
-          this.smoke.add(end[0] + WIND[0] * land * 0.5, end[1] + WIND[1] * land * 0.5, end[2] + 0.2 + land * 0.5, 0.3 + grown(land, 2) * (mg ? 1.0 : 0.75), n * 6.28, 0.62, 0.55, 0.43, 0.42 * f * f);
+        const land = since - flight;
+        if (land > 0 && land < 1.3) {          // dust kicked up where it lands
+          const f = 1 - land / 1.3, n = noise(seed, 5);
+          if (land < 0.07) this.glow.add(to[0], to[1], to[2], 0.28, seed, 1, 0.85, 0.5, 1 - land / 0.07);
+          this.smoke.add(to[0] + WIND[0] * land * 0.5, to[1] + WIND[1] * land * 0.5, to[2] + 0.12 + land * 0.55, 0.18 + grown(land, 2.5) * (mg ? 0.8 : 0.55), n * 6.28, 0.64, 0.56, 0.43, 0.55 * f * f);
         }
       }
     }

@@ -11,11 +11,26 @@ import { Squads3D } from './squads.js';
 import { Effects } from './effects.js';
 import { Camera } from './camera.js';
 import { Ribbon } from './shapes.js';
-import { SidePanel, UnitPanel, hitWord, put, renderOutcome, story } from './panels.js';
+import { SidePanel, UnitPanel, hitWord, put, renderOutcome, squadKind, story } from './panels.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const POLL_MS = 2000, PAPER_MS = 100, HILL_S = 60, CLOSE = 26;
+const MARK_FROM = 55, MARK_FULL = 110;      // metres from the camera: a squad's symbol fades in between them
+const GLYPHS = {      // what is on a squad's symbol: rifles a cross, rockets a pointed shell, an anti-tank rifle a long bar with its bipod
+  rifles: ['M2 2L22 14', 'M22 2L2 14'],
+  rockets: ['M5 14L12 3L19 14', 'M12 3L12 14'],
+  at_rifle: ['M3 8L21 8', 'M16 8L13 14', 'M16 8L19 14'],
+};
+
+/** The symbol of a squad, the same size on the screen however far off: its side's colour, its kind, and a bar of the men up. */
+function squadMark(kind) {
+  const bar = s('rect', { class: 'up', x: 1, y: 18, height: 3, width: 22 });
+  const svg = s('svg', { class: 'mk', viewBox: '-1 -1 26 24', width: 26, height: 24 },
+    s('rect', { class: 'flag', x: 0, y: 0, width: 24, height: 16 }), GLYPHS[kind].map((d) => s('path', { class: 'glyph', d })),
+    s('rect', { class: 'of', x: 1, y: 18, height: 3, width: 22 }), bar, s('path', { class: 'struck', d: 'M-1 17L25 -1' }));
+  return { svg, bar, key: '', fade: -1 };
+}
 
 function showError(text) { $('error').hidden = !text; $('error').textContent = text || ''; }
 
@@ -87,8 +102,9 @@ class Battle {
     const labels = clear($('labels'));
     this.tags = new Map();
     for (const u of [...replay.units.values(), ...replay.squads.values()]) {
-      const word = h('i'), tag = h('button', { type: 'button', class: 'tag', tabindex: '-1', style: { '--nc': this.colors[u.side] }, onclick: () => this.select(u.id) }, word, h('b', null, u.id));
-      labels.appendChild(tag); this.tags.set(u.id, { tag, word });
+      const mark = u.squad ? squadMark(squadKind(u)) : null;
+      const word = h('i'), tag = h('button', { type: 'button', class: 'tag', tabindex: '-1', style: { '--nc': this.colors[u.side] }, onclick: () => (u.squad ? this.visit(u.id) : this.select(u.id)) }, word, mark && mark.svg, h('b', null, u.id));
+      labels.appendChild(tag); this.tags.set(u.id, { tag, word, mark });
     }
     this.places = arena.places.map((p) => {
       const el = h('span', { class: `place ${p.kind === 'hill' ? 'hill' : ''}` }, p.name);
@@ -341,11 +357,12 @@ class Battle {
       if (seen) el.style.transform = `translate(${((p.x + 1) * w / 2).toFixed(1)}px, ${((1 - p.y) * hh / 2).toFixed(1)}px) translate(-50%, -100%)`;
     };
     const v = new THREE.Vector3();
-    for (const [id, { tag, word }] of this.tags) {
+    for (const [id, { tag, word, mark }] of this.tags) {
       if (!this._drawn(id)) {        // not in sight: a lost enemy is a marker where it was last seen, any other is nothing
         const k = this.replay.sight(this.view, id, this.t);
         if (k.state !== 'lost' || !k.pos) { tag.hidden = true; continue; }
         place(tag, v.set(k.pos[0], k.pos[1], k.pos[2] + 2.7));
+        if (mark) this._mark(mark, id, view.position.distanceTo(v), false);
         const cls = `tag lost${id === this.selected ? ' on' : ''}`;
         if (tag.className !== cls) tag.className = cls;
         put(word, `${Math.round(this.t - k.since)} s ago`); word.className = '';
@@ -354,14 +371,31 @@ class Battle {
       const squad = this.replay.squads.has(id), c = this.replay.condition(id, this.t), hit = squad ? null : hitWord(this.replay.units.get(id), this.t);
       if (squad) { const p = this.replay.pose(id, this.t, this.poses.get(id)).pos; p[2] = this.ground.height(p[0], p[1]); }
       const { pos } = this.poses.get(id);
-      if (!this.names && !hit) { tag.hidden = true; continue; }
-      place(tag, v.set(pos[0], pos[1], pos[2] + (squad ? 3 : 2.7)));
-      const cls = `tag${c.status !== 'fighting' ? ' out' : ''}${c.fire !== null && c.status === 'fighting' ? ' fire' : ''}${id === this.selected ? ' on' : ''}`;
+      v.set(pos[0], pos[1], pos[2] + (squad ? 3 : 2.7));
+      const symbol = squad ? this._mark(mark, id, view.position.distanceTo(v), c.pinned) : 0;      // with names off the symbols stay
+      if (!this.names && !hit && !symbol) { tag.hidden = true; continue; }
+      place(tag, v);
+      const cls = `tag${c.status !== 'fighting' ? ' out' : ''}${c.fire !== null && c.status === 'fighting' ? ' fire' : ''}${id === this.selected ? ' on' : ''}${squad && !this.names ? ' bare' : ''}${symbol > 0.5 ? ' far' : ''}`;
       if (tag.className !== cls) tag.className = cls;
       put(word, hit ? hit.text : squad && c.pinned && c.status === 'fighting' ? 'pinned' : ''); word.className = hit ? hit.result : '';
     }
     const far = this.names && this.camera.distance > 150;
     for (const { el, at } of this.places) if (far) place(el, at); else el.hidden = true;
+  }
+
+  /** A squad's symbol at `distance` from the camera: how strongly it shows (0 near by), its bar and its state. */
+  _mark(mark, id, distance, pinned) {
+    const fade = Math.round(clamp((distance - MARK_FROM) / (MARK_FULL - MARK_FROM), 0, 1) * 20) / 20;
+    if (fade !== mark.fade) { mark.fade = fade; mark.svg.style.opacity = String(fade); mark.svg.style.display = fade ? '' : 'none'; }
+    if (!fade) return 0;
+    const m = this.replay.muster(id, this.t), known = this._drawn(id), out = this.replay.condition(id, this.t).status !== 'fighting';
+    const key = `${known ? m.up : ''}${pinned}${out && known}`;
+    if (key !== mark.key) {
+      mark.key = key;
+      mark.bar.setAttribute('width', String(known && m.n ? 22 * m.up / m.n : 0));
+      mark.svg.setAttribute('class', `mk${pinned && !out ? ' pinned' : ''}${out && known ? ' beaten' : ''}`);
+    }
+    return fade;
   }
 
   // ---- the paper, ten times a second -----------------------------------------------------
