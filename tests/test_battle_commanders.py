@@ -85,6 +85,16 @@ def test_the_hill_is_not_left_to_the_enemy():
     assert command(world, "a", "steady")["a1"]["action"] == "hold"
 
 
+def test_the_raider_strikes_only_near_the_hill_or_past_it():
+    world = start(2, "raider", "ambusher")
+    world.round, world.tick = 1, 1800
+    hill = world.arena.hill
+    for off, struck in ((140, True), (160, False), (300, False), (-300, True)):     # side a comes from the west
+        world.known["a"]["b1"] = {"seen": True, "t": 0.0, "pos": [hill["x"] + off, hill["y"], 0.0], "vel": [0.0, 0.0, 0.0],
+                                  "status": "fighting", "by": ["a5"]}
+        assert ("b1" in {o.get("target") for o in command(world, "a", "raider").values()}) == struck
+
+
 def test_toothless_tanks_go_home():
     world = start(2, "hunter", "steady")
     world.round, world.tick = 2, 2 * 1800

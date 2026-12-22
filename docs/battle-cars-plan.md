@@ -276,18 +276,19 @@ text was not measured.
 
 **Why scouting gains nothing against an enemy who waits.** Finding him is not what is
 missing. `raider` told where every enemy stands won 40.8% against `ambusher` (557
-battles), against 39.3% with `scout` (560): +1.7 ± 5.7. Its plan is the cause. Any enemy
-known within 330 m of the hill sets off "all on that one", and the tanks drive into the guns,
-which make 62 to 65% of the tank kills; in 46% of those the gun had never been seen. A gun
+battles), against 39.3% with `scout` (560): +1.7 ± 5.7. Its plan was the cause. Any enemy
+known within 330 m of the hill set off "all on that one", and the tanks drove into the guns,
+which made 62 to 65% of the tank kills; in 46% of those the gun had never been seen. A gun
 that is silent in a wood shows only at 150 m, and only 8 to 9% of them are ever seen.
 
-A change that helps, **not made, for the owner to decide:** let `raider` turn on an
-enemy only within 150 m of the hill (`close` in `_raider`, `commanders.py`). On fresh seeds it
-won 52.8% instead of 43.9% (720 battles each, +8.9 ± 4.7), and better against all three. But it
-looks different: fewer strikes (3.0 to 1.3 a battle against `ambusher`), more battles
-ended by holding the hill (30 to 49%), 36 s longer. And it does not make scouting pay
-(`scout` against `move`, all enemies: +2.8 ± 4.8). For that the plan would have to use the guns it
-knows of, or send a scout to draw their fire on purpose. Neither was tried.
+**The raider now waits longer to strike** (the owner's choice, 2026-12-22): it turns on
+an enemy only within 150 m of the hill or past it (`close` in `_raider`,
+`commanders.py`), not 330 m. On fresh seeds that won 52.8% instead of 43.9% (720 battles
+each, +8.9 ± 4.7), and better against all three. It also looks different: fewer strikes (3.0
+to 1.3 a battle against `ambusher`), more battles ended by holding the hill (30 to 49%),
+36 s longer. It does not make scouting pay (`scout` against `move`, all enemies: +2.8 ±
+4.8). For that the plan would have to use the guns it knows of, or send a scout to draw their
+fire on purpose. Neither was tried. The raider's numbers in section 6 are from before this change.
 
 **Not checked:** run-flat tyres by eye, and the viewer's frame rate beside a running
 model (about 10 ms a frame was measured without one).

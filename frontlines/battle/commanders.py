@@ -303,8 +303,9 @@ def _raider(staff: _Staff) -> list[dict]:
         return staff.sit(cars) + staff.withdraw()
     watch = [{"units": [m.id], "action": "scout", "to": staff.at_hill(60, 170 * (1 if int(m.id[1:]) % 2 else -1))}
              for m in scouts]
+    # Only what is at the hill or past it: further off the tanks would drive into hidden guns.
     close = {uid: e for uid, e in staff.foes.items()
-             if length2(e["pos"][0] - hill["x"], e["pos"][1] - hill["y"]) < 330
+             if length2(e["pos"][0] - hill["x"], e["pos"][1] - hill["y"]) < 150
              or (e["pos"][0] - hill["x"]) * staff.ahead < 0}
     if held and not close:
         staff.plan = "Throw them off the hill."
