@@ -95,6 +95,19 @@ class Spec:
         return tuple(sorted(inside))
 
 
+@dataclass(frozen=True)
+class SquadSpec:
+    """One design of infantry (contracts section 12). ``kind`` is its entry in the
+    catalog's ``squads.weapons``."""
+    name: str
+    design: dict                 # as accepted: {"name", "hull": "squad", "weapon"}
+    weapon: str
+    kind: dict
+    cost: int
+    hull_id: str = "squad"
+    fixed: bool = False
+
+
 @dataclass
 class Force:
     """What a side brings: checked designs and where its machines start."""
@@ -104,6 +117,8 @@ class Force:
     rejections: list[dict]
     plan: str = ""
     raw: object = None
+    squad_specs: dict[str, SquadSpec] = field(default_factory=dict)
+    squads: list[dict] = field(default_factory=list)      # as ``machines``; the ids of both are one series
 
 
 @dataclass
@@ -141,6 +156,53 @@ class Machine:
     hit_by: str | None = None    # whose shell it was, so a fire it started counts as theirs
     order: dict = field(default_factory=lambda: {"action": "hold", "fire": "free", "speed": "full"})
     mind: dict = field(default_factory=dict)   # the crew's own notes (route, target, range errors); JSON only
+
+
+@dataclass
+class Man:
+    """One soldier. He stands on the ground: his height comes from the arena."""
+    x: float
+    y: float
+    gun: str                     # "rifle" | "mg": his entry in the catalog's ``small_arms``
+    vx: float = 0.0
+    vy: float = 0.0
+    pose: str = "stand"          # one of POSES
+    state: str = "ok"            # ok, hurt, down
+    mind: dict = field(default_factory=dict)              # his place in the squad, where he runs to; JSON only
+
+
+POSES = ("stand", "run", "kneel", "lie", "down")          # a frame holds the index; "lie" while moving is a crawl
+
+
+@dataclass
+class Squad:
+    """A squad decides and shoots as one, but every man has his own place, cover and
+    wounds. Its men keep their order and are never taken out: man 3 of a5 is ``men[2]``."""
+    id: str
+    side: str
+    spec: str                    # key into World.squad_specs: "<side>:<design name>"
+    men: list[Man]
+    status: str = FIGHTING       # or ABANDONED: it has given up the fight
+    stress: float = 0.0          # what the fire around it has done to its nerves; falls with time
+    pinned: bool = False
+    fired_at: float = -1000.0
+    hit_at: float = -1000.0      # last time a man was hit or a burst struck beside it
+    hit_from: list[float] | None = None     # unit vector towards where that came from
+    hit_by: str | None = None
+    order: dict = field(default_factory=lambda: {"action": "hold", "fire": "free", "speed": "full"})
+    mind: dict = field(default_factory=dict)              # its leader's notes; JSON only
+
+    def up(self) -> list[Man]:
+        """The men who are not down, in order."""
+        return [man for man in self.men if man.state != "down"]
+
+    def at(self) -> tuple[float, float]:
+        """The middle of the men who are up, or of all if none is."""
+        men = self.up() or self.men
+        x = y = 0.0
+        for man in men:
+            x, y = x + man.x, y + man.y
+        return x / len(men), y / len(men)
 
 
 @dataclass
@@ -249,10 +311,13 @@ class World:
     next_shell: int = 1
     known: dict[str, dict] = field(default_factory=lambda: {"a": {}, "b": {}})
     # known[side][enemy id] = {"seen": bool, "t": last seen, "pos": [x, y, z], "vel": [x, y, z],
-    #                          "status": str, "by": [ids that see it now]}
+    #                          "status": str, "by": [ids that see it now]}; a squad's also has "men",
+    #                          how many were up when it was last seen
     hill: dict = field(default_factory=lambda: {"side": None, "clock": 0.0})
     outcome: dict | None = None
     physics: dict = field(default_factory=dict, repr=False, compare=False)   # a cache; never saved
+    squad_specs: dict[str, SquadSpec] = field(default_factory=dict)
+    squads: dict[str, Squad] = field(default_factory=dict)      # by side and then number, as the machines
 
     @property
     def t(self) -> float:
@@ -264,9 +329,21 @@ class World:
     def fighting(self, side: str) -> list[Machine]:
         return [m for m in self.machines.values() if m.side == side and m.status == FIGHTING]
 
+    def squads_of(self, side: str) -> list[Squad]:
+        """The squads of a side that still fight."""
+        return [s for s in self.squads.values() if s.side == side and s.status == FIGHTING]
+
+    def unit(self, uid: str) -> Machine | Squad:
+        """A machine or a squad by its id."""
+        return self.machines[uid] if uid in self.machines else self.squads[uid]
+
+    def unit_spec(self, uid: str) -> Spec | SquadSpec:
+        return self.specs[self.machines[uid].spec] if uid in self.machines \
+            else self.squad_specs[self.squads[uid].spec]
+
     def to_dict(self) -> dict:
         """The changing state only: the seed, catalog, arena and specs are in the
-        run's other files."""
+        run's other files. ``squads`` is there only if there are any."""
         return {
             "tick": self.tick, "round": self.round, "next_shell": self.next_shell,
             "machines": [asdict(m) for m in self.machines.values()],
@@ -274,6 +351,7 @@ class World:
             "known": {side: {uid: dict(entry) for uid, entry in self.known[side].items()}
                       for side in SIDES},
             "hill": dict(self.hill), "outcome": self.outcome,
+            **({"squads": [asdict(s) for s in self.squads.values()]} if self.squads else {}),
         }
 
     def forget(self) -> None:
@@ -288,6 +366,8 @@ class World:
         self.next_shell = data["next_shell"]
         self.machines = {m["id"]: Machine(**m) for m in data["machines"]}
         self.shells = [Shell(**s) for s in data["shells"]]
+        self.squads = {s["id"]: Squad(**{**s, "men": [Man(**man) for man in s["men"]]})
+                       for s in data.get("squads", [])}
         self.known = {side: {uid: dict(e) for uid, e in data["known"][side].items()}
                       for side in SIDES}
         self.hill, self.outcome = dict(data["hill"]), data["outcome"]
@@ -315,3 +395,5 @@ class View:
     hill: dict
     last: dict | None = None     # the round just played, as the side may know it: orders, rejections,
     #                              plan, missed, events
+    squad_specs: dict[str, SquadSpec] = field(default_factory=dict)     # its own
+    squads: list[Squad] = field(default_factory=list)                   # its own, whole

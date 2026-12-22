@@ -1,7 +1,7 @@
 # Battle mode: infantry
 
 Status: **approved** (owner, 2026-12-22), with all ten defaults of section 1; the owner left
-the details to the coordinator. Stage 1 is next.
+the details to the coordinator. Stage 1 is being built.
 
 The next addition after cars ([battle-cars-plan.md](battle-cars-plan.md)), chosen by the
 owner. Formats and rules go into [battle-contracts.md](battle-contracts.md) before any
@@ -308,3 +308,28 @@ Things found while planning:
   able to move there. A side that has only squads left still fights on.
 - `World.physics` is emptied after every round, which is why the grids are rebuilt. They may be
   kept, but nothing that depends on the state may.
+
+## 9. The test of stage 1, fixed before any tuning (2026-12-22)
+
+Written before the infantry code. Section 6 says what has to be shown; this says exactly how.
+
+- **Enemy:** `ambusher`, unchanged. **The attacker**, `combined`, in stage 1: three `Hunter` tanks
+  (242 points each) and four rifle squads, two of them in the place the rocket squads will take.
+- **Arms**, each the same commander on the same battlefields:
+
+| Arm | Force | Orders |
+|---|---|---|
+| `combined` | 3 tanks, 4 rifle squads (946 points at 55 a squad) | as written |
+| `machines` | 3 tanks, and a fourth in place of the squads (968) | the same plan for the tanks, waiting time included |
+| `machines_now` | the same four tanks | the tanks do not wait for anybody |
+| `still` | as `combined` | the squads hold where they start; the tanks as in `combined` |
+
+  `machines_now` is stricter than section 6: tanks that wait for squads they do not have
+  would be a poor comparison.
+- **Seeds:** tuning on 20001 to 20999. The test on 30001 to 30240, each from both sides: 480
+  battles an arm. Nothing of the test's seeds is looked at before the tuning is finished.
+- **Pass:** `combined` wins more often than each of the other three arms, with the 95% range of the paired
+  difference above 0 (a draw counts as half a win for both), and loses fewer tanks to fixed guns a battle
+  than each of them, again with the range below 0.
+- If the test is run again after a further change, the later one uses new seeds (31001 to 31240) and both are
+  reported.

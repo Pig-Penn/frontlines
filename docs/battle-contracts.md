@@ -4,7 +4,8 @@ The source of truth for battle mode: file formats, rules, and the pinned Python
 interfaces. The design and the stages are in [battle-plan.md](battle-plan.md).
 `docs/contracts.md` describes the war game, which this mode does not touch.
 If code and this file disagree, one of them has a bug: fix it in the same
-change. Tuning numbers live in `frontlines/data/battle.json`, not here.
+change. Tuning numbers live in `frontlines/data/battle.json`, not here. Infantry has a
+section of its own, 12; the others say "machine" and mean that.
 
 ## 1. Ground rules
 
@@ -465,10 +466,13 @@ def run_battle(runs_root, run_id, seed, specs: dict[str, dict], on_round=None, r
 def load_world(run_dir, round_number: int) -> World: ...    # as it stood after that round; 0 is the start
 ```
 
+`World.unit(id)` and `unit_spec(id)` find a machine or a squad.
+
 `World.to_dict()` holds everything needed to go on: a battle loaded from any
 round's `state` and played on gives the same files as one played straight
 through. The runner makes sure of it by taking the state back from JSON after
-every round and emptying `World.physics`. `play_round` raises `world.round`,
+every round and emptying `World.physics` (`World.forget`), but for the route grids, which
+follow from the arena and the catalog alone. `play_round` raises `world.round`,
 gets only the round's accepted orders (`{"a": {unit: order}, "b": {...}}`; others
 stand), and takes the round limit from the catalog's `end.rounds`.
 
@@ -696,3 +700,193 @@ is particular to a side or a round is in the second text.
 
 `missed` is a reason, or null. `attempts` is in the build's only, one for each
 call in order; `raw` beside `model` is the one that counted (null if none).
+
+## 12. Infantry
+
+Stage 1 of [battle-infantry-plan.md](battle-infantry-plan.md): rifle squads. Rockets come
+with stage 2. A **squad** is ordered like a machine; its men move one by one. Squads live
+beside the machines, in `World.squads`, never among them.
+
+### 12.1 Battles without squads do not change
+
+A battle without squads gives the same bytes as commit `c3d6b57` in every file but
+`parts.json`. `tools/battle/fixed.py` holds the fingerprints of 108 such battles; four of
+them are in the test suite. Five rules keep it so:
+
+1. `Machine`, `Shell`, `Spec`, and the catalog's hulls, engines, tracks, turrets and
+   guns get no new field, because they are written to the files. Squads and turret machine
+   guns have catalog tables of their own (`squads`, `small_arms`). What a crew has to
+   remember about squads goes into `Machine.mind`, and only once there is something.
+2. The state, the frames, the events and `forces.json` gain keys only when there is a squad.
+3. Infantry draws from its own streams, `battle:foot` and `battle:fire`, and nothing
+   about squads draws from the streams of the machines (`battle:crew`, `battle:damage`,
+   `battle:burn`) unless a squad is there.
+4. The scripted `hunter`, `ambusher`, `steady` and `raider` keep their forces, and their
+   orders against an enemy without squads.
+5. A catalog without `squads` means no infantry: old battles load and go on, and a design
+   with `"hull": "squad"` is refused.
+
+**Model commanders are not offered squads before stage 3.** `runner.create_battle` gives a
+model side the catalog without its `squads` table (`parts.without_squads`), both for its
+briefing and to check its build. So neither the texts nor the schemas name them, and
+a model that asks for a squad anyway is told "must be one of" the hulls. `build_schema` never lists
+squads. A model may meet squads of a scripted enemy; its briefing then calls them "infantry squad".
+
+### 12.2 Building
+
+```json
+{"name": "Grenadiers", "hull": "squad", "weapon": "rifles"}
+```
+
+- `weapon` is a key of `squads.weapons`; whatever else is sent is ignored. The entry has
+  `name`, `cost` and `men`, a list of what each man carries (`rifle` or `mg`).
+- In `force` a squad is an entry like any other, with `count` and `at`. It takes part in
+  the budget, the 8 units, the 4 designs and the ids: ids follow the force's order, so `a1` may be a
+  tank and `a2` a squad.
+- It may start up to `squads.ahead` metres in front of its side's zone. `"start"` puts it in a
+  line at the front of that. Beyond, it is moved as near as allowed, with a rejection.
+  It needs `squads.room` metres clear around it; steep ground up to `squads.move.route.steep` will do.
+- In `Force`: `squad_specs` and `squads` (`id`, `design`, `x`, `y`, `heading`). In
+  `forces.json` a side has `squad_specs` (each `SquadSpec` as a table, its design included)
+  and `squads` only if it has a squad; `designs`, `specs` and `machines` name machines only.
+
+### 12.3 Men and moving (foot.py)
+
+- Men decide and move ten times a second, in `foot.think`, after the machines' crews. They
+  have no physics: a man has a place, a velocity and a pose, and stands on the ground.
+- Poses: `stand`, `run`, `kneel`, `lie`, `down`. States: `ok`, `hurt` (slower, shoots half), `down`.
+  The squad's leader is the first man who is not down.
+- Speeds are in `squads.move`: a jog in cover, a run in the open, a crawl when pinned. Men
+  keep `apart` metres from each other, go round houses and machines, and stay in the arena.
+  They never hold a machine up: they get out of its way, and one who cannot and is driven over is hurt.
+- The squad's route comes from `route.py` with a grid of its own (`grid of men`, the rule
+  is `squads.move.route`): slopes cost little, open ground more than woods, and ground that known enemies
+  look at more still.
+- A squad that stops spreads over the best cover near by: in a wood, behind a house, a wreck or a
+  crest, seen from the threat. In the open men lie down.
+- **Nerves.** `Squad.stress` rises with fire that strikes at or beside it (12.5) and falls by
+  itself. At `squads.nerves.pin` the squad is `pinned`: men lie, crawl to cover near by or stay, and
+  shoot less. It is free again below `squads.nerves.free`. From full it takes 10 to 20 seconds.
+- With fewer than `squads.fewest` men up, or with half its men down while pinned, a squad
+  gives up: status `abandoned`. It then does nothing, sees nothing and counts for nothing.
+
+### 12.4 Seeing
+
+- A squad sees as an open turret does, from the eyes of its leader, lower when he lies.
+- It shows from `sight.base` x `squads.sight.size` metres, with the factors for a wood and
+  for having just fired that machines have, and `squads.sight.upright` for a squad that is on
+  its feet or moves instead of `moving`. The line has to be clear to a man who is up.
+- `world.known` holds enemy squads like machines: `pos` is the middle of the men, and `men`
+  how many were up. `by` may name machines and squads.
+- `foot.sees(world, squad, uid)` and `crew`'s own `sees` go by `by`, so nobody shoots at what
+  only others see.
+
+### 12.5 Fire (smallarms.py)
+
+`smallarms.volley` runs once a second, for squads and then for turret machine guns, each
+in id order. Fire is dice, not bullets.
+
+- **Who fires at whom.** A squad has one target at a time in `mind["aim"]`: what its order names, else what it can
+  hurt most: crews of fixed guns and open turrets, and squads. A closed machine is never one. A turret machine
+  gun fires at the squad its gunner has chosen (`mind["men"]`, below).
+- A man fires when he has a free line, is not running, and his order's fire rule allows it. A pinned squad's
+  fire is weaker. A light machine gun counts for several rifles.
+- **Harm** follows from the range (`small_arms.*.good` and `reach`), the target's pose, its cover (trees, a house,
+  a wreck or the ground in between) and its number. A man who is hit is `hurt` or `down`; one who is hurt goes down.
+- **A gun's shield** stops everything that comes through its front face: from there the crew can only be made to
+  duck. Round the side or from behind they are hit like men who kneel. The walls of an open turret
+  protect all but the upper bodies.
+- **Ducking.** A crew under small arms fire (`mind["duck"]`, the time until which it lasts) does its work at
+  `small_arms.duck.pace` and sees at `small_arms.duck.sight`; the driver is not affected. A `duck` event tells when it begins and ends.
+- **Bursts of shells** (`smallarms.blast`, called for every HE shell that bursts): a man within the
+  burst's reach (`he.blast` x `small_arms.burst.reach`) is hit by chance, less with distance, less when he lies, and not behind a house, a
+  wreck or a crest. Every shell that lands near stresses a squad.
+- **Turret machine guns.** With `small_arms` in the catalog every turret but the `shield` has one, free, with
+  ammunition enough. It fires at squads within its `reach` with a free line, when the turret points there. A
+  crew looks for a machine first; only without one worth a shell does it take a squad, with the
+  machine gun or HE (`mind["men"]`: `at`, `with`: `mg` or `he`, `clear`). A fixed gun has only HE.
+
+### 12.6 Orders
+
+The six of section 7.1, for squads as follows. `speed: careful` is a walk.
+
+| Order | What a squad does |
+|---|---|
+| `move`, `retreat` | goes there by the most covered way, then does as in `hold` |
+| `attack` | goes through cover to where its rifles work: 60 to 150 m from the target, for a fixed gun outside its arc and past its shield; part of the men shoot while the rest run |
+| `hold` | takes the best cover near by, shoots at what comes; `face` says where to look |
+| `cover` | goes out of sight of the known enemies |
+| `scout` | as a machine: watches from where it sees and is hard to see, does not shoot first, backs off when noticed |
+
+- A squad that is hit, sees nobody to shoot at and is not pinned falls back out of sight (`falls_back`).
+- **Machines and squads.** A machine sent to `attack` a squad stops at machine gun range with a free line
+  and does not drive into the wood. Scouts treat squads that notice them like other enemies.
+
+### 12.7 The hill, and the end
+
+- A squad with its middle on the hill, not pinned, **stops** the enemy's clock: it stays where it is, and
+  runs on when the squad is pinned, gone or beaten. (A machine on the hill sets it back to 0, as
+  before.) A squad never runs its own side's clock.
+- `strength` and `left` count squads that still fight at their full cost. A side with only squads left
+  fights on.
+- While a squad fights, the battle is no stand-off.
+
+### 12.8 Files
+
+Only in battles with a squad:
+
+- A round has `men` beside `frames`: `{"t0", "dt": 0.2, "ids": ["a5.1", ...], "poses": [[...]]}`, per frame three numbers a man:
+  x, y (0.1 m) and the index of his pose in `POSES` (0 stand, 1 run, 2 kneel, 3 lie, 4 down). Round 1 begins with t = 0.
+  One lying who moves crawls. A height is the ground's.
+- `state.squads`: every `Squad`. In `state.known` an enemy squad has `men`.
+- **Events:**
+
+| Type | Keys |
+|---|---|
+| `burst` | `unit` (who fires), `with`: `rifles` or `mg`, `at` (the unit fired at), `pos`, `to`: from where to where, at most one a second for each unit |
+| `man` | `unit`, `man` (1 is the first), `state`: `hurt` or `down`, `by`, `pos` |
+| `pinned` | `unit`, `state`: `on` or `off`, `pos` |
+| `duck` | `unit` (a machine), `state`: `on` or `off`, `by`, `pos` |
+
+- `status`, `spotted`, `lost_sight`, `arrived`, `stuck`, `falls_back` and `backs_off` may name a squad in `unit`; `by` may
+  name one anywhere. `spotted` has a key `squad` when only squads see the enemy: the first of them.
+- `hill` has a key `stopped`, the id of a squad, when one stops the clock, and its `clock` is then what stands on
+  it. When the clock runs on there is another `hill` event with that `clock` and no `stopped`.
+- `known_events`: a side is told of the four new events of its own units, `by` as for a hit.
+
+### 12.9 Python interfaces
+
+`SquadSpec`, `Man`, `Squad` and the new fields of `Force`, `World` and `View` are in `model.py`.
+
+```python
+# parts.py
+def without_squads(catalog) -> dict: ...            # the catalog as a model is given it (12.1)
+def make_squad(catalog, design) -> tuple[SquadSpec | None, list[dict]]: ...
+
+# foot.py: deciding and moving
+def place(world, sid, side, key, x, y, heading) -> Squad: ...     # the men in two rows, standing free
+def new_order(squad, order: dict) -> None: ...
+def think(world, rng) -> list[dict]: ...            # 10 times a second, after crew.think
+def shown(world, squad) -> float: ...               # from how many metres it is made out
+def eye(world, squad) -> list: ...
+def points(world, squad) -> list: ...               # what there is to see of it
+def poses(world) -> list[float]: ...                # one frame of men
+def strain(world, squad, much: float, way, by) -> None: ...    # fire struck beside it: stress, hit_at, hit_from, hit_by
+def settle(world, squad, by) -> list[dict]: ...     # whether it gives up, after losses
+
+# smallarms.py: shooting
+def volley(world, rng) -> list[dict]: ...           # once a second
+def blast(world, impact, rng) -> list[dict]: ...    # an HE shell burst
+def ducks(world, machine) -> bool: ...
+```
+
+**Order within a tick** (8.1): `foot.think` comes after `crew.think`. `smallarms.blast` comes after `damage.hit` of
+the same shell. Every 60 ticks `smallarms.volley` comes before `damage.burn`. Every 12 ticks a frame of men.
+`foot` and `smallarms` are called only while `world.squads` is not empty.
+
+### 12.10 The viewer
+
+Men are drawn from `men`, all of a side in one go: they stand, run, kneel, lie and crawl, and stay
+lying when down. A `burst` is a few thin lines from `pos` to `to`. A one-sided view hides squads it does not
+see, as machines (9.3), and bursts of units it does not see. A squad has a card in the
+side's panel with its men up, pinned or not, and its order. The finished look comes with stage 2.

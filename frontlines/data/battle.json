@@ -191,6 +191,24 @@
     "attack_pace": 0.65, "blocked_s": 4.0, "go_s": 3.0, "bear": 2, "bear_s": 20.0, "bear_far": 300.0},
   "sight": {"base": 500, "size": {"light": 0.85, "medium": 1.0, "heavy": 1.15, "mount": 0.75, "scout_car": 0.6, "armoured_car": 0.75}, "moving": 1.25, "fired": 1.6, "fired_s": 5.0, "in_wood": 0.4, "hurt": 0.6, "no_commander": 0.4, "buttoned": 0.9, "wood_depth": 40, "forget_s": 2.0},
   "gunnery": {"range_error": 0.16, "moving_spread": 4.0, "lead_error": 0.5, "lay_error": 0.001, "react_s": 2.0, "start_spread": 4.0, "after_shot": 0.5, "sure": 0.35, "wild": 1.5, "far": 300.0, "afresh": 60.0},
+  "squads": {
+    "ahead": 140, "room": 8, "fewest": 3,
+    "weapons": {
+      "rifles": {"name": "Rifle squad (8 men, one light machine gun)", "cost": 55,
+        "men": ["rifle", "mg", "rifle", "rifle", "rifle", "rifle", "rifle", "rifle"]}
+    },
+    "move": {"walk": 1.5, "jog": 2.5, "run": 4.2, "crawl": 0.6, "hurt": 0.6, "apart": 4.0,
+      "route": {"steep": 0.8, "slope": 1.5, "lean": 0.5, "wood": 1.0, "open": 1.7}},
+    "sight": {"size": 0.25, "upright": 1.4},
+    "nerves": {"pin": 1.0, "free": 0.4, "most": 1.5, "calm_s": 12.0}
+  },
+  "small_arms": {
+    "rifle": {"good": 150, "reach": 300, "weight": 1.0},
+    "mg": {"good": 200, "reach": 350, "weight": 4.0},
+    "turret_mg": {"good": 200, "reach": 400, "weight": 6.0},
+    "duck": {"s": 3.0, "pace": 0.5, "sight": 0.6},
+    "burst": {"reach": 2.0, "lying": 0.4}
+  },
   "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "quiet_s": 60, "draw_share": 0.05},
   "default_force": {
     "designs": [
