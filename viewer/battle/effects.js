@@ -103,6 +103,7 @@ export class Effects {
     this.shells = [];                    // in order of time
     this.flights = new Map();            // unit -> the way its turret flew
     this.men = [];
+    this.volleys = [];                   // `burst` events of squads and turret machine guns, in order of time
     this.belts = [];                     // tracks lying on the ground
     this.pose = { pos: [0, 0, 0], rot: [1, 0, 0, 0] };
     this._meshes();
@@ -164,6 +165,7 @@ export class Effects {
     else if (e.type === 'ram' && ok) add(this._burst(e.pos, Math.min(1, (e.speed || 3) / 8), seed, false, [0.45, 0.4, 0.3]), Array.isArray(e.units) ? e.units : null);
     else if (e.type === 'part' && unit && e.state === 'out' && /^(track_[lr]|wheel_[lr]\d+)$/.test(e.part)) this._shed(unit, e);
     else if (e.type === 'status' && unit && e.status === 'abandoned') this._bail(unit, e, seed);
+    else if (e.type === 'burst' && Array.isArray(e.pos) && Array.isArray(e.to) && [...e.pos.slice(0, 2), ...e.to.slice(0, 2)].every(Number.isFinite)) this.volleys.push(e);
   }
 
   _scar(e, size, who) {
@@ -503,9 +505,43 @@ export class Effects {
         if (f > 0.02) line(this.replay.path(s, from), this.replay.path(s, to), 0.05 * k, f, f * 0.82, f * 0.58);
       }
     }
+    this._volleys(t, line, distance);
     m.instanceMatrix.needsUpdate = true;
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
     m.visible = m.count > 0;
+  }
+
+  /** A burst of rifles or a machine gun: a few thin tracers, quick enough to cross the whole range in a fraction of a second,
+   * spread over the second it lasts; and a puff of dust where each one lands. Nothing from a unit the view does not see. */
+  _volleys(t, line, distance) {
+    const { ground } = this;
+    for (let i = lastAt(this.volleys, t); i >= 0; i--) {
+      const e = this.volleys[i], age = t - e.t;
+      if (age > 2.4) break;
+      if (!this.sees([e.unit], e.t)) continue;
+      const mg = e.with === 'mg', count = mg ? 6 : 3, from = [e.pos[0], e.pos[1], Number.isFinite(e.pos[2]) ? e.pos[2] : ground.height(e.pos[0], e.pos[1]) + 1.1];
+      const goal = [e.to[0], e.to[1], Number.isFinite(e.to[2]) ? e.to[2] : ground.height(e.to[0], e.to[1]) + 0.7];
+      const length = Math.hypot(goal[0] - from[0], goal[1] - from[1], goal[2] - from[2]), flight = Math.min(0.4, Math.max(0.05, length / 400));
+      for (let k = 0; k < count; k++) {
+        const seed = this.volleys.length * 7 + i * 13 + k, begin = (k + noise(seed, 1) * 0.7) / count * 0.9, a = age - begin;
+        if (a < 0) continue;
+        const miss = [(noise(seed, 2) - 0.5) * 7, (noise(seed, 3) - 0.5) * 7], side = (noise(seed, 4) - 0.5) * 1.6;
+        const start = [from[0] + side, from[1] - side * 0.5, from[2]], end = [goal[0] + miss[0], goal[1] + miss[1], ground.height(goal[0] + miss[0], goal[1] + miss[1]) + 0.1];
+        const at = (f) => [start[0] + (end[0] - start[0]) * f, start[1] + (end[1] - start[1]) * f, start[2] + (end[2] - start[2]) * f];
+        const head = Math.min(1, a / flight), tail = Math.max(0, (a - 0.07) / flight);
+        if (tail < 1) {
+          if (mg) line(at(tail), at(head), 0.13, 1, 0.74, 0.22); else line(at(tail), at(head), 0.08, 1, 0.93, 0.62);
+          this.glow.add(...at(head), Math.max(mg ? 0.28 : 0.2, distance * (mg ? 0.0035 : 0.0025)), seed, 1, mg ? 0.7 : 0.85, 0.35, 0.9);          // a bright head, so that it shows from afar
+          if (a < 0.05) this.glow.add(...start, mg ? 0.9 : 0.55, seed, 1, 0.8, 0.4, 1 - a / 0.05);
+        }
+        const land = a - flight;
+        if (land > 0 && land < 1.8) {          // dust kicked up where it lands
+          const f = 1 - land / 1.8, n = noise(seed, 5);
+          if (land < 0.08) this.glow.add(...end, 0.35, seed, 1, 0.85, 0.5, 1 - land / 0.08);
+          this.smoke.add(end[0] + WIND[0] * land * 0.5, end[1] + WIND[1] * land * 0.5, end[2] + 0.2 + land * 0.5, 0.3 + grown(land, 2) * (mg ? 1.0 : 0.75), n * 6.28, 0.62, 0.55, 0.43, 0.42 * f * f);
+        }
+      }
+    }
   }
 
   scale(long, wide) { this.size ||= new THREE.Vector3(); return this.size.set(long, wide, wide); }

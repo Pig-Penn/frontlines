@@ -43,7 +43,8 @@ body.battle { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; di
 .su-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .su-state { font-family: var(--mono); font-size: 11px; color: var(--olive); }
 .su-state[data-is="Hurt"], .su-state[data-is="Damaged"] { color: #8a5a10; }
-.su-state[data-is="On fire"], .su-state[data-is="Abandoned"], .su-state[data-is="Destroyed"] { color: var(--stamp); }
+.su-state[data-is="On fire"], .su-state[data-is="Abandoned"], .su-state[data-is="Destroyed"], .su-state[data-is="Gave up"] { color: var(--stamp); }
+.su-state[data-is="Pinned"] { color: #8a5a10; font-weight: bold; }
 .su-order { grid-column: 2 / -1; font-size: 12px; color: var(--ink-2); }
 .su.out b, .su.out .su-name { text-decoration: line-through; color: var(--ink-3); }
 
@@ -99,6 +100,7 @@ body.battle { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; di
 #story button:hover { background: rgba(27, 25, 17, 0.92); } #story time { font: 11px var(--mono); color: var(--brass); margin-right: 7px; }
 #story li:nth-child(-n+2):not(:nth-last-child(-n+3)) { opacity: 0.7; }
 #hillbox { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); padding: 4px 14px 5px; background: rgba(27, 25, 17, 0.8); color: #f4eedb; font: 13px var(--mono); border-bottom: 4px solid var(--nc); }
+#hillbox.stopped { border-bottom-style: double; border-bottom-width: 5px; color: #e8c987; }
 #outcome { position: absolute; top: 14%; left: 50%; transform: translateX(-50%); text-align: center; padding: 14px 30px 14px; border-top: 6px solid var(--nc); max-width: 420px; margin: 0; }
 #outcome b { display: block; font-family: var(--display); font-size: 27px; letter-spacing: 0.08em; } #outcome span { display: block; margin: 3px 0 5px; }
 #waiting { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); margin: 0; padding: 4px 14px; background: rgba(27, 25, 17, 0.8); color: var(--brass); font: 13px var(--mono); }

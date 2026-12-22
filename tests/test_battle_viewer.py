@@ -60,6 +60,20 @@ def test_marks_lie_on_a_car_and_its_wheels_on_the_ground(tmp_path):
     assert done.stdout.startswith("ok")
 
 
+@pytest.mark.skipif(NODE is None, reason="needs Node")
+def test_squads_are_drawn_and_told_from_the_files(tmp_path):
+    """Infantry (contracts 12.8, 12.10): the check gives a real battle made-up squads, as the contract's files have them."""
+    shutil.copytree(VIEWER, tmp_path / "viewer")
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    runner.run_battle(tmp_path / "runs", "fight", 15, {"a": {"kind": "scripted", "strategy": "raider"}, "b": {"kind": "scripted", "strategy": "ambusher"}},
+                      round_s=30)           # lasts 229 s: the check needs the made-up squads' whole story
+    done = subprocess.run([NODE, str(ROOT / "tests" / "battle_squad_check.mjs"), str(tmp_path / "viewer"),
+                           str(tmp_path / "runs" / "fight")],
+                          capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert done.stdout.startswith("ok")
+
+
 def test_nothing_from_elsewhere_would_be_noticed():
     for bad in ("fetch('https://a.b/c')", "{ src: '//a.b/c' }", 'href="http://a.b"', "url(//a.b)", "`https://${host}`"):
         assert ELSEWHERE.search(bad), bad

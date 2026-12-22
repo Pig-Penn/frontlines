@@ -8,6 +8,9 @@ const GRAVITY = 9.81;
 const SHELL_LIFE = 6;
 const STAND = 0.8, MAX_STEER = 0.7;    // m/s below which a car's wheels are left as they were; about 40 degrees
 export const CREW = ['driver', 'commander', 'gunner', 'loader'];
+export const POSES = ['stand', 'run', 'kneel', 'lie', 'down'];     // a man's pose is its index (contracts 12.8); a lying man who moves crawls
+const MEN_GAP = 0.45;      // seconds: frames of men further apart than this are not drawn between
+const BLEND_S = 0.35;      // seconds a man takes to change his pose
 
 /** The index of the last entry with `t` at or before the given time, or -1. */
 export function lastAt(list, t) {
@@ -50,7 +53,10 @@ export class Replay {
     this.events = [];                   // all of them, in order of time
     this.units = new Map();             // id -> unit
     this.shells = new Map();            // id -> shell
-    this.hill = [{ t: -1, side: null }];
+    this.hill = [{ t: -1, side: null, clock: 0, stopped: null }];
+    this.squads = new Map();            // id -> squad; its id is in the same series as the machines' (contracts 12)
+    this.mtimes = [];                   // of every frame of men (0.2 s apart, and only in rounds that have them)
+    this._buf = null;
     this.outcome = null;
     this.sides = {};
     this.places = [];                   // the arena's, for putting orders into words
@@ -59,11 +65,17 @@ export class Replay {
     for (const side of ['a', 'b']) {
       const force = table(table(forces)[side]);
       const nation = nations.find((n) => n && n.id === side) || {};
-      this.sides[side] = { id: side, nation, name: nation.name || side.toUpperCase(), plan: typeof force.plan === 'string' ? force.plan : '', units: [], rejections: list(force.rejections), model: force.model && typeof force.model === 'object' ? force.model : null };
+      this.sides[side] = { id: side, nation, name: nation.name || side.toUpperCase(), plan: typeof force.plan === 'string' ? force.plan : '', units: [], rejections: list(force.rejections), model: force.model && typeof force.model === 'object' ? force.model : null, squads: [] };
       for (const m of list(force.machines)) {
         const spec = table(force.specs)[m.design];
         if (!spec) continue;
         this._unit(m, side, spec, table(force.designs)[m.design]);
+      }
+      const kinds = table(force.squad_specs);
+      for (const q of list(force.squads)) {
+        if (!q || typeof q.id !== 'string' || this.units.has(q.id) || this.squads.has(q.id)) continue;
+        const spec = kinds[q.design] || kinds[`${side}:${q.design}`] || Object.values(kinds).find((k) => k && k.name === q.design);
+        this._squad(q, side, table(spec));
       }
     }
   }
@@ -85,10 +97,28 @@ export class Replay {
       axles: spec.tracks ? axles : [],
       gauge: spec.tracks ? spec.hull.width + spec.tracks.width : 0,
       states: [{ t: -1, parts, crew, status: 'fighting', reason: '', by: null, since: 0, fire: null, turretOff: false }],
-      hits: [], shots: [], fires: [], kills: [], blasts: [], orders: [], falls: [], arrivals: [],
+      hits: [], shots: [], fires: [], kills: [], blasts: [], orders: [], falls: [], arrivals: [], bursts: [], ducks: [],
     });
     this.sides[side].units.push(m.id);
   }
+
+  /** A squad: its men are columns of its own frames. It keeps what a machine keeps (states, orders, falls, kills) beside them. */
+  _squad(q, side, spec) {
+    const kind = table(spec.kind), guns = list(kind.men).map((g) => (g === 'mg' ? 'mg' : 'rifle'));
+    const heading = Number.isFinite(q.heading) ? q.heading : side === 'a' ? 0 : Math.PI;
+    this.squads.set(q.id, {
+      id: q.id, side, spec, design: table(spec.design), designName: q.design, name: String(spec.name || q.design || 'squad'), guns, n: guns.length,
+      cost: Number(spec.cost) || Number(kind.cost) || 0, squad: true, count: 0,
+      start: [Number(q.x) || 0, Number(q.y) || 0, heading], mx: new Float32Array(0), my: new Float32Array(0), mp: new Uint8Array(0),
+      hist: guns.map(() => []),              // per man: [{t, state}] from `man` events
+      states: [{ t: -1, parts: {}, crew: {}, status: 'fighting', reason: '', by: null, since: 0, fire: null, turretOff: false, pinned: false }],
+      hits: [], shots: [], fires: [], kills: [], blasts: [], orders: [], falls: [], arrivals: [], bursts: [], ducks: [],
+    });
+    this.sides[side].squads.push(q.id);
+  }
+
+  /** A machine or a squad: ids are one series. */
+  who(id) { return this.units.get(id) || this.squads.get(id) || null; }
 
   get end() { return this.times.length ? this.times[this.times.length - 1] : 0; }
 
@@ -100,15 +130,17 @@ export class Replay {
     const before = this.times.length, start = before ? this.end : 0;
     for (let i = 0; i < poses.length; i++) this.times.push(t0 + i * dt);
     for (const u of this.units.values()) this._frames(u, ids.indexOf(u.id), poses, before);
+    if (this.squads.size) this._men(table(round.men));
     this.rounds.push({ n: round.round, t: start, end: this.end, orders: table(round.orders) });
     for (const [side, given] of Object.entries(table(round.orders))) {
       for (const [id, order] of Object.entries(table(table(given).accepted))) {
-        const u = this.units.get(id);
+        const u = this.who(id);
         if (u && u.side === side) u.orders.push({ t: start, round: round.round, order });
       }
     }
     for (const e of list(round.events)) if (e && Number.isFinite(e.t)) this._event(e);
     this._settle(table(round.state));
+    this._settleSquads(table(round.state));
     this._known(table(round.state).known);
   }
 
@@ -159,7 +191,7 @@ export class Replay {
   _event(e) {
     e = { ...e, index: this.events.length };
     this.events.push(e);
-    const u = this.units.get(e.unit), t = e.t;
+    const u = this.units.get(e.unit), t = e.t, any = u || this.squads.get(e.unit);
     if (e.type === 'shot' && isPoint(e.pos) && isPoint(e.vel)) {
       const gun = u ? u.spec.gun : {};
       this.shells.set(e.shell, { id: e.shell, by: e.unit, ammo: e.ammo, calibre: gun.calibre || 50, drag: gun.drag || 0.0002, t, pos: e.pos, vel: e.vel, end: null, last: null });
@@ -187,22 +219,28 @@ export class Replay {
         for (const seat of Object.keys(s.crew)) s.crew[seat] = 'lost';
         for (const part of Object.keys(s.parts)) if (!/^(track|wheel)/.test(part)) s.parts[part] = 'out';
       });
-    } else if (e.type === 'status' && u) {
-      const by = this.units.get(e.by);
-      if (u.states[u.states.length - 1].status === 'fighting' && e.status !== 'fighting') this._wreck(u, t);
-      if (by && by.side !== u.side && u.states[u.states.length - 1].status === 'fighting') by.kills.push({ t, unit: u.id });
-      this._change(u, t, (s) => { s.status = e.status; s.reason = e.reason || ''; s.by = e.by || null; s.since = t; });
+    } else if (e.type === 'status' && any) {
+      const by = this.who(e.by);
+      if (any.states[any.states.length - 1].status === 'fighting' && e.status !== 'fighting') this._wreck(any, t);
+      if (by && by.side !== any.side && any.states[any.states.length - 1].status === 'fighting') by.kills.push({ t, unit: any.id });
+      this._change(any, t, (s) => { s.status = e.status; s.reason = e.reason || ''; s.by = e.by || null; s.since = t; });
     } else if (e.type === 'spotted' || e.type === 'lost_sight') this._note(e.side, e.unit, t, e.type === 'spotted' ? 'seen' : 'lost', e.pos);
-    else if ((e.type === 'falls_back' || e.type === 'backs_off') && u) u.falls.push(e);
-    else if (e.type === 'arrived' && u) u.arrivals.push(e);
-    else if (e.type === 'hill') this.hill.push({ t, side: e.side || null });
+    else if ((e.type === 'falls_back' || e.type === 'backs_off') && any) any.falls.push(e);
+    else if (e.type === 'arrived' && any) any.arrivals.push(e);
+    else if (e.type === 'burst' && any && isSpot(e.pos) && isSpot(e.to)) any.bursts.push(e);
+    else if (e.type === 'man' && any && any.squad) {
+      const m = any.hist[Number(e.man) - 1];
+      if (m && ['hurt', 'down', 'ok'].includes(e.state)) m.push({ t, state: e.state });
+    } else if (e.type === 'pinned' && any && any.squad) this._change(any, t, (s) => { s.pinned = e.state === 'on'; });
+    else if (e.type === 'duck' && u) u.ducks.push({ t, on: e.state === 'on', by: e.by || null });
+    else if (e.type === 'hill') this.hill.push({ t, side: e.side || null, clock: Number.isFinite(e.clock) ? e.clock : 0, stopped: this.squads.has(e.stopped) ? e.stopped : null });
     else if (e.type === 'end') this.outcome = { ...table(e.outcome), t };
   }
 
   // ---- fog: what a side knows of an enemy, and when (contracts 9.3) -------------
 
   _note(side, id, t, state, pos) {
-    const u = this.units.get(id), seen = this.sights[side];
+    const u = this.who(id), seen = this.sights[side];
     if (!u || !seen || u.side === side) return;
     let list = seen.get(id);
     if (!list) seen.set(id, list = []);
@@ -229,7 +267,7 @@ export class Replay {
   /** What `side` knows of a machine at t: {state: 'own'|'seen'|'lost'|'unknown'|'wreck', pos, since}.
    * `pos` is where a lost machine was last seen; the others are drawn where they are. */
   sight(side, id, t) {
-    const u = this.units.get(id);
+    const u = this.who(id);
     if (!u) return UNKNOWN;
     if (u.side === side) return OWN;
     const list = this.sights[side] && this.sights[side].get(id);
@@ -250,16 +288,16 @@ export class Replay {
   /** Where an order's line ends: [x, y], or null. A lost enemy's is where it was last seen. */
   goal(view, order, t) {
     const id = order && order.target;
-    if (!id || !this.units.has(id)) return order && isSpot(order.to) ? order.to : null;
+    if (!id || !this.who(id)) return order && isSpot(order.to) ? order.to : null;
     return this.drawn(view, id, t) ? this.pose(id, t).pos : this.sight(view, id, t).pos;
   }
 
   /** Who fired a hit, as far as a view knows, or null. */
-  shooter(view, e) { return this.units.has(e.by) && this.shown(view, e.by, e.t) ? e.by : null; }
+  shooter(view, e) { return this.who(e.by) && this.shown(view, e.by, e.t) ? e.by : null; }
 
   /** How many machines one has put out by t, as far as a view knows. */
   kills(view, id, t) {
-    const all = this.units.get(id).kills.slice(0, lastAt(this.units.get(id).kills, t) + 1);
+    const u = this.who(id), all = u.kills.slice(0, lastAt(u.kills, t) + 1);
     return view !== 'a' && view !== 'b' ? all.length : all.filter((k) => ['own', 'wreck'].includes(this.sight(view, k.unit, t).state)).length;
   }
 
@@ -271,7 +309,7 @@ export class Replay {
 
   /** The `falls_back` or `backs_off` in force for a machine, or null: it lasts until the next order or its next `arrived`. */
   falling(id, t) {
-    const u = this.units.get(id), i = u ? lastAt(u.falls, t) : -1;
+    const u = this.who(id), i = u ? lastAt(u.falls, t) : -1;
     if (i < 0) return null;
     const fall = u.falls[i], j = lastAt(u.arrivals, t), at = (x) => lastAt(u.orders, x > 0 ? x - 1e-6 : 0);
     if (j >= 0 && u.arrivals[j].t > fall.t) return null;
@@ -302,6 +340,172 @@ export class Replay {
     }
   }
 
+  /** The same for squads: what the round's state says of its status, its nerves and each man. */
+  _settleSquads(state) {
+    const given = table(state.squads), all = Array.isArray(given) ? given : Object.entries(given).map(([id, q]) => ({ id, ...table(q) }));
+    for (const m of all) {
+      const q = m && this.squads.get(m.id);
+      if (!q) continue;
+      const last = q.states[q.states.length - 1], pinned = typeof m.pinned === 'boolean' ? m.pinned : last.pinned;
+      if ((typeof m.status === 'string' && m.status !== last.status) || pinned !== last.pinned) {
+        this._change(q, this.end, (s) => {
+          if (typeof m.status === 'string' && s.status !== m.status) { s.status = m.status; s.since = this.end; s.reason = ''; s.by = null; }
+          s.pinned = pinned;
+        });
+      }
+      list(m.men).forEach((man, i) => {
+        const was = this.manState(q, i, this.end), now = man && man.state;
+        if (q.hist[i] && ['ok', 'hurt', 'down'].includes(now) && now !== was) q.hist[i].push({ t: this.end, state: now });
+      });
+    }
+  }
+
+  // ---- men -----------------------------------------------------------------------
+
+  /** A round's `men`: one frame every 0.2 s, three numbers a man (x, y, pose), in the order of `ids` ("a5.1" is man 1 of a5). */
+  _men(men) {
+    const rows = list(men.poses), ids = list(men.ids);
+    if (!rows.length) return;
+    const t0 = Number(men.t0) || 0, dt = Number(men.dt) || 0.2, before = this.mtimes.length, cols = new Map();
+    ids.forEach((name, k) => {
+      const m = /^(.+)\.(\d+)$/.exec(String(name)), q = m && this.squads.get(m[1]), i = m ? Number(m[2]) - 1 : -1;
+      if (!q || i < 0 || i > 63) return;
+      if (!cols.has(q)) cols.set(q, []);
+      cols.get(q).push([i, k]);
+    });
+    for (let i = 0; i < rows.length; i++) this.mtimes.push(t0 + i * dt);
+    for (const q of this.squads.values()) this._manFrames(q, cols.get(q) || [], rows, before);
+  }
+
+  _manFrames(q, cols, rows, before) {
+    if (!q.n) q.n = cols.reduce((n, [i]) => Math.max(n, i + 1), 0);
+    const n = q.n;
+    if (!n) return;
+    const need = (before + rows.length) * n;
+    if (q.mx.length < need) {
+      const size = Math.max(need, q.mx.length * 2), mx = new Float32Array(size), my = new Float32Array(size), mp = new Uint8Array(size);
+      mx.set(q.mx); my.set(q.my); mp.set(q.mp); q.mx = mx; q.my = my; q.mp = mp;
+    }
+    while (q.hist.length < n) q.hist.push([]);
+    for (let f = 0; f < rows.length; f++) {
+      const o = (before + f) * n, row = list(rows[f]);
+      for (let m = 0; m < n; m++) {      // a man the file does not give stays as he was, or where his squad put him
+        const k = o - n + m;
+        if (before + f > 0) { q.mx[o + m] = q.mx[k]; q.my[o + m] = q.my[k]; q.mp[o + m] = q.mp[k]; } else { [q.mx[o + m], q.my[o + m]] = this._place(q, m); q.mp[o + m] = 0; }
+      }
+      for (const [m, k] of cols) {
+        if (m >= n) continue;
+        const x = row[k * 3], y = row[k * 3 + 1], p = Math.round(row[k * 3 + 2]);
+        if (Number.isFinite(x) && Number.isFinite(y)) { q.mx[o + m] = x; q.my[o + m] = y; }
+        if (p >= 0 && p < POSES.length) q.mp[o + m] = p;
+      }
+    }
+    q.count = before + rows.length;
+  }
+
+  /** Where a man stands before any frame says: the squad in two rows, as foot.place puts them. */
+  _place(q, m) {
+    const [x, y, h] = q.start, c = Math.floor(m / 2) - (Math.ceil(q.n / 2) - 1) / 2, back = (m % 2) * 3;
+    return [x - Math.cos(h) * back + Math.sin(h) * c * 3.5, y - Math.sin(h) * back - Math.cos(h) * c * 3.5];
+  }
+
+  /** The state a man is in at t by the events: 'ok', 'hurt' or 'down'. */
+  manState(q, i, t) {
+    const h = q.hist[i], k = h ? lastAt(h, t) : -1;
+    return k < 0 ? 'ok' : h[k].state;
+  }
+
+  /** How many of a squad's men are up (not down), hurt, and down at t. */
+  muster(id, t) {
+    const q = this.squads.get(id), out = { n: 0, up: 0, hurt: 0, down: 0 };
+    if (!q) return out;
+    out.n = q.n;
+    for (let i = 0; i < q.n; i++) {
+      const s = this.manState(q, i, t);
+      if (s === 'down') out.down += 1; else { out.up += 1; if (s === 'hurt') out.hurt += 1; }
+    }
+    return out;
+  }
+
+  /** Where a squad's men look when they stand or lie still: at what the squad last fired at, else at its order's `face`,
+   * else the way its side faced at the start. A place {x, y} or an angle. */
+  _rest(q, t) {
+    const b = q.bursts[lastAt(q.bursts, t)];
+    if (b) return { x: b.to[0], y: b.to[1] };
+    const o = this.order(q.id, t), face = o && o.order && o.order.face;
+    if (isSpot(face)) return { x: face[0], y: face[1] };
+    return { angle: q.start[2] };
+  }
+
+  /** Every man of a squad at t, in `out`: arrays x, y, pose, prev, blend (how far from `prev` to `pose`), face (radians),
+   * speed (m/s), state (0 ok, 1 hurt, 2 down), and `n`. Heights are the ground's: that is for the drawing to add.
+   * A man looks the way he moves; standing or lying still, towards `_rest`. */
+  menAt(id, t, out = {}) {
+    const q = this.squads.get(id), n = q ? q.n : 0;
+    out.n = n;
+    if (!out.x || out.x.length < n) {
+      const size = Math.max(n, 8);
+      Object.assign(out, { x: new Float32Array(size), y: new Float32Array(size), face: new Float32Array(size), speed: new Float32Array(size), blend: new Float32Array(size),
+        pose: new Uint8Array(size), prev: new Uint8Array(size), state: new Uint8Array(size) });
+    }
+    if (!n) return out;
+    const mt = this.mtimes, last = q.count - 1, rest = this._rest(q, t);
+    const i = last < 0 ? -1 : Math.min(last, Math.max(0, this._mframe(t))), j = i < 0 ? -1 : Math.min(last, i + 1);
+    const span = i >= 0 && j > i ? mt[j] - mt[i] : 0, ok = span > 0 && span <= MEN_GAP, s = ok ? Math.min(1, Math.max(0, (t - mt[i]) / span)) : 0;
+    for (let m = 0; m < n; m++) {
+      let x, y, vx = 0, vy = 0, pose = 0, prev = 0, blend = 1, tFace = t;
+      if (i < 0) { [x, y] = this._place(q, m); } else {
+        const a = i * n + m, b = (ok ? j : i) * n + m;
+        x = q.mx[a] + (q.mx[b] - q.mx[a]) * s; y = q.my[a] + (q.my[b] - q.my[a]) * s;
+        if (ok) { vx = (q.mx[b] - q.mx[a]) / span; vy = (q.my[b] - q.my[a]) / span; }       // at the last frame, or past a round without men, they stand
+        pose = q.mp[a]; prev = pose;
+        for (let k = i - 1; k >= Math.max(0, i - 3); k--) {       // what he was a moment ago, and how long since he changed
+          const was = q.mp[k * n + m];
+          if (was !== pose) { prev = was; blend = Math.min(1, Math.max(0, (t - mt[k + 1]) / BLEND_S)); break; }
+        }
+      }
+      let state = this.manState(q, m, t);
+      if (pose === 4) state = 'down';
+      const down = state === 'down', speed = down ? 0 : Math.hypot(vx, vy);
+      if (down) { const h = q.hist[m], k = h ? lastAt(h, t) : -1; tFace = k >= 0 ? h[k].t : t; }       // one who fell keeps looking where he fell
+      const way = tFace === t ? rest : this._rest(q, tFace);
+      let fx, fy;
+      if (way.angle !== undefined) { fx = Math.cos(way.angle); fy = Math.sin(way.angle); } else { fx = way.x - x; fy = way.y - y; const d = Math.hypot(fx, fy) || 1; fx /= d; fy /= d; }
+      const w = Math.min(1, Math.max(0, (speed - 0.3) / 0.6));
+      if (w > 0) { fx = fx * (1 - w) + vx / speed * w; fy = fy * (1 - w) + vy / speed * w; }
+      out.x[m] = x; out.y[m] = y; out.pose[m] = pose; out.prev[m] = prev; out.blend[m] = blend; out.speed[m] = speed;
+      out.face[m] = Math.atan2(fy, fx) + (noise(m + 1, q.id.length * 31 + q.id.charCodeAt(q.id.length - 1)) - 0.5) * 0.3;
+      out.state[m] = state === 'down' ? 2 : state === 'hurt' ? 1 : 0;
+    }
+    return out;
+  }
+
+  /** The frame of men at or before t. */
+  _mframe(t) {
+    const times = this.mtimes;
+    let lo = 0, hi = times.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (times[mid] <= t + 1e-9) lo = mid + 1; else hi = mid; }
+    return Math.max(0, lo - 1);
+  }
+
+  /** The middle of the men of a squad who are up (all, if none is), at t: [x, y]. */
+  middle(id, t) {
+    const q = this.squads.get(id), men = (this._buf ||= {});
+    if (!q || !q.n) return q ? [q.start[0], q.start[1]] : [0, 0];
+    this.menAt(id, t, men);
+    let x = 0, y = 0, c = 0;
+    for (let pass = 0; pass < 2 && !c; pass++) {
+      for (let m = 0; m < q.n; m++) if (men.state[m] !== 2 || pass) { x += men.x[m]; y += men.y[m]; c += 1; }
+    }
+    return [x / c, y / c];
+  }
+
+  /** The crew of a machine is ducking at t, and by whose fire: {by}, or null. */
+  ducking(id, t) {
+    const u = this.units.get(id), i = u ? lastAt(u.ducks, t) : -1;
+    return i >= 0 && u.ducks[i].on ? u.ducks[i] : null;
+  }
+
   // ---- asking by time ------------------------------------------------------
 
   /** The frame at or before t. */
@@ -315,6 +519,14 @@ export class Replay {
   /** Where a machine is. `out` is filled and returned: {pos, rot, turret, gun, left, right, speed, steer}. */
   pose(id, t, out = { pos: [0, 0, 0], rot: [1, 0, 0, 0] }) {
     const u = this.units.get(id);
+    if (!u && this.squads.has(id)) {        // a squad is where its men are: the middle, on level 0
+      const [x, y] = this.middle(id, t);
+      out.pos[0] = x; out.pos[1] = y; out.pos[2] = 0; out.rot[0] = 1; out.rot[1] = out.rot[2] = out.rot[3] = 0;
+      out.turret = out.gun = out.left = out.right = out.steer = 0;
+      const here = this._buf, speed = here.n ? here.speed.reduce((a, b, k) => (k < here.n ? a + b : a), 0) / here.n : 0;
+      out.speed = speed;
+      return out;
+    }
     if (!u || !u.count) {
       const s = u ? u.start : [0, 0, 0, 1, 0, 0, 0, 0, 0];
       for (let k = 0; k < 3; k++) out.pos[k] = s[k];
@@ -354,13 +566,13 @@ export class Replay {
   }
 
   condition(id, t) {
-    const u = this.units.get(id);
+    const u = this.who(id);
     return u.states[Math.max(0, lastAt(u.states, t))];
   }
 
   /** The order in force: {t, round, order}, or null before the first one. */
   order(id, t) {
-    const u = this.units.get(id), i = lastAt(u.orders, t > 0 ? t - 1e-6 : 0);  // as in round()
+    const u = this.who(id), i = lastAt(u.orders, t > 0 ? t - 1e-6 : 0);  // as in round()
     return i < 0 ? null : u.orders[i];
   }
 
@@ -376,15 +588,20 @@ export class Replay {
   hillAt(t) {
     const h = this.hill[Math.max(0, lastAt(this.hill, t))];
     const stop = this.outcome ? Math.min(t, this.outcome.t) : t;
-    return { side: h.side, clock: h.side ? Math.max(0, stop - h.t) : 0 };
+    // A squad on the hill (`stopped`) holds the clock where it stands; it runs on from there when the next event says so.
+    return { side: h.side, clock: h.side ? h.clock + (h.stopped ? 0 : Math.max(0, stop - h.t)) : 0, stopped: h.side ? h.stopped : null };
   }
 
-  /** Machines still fighting on a side, and what they cost. */
+  /** Machines and squads still fighting on a side, and what they cost. */
   strength(side, t) {
     let count = 0, cost = 0;
     for (const id of this.sides[side].units) {
       if (this.condition(id, t).status !== 'fighting') continue;
       count += 1; cost += this.units.get(id).spec.cost || 0;
+    }
+    for (const id of this.sides[side].squads) {
+      if (this.condition(id, t).status !== 'fighting') continue;
+      count += 1; cost += this.squads.get(id).cost;
     }
     return { count, cost };
   }

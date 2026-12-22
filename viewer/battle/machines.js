@@ -631,8 +631,8 @@ export class Machine3D {
     this.root.visible = on; this.turret.visible = on;
   }
 
-  /** Show the machine at a time. `flown` places a turret that has been thrown off. */
-  update(t, pose, state, sinceShot, flown) {
+  /** Show the machine at a time. `flown` places a turret that has been thrown off; `ducking` is a crew under small arms fire. */
+  update(t, pose, state, sinceShot, flown, ducking = false) {
     this.root.position.set(...pose.pos);
     this.root.quaternion.set(pose.rot[1], pose.rot[2], pose.rot[3], pose.rot[0]);
     if (flown) {
@@ -673,6 +673,8 @@ export class Machine3D {
     for (const [seat, m] of this.crew) {
       const lost = state.crew[seat] === 'lost', box = this.spec.turret.inside[seat], [TL, TW] = this.turretHalf;
       m.visible = !flown && (lost || state.status === 'fighting');   // nobody is left when the mount goes up
+      const base = (m.userData.base ||= m.scale.x), low = ducking && !lost ? 0.6 : 1;        // a crew that ducks crouches behind the shield or the wall
+      m.scale.set(base, base, base * low);
       if (!this.spec.hull.fixed) {      // in an open turret: a lost man slumps down against the wall
         m.position.set(box[0] * TL - (lost ? 0.15 : 0), box[1] * TW, this.turretHalf[2] - (lost ? 1.45 : 1.1));
         m.rotation.set(0, lost ? -0.5 : state.crew[seat] === 'hurt' ? 0.3 : 0.05, 0);

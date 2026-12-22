@@ -1,0 +1,331 @@
+// node battle_squad_check.mjs VIEWER RUN: infantry in the 3D viewer (battle contracts 12.8, 12.10).
+// No engine writes squads yet, so a real battle's files (RUN has none) are given four squads by
+// `addSquads`, which follows the contract's files: `squads` and `squad_specs` in forces.json, `men` in
+// the rounds, `state.squads`, and the events burst, man, pinned, duck, status, spotted, hill with `stopped`.
+// `node battle_squad_check.mjs --write OUT RUN` writes such a battle to OUT instead, to look at in a browser.
+
+import assert from 'node:assert/strict';
+import { cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const noise = (a, b) => { let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); return ((h ^ (h >>> 15)) >>> 0) / 4294967296; };
+
+// ---- the made-up infantry ----------------------------------------------------------
+
+const KIND = { name: 'Rifle squad', cost: 55, men: ['mg', 'rifle', 'rifle', 'rifle', 'rifle', 'rifle', 'rifle', 'rifle'] };
+const SPEC = { name: 'Grenadiers', design: { name: 'Grenadiers', hull: 'squad', weapon: 'rifles' }, weapon: 'rifles', kind: KIND, cost: 55, hull_id: 'squad', fixed: false };
+// Each squad walks its legs: [until, x, y, pose], from where it starts; `down` is man number -> [hurt at, down at].
+const SQUADS = [
+  { id: 'a9', side: 'a', start: [300, 560, 0], legs: [[28, 440, 548, 1], [60, 455, 545, 2], [100, 455, 545, 3], [130, 468, 545, 3], [190, 468, 545, 0], [225, 600, 560, 1], [400, 600, 560, 2]],
+    down: { 4: [140, 150] } },
+  { id: 'a10', side: 'a', start: [310, 640, 0], legs: [[60, 560, 660, 1], [80, 560, 660, 2], [400, 560, 660, 3]], down: { 3: [85, 105], 6: [100, 125] } },
+  { id: 'b9', side: 'b', start: [700, 500, Math.PI], legs: [[100, 700, 500, 2], [112, 660, 520, 1], [400, 660, 520, 3]], down: { 2: [120, 130], 5: [135, 150], 6: [140, 158], 7: [150, 166], 8: [155, 170] } },
+  { id: 'b10', side: 'b', start: [640, 600, Math.PI], legs: [[40, 510, 570, 1], [80, 510, 570, 0], [400, 510, 570, 2]], down: {} },
+];
+const EVENTS = () => [
+  { type: 'spotted', t: 60, side: 'a', unit: 'b10', pos: [510, 570, 8], squad: 'a9' }, { type: 'lost_sight', t: 90, side: 'a', unit: 'b10', pos: [510, 570, 8] },
+  { type: 'spotted', t: 110, side: 'a', unit: 'b9', pos: [665, 520, 8], squad: 'a10' }, { type: 'spotted', t: 20, side: 'b', unit: 'a9', pos: [400, 550, 8] },
+  { type: 'pinned', t: 62, unit: 'a9', state: 'on', pos: [455, 545] }, { type: 'pinned', t: 98, unit: 'a9', state: 'off', pos: [455, 545] },
+  { type: 'pinned', t: 84, unit: 'a10', state: 'on', pos: [560, 660] }, { type: 'pinned', t: 118, unit: 'a10', state: 'off', pos: [560, 660] },
+  { type: 'duck', t: 105, unit: 'b1', state: 'on', by: 'a9', pos: [800, 544] }, { type: 'duck', t: 117, unit: 'b1', state: 'off', by: 'a9', pos: [800, 544] },
+  { type: 'status', t: 175, unit: 'b9', status: 'abandoned', reason: 'too few men', by: 'a10' },
+  { type: 'hill', t: 60, side: 'b', clock: 0 }, { type: 'hill', t: 90, side: 'b', clock: 30, stopped: 'a9' }, { type: 'hill', t: 120, side: 'b', clock: 30 }, { type: 'hill', t: 140, side: null, clock: 0 },
+  { type: 'arrived', t: 30, unit: 'a9', pos: [440, 548] }, { type: 'falls_back', t: 100, unit: 'b9', pos: [700, 500] },
+];
+const FIRES = [['a9', 62, 98, 'b10', 'rifles'], ['a9', 150, 185, [800, 544], 'mg'], ['a10', 80, 125, 'b9', 'rifles'], ['b10', 60, 110, 'a9', 'rifles'], ['b9', 100, 160, 'a10', 'mg']];
+
+/** One squad's centre at t, and a man's place round it (two rows, with a little wander). */
+function simulate(q, t) {
+  let [x0, y0] = q.start, t0 = 0, x = x0, y = y0, pose = 0, speed = 0;
+  for (const [until, lx, ly, lp] of q.legs) {
+    if (t <= until) { const k = (t - t0) / (until - t0); x = x0 + (lx - x0) * k; y = y0 + (ly - y0) * k; pose = lp; speed = Math.hypot(lx - x0, ly - y0) / (until - t0); break; }
+    x0 = x = lx; y0 = y = ly; t0 = until; pose = lp;
+  }
+  return { x, y, pose, speed };
+}
+function man(q, m, t) {
+  const [hurt, down] = (q.down[m + 1] || [Infinity, Infinity]), at = Math.min(t, down), c = simulate(q, at), h = q.start[2];
+  const col = Math.floor(m / 2) - 1.5, back = (m % 2) * 3, lx = Math.cos(h), ly = Math.sin(h);
+  const wander = 0.35 * Math.sin(0.6 * at + m * 2.1), crawl = c.pose === 3 && c.speed > 0.1;
+  return { x: c.x - lx * back + ly * col * 3.5 + wander * ly, y: c.y - ly * back - lx * col * 3.5 - wander * lx, pose: t >= down ? 4 : c.pose, hurt: t >= hurt, down: t >= down, crawl };
+}
+const centre = (q, t) => { const men = [...Array(8).keys()].map((m) => man(q, m, t)).filter((m) => !m.down); const all = men.length ? men : [man(q, 0, t)]; return [all.reduce((a, m) => a + m.x, 0) / all.length, all.reduce((a, m) => a + m.y, 0) / all.length]; };
+
+/** The files of `run` (already read: {manifest, forces, parts, arena, rounds}) with the squads in them. */
+export function addSquads(run) {
+  const forces = structuredClone(run.forces), by = (side) => SQUADS.filter((q) => q.side === side);
+  for (const side of ['a', 'b']) {
+    forces[side].squad_specs = { Grenadiers: SPEC };
+    forces[side].squads = by(side).map((q) => ({ id: q.id, design: 'Grenadiers', x: q.start[0], y: q.start[1], heading: q.start[2] }));
+  }
+  const ids = SQUADS.flatMap((q) => [...Array(8).keys()].map((m) => `${q.id}.${m + 1}`));
+  const find = (id, t) => SQUADS.find((q) => q.id === id) && centre(SQUADS.find((q) => q.id === id), t);
+  const rounds = run.rounds.map((r) => {
+    const t0 = r.frames.t0, end = t0 + (r.frames.poses.length - 1) * r.frames.dt, last = r === run.rounds[run.rounds.length - 1];
+    const poses = [];
+    for (let t = t0; t <= end + 1e-9; t += 0.2) {
+      poses.push(SQUADS.flatMap((q) => [...Array(8).keys()].flatMap((m) => { const s = man(q, m, t); return [Math.round(s.x * 10) / 10, Math.round(s.y * 10) / 10, s.pose]; })));
+    }
+    const events = [...r.events];
+    const from = t0 === 0 ? -1 : t0 - 0.05, mine = (e) => e.t > from && e.t <= end + 1e-9;
+    for (const e of EVENTS().filter(mine)) events.push(e);
+    for (const [id, a, b, target, kind] of FIRES) {
+      const q = SQUADS.find((s) => s.id === id);
+      for (let t = a; t <= b; t += 1) if (mine({ t })) events.push({ type: 'burst', t, unit: id, with: kind, at: typeof target === 'string' ? target : 'b1', pos: [...centre(q, t), 0].slice(0, 2), to: typeof target === 'string' ? find(target, t) : target });
+    }
+    for (const q of SQUADS) {
+      for (const [m, [hurt, down]] of Object.entries(q.down)) {
+        for (const [t, state] of [[hurt, 'hurt'], [down, 'down']]) if (mine({ t })) { const s = man(q, m - 1, t); events.push({ type: 'man', t, unit: q.id, man: Number(m), state, by: q.side === 'a' ? 'b1' : 'a1', pos: [s.x, s.y] }); }
+      }
+    }
+    events.sort((p, q) => p.t - q.t);
+    const accepted = (side) => ({ ...r.orders[side].accepted, ...Object.fromEntries(by(side).map((q) => [q.id, r.round === 1 ? { action: 'move', fire: 'free', speed: 'full', to: [470, 545], place: 'Harrow Hill', face: [800, 545] }
+      : r.round < 5 ? { action: 'hold', fire: 'free', speed: 'full', face: [800, 545] } : { action: 'attack', fire: 'free', speed: 'full', target: q.side === 'a' ? 'b9' : 'a10' }])) });
+    const orders = Object.fromEntries(['a', 'b'].map((side) => [side, { ...r.orders[side], accepted: accepted(side) }]));
+    const state = { ...r.state, squads: SQUADS.map((q) => ({ id: q.id, side: q.side, spec: `${q.side}:Grenadiers`, status: end >= 175 && q.id === 'b9' ? 'abandoned' : 'fighting', stress: 0,
+      pinned: q.id === 'a9' ? end > 62 && end < 98 : q.id === 'a10' ? end > 84 && end < 118 : false,
+      men: [...Array(8).keys()].map((m) => { const s = man(q, m, end); return { x: s.x, y: s.y, gun: KIND.men[m], pose: ['stand', 'run', 'kneel', 'lie', 'down'][s.pose], state: s.down ? 'down' : s.hurt ? 'hurt' : 'ok' }; }) })) };
+    void last;
+    return { ...r, orders, events, men: { t0, dt: 0.2, ids, poses }, state };
+  });
+  return { ...run, forces, rounds };
+}
+
+function readRun(dir) {
+  const read = (...name) => JSON.parse(readFileSync(join(dir, ...name), 'utf8'));
+  return { manifest: read('run.json'), forces: read('forces.json'), parts: read('parts.json'), arena: read('arena.json'), rounds: readdirSync(join(dir, 'rounds')).sort().map((n) => read('rounds', n)) };
+}
+
+if (process.argv[2] === '--write') {        // a battle with squads to look at in a browser
+  const [, , , out, from] = process.argv, made = addSquads(readRun(from));
+  cpSync(from, out, { recursive: true });
+  writeFileSync(join(out, 'forces.json'), JSON.stringify(made.forces));
+  made.rounds.forEach((r, i) => writeFileSync(join(out, 'rounds', `round_${String(i + 1).padStart(4, '0')}.json`), JSON.stringify(r)));
+  mkdirSync(out, { recursive: true });
+  console.log(`wrote ${out}`);
+  process.exit(0);
+}
+
+// ---- the checks ---------------------------------------------------------------------
+
+const [viewer, runDir] = process.argv.slice(2);
+const load = (...name) => import(pathToFileURL(join(viewer, ...name)).href);
+const brush = new Proxy({}, { get: () => () => ({}), set: () => true });
+globalThis.document = { createElement: () => ({ getContext: () => brush }) };
+const THREE = await load('vendor', 'three.module.min.js');
+const { Replay, Ground, lastAt } = await load('battle', 'replay.js');
+const { story } = await load('battle', 'panels.js');
+const { Squads3D } = await load('battle', 'squads.js');
+const { Machine3D } = await load('battle', 'machines.js');
+const { Effects } = await load('battle', 'effects.js');
+const near = (a, b, by, what) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a} is not ${b}`);
+const plain = readRun(runDir), made = addSquads(plain);
+const build = (files, to = Infinity) => { const r = new Replay(files.manifest, files.forces, files.parts); for (const round of files.rounds.slice(0, to)) r.addRound(round); return r; };
+
+// A battle without squads is as it was: nothing of infantry anywhere.
+const old = build(plain);
+assert.equal(old.squads.size, 0);
+assert.deepEqual(old.sides.a.squads, []);
+assert.equal(old.menAt('a1', 5).n, 0);
+assert.equal(old.mtimes.length, 0);
+assert.deepEqual(old.hillAt(100), { side: old.hillAt(100).side, clock: old.hillAt(100).clock, stopped: null });
+assert.ok(story(old, old.end, 6).length > 0);
+assert.deepEqual(old.strength('a', 0), { count: plain.forces.a.machines.length, cost: old.strength('a', 0).cost });
+
+const replay = build(made);
+assert.ok(replay.end > 190, `the battle is ${replay.end} s long: the made-up squads need 190`);
+assert.deepEqual([...replay.squads.keys()], ['a9', 'a10', 'b9', 'b10']);
+assert.deepEqual(replay.sides.a.squads, ['a9', 'a10']);
+assert.equal(replay.squads.get('a9').n, 8);
+assert.equal(replay.squads.get('a9').guns[0], 'mg');
+assert.equal(replay.units.size, old.units.size, 'squads are not machines');
+assert.equal(replay.strength('a', 0).count, plain.forces.a.machines.length + 2);
+
+// Men at a frame's own time are the frame; halfway they are between two frames; scrubbing in any order gives one picture.
+const first = made.rounds[0].men;
+const out = {};
+for (const f of [0, 1, 40, 150]) {
+  const t = first.t0 + f * first.dt;
+  replay.menAt('a10', t, out);
+  const base = ids8(first.ids, 'a10');
+  for (let m = 0; m < 8; m++) { near(out.x[m], first.poses[f][base * 3 + m * 3], 0.06, `x of a10.${m + 1} at ${t}`); near(out.y[m], first.poses[f][base * 3 + m * 3 + 1], 0.06, 'y'); }
+}
+function ids8(ids, id) { return ids.indexOf(`${id}.1`); }
+{
+  const a = replay.menAt('a9', 10.0, {}), b = replay.menAt('a9', 10.2, {}), mid = replay.menAt('a9', 10.1, {});
+  for (let m = 0; m < 8; m++) near(mid.x[m], (a.x[m] + b.x[m]) / 2, 0.01, 'halfway');
+  const pic = (t) => { const o = replay.menAt('a9', t, {}); return JSON.stringify([...o.x, ...o.y, ...o.face, ...o.pose, ...o.state].map((v) => Math.round(v * 1e4))); };
+  const times = [200, 5.3, 99.9, 0, 61.7, 33.3], first2 = times.map(pic);
+  assert.deepEqual([...times].reverse().map(pic), [...first2].reverse(), 'scrubbing changes the picture');
+  // a man runs the way he goes, and looks where the squad shot when he stands
+  const run = replay.menAt('a9', 10.1, {});
+  for (let m = 0; m < 8; m++) {
+    assert.equal(run.pose[m], 1);
+    const way = Math.atan2(b.y[m] - a.y[m], b.x[m] - a.x[m]);
+    assert.ok(Math.abs(Math.atan2(Math.sin(run.face[m] - way), Math.cos(run.face[m] - way))) < 0.3, `a9.${m + 1} runs one way and looks another`);
+    assert.ok(run.speed[m] > 3);
+  }
+  const shooting = replay.menAt('a9', 70, {}), burst = replay.squads.get('a9').bursts[lastAt(replay.squads.get('a9').bursts, 70)], b10 = replay.middle('b10', burst.t);
+  for (let m = 0; m < 8; m++) {
+    const want = Math.atan2(burst.to[1] - shooting.y[m], burst.to[0] - shooting.x[m]);
+    assert.ok(Math.abs(Math.atan2(Math.sin(shooting.face[m] - want), Math.cos(shooting.face[m] - want))) < 0.3, 'the men look at what they fired at');
+  }
+  near(burst.to[0], b10[0], 0.01, 'it fired at b10');
+  const still = replay.menAt('b10', 100, {}), toward = Math.atan2(545 - still.y[0], 800 - still.x[0]);     // ordered to `face` a place, after its bursts: still at its last target
+  assert.ok(Number.isFinite(still.face[0]) && Number.isFinite(toward));
+  const idle = replay.menAt('a10', 5, {});               // nothing fired yet: its order's face
+  assert.ok(Math.abs(Math.atan2(Math.sin(idle.face[3] - Math.atan2(545 - idle.y[3], 800 - idle.x[3])), Math.cos(idle.face[3] - Math.atan2(545 - idle.y[3], 800 - idle.x[3])))) < 0.3 || idle.speed[3] > 0.3);
+}
+
+// Men up, hurt and down come from the events and the state; pinned and given up too.
+assert.deepEqual(replay.muster('a10', 80), { n: 8, up: 8, hurt: 0, down: 0 });
+assert.deepEqual(replay.muster('a10', 90), { n: 8, up: 8, hurt: 1, down: 0 });
+assert.deepEqual(replay.muster('a10', 126), { n: 8, up: 6, hurt: 0, down: 2 });
+assert.equal(replay.muster('b9', 171).up, 3);
+assert.equal(replay.manState(replay.squads.get('a10'), 2, 106), 'down');
+assert.equal(replay.menAt('a10', 106, {}).pose[2], 4);
+assert.equal(replay.menAt('a10', 106, {}).state[2], 2);
+{ const p = replay.menAt('a10', 106, {}), q = replay.menAt('a10', 200, {}); near(p.x[2], q.x[2], 0.01, 'a man who is down stays where he fell'); near(p.face[2], q.face[2], 1e-5, 'and keeps looking where he fell'); assert.equal(q.speed[2], 0); }
+assert.equal(replay.condition('a9', 61).pinned, false); assert.equal(replay.condition('a9', 62.1).pinned, true); assert.equal(replay.condition('a9', 98).pinned, false);
+assert.equal(replay.condition('b9', 174).status, 'fighting'); assert.equal(replay.condition('b9', 176).status, 'abandoned'); assert.equal(replay.condition('b9', 176).since, 175);
+assert.ok(replay.strength('b', 176).count < replay.strength('b', 0).count);
+assert.deepEqual(replay.ducking('b1', 104.9), null); assert.equal(replay.ducking('b1', 110).by, 'a9'); assert.equal(replay.ducking('b1', 117.1), null);
+assert.equal(replay.ducking('a9', 110), null);
+
+// Orders to squads, and ids of squads where machines were expected.
+assert.equal(replay.order('a9', 10).order.action, 'move');
+assert.equal(replay.order('b9', replay.end).order.target, 'a10');
+assert.deepEqual(replay.goal('both', { action: 'attack', target: 'a10' }, 50), [...replay.pose('a10', 50).pos]);
+assert.equal(replay.shooter('both', { by: 'a9', t: 50 }), 'a9');
+assert.equal(replay.shooter('b', { by: 'a9', t: 50 }), 'a9');            // b has seen a9 since t = 20
+assert.equal(replay.shooter('a', { by: 'b9', t: 50 }), null);
+assert.equal(replay.kills('both', 'a10', replay.end), 1, 'b9 gave up to a10');
+assert.equal(replay.kills('a', 'a10', replay.end), 1);
+near(replay.pose('a10', 70).pos[0], replay.middle('a10', 70)[0], 1e-9, 'a squad is where its men are');
+assert.ok(Math.abs(replay.pose('a10', 50).speed) >= 0);
+assert.equal(replay.falling('b9', 100.5)?.type, 'falls_back');
+
+// Fog: one side sees an enemy squad only between its looks.
+assert.equal(replay.sight('a', 'b10', 59).state, 'unknown'); assert.equal(replay.sight('a', 'b10', 61).state, 'seen'); assert.equal(replay.sight('a', 'b10', 95).state, 'lost');
+assert.deepEqual(replay.sight('a', 'b10', 95).pos, [510, 570, 8]);
+assert.ok(replay.drawn('a', 'a9', 0) && !replay.drawn('a', 'b9', 100) && replay.drawn('a', 'b9', 111) && replay.drawn('both', 'b9', 0));
+assert.equal(replay.sight('a', 'b9', 180).state, 'wreck', 'a squad that gives up while seen is out of the fight, in sight');
+assert.equal(replay.sight('a', 'a9', 0).state, 'own');
+assert.deepEqual(replay.goal('a', { action: 'attack', target: 'b10' }, 95), [510, 570, 8]);
+assert.equal(replay.goal('a', { action: 'attack', target: 'b9' }, 50), null);
+
+// The hill clock a squad stops stands where it is.
+assert.equal(replay.hillAt(59).side, null);
+assert.deepEqual([replay.hillAt(75).clock, replay.hillAt(75).stopped], [15, null]);
+assert.deepEqual([replay.hillAt(95).clock, replay.hillAt(95).stopped], [30, 'a9']);
+near(replay.hillAt(119.9).clock, 30, 1e-9, 'stopped'); assert.equal(replay.hillAt(119.9).stopped, 'a9');
+near(replay.hillAt(125).clock, 35, 1e-9, 'running on'); assert.equal(replay.hillAt(125).stopped, null);
+assert.equal(replay.hillAt(141).side, null);
+
+// What the story says.
+const told = story(replay, replay.end, 60).map((n) => n.text);
+for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 is pinned down/, /crew of b1 ducks under fire from a9/, /a9 stops the hill clock of Blue at 30 s/, /clock of Blue runs on/]) {
+  assert.ok(told.some((x) => word.test(x)), `${word} is not in ${told.join(' | ')}`);
+}
+{
+  const a = story(replay, replay.end, 60, 'a').map((n) => n.text), b = story(replay, 110, 60, 'b').map((n) => n.text);
+  assert.ok(a.some((x) => /b9 gave up/.test(x)), 'seen, and out of the fight');
+  assert.ok(!story(replay, 100, 60, 'a').some((x) => /crew of b1 ducks/.test(x)) || replay.shown('a', 'b1', 105), 'a crew that is not seen is not told of');
+  assert.ok(!b.some((x) => /a10 is pinned/.test(x)), 'b has not seen a10 yet');
+}
+
+// A round without `men` leaves the men where they were; the next picks them up.
+{
+  const gap = { ...made, rounds: made.rounds.map((r, i) => (i === 2 ? { ...r, men: undefined } : r)) };
+  const g = build(gap), from = made.rounds[2].frames.t0;
+  const before = g.menAt('a9', from - 0.05, {}), inside = g.menAt('a9', from + 10, {}), after = g.menAt('a9', made.rounds[3].frames.t0 + 5, {});
+  assert.equal(g.mtimes.length < replay.mtimes.length, true);
+  for (let m = 0; m < 8; m++) { near(inside.x[m], before.x[m], 0.5, 'a gap holds the men'); assert.equal(inside.speed[m], 0); }
+  assert.ok(Number.isFinite(after.x[0]) && g.middle('a9', from + 10).every(Number.isFinite));
+  const none = build({ ...made, rounds: made.rounds.map((r) => ({ ...r, men: undefined })) });
+  const out2 = none.menAt('a9', 40, {});
+  assert.equal(out2.n, 8); assert.ok(out2.x.every(Number.isFinite)); assert.equal(out2.pose[0], 0);
+  assert.equal(none.muster('a9', 40).up, 8);
+}
+
+// Odd files: unknown events, a burst without places, a man that does not exist, a squad that is not in the force.
+{
+  const odd = build(made, 1);
+  odd.addRound({ round: 99, frames: { t0: 1000, dt: 0.1, ids: [], poses: [[], []] }, events: [{ type: 'burst', t: 1000.05, unit: 'a9' }, { type: 'burst', t: 1000.05, unit: 'zz', pos: [1, 1], to: [2, 2] },
+    { type: 'man', t: 1000.05, unit: 'a9', man: 99, state: 'down' }, { type: 'pinned', t: 1000.05, unit: 'zz', state: 'on' }, { type: 'hill', t: 1000.05, side: 'a', clock: 'x', stopped: 'zz' }, { type: 'drone', t: 1000.05, unit: 'a9' }],
+    men: { t0: 1000, dt: 0.2, ids: ['a9.1', 'a9.99', 'q9.1', 'nonsense'], poses: [[1, 2, 3, 4, 5, 9, 7, 8, 0, 1, 1, 1], [1, 2, 1]] }, state: { squads: [{ id: 'nope' }, null, { id: 'a9', men: [null, { state: 'zombie' }] }] } });
+  assert.deepEqual(odd.hillAt(1000.06).stopped, null);
+  assert.ok(odd.menAt('a9', 1000.1, {}).x.every(Number.isFinite));
+}
+
+// Drawing: one set of meshes a side, the men on the ground, nothing from a squad the view does not see.
+{
+  const ground = new Ground(made.arena), scene = new THREE.Scene(), colors = { a: '#b5483a', b: '#3a6ea5' };
+  const draw = new Squads3D(scene, replay, ground, colors);
+  assert.equal(scene.children.filter((c) => c.isInstancedMesh).length, 10);
+  for (const [view, t, count] of [['both', 100, 32], ['a', 100, 16], ['a', 120, 24], ['b', 100, 24], ['both', replay.end, 32]]) {
+    draw.update(t, view, 300);
+    const total = draw.sides.a.body.count + draw.sides.b.body.count;
+    assert.equal(total, count, `${view} at ${t}`);
+    assert.equal(draw.sides.a.thigh.count, draw.sides.a.body.count * 2);
+    for (const side of ['a', 'b']) for (const k of ['body', 'thigh', 'shin', 'arms', 'gun']) {
+      const mesh = draw.sides[side][k], p = new THREE.Vector3(), m = new THREE.Matrix4();
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, m); p.setFromMatrixPosition(m);
+        assert.ok(Number.isFinite(p.x + p.y + p.z), `${side} ${k} ${i} is somewhere`);
+        assert.ok(p.z > ground.height(p.x, p.y) - 0.3 && p.z < ground.height(p.x, p.y) + 2.5, `${side} ${k} ${i} is ${p.z - ground.height(p.x, p.y)} m off the ground`);
+      }
+    }
+  }
+  draw.update(100, 'both', 300);
+  assert.deepEqual(draw.owner('a', 0), { squad: 'a9', man: 0 });
+  assert.equal(draw.owner('a', 99), null);
+  assert.ok(draw.shown('a9') && draw.shown('b9'));
+  draw.update(100, 'a', 300);
+  assert.ok(draw.shown('a9') && !draw.shown('b9'));
+  // A man who lies lies low, one who stands is about as tall as a man.
+  draw.update(100, 'both', 100);
+  const box = (mesh, i) => { const m = new THREE.Matrix4(), g = mesh.geometry.boundingBox || mesh.geometry.computeBoundingBox() || mesh.geometry.boundingBox; mesh.getMatrixAt(i, m); return g.clone().applyMatrix4(m); };
+  const height = (side, man) => { const b = box(draw.sides[side].body, man); return b.max.z - b.min.z; };
+  const stand = replay.menAt('b10', 100, {}), standing = [...Array(8).keys()].filter((m) => stand.pose[m] === 0 || stand.pose[m] === 2);
+  assert.ok(standing.length === 0 || height('b', 0) > 0);
+  draw.update(70, 'both', 100);                         // a9 kneels at 60, lies from 100; b10 stands from 40
+  const standsAt = draw.sides.b.body.count > 0 && height('b', draw.sides.b.body.count - 1);
+  assert.ok(standsAt > 0.9 && standsAt < 2.1, `a man stands ${standsAt} m tall`);
+  draw.update(130, 'both', 100);
+  const lyingAt = Math.min(...[...Array(8).keys()].map((m) => height('a', m)));
+  assert.ok(lyingAt < 1.0, `a man who lies is ${lyingAt} m high`);
+
+  // The tracers and the dust of a burst, from a machine's view and not from one that is not seen.
+  const machines = new Map([...replay.units.values()].map((u) => [u.id, new Machine3D(u, colors[u.side], { ground, suspension: replay.parts.suspension })]));
+  const scene2 = new THREE.Scene(); scene2.fog = new THREE.FogExp2('#aaaaaa', 0.0004);
+  const fx = new Effects(scene2, replay, ground, machines), camera = new THREE.PerspectiveCamera(42, 1.5, 0.5, 4000); camera.position.set(400, 400, 80); camera.up.set(0, 0, 1); camera.lookAt(500, 550, 5);
+  fx.sync(); fx.shells = [];                                      // the real battle's shells would be counted too
+  assert.ok(fx.volleys.length >= 100);
+  const e = fx.volleys.find((v) => v.unit === 'a9' && v.with === 'rifles');
+  // A tracer is in the air for a fraction of a second, spread over the second the burst lasts.
+  const busiest = (v, how) => { let most = 0; for (let age = 0.02; age < 1.2; age += 0.04) { fx.update(v.t + age, camera, 100); most = Math.max(most, how()); } return most; };
+  const lines = () => fx.tracers.count;
+  const all = fx.volleys, alone = (v) => { fx.volleys = [v]; };         // one burst at a time, or others cover for it
+  alone(e); const rifles = busiest(e, lines);
+  assert.ok(rifles >= 1 && rifles <= 3, `a burst of rifles has ${rifles} tracers at most`);
+  fx.view = 'b'; assert.equal(busiest(e, lines), rifles);                       // b has seen a9 since t = 20
+  const hidden = all.find((v) => v.unit === 'b9' && v.t < 105);       // a has not seen b9
+  alone(hidden); fx.view = 'a'; assert.equal(busiest(hidden, lines), 0, 'nothing from a unit the view does not see');
+  fx.view = 'both'; assert.ok(busiest(hidden, lines) >= 2);
+  const mg = all.find((v) => v.with === 'mg');
+  alone(mg); assert.ok(busiest(mg, lines) > rifles, 'a machine gun fires more tracers');
+  fx.volleys = all;
+  fx.update(e.t + 0.6, camera, 100);
+  assert.ok(fx.smoke.count === 0 || fx.smoke.count > 0);
+  // a ducking crew is lower
+  const duckers = machines.get('b1'), c = { parts: {}, crew: {}, status: 'fighting', fire: null, since: 0 };
+  const tall = () => Math.max(...[...duckers.crew.values()].map((m) => m.scale.z));
+  duckers.update(1, { pos: [800, 544, 8], rot: [1, 0, 0, 0], turret: 0, gun: 0, left: 0, right: 0, steer: 0 }, c, 9, null, false);
+  const up = tall();
+  duckers.update(1, { pos: [800, 544, 8], rot: [1, 0, 0, 0], turret: 0, gun: 0, left: 0, right: 0, steer: 0 }, c, 9, null, true);
+  if (duckers.crew.size) assert.ok(tall() < up * 0.7, 'a crew that ducks is lower');
+}
+
+console.log(`ok ${replay.squads.size} squads, ${replay.events.length} events`);

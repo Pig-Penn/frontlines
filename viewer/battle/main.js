@@ -7,6 +7,7 @@ import { BattleStore } from './data.js';
 import { Ground, clock, lastAt } from './replay.js';
 import { Field } from './field.js';
 import { Machine3D } from './machines.js';
+import { Squads3D } from './squads.js';
 import { Effects } from './effects.js';
 import { Camera } from './camera.js';
 import { Ribbon } from './shapes.js';
@@ -53,6 +54,8 @@ class Battle {
       // Until a frame is loaded, a machine stands on the ground where its force put it.
       u.start[2] = this.ground.height(u.start[0], u.start[1]) + (u.spec.hull.fixed ? 0.25 : u.spec.hull.height / 2 - u.spec.hull.hull_up + u.spec.hull.clearance);
     }
+    this.squadView = new Squads3D(this.scene, this.replay, this.ground, this.colors);
+    for (const id of this.replay.squads.keys()) this.poses.set(id, { pos: [0, 0, 0], rot: [1, 0, 0, 0] });
     this.effects = new Effects(this.scene, this.replay, this.ground, this.machines);
     this.effects.view = this.field.view = this.view;
     this.ring = new Ribbon(49, '#e8c987', 0.95); this.line = new Ribbon(60, '#e8c987', 0.55);
@@ -83,7 +86,7 @@ class Battle {
       close: () => this.select(null), follow: () => this.toggleFollow(), jump: (t) => { this.seek(t); if (this.selected) this.visit(this.selected); } });
     const labels = clear($('labels'));
     this.tags = new Map();
-    for (const u of replay.units.values()) {
+    for (const u of [...replay.units.values(), ...replay.squads.values()]) {
       const word = h('i'), tag = h('button', { type: 'button', class: 'tag', tabindex: '-1', style: { '--nc': this.colors[u.side] }, onclick: () => this.select(u.id) }, word, h('b', null, u.id));
       labels.appendChild(tag); this.tags.set(u.id, { tag, word });
     }
@@ -108,7 +111,7 @@ class Battle {
     $('names').onchange = blur((e) => { this.names = e.target.checked; });
     $('slider').addEventListener('input', (e) => this.seek(Number(e.target.value)));
     this.camera.onLetGo = () => this.paperNow();
-    this.camera.onClick = (e) => this.select(this._pick(e));
+    this.camera.onClick = (e) => { const id = this._pick(e); if (id && this.replay.squads.has(id)) this.visit(id); else this.select(id); };       // a click on a man follows his squad
     window.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || (e.target && /^(SELECT|TEXTAREA)$/.test(e.target.tagName))) return;
       if (e.target && e.target.type === 'radio' && /^Arrow/.test(e.key)) return;          // the view's own keys
@@ -128,6 +131,8 @@ class Battle {
     const box = this.renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2((e.clientX - box.left) / box.width * 2 - 1, 1 - (e.clientY - box.top) / box.height * 2), this.camera.view);
     const hit = ray.intersectObjects([...this.machines.values()].filter((m) => m.shown).map((m) => m.handle), false)[0];
+    const man = ray.intersectObjects(['a', 'b'].map((side) => this.squadView.sides[side].body), false)[0];       // a man of a squad
+    if (man && (!hit || man.distance < hit.distance)) { const o = this.squadView.owner(man.object === this.squadView.sides.a.body ? 'a' : 'b', man.instanceId); if (o) return o.squad; }
     return hit ? hit.object.userData.unit : null;
   }
 
@@ -137,7 +142,7 @@ class Battle {
 
   /** Whether this view knows of a machine at all: an enemy not seen yet is no one's to select. */
   knows(id) {
-    const u = this.replay.units.get(id);
+    const u = this.replay.who(id);
     return !!u && (this.view === 'both' || u.side === this.view || this.replay.over(this.t) || this.replay.sight(this.view, id, this.t).state !== 'unknown');
   }
 
@@ -237,10 +242,10 @@ class Battle {
     for (const r of replay.rounds) if (r.t > 0) line(r.t, 0, 20, 'rd');
     for (const e of replay.events) {
       if (e.type === 'shot' && replay.shown(view, e.unit, e.t)) line(e.t, 13, 20, 'sh');
-      else if (e.type === 'status' && replay.units.has(e.unit) && (!one || replay.units.get(e.unit).side === view)) line(e.t, 2, 18, 'kl', this.colors[replay.units.get(e.unit).side]);
+      else if (e.type === 'status' && replay.who(e.unit) && (!one || replay.who(e.unit).side === view)) line(e.t, 2, 18, 'kl', this.colors[replay.who(e.unit).side]);
     }
     if (one) {       // an enemy is out when it is known to be, which may be after it was
-      for (const u of replay.units.values()) {
+      for (const u of [...replay.units.values(), ...replay.squads.values()]) {
         const k = u.side === view ? null : replay.sight(view, u.id, Infinity);
         if (k && k.state === 'wreck') line(k.since, 2, 18, 'kl', this.colors[u.side]);
       }
@@ -281,9 +286,11 @@ class Battle {
     for (const [id, m] of this.machines) {
       const pose = replay.pose(id, t, this.poses.get(id)), u = replay.units.get(id), shot = u.shots[lastAt(u.shots, t)];
       m.show(replay.drawn(this.view, id, t));
-      if (m.shown) m.update(t, pose, replay.condition(id, t), shot ? t - shot.t : 99, this.effects.flight(id, t));
+      if (m.shown) m.update(t, pose, replay.condition(id, t), shot ? t - shot.t : 99, this.effects.flight(id, t), !!replay.ducking(id, t));
     }
-    if (camera.follow && !this.machines.get(camera.follow).shown) camera.follow = null;       // out of sight: no following
+    this.squadView.update(t, this.view, camera.distance);
+    if (camera.follow && !this._drawn(camera.follow)) camera.follow = null;       // out of sight: no following
+    if (camera.follow && replay.squads.has(camera.follow)) { const p = replay.pose(camera.follow, t, this.poses.get(camera.follow)).pos; p[2] = this.ground.height(p[0], p[1]); }
     camera.update(dt, camera.follow ? this.poses.get(camera.follow).pos : null);
     this.field.aim(camera.target, camera.distance);
     this.field.update(t, replay);
@@ -293,12 +300,24 @@ class Battle {
     this._tags();
   }
 
-  /** The ring round the selected machine and the line to where its order sends it. */
+  /** Whether a machine or a squad is drawn in the last picture. */
+  _drawn(id) { const m = this.machines.get(id); return m ? m.shown : this.squadView.shown(id); }
+
+  /** The ring round the selected machine or squad and the line to where its order sends it. */
   _pointers() {
     const { selected: id, ring, line } = this;
-    ring.mesh.visible = !!id && this.machines.get(id).shown; line.mesh.visible = false;
+    ring.mesh.visible = !!id && this._drawn(id); line.mesh.visible = false;
     if (!ring.mesh.visible) return;
-    const { pos } = this.poses.get(id), u = this.replay.units.get(id), wide = clamp(this.camera.distance * 0.004, 0.1, 3), r = u.spec.hull.length * 0.5 + 1.3 + wide;
+    const u = this.replay.who(id), wide = clamp(this.camera.distance * 0.004, 0.1, 3);
+    let r;
+    if (u.squad) {              // round the men, who are spread out
+      const pose = this.replay.pose(id, this.t, this.poses.get(id)), men = this.replay.menAt(id, this.t, this.squadMen ||= {});
+      pose.pos[2] = this.ground.height(pose.pos[0], pose.pos[1]);
+      r = 3;
+      for (let m = 0; m < men.n; m++) r = Math.max(r, Math.hypot(men.x[m] - pose.pos[0], men.y[m] - pose.pos[1]) + 2);
+      r += wide;
+    } else r = u.spec.hull.length * 0.5 + 1.3 + wide;
+    const { pos } = this.poses.get(id);
     const over = (x, y) => [x, y, this.ground.height(x, y) + 0.15];
     ring.lay((i) => { const a = i / 48 * Math.PI * 2; return over(pos[0] + r * Math.cos(a), pos[1] + r * Math.sin(a)); }, wide, true);
     const given = this.replay.order(id, this.t), order = given && given.order;
@@ -323,7 +342,7 @@ class Battle {
     };
     const v = new THREE.Vector3();
     for (const [id, { tag, word }] of this.tags) {
-      if (!this.machines.get(id).shown) {        // not in sight: a lost enemy is a marker where it was last seen, any other is nothing
+      if (!this._drawn(id)) {        // not in sight: a lost enemy is a marker where it was last seen, any other is nothing
         const k = this.replay.sight(this.view, id, this.t);
         if (k.state !== 'lost' || !k.pos) { tag.hidden = true; continue; }
         place(tag, v.set(k.pos[0], k.pos[1], k.pos[2] + 2.7));
@@ -332,12 +351,14 @@ class Battle {
         put(word, `${Math.round(this.t - k.since)} s ago`); word.className = '';
         continue;
       }
-      const { pos } = this.poses.get(id), c = this.replay.condition(id, this.t), hit = hitWord(this.replay.units.get(id), this.t);
+      const squad = this.replay.squads.has(id), c = this.replay.condition(id, this.t), hit = squad ? null : hitWord(this.replay.units.get(id), this.t);
+      if (squad) { const p = this.replay.pose(id, this.t, this.poses.get(id)).pos; p[2] = this.ground.height(p[0], p[1]); }
+      const { pos } = this.poses.get(id);
       if (!this.names && !hit) { tag.hidden = true; continue; }
-      place(tag, v.set(pos[0], pos[1], pos[2] + 2.7));
+      place(tag, v.set(pos[0], pos[1], pos[2] + (squad ? 3 : 2.7)));
       const cls = `tag${c.status !== 'fighting' ? ' out' : ''}${c.fire !== null && c.status === 'fighting' ? ' fire' : ''}${id === this.selected ? ' on' : ''}`;
       if (tag.className !== cls) tag.className = cls;
-      put(word, hit ? hit.text : ''); if (hit) word.className = hit.result;
+      put(word, hit ? hit.text : squad && c.pinned && c.status === 'fighting' ? 'pinned' : ''); word.className = hit ? hit.result : '';
     }
     const far = this.names && this.camera.distance > 150;
     for (const { el, at } of this.places) if (far) place(el, at); else el.hidden = true;
@@ -363,7 +384,12 @@ class Battle {
     const hill = replay.hillAt(t), over = replay.outcome && t >= replay.outcome.t - 0.05;
     const need = (store.parts.end && store.parts.end.hill_s) || HILL_S;
     $('hillbox').hidden = !hill.side || over;
-    if (hill.side) { $('hillbox').style.setProperty('--nc', this.colors[hill.side]); put($('hillbox'), `${replay.sides[hill.side].name} holds the hill ${Math.floor(hill.clock)} of ${need} s`); }
+    if (hill.side) {
+      $('hillbox').style.setProperty('--nc', this.colors[hill.side]);
+      $('hillbox').classList.toggle('stopped', !!hill.stopped);
+      put($('hillbox'), hill.stopped ? `${replay.sides[hill.side].name}'s hill clock is stopped at ${Math.floor(hill.clock)} of ${need} s by ${hill.stopped}`
+        : `${replay.sides[hill.side].name} holds the hill ${Math.floor(hill.clock)} of ${need} s`);
+    }
     $('outcome').hidden = !over;
     const wait = t >= replay.end - 0.01 && !over;
     $('waiting').hidden = !(wait && (running || !store.complete));
@@ -412,7 +438,7 @@ async function main() {
     battle.placed = true;
     if (params.get('autoplay') === '1' || (live && wanted === null)) battle.playing = true;
     battle.seek(wanted ?? (live && replay.rounds.length ? replay.rounds[replay.rounds.length - 1].t : 0));
-    if (unit && replay.units.has(unit)) { battle.visit(unit); battle.draw(0); battle.camera.settle(); }
+    if (unit && replay.who(unit)) { battle.visit(unit); battle.draw(0); battle.camera.settle(); }
   };
   const load = async () => {
     if (store.loading) return;           // the last call is still at it

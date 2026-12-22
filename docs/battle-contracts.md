@@ -748,7 +748,7 @@ squads. A model may meet squads of a scripted enemy; its briefing then calls the
   It needs `squads.room` metres clear around it; steep ground up to `squads.move.route.steep` will do.
 - In `Force`: `squad_specs` and `squads` (`id`, `design`, `x`, `y`, `heading`). In
   `forces.json` a side has `squad_specs` (each `SquadSpec` as a table, its design included) only
-  if it designed a squad and `squads` only if it brings one; `designs`, `specs` and `machines` name machines only.
+  if it designed a squad and `squads` only if it brings one, both by the design's name as for machines; `designs`, `specs` and `machines` name machines only.
 
 ### 12.3 Men and moving (foot.py)
 
@@ -838,12 +838,12 @@ Only in battles with a squad:
 - A round has `men` beside `frames`: `{"t0", "dt": 0.2, "ids": ["a5.1", ...], "poses": [[...]]}`, per frame three numbers a man:
   x, y (0.1 m) and the index of his pose in `POSES` (0 stand, 1 run, 2 kneel, 3 lie, 4 down). Round 1 begins with t = 0.
   One lying who moves crawls. A height is the ground's.
-- `state.squads`: every `Squad`. In `state.known` an enemy squad has `men`.
+- `state.squads`: a list of every `Squad`, as its dataclass. In `state.known` an enemy squad has `men`.
 - **Events:**
 
 | Type | Keys |
 |---|---|
-| `burst` | `unit` (who fires), `with`: `rifles` or `mg`, `at` (the unit fired at), `pos`, `to`: from where to where, at most one a second for each unit |
+| `burst` | `unit` (who fires), `with`: `rifles` or `mg`, `at` (the unit fired at), `pos`, `to`: from a man who fires (the muzzle) to where it strikes, at most one a second for each unit |
 | `man` | `unit`, `man` (1 is the first), `state`: `hurt` or `down`, `by`, `pos` |
 | `pinned` | `unit`, `state`: `on` or `off`, `pos` |
 | `duck` | `unit` (a machine), `state`: `on` or `off`, `by`, `pos` |
@@ -851,7 +851,7 @@ Only in battles with a squad:
 - `status`, `spotted`, `lost_sight`, `arrived`, `stuck`, `falls_back` and `backs_off` may name a squad in `unit`; `by` may
   name one anywhere. `spotted` has a key `squad` when only squads see the enemy: the first of them.
 - `hill` has a key `stopped`, the id of a squad, when one stops the clock, and its `clock` is then what stands on
-  it. When the clock runs on there is another `hill` event with that `clock` and no `stopped`.
+  it; `side` is still whose clock it is. When the clock runs on there is another `hill` event with that `clock` and no `stopped`.
 - `known_events`: a side is told of the four new events of its own units, `by` as for a hit.
 
 ### 12.9 Python interfaces
