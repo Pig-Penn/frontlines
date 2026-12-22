@@ -95,6 +95,9 @@ most 16 rounds.
   rest of the force. Machines past the budget or the count are dropped from the
   end. If nothing valid is left, the side plays the catalog's
   `default_force`, with a rejection saying so.
+- A commander's build and orders pass through `json_safe` before they are
+  checked. At most 40 rejections are kept for a build or a round's orders, each
+  reason at most 400 characters; the last is always kept.
 
 ### 3.3 Mass and cost
 
@@ -151,7 +154,7 @@ A machine is one rigid body with a gun and turret that only aim.
   0 to 1. Each track's force is limited by engine power / speed, by the hull's
   `top_speed`, and by grip x load on its contacts. Tracks resist sliding
   sideways up to the same grip (one friction circle per contact). Rolling
-  resistance is the catalog's, multiplied inside woods.
+  resistance is the catalog's, multiplied inside woods (in full from 2 m/s; turning on the spot is not held back).
 - `steer` is positive to the left. `drive` asks for a share of the top speed
   (`reverse` of it backwards) and `steer` for a share of `turn_rate`. Steering
   has first call on grip and power, and a fast turn is limited to what the grip
@@ -271,7 +274,9 @@ A machine is one rigid body with a gun and turret that only aim.
   `to` and `face` as `[x, y]`, `place` (the name used) and `target`. A bad
   `face` is reported, but the order stands. `plan` is cut at 300 characters.
 - An attacker drives at `crew.attack_pace` of its top speed, ready to stop, and
-  goes for the flank of an enemy whose front is too thick.
+  goes for the flank of an enemy whose front is too thick. When the enemy goes
+  out of sight it drives on to where it was heading, then to the last place the
+  enemy was seen.
 
 ### 7.2 Driving
 
@@ -279,7 +284,7 @@ Routes come from A* over a 16 m grid, costing distance, slope, woods and
 houses, with wrecks and steep ground avoided. The driver steers for a point
 ahead on the route and slows for turns and rough ground. A machine that has
 wanted to move for 4 s without doing so backs off and plans again; after three
-tries it holds, with a `stuck` event.
+tries it holds until it gets a new order, with a `stuck` event.
 
 ### 7.3 Seeing
 

@@ -147,7 +147,7 @@ def test_chance():
 
 
 def test_ricochet_flies_on_and_misses_the_same_machine():
-    rng, bounced = random.Random(2), 0
+    rng, bounced, mirrored = random.Random(2), 0, 0
     for i in range(600):
         world = make_world("medium", ("light", "medium", "heavy")[i % 3])
         m = world.machines["b2"]
@@ -166,6 +166,13 @@ def test_ricochet_flies_on_and_misses_the_same_machine():
         shell = world.shells[0]
         assert shell.bounced and shell.by == "a1" and shell.id == impact.shell.id + 1
         assert maths.norm(shell.vel) == pytest.approx(0.4 * maths.norm(impact.vel))
+        frame = next(b for b in physics.boxes(world, m) if b[0] == box)[2]
+        sign = -1 if face == "rear" else 1
+        assert sign * maths.dot(shell.vel, frame[axis]) > 0     # away from the plate it struck
+        came = -maths.dot(maths.unit(impact.vel), frame[axis])
+        if face == "top" and came > 0.12:                       # no slope there: out as it came in
+            assert maths.dot(maths.unit(shell.vel), frame[axis]) == pytest.approx(came, abs=1e-6)
+            mirrored += 1
         end = maths.add(shell.pos, maths.scale(maths.unit(shell.vel), 30))
         found = physics.ray_boxes(world, shell.pos, end)
         assert found is None or found[1] != m.id
@@ -173,7 +180,7 @@ def test_ricochet_flies_on_and_misses_the_same_machine():
         again = strike(world, m, box, face, gun="20", path=path)
         again.shell.bounced = True
         assert "ricochet" not in results(damage.hit(world, again, rng)) and not world.shells
-    assert bounced > 200
+    assert bounced > 200 and mirrored > 20
 
 
 def test_overmatch_never_bounces():
@@ -387,6 +394,21 @@ def test_fire():
                 ends[m.status] += 1
                 break
     assert all(times > 5 for times in ends.values()), ends
+
+
+def test_who_hit_it_and_from_where():
+    world = make_world("medium", "medium")
+    m = world.machines["b2"]                                    # it faces east, away from a1
+    damage.hit(world, strike(world, m, "hull", "rear"), random.Random(1))
+    assert m.hit_by == "a1" and m.hit_from == pytest.approx([-1.0, 0.0, 0.0]) and m.hit_at == world.t
+
+
+def test_each_plate_has_its_own_slope():
+    for face, angle in (("front", 45), ("left", 10), ("right", 10), ("rear", 20), ("top", 0)):
+        world = make_world("medium", "medium")
+        shot = strike(world, world.machines["b2"], "hull", face, gun="20")
+        told = next(e for e in damage.hit(world, shot, random.Random(1)) if e["type"] == "hit")
+        assert told["angle"] == pytest.approx(angle, abs=0.2), face
 
 
 def test_a_fire_is_credited_to_who_hit_it():

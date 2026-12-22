@@ -182,19 +182,31 @@ gun, which are now ignored, and lists one design several times.
 **Balance and length of scripted battles** (2026-12-21, 504 battles, all nine
 pairings of the three scripted commanders):
 
-- Ends: destroyed 362, hill 108, stand-off 29, time 5. Sides 256 to 239, and
-  285 to 260 over 600 mirrored battles on arenas also played turned round.
-  Wins against the other two styles: ambusher 58%, steady 47%, hunter 42%.
+- Ends: destroyed 345, hill 122, stand-off 35, time 2. Sides 247 to 246, 11
+  draws. Wins against the other two styles: ambusher 60%, steady 50%, hunter 40%.
 - Half the battles are over by round 5. The fight itself is short with four or
   five tanks a side; softer damage hardly changed that (six settings tried).
   Starting further apart (zones 240 m deep, not 340) and seeing less far (500 m,
   not 750) moved the first shot from about 13 to 35 seconds and gives time to
   manoeuvre.
-- A tank takes about two penetrating hits. Hits that go through: 50 to 60%.
+- A tank takes about two penetrating hits. About half of all hits go through.
 - Fixed guns were too good at their first price (the ambusher won 79%), so they
   cost 45 more and are easier to see. Armour was nearly free, so it costs twice
   as much.
-- A battle takes 2.8 seconds to simulate, 8 at most.
+- A battle takes 3.8 seconds to simulate, 10 at most (eight at once).
+
+**The review of stage A** (2026-12-21) found ten faults; its fixes are in the
+numbers above. The main ones: the package did not load on Python 3.11, text or
+numbers no file can hold in a model's build stopped the battle or cost the whole
+force, and tanks could hardly turn round in a wood ("stuck" fell from 56 to 2 in
+60 battles with random forces). Of 28 deliberate breakages of the engine the
+tests now catch all but one, which was dead code and is gone. Left open:
+
+- A crew that is hit by someone it cannot see does nothing about it while its
+  order is to hold. Backing off would look better; to judge by eye in stage B.
+- Now and then a route begins with a needless step to the side (10 of 980).
+- Tanks that pass close by each other still twitch for a moment in 23 of 60
+  scripted battles (38 before the fix).
 
 ## 4. Checks
 

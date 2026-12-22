@@ -109,7 +109,7 @@ def report(run: Path, turns: bool, texts: bool) -> None:
         state = last["nations"][nid]
         print(f"  built: {dict(built)}; designs: {json.dumps(state.get('designs'))}")
         tech = {k: v["level"] for k, v in (state.get("tech") or {}).items()}
-        print(f"  at the end: {sum(r["owner"] == nid for r in last["regions"].values())} regions, "
+        print(f"  at the end: {sum(r['owner'] == nid for r in last['regions'].values())} regions, "
               f"{state['production_points']} points unspent, men {state.get('manpower')}, "
               f"tech {tech}")
 

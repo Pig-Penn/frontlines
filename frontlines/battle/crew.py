@@ -470,7 +470,7 @@ class _Crew:
             return
         nav, uid = m.mind.get("nav", {}), self.quarry()
         if uid is not None:
-            if nav.get("done") and not nav.get("stuck"):
+            if nav.get("done"):
                 m.mind.pop("nav")
             goal = self.close_in(uid)
         else:
@@ -494,6 +494,8 @@ class _Crew:
             if not (uid is not None or done) or aim is None or aim["clear"] or not self.may_fire():
                 return None
             uid = aim["at"]
+        if m.mind.get("nav", {}).get("stuck"):
+            return None
         entry = self.known[uid]
         near = length2(entry["pos"][0] - m.pos[0], entry["pos"][1] - m.pos[1]) < 3 * self.rule["arrive"]
         return None if done and (near or not entry["seen"]) else uid
@@ -519,17 +521,21 @@ class _Crew:
         x, y = entry["pos"][0], entry["pos"][1]
         foe = self.world.machines[uid]
         spec = self.world.spec(foe)
-        if not entry["seen"] or spec.turret["open"]:
+        nav = m.mind.get("nav")
+        if not entry["by"] and nav is not None and length2(
+                nav["goal"][0] - m.pos[0], nav["goal"][1] - m.pos[1]) > 3 * self.rule["arrive"]:
+            return nav["goal"]                              # out of sight: carry on, then look there
+        if not entry["by"] or spec.turret["open"]:
             return [x, y]
         f = axes(foe.rot)[0]
         dx, dy = m.pos[0] - x, m.pos[1] - y
         ahead = (dx * f[0] + dy * f[1]) / max(length2(dx, dy), 1.0)
         front = plate_odds(self.world.catalog, self.spec.gun, "ap", 100.0, spec.armour["hull"]["front"],
                            cos(spec.hull["slope"]["front"]))[2]
-        if front > 0.3 or ahead < 0.4:
+        if front > 0.3 or ahead < (0.4 if nav is None or "left" not in nav else 0.2):
             return [x, y]
         out, across = self.rule["flank"], dy * f[0] - dx * f[1]
-        left, nav = across > 0, m.mind.get("nav")
+        left = across > 0
         if nav is not None:
             if abs(across) < 60:
                 left = nav.get("left", left)                # no dithering in front of it
@@ -760,7 +766,7 @@ class _Crew:
             going = vx * c + vy * s
             if going > self.speed + 0.5:
                 continue
-            push = (1 - ahead / look) * 0.8 + 0.1
+            push = ((1 - ahead / look) * 0.8 + 0.1) * min(1.0, own + reach + 0.5 - abs(side))
             if push > abs(turn):
                 turn = -push if side >= 0 else push
             if abs(side) < own + reach - 1:

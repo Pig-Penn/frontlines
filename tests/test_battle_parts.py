@@ -369,3 +369,20 @@ def test_check_force_survives_hostile_objects(catalog, arena):
     for raw in (loop, deep, {"designs": loop, "force": loop}, object(), b"bytes", {("a",): 1}):
         f = parts.check_force(catalog, arena, "a", raw)
         assert f.machines
+
+
+def test_what_no_file_or_float_can_hold(catalog, arena):
+    """Huge whole numbers spoil only what they stand in."""
+    f = parts.check_force(catalog, arena, "a", force_of(
+        HUNTER, design(name="Thick", armour={"hull": {"front": 10 ** 400}}),
+        force=[{"design": "Hunter", "at": [10 ** 400, 5]}, {"design": "Hunter"}]))
+    assert [m["design"] for m in f.machines] == ["Hunter", "Hunter"]
+    assert [r["path"] for r in f.rejections] == ["designs[1].armour.hull.front", "force[0].at"]
+
+
+def test_rejections_stay_few_and_short(catalog, arena):
+    raw = force_of(HUNTER, force=[{"design": "x" * 5000}] * 20000)
+    f = parts.check_force(catalog, arena, "a", raw)
+    assert len(f.rejections) == parts.REJECTIONS_MAX and "standard force" in f.rejections[-1]["reason"]
+    assert "more like these" in f.rejections[-2]["reason"]
+    assert all(len(r["reason"]) <= 400 and len(r["path"]) <= 80 for r in f.rejections)

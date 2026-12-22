@@ -145,7 +145,8 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
         end["rounds"] = rounds      # the simulation ends the battle by this number
     catalog = parts.ready(copy.deepcopy(raw_catalog))
     arena = generate_arena(seed)
-    forces = {side: parts.check_force(catalog, arena, side, commanders[side].build(catalog, arena, side))
+    forces = {side: parts.check_force(catalog, arena, side,
+                                      json_safe(commanders[side].build(catalog, arena, side)))
               for side in SIDES}
 
     manifest = {

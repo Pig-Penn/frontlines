@@ -281,4 +281,14 @@ def test_the_same_on_every_machine(tmp_path):
     for path in ["arena.json", "forces.json"] + [f"rounds/round_{n + 1:04d}.json"
                                                  for n in range(manifest["latest_turn"])]:
         digest.update((run / path).read_bytes())
-    assert digest.hexdigest() == "a97d8f175a6df013854e01fce1849e5f129f1e06a881fe9bd610d2265e556391"
+    assert digest.hexdigest() == "a70ba8771746c9d91a6f96e661768952444c8d3c065cd6ffc578ec42b50c70dd"
+
+
+def test_a_build_no_file_can_hold(tmp_path, monkeypatch):
+    """Half a surrogate pair is legal in JSON and cannot be written as UTF-8."""
+    class Odd:
+        def build(self, catalog, arena, side):
+            return {"designs": [{**BUILD["designs"][0], "name": "Tank \ud83d"}],
+                    "force": ["Tank \ud83d", {"design": "Tank \ud83d", "at": "\ud83d"}], "plan": "\ud83d"}
+    run = runner.create_battle(tmp_path, "x", 1, SPECS, {"a": Odd(), "b": Odd()})
+    assert len(read_json(run / "forces.json")["a"]["machines"]) == 2

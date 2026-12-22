@@ -9,7 +9,7 @@ every rule that was broken; it never raises and never changes its input.
 from __future__ import annotations
 
 import json
-from math import ceil, floor, isfinite
+from math import ceil, floor
 from pathlib import Path
 
 from .maths import PI, TAU, cos, length2, sin_cos
@@ -21,6 +21,7 @@ CHOSEN = ("front", "side", "rear")
 STAND = 0.35            # the steepest ground (rise over run) a machine is put down on
 GAP = 0.5               # clear metres kept between a machine and what it is put beside
 PLAN_MAX = 300
+REJECTIONS_MAX = 40
 
 _NUMBERS = {
     "hulls": ("mass", "max_mass", "cost", "length", "width", "height", "clearance", "hull_up",
@@ -130,7 +131,7 @@ def _plate(value: object, low: int, high: int) -> int | None:
     """A whole number of millimetres from ``low`` to ``high``, else None."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if not isfinite(value) or value != floor(value) or not low <= value <= high:
+    if not low <= value <= high or value != floor(value):
         return None
     return int(value)
 
@@ -406,10 +407,22 @@ def _safe_raw(raw: object) -> object:
         return None
 
 
+def few(rejections: list[dict]) -> list[dict]:
+    """At most ``REJECTIONS_MAX``, each short enough to send back to a model. The
+    last stays, because it says when the standard force plays."""
+    out = [{"path": r["path"][:80], "reason": r["reason"][:400]} for r in rejections]
+    if len(out) > REJECTIONS_MAX:
+        cut = len(out) - REJECTIONS_MAX + 1
+        out[REJECTIONS_MAX - 2:-1] = [{"path": "", "reason": f"and {cut} more like these"}]
+    return out
+
+
 def check_force(catalog: dict, arena: Arena, side: str, raw: object) -> Force:
     """Check what a commander sent. Never raises, never changes ``raw``."""
     try:
-        return _build(catalog, arena, side, raw, raw, [], allow_default=True)
+        force = _build(catalog, arena, side, raw, raw, [], allow_default=True)
+        force.rejections = few(force.rejections)
+        return force
     except Exception as exc:        # a bug here must not cost a side its battle
         try:
             return _default_force(catalog, arena, side, f"The build could not be read ({type(exc).__name__}).",
@@ -437,7 +450,7 @@ def _at_spot(arena: Arena, side: str, at: object, path: str, rejs: list[dict]) -
             return None
         x, y = place["x"], place["y"]
     elif isinstance(at, (list, tuple)) and len(at) == 2 and all(
-            _is_number(v) and isfinite(v) for v in at):
+            _is_number(v) and -1e9 < v < 1e9 for v in at):
         x, y = float(at[0]), float(at[1])
     else:
         rejs.append({"path": path, "reason": "must be \"start\", a place name or [x, y]; "

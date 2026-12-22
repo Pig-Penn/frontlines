@@ -299,7 +299,8 @@ def _speeds(world: World, field: _Field, m: Machine, body: _Body, dt: float) -> 
             woods = field.near.get((int(x0) >> 5, int(y0) >> 5), NOTHING)[1]
             for ox, oy, square in woods:
                 if (x0 - ox) * (x0 - ox) + (y0 - oy) * (y0 - oy) < square:
-                    rolling *= rule["wood_drag"]
+                    # the wood holds back what drives through it, not what turns on the spot
+                    rolling *= 1 + (rule["wood_drag"] - 1) * min(1.0, abs(px) / 2)
                     break
             if m.parts.get("track_l", "ok") == "out":
                 drag_l = rule["broken_drag"]
@@ -450,7 +451,7 @@ def _engine(m: Machine, body: _Body, pace: float, power: float, load_l: float, l
         most = rule["steer_share"] * grip
         if twist * spin >= 0:
             share = rule["steer_power"] if m.drive != 0 else 1.0
-            most = min(most, power * share / 2 / max(abs(spin) * arm, 0.5))
+            most = min(most, power * share / 2 / max(abs(spin) * arm, 0.2))
         twist = most if twist > most else (-most if twist < -most else twist)
     push = gain * (ahead - speed)
     most = grip - abs(twist)

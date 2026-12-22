@@ -282,6 +282,15 @@ def test_a_target_nobody_in_the_crew_sees_is_not_shot_at():
     assert "aim" not in world.machines["a1"].mind
 
 
+def test_an_enemy_behind_a_wreck_is_not_seen():
+    for status, seen in ((FIGHTING, True), ("destroyed", False)):
+        world = make_world([(TANK, 100, 500, 0.0), (HEAVY, 112, 500, math.pi / 2)], [(LIGHT, 300, 500, math.pi)])
+        world.machines["a2"].status = status
+        world.machines["a2"].crew = {seat: "lost" for seat in world.machines["a2"].crew}
+        sight.update(world)
+        assert ("b1" in world.known["a"]) is seen
+
+
 def test_no_shot_through_a_friend_or_a_house():
     for world in (make_world([(TANK, 100, 500, 0.0), (HEAVY, 200, 500, 0.0)], [(TANK, 400, 500, math.pi)]),
                   make_world([(TANK, 100, 500, 0.0)], [(TANK, 400, 500, math.pi)], field([(250, 500)]))):
@@ -353,3 +362,77 @@ def test_minds_are_plain_json():
     run(world, 15)
     for m in world.machines.values():
         assert m.status == FIGHTING and json.loads(json.dumps(m.mind, allow_nan=False)) == m.mind
+
+
+def test_an_attacker_that_is_stuck_gives_up_for_good():
+    world = make_world([(TANK, 200, 500, 0.0)], [(HEAVY, 600, 500, math.pi)])
+    order(world, "a1", "attack", target="b1", fire="hold")
+    rng, events = rng_for(1, 1, "battle:crew"), []
+    world.machines["b1"].fired_at = 1000.0              # in plain sight all the while
+    for i in range(900):
+        world.tick = 6 * i
+        if i % 2 == 0:
+            sight.update(world)
+        events += crew.think(world, rng)
+    assert world.known["a"]["b1"]["seen"]
+    assert [e["type"] for e in events] == ["stuck"]
+
+
+def test_the_gun_leads_a_moving_target():
+    world = make_world([(TANK, 100, 500, 0.0)], [(TANK, 500, 500, 1.5)])
+    m = world.machines["a1"]
+    man = crew._Crew(world, m, [], rng_for(1, 1, "battle:crew"), [])
+    at = world.machines["b1"].pos
+    time, _ = crew.flight(CATALOG["guns"]["75l"], "ap", 400, 9.81)
+    for across in (10.0, -10.0):                        # north is to its left
+        turret, _, _, _ = man.solve(at, [0.0, across, 0.0], "ap", crew.EXACT)
+        assert turret == pytest.approx(across * time / 400, rel=0.05)
+
+
+@pytest.mark.parametrize("y", [470, 530])
+def test_goes_for_the_flank_of_a_thick_front(y):
+    world = make_world([(LIGHT, 300, y, 0.0)], [(HEAVY, 500, 500, math.pi)])
+    order(world, "a1", "attack", target="b1", fire="hold")
+    sight.update(world)
+    crew.think(world, rng_for(1, 1, "battle:crew"))
+    goal = world.machines["a1"].mind["nav"]["goal"]
+    assert abs(goal[1] - 500) > 100 and (goal[1] > 500) == (y > 500)     # round the nearer side
+
+
+def test_steers_away_from_what_is_in_the_way():
+    world = make_world([(TANK, 200, 500, 0.0)])
+    m = world.machines["a1"]
+    m.vel[0] = 8.0
+    for side in (2.0, -2.0):                            # something ahead, a little to the left, then right
+        around = [("a2", 215.0, 500 + side, 0.0, 0.0, 2.5)]
+        turn, slow = crew._Crew(world, m, around, None, []).avoid(0.0)
+        assert turn * side < 0 and slow < 8
+    edge = m.pos[1] + world.spec(m).half[1] + 1.5 + 2.5 + 0.45
+    turn, _ = crew._Crew(world, m, [("a2", 215.0, edge, 0.0, 0.0, 2.5)], None, []).avoid(0.0)
+    assert -0.1 < turn < 0                              # hardly at all for what is nearly clear
+
+
+def test_two_that_meet_head_on_pass_each_other():
+    world = make_world([(TANK, 200, 500, 0.0), (TANK, 500, 501, math.pi)])
+    order(world, "a1", "move", to=[500.0, 500.0])
+    order(world, "a2", "move", to=[200.0, 500.0])
+    events = run(world, 80, lambda w, e: len(said(e, "arrived")) == 2)
+    assert len(said(events, "arrived")) == 2 and not said(events, "bump")
+
+
+def test_gives_way_to_a_friend_that_crosses():
+    world = make_world([(TANK, 200, 470, math.pi / 2), (TANK, 170, 500, 0.0)])
+    m = world.machines["a2"]
+    m.vel[0] = 8.0
+    around = [("a1", 200.0, 470.0, 0.0, 8.0, 2.5)]
+    assert crew._Crew(world, m, around, None, []).avoid(0.0)[1] < 8
+    around = [("a3", 200.0, 470.0, 0.0, 8.0, 2.5)]      # the one with the lower number goes first
+    assert crew._Crew(world, m, around, None, []).avoid(0.0)[1] > 8
+
+
+def test_turns_round_in_a_wood():
+    world = make_world([(TANK, 500, 500, 0.0)], arena=field(woods=[{"x": 500.0, "y": 500.0, "r": 200.0}]))
+    order(world, "a1", "move", to=[350.0, 500.0])
+    run(world, 6)
+    assert axes(world.machines["a1"].rot)[0][0] < 0     # facing back by now
+    assert said(run(world, 60, lambda w, e: said(e, "arrived")), "arrived")

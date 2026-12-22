@@ -11,7 +11,7 @@ from __future__ import annotations
 from math import isfinite
 
 from .model import FIGHTING, Arena, World
-from .parts import load_catalog
+from .parts import few, load_catalog
 
 ACTIONS = ("move", "attack", "hold", "cover", "retreat")
 FIRE = ("free", "return", "hold")
@@ -30,11 +30,11 @@ def check_orders(world: World, side: str, raw: object) -> tuple[dict, list[dict]
 
     if not isinstance(raw, dict):
         reject("", "must be an object with \"orders\" and \"plan\"")
-        return accepted, rejections
+        return accepted, few(rejections)
     orders = raw.get("orders")
     if not isinstance(orders, list):
         reject("orders", "must be a list of orders")
-        return accepted, rejections
+        return accepted, few(rejections)
     if len(orders) > MAX_ORDERS:
         reject("orders", f"at most {MAX_ORDERS} orders; the rest are dropped")
     for i, entry in enumerate(orders[:MAX_ORDERS]):
@@ -54,7 +54,7 @@ def check_orders(world: World, side: str, raw: object) -> tuple[dict, list[dict]
                 reject(f"{path}.units", f"{uid} is a fixed gun: it can only hold, or attack a target")
                 continue
             accepted[uid] = {k: list(v) if isinstance(v, list) else v for k, v in order.items()}
-    return accepted, rejections
+    return accepted, few(rejections)
 
 
 def _word(value: object) -> str | None:
@@ -106,7 +106,8 @@ def _order(world: World, side: str, entry: dict, path: str, reject) -> dict | No
                 why = f"{uid} is already out of the fight"
             else:
                 why = "is not an enemy you know of"
-            reject(f"{path}.target", f"{why}; known: {', '.join(alive) or 'none yet, so attack with \"to\"'}")
+            have = ", ".join(alive) or 'none yet, so attack with "to"'
+            reject(f"{path}.target", f"{why}; known: {have}")
             return None
         order["target"] = uid
     to = entry.get("to")
