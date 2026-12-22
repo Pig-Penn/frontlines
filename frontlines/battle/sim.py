@@ -1,6 +1,6 @@
 """A battle from start to end (docs/battle-contracts.md sections 8.1, 9 and 10):
 putting the forces on the field, playing a round tick by tick, and what a
-scripted commander may know.
+commander may know.
 """
 
 from __future__ import annotations
@@ -148,10 +148,51 @@ def _outcome(world: World, number: int) -> dict | None:
 
 # -- what a commander may know ---------------------------------------------------------
 
-def view_of(world: World, side: str) -> View:
+OWN = ("shot", "part", "fire", "status", "explode", "stuck", "arrived", "falls_back")
+SECRET = ("shell", "next", "vel", "turret")
+THEIRS = SECRET + ("armour", "effective", "angle", "reason")
+
+
+def known_events(events: list[dict], side: str, known: dict) -> list[dict]:
+    """The events of a round a side may be told of (contracts section 8). ``known``
+    is ``world.known[side]`` after the round."""
+    out = []
+    for event in events:
+        kind, uid = event["type"], event.get("unit")
+        own = isinstance(uid, str) and uid.startswith(side)
+        if kind in ("spotted", "lost_sight"):
+            keep = event["side"] == side
+        elif kind in ("hill", "end"):
+            keep = True
+        elif kind == "ram":
+            keep = any(u is not None and u.startswith(side) for u in event["units"])
+        elif kind == "hit":
+            keep = own or (event["by"].startswith(side) and uid in known)
+        elif kind == "status":
+            keep = own or (uid in known and known[uid]["status"] != FIGHTING)
+        else:
+            keep = own and kind in OWN
+        if not keep:
+            continue
+        hidden = SECRET if own or kind != "hit" and kind != "status" else THEIRS
+        told = {key: copy.deepcopy(value) for key, value in event.items() if key not in hidden}
+
+        def name(u):
+            return u if u is None or u.startswith(side) or u in known else None
+
+        if "by" in told:
+            told["by"] = name(told["by"])
+        if "units" in told:
+            told["units"] = [name(u) for u in told["units"]]
+        out.append(told)
+    return out
+
+
+def view_of(world: World, side: str, last: dict | None = None) -> View:
     """A copy of what a side knows. Its own machines are whole, but for what their
     crews cannot know: how wrong they judge a range, and who fired the shell that
-    came from somebody the side has never seen."""
+    came from somebody the side has never seen. ``last`` is the file of the round
+    just played, for what happened in it."""
     known = copy.deepcopy(world.known[side])
     for uid, entry in known.items():
         entry["hull"] = world.spec(world.machines[uid]).hull_id
@@ -164,4 +205,14 @@ def view_of(world: World, side: str) -> View:
                 catalog=copy.deepcopy(world.catalog),
                 specs={spec.name: copy.deepcopy(spec) for key, spec in world.specs.items()
                        if key.startswith(f"{side}:")},
-                machines=machines, known=known, hill=dict(world.hill))
+                machines=machines, known=known, hill=dict(world.hill), last=_last(last, side, world.known[side]))
+
+
+def _last(data: dict | None, side: str, known: dict) -> dict | None:
+    if data is None:
+        return None
+    given = data["orders"][side]
+    return {"round": data["round"], "orders": copy.deepcopy(given["accepted"]),
+            "rejections": copy.deepcopy(given["rejections"]), "plan": given["plan"],
+            "missed": given.get("model", {}).get("missed"),
+            "events": known_events(data["events"], side, known)}

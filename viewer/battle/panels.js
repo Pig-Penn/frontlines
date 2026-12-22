@@ -33,7 +33,12 @@ export function whereabouts([x, y], places) {
 }
 
 /** An order in a few words. */
-export function orderText(order, places = []) {
+export function orderText(order, places = [], falling = false) {
+  const text = orderWords(order, places);
+  return falling ? `Falls back out of the fire (order stands: ${text})` : text;
+}
+
+function orderWords(order, places) {
   if (!order) return 'Hold (no order yet)';
   const place = order.place || (Array.isArray(order.to) ? whereabouts(order.to, places) : '');
   const what = order.target || place;
@@ -53,19 +58,27 @@ export function statusText(state) {
   return `${titleCase(state.status)} at ${clock(state.since)}${state.reason ? ': ' + state.reason : ''}`;
 }
 
-/** What is worth telling, up to t, newest first: {t, text, side, unit}. */
-export function story(replay, t, count) {
-  const out = [];
+/** What is worth telling, up to t, newest first: {t, text, side, unit}. Through one side's eyes
+ * only what it saw, and an enemy's end once it is known to be out (contracts 9.3). */
+export function story(replay, t, count, view = 'both') {
+  const out = [], one = view === 'a' || view === 'b';
+  const sees = (id, at) => replay.shown(view, id, at);
+  const name = (id, at) => (id && sees(id, at) ? id : null);
   for (let i = lastAt(replay.events, t); i >= 0 && out.length < count; i--) {
     const e = replay.events[i], u = replay.units.get(e.unit), by = replay.units.get(e.by);
     if (e.type === 'status' && u) {
-      const who = by && by !== u ? `${by.id} knocked out ${u.id}` : `${u.id} is out`;
-      out.push({ t: e.t, unit: u.id, side: by ? by.side : u.side, text: e.status === 'destroyed' ? `${u.id} blew up` : `${who}: ${e.reason}` });
-    } else if (e.type === 'hit' && u && (e.result === 'track' || e.result === 'ricochet')) {
-      out.push({ t: e.t, unit: u.id, side: by ? by.side : u.side, text: e.result === 'track' ? `${e.by} hit a track of ${u.id}` : `A shell from ${e.by} bounced off ${u.id}` });
+      if (one && u.side !== view && replay.sight(view, u.id, t).state !== 'wreck') continue;
+      const known = !one || u.side === view || sees(u.id, e.t), who = by && by !== u && name(by.id, e.t);
+      const why = known && e.reason ? `: ${e.reason}` : '';
+      out.push({ t: e.t, unit: u.id, side: by && who ? by.side : u.side, text: e.status === 'destroyed' ? `${u.id} blew up` : `${who ? `${who} knocked out ${u.id}` : `${u.id} is out`}${why}` });
+    } else if (e.type === 'hit' && u && (e.result === 'track' || e.result === 'ricochet') && sees(u.id, e.t)) {
+      const shooter = name(e.by, e.t);
+      out.push({ t: e.t, unit: u.id, side: by ? by.side : u.side, text: e.result === 'track' ? `${shooter || 'An enemy'} hit a track of ${u.id}` : `A shell from ${shooter || 'an unseen gun'} bounced off ${u.id}` });
     } else if (e.type === 'ram' && Array.isArray(e.units)) {
       const first = replay.units.get(e.units[0]);
-      if (first) out.push({ t: e.t, unit: first.id, side: first.side, text: `${e.units.filter(Boolean).join(' and ')} collided` });
+      if (first && e.units.some((id) => sees(id, e.t))) out.push({ t: e.t, unit: first.id, side: first.side, text: `${e.units.filter((id) => id && sees(id, e.t)).join(' and ')} collided` });
+    } else if (e.type === 'falls_back' && u && sees(u.id, e.t)) {
+      out.push({ t: e.t, unit: u.id, side: u.side, text: `${u.id} falls back out of the fire` });
     } else if (e.type === 'hill') {
       out.push({ t: e.t, unit: null, side: e.side, text: e.side ? `${replay.sides[e.side].name} took the hill` : 'The hill is nobody’s' });
     }
@@ -80,43 +93,125 @@ export function leaderText(l) {
   return l.kind === 'scripted' ? `scripted ${l.strategy || ''}` : l.kind === 'ollama' ? `local model ${l.model || ''}` : `${l.kind || ''} ${l.model || ''}`;
 }
 
+/** Refused orders (or designs) as a list that stands being long: each is a path and a reason, as text. */
+function refusals(list) {
+  return h('ol', { class: 'sd-rej' }, list.map((r) => {
+    const rej = r && typeof r === 'object' ? r : { reason: r };
+    return h('li', null, rej.path ? h('code', null, String(rej.path)) : null, rej.path ? ' ' : null, String(rej.reason ?? '').slice(0, 800));
+  }));
+}
+
+const rejects = (x) => (Array.isArray(x) ? x : []);
+
+/** What the build came to: the plan, the corrections an AI commander needed, what was refused. */
+function buildNotes(side) {
+  const m = side.model && typeof side.model === 'object' ? side.model : null, out = [];
+  const attempts = m && Array.isArray(m.attempts) ? m.attempts.filter((a) => a && typeof a === 'object') : [];
+  const all = [...rejects(side.rejections), ...attempts.flatMap((a) => rejects(a.rejections))];
+  if (side.plan) out.push(h('p', { class: 'sd-plan' }, `“${side.plan}”`));
+  if (m) {
+    const calls = Number(m.calls) || 0;
+    out.push(h('p', null, calls ? `Asked ${plural(calls, 'time')}: ${plural(Math.max(0, calls - 1), 'correction')} needed.` : 'The model was not asked.'));
+    if (m.missed) out.push(h('p', { class: 'sd-missed' }, `No usable build (${String(m.missed).slice(0, 400)}).`));
+  }
+  if (all.some((r) => r && r.path === 'force' && String(r.reason).includes('plays the standard force'))) out.push(h('p', { class: 'sd-missed' }, 'The standard force had to play.'));
+  attempts.forEach((a, i) => {
+    const rej = rejects(a.rejections);
+    if (rej.length || a.missed) out.push(h('p', { class: 'sd-label' }, `Try ${i + 1}: ${a.missed ? `no usable answer (${String(a.missed).slice(0, 200)})` : ''}${a.missed && rej.length ? ', ' : ''}${rej.length ? plural(rej.length, 'refusal') : ''}`), rej.length ? refusals(rej) : null);
+  });
+  const own = rejects(side.rejections);
+  if (own.length && !(attempts.length && JSON.stringify(own) === JSON.stringify(rejects(attempts[attempts.length - 1].rejections)))) out.push(h('p', { class: 'sd-label' }, `The force as it played: ${plural(own.length, 'refusal')}`), refusals(own));
+  if (!all.length && !(m && m.missed)) out.push(h('p', { class: 'sd-label' }, 'Nothing refused.'));
+  return out;
+}
+
 export class SidePanel {
   constructor(root, replay, side, color, pick) {
-    Object.assign(this, { root, replay, side: replay.sides[side], pick });
+    Object.assign(this, { root, replay, side: replay.sides[side], pick, key: '' });
     root.style.setProperty('--nc', color);
     this.count = h('span', { class: 'sd-count' });
+    this.label = h('small', { class: 'sd-label' });
     this.plan = h('p', { class: 'sd-plan' });
-    this.refused = h('p', { class: 'sd-refused' });
+    this.missed = h('p', { class: 'sd-missed' });
+    this.refused = h('details', { class: 'sd-refused' }, h('summary'), h('div'));
+    this.build = h('details', { class: 'sd-build' }, h('summary', null, 'The build'), buildNotes(this.side));
     this.rows = new Map();
     const list = h('ul', { class: 'sd-units' });
     for (const id of this.side.units) {
       const u = replay.units.get(id);
-      const state = h('span', { class: 'su-state' }), order = h('span', { class: 'su-order' });
-      const row = h('button', { type: 'button', class: 'su', onclick: () => pick(id) },
-        h('b', null, id), h('span', { class: 'su-name' }, u.designName), state, order);
-      this.rows.set(id, { row, state, order });
-      list.appendChild(h('li', null, row));
+      const name = h('span', { class: 'su-name' }), state = h('span', { class: 'su-state' }), order = h('span', { class: 'su-order' });
+      const row = h('button', { type: 'button', class: 'su', onclick: () => pick(id) }, h('b', null, id), name, state, order), item = h('li', null, row);
+      this.rows.set(id, { row, item, name, state, order, design: u.designName, hull: String(u.spec.hull.name || 'machine') });
+      list.appendChild(item);
     }
     clear(root).append(h('header', null, h('span', { class: 'sw' }), h('h2', null, this.side.name), h('small', null, leaderText(this.side.nation.leader)), this.count),
-      this.plan, this.refused, list);
+      this.label, this.plan, this.missed, this.refused, this.build, list);
   }
 
-  update(t, selected) {
+  update(t, selected, view = 'both') {
+    const { replay, side } = this, open = replay.open(view, side.id, t);
+    this.build.hidden = !open;
+    this._words(t, open);
+    open ? this._open(t, selected) : this._guess(t, selected, view);
+  }
+
+  /** The commander's words for the round at t: its plan, what was refused, an answer that did not come. */
+  _words(t, open) {
+    const { side } = this, round = this.replay.round(t), given = round && round.orders[side.id] && typeof round.orders[side.id] === 'object' ? round.orders[side.id] : {};
+    const key = `${open}|${round ? round.n : 0}`;
+    if (key === this.key) return;
+    this.key = key;
+    if (!open) {
+      this.label.textContent = ''; this.label.hidden = true;
+      this.plan.textContent = 'Its plans, orders and refusals stay hidden until the battle is over.';
+      this.plan.classList.add('hidden');
+      this.missed.hidden = this.refused.hidden = true;
+      return;
+    }
+    this.label.hidden = false; this.plan.classList.remove('hidden');
+    const model = given.model && typeof given.model === 'object' ? given.model : null, missed = model && model.missed, plan = typeof given.plan === 'string' ? given.plan : '';
+    this.label.textContent = round ? `Plan for round ${round.n}` : 'Plan at the build';
+    this.plan.textContent = plan ? `“${plan}”` : round ? (missed ? 'No plan this round.' : 'No plan given.') : side.plan ? `“${side.plan}”` : 'No plan given.';
+    this.missed.hidden = !missed;
+    this.missed.textContent = missed ? `No answer this round (${String(missed).slice(0, 400)}); the old orders stand.` : '';
+    const rej = rejects(given.rejections);
+    const refused = new Set(rej.map((r) => String((r && r.path) || '').split('.')[0])).size;
+    this.refused.hidden = !rej.length;
+    this.refused.firstChild.textContent = `${plural(refused, 'order')} refused, in whole or part`;
+    this.refused.lastChild.replaceChildren(rej.length ? refusals(rej) : '');
+  }
+
+  /** A side as its commander sees it: all its machines, orders and damage. */
+  _open(t, selected) {
     const { replay, side } = this, { count, cost } = replay.strength(side.id, t);
-    const round = replay.round(t), given = round && round.orders[side.id] ? round.orders[side.id] : {};
     put(this.count, `${count} of ${side.units.length} fighting, worth ${cost}`);
-    put(this.plan, given.plan ? `“${given.plan}”` : side.plan ? `“${side.plan}”` : 'No plan given.');
-    const refused = Array.isArray(given.rejections) ? given.rejections : [];
-    put(this.refused, refused.length ? `${plural(refused.length, 'order')} refused: ${(refused[0] || {}).reason || ''}` : '');
-    this.refused.hidden = !refused.length;
-    for (const [id, { row, state, order }] of this.rows) {
+    for (const [id, { row, item, name, state, order, design }] of this.rows) {
       const c = replay.condition(id, t), last = replay.order(id, t), broken = Object.entries(c.parts).filter(([, v]) => v === 'out').length;
       const word = c.status !== 'fighting' ? titleCase(c.status) : c.fire !== null ? 'On fire' : broken ? 'Damaged' : Object.values(c.crew).some((v) => v !== 'ok') ? 'Hurt' : 'Ready';
+      item.hidden = false; put(name, design);
       put(state, word); state.dataset.is = word;
-      put(order, c.status === 'fighting' ? orderText(last && last.order, replay.places) : c.reason);
+      put(order, c.status === 'fighting' ? orderText(last && last.order, replay.places, !!replay.falling(id, t)) : c.reason);
       row.classList.toggle('out', c.status !== 'fighting');
       row.classList.toggle('on', id === selected);
     }
+  }
+
+  /** The other side through one side's eyes: only what has been seen of it, and no more. */
+  _guess(t, selected, view) {
+    const { replay, side } = this, n = { seen: 0, lost: 0, wreck: 0, unknown: 0 };
+    for (const [id, { row, item, name, state, order, hull }] of this.rows) {
+      const k = replay.sight(view, id, t), sight = replay.units.get(id).side === view ? 'unknown' : k.state;
+      n[sight] += 1;
+      item.hidden = sight === 'unknown';
+      if (item.hidden) continue;
+      put(name, hull);
+      const word = sight === 'seen' ? 'In sight' : sight === 'lost' ? `Lost ${Math.round(t - k.since)} s` : 'Out';
+      put(state, word); state.dataset.is = sight === 'seen' ? 'Ready' : word;
+      put(order, sight === 'lost' ? `last seen ${whereabouts(k.pos || [0, 0], replay.places)} at ${clock(k.since)}` : '');
+      row.classList.toggle('out', sight === 'wreck');
+      row.classList.toggle('on', id === selected);
+    }
+    put(this.count, `${n.seen} in sight, ${n.lost} lost, ${n.wreck} out, ${n.unknown} not seen yet`);
   }
 }
 
@@ -132,24 +227,44 @@ export class UnitPanel {
 
   show(id) { this.id = id; this.key = ''; this.root.hidden = !id; }
 
-  update(t, following) {
+  update(t, following, view = 'both') {
     if (!this.id) return;
     const { replay, id } = this, u = replay.units.get(id), c = replay.condition(id, t), hits = lastAt(u.hits, t) + 1, order = replay.order(id, t);
-    const key = [id, u.states.indexOf(c), hits, order && order.round, following].join();
+    if (!replay.open(view, u.side, t)) return this._scout(u, t, following, view);
+    const fall = replay.falling(id, t), key = [id, u.states.indexOf(c), hits, order && order.round, following, !!fall, view].join();
     if (key !== this.key) {
       this.key = key;
       const open = [...this.root.querySelectorAll('details')].map((d) => d.open);
-      this._build(u, c, u.hits.slice(0, hits), order, following, t);
+      this._build(u, c, u.hits.slice(0, hits), order, following, t, !!fall, view);
       this.root.querySelectorAll('details').forEach((d, i) => { if (open.length > i) d.open = open[i]; });
     }
     const pose = replay.pose(id, t);
     if (this.turret) this.turret.setAttribute('transform', `translate(0 ${-u.spec.turret.x}) rotate(${(-pose.turret * 180 / Math.PI).toFixed(1)})`);
     put(this.speed, u.spec.hull.fixed ? 'Fixed in place' : `${Math.round(pose.speed * 3.6)} km/h`);
-    const shots = lastAt(u.shots, t) + 1, kills = lastAt(u.kills, t) + 1;
+    const shots = lastAt(u.shots, t) + 1, kills = replay.kills(view, id, t);
     put(this.tally, `${plural(shots, 'shot')}, ${plural(kills, 'machine')} knocked out`);
   }
 
-  _build(u, c, hits, order, following, t) {
+  /** An enemy through one side's eyes: its type, whether it is in sight, where it was last seen. Nothing inside it. */
+  _scout(u, t, following, view) {
+    const { replay } = this, k = replay.sight(view, u.id, t), act = this.actions, drawn = replay.drawn(view, u.id, t);
+    const key = [u.id, 'scout', k.state, k.since, k.state === 'lost' ? Math.floor(t - k.since) : '', following].join();
+    this.speed = this.tally = this.turret = null;
+    if (key === this.key) return;
+    this.key = key;
+    const root = clear(this.root), gone = k.state === 'wreck', age = Math.round(t - k.since);
+    root.style.setProperty('--nc', this.colors[u.side]);
+    const status = { seen: 'In sight', lost: `Out of sight for ${age} s`, wreck: 'Out of the fight', unknown: 'Not seen yet' }[k.state] || '';
+    const line = k.state === 'lost' ? `Last seen ${whereabouts(k.pos || [0, 0], replay.places)} at ${clock(k.since)}.` : k.state === 'unknown' ? 'Nothing is known of it yet.' : '';
+    root.append(
+      h('header', null, h('span', { class: 'sw' }), h('h2', null, u.id, ' ', h('span', null, String(u.spec.hull.name || 'machine'))),
+        h('button', { type: 'button', class: 'x', title: 'Close (Esc)', 'aria-label': 'Close', onclick: act.close }, '×')),
+      h('p', { class: 'u-status', 'data-is': gone ? 'out' : 'in' }, status), ...(line ? [h('p', { class: 'u-line' }, line)] : []),
+      h('p', { class: 'u-line dim' }, 'Its orders, damage and design stay hidden until the battle is over.'),
+      ...(drawn ? [h('button', { type: 'button', class: 'u-follow', 'aria-pressed': String(following), onclick: act.follow }, following ? 'Stop following' : 'Follow with the camera (F)')] : []));
+  }
+
+  _build(u, c, hits, order, following, t, falling, view) {
     const { spec } = u, act = this.actions, root = clear(this.root);
     root.style.setProperty('--nc', this.colors[u.side]);
     this.speed = h('span'); this.tally = h('span');
@@ -159,22 +274,22 @@ export class UnitPanel {
       h('header', null, h('span', { class: 'sw' }), h('h2', null, u.id, ' ', h('span', null, u.designName)),
         h('button', { type: 'button', class: 'x', title: 'Close (Esc)', 'aria-label': 'Close', onclick: act.close }, '×')),
       h('p', { class: 'u-status', 'data-is': c.status !== 'fighting' || c.fire !== null ? 'out' : 'in' }, statusText(c)),
-      h('p', { class: 'u-line' }, h('b', null, 'Order '), c.status === 'fighting' ? orderText(order && order.order, this.replay.places) : 'none, it is out of the battle'),
+      h('p', { class: 'u-line' }, h('b', null, 'Order '), c.status === 'fighting' ? orderText(order && order.order, this.replay.places, falling) : 'none, it is out of the battle'),
       h('p', { class: 'u-line dim' }, this.speed, ' · ', this.tally),
       h('div', { class: 'u-cut' }, this._cut(u, c, hits),
         h('div', { class: 'u-parts' }, h('h3', null, 'Crew'), h('ul', null, seats.map((seat) => chip(seat, c.crew[seat]))),
           h('h3', null, 'Parts'), h('ul', null, Object.keys(c.parts).sort().map((p) => chip(p, c.parts[p]))))),
       h('button', { type: 'button', class: 'u-follow', 'aria-pressed': String(following), onclick: act.follow }, following ? 'Stop following' : 'Follow with the camera (F)'),
       h('details', { open: true }, h('summary', null, hits.length ? `Hits taken (${hits.length})` : 'No hits taken yet'),
-        h('ol', { class: 'u-hits', reversed: true }, hits.map((e, i) => this._hit(e, i + 1)).reverse())),
+        h('ol', { class: 'u-hits', reversed: true }, hits.map((e, i) => this._hit(e, i + 1, view)).reverse())),
       h('details', null, h('summary', null, 'Design'), this._design(u)));
   }
 
-  _hit(e, n) {
+  _hit(e, n, view) {
     const where = e.box === 'hull' || e.box === 'turret' ? `${e.box}, ${e.face}` : partName(e.box);
     const plain = e.result === 'track' || e.result === 'barrel';
     return h('li', { value: n, class: e.result }, h('button', { type: 'button', title: 'Watch this hit', onclick: () => this.actions.jump(e.t - 1.5) },
-      h('b', null, RESULT[e.result] || String(e.result)), h('span', null, `${clock(e.t)} from ${e.by}: ${where}`),
+      h('b', null, RESULT[e.result] || String(e.result)), h('span', null, `${clock(e.t)} from ${this.replay.shooter(view, e) || 'an unseen gun'}: ${where}`),
       plain ? null : h('small', null, `${num(e.armour, 0)} mm at ${num(e.angle, 0)}° stands for ${num(e.effective, 0)} mm; the shell goes through ${num(e.pen, 0)}`)));
   }
 

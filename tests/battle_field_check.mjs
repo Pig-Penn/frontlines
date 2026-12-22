@@ -46,4 +46,15 @@ const one = falls(1, false);
 assert.ok(one.filter((t) => t > 0).length > 20, 'hardly a tree was driven down');
 assert.deepEqual(falls(4, false), one, 'four rounds at a time');
 assert.deepEqual(falls(100, true), one, 'all at once, machines the other way round');
+// A view lays only the ruts it saw: the stretches laid while the machine was out of sight are left out.
+{
+  const fog = new Replay(manifest, forces, parts), field = Object.create(Field.prototype), foe = forces.b.machines[0].id;
+  fog._note('a', foe, 10, 'seen', [1, 1, 1]); fog._note('a', foe, 20, 'lost', [1, 1, 1]); fog._note('a', foe, 30, 'seen', [1, 1, 1]);
+  const rut = { unit: foe, index: Array.from({ length: 48 }, (_, i) => i + 1), times: [5, 15, 25, 35], geometry: { set(i) { this.index = i; }, setIndex(i) { this.index = i; } } };
+  const lay = (view) => { field.view = view; field._seen(rut, fog); return [0, 1, 2, 3].map((k) => rut.geometry.index.slice(k * 12, k * 12 + 12).some((v) => v > 0)); };
+  assert.deepEqual(lay('a'), [false, true, false, true], 'seen from 10 to 20 and from 30');
+  assert.deepEqual(lay('both'), [true, true, true, true]);
+  assert.deepEqual(lay('b'), [true, true, true, true], 'its own ruts are always laid');
+}
+
 console.log(`ok ${one.filter((t) => t !== null).length} trees`);

@@ -15,6 +15,10 @@
 - A battle stopped by Ctrl+C or an error gets ``status`` ``aborted`` and an
   ``abort_reason``, and the exception goes on up. ``play_battle`` on such a run
   goes on from its last round.
+- An AI commander's answers are saved as they came, with what they took
+  (``model``, contracts section 11.4). No answer at all leaves the standing
+  orders, or the default force at the build. Once a battle has cost
+  ``max_cost_usd``, Claude is asked no more.
 - Both commanders see the same moment: neither's orders are applied before the
   other has been asked.
 """
@@ -103,16 +107,21 @@ def load_world(run_dir: Path, round_number: int) -> World:
 
 # -- creating a battle --------------------------------------------------------
 
-def make_commanders(specs: dict[str, dict]) -> dict:
+def _by_model(kind: object) -> bool:
+    return kind in ("claude", "ollama")
+
+
+def make_commanders(specs: dict[str, dict], deadline_s: float | None = None) -> dict:
     """A commander for each side from specs as ``cli.parse_leader_spec`` makes
     them. Raises ValueError for one that cannot play."""
     made = {}
     for side in SIDES:
         spec = specs.get(side)
         kind = spec.get("kind") if isinstance(spec, dict) else None
-        if kind in ("claude", "ollama"):
-            raise ValueError(f"{kind} commanders cannot play battles yet; use scripted: with one of "
-                             f"{', '.join(STRATEGIES)}")
+        if _by_model(kind):
+            from .ai import ModelCommander, default_deadline
+            made[side] = ModelCommander(spec, side, default_deadline(specs) if deadline_s is None else deadline_s)
+            continue
         if kind != "scripted":
             raise ValueError(f"no usable commander given for side {side}")
         if spec.get("strategy") not in STRATEGIES:
@@ -125,7 +134,8 @@ def make_commanders(specs: dict[str, dict]) -> dict:
 
 def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict],
                   commanders: dict, rounds: int | None = None,
-                  round_s: int | None = None) -> Path:
+                  round_s: int | None = None, deadline_s: float | None = None,
+                  max_cost_usd: float | None = None) -> Path:
     """Draw the battlefield, let both commanders build, and write everything but
     the rounds. Returns the run's directory. ``round_s`` sets how many
     seconds pass between orders (the catalog's ``end.round_s`` if None); the
@@ -155,9 +165,21 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
         end["rounds"] = rounds      # the simulation ends the battle by this number
     catalog = parts.ready(copy.deepcopy(raw_catalog))
     arena = generate_arena(seed)
-    forces = {side: parts.check_force(catalog, arena, side,
-                                      json_safe(commanders[side].build(catalog, arena, side)))
-              for side in SIDES}
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "rounds").mkdir()        # the id is taken from here on: models build for minutes
+    forces, logs, cost = {}, {}, 0.0
+    try:
+        for side in SIDES:
+            raw, logs[side] = _ask(commanders[side], "build", cost, max_cost_usd, catalog, arena, side)
+            forces[side] = parts.check_force(catalog, arena, side, raw)
+            cost += _cost(logs[side])
+    except BaseException:
+        (run_dir / "rounds").rmdir()
+        try:
+            run_dir.rmdir()
+        except OSError:                 # something else was in it
+            pass
+        raise
 
     manifest = {
         "format": RUN_FORMAT, "version": VERSION, "mode": "battle", "run_id": run_id, "seed": seed,
@@ -170,9 +192,13 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
                      "leader": json_safe(specs[side])} for side in SIDES],
         "outcome": None,
     }
+    if any(_by_model(specs[side].get("kind")) for side in SIDES):
+        from .ai import default_deadline
+        manifest["settings"].update(deadline_s=default_deadline(specs) if deadline_s is None else deadline_s,
+                                    max_cost_usd=max_cost_usd)
+        manifest["cost_usd"] = round(cost, 8)
     saved = _as_read({"format": FORCES_FORMAT, "version": VERSION,
-                      **{side: _force_out(forces[side]) for side in SIDES}})
-    (run_dir / "rounds").mkdir(parents=True, exist_ok=True)
+                      **{side: {**_force_out(forces[side]), **logs[side]} for side in SIDES}})
     atomic_write_json(run_dir / "arena.json", arena.to_dict(), compact=True)
     atomic_write_json(run_dir / "parts.json", raw_catalog)
     atomic_write_json(run_dir / "forces.json", saved)
@@ -182,19 +208,43 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
 
 # -- playing it ---------------------------------------------------------------
 
-def _play_round(world: World, commanders: dict) -> dict:
-    """Ask both commanders, play one round, and return the round's file."""
+def _ask(commander, what: str, cost: float, limit: float | None, *given) -> tuple[object, dict]:
+    """A commander's answer to ``what`` (build or command), safe to save, and its
+    ``model`` entry: ``{}`` for a scripted one."""
+    kind = getattr(commander, "kind", None)
+    if kind == "claude" and limit is not None and cost >= limit:
+        commander.skip("cost limit reached", what == "build")
+        raw = None
+    else:
+        if kind == "claude" and limit is not None:
+            commander.allowance = limit - cost
+        raw = json_safe(getattr(commander, what)(*given))
+    return raw, {"model": json_safe(commander.log)} if _by_model(kind) else {}
+
+
+def _cost(entry: dict) -> float:
+    return entry["model"]["cost_usd"] if "model" in entry else 0.0
+
+
+def _play_round(world: World, commanders: dict, last: dict | None, cost: float,
+                limit: float | None) -> dict:
+    """Ask both commanders, play one round, and return the round's file. ``last``
+    is the file of the round before."""
     from .orders import check_orders
     from .sim import play_round, view_of
     number = world.round + 1
-    raw = {side: json_safe(commanders[side].command(view_of(world, side))) for side in SIDES}
+    raw, logs = {}, {}
+    for side in SIDES:
+        raw[side], logs[side] = _ask(commanders[side], "command", cost, limit, view_of(world, side, last))
+        cost += _cost(logs[side])
     orders, accepted = {}, {}
     for side in SIDES:
-        accepted[side], rejections = check_orders(world, side, raw[side])
+        accepted[side], rejections = ({}, []) if raw[side] is None else check_orders(world, side, raw[side])
         plan = raw[side].get("plan") if isinstance(raw[side], dict) else None
         orders[side] = {"raw": raw[side], "accepted": copy.deepcopy(accepted[side]),
                         "rejections": rejections,
-                        "plan": plan.strip()[:parts.PLAN_MAX] if isinstance(plan, str) else ""}
+                        "plan": plan.strip()[:parts.PLAN_MAX] if isinstance(plan, str) else "",
+                        **logs[side]}
     result = play_round(world, accepted)
     if result.round != number or world.round != number:
         raise RuntimeError(f"round {number} was played as round {result.round}, "
@@ -214,14 +264,19 @@ def play_battle(run_dir: Path, commanders: dict,
         return manifest
     try:
         world = load_world(run_dir, manifest["latest_turn"])
+        last = _read(round_path(run_dir, manifest["latest_turn"]), ROUND_FORMAT) if manifest["latest_turn"] else None
+        limit = manifest["settings"].get("max_cost_usd")
         if manifest["status"] != "running":
             manifest.update(status="running", abort_reason=None)
             atomic_write_json(run_dir / MANIFEST_NAME, manifest)
         while manifest["status"] == "running":
-            data = _play_round(world, commanders)
+            data = last = _play_round(world, commanders, last, manifest.get("cost_usd", 0.0), limit)
             atomic_write_json(round_path(run_dir, data["round"]), data, compact=True)
             manifest["latest_turn"] = data["round"]
             manifest["outcome"] = data["state"]["outcome"]
+            if "cost_usd" in manifest:
+                manifest["cost_usd"] = round(manifest["cost_usd"] + _cost(data["orders"]["a"])
+                                             + _cost(data["orders"]["b"]), 8)
             if manifest["outcome"] is not None or data["round"] >= manifest["settings"]["max_turns"]:
                 manifest["status"] = "finished"
             atomic_write_json(run_dir / MANIFEST_NAME, manifest)
@@ -245,8 +300,10 @@ def play_battle(run_dir: Path, commanders: dict,
 
 def run_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict],
                on_round: Callable[[dict], None] | None = None, rounds: int | None = None,
-               round_s: int | None = None) -> dict:
+               round_s: int | None = None, deadline_s: float | None = None,
+               max_cost_usd: float | None = None) -> dict:
     """Play a whole battle and return its manifest."""
-    commanders = make_commanders(specs)
-    run_dir = create_battle(runs_root, run_id, seed, specs, commanders, rounds, round_s)
+    commanders = make_commanders(specs, deadline_s)
+    run_dir = create_battle(runs_root, run_id, seed, specs, commanders, rounds, round_s, deadline_s,
+                            max_cost_usd)
     return play_battle(run_dir, commanders, on_round)

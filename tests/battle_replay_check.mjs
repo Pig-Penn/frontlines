@@ -106,4 +106,102 @@ assert.deepEqual(CREW, ['driver', 'commander', 'gunner', 'loader']);
 assert.equal(clock(127.9), '2:07');
 assert.equal(lastAt([{ t: 1 }, { t: 2 }], 1.5), 0);
 assert.equal(noise(3, 4), noise(3, 4));
+
+// What a side knows of an enemy (contracts 9.3), against the real battle's own files.
+{
+  const seen = fresh();
+  for (const r of rounds) seen.addRound(r);
+  const end = seen.end, last = rounds.at(-1).state.known;
+  let spots = 0;
+  for (const e of seen.events) {
+    if (e.type === 'spotted') { spots += 1; assert.equal(seen.sight(e.side, e.unit, e.t).state, 'seen'); assert.notEqual(seen.sight(e.side, e.unit, e.t - 0.01).state, 'seen'); }
+    if (e.type === 'lost_sight') {          // (one that died in sight is a wreck, and stays one)
+      const s = seen.sight(e.side, e.unit, e.t);
+      if (s.state === 'wreck') { assert.notEqual(seen.condition(e.unit, e.t).status, 'fighting'); continue; }
+      assert.equal(s.state, 'lost'); assert.deepEqual(s.pos, e.pos.slice(0, 3)); assert.equal(s.since, e.t);
+    }
+  }
+  assert.ok(spots > 0, 'nobody was ever spotted');
+  for (const side of ['a', 'b']) {
+    for (const id of seen.units.keys()) {
+      const mine = seen.units.get(id).side === side;
+      assert.equal(seen.sight(side, id, end).state === 'own', mine);
+      assert.equal(seen.drawn(side, id, 0), mine || seen.sight(side, id, 0).state !== 'unknown');
+      if (mine) continue;
+      assert.equal(seen.sight(side, id, 0).state, 'unknown', 'nothing is seen before the first look');
+      const entry = (last[side] || {})[id], out = seen.condition(id, end).status !== 'fighting';
+      // A wreck is known exactly when the round's own `known` says so, and never before the machine was out.
+      // (or it went out in the last look's own tick, after `known` was taken)
+      const wreck = seen.sight(side, id, end).state === 'wreck', known = !!entry && entry.status !== 'fighting';
+      assert.ok(known ? wreck : !wreck || (entry.seen && seen.sight(side, id, end).since >= entry.t - 1e-9), `${side} knows of ${id}`);
+      if (seen.sight(side, id, end).state === 'wreck') assert.ok(out && seen.sight(side, id, end).since <= end);
+      // Asking about other times, in any order, changes no answer.
+      const times = [end, 0, end / 2, 3.3], first = times.map((t) => ({ ...seen.sight(side, id, t) }));
+      assert.deepEqual([...times].reverse().map((t) => ({ ...seen.sight(side, id, t) })), [...first].reverse());
+      // An order's line ends where the side thinks the enemy is, and nowhere for one it never saw.
+      for (const t of times) {
+        const k = seen.sight(side, id, t), to = seen.goal(side, { action: 'attack', target: id }, t);
+        assert.deepEqual(to, k.state === 'lost' ? k.pos : k.state === 'unknown' ? null : seen.pose(id, t).pos);
+        assert.equal(seen.shooter(side, { by: id, t }), seen.shown(side, id, t) ? id : null);
+        assert.deepEqual(seen.goal('both', { target: id }, t), seen.pose(id, t).pos);
+      }
+    }
+  }
+  for (const [id, u] of seen.units) {
+    const known = u.kills.filter((k) => seen.sight(u.side, k.unit, end).state === 'wreck').length;
+    assert.equal(seen.kills(u.side, id, end), known);
+    assert.equal(seen.kills('both', id, end), u.kills.length);
+  }
+  // Seen, so drawn; the view of both sides draws everything.
+  assert.ok(seen.drawn('both', 'b1', 0) && seen.drawn(undefined, 'b1', 0) && !seen.drawn('a', 'b1', 0));
+}
+
+// The cases one by one, on a made-up battle: unknown, seen, lost, seen again, a wreck while seen, a wreck found later.
+{
+  const spec = { hull: { inside: {} }, turret: { inside: {} }, gun: {}, cost: 1 };
+  const force = (side) => ({ machines: [1, 2, 3].map((n) => ({ id: side + n, design: 'D', x: n, y: 0, heading: 0 })), specs: { D: spec }, designs: {}, plan: '' });
+  const fog = new Replay({ nations: [] }, { a: force('a'), b: force('b') }, {});
+  const round = (n, t0, events, known, count = 101) => ({ round: n, frames: { t0, dt: 1, ids: [], poses: Array.from({ length: count }, () => []) }, events, orders: {}, state: { known } });
+  fog.addRound(round(1, 0, [
+    { type: 'spotted', t: 10, side: 'a', unit: 'b1', pos: [1, 2, 3] },
+    { type: 'lost_sight', t: 20, side: 'a', unit: 'b1', pos: [4, 5, 6] },
+    { type: 'spotted', t: 30, side: 'a', unit: 'b1', pos: [7, 8, 9] },
+    { type: 'spotted', t: 12, side: 'a', unit: 'b2', pos: [1, 1, 1] },
+    { type: 'status', t: 40, unit: 'b2', status: 'destroyed', reason: 'ammunition exploded', by: 'a1' },
+    { type: 'status', t: 50, unit: 'b1', status: 'abandoned', reason: 'fire', by: 'a1' },
+    { type: 'lost_sight', t: 60, side: 'a', unit: 'b1', pos: [0, 0, 0] },       // it is a wreck by now: no change
+    { type: 'status', t: 70, unit: 'b3', status: 'abandoned', reason: 'crew lost', by: 'a2' },
+    { type: 'spotted', t: 5, side: 'b', unit: 'a1', pos: [1, 2, 3] },
+  ], { a: { b3: { seen: false, status: 'abandoned' } }, b: {} }));
+  const at = (id, t, side = 'a') => fog.sight(side, id, t);
+  assert.equal(at('b1', 9.99).state, 'unknown');
+  assert.equal(at('b1', 10).state, 'seen');
+  assert.equal(at('b1', 19.9).state, 'seen');
+  assert.equal(at('b1', 20).state, 'lost'); assert.deepEqual(at('b1', 25).pos, [4, 5, 6]); assert.equal(at('b1', 25).since, 20);
+  assert.equal(at('b1', 30).state, 'seen');
+  assert.equal(at('b1', 49.9).state, 'seen');
+  assert.equal(at('b1', 50).state, 'wreck'); assert.equal(at('b1', 80).state, 'wreck');       // out while seen: a wreck from that moment
+  assert.equal(at('b2', 39.9).state, 'seen'); assert.equal(at('b2', 40).state, 'wreck');
+  assert.equal(at('b3', 100).state, 'wreck'); assert.equal(at('b3', 100).since, 100);           // found out only at the round's end
+  assert.equal(at('b3', 99).state, 'unknown'); assert.equal(at('b3', 70).state, 'unknown');
+  assert.equal(at('a1', 0).state, 'own'); assert.equal(at('b1', 0, 'b').state, 'own');
+  assert.equal(at('a1', 4.9, 'b').state, 'unknown'); assert.equal(at('a1', 5, 'b').state, 'seen');
+  assert.equal(at('b1', 20, 'b').state, 'own');
+  assert.equal(at('zz', 20).state, 'unknown');
+  assert.ok(fog.drawn('a', 'b1', 10) && !fog.drawn('a', 'b1', 20) && fog.drawn('a', 'b1', 55) && !fog.drawn('a', 'b3', 99.5));
+  assert.ok(fog.shown('a', 'b1', 29.9) && !fog.shown('a', 'b1', 29.5), 'a look is five a second');
+  assert.ok(!fog.drawn('a', 'b3', 70) && fog.drawn('a', 'b3', 100) && fog.drawn('b', 'b3', 0));
+  fog.addRound(round(2, 101, [{ type: 'spotted', t: 120, side: 'a', unit: 'b3', pos: [1, 1, 1] }], { a: {}, b: {} }, 30));     // a wreck stays a wreck
+  assert.equal(at('b3', 125).state, 'wreck');
+  assert.equal(fog.over(1e9), false);
+  // falls_back lasts until the next order or the next arrival.
+  const fall = new Replay({ nations: [] }, { a: force('a'), b: force('b') }, {});
+  fall.addRound({ round: 3, frames: { t0: 20, dt: 0.1, ids: [], poses: [[], []] }, orders: { a: { accepted: { a1: { action: 'hold' }, a2: { action: 'hold' } } } },
+    events: [{ type: 'falls_back', t: 20.05, unit: 'a1', pos: [0, 0, 0] }, { type: 'falls_back', t: 20.05, unit: 'a2', pos: [0, 0, 0] }, { type: 'arrived', t: 20.1, unit: 'a2', pos: [0, 0, 0] }], state: {} });
+  assert.equal(fall.falling('a1', 20.04), null); assert.ok(fall.falling('a1', 20.05)); assert.ok(fall.falling('a1', 20.1));
+  assert.ok(fall.falling('a2', 20.09)); assert.equal(fall.falling('a2', 20.1), null);
+  fall.addRound({ round: 4, frames: { t0: 20.1, dt: 0.1, ids: [], poses: [[], []] }, orders: { a: { accepted: { a1: { action: 'hold' } } } }, events: [], state: {} });
+  assert.equal(fall.falling('a1', 20.05 + 0.2), null, 'a new order ends it');
+}
+
 console.log(`ok: ${rounds.length} rounds, ${landed} shells`);

@@ -17,6 +17,7 @@ export class Field {
     scene.fog = new THREE.FogExp2(HAZE, 0.00068);
     this._sky(); this._light(); this._land(); this._trees(); this._houses(); this._lines();
     this.ruts = new Map();
+    this.view = 'both';                 // whose eyes: 'a', 'b' or both (contracts 9.3)
   }
 
   // ---- light and air ---------------------------------------------------------
@@ -207,7 +208,7 @@ export class Field {
               const dx = tree.x - x, dy = tree.y - y, a = dx * c + dy * s, b = dy * c - dx * s;
               if (Math.abs(a) > L || Math.abs(b) > W) continue;
               const back = n && (x - f[o - 9]) * c + (y - f[o - 8]) * s < 0 ? Math.PI : 0;
-              tree.fall = { t: n ? replay.times[n] : -9, angle: heading + back + (b / W) * 0.6 * (back ? -1 : 1) };
+              tree.fall = { by: u.id, t: n ? replay.times[n] : -9, angle: heading + back + (b / W) * 0.6 * (back ? -1 : 1) };
               this.falling.push(tree);
             }
           }
@@ -221,6 +222,7 @@ export class Field {
   _rut(replay, u) {
     const f = u.frames, w = u.spec.tracks.width * 0.46, out = u.gauge / 2, pos = [], index = [], upTo = new Uint32Array(u.count);
     let px = 0, py = 0, rows = 0;
+    const segs = [];            // the time of each stretch: twelve indices
     const row = (o) => {
       const qz = f[o + 6], qw = f[o + 3], qx = f[o + 4], qy = f[o + 5], h = Math.atan2(2 * (qx * qy + qw * qz), 1 - 2 * (qy * qy + qz * qz));
       const c = Math.cos(h), s = Math.sin(h);
@@ -234,6 +236,7 @@ export class Field {
         const a = (rows - 1) * 4, b = a + 4;
         row(o);
         index.push(a, a + 1, b, a + 1, b + 1, b, a + 2, a + 3, b + 2, a + 3, b + 3, b + 2);
+        segs.push(replay.times[n]);
       }
       upTo[n] = index.length;
     }
@@ -245,12 +248,25 @@ export class Field {
       this.scene.add(rut.mesh); this.ruts.set(u.id, rut);
     }
     rut.mesh.geometry.dispose();
+    rut.unit = u.id; rut.index = index; rut.times = segs;
     const g = rut.mesh.geometry = new THREE.BufferGeometry(), nor = new Float32Array(pos.length);
     for (let i = 2; i < nor.length; i += 3) nor[i] = 1;
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-    g.setIndex(index);
-    rut.upTo = upTo;
+    rut.upTo = upTo; rut.geometry = g;
+    this._seen(rut, replay);
+  }
+
+  /** The strips a view saw laid: a stretch laid while its machine was not drawn is left out. */
+  _seen(rut, replay) {
+    const open = (this.view !== 'a' && this.view !== 'b') || replay.units.get(rut.unit).side === this.view;
+    rut.geometry.setIndex(open ? rut.index : rut.index.map((v, i) => (replay.shown(this.view, rut.unit, rut.times[Math.floor(i / 12)]) ? v : 0)));
+  }
+
+  /** Another view: lay the ruts again. */
+  setView(view, replay) {
+    this.view = view;
+    for (const rut of this.ruts.values()) this._seen(rut, replay);
   }
 
   // ---- houses -----------------------------------------------------------------
@@ -295,7 +311,7 @@ export class Field {
 
   update(t, replay, camera) {
     for (const tree of this.falling) {
-      const down = Math.min(1, Math.max(0, (t - tree.fall.t) / FALL_S));
+      const down = replay.shown(this.view, tree.fall.by, tree.fall.t) ? Math.min(1, Math.max(0, (t - tree.fall.t) / FALL_S)) : 0;
       if (down !== tree.shown) this._stand(this.treeMesh[tree.kind], tree, down);
     }
     const n = replay.frameAt(t);

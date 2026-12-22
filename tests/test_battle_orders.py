@@ -55,6 +55,16 @@ def test_good_orders(world):
     assert json.loads(json.dumps(got)) == got
 
 
+def test_never_is_another_word_for_holding_fire(world):
+    """Models take "hold" for a steady aim, so they are offered "never"."""
+    _, tank = gun_and_tank(world)
+    for word in ("never", "Never", "hold"):
+        got, bad = check(world, {"units": [tank], "action": "hold", "fire": word})
+        assert not bad and got[tank]["fire"] == "hold"
+    text = json.dumps(orders.orders_schema(["a1"], ["b1"], ARENA))
+    assert '"never"' in text and '"free", "hold"' not in text and '"return", "hold"' not in text
+
+
 def test_the_last_order_for_a_unit_counts(world):
     _, tank = gun_and_tank(world)
     got, _ = check(world, {"units": [tank], "action": "hold"}, {"units": [tank], "action": "retreat"})
@@ -151,6 +161,7 @@ def test_schemas_are_plain():
     allowed = {"type", "properties", "required", "additionalProperties", "items", "enum", "anyOf",
                "minItems", "maxItems", "minimum", "maximum", "minLength", "maxLength"}
     for schema in (orders.BUILD_SCHEMA, orders.ORDERS_SCHEMA, orders.build_schema(CATALOG, ARENA),
+                   orders.build_schema(CATALOG, ARENA, fitted=True),
                    orders.orders_schema(["a1"], [], ARENA), orders.orders_schema(["a1"], ["b1"], ARENA)):
         json.dumps(schema)
         for part in walk(schema):

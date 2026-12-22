@@ -82,7 +82,7 @@ class FakeCommander:
                 "plan": f"{self.name} {view.round}", "odd": float("inf")}
 
 
-def fake_view_of(world, side):
+def fake_view_of(world, side, last=None):
     return View(side, world.round, world.t, world.arena, world.catalog, world.specs,
                 [m for m in world.machines.values() if m.side == side], world.known[side], world.hill)
 
@@ -94,7 +94,7 @@ def fake_check_orders(world, side, raw):
 
 def install_fakes(monkeypatch, **changes):
     made = {"sim": {"new_world": fake_new_world, "play_round": fake_play_round, "view_of": fake_view_of},
-            "orders": {"check_orders": fake_check_orders},
+            "orders": {"check_orders": fake_check_orders, "build_schema": None, "orders_schema": None},
             "commanders": {"ScriptedCommander": FakeCommander}}
     for name, contents in made.items():
         module = types.ModuleType(f"frontlines.battle.{name}")
@@ -229,7 +229,7 @@ def test_load_world_gives_back_any_round(tmp_path, fakes):
 
 
 def test_mistakes_are_refused_before_anything_is_written(tmp_path, fakes):
-    for bad in ({"kind": "claude", "model": "m"}, {"kind": "ollama", "model": "m"},
+    for bad in ({"kind": "claude", "model": "m"}, {"kind": "ollama"},
                 {"kind": "scripted", "strategy": "aggressor"}, {}, None):
         with pytest.raises(ValueError):
             runner.run_battle(tmp_path, "x", 1, {**SPECS, "b": bad})

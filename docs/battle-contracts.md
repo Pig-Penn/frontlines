@@ -22,8 +22,9 @@ change. Tuning numbers live in `frontlines/data/battle.json`, not here.
    stream name starting `battle:`. Use only `random()`, `uniform()`,
    `randrange()` and `shuffle()`; never `gauss()` (it calls `log` and `cos`).
    A generator is made at the start of a round and never outlives it.
-4. A commander sees the battle only through its briefing (stage C) or
-   `View` (section 8). It never raises for a model-side problem.
+4. A commander sees the battle only through its `View` (section 8), and an AI
+   commander only through the briefing made from it (section 11). It never
+   raises for a model-side problem.
 5. All JSON goes through `storage.atomic_write_json`.
 
 ## 2. Units and axes
@@ -65,7 +66,7 @@ assume 30 or 16.
   "force": [
     {"design": "Hunter", "at": "start"},
     {"design": "Hunter", "at": [120, 400]},
-    {"design": "Hedge gun", "at": "north wood"}
+    {"design": "Hedge gun", "count": 2, "at": "north wood"}
   ],
   "plan": "One or two sentences for the viewer."
 }
@@ -73,6 +74,8 @@ assume 30 or 16.
 
 - 1 to 4 designs; names are 1 to 24 characters and unique in the list,
   ignoring case. 1 to 8 machines whose costs together fit the budget.
+- `count`, 1 if left out, stands for that many entries, 30 m apart from north to
+  south about `at`.
 - `at` is a place id or name, `[x, y]`, or `"start"` (the default). It must
   lie in the side's own zone (section 4). A machine sent outside it goes as near
   as the zone allows, and one sent nowhere that makes sense to the start line;
@@ -267,7 +270,8 @@ A machine is one rigid body with a gun and turret that only aim.
 
 - `to` and `face` are a place id or name, or `[x, y]`. `target` is an enemy
   the side knows of. `fire` is `free` (default), `return` (only when shot at)
-  or `hold`. `speed` is `full` (default) or `careful` (half speed, steadier
+  or `hold`, which may also be written `never` (an AI commander is offered only
+  that word: a model takes "fire: hold" for a steady aim). `speed` is `full` (default) or `careful` (half speed, steadier
   gun).
 - Orders stay in force until replaced. A unit named twice follows the last.
   An invalid order is rejected with `{"path", "reason"}`, and the units in it
@@ -360,7 +364,7 @@ def think(world, rng) -> list[dict]: ...            # 10 times a second; sets co
 # orders.py
 def check_orders(world, side: str, raw: object) -> tuple[dict, list[dict]]: ...  # unit id -> order, rejections
 BUILD_SCHEMA: dict;  ORDERS_SCHEMA: dict            # the general ones
-def build_schema(catalog, arena) -> dict: ...       # and those of one battle, with its names
+def build_schema(catalog, arena, fitted=False) -> dict: ...       # and those of one battle, with its names
 def orders_schema(units, targets, arena) -> dict: ...
 
 # route.py: the A* grid the drivers use (a cache in World.physics)
@@ -368,15 +372,33 @@ def orders_schema(units, targets, arena) -> dict: ...
 # sim.py
 def new_world(catalog, arena, forces: dict[str, Force], seed: int) -> World: ...
 def play_round(world, orders: dict[str, dict]) -> RoundResult: ...   # changes world
-def view_of(world, side) -> View: ...               # what a scripted commander may know; not its gunners' errors
+def view_of(world, side, last=None) -> View: ...    # what a commander may know; not its gunners' errors
+def known_events(events, side, known) -> list[dict]: ...    # the events of a round this side may know of
 
 # commanders.py
 class ScriptedCommander:                            # hunter, ambusher, steady
-    def build(self, catalog, arena, side) -> dict: ...
+    def build(self, catalog, arena, side) -> dict: ...      # None from an AI commander: no usable answer
     def command(self, view: View) -> dict: ...
 
+# briefing.py
+def build_rules(catalog, arena) -> str: ...         # the same for both sides
+def build_text(catalog, arena, side, tried=None, said="", missed=None) -> str: ...    # tried: the last attempt, a Force
+def orders_rules(catalog, arena) -> str: ...        # the same for both sides, all battle
+def orders_text(view: View) -> str: ...
+class Prompt:                                       # what a war leader's take_turn is given: static_text(),
+    ...                                             # situation_text(), static = {} and the reply's schema
+
+# ai.py
+class ModelCommander:                               # build and command as above
+    def __init__(self, spec: dict, side: str, deadline_s: float): ...
+    kind: str                                       # "claude" | "ollama"
+    log: dict | None                                # what the last build or command took (11.4)
+    def skip(self, reason: str) -> None: ...        # not asked this time; sets log
+
 # runner.py
-def run_battle(runs_root, run_id, seed, specs: dict[str, dict], on_round=None, rounds=None, round_s=None) -> dict: ...  # the manifest
+def make_commanders(specs: dict[str, dict], deadline_s=None) -> dict: ...
+def run_battle(runs_root, run_id, seed, specs: dict[str, dict], on_round=None, rounds=None, round_s=None,
+               deadline_s=None, max_cost_usd=None) -> dict: ...  # the manifest
 def load_world(run_dir, round_number: int) -> World: ...    # as it stood after that round; 0 is the start
 ```
 
@@ -386,6 +408,21 @@ through. The runner makes sure of it by taking the state back from JSON after
 every round and emptying `World.physics`. `play_round` raises `world.round`,
 gets only the round's accepted orders (`{"a": {unit: order}, "b": {...}}`; others
 stand), and takes the round limit from the catalog's `end.rounds`.
+
+`View.last` is None before the first orders, then what the side may know of the
+round just played: `{"round", "orders" (accepted), "rejections", "plan",
+"missed", "events"}`. It comes from the round's file, so a battle taken up again
+gives the same view. `known_events` keeps:
+
+- `spotted` and `lost_sight` of the side itself, and `hill` and `end`;
+- `shot`, `part`, `fire`, `status`, `explode`, `stuck`, `arrived` and
+  `falls_back` of its own machines, and a `ram` one of them was in;
+- a `hit` on its own machine, and one by its own machine on an enemy it knows of;
+- the `status` of an enemy that is known to be out of the fight, without its reason.
+
+Any `by`, and any other machine in a `ram`, that the side has never seen becomes
+None. Shell ids and velocities are left out. `armour`, `effective` and `angle`
+of a hit on an enemy are left out too: its thickness is the enemy's secret.
 
 ### 8.1 Order within a tick
 
@@ -409,6 +446,10 @@ spaces); rounds and arenas use it. Other callers write what they did before.
   with the battle's own round limit; `forces.json`, format
   "frontlines-battle-forces", with under `a` and `b`: `raw` build, `designs`,
   `specs` (as built, in radians), `machines`, `rejections`, `plan`.
+- **With an AI commander** the manifest's `settings` also have `deadline_s` and
+  `max_cost_usd` (or null), and the manifest `cost_usd`, the total so far. An AI
+  side's entry in `forces.json` and in each round's `orders` has one more key,
+  `model` (section 11.4). A scripted side's entries never do.
 - `rounds/round_NNNN.json`, from 1: `format` "frontlines-battle-round",
   `version`, `round`, `orders` (per side `raw`, `accepted`, `rejections`, `plan`),
   `frames`, `events`, `state`.
@@ -479,6 +520,26 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
 - Drawn plates lie inside the hit boxes of section 6, since a sloped plate is
   drawn sloped. Hit marks are moved on to the drawn plate.
 
+### 9.3 Fog, and what the commanders said
+
+- The page can show the field as **both** sides together (the default), or as
+  side `a` or `b` knows it. The address holds the choice as `view=a` or `view=b`.
+- Through one side's eyes an enemy is, at any time shown:
+  - `seen`, between a `spotted` of that side and the next `lost_sight`: drawn;
+  - `lost`, after that: a marker at the `pos` of the `lost_sight`, with its age;
+  - `unknown`, before the first `spotted`: not drawn, not listed as fighting or
+    lost, only counted as not seen yet;
+  - `wreck`: drawn, from the moment it was put out of the fight while `seen`,
+    or else from the end of the first round whose `state.known` has it out.
+- Shots, shells, hits, fire and dust of a machine that is not drawn are not
+  drawn either. A shell from an unseen gun shows only where it strikes.
+- Orders, plans, rejections and missed answers of the other side are hidden in a
+  one-sided view until the battle is over at the time shown.
+- Each side's panel shows its commander's plan for the round, the orders
+  refused with their reasons, and a missed answer with its reason and that the
+  old orders stand. At the build: the rejections, and how many corrections.
+- `falls_back` is told in the story and in the machine's order line.
+
 ## 10. How a battle ends
 
 Checked once a second, in this order:
@@ -494,3 +555,70 @@ Checked once a second, in this order:
    `end.quiet_s`: decided the same way (`stalemate`).
 
 `outcome` is `{"type", "winner", "turn", "t", "left": {"a": cost, "b": cost}}`.
+
+## 11. AI commanders
+
+### 11.1 Who can play
+
+`--a` and `--b` take the war game's specs: `scripted:<style>`,
+`ollama:<model>[@<think>]`, `claude:<model id>[@<effort>]`. An AI commander asks
+its model through the war game's leaders (`leaders/base.make_leader`), one call
+an answer, with a `Prompt` in place of the war briefing; a leader uses the
+prompt's `schema` when it has one. `--deadline` is the time for one call (300 s
+with a local model, else 120), and `--max-cost` the dollars after which Claude
+is asked no more: its machines keep their last orders, and the battle goes on.
+The limit is looked at before every call, so it can be passed by one call. The
+run's directory is made before the first question, so nobody else can take its id.
+
+### 11.2 The briefing
+
+Two rules texts, one for the build and one for the orders. Each is the same for
+both sides and byte-identical through a battle, so a server can reuse it. What
+is particular to a side or a round is in the second text.
+
+- **Build rules:** the aim, the parts with what fits each hull and turret *by
+  name*, what armour costs, a few worked examples with their cost, weight and
+  speed (from `make_spec`), and the battlefield with its places.
+- **Build text:** the side, its zone and the places in it; after a failed try
+  the last answer, what was wrong with it, each design's cost, and what is unspent.
+- **Orders rules:** the aim, the actions, what crews do by themselves, sight,
+  how a battle ends, and the places.
+- **Orders text**, from the `View` alone: time and rounds played and left; the
+  hill; own machines with place, condition, ammunition, standing order and
+  distance to the nearest enemy; known enemies, in sight or last seen; what
+  happened last round (`falls_back` included), the most important first when
+  there is too much; the last plan, and orders refused or an answer missed.
+
+### 11.3 Answers
+
+- The reply is held to `build_schema` or `orders_schema`. `plan` comes first in
+  them, so that a model that does not think aloud still settles on one before it
+  writes orders. A local model gets the `fitted` build schema, with one form for
+  each hull and turret that go together and only the engines and guns that fit.
+  Claude gets the plain one without the length and number limits, which its API
+  refuses. The checks of sections 3 and 7 apply to all.
+- **Build:** at most three calls. It is asked again when machines had no usable
+  design (a moved start place, a design listed twice or a last machine there was no
+  money left for is not worth a call), when the reply
+  was broken, or when more than `UNSPENT` of the budget is left and there is room
+  for another machine. The try that puts the most cost on the field counts, the
+  later one if equal. With none, the default force plays.
+- **Orders:** one call a round. What was rejected is told in the next briefing, with the
+  reason; a bad `face` does not cost the order. The same order again changes
+  nothing (`crew.new_order`), so a machine that stopped short is told it needs another.
+- No usable answer (`timeout`, `truncated`, `invalid_output`, `refusal`,
+  `error: ...`, `cost limit reached`) is a missed answer: the standing orders go
+  on. Nothing a model sends, and no error in asking it, stops a battle.
+
+### 11.4 What is saved
+
+`model` in `forces.json` and in a round's `orders`:
+
+```json
+{"missed": null, "calls": 2, "latency_s": 41.2, "cost_usd": 0.0,
+ "usage": {"input_tokens": 5120, "output_tokens": 810, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0},
+ "attempts": [{"raw": {}, "missed": null, "rejections": []}]}
+```
+
+`missed` is a reason, or null. `attempts` is in the build's only, one for each
+call in order; `raw` beside `model` is the one that counted (null if none).

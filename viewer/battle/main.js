@@ -24,6 +24,7 @@ class Battle {
     this.replay = store.replay;
     this.replay.places = store.arena.places;
     this.t = 0; this.playing = false; this.selected = null; this.names = true;
+    this.view = ['a', 'b'].includes(params.get('view')) ? params.get('view') : 'both';     // whose eyes (contracts 9.3)
     this.colors = { a: safeColor(this.replay.sides.a.nation.color, '#b5483a'), b: safeColor(this.replay.sides.b.nation.color, '#3a6ea5') };
     this.ground = new Ground(store.arena);
     this.poses = new Map();
@@ -53,6 +54,7 @@ class Battle {
       u.start[2] = this.ground.height(u.start[0], u.start[1]) + (u.spec.hull.fixed ? 0.25 : u.spec.hull.height / 2 - u.spec.hull.hull_up + u.spec.hull.clearance);
     }
     this.effects = new Effects(this.scene, this.replay, this.ground, this.machines);
+    this.effects.view = this.field.view = this.view;
     this.ring = new Ribbon(49, '#e8c987', 0.95); this.line = new Ribbon(60, '#e8c987', 0.55);
     this.ring.mesh.visible = this.line.mesh.visible = false;
     this.scene.add(this.ring.mesh, this.line.mesh);
@@ -100,16 +102,21 @@ class Battle {
     $('b-next').onclick = blur(() => this.stepRound(1));
     $('b-map').onclick = blur(() => this.wholeField());
     $('speed').onchange = (e) => e.target.blur();
+    const names = { both: 'Both sides', a: this.replay.sides.a.name, b: this.replay.sides.b.name }, words = { both: 'Both sides together', a: `As ${names.a} knows it`, b: `As ${names.b} knows it` };
+    this.radios = ['both', 'a', 'b'].map((v) => h('input', { type: 'radio', name: 'view', value: v, checked: v === this.view, onchange: (e) => { if (e.target.checked) this.setView(v); } }));
+    clear($('views')).append('View (V) ', ...['both', 'a', 'b'].map((v, i) => h('label', { title: words[v], style: v === 'both' ? {} : { '--nc': this.colors[v] } }, this.radios[i], h('span', null, names[v]))));
     $('names').onchange = blur((e) => { this.names = e.target.checked; });
     $('slider').addEventListener('input', (e) => this.seek(Number(e.target.value)));
     this.camera.onLetGo = () => this.paperNow();
     this.camera.onClick = (e) => this.select(this._pick(e));
     window.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || (e.target && /^(SELECT|TEXTAREA)$/.test(e.target.tagName))) return;
+      if (e.target && e.target.type === 'radio' && /^Arrow/.test(e.key)) return;          // the view's own keys
       const act = { ' ': () => this.togglePlay(), ArrowLeft: () => this.seek(this.t - 2), ArrowRight: () => this.seek(this.t + 2),
         PageUp: () => this.stepRound(-1), PageDown: () => this.stepRound(1), Home: () => this.seek(0), End: () => this.seek(this.replay.end),
         f: () => this.toggleFollow(), h: () => this.wholeField(), Escape: () => this.select(null),
-        n: () => { this.names = !this.names; $('names').checked = this.names; } }[e.key];
+        n: () => { this.names = !this.names; $('names').checked = this.names; },
+        v: () => this.setView({ both: 'a', a: 'b', b: 'both' }[this.view]) }[e.key];
       if (!act) return;
       e.preventDefault(); act();
     });
@@ -120,7 +127,7 @@ class Battle {
   _pick(e) {
     const box = this.renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2((e.clientX - box.left) / box.width * 2 - 1, 1 - (e.clientY - box.top) / box.height * 2), this.camera.view);
-    const hit = ray.intersectObjects([...this.machines.values()].map((m) => m.handle), false)[0];
+    const hit = ray.intersectObjects([...this.machines.values()].filter((m) => m.shown).map((m) => m.handle), false)[0];
     return hit ? hit.object.userData.unit : null;
   }
 
@@ -128,7 +135,23 @@ class Battle {
 
   paperNow() { this.lastPaper = 0; }
 
+  /** Whether this view knows of a machine at all: an enemy not seen yet is no one's to select. */
+  knows(id) {
+    const u = this.replay.units.get(id);
+    return !!u && (this.view === 'both' || u.side === this.view || this.replay.over(this.t) || this.replay.sight(this.view, id, this.t).state !== 'unknown');
+  }
+
+  setView(view) {
+    view = view === 'a' || view === 'b' ? view : 'both';
+    this.view = this.effects.view = view;
+    this.field.setView(view, this.replay);
+    for (const r of this.radios) r.checked = r.value === view;
+    if (this.selected && !this.knows(this.selected)) this.select(null);
+    this.newsKey = null; this._marks(); this.paperNow(); this._address();
+  }
+
   select(id) {
+    if (id && !this.knows(id)) id = null;
     if (!id && this.camera.follow) this.camera.follow = null;
     if (id && this.camera.follow && this.camera.follow !== id) this.camera.follow = id;
     this.selected = id;
@@ -138,6 +161,7 @@ class Battle {
   /** Select a machine and go to it. */
   visit(id) {
     this.select(id);
+    if (!this.selected || !this.replay.drawn(this.view, id, this.t)) return;           // what is not in sight cannot be followed
     this.camera.follow = id;
     this.camera.wantDistance = Math.min(this.camera.wantDistance, CLOSE);
     this.camera.wantPitch = Math.min(this.camera.wantPitch, 0.42);
@@ -181,6 +205,7 @@ class Battle {
     const q = new URLSearchParams(location.search);
     q.set('t', this.t.toFixed(1)); q.delete('autoplay');
     if (this.selected) q.set('unit', this.selected); else q.delete('unit');
+    if (this.view !== 'both') q.set('view', this.view); else q.delete('view');
     clearTimeout(this.addressTimer);
     this.addressTimer = setTimeout(() => { if (!this.playing) history.replaceState(null, '', `${location.pathname}?${q}`); }, 250);
   }
@@ -208,10 +233,17 @@ class Battle {
   _marks() {
     const { replay } = this, svg = clear($('marks')), end = replay.end || 1, x = (t) => (t / end * 1000).toFixed(1);
     const line = (t, y1, y2, cls, color) => svg.appendChild(s('line', { x1: x(t), x2: x(t), y1, y2, class: cls, stroke: color }));
+    const { view } = this, one = view === 'a' || view === 'b';
     for (const r of replay.rounds) if (r.t > 0) line(r.t, 0, 20, 'rd');
     for (const e of replay.events) {
-      if (e.type === 'shot') line(e.t, 13, 20, 'sh');
-      else if (e.type === 'status' && replay.units.has(e.unit)) line(e.t, 2, 18, 'kl', this.colors[replay.units.get(e.unit).side]);
+      if (e.type === 'shot' && replay.shown(view, e.unit, e.t)) line(e.t, 13, 20, 'sh');
+      else if (e.type === 'status' && replay.units.has(e.unit) && (!one || replay.units.get(e.unit).side === view)) line(e.t, 2, 18, 'kl', this.colors[replay.units.get(e.unit).side]);
+    }
+    if (one) {       // an enemy is out when it is known to be, which may be after it was
+      for (const u of replay.units.values()) {
+        const k = u.side === view ? null : replay.sight(view, u.id, Infinity);
+        if (k && k.state === 'wreck') line(k.since, 2, 18, 'kl', this.colors[u.side]);
+      }
     }
   }
 
@@ -248,8 +280,10 @@ class Battle {
     const { t, replay, camera } = this;
     for (const [id, m] of this.machines) {
       const pose = replay.pose(id, t, this.poses.get(id)), u = replay.units.get(id), shot = u.shots[lastAt(u.shots, t)];
-      m.update(t, pose, replay.condition(id, t), shot ? t - shot.t : 99, this.effects.flight(id, t));
+      m.show(replay.drawn(this.view, id, t));
+      if (m.shown) m.update(t, pose, replay.condition(id, t), shot ? t - shot.t : 99, this.effects.flight(id, t));
     }
+    if (camera.follow && !this.machines.get(camera.follow).shown) camera.follow = null;       // out of sight: no following
     camera.update(dt, camera.follow ? this.poses.get(camera.follow).pos : null);
     this.field.aim(camera.target, camera.distance);
     this.field.update(t, replay);
@@ -262,14 +296,14 @@ class Battle {
   /** The ring round the selected machine and the line to where its order sends it. */
   _pointers() {
     const { selected: id, ring, line } = this;
-    ring.mesh.visible = !!id; line.mesh.visible = false;
-    if (!id) return;
+    ring.mesh.visible = !!id && this.machines.get(id).shown; line.mesh.visible = false;
+    if (!ring.mesh.visible) return;
     const { pos } = this.poses.get(id), u = this.replay.units.get(id), wide = clamp(this.camera.distance * 0.004, 0.1, 3), r = u.spec.hull.length * 0.5 + 1.3 + wide;
     const over = (x, y) => [x, y, this.ground.height(x, y) + 0.15];
     ring.lay((i) => { const a = i / 48 * Math.PI * 2; return over(pos[0] + r * Math.cos(a), pos[1] + r * Math.sin(a)); }, wide, true);
     const given = this.replay.order(id, this.t), order = given && given.order;
-    if (!order || this.replay.condition(id, this.t).status !== 'fighting') return;
-    const goal = order.target && this.poses.has(order.target) ? this.poses.get(order.target).pos : Array.isArray(order.to) ? order.to : null;
+    if (!order || this.replay.condition(id, this.t).status !== 'fighting' || !this.replay.open(this.view, u.side, this.t)) return;
+    const goal = this.replay.goal(this.view, order, this.t);
     if (!goal) return;
     const dx = goal[0] - pos[0], dy = goal[1] - pos[1], far = Math.hypot(dx, dy);
     if (far < r + 6) return;
@@ -289,6 +323,15 @@ class Battle {
     };
     const v = new THREE.Vector3();
     for (const [id, { tag, word }] of this.tags) {
+      if (!this.machines.get(id).shown) {        // not in sight: a lost enemy is a marker where it was last seen, any other is nothing
+        const k = this.replay.sight(this.view, id, this.t);
+        if (k.state !== 'lost' || !k.pos) { tag.hidden = true; continue; }
+        place(tag, v.set(k.pos[0], k.pos[1], k.pos[2] + 2.7));
+        const cls = `tag lost${id === this.selected ? ' on' : ''}`;
+        if (tag.className !== cls) tag.className = cls;
+        put(word, `${Math.round(this.t - k.since)} s ago`); word.className = '';
+        continue;
+      }
       const { pos } = this.poses.get(id), c = this.replay.condition(id, this.t), hit = hitWord(this.replay.units.get(id), this.t);
       if (!this.names && !hit) { tag.hidden = true; continue; }
       place(tag, v.set(pos[0], pos[1], pos[2] + 2.7));
@@ -304,14 +347,14 @@ class Battle {
 
   _writePaper() {
     const { t, replay, store } = this, round = replay.round(t), running = store.manifest.status === 'running';
-    for (const side of this.sides) side.update(t, this.selected);
-    this.unitPanel.update(t, !!this.selected && this.camera.follow === this.selected);
+    for (const side of this.sides) side.update(t, this.selected, this.view);
+    this.unitPanel.update(t, !!this.selected && this.camera.follow === this.selected, this.view);
     if (document.activeElement !== $('slider') || this.playing) $('slider').value = String(t);
     const total = running ? `${store.latest} so far` : `${replay.rounds.length}`;
     put($('time'), round ? `${clock(t)} / ${clock(replay.end)} · round ${round.n} of ${total}` : 'Waiting for the first round');
     $('b-play').classList.toggle('playing', this.playing);
     $('b-play').setAttribute('aria-label', this.playing ? 'Pause' : 'Play');
-    const news = story(replay, t, 5).reverse(), key = news.map((n) => n.t + n.text).join('|');
+    const news = story(replay, t, 5, this.view).reverse(), key = news.map((n) => n.t + n.text).join('|');
     if (key !== this.newsKey) {
       this.newsKey = key;
       clear($('story')).append(...news.map((n) => h('li', null, h('button', { type: 'button', style: { '--nc': n.side ? this.colors[n.side] : '#8a7a5a' }, title: 'Watch this',

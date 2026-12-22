@@ -297,6 +297,26 @@ def test_a_bare_name_is_a_machine(catalog, arena):
     assert len(parts.check_force(catalog, arena, "a", raw).machines) == 2
 
 
+def test_a_count_is_that_many_machines(catalog, arena):
+    x, y = arena.zones["a"][0] + 120.0, 500.0
+    one = parts.check_force(catalog, arena, "a", force_of(HUNTER, force=[{"design": "Hunter", "at": [x, y]}]))
+    name = one.machines[0]["design"]
+    many = parts.check_force(catalog, arena, "a", force_of(HUNTER, force=[{"design": name, "count": 3, "at": [x, y]}]))
+    assert len(many.machines) == 3 and not [r for r in many.rejections if not r["path"].endswith(".at")]
+    ys = [m["y"] for m in many.machines]
+    assert ys == sorted(ys) and all(b - a > 5 for a, b in zip(ys, ys[1:]))
+    dear = parts.check_force(catalog, arena, "a", force_of(HUNTER, force=[{"design": name, "count": 8, "at": [x, y]}]))
+    ys = [m["y"] for m in dear.machines]                # those there is money for stand about the spot
+    assert 1 < len(ys) < 8 and abs(sum(ys) / len(ys) - y) < 10
+    for count in (0, -1, "2", None, True, float("nan"), [3]):
+        odd = parts.check_force(catalog, arena, "a", force_of(HUNTER, force=[{"design": name, "count": count}]))
+        assert len(odd.machines) == 1 and [r["path"] for r in odd.rejections] == ["force[0].count"]
+    for count in (1e300, float("inf"), 10 ** 400):
+        full = parts.check_force(catalog, arena, "a", force_of(HUNTER, force=[{"design": name, "count": count}]))
+        assert 1 <= len(full.machines) <= catalog["max_machines"]
+        assert len(full.rejections) == 1 and "dropped" in full.rejections[0]["reason"]
+
+
 def test_plan_is_trimmed(catalog, arena):
     f = parts.check_force(catalog, arena, "a", force_of(HUNTER, plan="x" * 1000))
     assert len(f.plan) == parts.PLAN_MAX

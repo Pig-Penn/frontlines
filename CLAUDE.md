@@ -56,6 +56,11 @@ empty (a session older than that file), write the path out instead.
 # 5 to 60, default 30, is the time between orders; --rounds N ends it early)
 & $env:FRONTLINES_PY -m frontlines battle --seed 42 --a scripted:hunter --b scripted:ambusher
 
+# A free battle between local models, a few minutes long (Ollama must be running;
+# scripted commanders can play against models; --deadline SECONDS is the time for
+# one answer, --max-cost USD stops asking Claude past that sum)
+& $env:FRONTLINES_PY -m frontlines battle --seed 42 --a ollama:qwen3.5:9b --b ollama:qwen3.5:9b
+
 # The viewer, for wars and battles, at http://127.0.0.1:8765 (add --port N if
 # another program has 8765: Windows lets both open it and gives no error)
 & $env:FRONTLINES_PY -m frontlines view
@@ -96,7 +101,8 @@ frontlines/            Python package, run as `python -m frontlines`
                        tools.py (the memory tools and ToolSession, phase 3)
   battle/              battle mode, a separate game (docs/battle-contracts.md): maths.py (exact arithmetic),
                        model.py, parts.py (designs), arena.py, physics.py, damage.py, sight.py, route.py,
-                       crew.py (drivers and gunners), orders.py, sim.py (rounds), commanders.py, runner.py
+                       crew.py (drivers and gunners), orders.py, sim.py (rounds, and what a side knows),
+                       commanders.py (scripted), briefing.py (what a model is told), ai.py (asks it), runner.py
   runner.py            creates a run and plays it turn by turn
   storage.py           reads and writes the files of a run
   server.py            read-only local HTTP server for the viewer
@@ -116,6 +122,8 @@ tools/command/         phase 6 playtest tooling (batch, play, metrics, table, de
 tools/endings/         phase 7 playtest tooling (traj, ends, fuzz_designs, fuzz_fog) and the fixed points
                        phase6_baseline_c20.json (--no-collapse --no-peace) and stagea_baseline_c20.json
                        (files without _c20 are the first recordings, with older briefing text)
+tools/battle/          report.py RUN_DIR [--texts] | --table RUNS_DIR: what AI commanders built, said and
+                       did, and the numbers over many battles
 tools/models/          report.py RUN_DIR [--turns] [--texts]: a read-only digest of a model game
 docs/                  contracts, coordination notes, phase plans
 runs/                  game output, one directory per run (git-ignored)

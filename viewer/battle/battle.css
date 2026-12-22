@@ -21,8 +21,19 @@ body.battle { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; di
 #sides { position: absolute; left: 12px; top: 12px; bottom: 12px; width: 272px; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
 .side { pointer-events: auto; border-top: 4px solid var(--nc); overflow-y: auto; min-height: 90px; flex: 0 1 auto; }
 .sd-count { flex-basis: 100%; font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); }
-.sd-plan { font-style: italic; font-size: 13.5px; line-height: 1.3; }
-.sd-refused { font-family: var(--mono); font-size: 11px; color: var(--stamp); }
+.sd-plan { font-style: italic; font-size: 13.5px; line-height: 1.3; overflow-wrap: anywhere; }
+.sd-plan.hidden { font-style: normal; font-size: 12px; color: var(--ink-3); }
+.sd-label { display: block; margin: 5px 0 0; font: 10.5px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
+.sd-label + .sd-plan { margin-top: 1px; }
+.sd-missed { font: 11.5px var(--mono); color: var(--stamp); overflow-wrap: anywhere; }
+.sd-refused, .sd-build { margin-top: 5px; font-family: var(--mono); font-size: 11px; }
+.sd-refused { color: var(--stamp); }
+.sd-refused summary, .sd-build summary { cursor: pointer; }
+.sd-refused summary:focus-visible, .sd-build summary:focus-visible, .views input:focus-visible + span { outline: 2px solid var(--stamp); outline-offset: 1px; }
+.sd-build summary { font-family: var(--display); font-size: 12px; letter-spacing: 0.08em; color: var(--ink); }
+.sd-build p { margin: 4px 0 0; font: 12px var(--serif); overflow-wrap: anywhere; } .sd-build .sd-label { font-size: 10.5px; }
+.sd-rej { margin: 3px 0 0; padding: 0 0 0 20px; max-height: 11em; overflow-y: auto; font: 11px/1.3 var(--mono); color: var(--ink); overflow-wrap: anywhere; border-left: 2px solid var(--rule); }
+.sd-rej li { margin-bottom: 3px; } .sd-rej code { color: var(--stamp); font: inherit; font-weight: 700; }
 .sd-units { list-style: none; margin: 7px 0 0; padding: 0; }
 .su { display: grid; grid-template-columns: 26px 1fr auto; gap: 0 6px; width: 100%; text-align: left; padding: 3px 5px; background: none; border: 0; border-top: 1px solid rgba(90, 75, 54, 0.25); color: var(--ink); font: 13px var(--serif); cursor: pointer; }
 .su:hover { background: var(--paper-2); }
@@ -74,6 +85,9 @@ body.battle { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; di
 .tag { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; display: flex; flex-direction: column; align-items: center; will-change: transform; background: none; border: 0; padding: 0; }
 .tag b { font: 700 12px var(--mono); color: #fff; background: var(--nc); border: 1px solid rgba(20, 15, 8, 0.75); padding: 0 6px; }
 .tag.on b { outline: 2px solid var(--brass); }
+.tag.lost b { background: rgba(43, 42, 31, 0.55); border: 1px dashed #f4eedb; color: #f4eedb; }
+.tag.lost i { font-weight: 400; font-size: 11px; }
+.tag.lost b::after { content: ' ?'; }
 .tag.fire b { box-shadow: 0 0 0 2px #ff8a2a; }
 .tag.out b { background: rgba(43, 42, 31, 0.7); color: #cdc3a4; text-decoration: line-through; font-size: 10px; }
 .tag i { font: 700 13px var(--mono); font-style: normal; margin-bottom: 2px; color: #fff; text-shadow: 0 0 3px #000, 0 1px 3px #000, 0 0 6px #000; white-space: nowrap; }
@@ -97,6 +111,12 @@ body.battle { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; di
 #marks .rd { stroke: var(--ink-3); stroke-width: 1; } #marks line { vector-effect: non-scaling-stroke; }
 #marks .sh { stroke: var(--rule); stroke-width: 1.5; } #marks .kl { stroke-width: 4; }
 #time { font: 13px var(--mono); min-width: 210px; text-align: right; }
+.views { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.views label { cursor: pointer; margin-left: 4px; }
+.views input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.views span { display: inline-block; padding: 1px 9px; border: 1px solid var(--rule); background: none; color: var(--ink-2); border-left: 4px solid var(--nc, var(--rule)); }
+.views label:hover span { background: var(--paper-2); }
+.views input:checked + span { background: var(--band); color: var(--brass); border-color: var(--ink); border-left-color: var(--nc, var(--ink)); }
 .plain { background: none; border: 1px solid var(--rule); font: 12px var(--mono); color: var(--ink-2); padding: 1px 8px; cursor: pointer; margin-right: 10px; }
 .plain:hover { background: var(--paper-2); }
 
@@ -104,6 +124,6 @@ body.battle { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; di
   #sides { width: 210px; } #unit { width: 270px; } .u-cut { grid-template-columns: 1fr; } #story { left: 232px; } .keys { display: none; } #time { min-width: 120px; }
 }
 @media (max-width: 680px) {
-  #sides { display: none; } #story { left: 8px; } #unit { max-height: 45%; left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; }
+  #sides { display: none; } #story { left: 8px; bottom: auto; top: 8px; } #unit { max-height: 45%; left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; }
   .battle .runtitle, #controls .speed { display: none; }
 }

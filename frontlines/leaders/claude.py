@@ -70,6 +70,9 @@ with the adviser's schema (``paper``) and ``max_tokens`` the leader's or
 leader's from its first line, so it is a cache entry of its own, the same
 bytes on every turn.
 
+A briefing with a ``schema`` of its own (battle mode's ``Prompt``) gets the
+single call with that schema.
+
 This module is the only one in the project that imports ``anthropic``.
 """
 
@@ -260,7 +263,8 @@ class ClaudeLeader:
             "thinking": {"type": "adaptive"},
             "output_config": {
                 "effort": self.effort,
-                "format": {"type": "json_schema", "schema": schema_for(static)},
+                "format": {"type": "json_schema",
+                           "schema": getattr(briefing, "schema", None) or schema_for(static)},
             },
             "timeout": timeout,
         }
@@ -318,7 +322,7 @@ class ClaudeLeader:
                        if getattr(block, "type", None) == "text").strip()
         try:
             orders = json.loads(text)
-        except ValueError:
+        except (ValueError, RecursionError):      # the second: nested too deep
             return missed("invalid_output")
         if not isinstance(orders, dict):
             return missed("invalid_output")

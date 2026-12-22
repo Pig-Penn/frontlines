@@ -286,8 +286,8 @@ class RoundResult:
 
 @dataclass
 class View:
-    """What a scripted commander may know: its own machines whole, the enemy
-    only as ``known``. A copy; changing it changes nothing."""
+    """What a commander may know: its own machines whole, the enemy only as
+    ``known``. A copy; changing it changes nothing."""
     side: str
     round: int
     t: float
@@ -297,3 +297,5 @@ class View:
     machines: list[Machine]      # its own, wrecks included
     known: dict[str, dict]       # as World.known[side], plus "hull": the enemy's hull id
     hill: dict
+    last: dict | None = None     # the round just played, as the side may know it: orders, rejections,
+    #                              plan, missed, events

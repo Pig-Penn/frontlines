@@ -86,6 +86,9 @@ setting, and a reply allowance (``num_predict`` and the allowance in the
 context estimate) of the leader's own or ``ADVISER_MAX_TOKENS``, whichever is
 lower.
 
+A briefing with a ``schema`` of its own (battle mode's ``Prompt``) gets the
+single call with that schema.
+
 Every model-side problem becomes ``LeaderResult(missed_deadline=True,
 miss_reason=...)``; nothing here raises once the leader is built. Usage
 (``input_tokens`` = ``prompt_eval_count``, ``output_tokens`` =
@@ -366,7 +369,7 @@ class OllamaLeader:
                 {"role": "system", "content": briefing.static_text()},
                 {"role": "user", "content": briefing.situation_text()},
             ],
-            "format": schema_for(getattr(briefing, "static", None)),
+            "format": getattr(briefing, "schema", None) or schema_for(getattr(briefing, "static", None)),
             "stream": False,
             "options": {
                 "num_ctx": num_ctx,
@@ -440,7 +443,7 @@ class OllamaLeader:
             reply = json.loads(raw)
             if not isinstance(reply, dict):
                 raise ValueError("not an object")
-        except ValueError:
+        except (ValueError, RecursionError):      # the second: nested too deep
             log.warning("ollama %s: reply is not JSON: %r", self.model, raw[:200])
             return self._missed("error: Ollama sent an unreadable reply", started)
         usage = _usage_of(reply)
@@ -477,7 +480,7 @@ class OllamaLeader:
         content = message.get("content")
         try:
             orders = json.loads(content) if isinstance(content, str) else None
-        except ValueError:
+        except (ValueError, RecursionError):      # the second: nested too deep
             orders = None
         if not isinstance(orders, dict):
             log.warning("ollama %s: content is not a JSON object: %r", self.model,

@@ -19,6 +19,7 @@ DATA = Path(__file__).resolve().parent.parent / "data" / "battle.json"
 FACES = ("front", "side", "rear", "top", "bottom")
 CHOSEN = ("front", "side", "rear")
 STAND = 0.35            # the steepest ground (rise over run) a machine is put down on
+APART = 30.0            # metres between machines asked for with one "count"
 GAP = 0.5               # clear metres kept between a machine and what it is put beside
 PLAN_MAX = 300
 REJECTIONS_MAX = 40
@@ -518,14 +519,19 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
                     why = f"no design with that name; use one of: {have}"
                 rejs.append({"path": f"force[{i}].design", "reason": why})
                 continue
-            entries.append((i, spec, entry.get("at")))
+            count = entry.get("count", 1)
+            if isinstance(count, bool) or not isinstance(count, (int, float)) or not count >= 1:
+                rejs.append({"path": f"force[{i}].count", "reason": "must be a whole number, 1 or more; taken as 1"})
+                count = 1
+            count = int(min(count, catalog["max_machines"] + 1))      # one too many is enough to be told
+            entries += [(i, spec, entry.get("at"))] * count
     elif data_ok:
         rejs.append({"path": "force", "reason": "must be a list of machines, each {\"design\": name, \"at\": place}"})
 
     kept: list[tuple[int, Spec, object]] = []
     spent = 0
     cap, budget = int(catalog["max_machines"]), int(catalog["budget"])
-    for n, (i, spec, at) in enumerate(entries):
+    for i, spec, at in entries:
         if len(kept) >= cap:
             rejs.append({"path": f"force[{i}]", "reason": f"at most {cap} machines; this and the rest are dropped"})
             break
@@ -541,7 +547,11 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
             return _default_force(catalog, arena, side, "No valid machines were left.", raw, rejs)
         raise ValueError("the default force has no machines")
 
-    wants = [_at_spot(arena, side, at, f"force[{i}].at", rejs) for i, _, at in kept]
+    wants: list[tuple[float, float] | None] = []
+    for i in dict.fromkeys(i for i, _, _ in kept):          # each entry's machines in a row about its spot
+        group = [at for n, _, at in kept if n == i]
+        spot = _at_spot(arena, side, group[0], f"force[{i}].at", rejs)
+        wants += [spot and (spot[0], spot[1] + (k - (len(group) - 1) / 2) * APART) for k in range(len(group))]
     starts = [k for k, want in enumerate(wants) if want is None]
     lines = start_spots(arena, side, len(starts))
     for n, k in enumerate(starts):

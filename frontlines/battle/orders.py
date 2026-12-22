@@ -93,6 +93,8 @@ def _order(world: World, side: str, entry: dict, path: str, reject) -> dict | No
     for key, allowed in (("fire", FIRE), ("speed", SPEED)):
         value = entry.get(key)
         order[key] = allowed[0] if value is None else _word(value)
+        if key == "fire" and order[key] == "never":
+            order[key] = "hold"
         if order[key] not in allowed:
             reject(f"{path}.{key}", f"must be one of: {', '.join(allowed)}")
             return None
@@ -163,10 +165,36 @@ def _place_or_point(places: list[str] | None) -> dict:
     return {"anyOf": [name, {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}]}
 
 
-def build_schema(catalog: dict, arena: Arena | None = None) -> dict:
+def _fitted(catalog: dict, faces: dict) -> dict:
+    """A design as one form for each hull and turret that go together, with only
+    the engines and guns that fit."""
+    hulls, turrets, guns, engines = (catalog[key] for key in ("hulls", "turrets", "guns", "engines"))
+    plates, forms = _object(faces, list(faces)), []
+    for hid, hull in hulls.items():
+        for tid, turret in turrets.items():
+            if turret["open"] != hull["fixed"] or turret["ring"] > hull["max_ring"] and not hull["fixed"]:
+                continue
+            form: dict = {"name": {"type": "string", "minLength": 1, "maxLength": 24},
+                          "hull": {"type": "string", "enum": [hid]}, "turret": {"type": "string", "enum": [tid]},
+                          "gun": {"type": "string", "enum": [g for g in guns
+                                                             if guns[g]["calibre"] <= turret["max_calibre"]]}}
+            if hull["fixed"]:
+                shield = _object({"front": faces["front"]}, ["front"])
+                form["armour"] = _object({"turret": shield}, ["turret"])
+            else:
+                form["engine"] = {"type": "string", "enum": [e for e in engines
+                                                             if engines[e]["size"] <= hull["max_engine"]]}
+                form["tracks"] = {"type": "string", "enum": list(catalog["tracks"])}
+                form["armour"] = _object({"hull": plates, "turret": plates}, ["hull", "turret"])
+            forms.append(_object(form, list(form)))
+    return {"anyOf": forms}
+
+
+def build_schema(catalog: dict, arena: Arena | None = None, fitted: bool = False) -> dict:
     """What a build must look like. Engine, tracks and hull armour are asked of
     every design, also of a fixed gun, for which they are ignored: a model
-    leaves them out of its tanks otherwise."""
+    leaves them out of its tanks otherwise. ``fitted`` allows only parts that go
+    together, a form for each hull and turret; what is too heavy is still possible."""
     low, high = int(catalog["armour"]["min"]), int(catalog["armour"]["max"])
     faces = {face: {"type": "integer", "minimum": low, "maximum": high} for face in ("front", "side", "rear")}
     plates = _object(faces, list(faces))
@@ -176,14 +204,15 @@ def build_schema(catalog: dict, arena: Arena | None = None) -> dict:
         design[key] = {"type": "string", "enum": list(table)}
     design["armour"] = _object({"hull": plates, "turret": plates}, ["hull", "turret"])
     machine = {"design": {"type": "string", "maxLength": 24},
+               "count": {"type": "integer", "minimum": 1, "maximum": int(catalog["max_machines"])},
                "at": _place_or_point(["start"] + [p["name"] for p in arena.places] if arena else None)}
     return _object({
+        "plan": {"type": "string", "maxLength": PLAN_MAX},      # first, so that a model plans, then builds
         "designs": {"type": "array", "minItems": 1, "maxItems": int(catalog["max_designs"]),
-                    "items": _object(design, list(design))},
+                    "items": _fitted(catalog, faces) if fitted else _object(design, list(design))},
         "force": {"type": "array", "minItems": 1, "maxItems": int(catalog["max_machines"]),
-                  "items": _object(machine, ["design", "at"])},
-        "plan": {"type": "string", "maxLength": PLAN_MAX},
-    }, ["designs", "force", "plan"])
+                  "items": _object(machine, ["design", "count", "at"])},
+    }, ["plan", "designs", "force"])
 
 
 def orders_schema(units: list[str] | None = None, targets: list[str] | None = None,
@@ -197,12 +226,12 @@ def orders_schema(units: list[str] | None = None, targets: list[str] | None = No
         order["target"] = {"type": "string", "maxLength": 4} if targets is None \
             else {"type": "string", "enum": targets}
     order["face"] = where
-    order["fire"] = {"type": "string", "enum": list(FIRE)}
+    order["fire"] = {"type": "string", "enum": ["free", "return", "never"]}
     order["speed"] = {"type": "string", "enum": list(SPEED)}
     return _object({
-        "orders": {"type": "array", "maxItems": MAX_ORDERS, "items": _object(order, ["units", "action"])},
         "plan": {"type": "string", "maxLength": PLAN_MAX},
-    }, ["orders", "plan"])
+        "orders": {"type": "array", "maxItems": MAX_ORDERS, "items": _object(order, ["units", "action"])},
+    }, ["plan", "orders"])
 
 
 BUILD_SCHEMA: dict = build_schema(load_catalog())

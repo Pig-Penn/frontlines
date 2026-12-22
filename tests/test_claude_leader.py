@@ -1036,3 +1036,15 @@ def test_submit_orders_schema_follows_the_economy(memory_briefing, economy):
     assert server.body["tools"][-1]["name"] == "submit_orders"
     assert server.body["tools"][-1]["input_schema"] == orders_schema(True, economy)
     assert server.body["tools"][-1]["strict"] is True
+
+
+def test_a_battle_prompt_brings_its_own_schema():
+    """Battle mode asks through the same leader (battle contracts section 11)."""
+    from frontlines.battle.briefing import Prompt
+    schema = {"type": "object", "properties": {"plan": {"type": "string"}}, "required": ["plan"],
+              "additionalProperties": False}
+    server = Server(ok(message()))
+    leader_for(server).take_turn(Prompt("RULES", "NOW", schema), 60)
+    body = server.body
+    assert body["output_config"]["format"] == {"type": "json_schema", "schema": schema}
+    assert "tools" not in body and "RULES" in json.dumps(body["system"]) and "NOW" in json.dumps(body["messages"])

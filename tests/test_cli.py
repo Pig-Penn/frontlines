@@ -1256,8 +1256,6 @@ def test_battle_plays_and_reports(tmp_path, capsys, fake_battle):
 
 
 @pytest.mark.parametrize("extra, expected", [
-    ({"a": "claude:claude-haiku-5-5"}, "claude commanders cannot play battles yet"),
-    ({"b": "ollama:qwen3.5:9b"}, "ollama commanders cannot play battles yet"),
     ({"a": "scripted:aggressor"}, "hunter, ambusher, steady"),
     ({"a": "hunter"}, "not a leader spec"),
     (["--rounds", "0"], "1 to 16 rounds"),

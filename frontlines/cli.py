@@ -102,9 +102,11 @@ line printed names "no designs" directly after "no peace" when the flag was
 given. ``resume`` reads the setting from the manifest: a stage A run resumes
 with designs off.
 
-``battle`` is the other mode: ``--a`` and ``--b`` take scripted commanders only
-for now, ``--rounds`` shortens the battle, ``--round-seconds`` sets how long passes
-between orders, and a line is printed per round.
+``battle`` is the other mode: ``--a`` and ``--b`` take leader specs as ``run`` does
+(the scripted ones are hunter, ambusher and steady), ``--rounds`` shortens the
+battle, ``--round-seconds`` sets how long passes between orders, ``--deadline``
+limits each call to a model, ``--max-cost`` stops asking Claude past that sum,
+and a line is printed per round, with missed answers and refused orders.
 ``resume`` continues wars and refuses a battle.
 """
 
@@ -863,11 +865,40 @@ def _round_line(data: dict, lost: set[str]) -> str:
             news[event["unit"]] = f"{event['unit']} {event['status']}{by}"
     lost.update(news)
     hill = state["hill"]
+    answers = _answers(data["orders"])
     return " | ".join([
         f"round {data['round']:>2}  {_clock(state['tick'] / TICKS_PER_S):>4}",
         "fighting " + " ".join(f"{side} {left[side]}" for side in SIDES),
         "lost: " + (", ".join(news.values()) or "none"),
-        "hill: " + (f"{hill['side']} for {hill['clock']:.0f}s" if hill["side"] else "nobody")])
+        "hill: " + (f"{hill['side']} for {hill['clock']:.0f}s" if hill["side"] else "nobody")]
+        + ([answers] if answers else []))
+
+
+def _built(force: dict) -> str:
+    """"3 Hunter, 1 Hedge gun", or why the side plays the default force."""
+    names: dict[str, int] = {}
+    for machine in force["machines"]:
+        name = "".join(char if char.isprintable() else "?" for char in machine["design"])
+        names[name] = names.get(name, 0) + 1
+    text = ", ".join(f"{count} {name}" for name, count in names.items())
+    missed = force["model"]["missed"]
+    return f"{text} (no usable answer: {missed})" if missed else text
+
+
+def _answers(orders: dict) -> str:
+    """What to say of the AI commanders' answers in a round's line."""
+    parts, seconds = [], 0.0
+    for side in sorted(orders):
+        given = orders[side]
+        if "model" not in given:
+            continue
+        seconds += given["model"]["latency_s"]
+        if given["model"]["missed"]:
+            parts.append(f"{side} gave no answer ({given['model']['missed']})")
+        refused = {r["path"].split(".")[0] for r in given["rejections"] if not r["path"].endswith(".face")}
+        if refused:
+            parts.append(f"{side} {_count(len(refused), 'order')} refused in whole or part")
+    return ", ".join([f"answers {seconds:.0f}s"] + parts) if any("model" in g for g in orders.values()) else ""
 
 
 def _battle_outcome(manifest: dict) -> str:
@@ -894,6 +925,9 @@ def _cmd_battle(args: argparse.Namespace) -> int:
     specs = {"a": parse_leader_spec(args.a), "b": parse_leader_spec(args.b)}
     if args.run_id is not None:
         _check_run_id(args.run_id)
+    if args.deadline is not None and not 0 < args.deadline < math.inf:
+        raise CliError("--deadline must be above 0 seconds")
+    _check_max_cost(args.max_cost)
     runs_dir = Path(args.runs_dir)
     if args.run_id is not None:
         run_id = args.run_id
@@ -901,12 +935,14 @@ def _cmd_battle(args: argparse.Namespace) -> int:
         run_id = next(name for name in _default_run_ids(args.seed, specs["a"], specs["b"], "battle-")
                       if not (runs_dir / name).exists())
     try:
-        commanders = battles.make_commanders(specs)
+        commanders = battles.make_commanders(specs, args.deadline)
         run_dir = battles.create_battle(runs_dir, run_id, args.seed, specs, commanders, args.rounds,
-                                        args.round_seconds)
+                                        args.round_seconds, args.deadline, args.max_cost)
     except FileExistsError:
         raise CliError(f"run '{run_id}' already exists in {runs_dir}; "
                        f"choose another --run-id") from None
+    except ImportError as exc:
+        raise CliError(f"cannot load a commander: {exc}") from None
     except ValueError as exc:
         raise CliError(f"cannot start the battle: {exc}") from None
     except OSError as exc:
@@ -921,6 +957,11 @@ def _cmd_battle(args: argparse.Namespace) -> int:
     _say(f"Battle {run_id}: {' vs '.join(sides)} at {read_json(run_dir / 'arena.json')['name']}, "
          f"up to {_count(manifest['settings']['max_turns'], 'round')} "
          f"of {manifest['settings']['round_s']} s")
+    for nation in manifest["nations"]:
+        built = forces[nation["id"]].get("model")
+        if built is not None:
+            _say(f"{nation['name']} built {_built(forces[nation['id']])} "
+                 f"({_count(built['calls'], 'call')}, {built['latency_s']:.0f}s)")
 
     lost: set[str] = set()
     started = time.monotonic()
@@ -939,6 +980,8 @@ def _cmd_battle(args: argparse.Namespace) -> int:
     if left:
         _say("Left fighting, by cost: " + ", ".join(f"{side} {left[side]}" for side in sorted(left)))
     _say(f"Rounds played: {manifest['latest_turn']} ({time.monotonic() - started:.1f}s)")
+    if manifest.get("cost_usd"):
+        _say(f"Cost: {_money(manifest['cost_usd'])}")
     _say(f"Run: {run_dir}")
     return 130 if interrupted else 0
 
@@ -1108,8 +1151,9 @@ def build_parser() -> argparse.ArgumentParser:
     battle.add_argument("--seed", type=int, required=True,
                         help="seed for the battlefield and the shooting")
     battle.add_argument("--a", required=True, metavar="SPEC",
-                        help="commander of the west side: scripted:hunter, scripted:ambusher or "
-                             "scripted:steady")
+                        help="commander of the west side: scripted:hunter, scripted:ambusher, "
+                             "scripted:steady, ollama:<model>[@<think>] or claude:<model id>[@<effort>], "
+                             "as for run")
     battle.add_argument("--b", required=True, metavar="SPEC", help="commander of the east side")
     battle.add_argument("--rounds", type=int, default=None,
                         help="end the battle after this many rounds (default: 8 minutes' worth, "
@@ -1117,6 +1161,12 @@ def build_parser() -> argparse.ArgumentParser:
     battle.add_argument("--round-seconds", type=int, default=None, metavar="N",
                         help="seconds between orders, 5 to 60 (default 30); shorter rounds mean "
                              "more orders in the same 8 minutes")
+    battle.add_argument("--deadline", type=float, default=None, metavar="SECONDS",
+                        help="time for one call to a model (default 120, or 300 with an ollama model); "
+                             "a commander that is late keeps its old orders")
+    battle.add_argument("--max-cost", type=float, metavar="USD",
+                        help="ask Claude no more once the battle has cost this much; its machines keep "
+                             "their last orders")
     battle.add_argument("--run-id", metavar="NAME", help="name of the run directory")
     battle.add_argument("--runs-dir", default="runs", metavar="DIR",
                         help="where runs are kept (default runs)")

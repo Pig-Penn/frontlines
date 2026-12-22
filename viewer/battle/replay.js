@@ -35,6 +35,11 @@ function rotate(q, v) {      // hull to world
 const list = (x) => (Array.isArray(x) ? x : []);
 const table = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
 const isPoint = (p) => Array.isArray(p) && p.length >= 3 && p.every(Number.isFinite);
+const isSpot = (p) => Array.isArray(p) && p.length >= 2 && p.slice(0, 2).every(Number.isFinite);
+const UNKNOWN = Object.freeze({ t: -1, since: 0, state: 'unknown', pos: null });
+const OWN = Object.freeze({ t: -1, since: 0, state: 'own', pos: null });
+const GRACE = 0.25;        // a look is taken five times a second: a shot just before the sighting is told too
+const SIDES = ['a', 'b'];
 
 export class Replay {
   constructor(manifest, forces, parts) {
@@ -48,11 +53,12 @@ export class Replay {
     this.outcome = null;
     this.sides = {};
     this.places = [];                   // the arena's, for putting orders into words
+    this.sights = { a: new Map(), b: new Map() };     // observer -> enemy id -> [{t, since, state, pos}]
     const nations = list(manifest && manifest.nations);
     for (const side of ['a', 'b']) {
       const force = table(table(forces)[side]);
       const nation = nations.find((n) => n && n.id === side) || {};
-      this.sides[side] = { id: side, nation, name: nation.name || side.toUpperCase(), plan: force.plan || '', units: [], rejections: list(force.rejections) };
+      this.sides[side] = { id: side, nation, name: nation.name || side.toUpperCase(), plan: typeof force.plan === 'string' ? force.plan : '', units: [], rejections: list(force.rejections), model: force.model && typeof force.model === 'object' ? force.model : null };
       for (const m of list(force.machines)) {
         const spec = table(force.specs)[m.design];
         if (!spec) continue;
@@ -75,7 +81,7 @@ export class Replay {
       frames: new Float32Array(0), roll: new Float32Array(0), count: 0,
       gauge: spec.tracks ? spec.hull.width + spec.tracks.width : 0,
       states: [{ t: -1, parts, crew, status: 'fighting', reason: '', by: null, since: 0, fire: null, turretOff: false }],
-      hits: [], shots: [], fires: [], kills: [], blasts: [], orders: [],
+      hits: [], shots: [], fires: [], kills: [], blasts: [], orders: [], falls: [], arrivals: [],
     });
     this.sides[side].units.push(m.id);
   }
@@ -99,6 +105,7 @@ export class Replay {
     }
     for (const e of list(round.events)) if (e && Number.isFinite(e.t)) this._event(e);
     this._settle(table(round.state));
+    this._known(table(round.state).known);
   }
 
   _frames(u, at, poses, before) {
@@ -170,10 +177,93 @@ export class Replay {
       });
     } else if (e.type === 'status' && u) {
       const by = this.units.get(e.by);
+      if (u.states[u.states.length - 1].status === 'fighting' && e.status !== 'fighting') this._wreck(u, t);
       if (by && by.side !== u.side && u.states[u.states.length - 1].status === 'fighting') by.kills.push({ t, unit: u.id });
       this._change(u, t, (s) => { s.status = e.status; s.reason = e.reason || ''; s.by = e.by || null; s.since = t; });
-    } else if (e.type === 'hill') this.hill.push({ t, side: e.side || null });
+    } else if (e.type === 'spotted' || e.type === 'lost_sight') this._note(e.side, e.unit, t, e.type === 'spotted' ? 'seen' : 'lost', e.pos);
+    else if (e.type === 'falls_back' && u) u.falls.push(e);
+    else if (e.type === 'arrived' && u) u.arrivals.push(e);
+    else if (e.type === 'hill') this.hill.push({ t, side: e.side || null });
     else if (e.type === 'end') this.outcome = { ...table(e.outcome), t };
+  }
+
+  // ---- fog: what a side knows of an enemy, and when (contracts 9.3) -------------
+
+  _note(side, id, t, state, pos) {
+    const u = this.units.get(id), seen = this.sights[side];
+    if (!u || !seen || u.side === side) return;
+    let list = seen.get(id);
+    if (!list) seen.set(id, list = []);
+    const last = list[list.length - 1];
+    if (last && (last.state === 'wreck' || last.t > t)) return;
+    list.push({ t, since: t, state, pos: isSpot(pos) ? pos.slice(0, 3) : last ? last.pos : null });
+  }
+
+  /** A machine put out of the fight while the other side sees it is a wreck at once. */
+  _wreck(u, t) {
+    const side = u.side === 'a' ? 'b' : 'a';
+    if (this.sight(side, u.id, t).state === 'seen') this._note(side, u.id, t, 'wreck', null);
+  }
+
+  /** A round's `known`: an enemy found out of the fight is a wreck from the round's end. */
+  _known(known) {
+    for (const side of SIDES) {
+      for (const [id, entry] of Object.entries(table(table(known)[side]))) {
+        if (entry && entry.status && entry.status !== 'fighting') this._note(side, id, this.end, 'wreck', null);
+      }
+    }
+  }
+
+  /** What `side` knows of a machine at t: {state: 'own'|'seen'|'lost'|'unknown'|'wreck', pos, since}.
+   * `pos` is where a lost machine was last seen; the others are drawn where they are. */
+  sight(side, id, t) {
+    const u = this.units.get(id);
+    if (!u) return UNKNOWN;
+    if (u.side === side) return OWN;
+    const list = this.sights[side] && this.sights[side].get(id);
+    const i = list ? lastAt(list, t) : -1;
+    return i < 0 ? UNKNOWN : list[i];
+  }
+
+  /** Whether a view ('a', 'b', or anything else for both sides) draws a machine at t. */
+  drawn(view, id, t) {
+    if (view !== 'a' && view !== 'b') return true;
+    const s = this.sight(view, id, t).state;
+    return s === 'own' || s === 'seen' || s === 'wreck';
+  }
+
+  /** Drawn at t, or just after: for what happened at t. */
+  shown(view, id, t) { return this.drawn(view, id, t) || this.drawn(view, id, t + GRACE); }
+
+  /** Where an order's line ends: [x, y], or null. A lost enemy's is where it was last seen. */
+  goal(view, order, t) {
+    const id = order && order.target;
+    if (!id || !this.units.has(id)) return order && isSpot(order.to) ? order.to : null;
+    return this.drawn(view, id, t) ? this.pose(id, t).pos : this.sight(view, id, t).pos;
+  }
+
+  /** Who fired a hit, as far as a view knows, or null. */
+  shooter(view, e) { return this.units.has(e.by) && this.shown(view, e.by, e.t) ? e.by : null; }
+
+  /** How many machines one has put out by t, as far as a view knows. */
+  kills(view, id, t) {
+    const all = this.units.get(id).kills.slice(0, lastAt(this.units.get(id).kills, t) + 1);
+    return view !== 'a' && view !== 'b' ? all.length : all.filter((k) => ['own', 'wreck'].includes(this.sight(view, k.unit, t).state)).length;
+  }
+
+  /** Whether the battle is over at t. */
+  over(t) { return !!this.outcome && t >= this.outcome.t - 0.05; }
+
+  /** Whether the other side's words and workings may be shown: all views, or the end. */
+  open(view, side, t) { return (view !== 'a' && view !== 'b') || view === side || this.over(t); }
+
+  /** The `falls_back` in force for a machine, or null: it lasts until the next order or its next `arrived`. */
+  falling(id, t) {
+    const u = this.units.get(id), i = u ? lastAt(u.falls, t) : -1;
+    if (i < 0) return null;
+    const fall = u.falls[i], j = lastAt(u.arrivals, t), at = (x) => lastAt(u.orders, x > 0 ? x - 1e-6 : 0);
+    if (j >= 0 && u.arrivals[j].t > fall.t) return null;
+    return at(t) === at(fall.t) ? fall : null;
   }
 
   /** The first thing a shell meets ends it; a track also lets it on to the hull. */

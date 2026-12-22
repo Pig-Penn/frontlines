@@ -98,7 +98,8 @@ export class Effects {
     this.smoke = new Puffs(scene, 6000, false);
     this.glow = new Puffs(scene, 2500, true);
     this.read = 0;                       // events taken in so far
-    this.bursts = [];                    // {t, draw(age)}, in order of time
+    this.view = 'both';                  // whose eyes: 'a', 'b' or both (contracts 9.3)
+    this.bursts = [];                    // {t, who, draw(age)}, in order of time; `who` are the machines it is of
     this.shells = [];                    // in order of time
     this.flights = new Map();            // unit -> the way its turret flew
     this.men = [];
@@ -125,7 +126,7 @@ export class Effects {
     });
     this.scars = mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshStandardMaterial({ map: scorch, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }), 700);
     this.scars.receiveShadow = true;
-    this.scarTimes = [];
+    this.scarList = [];                  // {t, who, m}
     this.runners = {};
     for (const m of this.machines.values()) {
       const side = m.unit.side;
@@ -146,32 +147,37 @@ export class Effects {
   }
 
   _event(e, seed) {
-    const add = (draw) => this.bursts.push({ t: e.t, draw });
+    const add = (draw, who = null) => this.bursts.push({ t: e.t, draw, who });
     const shell = this.replay.shells.get(e.shell), size = Math.max(0.35, (shell ? shell.calibre : 50) / 75);
     const ok = Array.isArray(e.pos), unit = this.replay.units.get(e.unit);
-    if (e.type === 'shot' && ok && Array.isArray(e.vel)) add(this._muzzle(e.pos, norm(e.vel), size, seed));
+    const mine = [e.unit];          // a shot, a hit and a blast are told only where their machine is drawn; a shell's landing always is
+    if (e.type === 'shot' && ok && Array.isArray(e.vel)) add(this._muzzle(e.pos, norm(e.vel), size, seed), mine);
     else if (e.type === 'impact' && ok && e.what !== 'gone') {
       const he = shell && shell.ammo === 'he';
       if (e.what === 'house') add(this._burst(e.pos, he ? size * 1.3 : size * 0.7, seed, he, [0.62, 0.52, 0.42]));
-      else { this._scar(e, he ? size * 2.4 : 0.8); add(this._burst(e.pos, he ? size * 1.4 : size * 0.75, seed, he, [0.36, 0.3, 0.21])); }
+      else { this._scar(e, he ? size * 2.4 : 0.8, null); add(this._burst(e.pos, he ? size * 1.4 : size * 0.75, seed, he, [0.36, 0.3, 0.21])); }
     } else if (e.type === 'hit' && ok) {
       const he = e.result === 'blast' || (shell && shell.ammo === 'he');
-      if (he) add(this._burst(e.pos, size, seed, true, [0.3, 0.27, 0.23]));
-      else add(this._strike(e, size, seed, shell));
-    } else if (e.type === 'explode' && ok) { this._scar(e, 5.5); add(this._explosion(e, seed)); if (unit) this._throw(unit, e, seed); }
-    else if (e.type === 'ram' && ok) add(this._burst(e.pos, Math.min(1, (e.speed || 3) / 8), seed, false, [0.45, 0.4, 0.3]));
+      if (he) add(this._burst(e.pos, size, seed, true, [0.3, 0.27, 0.23]), mine);
+      else add(this._strike(e, size, seed, shell), mine);
+    } else if (e.type === 'explode' && ok) { this._scar(e, 5.5, mine); add(this._explosion(e, seed), mine); if (unit) this._throw(unit, e, seed); }
+    else if (e.type === 'ram' && ok) add(this._burst(e.pos, Math.min(1, (e.speed || 3) / 8), seed, false, [0.45, 0.4, 0.3]), Array.isArray(e.units) ? e.units : null);
     else if (e.type === 'part' && unit && e.state === 'out' && (e.part === 'track_l' || e.part === 'track_r')) this._shed(unit, e);
     else if (e.type === 'status' && unit && e.status === 'abandoned') this._bail(unit, e, seed);
   }
 
-  _scar(e, size) {
-    const [x, y] = e.pos, n = this.scarTimes.length;
+  _scar(e, size, who) {
+    const [x, y] = e.pos, n = this.scarList.length;
     if (n >= 700) return;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...this.ground.normal(x, y)));
     q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), noise(n, 8) * 6.28));
-    this.scars.setMatrixAt(n, m.compose(new THREE.Vector3(x, y, this.ground.height(x, y) + 0.06), q, new THREE.Vector3(size, size, 1)));
-    this.scars.instanceMatrix.needsUpdate = true;
-    this.scarTimes.push({ t: e.t });
+    this.scarList.push({ t: e.t, who, m: m.compose(new THREE.Vector3(x, y, this.ground.height(x, y) + 0.06), q, new THREE.Vector3(size, size, 1)) });
+  }
+
+  /** Whether something of these machines, at t, is drawn in this view. */
+  sees(who, t) {
+    if (!who || (this.view !== 'a' && this.view !== 'b')) return true;
+    return who.some((id) => this.replay.shown(this.view, id, t));
   }
 
   // Each of these returns a function that draws the effect at an age.
@@ -384,7 +390,7 @@ export class Effects {
     for (let i = 0; i < crew; i++) {
       const [x, y] = this.replay.toWorld(unit.id, e.t, [-unit.spec.hull.length * 0.35, (i % 2 ? -1 : 1) * unit.spec.hull.width * 0.9, 0]);
       const home = (unit.side === 'a' ? Math.PI : 0) + (noise(seed, i) - 0.5) * 1.5;
-      this.men.push({ side: unit.side, t: e.t + 0.5 + i * RUN_S[0], x, y, way: home, far: 18 + noise(seed, i + 5) * 16, turn: noise(seed, i + 9) - 0.5 });
+      this.men.push({ unit: unit.id, side: unit.side, t: e.t + 0.5 + i * RUN_S[0], x, y, way: home, far: 18 + noise(seed, i + 5) * 16, turn: noise(seed, i + 9) - 0.5 });
     }
   }
 
@@ -394,10 +400,12 @@ export class Effects {
     const { replay } = this;
     for (const l of this.lamps) l.intensity = 0;
     this.chunks.count = 0;
-    for (let i = lastAt(this.bursts, t); i >= 0; i--) this.bursts[i].draw(t - this.bursts[i].t);
+    for (let i = lastAt(this.bursts, t); i >= 0; i--) { const b = this.bursts[i]; if (this.sees(b.who, b.t)) b.draw(t - b.t); }
     this._fires(t); this._dust(t); this._tracers(t, camera, distance); this._men(t);
-    for (const b of this.belts) b.mesh.visible = t >= b.t;
-    this.scars.count = lastAt(this.scarTimes, t) + 1;
+    for (const b of this.belts) b.mesh.visible = t >= b.t && this.sees([b.unit], t);
+    let n = 0;
+    for (let i = 0, last = lastAt(this.scarList, t); i <= last; i++) { const c = this.scarList[i]; if (this.sees(c.who, c.t)) this.scars.setMatrixAt(n++, c.m); }
+    this.scars.count = n; this.scars.instanceMatrix.needsUpdate = true;
     this.chunks.instanceMatrix.needsUpdate = true;
     if (this.chunks.instanceColor) this.chunks.instanceColor.needsUpdate = true;
     this.smoke.finish(camera, this.scene.fog); this.glow.finish(camera, this.scene.fog);
@@ -405,7 +413,7 @@ export class Effects {
 
   _fires(t) {
     for (const u of this.replay.units.values()) {
-      if (!u.fires.length) continue;
+      if (!u.fires.length || !this.sees([u.id], t)) continue;
       const spot = this.machines.get(u.id).enginePlace;
       for (const fire of u.fires) {
         const end = fire.end ?? Infinity;
@@ -438,6 +446,7 @@ export class Effects {
       if (!u.gauge) continue;
       for (let k = Math.max(1, Math.floor((t - life) * rate)); k <= t * rate; k++) {
         const born = k / rate, age = t - born;
+        if (!this.sees([u.id], born)) continue;
         this.replay.pose(u.id, born, pose);
         if (pose.speed < 1.2) continue;
         const [w, , , z] = pose.rot, h = 2 * Math.atan2(z, w), c = Math.cos(h), s = Math.sin(h), f = 1 - age / life;
@@ -464,6 +473,7 @@ export class Effects {
     for (let i = lastAt(this.shells, t); i >= 0; i--) {
       const s = this.shells[i], age = t - s.t;
       if (age > 7.5) break;
+      if (!this.sees([s.by], s.t)) continue;           // from an unseen gun it shows only where it lands
       const stop = s.end ? s.end.t - s.t : 6, now = Math.min(age, stop), k = Math.max(0.5, s.calibre / 75), v = Math.hypot(...s.vel);
       if (age <= stop) {
         const head = this.replay.path(s, now);
@@ -489,7 +499,7 @@ export class Effects {
     for (const r of Object.values(this.runners)) r.count = 0;
     for (const man of this.men) {
       const age = t - man.t, mesh = this.runners[man.side];
-      if (age < 0 || mesh.count >= 40) continue;
+      if (age < 0 || mesh.count >= 40 || !this.sees([man.unit], t)) continue;
       const gone = Math.min(man.far, age * RUN_S[1]), way = man.way + man.turn * gone / man.far, x = man.x + Math.cos(way) * gone, y = man.y + Math.sin(way) * gone;
       const down = Math.min(1, Math.max(0, (age - man.far / RUN_S[1]) / 0.5)), stride = Math.abs(Math.sin(age * 9)) * 0.12 * (1 - down);
       p.set(x, y, this.ground.height(x, y) + stride + down * 0.12);

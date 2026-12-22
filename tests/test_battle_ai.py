@@ -1,0 +1,496 @@
+"""AI commanders (battle contracts section 11): what they are told, how they are
+asked, and that nothing a model does stops a battle. No model is called."""
+
+import copy
+import json
+import re
+
+import pytest
+
+from frontlines import cli
+from frontlines.battle import ai, briefing, orders, runner, sim
+from frontlines.battle.arena import generate_arena
+from frontlines.battle.commanders import ScriptedCommander
+from frontlines.battle.model import FIGHTING, SIDES
+from frontlines.battle.parts import check_force, load_catalog
+from frontlines.leaders.base import LeaderResult
+from frontlines.storage import read_json
+
+CATALOG = load_catalog()
+ARENA = generate_arena(3)
+TANK = {"name": "Tank", "hull": "medium", "engine": "e200", "tracks": "standard", "turret": "medium", "gun": "50",
+        "armour": {"hull": {"front": 50, "side": 25, "rear": 15}, "turret": {"front": 50, "side": 25, "rear": 15}}}
+SPEC = {"kind": "ollama", "model": "fake"}
+
+
+def build_of(count, *designs, plan="Go."):
+    designs = designs or (TANK,)
+    return {"plan": plan, "designs": list(designs), "force": [{"design": designs[0]["name"], "count": count,
+                                                               "at": "start"}]}
+
+
+def cost_of(design):
+    return briefing.spent(check_force(CATALOG, ARENA, "a", build_of(1, design)))
+
+
+FULL = build_of(CATALOG["budget"] // cost_of(TANK))
+
+
+class FakeLeader:
+    """Gives the answers in turn, the last one for ever; an exception is raised."""
+    kind, model = "ollama", "fake"
+
+    def __init__(self, *answers, cost=0.0):
+        self.answers, self.cost, self.asked, self.deadlines = list(answers), cost, [], []
+
+    def take_turn(self, prompt, deadline_s):
+        self.asked.append(prompt)
+        self.deadlines.append(deadline_s)
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        usage = {"input_tokens": 100, "output_tokens": 10}
+        if isinstance(answer, str):
+            return LeaderResult(None, True, answer, 1.5, usage, self.cost)
+        return LeaderResult(copy.deepcopy(answer), latency_s=1.5, usage=usage, cost_usd=self.cost)
+
+
+def commander(*answers, kind="ollama", side="a", cost=0.0):
+    leader = FakeLeader(*answers, cost=cost)
+    return ai.ModelCommander({"kind": kind, "model": "fake"}, side, 50, leader), leader
+
+
+# -- what they are told -----------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def battle():
+    """A scripted battle, with the world and the file of each round as the runner
+    has them: ``[(world, last), ...]``."""
+    made = {"a": ScriptedCommander("ambusher"), "b": ScriptedCommander("steady")}
+    forces = {s: check_force(CATALOG, ARENA, s, made[s].build(CATALOG, ARENA, s)) for s in SIDES}
+    world = sim.new_world(CATALOG, ARENA, forces, 3)
+    seen, last = [(copy.deepcopy(world), None)], None
+    while world.outcome is None:
+        given = {s: orders.check_orders(world, s, made[s].command(sim.view_of(world, s, last))) for s in SIDES}
+        result = sim.play_round(world, {s: given[s][0] for s in SIDES})
+        last = {"round": result.round, "events": result.events, "orders": {
+            s: {"accepted": given[s][0], "rejections": given[s][1], "plan": f"secret of {s}"} for s in SIDES}}
+        seen.append((copy.deepcopy(world), last))
+    return seen
+
+
+def test_the_rules_never_change_and_are_the_same_for_both(battle):
+    texts = {briefing.orders_rules(v.catalog, v.arena) for world, last in battle
+             for v in (sim.view_of(world, s, last) for s in SIDES)}
+    assert len(texts) == 1
+
+
+def test_the_rules_name_every_part_place_and_limit():
+    text = briefing.build_rules(CATALOG, ARENA)
+    for kind in ("hulls", "engines", "tracks", "turrets", "guns"):
+        for pid, part in CATALOG[kind].items():
+            assert re.search(rf"\b{pid} \(cost {part['cost']}", text), pid
+    assert str(CATALOG["budget"]) in text
+    for rules in (text, briefing.orders_rules(CATALOG, ARENA)):
+        assert all(place["name"] in rules for place in ARENA.places)
+        assert f"every {CATALOG['end']['round_s']} seconds" in rules.lower()
+
+
+def test_the_rules_follow_the_length_of_a_round():
+    catalog = copy.deepcopy(CATALOG)
+    catalog["end"].update(round_s=15, rounds=32)
+    assert "Every 15 seconds" in briefing.orders_rules(catalog, ARENA)
+    assert "(8:00)" in briefing.orders_rules(catalog, ARENA)
+
+
+def test_every_example_can_be_built():
+    assert len(briefing._examples(CATALOG)) == len(briefing.EXAMPLES)
+
+
+def test_nothing_hidden_is_told(battle):
+    """Neither the names of enemies not yet seen, nor what enemies are made of,
+    ordered to do, have broken or who mans them."""
+    met = 0
+    for world, last in battle:
+        for side in SIDES:
+            view = sim.view_of(world, side, last)
+            text = briefing.orders_text(view)
+            other = "b" if side == "a" else "a"
+            unseen = {u for u in world.machines if u.startswith(other)} - set(world.known[side])
+            named = set(re.findall(rf"\b{other}\d+\b", text))
+            assert named <= set(world.known[side]) and not named & unseen
+            assert f"secret of {other}" not in text
+            own = {spec.name for key, spec in world.specs.items() if key.startswith(side)}
+            theirs = {spec.name for key, spec in world.specs.items() if key.startswith(other)}
+            assert not any(f'"{name}"' in text for name in theirs - own)
+            met += len(named)
+            for event in (view.last or {"events": []})["events"]:
+                about_enemy = str(event.get("unit", "")).startswith(other)
+                assert not set(event) & {"shell", "vel", "next", "turret"}
+                assert event["type"] not in ("impact", "explode") or not about_enemy
+                if about_enemy:
+                    assert event["type"] in ("hit", "status", "spotted", "lost_sight")
+                    assert not set(event) & {"armour", "effective", "angle", "reason"}
+    assert met > 5
+
+
+def test_the_briefing_is_the_same_whatever_the_unseen_have_or_do(battle):
+    """Changing all that a side cannot know changes not a letter."""
+    changed = 0
+    for world, last in battle:
+        for side in SIDES:
+            before = briefing.orders_text(sim.view_of(world, side, last))
+            other, twin, after = "b" if side == "a" else "a", copy.deepcopy(world), copy.deepcopy(last)
+            for m in twin.machines.values():
+                if m.side != side:
+                    m.crew = {seat: "lost" for seat in m.crew}
+                    m.parts = {part: "out" for part in m.parts}
+                    m.order, m.fire, m.ammo = {"action": "retreat", "fire": "hold", "speed": "full"}, 9.0, {}
+                    m.pos, changed = [1.0, 2.0, 3.0], changed + 1
+            twin.known[other] = {}
+            if after is not None:
+                after["orders"][other] = {"accepted": {}, "rejections": [{"path": "x", "reason": "leak"}],
+                                          "plan": "leak"}
+                after["events"] = [e for e in after["events"] if not (
+                    str(e.get("unit", "")).startswith(other) and e["type"] in sim.OWN and e["type"] != "status")]
+            assert briefing.orders_text(sim.view_of(twin, side, after)) == before
+    assert changed
+
+
+def test_known_events():
+    known = {"b1": {"status": FIGHTING}}
+    hit = {"type": "hit", "t": 1.0, "shell": 4, "unit": "a1", "by": "b2", "pos": [1, 2, 3], "box": "hull",
+           "face": "front", "angle": 10, "armour": 50, "effective": 60, "pen": 80, "result": "stopped"}
+    events = [
+        hit, {**hit, "by": "b1"}, {**hit, "unit": "b1", "by": "a1"}, {**hit, "unit": "b2", "by": "a1"},
+        {"type": "status", "t": 2.0, "unit": "b1", "status": "abandoned", "reason": "crew", "by": "a1"},
+        {"type": "ram", "t": 3.0, "units": ["a1", "b2"], "speed": 3, "pos": [1, 2, 3]},
+        {"type": "ram", "t": 3.0, "units": ["b1", "b2"], "speed": 3, "pos": [1, 2, 3]},
+        {"type": "spotted", "t": 3.0, "side": "b", "unit": "a1", "pos": [1, 2, 3]},
+        {"type": "shot", "t": 3.0, "unit": "b1", "shell": 5, "ammo": "ap", "pos": [1, 2, 3], "vel": [1, 2, 3]}]
+    kept = copy.deepcopy(events)
+    told = sim.known_events(events, "a", known)
+    assert events == kept
+    assert [(e["type"], e.get("unit"), e.get("by")) for e in told] == [
+        ("hit", "a1", None), ("hit", "a1", "b1"), ("hit", "b1", "a1"), ("ram", None, None)]
+    assert "armour" in told[0] and "armour" not in told[2] and told[3]["units"] == ["a1", None]
+    known["b1"]["status"] = "abandoned"                 # now they know it is beaten
+    assert any(e["type"] == "status" and "reason" not in e for e in sim.known_events(events, "a", known))
+
+
+def test_what_a_commander_is_told_of_its_own(battle):
+    world, last = copy.deepcopy(battle[1])
+    mine = next(m for m in world.machines.values() if m.side == "a" and not world.spec(m).fixed)
+    mine.parts["engine"], mine.crew["driver"], mine.fire = "out", "lost", 5.0
+    mine.mind["away"] = True
+    last["orders"]["a"]["rejections"] = [{"path": "orders[0].target", "reason": "nobody has seen it"}]
+    last["events"] = [{"type": "falls_back", "t": 4.0, "unit": mine.id, "pos": [1, 2, 3]}]
+    text = briefing.orders_text(sim.view_of(world, "a", last))
+    line = next(line for line in text.splitlines() if line.startswith(f"- {mine.id} "))
+    for words in ("ON FIRE", "CANNOT DRIVE", "engine broken", "driver lost", "fell back out of fire"):
+        assert words in line
+    assert f"{mine.id} was under fire it could not answer and fell back" in text
+    assert "NOT DONE, orders[0].target: nobody has seen it" in text and "secret of a" in text
+    last["orders"]["a"]["model"] = {"missed": "timeout"}
+    assert "gave no usable answer (timeout)" in briefing.orders_text(sim.view_of(world, "a", last))
+
+
+def test_the_news_of_a_round():
+    def hit(by, unit):
+        return {"type": "hit", "t": 2.0, "by": by, "unit": unit, "result": "stopped"}
+    news = "\n".join(briefing._news([
+        hit("a2", "a1"), {"type": "shot", "t": 2.0, "unit": "a2"}, {"type": "shot", "t": 3.0, "unit": "a3"},
+        {"type": "status", "t": 4.0, "unit": "a4", "status": "destroyed", "reason": "ammunition exploded", "by": "b1"},
+        {"type": "spotted", "t": 5.0, "side": "a", "unit": "b1"}, {"type": "lost_sight", "t": 6.0, "side": "a", "unit": "b1"},
+        {"type": "spotted", "t": 7.0, "side": "a", "unit": "b1"}], "a"))
+    assert "a1 was hit once by a2 (your own)" in news and "a2 fired" not in news
+    assert "a3 fired 1 shot and hit nothing" in news and "your a4 was destroyed by b1: ammunition exploded" in news
+    assert news.count("b1") == 2 and "in sight for some of the time: b1" in news
+
+
+def test_a_machine_that_stopped_short_says_so(battle):
+    world, _ = copy.deepcopy(battle[1])
+    mine = next(m for m in world.machines.values() if m.side == "a" and not world.spec(m).fixed)
+    mine.order = {"action": "attack", "fire": "free", "speed": "full", "to": [900.0, 900.0]}
+    for done, told in ((True, True), (False, False)):
+        mine.mind = {"nav": {"done": done}}
+        assert ("needs a different order" in briefing.orders_text(sim.view_of(world, "a"))) == told
+    mine.mind, mine.pos[:2] = {"nav": {"done": True}}, [880.0, 890.0]
+    assert "needs a different order" not in briefing.orders_text(sim.view_of(world, "a"))
+
+
+def test_how_a_battle_ends_is_told_in_full():
+    text = " ".join(briefing._ends(CATALOG, ARENA))
+    assert "50 points more" in text and "draw" in text and "60 seconds" in text
+
+
+def test_the_news_is_kept_short(battle):
+    world, last = copy.deepcopy(battle[1])
+    last["events"] = [{"type": "falls_back", "t": 1.0, "unit": "a1", "pos": [1, 2, 3]}] * 9
+    assert briefing._news(sim.view_of(world, "a", last).last["events"], "a") == [
+        "- 0:01 a1 was under fire it could not answer and fell back by itself, 9 times in all"]
+    last["events"] = [{"type": "fire", "t": 1.0, "unit": "a1", "state": "started"}] * 100
+    news = briefing._news(sim.view_of(world, "a", last).last["events"], "a")
+    assert len(news) == briefing.NEWS_MAX and news[-1] == f"- and {101 - briefing.NEWS_MAX} smaller things"
+
+
+# -- the build ----------------------------------------------------------------------
+
+def test_a_good_build_takes_one_call():
+    who, leader = commander(FULL)
+    assert who.build(CATALOG, ARENA, "a") == FULL
+    assert who.log["calls"] == 1 and who.log["missed"] is None and leader.deadlines == [50]
+    assert who.log["latency_s"] == 1.5 and who.log["usage"] == {"input_tokens": 100, "output_tokens": 10}
+    assert who.log["attempts"] == [{"raw": FULL, "missed": None, "rejections": []}]
+
+
+def test_a_bad_build_is_sent_back_with_the_reasons():
+    bad = build_of(4, {**TANK, "turret": "large"})
+    who, leader = commander(bad, FULL)
+    assert who.build(CATALOG, ARENA, "a") == FULL and who.log["calls"] == 2
+    first, second = (prompt.situation_text() for prompt in leader.asked)
+    assert "too big for the medium hull" not in first and "too big for the medium hull" in second
+    assert "Nothing of it could take the field" in second and json.dumps(bad) in second
+    assert leader.asked[0].static_text() == leader.asked[1].static_text()
+
+
+def test_unspent_points_are_pointed_out():
+    who, leader = commander(build_of(1), FULL)
+    who.build(CATALOG, ARENA, "a")
+    text = leader.asked[1].situation_text()
+    assert "It is legal." in text and f"design Tank is good: costs {cost_of(TANK)}" in text
+    assert "They would still buy" in text
+
+
+def test_at_most_two_corrections_and_the_best_attempt_plays():
+    who, leader = commander(build_of(1), build_of(2), {"designs": [], "force": []})
+    assert who.build(CATALOG, ARENA, "a") == build_of(2)
+    assert len(leader.asked) == who.log["calls"] == len(who.log["attempts"]) == 3
+
+
+@pytest.mark.parametrize("answer, reason", [("timeout", "timeout"), ("invalid_output", "invalid_output"),
+                                            (RuntimeError("x"), "error: RuntimeError")])
+def test_no_answer_at_all(answer, reason):
+    who, _ = commander(answer)
+    assert who.build(CATALOG, ARENA, "a") is None and who.log["missed"] == reason
+    world = sim.new_world(CATALOG, ARENA, {s: check_force(CATALOG, ARENA, s, None) for s in SIDES}, 3)
+    assert who.command(sim.view_of(world, "a")) is None and who.log["missed"] == reason
+
+
+def test_an_error_uses_up_one_call_only():
+    who, _ = commander(RuntimeError("x"), FULL)
+    assert who.build(CATALOG, ARENA, "a") == FULL and who.log["calls"] == 2
+    assert [a["missed"] for a in who.log["attempts"]] == ["error: RuntimeError", None]
+
+
+def test_a_late_answer_then_a_good_one():
+    who, leader = commander("timeout", FULL)
+    assert who.build(CATALOG, ARENA, "a") == FULL and who.log["missed"] is None
+    assert "could not be used (timeout)" in leader.asked[1].situation_text()
+
+
+def test_the_default_force_is_recognised():
+    """By words in a reason, which the viewer looks for too."""
+    assert briefing.is_standard(check_force(CATALOG, ARENA, "a", None))
+    assert not briefing.is_standard(check_force(CATALOG, ARENA, "a", FULL))
+    names = [{**TANK, "name": "Standard Force"}, {**TANK, "name": "standard force"}]
+    odd = check_force(CATALOG, ARENA, "a", build_of(5, *names))
+    assert odd.rejections and not briefing.is_standard(odd)
+
+
+# -- schemas ------------------------------------------------------------------------
+
+def test_fitted_designs_have_only_parts_that_go_together():
+    form = orders.build_schema(CATALOG, ARENA, fitted=True)["properties"]["designs"]["items"]["anyOf"]
+    pairs = set()
+    for one in form:
+        props = one["properties"]
+        (hull,), (turret,) = props["hull"]["enum"], props["turret"]["enum"]
+        pairs.add((hull, turret))
+        faces = {"front": 20, "side": 10, "rear": 10}
+        for gun in props["gun"]["enum"]:
+            design = {"name": "x", "hull": hull, "turret": turret, "gun": gun, "armour": {"turret": faces}}
+            for engine in props["engine"]["enum"] if "engine" in props else [None]:
+                if engine is not None:
+                    design.update(engine=engine, tracks="standard")
+                    design["armour"] = {"turret": faces, "hull": faces}
+                bad = check_force(CATALOG, ARENA, "a", build_of(1, design)).rejections
+                assert not [r for r in bad if not re.search("too heavy|weigh|budget|standard force|dropped",
+                                                            r["reason"])], (design, bad)
+    for hid, hull in CATALOG["hulls"].items():
+        for tid, turret in CATALOG["turrets"].items():
+            good = turret["open"] if hull["fixed"] else not turret["open"] and turret["ring"] <= hull["max_ring"]
+            assert ((hid, tid) in pairs) == good
+
+
+def test_claude_gets_no_limits_and_one_schema_for_all_rounds(battle):
+    who, leader = commander(FULL, kind="claude")
+    who.build(CATALOG, ARENA, "a")
+    for world, last in battle[:3]:
+        who.command(sim.view_of(world, "a", last))
+    texts = [json.dumps(prompt.schema) for prompt in leader.asked]
+    assert not any(f'"{word}"' in text for text in texts for word in ai._LIMITS)
+    assert len(set(texts[1:])) == 1
+
+
+def test_a_local_model_may_only_name_what_it_has_and_knows(battle):
+    world, last = battle[2]
+    who, leader = commander({"plan": "x", "orders": []})
+    who.command(sim.view_of(world, "a", last))
+    text = json.dumps(leader.asked[0].schema)
+    assert all(f'"{m.id}"' in text for m in world.fighting("a"))
+    assert not any(f'"{u}"' in text for u in world.machines if u.startswith("b") and u not in world.known["a"])
+
+
+def test_the_local_leader_sends_the_prompt_as_it_is(monkeypatch):
+    from frontlines.leaders.local import OllamaLeader
+    sent = []
+
+    def http(self, method, path, body, *rest, **more):
+        if method == "GET":
+            return 200, json.dumps({"models": [{"name": "fake"}]}).encode()
+        sent.append(json.loads(body))
+        raise OSError("gone")
+
+    monkeypatch.setattr(OllamaLeader, "_http", http)
+    monkeypatch.setattr(OllamaLeader, "_check_server", lambda self: None)
+    leader = ai.ModelCommander(SPEC, "a", 5).leader
+    result = leader.take_turn(briefing.Prompt("RULES", "NOW", {"type": "object", "title": "mine"}), 5)
+    assert result.orders is None and result.miss_reason
+    assert sent[0]["format"] == {"type": "object", "title": "mine"} and "tools" not in sent[0]
+    assert [m["content"] for m in sent[0]["messages"]] == ["RULES", "NOW"]
+    assert sent[0]["options"]["num_predict"] == ai.LOCAL_TOKENS
+
+
+# -- whole battles --------------------------------------------------------------------
+
+def install(monkeypatch, **leaders):
+    """Commanders on fake leaders in place of the real ones."""
+    left = dict(leaders)
+    monkeypatch.setattr(ai, "make_leader", lambda spec, side, seed: left[side])
+
+
+def advance(prompt_side):
+    return {"plan": "Take the hill.", "orders": [{"units": [f"{prompt_side}1", f"{prompt_side}9"],
+                                                 "action": "attack", "to": ARENA.hill["name"]}]}
+
+
+def test_a_battle_between_models(tmp_path, monkeypatch):
+    install(monkeypatch, a=FakeLeader(FULL, advance("a"), "timeout", advance("a")),
+            b=FakeLeader("invalid_output", "invalid_output", RuntimeError("boom"), {"plan": 4, "orders": "?"}))
+    manifest = runner.run_battle(tmp_path, "x", 3, {"a": SPEC, "b": SPEC}, rounds=3)
+    assert manifest["status"] == "finished" and manifest["cost_usd"] == 0.0
+    assert manifest["settings"]["deadline_s"] == ai.LOCAL_DEADLINE_S
+    forces = read_json(tmp_path / "x" / "forces.json")
+    assert forces["a"]["model"]["missed"] is None and len(forces["a"]["machines"]) == FULL["force"][0]["count"]
+    assert forces["b"]["model"]["missed"] == "error: RuntimeError" and forces["b"]["machines"]
+    rounds = [read_json(runner.round_path(tmp_path / "x", n))["orders"] for n in (1, 2, 3)]
+    assert rounds[0]["a"]["accepted"]["a1"]["action"] == "attack"
+    assert [r["path"] for r in rounds[0]["a"]["rejections"]] and rounds[0]["a"]["plan"] == "Take the hill."
+    missed = rounds[1]["a"]
+    assert missed["model"]["missed"] == "timeout" and missed["accepted"] == {} and missed["rejections"] == []
+    assert missed["raw"] is None and rounds[2]["b"]["plan"] == ""
+
+
+def test_scripted_battles_say_nothing_of_models(tmp_path):
+    specs = {s: {"kind": "scripted", "strategy": "steady"} for s in SIDES}
+    manifest = runner.run_battle(tmp_path, "x", 3, specs, rounds=1)
+    assert "cost_usd" not in manifest and not {"deadline_s", "max_cost_usd"} & set(manifest["settings"])
+    assert "model" not in read_json(runner.round_path(tmp_path / "x", 1))["orders"]["a"]
+    assert "model" not in read_json(tmp_path / "x" / "forces.json")["a"]
+
+
+def test_a_model_that_cannot_play_is_refused_at_once(tmp_path, monkeypatch, capsys):
+    def refuse(spec, side, seed):
+        raise ValueError("Ollama is not running")
+    monkeypatch.setattr(ai, "make_leader", refuse)
+    assert cli.main(["battle", "--seed", "3", "--a", "ollama:fake", "--b", "scripted:steady",
+                     "--runs-dir", str(tmp_path)]) == 1
+    assert "cannot start the battle: Ollama is not running" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_cost_limit_silences_claude_only(tmp_path, monkeypatch):
+    dear, free = FakeLeader(FULL, advance("a"), cost=0.4), FakeLeader(FULL, advance("b"))
+    install(monkeypatch, a=dear, b=free)
+    specs = {"a": {"kind": "claude", "model": "fake"}, "b": SPEC}
+    manifest = runner.run_battle(tmp_path, "x", 3, specs, rounds=4, max_cost_usd=1.0)
+    assert manifest["cost_usd"] == pytest.approx(1.2)       # the build and two rounds
+    assert len(dear.asked) == 3 and len(free.asked) == 5
+    last = read_json(runner.round_path(tmp_path / "x", 4))["orders"]
+    assert last["a"]["model"]["missed"] == "cost limit reached" and last["b"]["model"]["missed"] is None
+
+
+def test_the_cost_limit_holds_within_a_build(tmp_path, monkeypatch):
+    dear = FakeLeader(build_of(1), cost=0.4)
+    install(monkeypatch, a=dear, b=FakeLeader(FULL))
+    specs = {"a": {"kind": "claude", "model": "fake"}, "b": SPEC}
+    manifest = runner.run_battle(tmp_path, "x", 3, specs, rounds=1, max_cost_usd=0.5)
+    assert len(dear.asked) == 2 and manifest["cost_usd"] == pytest.approx(0.8)
+    install(monkeypatch, a=FakeLeader(FULL), b=FakeLeader(FULL))
+    runner.run_battle(tmp_path, "y", 3, specs, rounds=1, max_cost_usd=0.0)
+    built = read_json(tmp_path / "y" / "forces.json")["a"]["model"]
+    assert built["missed"] == "cost limit reached" and built["attempts"] == [] and built["calls"] == 0
+
+
+def test_an_id_is_taken_from_the_first_question_on(tmp_path, monkeypatch):
+    specs = {"a": SPEC, "b": SPEC}
+
+    class Nosy(FakeLeader):
+        def take_turn(self, prompt, deadline_s):
+            with pytest.raises(FileExistsError):
+                runner.create_battle(tmp_path, "x", 3, specs, {})
+            return super().take_turn(prompt, deadline_s)
+
+    install(monkeypatch, a=Nosy(FULL), b=FakeLeader(FULL))
+    runner.create_battle(tmp_path, "x", 3, specs, runner.make_commanders(specs))
+
+    class Stopped(FakeLeader):
+        def take_turn(self, prompt, deadline_s):
+            raise KeyboardInterrupt
+
+    install(monkeypatch, a=Stopped(FULL), b=FakeLeader(FULL))
+    with pytest.raises(KeyboardInterrupt):
+        runner.create_battle(tmp_path, "z", 3, specs, runner.make_commanders(specs))
+    assert not (tmp_path / "z").exists()
+
+
+def test_the_report_reads_any_battle(tmp_path, monkeypatch, capsys):
+    from tools.battle import report
+    install(monkeypatch, a=FakeLeader(FULL, advance("a")), b=FakeLeader("timeout"))
+    runner.run_battle(tmp_path, "x", 3, {"a": SPEC, "b": SPEC}, rounds=2)
+    runner.run_battle(tmp_path, "y", 3, {"a": {"kind": "claude", "model": "fake"}, "b": SPEC}, rounds=1,
+                      max_cost_usd=0.0)
+    report.table(tmp_path)
+    report.show(tmp_path / "x", True)
+    out = capsys.readouterr().out
+    assert "against itself, 30 s: 2 forces" in out and "YOUR MACHINES" in out and "MISSED timeout" in out
+
+
+def test_an_interrupted_battle_goes_on_with_its_cost_and_news(tmp_path, monkeypatch):
+    specs = {"a": {"kind": "claude", "model": "fake"}, "b": SPEC}
+    install(monkeypatch, a=FakeLeader(FULL, advance("a"), cost=0.1), b=FakeLeader(FULL, advance("b")))
+
+    def stop(data):
+        if data["round"] == 2:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        runner.run_battle(tmp_path, "x", 3, specs, stop, rounds=3)
+    later = FakeLeader(advance("a"), cost=0.1)
+    install(monkeypatch, a=later, b=FakeLeader(advance("b")))
+    manifest = runner.play_battle(tmp_path / "x", runner.make_commanders(specs))
+    assert manifest["status"] == "finished" and manifest["cost_usd"] == pytest.approx(0.4)
+    assert "Your plan was: Take the hill." in later.asked[0].situation_text()
+
+
+def test_the_command_line(tmp_path, monkeypatch, capsys):
+    install(monkeypatch, a=FakeLeader(FULL, advance("a"), cost=0.0), b=FakeLeader("timeout"))
+    args = ["battle", "--seed", "3", "--a", "ollama:fake", "--b", "ollama:fake", "--rounds", "2",
+            "--runs-dir", str(tmp_path), "--run-id", "x"]
+    assert cli.main([*args, "--deadline", "9", "--max-cost", "1"]) == 0
+    out = capsys.readouterr().out
+    assert "no usable answer: timeout" in out and "b gave no answer (timeout)" in out and "refused" in out
+    settings = read_json(tmp_path / "x" / "run.json")["settings"]
+    assert settings["deadline_s"] == 9 and settings["max_cost_usd"] == 1
+    assert cli.main([*args[:-1], "y", "--deadline", "0"]) != 0

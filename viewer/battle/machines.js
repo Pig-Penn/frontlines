@@ -353,6 +353,12 @@ export class Machine3D {
     this.marks.push({ t: hit.t, mesh: m });
   }
 
+  /** A machine the view does not draw is not in the scene at all (its turret may have been thrown out of it). */
+  show(on) {
+    this.shown = on;
+    this.root.visible = on; this.turret.visible = on;
+  }
+
   /** Show the machine at a time. `flown` places a turret that has been thrown off. */
   update(t, pose, state, sinceShot, flown) {
     this.root.position.set(...pose.pos);
