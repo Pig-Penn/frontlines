@@ -195,6 +195,10 @@ pairings of the three scripted commanders):
   as much.
 - A battle takes 3.8 seconds to simulate, 10 at most (eight at once).
 
+**Round length is a setting** (owner, 2026-12-21): `--round-seconds`, 5 to 60,
+30 by default. The 8 minutes stay, so shorter rounds mean more orders, and in
+stage C more model calls.
+
 **The review of stage A** (2026-12-21) found ten faults; its fixes are in the
 numbers above. The main ones: the package did not load on Python 3.11, text or
 numbers no file can hold in a model's build stopped the battle or cost the whole

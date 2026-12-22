@@ -130,6 +130,12 @@ def _gun_spots(catalog: dict, arena: Arena, side: str, count: int) -> list[list[
 
 # -- orders ----------------------------------------------------------------------------
 
+def _beat(view: View) -> int:
+    """Half minutes played. The plans go by this and not by the round, so they
+    are the same battle plans whatever the length of a round."""
+    return int(view.t) // 30
+
+
 class _Staff:
     """What a commander works out from a view before giving orders."""
 
@@ -170,7 +176,7 @@ class _Staff:
             if there and self.view.hill["side"] == self.view.side:
                 order = {"units": [m.id], "action": "hold", "face": self.at_hill(300)}
             elif there:
-                order["to"] = self.at_hill(*((35, 0), (0, 35), (-35, 0), (0, -35))[(self.view.round + i) % 4])
+                order["to"] = self.at_hill(*((35, 0), (0, 35), (-35, 0), (0, -35))[(_beat(self.view) + i) % 4])
             else:
                 order["to"] = self.at_hill(-10, 28 * (i - 1.5))
             orders.append(order)
@@ -179,7 +185,7 @@ class _Staff:
     def withdraw(self) -> list[dict]:
         """What cannot shoot goes home; when nothing else is left that drives, it can
         still stand on the hill."""
-        if self.view.round > 4 and not self.tanks:
+        if _beat(self.view) > 4 and not self.tanks:
             return self.sit(self.toothless)
         return [{"units": [m.id], "action": "retreat"} for m in self.toothless]
 
@@ -191,14 +197,14 @@ class _Staff:
         spots += [[(low + high) / 2, y] for y in (300.0, 512.0, 724.0)]
         orders = []
         for i, m in enumerate(tanks):
-            spot = spots[(self.view.round // 2 + i // 2 * 3) % len(spots)]
+            spot = spots[(_beat(self.view) // 2 + i // 2 * 3) % len(spots)]
             orders.append({"units": [m.id], "action": "attack", "to": [round(v, 1) for v in spot]})
         return orders
 
 
 def _hunter(staff: _Staff) -> list[dict]:
     view = staff.view
-    if view.round == 0:
+    if _beat(view) == 0:
         staff.plan = "Round the hill, together."
         flank = _low_side(view.arena) * staff.ahead
         return [{"units": [m.id], "action": "attack", "to": staff.at_hill(-20, (60 + 30 * i) * flank)}
@@ -213,7 +219,7 @@ def _hunter(staff: _Staff) -> list[dict]:
     if foes:
         staff.plan = f"After {', '.join(foes)}."
         return staff.hunt(staff.tanks, foes) + staff.withdraw()
-    if view.round < 3 or view.round > 5:                # it is there that they will be, or win without them
+    if _beat(view) < 3 or _beat(view) > 5:                # it is there that they will be, or win without them
         staff.plan = "Onto the hill from the side."
         return staff.sit(staff.tanks) + staff.withdraw()
     staff.plan = "Find them."
@@ -225,18 +231,18 @@ def _ambusher(staff: _Staff) -> list[dict]:
     lost = len([m for m in view.machines if m.status != FIGHTING])
     beaten = len([e for e in view.known.values() if e["status"] != FIGHTING])
     held = view.hill["side"] not in (None, view.side)
-    if view.round < 2 and not held:
-        staff.plan = "Wait for them under cover." if view.round == 0 else "Closer, but out of sight."
-        return [{"units": [m.id], "action": "cover", "face": "hill"} if view.round == 0 else
+    if _beat(view) < 2 and not held:
+        staff.plan = "Wait for them under cover." if _beat(view) == 0 else "Closer, but out of sight."
+        return [{"units": [m.id], "action": "cover", "face": "hill"} if _beat(view) == 0 else
                 {"units": [m.id], "action": "cover", "to": staff.at_hill(-150, 60 * (i - 1)), "face": "hill"}
                 for i, m in enumerate(staff.tanks)]
     close = {uid: e for uid, e in staff.foes.items()
              if length2(e["pos"][0] - staff.hill["x"], e["pos"][1] - staff.hill["y"]) < 300
              or (e["pos"][0] - staff.hill["x"]) * staff.ahead < 0}
-    if close and not held and (beaten >= lost or view.round > 5):
+    if close and not held and (beaten >= lost or _beat(view) > 5):
         staff.plan = f"Strike at {', '.join(close)}."
         return staff.hunt(staff.tanks, close) + staff.withdraw()
-    if held or (view.round > 4 and not close):
+    if held or (_beat(view) > 4 and not close):
         staff.plan = "Take the hill, with the guns behind us."
         return staff.sit(staff.tanks) + staff.withdraw()
     staff.plan = "Let them come."
@@ -256,12 +262,12 @@ def _steady(staff: _Staff) -> list[dict]:
         orders = [{"units": [m.id for m in there], "action": "hold", "face": face}] if there else []
         return orders + [{"units": [m.id], "action": "attack", "to": staff.at_hill(-10, 0)} for m in rest] \
             + staff.withdraw()
-    if near and view.round > 1:
+    if near and _beat(view) > 1:
         staff.plan = f"Clear the hill of {', '.join(near)}."
         return staff.hunt(staff.tanks, near) + staff.withdraw()
     staff.plan = "On to the hill, together."
-    if view.round > 1:
+    if _beat(view) > 1:
         return staff.sit(staff.tanks) + staff.withdraw()
     return [{"units": [m.id], "action": "attack", "to": staff.at_hill(-15, 28 * (i - 1.5)), "speed":
-             "careful" if view.round == 0 and view.specs[m.spec[2:]].hull_id != "heavy" else "full"}
+             "careful" if _beat(view) == 0 and view.specs[m.spec[2:]].hull_id != "heavy" else "full"}
             for i, m in enumerate(staff.tanks)] + staff.withdraw()

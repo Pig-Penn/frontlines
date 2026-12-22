@@ -62,7 +62,7 @@ def test_the_three_differ():
 
 def test_nobody_orders_wrecks_or_unknown_enemies():
     world = start(2, "hunter", "steady")
-    world.round = 3
+    world.round, world.tick = 3, 3 * 1800
     world.machines["a1"].status = ABANDONED
     for style in STYLES:
         assert "a1" not in command(world, "a", style)
@@ -73,7 +73,7 @@ def test_nobody_orders_wrecks_or_unknown_enemies():
 
 def test_the_hill_is_not_left_to_the_enemy():
     world = start(2, "hunter", "steady")
-    world.round, world.hill = 3, {"side": "b", "clock": 10.0}
+    world.round, world.tick, world.hill = 3, 3 * 1800, {"side": "b", "clock": 10.0}
     hill = world.arena.hill
     for style in STYLES:
         for order in command(world, "a", style).values():
@@ -87,7 +87,7 @@ def test_the_hill_is_not_left_to_the_enemy():
 
 def test_toothless_tanks_go_home():
     world = start(2, "hunter", "steady")
-    world.round = 2
+    world.round, world.tick = 2, 2 * 1800
     world.machines["a1"].parts["breech"] = "out"
     for style in STYLES:
         assert command(world, "a", style)["a1"]["action"] == "retreat"

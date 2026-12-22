@@ -39,6 +39,7 @@ ARENA_FORMAT = "frontlines-battle-arena"
 PARTS_FORMAT = "frontlines-battle-parts"
 FORCES_FORMAT = "frontlines-battle-forces"
 ROUND_FORMAT = "frontlines-battle-round"
+ROUND_S = (5, 60)            # the shortest and longest round that can be asked for
 VERSION = 1
 
 STRATEGIES = ("hunter", "ambusher", "steady")
@@ -123,11 +124,14 @@ def make_commanders(specs: dict[str, dict]) -> dict:
 
 
 def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict],
-                  commanders: dict, rounds: int | None = None) -> Path:
+                  commanders: dict, rounds: int | None = None,
+                  round_s: int | None = None) -> Path:
     """Draw the battlefield, let both commanders build, and write everything but
-    the rounds. Returns the run's directory. ``rounds`` makes the battle shorter
-    than the catalog's limit. Raises ValueError for an unusable run id or number
-    of rounds and FileExistsError if the run exists, before writing anything."""
+    the rounds. Returns the run's directory. ``round_s`` sets how many
+    seconds pass between orders (the catalog's ``end.round_s`` if None); the
+    battle's longest time stays the same, so the most rounds change with it.
+    ``rounds`` makes the battle shorter than that. Raises ValueError for an
+    unusable run id, round length or number of rounds and FileExistsError if the run exists, before writing anything."""
     if (not isinstance(run_id, str) or not run_id or run_id in (".", "..")
             or any(char in run_id for char in '/\\:')):
         raise ValueError(f"not a usable run id: {run_id!r}")
@@ -139,6 +143,12 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
     # them, not the loaded catalog, whose angles are in radians.
     raw_catalog = read_json(parts.DATA)
     end = raw_catalog["end"]
+    if round_s is not None:
+        low, high = ROUND_S
+        if isinstance(round_s, bool) or not isinstance(round_s, int) or not low <= round_s <= high:
+            raise ValueError(f"a round lasts {low} to {high} whole seconds, not {round_s}")
+        whole = end["rounds"] * end["round_s"]
+        end["round_s"], end["rounds"] = round_s, -(-whole // round_s)
     if rounds is not None:
         if isinstance(rounds, bool) or not isinstance(rounds, int) or not 1 <= rounds <= end["rounds"]:
             raise ValueError(f"a battle has 1 to {end['rounds']} rounds, not {rounds}")
@@ -234,8 +244,9 @@ def play_battle(run_dir: Path, commanders: dict,
 
 
 def run_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict],
-               on_round: Callable[[dict], None] | None = None, rounds: int | None = None) -> dict:
+               on_round: Callable[[dict], None] | None = None, rounds: int | None = None,
+               round_s: int | None = None) -> dict:
     """Play a whole battle and return its manifest."""
     commanders = make_commanders(specs)
-    run_dir = create_battle(runs_root, run_id, seed, specs, commanders, rounds)
+    run_dir = create_battle(runs_root, run_id, seed, specs, commanders, rounds, round_s)
     return play_battle(run_dir, commanders, on_round)

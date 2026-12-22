@@ -292,3 +292,22 @@ def test_a_build_no_file_can_hold(tmp_path, monkeypatch):
                     "force": ["Tank \ud83d", {"design": "Tank \ud83d", "at": "\ud83d"}], "plan": "\ud83d"}
     run = runner.create_battle(tmp_path, "x", 1, SPECS, {"a": Odd(), "b": Odd()})
     assert len(read_json(run / "forces.json")["a"]["machines"]) == 2
+
+
+def test_the_length_of_a_round(tmp_path):
+    commanders = runner.make_commanders(SPECS)
+    for round_s, rounds in ((15, 32), (5, 96), (60, 8), (7, 69), (30, 16)):
+        run = runner.create_battle(tmp_path, f"r{round_s}", 1, SPECS, commanders, round_s=round_s)
+        settings = read_json(run / "run.json")["settings"]
+        assert (settings["round_s"], settings["max_turns"]) == (round_s, rounds)
+    for bad in (4, 61, True, 15.0):
+        with pytest.raises(ValueError, match="5 to 60"):
+            runner.create_battle(tmp_path, "bad", 1, SPECS, commanders, round_s=bad)
+    runner.create_battle(tmp_path, "most", 1, SPECS, commanders, rounds=32, round_s=15)
+    with pytest.raises(ValueError, match="1 to 32"):
+        runner.create_battle(tmp_path, "bad", 1, SPECS, commanders, rounds=33, round_s=15)
+
+    manifest = runner.run_battle(tmp_path, "short", 42, SPECS, rounds=3, round_s=15)
+    assert manifest["latest_turn"] == 3
+    ends = [read_json(runner.round_path(tmp_path / "short", n))["state"]["tick"] for n in (1, 2, 3)]
+    assert ends == [15 * TICKS_PER_S * n for n in (1, 2, 3)]

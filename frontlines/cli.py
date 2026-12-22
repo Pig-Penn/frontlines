@@ -103,7 +103,8 @@ given. ``resume`` reads the setting from the manifest: a stage A run resumes
 with designs off.
 
 ``battle`` is the other mode: ``--a`` and ``--b`` take scripted commanders only
-for now, ``--rounds`` shortens the battle, and a line is printed per round.
+for now, ``--rounds`` shortens the battle, ``--round-seconds`` sets how long passes
+between orders, and a line is printed per round.
 ``resume`` continues wars and refuses a battle.
 """
 
@@ -901,7 +902,8 @@ def _cmd_battle(args: argparse.Namespace) -> int:
                       if not (runs_dir / name).exists())
     try:
         commanders = battles.make_commanders(specs)
-        run_dir = battles.create_battle(runs_dir, run_id, args.seed, specs, commanders, args.rounds)
+        run_dir = battles.create_battle(runs_dir, run_id, args.seed, specs, commanders, args.rounds,
+                                        args.round_seconds)
     except FileExistsError:
         raise CliError(f"run '{run_id}' already exists in {runs_dir}; "
                        f"choose another --run-id") from None
@@ -917,7 +919,8 @@ def _cmd_battle(args: argparse.Namespace) -> int:
         count = len(forces[nation["id"]]["machines"])
         sides.append(f"{nation['name']} ({_spec_text(nation['leader'])}, {_count(count, 'machine')})")
     _say(f"Battle {run_id}: {' vs '.join(sides)} at {read_json(run_dir / 'arena.json')['name']}, "
-         f"up to {_count(manifest['settings']['max_turns'], 'round')}")
+         f"up to {_count(manifest['settings']['max_turns'], 'round')} "
+         f"of {manifest['settings']['round_s']} s")
 
     lost: set[str] = set()
     started = time.monotonic()
@@ -1101,7 +1104,7 @@ def build_parser() -> argparse.ArgumentParser:
     battle = commands.add_parser(
         "battle", help="play a battle of a few built machines",
         description="Play a battle: each commander builds a few machines from parts, then "
-                    "gives orders every 30 seconds while the physics plays out.")
+                    "gives orders every 30 seconds (see --round-seconds) while the physics plays out.")
     battle.add_argument("--seed", type=int, required=True,
                         help="seed for the battlefield and the shooting")
     battle.add_argument("--a", required=True, metavar="SPEC",
@@ -1109,7 +1112,11 @@ def build_parser() -> argparse.ArgumentParser:
                              "scripted:steady")
     battle.add_argument("--b", required=True, metavar="SPEC", help="commander of the east side")
     battle.add_argument("--rounds", type=int, default=None,
-                        help="most rounds of 30 seconds, up to 16 (default 16)")
+                        help="end the battle after this many rounds (default: 8 minutes' worth, "
+                             "16 rounds of 30 seconds)")
+    battle.add_argument("--round-seconds", type=int, default=None, metavar="N",
+                        help="seconds between orders, 5 to 60 (default 30); shorter rounds mean "
+                             "more orders in the same 8 minutes")
     battle.add_argument("--run-id", metavar="NAME", help="name of the run directory")
     battle.add_argument("--runs-dir", default="runs", metavar="DIR",
                         help="where runs are kept (default runs)")

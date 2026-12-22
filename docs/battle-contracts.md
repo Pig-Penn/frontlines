@@ -42,8 +42,11 @@ are in millimetres. Slopes, turret elevation and arc, and ricochet angles in
 - A direction on the map ("heading") is the angle from east, positive towards
   north.
 
-Time runs in ticks of 1/60 s. A round is 1,800 ticks (30 s). A battle has at
-most 16 rounds.
+Time runs in ticks of 1/60 s. A round is `end.round_s` seconds, 30 unless the
+battle is made with another length (`--round-seconds`, 5 to 60). A battle lasts
+at most 8 minutes: 16 rounds of 30 s, or as many of another length as cover it.
+The run's `settings.round_s` and `settings.max_turns` say which; no reader may
+assume 30 or 16.
 
 ## 3. Building
 
@@ -367,7 +370,7 @@ class ScriptedCommander:                            # hunter, ambusher, steady
     def command(self, view: View) -> dict: ...
 
 # runner.py
-def run_battle(runs_root, run_id, seed, specs: dict[str, dict], on_round=None, rounds=None) -> dict: ...  # the manifest
+def run_battle(runs_root, run_id, seed, specs: dict[str, dict], on_round=None, rounds=None, round_s=None) -> dict: ...  # the manifest
 def load_world(run_dir, round_number: int) -> World: ...    # as it stood after that round; 0 is the start
 ```
 
@@ -441,7 +444,7 @@ Checked once a second, in this order:
 2. One side alone has had a fighting machine, not a `mount`, on the hill for 60
    seconds without a break: it wins (`hill`). The clock resets when it leaves
    or an enemy comes on.
-3. After 16 rounds: the side whose fighting machines cost more wins (`time`);
+3. After the last round: the side whose fighting machines cost more wins (`time`);
    within 5% of the budget it is a draw.
 4. Nothing on either side can drive any more and nobody has fired for
    `end.quiet_s`: decided the same way (`stalemate`).

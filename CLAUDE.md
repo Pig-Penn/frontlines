@@ -52,7 +52,8 @@ empty (a session older than that file), write the path out instead.
 # A free game on local models (Ollama must be running)
 & $env:FRONTLINES_PY -m frontlines run --seed 42 --a ollama:qwen3.5:9b --b ollama:qwen3.5:9b --turns 15
 
-# A free battle between scripted commanders (hunter, ambusher, steady; --rounds up to 16)
+# A free battle between scripted commanders (hunter, ambusher, steady; --round-seconds
+# 5 to 60, default 30, is the time between orders; --rounds N ends it early)
 & $env:FRONTLINES_PY -m frontlines battle --seed 42 --a scripted:hunter --b scripted:ambusher
 
 & $env:FRONTLINES_PY -m frontlines view                  # viewer at http://127.0.0.1:8765
