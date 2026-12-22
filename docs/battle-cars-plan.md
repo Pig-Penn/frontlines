@@ -1,6 +1,7 @@
 # Battle mode: cars and wheels
 
-Status: **proposed** on 2026-12-21, waiting for the owner. Nothing is built.
+Status: **approved** by the owner on 2026-12-21, with all nine defaults. Stage 1
+(the engine) is next, in its own session.
 
 The first addition after stages A to C ([battle-plan.md](battle-plan.md)). The
 owner chose cars before planes, infantry and larger battles. Formats and rules
