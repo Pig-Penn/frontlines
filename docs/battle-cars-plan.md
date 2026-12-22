@@ -2,8 +2,9 @@
 
 Status: **approved** by the owner on 2026-12-21, with all nine defaults. Stage 1
 (the engine) is built, reviewed and measured (2026-12-22; section 6). Stage 2
-(the look, and AI commanders) waits for the owner's go-ahead; section 7 is its
-handoff.
+(the look, and AI commanders) is built, reviewed and measured (2026-12-22; section 8),
+and waits for the owner's word. Local models now buy cars and scout, but win no more
+often for it.
 
 The first addition after stages A to C ([battle-plan.md](battle-plan.md)). The
 owner chose cars before planes, infantry and larger battles. Formats and rules
@@ -209,3 +210,88 @@ the open turret with its crew, and wheels in the damage panel.
 - **Worth a look:** scouting against an enemy who waits, where it gains nothing yet.
 - **To watch:** `runs/battle-cars-demo-1023` and `runs/battle-cars-demo-1026`
   (raider against hunter, on the owner's PC only).
+
+## 8. Stage 2: findings (2026-12-22)
+
+**Built.** The two car hulls have their finished shapes in the viewer, with tyres, spring
+arms, and wheels that follow the ground and leave a bare arm when lost. Battles saved
+before cars still open. The briefing has two example cars and short advice on
+what cars and `scout` are for. Orders are now asked for in a form that fits each kind
+([battle-contracts.md](battle-contracts.md), sections 8 and 11).
+
+**Tanks are untouched.** No engine file changed, and 12 battles without cars are
+byte-identical to the stage 1 code.
+
+**How it was measured.** Local models against `hunter`, `ambusher` and `steady`, on
+both sides, on the same seeds in three arms: the stage 1 briefing with cars (72 battles,
+seeds 3001 to 3004), and the new briefing with cars and without (120 each,
+seeds 3001 to 3008; `gemma4:12b` only the first four). The tools are
+`tools/battle/play.py` and `report.py`. **The numbers are rough:** a win rate over 48
+battles is good to about 14 points either way, over 24 to about 20. The ± below are
+95% ranges of the difference between paired battles. Many things were compared, so one
+difference just outside its range proves little.
+
+The batch played the new briefing as it was before the review. That text said a mixed
+force should have "1 or 2 cars" and is "a little worse" against mediums, where it now gives
+the figures, and fixed guns could still be offered orders they cannot follow. The final
+text was not measured.
+
+| New briefing | wins, cars on offer | wins, no cars | difference |
+|---|---|---|---|
+| `gemma4:e4b` (48 each) | 19 (40%) | 25 (52%) | -13 ± 16 |
+| `qwen3.5:9b` (48 each) | 18 (38%) | 7 (15%) | +23 ± 19 |
+| `gemma4:12b` (24 each) | 10 (42%) | 14 (58%) | -17 ± 31 |
+| all (120 each) | 47 (39%) | 46 (38%) | +1 ± 12 |
+
+| All models | old briefing, cars (72) | new, cars (120) | new, no cars (120) |
+|---|---|---|---|
+| forces with a car | 22 (31%) | 74 (62%) | - |
+| cars among machines | 33% | 48% | - |
+| battles in which `scout` was ordered | 23 (32%) | 67 (56%) | 45 (38%) |
+| `scout` among orders, by machine | 14% | 20% | 10% |
+| battles with a hit on a tank's or car's side or rear | 37 (51%) | 70 (58%) | 60 (50%) |
+| such hits among all hits on them | 31% | 35% | 29% |
+| wins | 37 (51%) | 47 (39%) | 46 (38%) |
+| orders turned down | 39 | 3 | 0 |
+
+- **Builds stay legal.** Every force was legal in the end, 236 of 240 at the first
+  answer. No answer was missed. The old briefing's 39 refused orders were nearly all a
+  `move` or `scout` with no place to go; the form of the orders now prevents that.
+- **Models do use cars and `scout` now.** On the same seeds the new briefing raised
+  forces with cars by 25 ± 13 points and battles with a `scout` order by 22 ± 13. By
+  model, forces with a car: `qwen3.5:9b` 38 of 48, `gemma4:e4b` 29 of 48, `gemma4:12b` 7 of 24.
+- **It does not make them win more.** Cars on offer changed nothing overall. Only
+  `qwen3.5:9b` did better with them, and that is mostly because it did very badly with tanks
+  alone. Forces with a car won 23 of 74, those without 24 of 46; the models chose
+  which to build, so this is a hint and not a test.
+- **The new briefing may have cost wins:** 40% against 51% on the same 72 battles,
+  a difference of -11 ± 16. That may be chance, but nothing shows it helped.
+- **Flanking hardly moved.** Battles with a side or rear hit: 8 ± 11 points more with cars
+  than without. The most common plan is still "attack the hill".
+- **Time.** A battle lasts about 2.2 minutes of play, with or without cars. The
+  model thinks for 30 s in all (`gemma4:e4b`), 74 s (`qwen3.5:9b`) or 88 s (`gemma4:12b`).
+- **Claude, on the owner's plan** (3 battles each, far too few for a rate): Haiku bought
+  cars and scouted in all three and won one; Sonnet bought four medium tanks each time,
+  never scouted, and won one.
+
+**Why scouting gains nothing against an enemy who waits.** Finding him is not what is
+missing. `raider` told where every enemy stands won 40.8% against `ambusher` (557
+battles), against 39.3% with `scout` (560): +1.7 ± 5.7. Its plan is the cause. Any enemy
+known within 330 m of the hill sets off "all on that one", and the tanks drive into the guns,
+which make 62 to 65% of the tank kills; in 46% of those the gun had never been seen. A gun
+that is silent in a wood shows only at 150 m, and only 8 to 9% of them are ever seen.
+
+A change that helps, **not made, for the owner to decide:** let `raider` turn on an
+enemy only within 150 m of the hill (`close` in `_raider`, `commanders.py`). On fresh seeds it
+won 52.8% instead of 43.9% (720 battles each, +8.9 ± 4.7), and better against all three. But it
+looks different: fewer strikes (3.0 to 1.3 a battle against `ambusher`), more battles
+ended by holding the hill (30 to 49%), 36 s longer. And it does not make scouting pay
+(`scout` against `move`, all enemies: +2.8 ± 4.8). For that the plan would have to use the guns it
+knows of, or send a scout to draw their fire on purpose. Neither was tried.
+
+**Not checked:** run-flat tyres by eye, and the viewer's frame rate beside a running
+model (about 10 ms a frame was measured without one).
+
+**To watch** (owner's PC only): `runs/battle-cars-qwen-3005` (`qwen3.5:9b`, two heavies
+and three scout cars, destroys the hunter in 118 s) and `runs/battle-cars-gemma-3001`
+(`gemma4:e4b`, three mediums and four scout cars, wins the hill in 159 s).
