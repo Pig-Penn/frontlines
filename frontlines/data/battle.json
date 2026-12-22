@@ -41,6 +41,32 @@
         "ammo": [0.1, -0.65, -0.4, 0.25, 0.22, 0.45]
       }
     },
+    "scout_car": {
+      "name": "Scout car (4 wheels)", "fixed": false, "mass": 1300, "max_mass": 7500, "cost": 14,
+      "length": 4.2, "width": 1.7, "height": 0.95, "clearance": 0.4, "hull_up": 0.1,
+      "top_speed": 23.6, "max_ring": 1, "max_engine": 2, "ammo": 60,
+      "axles": [1.4, -1.4], "wheel": 0.45, "circle": 12.0, "max_plate": 20,
+      "slope": {"front": 45, "side": 20, "rear": 25},
+      "inside": {
+        "driver": [0.5, 0.3, -0.1, 0.18, 0.35, 0.75],
+        "engine": [-0.68, 0.0, -0.1, 0.25, 0.55, 0.7],
+        "fuel": [-0.3, -0.6, -0.2, 0.12, 0.25, 0.6],
+        "ammo": [0.1, -0.65, -0.4, 0.18, 0.25, 0.45]
+      }
+    },
+    "armoured_car": {
+      "name": "Armoured car (6 wheels)", "fixed": false, "mass": 3400, "max_mass": 13000, "cost": 34,
+      "length": 5.4, "width": 1.95, "height": 1.05, "clearance": 0.45, "hull_up": 0.1,
+      "top_speed": 20.8, "max_ring": 1, "max_engine": 3, "ammo": 70,
+      "axles": [1.85, -0.6, -1.85], "wheel": 0.5, "circle": 14.5, "max_plate": 30,
+      "slope": {"front": 45, "side": 20, "rear": 20},
+      "inside": {
+        "driver": [0.55, 0.3, -0.1, 0.15, 0.3, 0.75],
+        "engine": [-0.65, 0.0, -0.1, 0.27, 0.55, 0.7],
+        "fuel": [-0.25, -0.65, -0.2, 0.13, 0.22, 0.6],
+        "ammo": [0.1, -0.65, -0.4, 0.2, 0.25, 0.45]
+      }
+    },
     "mount": {
       "name": "Gun mount (fixed)", "fixed": true, "mass": 600, "max_mass": 8000, "cost": 45,
       "length": 2.6, "width": 1.8, "height": 0.5, "clearance": 0.0, "hull_up": 0.0,
@@ -60,7 +86,9 @@
   "tracks": {
     "narrow": {"name": "Narrow tracks", "width": 0.3, "mass": 700, "grip": 0.65, "rolling": 0.075, "break": 0.65, "cost": 4},
     "standard": {"name": "Standard tracks", "width": 0.4, "mass": 1200, "grip": 0.75, "rolling": 0.06, "break": 0.5, "cost": 9},
-    "wide": {"name": "Wide tracks", "width": 0.6, "mass": 2200, "grip": 0.88, "rolling": 0.05, "break": 0.4, "cost": 16}
+    "wide": {"name": "Wide tracks", "width": 0.6, "mass": 2200, "grip": 0.88, "rolling": 0.05, "break": 0.4, "cost": 16},
+    "tyres": {"name": "Air-filled tyres", "tyre": true, "width": 0.25, "mass": 250, "grip": 0.68, "rolling": 0.035, "break": 0.75, "cost": 3},
+    "runflat": {"name": "Run-flat tyres", "tyre": true, "width": 0.28, "mass": 450, "grip": 0.65, "rolling": 0.04, "break": 0.35, "cost": 9}
   },
   "turrets": {
     "small": {
@@ -71,6 +99,18 @@
       "inside": {
         "commander": [-0.35, 0.0, -1.15, 0.35, 0.4, 1.85],
         "breech": [0.55, 0.0, 0.0, 0.3, 0.2, 0.35],
+        "ring": [0.0, 0.0, -0.95, 0.8, 0.8, 0.06]
+      }
+    },
+    "open": {
+      "name": "Open turret (2 men, no roof)", "ring": 1, "max_calibre": 50, "mass": 350, "cost": 9,
+      "length": 1.7, "width": 1.5, "height": 0.55, "x": 0.0, "traverse": 0.55, "elevate": 0.4,
+      "elevation": [-10, 25], "arc": 180, "open": true, "eye": 0.95,
+      "slope": {"front": 20, "side": 20, "rear": 15},
+      "inside": {
+        "gunner": [0.05, 0.5, -1.1, 0.25, 0.35, 1.9],
+        "commander": [-0.45, -0.45, -1.1, 0.25, 0.35, 1.9],
+        "breech": [0.5, 0.0, 0.0, 0.3, 0.18, 0.35],
         "ring": [0.0, 0.0, -0.95, 0.8, 0.8, 0.06]
       }
     },
@@ -129,6 +169,10 @@
     "engine_brake": 0.1, "turn_brake": 0.5, "steer_share": 0.9, "steer_power": 0.7, "side_slip": 0.2,
     "dead_brake": 0.5, "broken_drag": 0.35, "wedge": 0.2, "steel_friction": 0.2, "wall": 20.0, "wall_at": 4.0,
     "still_speed": 0.03, "still_ticks": 20, "max_speed": 60.0, "max_spin": 15.0},
+  "wheels": {"reverse": 0.7, "side_slip": 0.2, "wood_drag": 8.0, "push": 0.85, "rim": 0.5, "limp": 0.4, "absorb": 5,
+    "lock_s": 0.7, "bend": 0.6, "leg": 7.0, "legs": 8,
+    "route": {"steep": 0.3, "slope": 8.0, "lean": 7.0, "wood": 5.0}},
+  "scout": {"reach": 300.0, "margin": 1.35, "hide_s": 12.0, "alarm_s": 3.0, "back": 120.0},
   "ram": {"speed": 3.0, "track": 0.25, "crew": 0.1},
   "track": {"absorb": 20, "height": 0.8},
   "ricochet": {"from": 60, "to": 75, "overmatch": 3.0, "keeps": 0.4},
@@ -145,7 +189,7 @@
     "good_shot": 0.35, "fair_shot": 0.12, "patience": 6.0, "flank": 130.0, "near": 350.0, "blind_cover": 30.0,
     "face_from": 0.3, "face_to": 0.06, "return_s": 15.0, "alarm_s": 20.0, "forget_s": 90.0, "near_miss": 15.0,
     "attack_pace": 0.65, "blocked_s": 4.0, "go_s": 3.0, "bear": 2, "bear_s": 20.0, "bear_far": 300.0},
-  "sight": {"base": 500, "size": {"light": 0.85, "medium": 1.0, "heavy": 1.15, "mount": 0.75}, "moving": 1.25, "fired": 1.6, "fired_s": 5.0, "in_wood": 0.4, "hurt": 0.6, "no_commander": 0.4, "buttoned": 0.9, "wood_depth": 40, "forget_s": 2.0},
+  "sight": {"base": 500, "size": {"light": 0.85, "medium": 1.0, "heavy": 1.15, "mount": 0.75, "scout_car": 0.6, "armoured_car": 0.75}, "moving": 1.25, "fired": 1.6, "fired_s": 5.0, "in_wood": 0.4, "hurt": 0.6, "no_commander": 0.4, "buttoned": 0.9, "wood_depth": 40, "forget_s": 2.0},
   "gunnery": {"range_error": 0.16, "moving_spread": 4.0, "lead_error": 0.5, "lay_error": 0.001, "react_s": 2.0, "start_spread": 4.0, "after_shot": 0.5, "sure": 0.35, "wild": 1.5, "far": 300.0, "afresh": 60.0},
   "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "quiet_s": 60, "draw_share": 0.05},
   "default_force": {

@@ -90,6 +90,14 @@ assume 30 or 16.
   takes armour. An engine, tracks or other plates sent with it are ignored,
   because small models often send them. The other hulls need an
   engine, tracks and a turret other than `shield`.
+- **Tracks or wheels.** A hull with `axles` (how far each axle lies ahead of its
+  middle, in metres) runs on wheels, one a side on every axle: a car. Any other
+  hull runs on tracks. What it runs on is chosen in the field `tracks` for both:
+  an entry of the catalog's `tracks` with `tyre: true` fits only cars, the rest
+  only tanks. The rejection names what fits.
+- No plate of a car, on hull or turret, may be thicker than its hull's `max_plate`.
+- `shield` (`ring` 0) is only for the mount. The `open` turret has no roof: it
+  fits any hull with a ring for it, and takes front, side and rear armour.
 - The turret's `ring` must fit the hull's `max_ring`, the engine's `size` the
   hull's `max_engine`, and the gun's `calibre` the turret's `max_calibre`.
 - Armour is a whole number of mm, from the catalog's `armour.min` to
@@ -161,15 +169,28 @@ A machine is one rigid body with a gun and turret that only aim.
   `top_speed`, and by grip x load on its contacts. Tracks resist sliding
   sideways up to the same grip (one friction circle per contact). Rolling
   resistance is the catalog's, multiplied inside woods (in full from 2 m/s; turning on the spot is not held back).
-- `steer` is positive to the left. `drive` asks for a share of the top speed
+- **Tracks.** `steer` is positive to the left. `drive` asks for a share of the top speed
   (`reverse` of it backwards) and `steer` for a share of `turn_rate`. Steering
   has first call on grip and power, and a fast turn is limited to what the grip
   allows. Rolling tracks give way sideways like a tyre (`side_slip`), so a
   machine drifts downhill on a side slope and the driver must correct.
+- **Wheels.** A car has one contact under each wheel. `steer` is the front
+  wheels' lock, positive to the left whichever way it drives: at 1 its outer
+  front wheel draws a circle about the hull's `circle` metres across. Both front
+  wheels point about the same centre, on the line through the middle of the other
+  axles. `drive` asks for a share of `top_speed` (`wheels.reverse` of it
+  backwards), and the engine drives every wheel that is left, by its load. With
+  `drive` 0 it rolls. A tyre grips across its own direction like a track
+  (`wheels.side_slip`), and all it does together stays within grip x load. So a
+  car standing still cannot turn, whatever the steering does, and one that
+  bends too fast slides. Nothing in the physics keeps it from that: the driver
+  must. In a wood the rolling resistance is multiplied by `wheels.wood_drag`.
 - With nobody at the controls the brake is at least `dead_brake`.
 - A machine at rest is frozen until something moves it. `Machine.mind["still"]`
   is the physics' own note of that; the crew must leave it alone.
-- A broken track gives no drive and drags. Braked and parked machines hold on
+- A broken track gives no drive and drags. So does a wheel that is out
+  (`broken_drag`), which also holds sideways only `wheels.rim` of the grip and
+  does not steer: the car pulls to that side. Braked and parked machines hold on
   any slope their grip allows, without creeping.
 - **Collisions** between machines use their oriented hull boxes, with an
   impulse by mass; machines and houses the same, the house immovable. The box
@@ -187,7 +208,7 @@ A machine is one rigid body with a gun and turret that only aim.
 - **Shells** fly from the muzzle with the hull's velocity added, slowed by
   `drag` x speed squared and pulled by gravity. Each tick sweeps the segment
   flown against ground, houses, and every machine's boxes (hull, turret, both
-  tracks, gun barrel), and the first thing hit counts. A shell cannot hit its
+  tracks or each wheel, gun barrel), and the first thing hit counts. A shell cannot hit its
   own machine for 0.1 s. It is gone after 6 s or off the arena.
 - Wrecks stay as obstacles, block shells, and still obey physics.
 
@@ -207,9 +228,14 @@ A machine is one rigid body with a gun and turret that only aim.
 - The barrel and tracks are hit outside the armour. Any AP or HE hit on a track
   breaks it with the catalog's chance. A shell that hits a track from the side
   goes on to the hull side behind it, with `track.absorb` mm lost.
-- HE does not need to get through. It breaks tracks and barrels more often,
+- A wheel is hit like a track: AP or HE takes it off with the tyre's `break`
+  chance, and a shell from the side goes on to the hull, if that is behind it,
+  with `wheels.absorb` mm lost. The `hit` says `wheel`. A wheel that is out is gone:
+  shells pass where it was.
+- HE does not need to get through. It breaks tracks, wheels and barrels more often,
   gets through only armour thinner than `he.pen`, and hurts everyone within its
-  `he.blast` radius who is not behind armour: the crew of a `mount`.
+  `he.blast` radius who is not behind armour: the crew of a `mount` or of an
+  open turret, whose walls stop what is weaker than they are.
 
 ### 6.2 Inside
 
@@ -222,7 +248,11 @@ A machine is one rigid body with a gun and turret that only aim.
   into the hull.
 - Parts are the boxes in the catalog's `inside` lists, for the hull and the
   turret: `driver`, `commander`, `gunner`, `loader`, `engine`, `fuel`, `ammo`,
-  `ring`, `breech`. The outside parts are `track_l`, `track_r` and `barrel`.
+  `ring`, `breech`. The outside parts are `barrel` and `track_l` and `track_r`, or
+  for a car `wheel_l1`, `wheel_r1`, `wheel_l2`..., numbered from the front.
+- A car cannot move with its engine out, with two wheels out on one side, or with
+  both front wheels out. With fewer out it limps: its driver keeps to
+  `wheels.limp` of the top speed.
 - A machine part is `ok`, `damaged` or `out`; a crew member is `ok`, `hurt` or
   `lost`. A light hit moves one step down with the catalog's chance; a hard hit
   goes straight to the end with its chance, otherwise one step.
@@ -267,6 +297,7 @@ A machine is one rigid body with a gun and turret that only aim.
 | `hold` | | stays, turns its front and gun towards the threat |
 | `cover` | `to` optional | goes to the nearest spot out of the known enemies' sight, or hull-down towards them, near `to` or itself |
 | `retreat` | `to` optional | goes back to its own zone or `to`, front towards the enemy when near |
+| `scout` | `to` | finds a spot near `to` that sees it and is hard to see, watches from there, and backs out of sight when it is noticed |
 
 - `to` and `face` are a place id or name, or `[x, y]`. `target` is an enemy
   the side knows of. `fire` is `free` (default), `return` (only when shot at)
@@ -280,6 +311,19 @@ A machine is one rigid body with a gun and turret that only aim.
   most 16 orders count. An accepted order is `{"action", "fire", "speed"}` plus
   `to` and `face` as `[x, y]`, `place` (the name used) and `target`. A bad
   `face` is reported, but the order stands. `plan` is cut at 300 characters.
+- **A scout** goes to the best spot within `scout.reach` metres of `to`: one that
+  sees `to` and much of what lies around it, better in a wood, from further than
+  it would be seen there, and not near a known enemy. `fire` is `return` for it unless the order says otherwise.
+  - It halts on the way while an enemy it sees is nearly near enough to see it
+    (`scout.margin` times the distance from which it would be seen standing).
+  - It thinks itself noticed when it is fired at, or when an enemy it sees is
+    within the distance from which it shows. Then, with a `backs_off` event (one
+    for hops soon after each other), it goes
+    out of sight of the enemies known, in reverse if they are ahead, waits
+    there `scout.hide_s`, and looks for a spot again. It knows nothing of what the
+    enemy really sees.
+  - With no spot left that is far enough from the enemies it stays hidden and
+    looks again every `scout.hide_s`.
 - An attacker drives at `crew.attack_pace` of its top speed, ready to stop, and
   goes for the flank of an enemy whose front is too thick. When the enemy goes
   out of sight it drives on to where it was heading, then to the last place the
@@ -299,6 +343,25 @@ ahead on the route and slows for turns and rough ground. A machine that has
 wanted to move for 4 s without doing so backs off and plans again; after three
 tries it holds until it gets a new order, with a `stuck` event.
 
+**A car** cannot turn on the spot, so its driver works differently:
+
+- Standing, it stays as it is: it does not turn its front to the enemy, and with a
+  jammed turret ring it cannot lay its gun by turning. It then counts as unable to shoot (`can_shoot`).
+- It turns towards the point ahead within a few metres and then drives straight at
+  it, as the route is made of straight lines, and turns the wheels
+  from one lock to the other in `wheels.lock_s` seconds. It slows down for what its tyres
+  can hold in the bend (`wheels.bend`).
+- It brakes for a house that stands on its arc.
+- A point behind it, within its turning circle, or behind such a house, it reaches by a turn in
+  legs: forward on one lock, back on the other, each leg at most `wheels.leg`
+  metres, until it faces the point. After `wheels.legs` legs that counts as a try of
+  being stuck.
+- It backs up at up to `wheels.reverse` of its top speed where a tank would reverse.
+- While it reverses from an enemy it goes on doing so to 1.5 times `crew.near`, so
+  that it does not turn round in front of it.
+- Its routes are charged more for slopes and woods, and avoid ground a tank would
+  take (`wheels.route`).
+
 ### 7.3 Seeing
 
 Checked five times a second. A fighting machine sees an enemy when a line from
@@ -309,7 +372,7 @@ buttoned) factors. A line through a wood is good for `sight.wood_depth` metres
 of it. What one machine sees its side knows at once. An enemy not seen for 2 s
 becomes a last-known place, with its time. That an enemy is a wreck is known
 only once somebody sees it. The commander's eye is `eye` metres above the
-turret's floor. Without a commander, sight falls to `sight.no_commander`.
+turret's floor; from an open turret he sees further (no `sight.buttoned`). Without a commander, sight falls to `sight.no_commander`.
 
 ### 7.4 Shooting
 
@@ -376,7 +439,7 @@ def view_of(world, side, last=None) -> View: ...    # what a commander may know;
 def known_events(events, side, known) -> list[dict]: ...    # the events of a round this side may know of
 
 # commanders.py
-class ScriptedCommander:                            # hunter, ambusher, steady
+class ScriptedCommander:                            # hunter, ambusher, steady, raider
     def build(self, catalog, arena, side) -> dict: ...      # None from an AI commander: no usable answer
     def command(self, view: View) -> dict: ...
 
@@ -415,8 +478,8 @@ round just played: `{"round", "orders" (accepted), "rejections", "plan",
 gives the same view. `known_events` keeps:
 
 - `spotted` and `lost_sight` of the side itself, and `hill` and `end`;
-- `shot`, `part`, `fire`, `status`, `explode`, `stuck`, `arrived` and
-  `falls_back` of its own machines, and a `ram` one of them was in;
+- `shot`, `part`, `fire`, `status`, `explode`, `stuck`, `arrived`,
+  `falls_back` and `backs_off` of its own machines, and a `ram` one of them was in;
 - a `hit` on its own machine, and one by its own machine on an enemy it knows of;
 - the `status` of an enemy that is known to be out of the fight, without its reason.
 
@@ -466,7 +529,7 @@ and a `pos` where there is one:
 |---|---|
 | `shot` | `unit`, `shell`, `ammo`, `pos`, `vel` |
 | `impact` | `shell`, `pos`, `what`: `ground`, `house` or `gone` |
-| `hit` | `shell`, `unit`, `by`, `pos`, `box`, `face`, `angle` (degrees), `armour`, `effective`, `pen`, `result`: `through`, `stopped`, `ricochet`, `track`, `barrel`, `blast` |
+| `hit` | `shell`, `unit`, `by`, `pos`, `box`, `face`, `angle` (degrees), `armour`, `effective`, `pen`, `result`: `through`, `stopped`, `ricochet`, `track`, `wheel`, `barrel`, `blast` |
 |  | a `ricochet` also has `next`, the id of the shell that flies on, and its `vel` |
 | `part` | `unit`, `part`, `state`, `by` |
 | `fire` | `unit`, `state`: `started`, `out` |
@@ -474,11 +537,11 @@ and a `pos` where there is one:
 | `status` | `unit`, `status`, `reason`, `by` |
 | `ram` | `units`, `speed`, `pos` |
 | `spotted`, `lost_sight` | `side`, `unit`, `pos` |
-| `stuck`, `arrived`, `falls_back` | `unit`, `pos` |
+| `stuck`, `arrived`, `falls_back`, `backs_off` | `unit`, `pos` |
 | `hill` | `side` or null, `clock`; only when the holder changes |
 | `end` | `outcome` |
 
-A shell that hits a track from the side gives two `hit` events: the track,
+A shell that hits a track or a wheel from the side gives two `hit` events: that,
 then the hull behind it. `explode` stands for everything inside; no `part`
 events follow it. A viewer ignores types it does not know.
 
@@ -538,7 +601,10 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
 - Each side's panel shows its commander's plan for the round, the orders
   refused with their reasons, and a missed answer with its reason and that the
   old orders stand. At the build: the rejections, and how many corrections.
-- `falls_back` is told in the story and in the machine's order line.
+- **Cars.** The frames do not hold how the wheels are turned: the viewer works it
+  out from how the car moves. A battle saved before there were cars has no
+  hull with `axles`, and opens as it did.
+- `falls_back` and `backs_off` are told in the story and in the machine's order line.
 
 ## 10. How a battle ends
 

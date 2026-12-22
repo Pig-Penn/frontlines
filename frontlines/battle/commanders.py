@@ -7,6 +7,8 @@ of its own (docs/battle-contracts.md section 8).
   that strike once the enemy has shown himself.
 - ``steady``: heavy and medium tanks that keep together, take the hill and hold
   it against all comers.
+- ``raider``: cars that look for the enemy and go round him, while the tanks wait
+  under cover for what they find.
 
 A commander remembers nothing: its orders follow from the ``View`` alone, so a
 battle taken up from any round goes on the same.
@@ -19,7 +21,7 @@ from .maths import length2
 from .model import FIGHTING, Arena, Machine, View, World
 from .sight import clear_line
 
-STYLES = ("hunter", "ambusher", "steady")
+STYLES = ("hunter", "ambusher", "steady", "raider")
 FRESH_S = 75.0              # an enemy seen this lately is worth going after
 
 
@@ -48,6 +50,11 @@ DESIGNS = {
         _tank("Trooper", "medium", "e300", "standard", "medium", "75l", _plates((80, 35, 25), (90, 40, 30))),
         _tank("Runner", "light", "e100", "standard", "small", "37", _plates((25, 10, 10), (25, 10, 10))),
     ],
+    "raider": [
+        _tank("Hunter", "medium", "e300", "standard", "medium", "75l", _plates((95, 30, 15), (105, 30, 20))),
+        _tank("Raider", "armoured_car", "e200", "tyres", "small", "50", _plates((30, 10, 10), (30, 15, 10))),
+        _tank("Scout", "scout_car", "e200", "tyres", "open", "20", _plates((15, 10, 10), (15, 10, 10))),
+    ],
 }
 
 
@@ -70,6 +77,11 @@ class ScriptedCommander:
             force = [("Bulwark", [x, y]), ("Trooper", [x, y + 40]), ("Trooper", [x, y - 40]),
                      ("Runner", [x - 40 * ahead, y])]
             plan = "Keep together, take the hill, and let them come."
+        elif self.name == "raider":
+            force = [("Hunter", [x, y]), ("Hunter", [x, y + 40]), ("Hunter", [x, y - 40]),
+                     ("Raider", [x, y + 110 * _low_side(arena)]),
+                     ("Scout", [x + 60 * ahead, y + 80]), ("Scout", [x + 60 * ahead, y - 80])]
+            plan = "The cars find them and go round; the tanks wait for what they find."
         else:
             force = [("Hedge gun", spot) for spot in _gun_spots(catalog, arena, side, 4)]
             force += [(name, [x - 80 * ahead, y + dy])
@@ -80,7 +92,7 @@ class ScriptedCommander:
 
     def command(self, view: View) -> dict:
         staff = _Staff(view)
-        orders = {"hunter": _hunter, "ambusher": _ambusher, "steady": _steady}[self.name](staff)
+        orders = {"hunter": _hunter, "ambusher": _ambusher, "steady": _steady, "raider": _raider}[self.name](staff)
         return {"orders": orders, "plan": staff.plan}
 
 
@@ -142,7 +154,7 @@ class _Staff:
     def __init__(self, view: View):
         self.view = view
         self.plan = ""
-        fit = [m for m in view.machines if m.status == FIGHTING and "track_l" in m.parts and can_move(m)]
+        fit = [m for m in view.machines if m.status == FIGHTING and can_move(m)]
         self.tanks = [m for m in fit if can_shoot(m)]
         self.toothless = [m for m in fit if not can_shoot(m)]
         self.foes = {uid: e for uid, e in view.known.items()
@@ -271,3 +283,55 @@ def _steady(staff: _Staff) -> list[dict]:
     return [{"units": [m.id], "action": "attack", "to": staff.at_hill(-15, 28 * (i - 1.5)), "speed":
              "careful" if _beat(view) == 0 and view.specs[m.spec[2:]].hull_id != "heavy" else "full"}
             for i, m in enumerate(staff.tanks)] + staff.withdraw()
+
+
+def _raider(staff: _Staff) -> list[dict]:
+    """The scouts watch from both sides, the armoured cars and the tanks strike at
+    what is found: the cars from behind, the tanks from cover near the hill."""
+    view, beat, hill = staff.view, _beat(staff.view), staff.hill
+    cars = [m for m in staff.tanks if "axles" in view.specs[m.spec[2:]].hull]
+    tanks = [m for m in staff.tanks if m not in cars]
+    raiders = [m for m in cars if view.specs[m.spec[2:]].gun["calibre"] >= 50]
+    scouts = [m for m in cars if m not in raiders]
+    flank = _low_side(view.arena) * staff.ahead
+    held = view.hill["side"] not in (None, view.side)
+    if not tanks:                                       # nobody to scout for any more
+        if staff.foes and not held:
+            staff.plan = f"Round the flanks of {', '.join(staff.foes)}."
+            return staff.hunt(cars, staff.foes) + staff.withdraw()
+        staff.plan = "To the hill with what is left."
+        return staff.sit(cars) + staff.withdraw()
+    watch = [{"units": [m.id], "action": "scout", "to": staff.at_hill(60, 170 * (1 if int(m.id[1:]) % 2 else -1))}
+             for m in scouts]
+    close = {uid: e for uid, e in staff.foes.items()
+             if length2(e["pos"][0] - hill["x"], e["pos"][1] - hill["y"]) < 330
+             or (e["pos"][0] - hill["x"]) * staff.ahead < 0}
+    if held and not close:
+        staff.plan = "Throw them off the hill."
+        return staff.sit(tanks) + staff.sit(raiders) + watch + staff.withdraw()
+    if close and beat > 0:
+        prey = _loneliest(tanks, close)
+        staff.plan = f"All on {prey}, from two sides."
+        return [{"units": [m.id for m in tanks + raiders], "action": "attack", "target": prey}] + watch \
+            + staff.withdraw()
+    if beat > 2:
+        staff.plan = "Onto the hill, with the cars on watch."
+        return staff.sit(tanks) + watch + staff.withdraw() + [
+            {"units": [m.id], "action": "scout", "to": staff.at_hill(200, 200 * flank)} for m in raiders]
+    staff.plan = "Find them."
+    return [{"units": [m.id], "action": "cover", "to": staff.at_hill(-150, 45 * (i - 1)), "face": "hill"}
+            for i, m in enumerate(tanks)] + watch + [
+        {"units": [m.id], "action": "scout", "to": staff.at_hill(0, 230 * flank)} for m in raiders] + staff.withdraw()
+
+
+def _loneliest(tanks: list[Machine], foes: dict) -> str:
+    """The enemy to fall on together: near these tanks and with few of its own round it."""
+    x = y = 0.0
+    for m in tanks:
+        x, y = x + m.pos[0] / len(tanks), y + m.pos[1] / len(tanks)
+
+    def worth(uid: str) -> tuple[float, str]:
+        at = foes[uid]["pos"]
+        friends = [u for u in foes if u != uid and length2(foes[u]["pos"][0] - at[0], foes[u]["pos"][1] - at[1]) < 120]
+        return length2(at[0] - x, at[1] - y) + 60 * len(friends), uid
+    return min(foes, key=worth)

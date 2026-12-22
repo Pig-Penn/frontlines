@@ -15,7 +15,7 @@ TICKS_PER_S = 60
 DT = 1 / TICKS_PER_S
 SIDES = ("a", "b")
 CREW = ("driver", "commander", "gunner", "loader")
-OUTSIDE = ("track_l", "track_r", "barrel")
+OUTSIDE = ("track_l", "track_r", "barrel")          # and the wheels of a car: Spec.wheels
 
 FIGHTING, ABANDONED, DESTROYED = "fighting", "abandoned", "destroyed"
 
@@ -29,7 +29,7 @@ class Spec:
     """One built design: everything the engine needs, worked out once.
 
     ``hull`` and ``turret`` are the catalog entries (slopes in radians), as are
-    ``engine``, ``tracks`` (None for a fixed gun) and ``gun``. ``armour`` is
+    ``engine``, ``tracks`` (None for a fixed gun; tyres for a car) and ``gun``. ``armour`` is
     ``{"hull": {face: mm}, "turret": {face: mm}}`` with the faces front, side,
     rear, top and bottom.
     """
@@ -50,6 +50,16 @@ class Spec:
     @property
     def fixed(self) -> bool:
         return bool(self.hull["fixed"])
+
+    @property
+    def wheels(self) -> dict[str, tuple[float, float]]:
+        """A car's wheels, by part: how far each stands ahead of the hull's middle and to
+        its left. Empty for a machine on tracks and for a fixed gun."""
+        if self.tracks is None:
+            return {}
+        out = (self.hull["width"] + self.tracks["width"]) / 2
+        return {f"wheel_{side}{i + 1}": (x, y) for side, y in (("l", out), ("r", -out))
+                for i, x in enumerate(self.hull.get("axles", ()))}
 
     @property
     def half(self) -> tuple[float, float, float]:
@@ -77,11 +87,11 @@ class Spec:
 
     @property
     def parts(self) -> tuple[str, ...]:
-        """Every part that is not crew, sorted; tracks only when it has them."""
+        """Every part that is not crew, sorted; tracks or wheels only when it has them."""
         inside = (set(self.hull["inside"]) | set(self.turret["inside"])) - set(CREW)
         inside.add("barrel")
         if self.tracks is not None:
-            inside |= {"track_l", "track_r"}
+            inside |= set(self.wheels) or {"track_l", "track_r"}
         return tuple(sorted(inside))
 
 

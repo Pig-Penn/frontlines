@@ -57,6 +57,22 @@ for (const r of rounds) {
   }
 }
 
+// A car's front wheels point into the curve it drives; a tank has none.
+for (const u of replay.units.values()) {
+  if (!u.axles.length) { assert.equal(replay.pose(u.id, 20).steer, 0); continue; }
+  assert.equal(Object.keys(replay.condition(u.id, 0).parts).filter((p) => p.startsWith('wheel')).length, 2 * u.axles.length);
+  assert.ok(!('track_l' in replay.condition(u.id, 0).parts));
+  let turned = 0;
+  for (let t = 1; t < Math.min(30, replay.end); t += 0.5) {
+    const p = replay.pose(u.id, t), q = replay.pose(u.id, t - 0.3), yaw = (r) => Math.atan2(2 * (r[0] * r[3] + r[1] * r[2]), 1 - 2 * (r[2] ** 2 + r[3] ** 2));
+    const way = [p.pos[0] - q.pos[0], p.pos[1] - q.pos[1]], gone = way[0] * Math.cos(yaw(p.rot)) + way[1] * Math.sin(yaw(p.rot));
+    const turn = Math.atan2(Math.sin(yaw(p.rot) - yaw(q.rot)), Math.cos(yaw(p.rot) - yaw(q.rot)));
+    assert.ok(Math.abs(p.steer) < 0.71);
+    if (Math.abs(gone) > 1 && Math.abs(turn / gone) > 0.06 && Math.abs(p.steer) > 0.1) { turned += 1; assert.equal(Math.sign(p.steer), Math.sign(turn / gone), `${u.id} steers the wrong way at ${t}`); }
+  }
+  assert.ok(turned > 0, `${u.id} never turned`);
+}
+
 // Every shell that met something starts at its gun and ends where the file says.
 let landed = 0;
 for (const s of replay.shells.values()) {

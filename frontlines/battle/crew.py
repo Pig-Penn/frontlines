@@ -7,7 +7,9 @@ can see itself. Its notes are in ``Machine.mind``, all plain JSON:
 
 - ``nav``: the way it is driving: ``goal``, ``route``, when it was planned
   (``t``), how often it got stuck (``tries``) and where (``bad``), until when it
-  backs off (``back``), and ``done`` once it is there or has given up;
+  backs off (``back``), and ``done`` once it is there or has given up; a car's
+  turn in legs is in ``turn``;
+- ``scout``: what a scout is at: ``mode`` (``go`` or ``hide``), since when (``t``);
 - ``mark``: where and when it last made headway;
 - ``aim``: what the gun is on: ``at`` (the enemy), ``part`` of it to aim at,
   ``odds`` that a shot now does harm, ``clear`` when nothing is in the way;
@@ -28,11 +30,11 @@ from __future__ import annotations
 from math import sqrt
 
 from . import physics, route
-from .damage import can_move, can_shoot, chance, plate_odds
+from .damage import can_move, can_shoot, chance, plate_odds, wheels_out
 from .maths import (HALF_PI, PI, add, atan2, axes, cos, cross, dot, length2, norm, scale, sin_cos, sub,
                     to_body, to_world, unit, wrap)
 from .model import FIGHTING, Impact, Machine, World
-from .sight import clear_line, over_ground
+from .sight import clear_line, over_ground, shown
 
 THINK_S = 0.1
 NEVER = -1000.0
@@ -57,7 +59,7 @@ def new_order(m: Machine, order: dict) -> None:
     if m.order == order and nav is not None and not nav.get("stuck"):
         return
     m.order = order
-    for note in ("nav", "mark", "halt", "go", "turning", "away"):
+    for note in ("nav", "mark", "halt", "go", "turning", "away", "scout"):
         m.mind.pop(note, None)
 
 
@@ -116,6 +118,7 @@ class _Crew:
     def __init__(self, world: World, m: Machine, around: list, rng, events: list):
         self.world, self.m, self.around, self.rng, self.events = world, m, around, rng, events
         self.spec = world.spec(m)
+        self.car = "axles" in self.spec.hull
         self.rule, self.gunnery = world.catalog["crew"], world.catalog["gunnery"]
         self.gravity = world.catalog["physics"]["gravity"]
         self.known = world.known[m.side]
@@ -164,7 +167,7 @@ class _Crew:
         """The round to use on an enemy and its odds of doing harm. HE for a gun
         behind a shield, and for the tracks when nothing gets through."""
         m = self.m
-        if self.world.spec(foe).turret["open"]:
+        if self.world.spec(foe).fixed:
             kind, odds = "he", 0.9
         else:
             ap, he = chance(self.world, m, foe, "ap"), chance(self.world, m, foe, "he")
@@ -217,7 +220,7 @@ class _Crew:
             if uid == blocked and self.t < until:
                 continue
             foe = world.machines[uid]
-            for part in (("turret", "hull") if world.spec(foe).turret["open"] else ("hull", "turret")):
+            for part in (("turret", "hull") if world.spec(foe).fixed else ("hull", "turret")):
                 if part == "turret" and foe.turret_off:
                     continue
                 if self.can_reach(foe, part, m.loaded or kind):
@@ -474,8 +477,10 @@ class _Crew:
         if "away" in m.mind and (uid is not None or m.mind.get("aim") is not None):
             m.mind.pop("away")                              # someone to fight after all
             nav["done"], nav["route"] = True, []
-        battered = self.battered()
-        if uid is not None:
+        battered = self.battered() and m.order["action"] != "scout"
+        if m.order["action"] == "scout":
+            goal = self.scouting()
+        elif uid is not None:
             if nav.get("done"):
                 m.mind.pop("nav")
             goal = self.close_in(uid)
@@ -566,7 +571,7 @@ class _Crew:
         if not entry["by"] and nav is not None and length2(
                 nav["goal"][0] - m.pos[0], nav["goal"][1] - m.pos[1]) > 3 * self.rule["arrive"]:
             return nav["goal"]                              # out of sight: carry on, then look there
-        if not entry["by"] or spec.turret["open"]:
+        if not entry["by"] or spec.fixed:
             return [x, y]
         f = axes(foe.rot)[0]
         dx, dy = m.pos[0] - x, m.pos[1] - y
@@ -609,10 +614,15 @@ class _Crew:
         return not patience < waited <= 2 * patience
 
     def stay(self) -> None:
-        """Stand, with the front to the danger."""
+        """Stand, with the front to the danger, unless it is a car: that cannot turn
+        where it stands."""
         m = self.m
-        m.drive = m.steer = 0.0
+        m.drive = 0.0
         m.brake = 1.0
+        if self.car:
+            m.mind.get("nav", {}).pop("turn", None)
+            return
+        m.steer = 0.0
         bearing = self.threat()
         if bearing is None or self.speed > 1.5:
             m.mind.pop("turning", None)
@@ -647,7 +657,7 @@ class _Crew:
             nav["goal"] = goal
             self.plan(nav)
         left = length2(nav["goal"][0] - m.pos[0], nav["goal"][1] - m.pos[1])
-        if left < self.rule["arrive"] or (left < 3 * self.rule["arrive"] and self.taken(nav["goal"])):
+        if left < self.rule["arrive"] * (1.5 if self.car else 1) or (left < 3 * self.rule["arrive"] and self.taken(nav["goal"])):
             self.finish(nav, "arrived")
             return
         if self.stuck(nav):
@@ -655,7 +665,10 @@ class _Crew:
         points = nav["route"]
         while len(points) > 1 and self.passed(points[0], points[1]):
             points.pop(0)
-        self.steer(points, left)
+        if self.car:
+            self.steer_car(nav, points, left)
+        else:
+            self.steer(points, left)
 
     def finish(self, nav: dict, what: str) -> None:
         nav["done"] = True
@@ -675,7 +688,7 @@ class _Crew:
         standing = [(x, y, reach + own) for uid, x, y, vx, vy, reach in self.around
                     if uid != m.id and vx * vx + vy * vy < 1]
         standing += [(x, y, 6.0) for x, y in nav["bad"]]
-        nav["route"] = route.find(self.world, m.pos, nav["goal"], standing)
+        nav["route"] = route.find(self.world, m.pos, nav["goal"], standing, self.car)
         end = nav["route"][-1]
         if length2(end[0] - nav["goal"][0], end[1] - nav["goal"][1]) > 1:
             nav["goal"] = list(end)                         # as near as one can get
@@ -704,19 +717,25 @@ class _Crew:
             return False
         if self.t - mark[3] < self.rule["stuck_s"]:
             return False
+        self.retry(nav)
+        return True
+
+    def retry(self, nav: dict) -> None:
+        """Back off and plan again, or give up after too many tries."""
+        m, x, y = self.m, self.m.pos[0], self.m.pos[1]
         nav["tries"] += 1
         if nav["tries"] > self.rule["tries"]:
             self.finish(nav, "stuck")
-            return True
+            return
         gear = 1.0 if self.backwards(nav["goal"]) else -1.0
         s, c = sin_cos(self.yaw)
         nav["bad"].append([x - c * gear * 7, y - s * gear * 7])
         nav["back"] = self.t + self.rule["back_s"]
         nav["gear"], nav["lock"] = gear, 0.4 if nav["tries"] % 2 else -0.4
         nav["route"] = []
-        m.mind.pop("mark")
+        nav.pop("turn", None)
+        m.mind.pop("mark", None)
         m.drive, m.steer = nav["gear"], nav["lock"]
-        return True
 
     def backwards(self, point) -> bool:
         """Falling back in sight of the enemy is done in reverse, and so is a short way
@@ -725,14 +744,23 @@ class _Crew:
         way = atan2(dy, dx)
         if length2(dx, dy) < 40 and abs(wrap(way - self.yaw)) > (HALF_PI if self.m.drive < 0 else 2.2):
             return True
+        most = HALF_PI
+        if self.car:                                        # it cannot change its mind on the spot
+            most += -0.5 if self.m.drive < 0 else 0.3
         if "away" in self.m.mind and self.m.hit_from is not None:
-            return abs(wrap(way - atan2(self.m.hit_from[1], self.m.hit_from[0]))) > HALF_PI
-        if self.m.order["action"] not in ("retreat", "cover"):
+            return abs(wrap(way - atan2(self.m.hit_from[1], self.m.hit_from[0]))) > most
+        if self.m.order["action"] not in ("retreat", "cover") and self.m.mind.get("scout", {}).get("mode") != "hide":
             return False
-        near = self.nearest()
-        if near is None or near[0] > self.rule["near"] or self.t - self.known[near[1]]["t"] > 15:
+        near, note, most_far = self.nearest(), self.m.mind.get("scout", {}), self.rule["near"]
+        if note.get("mode") == "hide":                      # from whoever made it go, however far off
+            most_far = 2000.0
+            if self.m.hit_from is not None and self.m.hit_at >= note.get("fled", NEVER) - self.rule["alarm_s"]:
+                return abs(wrap(way - atan2(self.m.hit_from[1], self.m.hit_from[0]))) > most
+        elif self.car and self.m.drive < 0:                 # nor does it turn round before their eyes
+            most_far *= 1.5
+        if near is None or near[0] > most_far or self.t - self.known[near[1]]["t"] > 15:
             return False
-        return abs(wrap(way - near[2])) > HALF_PI
+        return abs(wrap(way - near[2])) > most
 
     def steer(self, points: list, left: float) -> None:
         """Set the controls to follow the route: towards a point ahead on it, slower
@@ -762,6 +790,104 @@ class _Crew:
         m.drive = min(1.0, want / most) * (-1 if back else 1)
         if self.speed > want + 1.5:
             m.brake = min(0.6, 0.15 * (self.speed - want))
+
+    def steer_car(self, nav: dict, points: list, left: float) -> None:
+        """``steer`` for wheels: round towards the point ahead and then straight to it,
+        no faster than the tyres hold, or, where no arc leads there, in legs."""
+        m, own, x, y = self.m, self.world.catalog["wheels"], self.m.pos[0], self.m.pos[1]
+        reach = 7 + 0.6 * self.speed
+        point, bend = self.ahead(points, reach)
+        legs = nav.get("turn")
+        back = legs["back"] if legs is not None else self.backwards(points[0])
+        gear = -1 if back else 1
+        heading = wrap(self.yaw + PI) if back else self.yaw
+        way, far = atan2(point[1] - y, point[0] - x), length2(point[0] - x, point[1] - y)
+        off, lock = wrap(way - heading), physics.turning(self.spec)[2]
+        s, c = sin_cos(off)
+        # the arc through a point has the curvature 2 sin(off) / far
+        reached = c > 0 and 2 * abs(s) / max(far, 0.1) <= lock
+        # a far point is turned to within ``reach`` metres: the route is straight lines
+        near = max(min(far, reach), 4.0)
+        wall = self.wall_on(heading, max(-lock, min(lock, 2 * (s if c > 0 else (1 if s > 0 else -1)) / near)), 3.0)
+        if wall and self.speed < 4:
+            reached = False
+        if legs is None and not (reached or (abs(off) < 2 and far > 3 / lock and not wall)):
+            nav["turn"] = legs = {"back": back, "gear": gear if abs(off) > 2 and not wall else -gear,
+                                  "hand": 1 if off > 0 else -1,
+                                  "x": x, "y": y, "t": self.t, "n": 1}
+        elif legs is not None and reached and abs(off) < 1:
+            nav.pop("turn")
+            legs = None
+        if legs is not None:
+            self.leg(nav, legs, own)
+            return
+        top = self.spec.hull["top_speed"]
+        most = top * (own["reverse"] if back else 1.0)
+        want = most * (0.5 if m.order.get("speed") == "careful" else 1.0)
+        if m.order["action"] == "attack":
+            want = min(want, most * self.rule["attack_pace"])
+        if wheels_out(m):
+            want = min(want, top * own["limp"])
+        turn, slow = self.avoid(heading)
+        s, c = sin_cos(wrap(off + turn))
+        signed = curve = 2 * (s if c > 0 else (1 if s > 0 else -1)) / near
+        self.lock(curve / lock * gear)
+        curve = max(abs(curve), abs(m.steer) * lock, 1e-3)
+        hold = own["bend"] * self.spec.tracks["grip"] * self.gravity
+        want = min(want, slow, bend, sqrt(4 * max(0.0, left - 5)) + 1.0, self.rough(way, want), sqrt(hold / curve))
+        if self.speed > 3 and self.wall_on(heading, max(-lock, min(lock, signed)), 0.12 * self.speed * self.speed + 3):
+            want = min(want, 3.0)
+        self.pedals(gear, want, most)
+
+    def wall_on(self, heading: float, curve: float, reach: float) -> bool:
+        """Whether a house stands in the way of this machine within ``reach`` metres
+        of its nose, on an arc of this curvature."""
+        m, hull = self.m, self.spec.hull
+        ground, far = route.grid(self.world, self.car), hull["length"] / 2 + reach
+        x, y, steps = m.pos[0], m.pos[1], int(far / 4) + 1
+        step = far / steps
+        for k in range(steps):
+            s, c = sin_cos(heading + curve * step * (k + 0.5))
+            nx, ny = x + c * step, y + s * step
+            if ground.house_on(x, y, nx, ny, pad=hull["width"] / 2 + 0.3):
+                return True
+            x, y = nx, ny
+        return False
+
+    def leg(self, nav: dict, legs: dict, own: dict) -> None:
+        """One leg of a turn: forward on one lock, then back on the other."""
+        m, x, y = self.m, self.m.pos[0], self.m.pos[1]
+        gone = length2(x - legs["x"], y - legs["y"])
+        if gone > own["leg"] or (self.t - legs["t"] > 2 and self.speed < 0.3):
+            if legs["n"] >= own["legs"]:
+                self.retry(nav)
+                return
+            legs.update(gear=-legs["gear"], x=x, y=y, t=self.t, n=legs["n"] + 1)
+            gone = 0.0
+        lock = legs["gear"] * legs["hand"]
+        self.lock(lock)
+        _, slow = self.avoid(self.yaw if legs["gear"] > 0 else wrap(self.yaw + PI))
+        want = min(4.0, slow, sqrt(5 * max(0.0, own["leg"] - gone)) + 0.7)
+        if abs(m.steer - lock) > 0.6:                       # turn the wheels first
+            want = 0.0
+        top = self.spec.hull["top_speed"]
+        self.pedals(legs["gear"], want, top if legs["gear"] > 0 else top * own["reverse"])
+
+    def lock(self, want: float) -> None:
+        """Turn the front wheels towards this share of their lock, as fast as they go."""
+        m, most = self.m, 2 * THINK_S / self.world.catalog["wheels"]["lock_s"]
+        want = max(-1.0, min(1.0, want))
+        m.steer += max(-most, min(most, want - m.steer))
+
+    def pedals(self, gear: int, want: float, most: float) -> None:
+        """Drive a car at ``want`` metres a second in this gear, or brake down to it."""
+        m = self.m
+        going = dot(m.vel, self.frame[0]) * gear
+        m.drive = min(1.0, want / most) * gear
+        if want < 0.1 or going < -0.7:                      # stop before changing gear
+            m.drive, m.brake = 0.0, 0.8
+        elif self.speed > want + 1.0:
+            m.brake = min(0.8, 0.2 * (self.speed - want))
 
     def ahead(self, points: list, reach: float) -> tuple[list[float], float]:
         """The point ``reach`` metres along the route, and how fast its next bend may
@@ -817,6 +943,126 @@ class _Crew:
             if abs(side) < own + reach - 1:
                 slow = min(slow, max(0.0, going) + max(1.5, (ahead - 7) * 0.7))
         return turn, slow
+
+    # -- scouting
+
+    def scouting(self) -> list[float] | None:
+        """Where a scout drives now, or None to stand and watch (contracts 7.1)."""
+        m, rule, t = self.m, self.world.catalog["scout"], self.t
+        note, nav = m.mind.setdefault("scout", {"mode": "go", "t": t}), m.mind.get("nav", {})
+        if nav.get("stuck"):
+            return None
+        near = None
+        for foe in self.world.machines.values():
+            if foe.side != m.side and foe.status == FIGHTING and self.sees(foe):
+                far = length2(foe.pos[0] - m.pos[0], foe.pos[1] - m.pos[1])
+                near = far if near is None or far < near else near
+        noticed = t - max(m.hit_at, m.mind.get("under", NEVER)) < rule["alarm_s"] \
+            or (near is not None and near < shown(self.world, m))
+        if noticed and (note["mode"] == "go" or nav.get("done")) and t - note.get("fled", NEVER) > rule["alarm_s"]:
+            if note["mode"] == "go" or t - note.get("fled", NEVER) > rule["hide_s"]:     # not at every hop
+                self.tell("backs_off")
+            note.update(mode="hide", t=t, fled=t, spot=self.hideaway())
+            for old in ("nav", "mark"):
+                m.mind.pop(old, None)
+            nav = {}
+        if note["mode"] == "hide":
+            if not nav.get("done"):
+                note["t"] = t
+                return nav.get("goal", note["spot"])
+            if t - note["t"] < rule["hide_s"]:
+                return None
+            note.update(mode="go", t=t)
+            m.mind.pop("nav")
+            nav = {}
+        if nav.get("done"):
+            return None
+        if near is not None and near < self.outline(m.pos) * rule["margin"]:
+            note["watch"] = t
+        if t - note.get("watch", NEVER) < rule["alarm_s"]:
+            return None
+        if nav:
+            return nav["goal"]
+        goal = self.vantage(m.order["to"])
+        if goal is None:                                    # they are everywhere there: look again later
+            m.mind["nav"] = {"goal": m.pos[:2], "route": [], "t": t, "tries": 0, "bad": [], "done": True}
+            note.update(mode="hide", t=t)
+        return goal
+
+    def outline(self, at) -> float:
+        """From how far this machine is seen when it stands somewhere, quiet."""
+        rule = self.world.catalog["sight"]
+        return rule["base"] * rule["size"][self.spec.hull_id] \
+            * (rule["in_wood"] if self.world.arena.in_wood(at[0], at[1]) else 1.0)
+
+    def threats(self) -> list[tuple[float, list]]:
+        """The eyes of the enemies this side remembers, the nearest first."""
+        m = self.m
+        out = [(length2(e["pos"][0] - m.pos[0], e["pos"][1] - m.pos[1]), [e["pos"][0], e["pos"][1], e["pos"][2] + 1.2])
+               for e in self.known.values()
+               if e["status"] == FIGHTING and self.t - e["t"] < self.rule["forget_s"]]
+        out.sort()
+        return out
+
+    def hideaway(self) -> list[float]:
+        """The nearest spot out of sight of those who may have noticed this scout and
+        no nearer to them, else straight away from the nearest."""
+        m, arena = self.m, self.world.arena
+        eyes = [eye for _, eye in self.threats()[:3]]
+        if m.hit_from is not None and self.t - m.hit_at < self.rule["alarm_s"]:
+            x, y = m.pos[0] + 300 * m.hit_from[0], m.pos[1] + 300 * m.hit_from[1]
+            eyes.insert(0, [x, y, arena.height(x, y) + 2.5])
+        if not eyes:                                        # a shell from nobody knows where
+            eyes = [[m.pos[0] + 300 * self.frame[0][0], m.pos[1] + 300 * self.frame[0][1], m.pos[2] + 5]]
+        roof = self.spec.hull["clearance"] + self.spec.hull["height"] + self.spec.turret["height"]
+        dx, dy = m.pos[0] - eyes[0][0], m.pos[1] - eyes[0][1]
+        far = max(length2(dx, dy), 1.0)
+        for spot in self.spots(m.pos[0], m.pos[1], 8):
+            if length2(spot[0] - eyes[0][0], spot[1] - eyes[0][1]) > far - 15 and not any(
+                    clear_line(self.world, eye, [*spot, arena.height(*spot) + roof]) for eye in eyes):
+                return spot
+        back, most = self.world.catalog["scout"]["back"], arena.size - 30
+        return self.free_spot(min(max(m.pos[0] + dx / far * back, 30.0), most),
+                              min(max(m.pos[1] + dy / far * back, 30.0), most))
+
+    def vantage(self, to) -> list[float] | None:
+        """The best spot to watch a place from: it sees the place and much round it,
+        better in a wood, and is far enough from every enemy known. None if there is
+        none."""
+        world, m, rule = self.world, self.m, self.world.catalog["scout"]
+        arena, spec, size = world.arena, self.spec, world.arena.size
+        ground, foes = route.grid(world, self.car), [eye for _, eye in self.threats()]
+        others = [o.mind["nav"]["goal"] for o in world.machines.values()
+                  if o.side == m.side and o.id != m.id and o.status == FIGHTING and "nav" in o.mind]
+        marks = [[to[0], to[1], arena.height(*to) + 1.5]]
+        for k in range(8):
+            s, c = sin_cos(k * PI / 4)
+            x, y = min(max(to[0] + 150 * c, 0.0), size), min(max(to[1] + 150 * s, 0.0), size)
+            marks.append([x, y, arena.height(x, y) + 1.5])
+        tall = spec.hull["clearance"] + spec.hull["height"] + spec.turret["eye"]
+        best = None
+        for ring in range(int(rule["reach"] / 50) + 1):
+            for k in range(12 if ring else 1):
+                s, c = sin_cos(k * PI / 6)
+                x, y = to[0] + 50 * ring * c, to[1] + 50 * ring * s
+                if not (30 < x < size - 30 and 30 < y < size - 30) or arena.normal(x, y)[2] < 0.96 \
+                        or ground.house_on(x, y, x + 0.1, y) \
+                        or any(length2(x - o[0], y - o[1]) < 60 for o in others):
+                    continue
+                shows = self.outline((x, y))
+                if any(length2(x - eye[0], y - eye[1]) < shows * rule["margin"] for eye in foes):
+                    continue
+                at, views = [x, y, arena.height(x, y) + tall], 0
+                for i, mark in enumerate(marks):
+                    if clear_line(world, at, mark):
+                        views += 1 if i else 12
+                worth = 8 * views + (30 if arena.in_wood(x, y) else 0) - 5 * ring \
+                    - 0.1 * length2(x - m.pos[0], y - m.pos[1])
+                if 50 * ring < shows:                       # whoever comes to the place would see it
+                    worth -= 60
+                if best is None or worth > best[0]:
+                    best = (worth, [x, y])
+        return None if best is None else best[1]
 
     # -- choosing ground
 

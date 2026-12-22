@@ -1,4 +1,4 @@
-"""battle/commanders.py: three ways to fight, from a view alone."""
+"""battle/commanders.py: four ways to fight, from a view alone."""
 
 import copy
 import json
@@ -30,7 +30,7 @@ def command(world, side, style):
 
 
 def test_names():
-    assert [ScriptedCommander(style).name for style in STYLES] == ["hunter", "ambusher", "steady"]
+    assert [ScriptedCommander(style).name for style in STYLES] == ["hunter", "ambusher", "steady", "raider"]
     with pytest.raises(ValueError, match="hunter"):
         ScriptedCommander("napoleon")
 
@@ -51,8 +51,8 @@ def test_builds_are_accepted_whole(style):
             assert all(low <= m["x"] <= high for m in force.machines)
 
 
-def test_the_three_differ():
-    assert len({json.dumps(DESIGNS[style]) for style in STYLES}) == 3
+def test_the_styles_differ():
+    assert len({json.dumps(DESIGNS[style]) for style in STYLES}) == 4
     world = start(2, "ambusher", "hunter")
     first = {style: command(world, "a", style) for style in STYLES}
     assert {o["action"] for o in first["ambusher"].values()} == {"cover"}

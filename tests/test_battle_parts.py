@@ -96,8 +96,8 @@ def test_a_mount_is_thin_and_open(catalog):
 @pytest.mark.parametrize("change, path, hint", [
     ({"hull": "huge"}, "hull", "light"),
     ({"engine": "e500"}, "engine", "e300"),            # size 4 on a medium hull
-    ({"turret": "large"}, "turret", "small, medium"),
-    ({"turret": "shield"}, "turret", "small, medium"),
+    ({"turret": "large"}, "turret", "small, open, medium"),
+    ({"turret": "shield"}, "turret", "small, open, medium"),
     ({"gun": "88"}, "gun", "75l"),
     ({"gun": "bazooka"}, "gun", "88"),
     ({"tracks": None}, "tracks", "wide"),

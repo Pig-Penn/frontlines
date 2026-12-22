@@ -69,7 +69,7 @@ function trackGeometry(length, width) {
 }
 
 let wheel = null;
-function wheelGeometry() {     // radius 1, width 1, turning about y
+export function wheelGeometry() {     // radius 1, width 1, turning about y
   if (wheel) return wheel;
   const kit = new Kit(), disc = (r, w, color, n = 14) => kit.add(new THREE.CylinderGeometry(r, r, w, n), color);
   disc(1, 0.86, RUBBER); disc(0.78, 0.94, '#8a8a80'); disc(0.3, 1, '#5b5c55', 8);
@@ -116,6 +116,9 @@ export function soldierGeometry(cloth) {
   return kit.geometry();
 }
 
+/** A hull on axles runs on wheels (and then `tracks` is its tyre). */
+const onWheels = (spec) => spec.tracks && Array.isArray(spec.hull.axles) && spec.hull.axles.length > 0;
+
 export class Machine3D {
   constructor(unit, color) {
     Object.assign(this, { unit, spec: unit.spec, side: color, paint: paintOf(color) });
@@ -130,7 +133,8 @@ export class Machine3D {
     this.half = [hull.length / 2, hull.width / 2, hull.height / 2];
     this.turretHalf = [turret.length / 2, turret.width / 2, turret.height / 2];
     this.turretAt = [turret.x, 0, hull.hull_up + hull.height / 2 + turret.height / 2];
-    if (hull.fixed) this._mount(); else { this._hull(); this._tracks(); this._turret(); }
+    this.car = !!onWheels(this.spec);
+    if (hull.fixed) this._mount(); else { this._hull(); if (this.car) this._wheels(); else this._tracks(); if (turret.open) this._openTurret(); else this._turret(); }
     this._gun();
     this.turret.position.set(...this.turretAt);
     this.gun.position.set(this.turretHalf[0], 0, 0);
@@ -172,16 +176,21 @@ export class Machine3D {
     kit.box(0.06, 0.55, 0.2, DARK, on(slab * 0.18, W * 0.42));                    // the driver's slit
     kit.add(new THREE.SphereGeometry(0.17, 8, 6), STEEL, on(slab * 0.1, -W * 0.42));
 
-    const trackTop = low - hull.clearance + TRACK_HEIGHT, w = tracks.width;
+    const car = this.car, trackTop = low - hull.clearance + (car ? 2 * hull.wheel : TRACK_HEIGHT), w = tracks.width;
     for (const s of [1, -1]) {
       const thick = Math.max(0.02, armour.hull.side * PLATE), from = Math.max(nose, trackTop + 0.06), mid = (from + top) / 2;
       const yy = W - (mid - nose) * Math.tan(side);
       if (top - from > 0.15) kit.box((xf - xr) * 0.9, thick, (top - from) * 0.92, this._shade(1.06), at((xf + xr) / 2, s * (yy + thick / 2), mid, s * side));
-      kit.box(L * 1.97, w + 0.1, 0.035, this._shade(0.86), at(0, s * (W + w / 2), trackTop + 0.05));            // fender
-      kit.box(0.04, w + 0.06, 0.22, this._shade(0.8), at(L * 0.985, s * (W + w / 2), trackTop - 0.05));
-      kit.box(L * 0.5, w * 0.7, 0.24, this._shade(0.92), at(-L * 0.45, s * (W + w * 0.5), trackTop + 0.18));     // stowage
-      kit.rod(0.05, 0.05, L * 0.55, WOOD, at(L * 0.3, s * (W + w * 0.5), trackTop + 0.12), 6);
-      kit.rod(0.09, 0.09, 0.12, '#cfc9ab', at(L * 0.88, s * (W + w * 0.45), trackTop + 0.16), 8);                // lamp
+      if (car) {
+        for (const x of hull.axles) kit.box(hull.wheel * 2.6, w + 0.1, 0.03, this._shade(0.86), at(x, s * (W + w / 2), trackTop + 0.05));   // mudguards
+        kit.rod(0.09, 0.09, 0.12, '#cfc9ab', at(L - 0.02, s * W * 0.65, nose + 0.1), 8);                           // lamp
+      } else {
+        kit.box(L * 1.97, w + 0.1, 0.035, this._shade(0.86), at(0, s * (W + w / 2), trackTop + 0.05));            // fender
+        kit.box(0.04, w + 0.06, 0.22, this._shade(0.8), at(L * 0.985, s * (W + w / 2), trackTop - 0.05));
+        kit.box(L * 0.5, w * 0.7, 0.24, this._shade(0.92), at(-L * 0.45, s * (W + w * 0.5), trackTop + 0.18));     // stowage
+        kit.rod(0.05, 0.05, L * 0.55, WOOD, at(L * 0.3, s * (W + w * 0.5), trackTop + 0.12), 6);
+        kit.rod(0.09, 0.09, 0.12, '#cfc9ab', at(L * 0.88, s * (W + w * 0.45), trackTop + 0.16), 8);                // lamp
+      }
       kit.rod(0.08, 0.1, 0.55, '#40332a', at(-L - 0.1, s * W * 0.55, nose + rise * 0.45), 8);                    // exhaust
     }
     const power = engine ? engine.size / 4 : 0.3, deck = -L * 0.62, tall = 0.05 + power * 0.14;
@@ -191,7 +200,10 @@ export class Machine3D {
     kit.post(0.25, 0.25, 0.05, this._shade(0.9), at(hatch, W * 0.42, top + 0.02));
     this.enginePlace = [deck, 0, top + 0.1];
     this._mesh(kit, this.root);
-    this._number(this.root, 0.5, at(-L * 0.45, W + w * 0.85, trackTop + 0.18), at(-L * 0.45, -W - w * 0.85, trackTop + 0.18));
+    if (car) {       // on the hull's side, between the first two axles (or behind the only gap)
+      const x = hull.axles.length > 1 ? (hull.axles[0] + hull.axles[1]) / 2 : 0, z = low + (nose - low) * 0.55;
+      this._number(this.root, 0.5, at(x, W * 0.99 + 0.02, z), at(x, -W * 0.99 - 0.02, z));
+    } else this._number(this.root, 0.5, at(-L * 0.45, W + w * 0.85, trackTop + 0.18), at(-L * 0.45, -W - w * 0.85, trackTop + 0.18));
   }
 
   /** The machine's number, on the left and then the right of a group. */
@@ -227,6 +239,49 @@ export class Machine3D {
     this.wheelSize = [w * 0.86, W + w / 2];
     this.root.add(this.wheelMesh);
     this._roll(0, 0);
+  }
+
+  /** One round wheel a side on every axle; each is a pivot (steering) holding the tyre (rolling). */
+  _wheels() {
+    const { hull, tracks } = this.spec, [, W, H] = this.half, w = tracks.width, r = hull.wheel, axles = hull.axles;
+    const z = hull.hull_up - H - hull.clearance + r, rest = axles.slice(1);
+    this.wheelbase = axles[0] - (rest.length ? rest.reduce((a, b) => a + b, 0) / rest.length : axles[0] - 1);
+    this.tyres = [];
+    axles.forEach((x, k) => {
+      for (const side of [1, -1]) {
+        const pivot = new THREE.Group(), mesh = new THREE.Mesh(wheelGeometry(), this.material);
+        mesh.scale.set(r, w, r); mesh.castShadow = mesh.receiveShadow = true;
+        pivot.position.set(x, side * (W + w / 2), z); pivot.add(mesh); this.root.add(pivot);
+        this.tyres.push({ pivot, mesh, side, front: k === 0, r, part: `wheel_${side > 0 ? 'l' : 'r'}${k + 1}`, y: side * (W + w / 2) });
+      }
+    });
+  }
+
+  /** The hull's turret without a roof: four plates, and two men to the chest in it. */
+  _openTurret() {
+    const { turret, armour, gun } = this.spec, [L, W, H] = this.turretHalf, kit = new Kit(), t = turret.slope, a = armour.turret;
+    const fx = 2 * H * Math.tan(t.front), sy = 2 * H * Math.tan(t.side), rx = 2 * H * Math.tan(t.rear);
+    const thick = (mm) => Math.max(0.03, mm * PLATE), c = gun.calibre / 1000;
+    kit.post(W * 0.8, W * 0.8, 0.1, STEEL, at(0, 0, -H), 18);
+    kit.box(thick(a.front), 2 * W, 2 * H / Math.cos(t.front), this.paint, at(L - fx / 2, 0, 0, 0, -t.front));
+    kit.box(thick(a.rear), 2 * W, 2 * H / Math.cos(t.rear), this._shade(0.95), at(-L + rx / 2, 0, 0, 0, t.rear));
+    for (const s of [1, -1]) kit.box(2 * L, thick(a.side), 2 * H / Math.cos(t.side), this._shade(1.06), at(0, s * (W - sy / 2), 0, s * t.side));
+    kit.box(0.34 + c, Math.min(W * 1.1, 0.5 + c * 6), Math.min(H * 1.6, 0.34 + c * 3), this._shade(0.95), at(L - 0.02 - fx / 2));      // mantlet
+    this._mesh(kit, this.turret);
+    this._crew();
+    const out = a.side * PLATE - sy / 2 + 0.01;
+    this._number(this.turret, Math.min(0.8, L * 0.7), at(-L * 0.1, W + out, 0, t.side), at(-L * 0.1, -W - out, 0, -t.side));
+  }
+
+  /** The turret's men, standing so that the rim is at their chest. */
+  _crew() {
+    const [, , H] = this.turretHalf;
+    for (const seat of Object.keys(this.spec.turret.inside)) {
+      if (seat === 'breech' || seat === 'ring') continue;
+      const m = new THREE.Mesh(soldierGeometry(this.cloth), this.material);
+      m.castShadow = true; m.position.z = H - 1.1;
+      this.turret.add(m); this.crew.set(seat, m);
+    }
   }
 
   _roll(left, right) {
@@ -383,10 +438,24 @@ export class Machine3D {
       });
       if (Math.abs(pose.left - this.rolled[0]) + Math.abs(pose.right - this.rolled[1]) > 0.002) this._roll(pose.left, pose.right);
     }
+    if (this.tyres) {
+      // Both front wheels point about one centre: the inner one turns more (curvature k = tan(steer) / wheelbase).
+      const k = Math.tan(pose.steer || 0) / this.wheelbase;
+      for (const tyre of this.tyres) {
+        tyre.pivot.visible = state.parts[tyre.part] !== 'out';
+        tyre.pivot.rotation.z = tyre.front ? Math.atan(k * this.wheelbase / (1 - k * tyre.y)) : 0;
+        tyre.mesh.rotation.y = (tyre.side > 0 ? pose.left : pose.right) / tyre.r;
+      }
+    }
     if (this.hatch) this.hatch.rotation.y = state.status === 'abandoned' ? -1.9 : 0;
     for (const [seat, m] of this.crew) {
       const lost = state.crew[seat] === 'lost', box = this.spec.turret.inside[seat], [TL, TW] = this.turretHalf;
       m.visible = !flown && (lost || state.status === 'fighting');   // nobody is left when the mount goes up
+      if (!this.spec.hull.fixed) {      // in an open turret: a lost man slumps down against the wall
+        m.position.set(box[0] * TL - (lost ? 0.15 : 0), box[1] * TW, this.turretHalf[2] - (lost ? 1.45 : 1.1));
+        m.rotation.set(0, lost ? -0.5 : state.crew[seat] === 'hurt' ? 0.3 : 0.05, 0);
+        continue;
+      }
       m.position.x = box[0] * TL - (lost ? 0.75 : 0.1); m.position.y = box[1] * TW * (lost ? 1.35 : 1);
       m.rotation.set(0, lost ? -1.45 : state.crew[seat] === 'hurt' ? 0.35 : 0.12, lost ? noise(seat.length, this.unit.id.charCodeAt(1)) * 2 - 1 : 0);
     }

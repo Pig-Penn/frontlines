@@ -148,7 +148,7 @@ def _outcome(world: World, number: int) -> dict | None:
 
 # -- what a commander may know ---------------------------------------------------------
 
-OWN = ("shot", "part", "fire", "status", "explode", "stuck", "arrived", "falls_back")
+OWN = ("shot", "part", "fire", "status", "explode", "stuck", "arrived", "falls_back", "backs_off")
 SECRET = ("shell", "next", "vel", "turret")
 THEIRS = SECRET + ("armour", "effective", "angle", "reason")
 

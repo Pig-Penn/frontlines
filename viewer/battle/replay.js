@@ -6,6 +6,7 @@
 const FIELDS = 9;            // x, y, z, quaternion w x y z, turret, gun
 const GRAVITY = 9.81;
 const SHELL_LIFE = 6;
+const STAND = 0.8, MAX_STEER = 0.7;    // m/s below which a car's wheels are left as they were; about 40 degrees
 export const CREW = ['driver', 'commander', 'gunner', 'loader'];
 
 /** The index of the last entry with `t` at or before the given time, or -1. */
@@ -73,12 +74,15 @@ export class Replay {
       for (const name of Object.keys(table(group))) (CREW.includes(name) ? crew : parts)[name] = 'ok';
     }
     parts.barrel = 'ok';
-    if (spec.tracks) { parts.track_l = 'ok'; parts.track_r = 'ok'; }
+    const axles = list(table(spec.hull).axles);
+    if (spec.tracks && axles.length) axles.forEach((_, i) => { parts[`wheel_l${i + 1}`] = 'ok'; parts[`wheel_r${i + 1}`] = 'ok'; });
+    else if (spec.tracks) { parts.track_l = 'ok'; parts.track_r = 'ok'; }
     const h = (Number(m.heading) || 0) / 2;
     this.units.set(m.id, {
       id: m.id, side, spec, design: design || {}, designName: m.design,
       start: [m.x, m.y, 0, Math.cos(h), 0, 0, Math.sin(h), 0, 0],
-      frames: new Float32Array(0), roll: new Float32Array(0), count: 0,
+      frames: new Float32Array(0), roll: new Float32Array(0), steer: new Float32Array(0), count: 0,
+      axles: spec.tracks ? axles : [],
       gauge: spec.tracks ? spec.hull.width + spec.tracks.width : 0,
       states: [{ t: -1, parts, crew, status: 'fighting', reason: '', by: null, since: 0, fire: null, turretOff: false }],
       hits: [], shots: [], fires: [], kills: [], blasts: [], orders: [], falls: [], arrivals: [],
@@ -115,6 +119,8 @@ export class Replay {
       wider.set(u.frames); u.frames = wider;
       const rolls = new Float32Array(wider.length / FIELDS * 2);
       rolls.set(u.roll); u.roll = rolls;
+      const steers = new Float32Array(wider.length / FIELDS);
+      steers.set(u.steer); u.steer = steers;
     }
     const f = u.frames;
     for (let i = 0; i < poses.length; i++) {
@@ -132,6 +138,12 @@ export class Replay {
       const turn = Math.atan2(cx * ay - cy * ax, cx * ax + cy * ay) * u.gauge / 2;
       u.roll[n * 2] = u.roll[n * 2 - 2] + along - turn;
       u.roll[n * 2 + 1] = u.roll[n * 2 - 1] + along + turn;
+      if (u.axles.length > 1) {       // the front wheels' angle from the curve driven: tan = curvature x wheelbase, held when it stands
+        const dt = this.times[n] - this.times[n - 1], yaw = turn * 2 / u.gauge, was = u.steer[n - 1];
+        const base = u.axles[0] - u.axles.slice(1).reduce((a, b) => a + b, 0) / (u.axles.length - 1);
+        const raw = dt > 0 && Math.abs(along / dt) > STAND ? Math.max(-MAX_STEER, Math.min(MAX_STEER, Math.atan(yaw / along * base))) : was;
+        u.steer[n] = was + (raw - was) * 0.5;
+      }
     }
     u.count = before + poses.length;
   }
@@ -173,7 +185,7 @@ export class Replay {
       this._change(u, t, (s) => {
         s.turretOff = true;
         for (const seat of Object.keys(s.crew)) s.crew[seat] = 'lost';
-        for (const part of Object.keys(s.parts)) if (!part.startsWith('track')) s.parts[part] = 'out';
+        for (const part of Object.keys(s.parts)) if (!/^(track|wheel)/.test(part)) s.parts[part] = 'out';
       });
     } else if (e.type === 'status' && u) {
       const by = this.units.get(e.by);
@@ -181,7 +193,7 @@ export class Replay {
       if (by && by.side !== u.side && u.states[u.states.length - 1].status === 'fighting') by.kills.push({ t, unit: u.id });
       this._change(u, t, (s) => { s.status = e.status; s.reason = e.reason || ''; s.by = e.by || null; s.since = t; });
     } else if (e.type === 'spotted' || e.type === 'lost_sight') this._note(e.side, e.unit, t, e.type === 'spotted' ? 'seen' : 'lost', e.pos);
-    else if (e.type === 'falls_back' && u) u.falls.push(e);
+    else if ((e.type === 'falls_back' || e.type === 'backs_off') && u) u.falls.push(e);
     else if (e.type === 'arrived' && u) u.arrivals.push(e);
     else if (e.type === 'hill') this.hill.push({ t, side: e.side || null });
     else if (e.type === 'end') this.outcome = { ...table(e.outcome), t };
@@ -257,7 +269,7 @@ export class Replay {
   /** Whether the other side's words and workings may be shown: all views, or the end. */
   open(view, side, t) { return (view !== 'a' && view !== 'b') || view === side || this.over(t); }
 
-  /** The `falls_back` in force for a machine, or null: it lasts until the next order or its next `arrived`. */
+  /** The `falls_back` or `backs_off` in force for a machine, or null: it lasts until the next order or its next `arrived`. */
   falling(id, t) {
     const u = this.units.get(id), i = u ? lastAt(u.falls, t) : -1;
     if (i < 0) return null;
@@ -268,7 +280,7 @@ export class Replay {
 
   /** The first thing a shell meets ends it; a track also lets it on to the hull. */
   _stop(shell, e) {
-    if (shell.end && !(shell.last.type === 'hit' && shell.last.result === 'track' && e.type === 'hit' && e.result !== 'blast')) return;
+    if (shell.end && !(shell.last.type === 'hit' && ['track', 'wheel'].includes(shell.last.result) && e.type === 'hit' && e.result !== 'blast')) return;
     if (e.t < shell.t) return;
     shell.end = { t: e.t, pos: e.pos };
     shell.last = e;
@@ -300,14 +312,14 @@ export class Replay {
     return Math.max(0, lo - 1);
   }
 
-  /** Where a machine is. `out` is filled and returned: {pos, rot, turret, gun, left, right, speed}. */
+  /** Where a machine is. `out` is filled and returned: {pos, rot, turret, gun, left, right, speed, steer}. */
   pose(id, t, out = { pos: [0, 0, 0], rot: [1, 0, 0, 0] }) {
     const u = this.units.get(id);
     if (!u || !u.count) {
       const s = u ? u.start : [0, 0, 0, 1, 0, 0, 0, 0, 0];
       for (let k = 0; k < 3; k++) out.pos[k] = s[k];
       for (let k = 0; k < 4; k++) out.rot[k] = s[3 + k];
-      out.turret = out.gun = out.left = out.right = out.speed = 0;
+      out.turret = out.gun = out.left = out.right = out.speed = out.steer = 0;
       return out;
     }
     const f = u.frames, last = u.count - 1;
@@ -335,6 +347,7 @@ export class Replay {
     out.gun = f[I + 8] + (f[J + 8] - f[I + 8]) * s;
     out.left = u.roll[i * 2] + (u.roll[j * 2] - u.roll[i * 2]) * s;
     out.right = u.roll[i * 2 + 1] + (u.roll[j * 2 + 1] - u.roll[i * 2 + 1]) * s;
+    out.steer = u.axles.length > 1 ? u.steer[i] + (u.steer[j] - u.steer[i]) * s : 0;
     const dx = f[J] - f[I], dy = f[J + 1] - f[I + 1], dz = f[J + 2] - f[I + 2];
     out.speed = span > 0 ? Math.sqrt(dx * dx + dy * dy + dz * dz) / span : 0;
     return out;

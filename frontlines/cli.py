@@ -103,7 +103,7 @@ given. ``resume`` reads the setting from the manifest: a stage A run resumes
 with designs off.
 
 ``battle`` is the other mode: ``--a`` and ``--b`` take leader specs as ``run`` does
-(the scripted ones are hunter, ambusher and steady), ``--rounds`` shortens the
+(the scripted ones are hunter, ambusher, steady and raider), ``--rounds`` shortens the
 battle, ``--round-seconds`` sets how long passes between orders, ``--deadline``
 limits each call to a model, ``--max-cost`` stops asking Claude past that sum,
 and a line is printed per round, with missed answers and refused orders.
@@ -1152,7 +1152,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="seed for the battlefield and the shooting")
     battle.add_argument("--a", required=True, metavar="SPEC",
                         help="commander of the west side: scripted:hunter, scripted:ambusher, "
-                             "scripted:steady, ollama:<model>[@<think>] or claude:<model id>[@<effort>], "
+                             "scripted:steady, scripted:raider, ollama:<model>[@<think>] or claude:<model id>[@<effort>], "
                              "as for run")
     battle.add_argument("--b", required=True, metavar="SPEC", help="commander of the east side")
     battle.add_argument("--rounds", type=int, default=None,

@@ -1,7 +1,8 @@
 """Ways across the arena (docs/battle-contracts.md section 7.2): A* on a 16 m
 grid that costs distance, slope and woods, keeps off houses, and goes round
-what stands in the way. The grid follows from the arena alone and is kept in
-``World.physics``.
+what stands in the way. There is one grid for tracks and one for wheels, which
+pay more for slopes and woods. Both follow from the arena and the catalog alone
+and are kept in ``World.physics``.
 """
 
 from __future__ import annotations
@@ -14,14 +15,15 @@ from .model import World
 
 STEP = 16.0
 PAD = 4.5                   # from a house's wall to the middle of a machine passing it
-STEEP = 0.4
-WOOD = 2.2                  # a metre in a wood is worth this many outside
+TRACKS = {"steep": 0.4, "slope": 4, "lean": 3, "wood": 2.2}     # the steepest ground, what climbing and
+#                             leaning cost, and how many metres outside a metre in a wood is worth
 STANDING = 400.0            # what it costs to brush past something that stands there
 
 
 class Grid:
-    def __init__(self, arena):
+    def __init__(self, arena, rule: dict = TRACKS):
         self.arena = arena
+        self.steep, self.slope, self.lean, self.wood = (rule[key] for key in ("steep", "slope", "lean", "wood"))
         self.n = int(arena.size / STEP) + 1
         self.houses = []
         for house in arena.houses:
@@ -59,10 +61,10 @@ class Grid:
             x, y = ax + dx * k / pieces, ay + dy * k / pieces
             here = arena.height(x, y)
             slope = abs(here - before) * pieces / far
-            if slope > STEEP:
+            if slope > self.steep:
                 return None
             lean = abs(arena.height(x - dy / far * 2, y + dx / far * 2) - here) / 2
-            total += (1 + 4 * slope + 3 * lean) * (WOOD if arena.in_wood(x, y) else 1.0)
+            total += (1 + self.slope * slope + self.lean * lean) * (self.wood if arena.in_wood(x, y) else 1.0)
             before = here
         return total * far / pieces
 
@@ -101,17 +103,18 @@ class Grid:
                     key=lambda k: (length2(self.at(k)[0] - x, self.at(k)[1] - y), k))]
 
 
-def grid(world: World) -> Grid:
-    held = world.physics.get("grid")
+def grid(world: World, wheels: bool = False) -> Grid:
+    name = "grid of wheels" if wheels else "grid"
+    held = world.physics.get(name)
     if held is None or held.arena is not world.arena:
-        held = world.physics["grid"] = Grid(world.arena)
+        held = world.physics[name] = Grid(world.arena, world.catalog["wheels"]["route"] if wheels else TRACKS)
     return held
 
 
-def find(world: World, start, goal, standing=()) -> list[list[float]]:
+def find(world: World, start, goal, standing=(), wheels: bool = False) -> list[list[float]]:
     """The points to drive through from ``start`` to ``goal``, the goal last.
     ``standing`` is what to go round: ``(x, y, radius)``."""
-    ground = grid(world)
+    ground = grid(world, wheels)
     sx, sy, gx, gy = start[0], start[1], goal[0], goal[1]
     standing = [o for o in standing
                 if length2(o[0] - sx, o[1] - sy) > 3 and length2(o[0] - gx, o[1] - gy) > 3]

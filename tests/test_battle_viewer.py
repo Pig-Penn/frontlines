@@ -20,9 +20,11 @@ ELSEWHERE = re.compile(r"['\"`(]\s*(?:https?:|wss?:)?//[\w$]")
 
 
 @pytest.mark.skipif(NODE is None, reason="needs Node")
-@pytest.mark.parametrize("seed, round_s", [(53, 30), (86, 7)])
-def test_the_replay_matches_the_files(tmp_path, seed, round_s):
-    runner.run_battle(tmp_path / "runs", "fight", seed, SPECS, round_s=round_s)
+@pytest.mark.parametrize("seed, round_s, first", [(53, 30, "hunter"), (86, 7, "hunter"), (54, 30, "raider")])
+def test_the_replay_matches_the_files(tmp_path, seed, round_s, first):
+    """The raider brings cars."""
+    runner.run_battle(tmp_path / "runs", "fight", seed, {**SPECS, "a": {"kind": "scripted", "strategy": first}},
+                      round_s=round_s)
     module = tmp_path / "replay.mjs"        # Node takes .js for the older kind of module
     shutil.copy(VIEWER / "battle" / "replay.js", module)
     done = subprocess.run([NODE, str(ROOT / "tests" / "battle_replay_check.mjs"), str(module),

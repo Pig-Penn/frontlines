@@ -133,7 +133,7 @@ def chance(world: World, shooter: Machine, target: Machine, ammo: str) -> float:
     path = unit(path)
     total = seen = 0.0
     for box in ("hull", "turret"):
-        if (box == "turret" and target.turret_off) or (box == "hull" and spec.turret["open"]):
+        if (box == "turret" and target.turret_off) or (box == "hull" and spec.fixed):
             continue        # of a gun behind a shield, the shield is what counts
         frame, _, half = _box(spec, target, box)
         d = to_body(frame, path)
@@ -161,11 +161,28 @@ def _rounds(m: Machine) -> bool:
 
 def can_move(m: Machine) -> bool:
     """Whether the machine could still drive, whoever is left to do it."""
-    return "track_l" in m.parts and all(
-        m.parts[part] != "out" for part in ("engine", "track_l", "track_r"))
+    if "track_l" in m.parts:
+        return all(m.parts[part] != "out" for part in ("engine", "track_l", "track_r"))
+    if "wheel_l1" not in m.parts or m.parts["engine"] == "out":
+        return False
+    out = wheels_out(m)
+    left = len([part for part in out if part.startswith("wheel_l")])
+    return left < 2 and len(out) - left < 2 and not ("wheel_l1" in out and "wheel_r1" in out)
+
+
+def wheels_out(m: Machine) -> list[str]:
+    return [part for part in m.parts if part.startswith("wheel_") and m.parts[part] == "out"]
+
+
+def _runs(part: str) -> bool:
+    """Whether this is a track or a wheel."""
+    return part.startswith(("track_", "wheel_"))
 
 
 def can_shoot(m: Machine) -> bool:
+    """A car cannot turn its hull to lay a gun whose turret is jammed."""
+    if "wheel_l1" in m.parts and m.parts["ring"] == "out":
+        return False
     return m.parts["breech"] != "out" and m.parts["barrel"] != "out" and _rounds(m)
 
 
@@ -231,7 +248,7 @@ class _Blow:
         for seat in m.crew:
             m.crew[seat] = "lost"
         for part in m.parts:
-            if not part.startswith("track"):
+            if not _runs(part):
                 m.parts[part] = "out"
         m.ammo = {kind: 0 for kind in m.ammo}
         m.loaded = None
@@ -314,16 +331,16 @@ def _strike(blow: _Blow, m: Machine, impact: Impact) -> None:
         if rng.random() < catalog["hits"]["barrel"][shell.ammo]:
             blow.harm(m, "barrel", True)
         return
-    if box in ("track_l", "track_r"):
-        side = "left" if box == "track_l" else "right"
-        report("track", c=-dot(path, to_world(axes(m.rot), _normal(FLAT, face))))
+    if _runs(box):
+        side = "left" if box.startswith(("track_l", "wheel_l")) else "right"
+        report("wheel" if spec.wheels else "track", c=-dot(path, to_world(axes(m.rot), _normal(FLAT, face))))
         odds = spec.tracks["break"] * (catalog["hits"]["track_he"] if he else 1.0)
         if m.parts[box] != "out" and rng.random() < odds:
             blow.set(m, box, 2)
         if he or face != side:
             return
         met = _behind_track(spec, m, side, at, path)
-        pen -= catalog["track"]["absorb"]
+        pen -= catalog["wheels" if spec.wheels else "track"]["absorb"]
         if met is None or pen <= 0:
             return
         box, (at, face) = "hull", met
@@ -433,7 +450,7 @@ def _inside(blow: _Blow, m: Machine, box: str, at, path, count: int, he: bool) -
 
 
 def _blast(blow: _Blow, impact: Impact) -> None:
-    """An HE shell bursts: tracks near it may break, and crews in the open are hit."""
+    """An HE shell bursts: tracks and wheels near it may break, and crews in the open are hit."""
     world, catalog, rng = blow.world, blow.catalog, blow.rng
     he = catalog["guns"][impact.shell.gun]["he"]
     reach, at = he["blast"], impact.pos
@@ -443,7 +460,7 @@ def _blast(blow: _Blow, impact: Impact) -> None:
             continue
         if spec.tracks is not None:
             for name, centre, frame, half in boxes(world, m):
-                if not name.startswith("track") or m.parts[name] == "out" \
+                if not _runs(name) or m.parts[name] == "out" \
                         or (m.id == impact.unit and name == impact.box):
                     continue
                 near = 1 - _distance(to_body(frame, sub(at, centre)), half) / reach
@@ -454,16 +471,18 @@ def _blast(blow: _Blow, impact: Impact) -> None:
         if spec.turret["open"] and m.status == FIGHTING:
             frame, centre, half = _box(spec, m, "turret")
             p = to_body(frame, sub(at, centre))
-            for seat in spec.seats:
+            for seat in spec.seats:                     # those who stand in it, not the driver
                 b = spec.turret["inside"].get(seat)
                 if b is None:
                     continue
                 to = sub([b[i] * half[i] for i in range(3)], p)
+                if not spec.fixed:                      # they stand down in the hull: only the upper body is
+                    to[2] = -p[2]                       # in the open, behind the turret's walls
                 near = 1 - norm(to) / reach
                 if near <= 0:
                     continue
                 span = _span(p, to, (0.0, 0.0, 0.0), half)
-                if span and span[0] > 0 and he["pen"] * near <= _thickness(
+                if span and span[0] > (0 if spec.fixed else -1e-6) and he["pen"] * near <= _thickness(
                         spec, "turret", _face(span[2], to)):
                     continue                            # behind the shield
                 if rng.random() < near:
@@ -495,8 +514,10 @@ def ram(world: World, bump: Bump, rng) -> list[dict]:
             blow.by, mass = foe.id, world.spec(foe).mass
             force *= 2 * mass / (mass + spec.mass)
         if spec.tracks is not None:
-            left = to_body(axes(m.rot), sub(bump.pos, m.pos))[1] > 0
-            track = "track_l" if left else "track_r"
+            at = to_body(axes(m.rot), sub(bump.pos, m.pos))
+            track = "track_l" if at[1] > 0 else "track_r"
+            if spec.wheels:
+                track = min(spec.wheels, key=lambda name: norm(sub(at[:2] + [0.0], [*spec.wheels[name], 0.0])))
             if m.parts[track] != "out" and rng.random() < rule["track"] * force:
                 blow.set(m, track, 2)
         if m.status == FIGHTING:

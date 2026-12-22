@@ -6,7 +6,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, pixels, smooth } from './shapes.js';
 import { lastAt, noise } from './replay.js';
-import { soldierGeometry } from './machines.js';
+import { soldierGeometry, wheelGeometry } from './machines.js';
 
 const G = 9.81, WIND = [1.3, 0.5];
 const LONGEST = 12;                  // seconds the longest burst lasts
@@ -162,7 +162,7 @@ export class Effects {
       else add(this._strike(e, size, seed, shell), mine);
     } else if (e.type === 'explode' && ok) { this._scar(e, 5.5, mine); add(this._explosion(e, seed), mine); if (unit) this._throw(unit, e, seed); }
     else if (e.type === 'ram' && ok) add(this._burst(e.pos, Math.min(1, (e.speed || 3) / 8), seed, false, [0.45, 0.4, 0.3]), Array.isArray(e.units) ? e.units : null);
-    else if (e.type === 'part' && unit && e.state === 'out' && (e.part === 'track_l' || e.part === 'track_r')) this._shed(unit, e);
+    else if (e.type === 'part' && unit && e.state === 'out' && /^(track_[lr]|wheel_[lr]\d+)$/.test(e.part)) this._shed(unit, e);
     else if (e.type === 'status' && unit && e.status === 'abandoned') this._bail(unit, e, seed);
   }
 
@@ -226,7 +226,7 @@ export class Effects {
         this.glow.add(...p, (through ? 2.6 : 1.7) * k * (0.5 + f * 0.7), seed, 1, through ? 0.6 : 0.85, through ? 0.25 : 0.6, f * 1.3);
         this._lamp(p, 160 * k * f);
       }
-      this._sparks(p, away, e.result === 'track' ? 10 : 22, 22, seed, e.result === 'ricochet' ? 0.25 : 0.9, age);
+      this._sparks(p, away, e.result === 'track' || e.result === 'wheel' ? 10 : 22, 22, seed, e.result === 'ricochet' ? 0.25 : 0.9, age);
       if (through && age < 0.7) for (let i = 0; i < 4; i++) { const f = 1 - age / 0.7; this.glow.add(p[0] - on[0] * age * 2, p[1] - on[1] * age * 2, p[2] + age * (1 + i * 0.5), (0.5 + age) * k, seed + i, 1, 0.45, 0.12, f * 0.7); }
       if (age < 3) {
         const c = through ? 0.2 : 0.55;
@@ -363,7 +363,9 @@ export class Effects {
   /** A broken track, left lying behind its machine. */
   _shed(unit, e) {
     if (this.belts.some((b) => b.unit === unit.id && b.part === e.part)) return;
+    if (e.part.startsWith('wheel')) return this._lose(unit, e);
     const machine = this.machines.get(unit.id), side = e.part === 'track_l' ? 1 : -1, L = unit.spec.hull.length, w = unit.spec.tracks.width * 0.48;
+    if (!machine.belts || !machine.belts.length) return;
     const pos = [], uv = [], index = [], n = 16;
     for (let i = 0; i <= n; i++) {
       const s = i / n, bend = side * s * s * 0.9;
@@ -380,6 +382,20 @@ export class Effects {
     map.needsUpdate = true; map.offset.set(0, 0);
     const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, side: THREE.DoubleSide, roughness: 0.8, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }));
     mesh.receiveShadow = true; mesh.visible = false;
+    this.scene.add(mesh);
+    this.belts.push({ unit: unit.id, part: e.part, t: e.t, mesh });
+  }
+
+  /** A wheel that came off, left lying on its side a little way off. */
+  _lose(unit, e) {
+    const tyre = (this.machines.get(unit.id).tyres || []).find((w) => w.part === e.part);
+    if (!tyre) return;
+    const n = this.belts.length, [x, y] = this.replay.toWorld(unit.id, e.t, [tyre.pivot.position.x - (noise(n, 1) - 0.3) * 2.5, tyre.y * (1.5 + noise(n, 2) * 1.5), 0]);
+    const w = unit.spec.tracks.width, mesh = new THREE.Mesh(wheelGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.2 }));
+    mesh.scale.set(tyre.r, w, tyre.r);
+    mesh.rotation.set(Math.PI / 2 + (noise(n, 3) - 0.5) * 0.2, 0, noise(n, 4) * 6.28);
+    mesh.position.set(x, y, this.ground.height(x, y) + w / 2 + 0.03);
+    mesh.castShadow = mesh.receiveShadow = true; mesh.visible = false;
     this.scene.add(mesh);
     this.belts.push({ unit: unit.id, part: e.part, t: e.t, mesh });
   }

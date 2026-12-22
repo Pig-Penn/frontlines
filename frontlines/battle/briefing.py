@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from .damage import can_move, can_shoot, effective
 from .maths import PI, atan2, cos, length2
 from .model import CREW, FIGHTING, Arena, Force, Machine, Spec, View
-from .parts import make_spec
+from .parts import fitting_engines, fitting_guns, fitting_tracks, fitting_turrets, make_spec, on_wheels, thickest
 
 NEWS_MAX = 24               # lines about the last round
 UNSPENT = 150               # points left over that are worth asking again for
@@ -24,7 +24,7 @@ KINDS = {"hill": "the hill", "wood": "a wood", "house": "a house", "ridge": "hig
 PARTS = {"track_l": "left track", "track_r": "right track", "ring": "turret ring", "fuel": "fuel tank",
          "ammo": "ammunition", "barrel": "gun barrel", "breech": "gun breech"}
 RESULTS = {"through": "went through", "stopped": "stopped by the armour", "ricochet": "bounced off",
-           "track": "on a track", "barrel": "on the gun barrel", "blast": "burst beside it"}
+           "track": "on a track", "wheel": "on a wheel", "barrel": "on the gun barrel", "blast": "burst beside it"}
 
 
 @dataclass
@@ -75,7 +75,15 @@ def _kmh(speed: float) -> int:
 
 
 def _machine_word(hull_id: str) -> str:
+    if hull_id.endswith("_car"):
+        return hull_id.replace("_", " ")
     return "fixed gun" if hull_id == "mount" else f"{hull_id} tank"
+
+
+def _part(name: str) -> str:
+    if name.startswith("wheel_"):                       # wheel_l2: the second on the left, from the front
+        return f"{'left' if name[6] == 'l' else 'right'} wheel {name[7:]}"
+    return PARTS.get(name, name)
 
 
 def _places(arena: Arena) -> list[str]:
@@ -97,8 +105,8 @@ def _ends(catalog: dict, arena: Arena) -> list[str]:
     return [
         "You win when one of these happens:",
         "- every enemy machine is out of the fight (destroyed, or its crew has given it up);",
-        f"- your tanks have been on {arena.hill['name']}, the hill in the middle, for {end['hill_s']} seconds "
-        "without a break and without an enemy tank on it. Fixed guns do not count;",
+        f"- your tanks or cars have been on {arena.hill['name']}, the hill in the middle, for {end['hill_s']} seconds "
+        "without a break and without an enemy one on it. Fixed guns do not count;",
         f"- time runs out ({_clock(end['rounds'] * end['round_s'])}), or nothing on the field can drive any more and "
         f"nobody has fired for {end['quiet_s']} seconds, and your machines still fighting cost over "
         f"{end['draw_share'] * catalog['budget']:.0f} points more than the enemy's. Less is a draw."]
@@ -161,9 +169,7 @@ def _examples(catalog: dict) -> list[str]:
 
 def build_rules(catalog: dict, arena: Arena) -> str:
     hulls, engines, turrets = catalog["hulls"], catalog["engines"], catalog["turrets"]
-    guns, tracks, armour, end = catalog["guns"], catalog["tracks"], catalog["armour"], catalog["end"]
-    closed = [t for t in turrets if not turrets[t]["open"]]
-    opened = [t for t in turrets if turrets[t]["open"]]
+    guns, armour, end = catalog["guns"], catalog["armour"], catalog["end"]
     lines = [
         "You command one side in a battle between two small forces of fighting machines, with the technology of "
         "the 1940s. First each side secretly designs its machines and chooses where they start. Then the battle "
@@ -175,33 +181,37 @@ def build_rules(catalog: dict, arena: Arena) -> str:
         "end of your list, so add up the costs.",
         "", "HULLS"]
     for hid, hull in hulls.items():
+        fits_t = fitting_turrets(catalog, hull)
         if hull["fixed"]:
             lines.append(f"- {hid} (cost {hull['cost']}): a gun fixed to the ground. It never moves; it turns the gun "
-                         f"{_degrees(turrets[opened[0]]['arc'])} degrees to each side. Turret: only "
-                         f"{', '.join(opened)}. It has no engine, tracks or hull armour (what you write there is ignored), and "
+                         f"{_degrees(turrets[fits_t[0]]['arc'])} degrees to each side. Turret: only "
+                         f"{', '.join(fits_t)}. It has no engine, tracks or hull armour (what you write there is ignored), and "
                          "is small and hard to see, but its crew is open to shell bursts.")
             continue
-        fits_e = [e for e in engines if engines[e]["size"] <= hull["max_engine"]]
-        fits_t = [t for t in closed if turrets[t]["ring"] <= hull["max_ring"]]
+        fits_e = fitting_engines(catalog, hull)
         slope = effective(1.0, cos(hull["slope"]["front"]))
         lines.append(f"- {hid} (cost {hull['cost']}): engines {', '.join(fits_e)}; turrets {', '.join(fits_t)}. At most "
-                     f"{hull['max_mass'] / 1000:.0f} t in all, {_kmh(hull['top_speed'])} km/h. Its sloped front plate "
-                     f"counts {slope:.1f} times its thickness.")
+                     f"{hull['max_mass'] / 1000:g} t in all, {_kmh(hull['top_speed'])} km/h. Its sloped front plate "
+                     f"counts {slope:.1f} times its thickness."
+                     + (f" A car on {2 * len(hull['axles'])} wheels, hard to see, fast forwards and backwards, slow in "
+                        f"woods. It cannot turn on the spot, and no plate may be over {thickest(catalog, hull)} mm: "
+                        "nearly every gun goes through." if on_wheels(hull) else ""))
     lines += ["", "TURRETS (a gun that is not in the list does not fit)"]
     for tid, turret in turrets.items():
-        fits = [g for g in guns if guns[g]["calibre"] <= turret["max_calibre"]]
         men = len([seat for seat in CREW if seat in turret["inside"]])
-        crew = "1 man who does everything, so it reloads half as fast" if men == 1 else f"{men} men"
-        lines.append(f"- {tid} (cost {turret['cost']}, {crew}): guns {', '.join(fits)}"
-                     + (". Only for the mount" if turret["open"] else ""))
+        crew = "1 man who does everything, so it reloads half as fast" if men == 1 else \
+            f"{men} men" + ("" if "loader" in turret["inside"] else " and no loader, so it reloads half as fast")
+        lines.append(f"- {tid} (cost {turret['cost']}, {crew}): guns {', '.join(fitting_guns(catalog, turret))}"
+                     + (". Only for the mount" if turret["ring"] == 0 else
+                        ". No roof: its crew sees further, but shells that burst beside it hurt them" if turret["open"]
+                        else ""))
     lines += ["", "GUNS (penetration in mm of steel, close by and hitting straight on)"]
     for gid, gun in guns.items():
         lines.append(f"- {gid} (cost {gun['cost']}): goes through {gun['pen']} mm, a shot every {gun['reload']:g} s, "
                      f"{'strong' if gun['he']['blast'] >= 7 else 'weak'} against fixed guns")
     lines += ["", "ENGINES", "- " + "; ".join(f"{eid} (cost {e['cost']}): {e['power'] // 1000} kW"
                                               for eid, e in engines.items()),
-              "TRACKS", "- " + "; ".join(f"{tid} (cost {t['cost']})" for tid, t in tracks.items())
-              + ". Wider tracks grip better and break less often.",
+              *_running(catalog),
               "", "ARMOUR",
               f"Whole mm from {armour['min']} to {armour['max']} for the front, side and rear of the hull and of the "
               f"turret. Every tonne costs {armour['cost_per_tonne']:g} points and slows the machine. A shell that gets "
@@ -215,6 +225,18 @@ def build_rules(catalog: dict, arena: Arena) -> str:
               "\"at\" is \"start\" (a line at the front of your zone), a place in your zone, or [x, y] "
               "in your zone. A machine may stand in a wood, where it is hard to see."]
     return "\n".join(lines)
+
+
+def _running(catalog: dict) -> list[str]:
+    """What tanks and what cars run on: both go into a design's ``tracks``."""
+    lines, tracks = [], catalog["tracks"]
+    for title, tyre, tip in (("TRACKS", False, "Wider tracks grip better and break less often."),
+                             ("TYRES (only for cars, which take no tracks; write them as \"tracks\")", True,
+                              "runflat is shot to pieces less often.")):
+        fits = [t for t in tracks if tracks[t].get("tyre", False) == tyre]
+        if fits:
+            lines += [title, "- " + "; ".join(f"{t} (cost {tracks[t]['cost']})" for t in fits) + f". {tip}"]
+    return lines
 
 
 def _degrees(radians: float) -> int:
@@ -281,8 +303,8 @@ def _says_standard(rejection: dict) -> bool:
 def orders_rules(catalog: dict, arena: Arena) -> str:
     end, sight, crew = catalog["end"], catalog["sight"], catalog["crew"]
     lines = [
-        "You command one side in a battle between two small forces of tanks and fixed guns, with the technology of "
-        f"the 1940s. Every {end['round_s']} seconds you give orders; your crews drive, aim and fire by themselves in "
+        "You command one side in a battle between two small forces of tanks, cars and fixed guns, with the technology "
+        f"of the 1940s. Every {end['round_s']} seconds you give orders; your crews drive, aim and fire by themselves in "
         "between.",
         "", *_ends(catalog, arena), "",
         "ORDERS. One order is for one machine or several (\"units\") and has an \"action\":",
@@ -295,6 +317,8 @@ def orders_rules(catalog: dict, arena: Arena) -> str:
         "- cover, with or without \"to\": go to the nearest spot out of the enemy's sight, or behind a crest with only "
         "the turret showing.",
         "- retreat, with or without \"to\": back to your own zone, or there.",
+        "- scout with \"to\": find a spot that sees the place and is hard to see, watch from there, and back out of "
+        "sight when noticed. It fires only when shot at. Any machine that drives can do it; cars are best at it.",
         "A fixed gun can only hold, or attack a target from where it stands.",
         "Optional, and best left out: \"fire\" is free (default: the crew shoots when it can), return (only after it has "
         "been shot at) or never (it does not shoot at all); \"speed\" is full (default) "
@@ -305,7 +329,7 @@ def orders_rules(catalog: dict, arena: Arena) -> str:
         "",
         "WHAT TO KNOW",
         f"- A tank is seen from about {sight['base']:.0f} m, from further when it moves or fires, and from only "
-        f"{sight['in_wood'] * 100:.0f}% of that in a wood. Hills, woods and houses block sight. You see only what your "
+        f"{sight['in_wood'] * 100:.0f}% of that in a wood. A car is seen from less far. Hills, woods and houses block sight. You see only what your "
         "machines see.",
         "- Armour is thick in front and thin at the sides and the rear. Two or three tanks on one enemy, from "
         "different sides, beat one after the other. A tank alone usually loses, and so do tanks that arrive one by one: "
@@ -345,8 +369,8 @@ def _state(m: Machine, spec: Spec, t: float) -> str:
         words.append("CANNOT DRIVE")
     if not can_shoot(m):
         words.append("CANNOT SHOOT")
-    out = [PARTS.get(part, part) for part in sorted(m.parts) if m.parts[part] == "out"]
-    hurt = [PARTS.get(part, part) for part in sorted(m.parts) if m.parts[part] == "damaged"]
+    out = [_part(part) for part in sorted(m.parts) if m.parts[part] == "out"]
+    hurt = [_part(part) for part in sorted(m.parts) if m.parts[part] == "damaged"]
     lost = [seat for seat in CREW if m.crew.get(seat) == "lost"]
     wounded = [seat for seat in CREW if m.crew.get(seat) == "hurt"]
     for names, what in ((out, "broken"), (hurt, "damaged"), (lost, "lost"), (wounded, "wounded")):
@@ -381,6 +405,8 @@ def _own(view: View, m: Machine, foes: dict) -> str:
     order = _order(m.order, view.arena)
     if m.mind.get("nav", {}).get("stuck"):
         order += " (STUCK, needs another)"
+    elif m.order["action"] == "scout" and m.mind.get("scout", {}).get("mode") == "hide":
+        order += " (hiding, looks again by itself)"
     elif "away" in m.mind:
         order += " (fell back out of fire)"
     elif _short(view, m):
@@ -446,11 +472,13 @@ def _news(events: list[dict], side: str) -> list[str]:
         elif kind == "part":
             word = {"damaged": "damaged", "hurt": "wounded", "out": "broken", "lost": "lost"}.get(e["state"])
             if word:
-                broken.setdefault(uid, {})[e["part"]] = f"{PARTS.get(e['part'], e['part'])} {word}"
+                broken.setdefault(uid, {})[e["part"]] = f"{_part(e['part'])} {word}"
         elif kind == "fire":
             moves.append(f"{at} {uid} caught fire" if e["state"] == "started" else f"{at} {uid} put its fire out")
         elif kind == "falls_back":
             often.setdefault((uid, "was under fire it could not answer and fell back by itself"), []).append(at)
+        elif kind == "backs_off":
+            often.setdefault((uid, "was noticed while scouting and backed out of sight"), []).append(at)
         elif kind == "stuck":
             often.setdefault((uid, "got stuck and waits for another order"), []).append(at)
         elif kind == "ram":
@@ -505,10 +533,10 @@ def orders_text(view: View) -> str:
         lines.append("The hill is held by nobody alone.")
     else:
         left = max(0.0, end["hill_s"] - hill["clock"])
-        lines.append(f"YOU hold the hill alone, for {hill['clock']:.0f} s; {left:.0f} s more win the battle. Keep a tank on it."
+        lines.append(f"YOU hold the hill alone, for {hill['clock']:.0f} s; {left:.0f} s more win the battle. Keep a tank or a car on it."
                      if hill["side"] == side else
                      f"THE ENEMY holds the hill alone, for {hill['clock']:.0f} s. In {left:.0f} s you lose, unless one of "
-                     "your tanks gets on to it or its tanks there are put out.")
+                     "your tanks or cars gets on to it or its machines there are put out.")
     last = view.last
     if last is not None:
         news = _news(last["events"], side)

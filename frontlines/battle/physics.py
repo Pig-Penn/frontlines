@@ -5,9 +5,9 @@ in the hull's own frame, so it can pitch, roll, slide and turn over. One tick is
 one semi-implicit Euler step:
 
 1. springs and gravity change the speeds;
-2. the tracks then push, brake and grip against those new speeds, each contact
-   within its own friction circle, so a braked machine is stopped dead instead
-   of creeping;
+2. the tracks, or the wheels of a car (``_roll``), then push, brake and grip
+   against those new speeds, each contact within its own friction circle, so a
+   braked machine is stopped dead instead of creeping;
 3. corners of the hull or turret that would enter the ground are stopped at it;
 4. machines and houses that touch trade impulses;
 5. positions follow from the final speeds.
@@ -60,20 +60,26 @@ class _Body:
         self.travel = sus["travel"]
         self.ground = belly - hull["clearance"]              # z of the ground when parked
         self.low = self.ground - sus["sag"] * sus["travel"]  # z of an unloaded contact
-        self.k = spec.mass * g / (sus["sag"] * sus["travel"]) / 6
+        self.wheels = {at: name for name, at in spec.wheels.items()}        # by contact
+        count = len(self.wheels) or 6
+        self.k = spec.mass * g / (sus["sag"] * sus["travel"]) / count
         self.stop = self.k * (sus["stop"] - 1)
-        self.c = 2 * sus["damping"] * sqrt(self.k * spec.mass / 6)
+        self.c = 2 * sus["damping"] * sqrt(self.k * spec.mass / count)
         track = spec.tracks["width"] if spec.tracks else 0.0
         self.arm = width + track / 2
         reach = rule["track_arm"] * hull["length"]
         self.contacts = tuple((x, y) for y in (self.arm, -self.arm) for x in (reach, 0.0, -reach))
+        if self.wheels:
+            self.contacts = tuple(self.wheels)
+            self.front, self.pivot, self.bend = turning(spec)
+            self.on_wheels = catalog["wheels"]
         self.half = (length, width + track, height)          # what other machines bump into
         self.up = up
         if self.fixed:                                       # with its shield, or a tank would
             tall = spec.turret["height"] / 2                 # drive over the low mount
             self.half, self.up = (length, width, height + tall), up + tall
         self.radius = norm(self.half) + abs(self.up)
-        tread = self.ground + catalog["track"]["height"]     # the tracks' upper edge
+        tread = self.ground + (2 * hull["wheel"] if self.wheels else catalog["track"]["height"])   # their upper edge
         self.points = tuple((sx * length, sy * wide, z)
                             for z, wide in ((belly, width), (roof, width), (tread, width + track))
                             for sx in (1, -1) for sy in (1, -1))
@@ -86,6 +92,18 @@ class _Body:
         # the mass that resists a push at the tracks, forward for each track and sideways in all
         self.m_long = 0.5 / (1 / spec.mass + self.low * self.low / iy)
         self.m_side = 1 / (1 / spec.mass + self.low * self.low / ix)
+
+
+def turning(spec: Spec) -> tuple[float, float, float]:
+    """How a car steers: where along the hull its front axle is and the point that
+    goes round the middle of its circle (the other axles' middle), and one over that
+    circle's radius on full lock. ``circle`` is what the outer front wheel draws."""
+    front, *others = spec.hull["axles"]
+    pivot = 0.0
+    for x in others:
+        pivot += x / len(others)
+    base, outer = front - pivot, spec.hull["circle"] / 2
+    return front, pivot, 1 / (sqrt(outer * outer - base * base) - (spec.hull["width"] + spec.tracks["width"]) / 2)
 
 
 class _Field:
@@ -286,9 +304,15 @@ def _speeds(world: World, field: _Field, m: Machine, body: _Body, dt: float) -> 
     wy += turn_y * iy * dt
     wz += turn_z * iz * dt
 
-    # 2. tracks
+    # 2. tracks, or wheels
     powered = False
-    if loads:
+    if loads and body.wheels:
+        woods = field.near.get((int(x0) >> 5, int(y0) >> 5), NOTHING)[1]
+        b, w = [bx, by, bz], [wx, wy, wz]
+        powered = _roll(world, m, body, loads, b, w, asked, brake, driver, uz, _wooded(woods, x0, y0), dt)
+        bx, by, bz = b
+        wx, wy, wz = w
+    elif loads:
         px, py = bx + wy * low, by - wx * low
         arm, grip, rolling = body.arm, body.grip, body.rolling
         speed_l, speed_r = px - wz * arm, px + wz * arm
@@ -462,6 +486,98 @@ def _engine(m: Machine, body: _Body, pace: float, power: float, load_l: float, l
         most = min(most, rule["engine_brake" if ahead * speed > 0 else "turn_brake"] * grip / body.grip)
     push = most if push > most else (-most if push < -most else push)
     return (push - twist if load_l > 0 else 0.0), (push + twist if load_r > 0 else 0.0)
+
+
+def _wooded(woods: list, x: float, y: float) -> bool:
+    for ox, oy, square in woods:
+        if (x - ox) * (x - ox) + (y - oy) * (y - oy) < square:
+            return True
+    return False
+
+
+def _roll(world: World, m: Machine, body: _Body, loads: list, b: list, w: list, asked: bool, brake: float,
+          driver: str, uz: float, wooded: bool, dt: float) -> bool:
+    """What a car's wheels do to it in a tick: ``b`` and ``w``, the velocity and spin
+    in the hull frame, are changed in place. True when the engine drives it.
+
+    Every wheel pushes, rolls and brakes along the way it points and holds across
+    it, all within its own friction circle. Only the lock of the front wheels
+    turns the car, so one that stands does not turn."""
+    rule, own, low = body.rule, body.on_wheels, body.low
+    grip, rolling = body.grip, body.rolling
+    if uz < LYING:
+        asked, brake, grip = False, 1.0, rule["hull_friction"]
+    speed = b[0] + w[1] * low
+    if wooded:
+        rolling *= 1 + (own["wood_drag"] - 1) * min(1.0, abs(speed) / 2)
+    good = 0.0                                              # the load on the wheels that are left
+    for x, y, _, _, _, load in loads:
+        if m.parts.get(body.wheels[(x, y)]) != "out":
+            good += load
+    push = 0.0
+    if asked and m.drive != 0 and good > 0:
+        pace = (1 - brake) * (world.catalog["crew"]["hurt"] if driver == "hurt" else 1.0)
+        power = body.power * (0.5 if m.parts.get("engine", "ok") == "damaged" else 1.0)
+        ahead = m.drive * body.top * pace * (own["reverse"] if m.drive < 0 else 1.0)
+        push = body.mass / rule["governor_s"] * (ahead - speed)
+        if push * speed >= 0 or abs(speed) < 0.5:
+            most = min(own["push"] * grip * good, power / max(abs(speed), 1.0))
+        else:                                               # slowing: the engine drags, or the driver brakes
+            most = rule["engine_brake" if ahead * speed > 0 else "turn_brake"] * good
+        push = most if push > most else (-most if push < -most else push)
+    bend = m.steer * body.bend
+    hold, count = brake * grip + rolling, len(loads)
+    along_mass, side_mass = 2 * body.m_long / count, body.m_side / max(count, 2)
+    force_x = force_y = force_z = turn_x = turn_y = turn_z = 0.0
+    px, py, bz = b[0] + w[1] * low, b[1] - w[0] * low, b[2]
+    wx, wy, wz = w
+    for x, y, n0, n1, n2, load in loads:
+        out = m.parts.get(body.wheels[(x, y)]) == "out"
+        c0, c1 = 1.0, 0.0                                   # the way the wheel points, in the hull's plane
+        if x == body.front and not out:
+            c0, c1 = 1 - y * bend, (x - body.pivot) * bend
+        off = c0 * n0 + c1 * n1
+        t0, t1, t2 = c0 - n0 * off, c1 - n1 * off, -n2 * off        # and along the ground
+        s = sqrt(t0 * t0 + t1 * t1 + t2 * t2)
+        if s < 1e-6:
+            continue
+        t0, t1, t2 = t0 / s, t1 / s, t2 / s
+        s0, s1, s2 = n1 * t2 - n2 * t1, n2 * t0 - n0 * t2, n0 * t1 - n1 * t0        # to its left
+        vx, vy, vz = px - wz * y, py + wz * x, bz + wx * y - wy * x
+        rolls = vx * t0 + vy * t1 + vz * t2
+        slides = vx * s0 + vy * s1 + vz * s2
+        want = 0.0 if out else push * load / good * dt
+        most = (hold + (rule["broken_drag"] if out else 0.0)) * load * dt
+        rest = -rolls * along_mass - want                   # it can be stopped, never turned back
+        ahead = want + (most if rest > most else (-most if rest < -most else rest))
+        most = grip * load * dt
+        across = -slides * side_mass
+        side = most * own["rim"] if out else most
+        slip = own["side_slip"] * (1 - brake) * abs(rolls)  # a rolling tyre holds fully only at an angle
+        left = side * abs(slides) / slip if abs(slides) < slip else side
+        across = left if across > left else (-left if across < -left else across)
+        square = ahead * ahead + across * across
+        if square > most * most:
+            cut = most / sqrt(square)
+            ahead *= cut
+            across *= cut
+        f0 = ahead * t0 + across * s0
+        f1 = ahead * t1 + across * s1
+        f2 = ahead * t2 + across * s2
+        force_x += f0
+        force_y += f1
+        force_z += f2
+        turn_x += y * f2 - low * f1
+        turn_y += low * f0 - x * f2
+        turn_z += x * f1 - y * f0
+    ix, iy, iz = body.inv
+    b[0] += force_x * body.inv_mass
+    b[1] += force_y * body.inv_mass
+    b[2] += force_z * body.inv_mass
+    w[0] += turn_x * ix
+    w[1] += turn_y * iy
+    w[2] += turn_z * iz
+    return push != 0
 
 
 def _corners(arena, m: Machine, body: _Body, frame, b: list, w: list, dt: float) -> bool:
@@ -902,7 +1018,7 @@ def ray_houses(world: World, start, end) -> float | None:
 
 def boxes(world: World, machine: Machine) -> list[tuple[str, list, tuple, tuple]]:
     """A machine's boxes in the world: ``(name, centre, axes, half sizes)`` for
-    hull, turret, track_l, track_r and barrel, as far as it has them."""
+    hull, turret, track_l, track_r (or each wheel) and barrel, as far as it has them."""
     spec, pos = world.spec(machine), machine.pos
     frame = axes(machine.rot)
     f, l, u = frame
@@ -911,7 +1027,14 @@ def boxes(world: World, machine: Machine) -> list[tuple[str, list, tuple, tuple]
         s, c = sin_cos(machine.turret)
         around = (add(scale(f, c), scale(l, s)), sub(scale(l, c), scale(f, s)), u)
         out.append(("turret", add(pos, to_world(frame, spec.turret_at)), around, spec.turret_half))
-    if spec.tracks is not None:
+    if spec.wheels:
+        r = spec.hull["wheel"]
+        half = (r, spec.tracks["width"] / 2, r)
+        z = spec.hull["hull_up"] - spec.half[2] - spec.hull["clearance"] + r
+        for name, (x, y) in spec.wheels.items():
+            if machine.parts.get(name) != "out":            # it lies somewhere behind
+                out.append((name, add(pos, to_world(frame, (x, y, z))), frame, half))
+    elif spec.tracks is not None:
         length, width, height = spec.half
         half = (length, spec.tracks["width"] / 2, world.catalog["track"]["height"] / 2)
         z = spec.hull["hull_up"] - height - spec.hull["clearance"] + half[2]
@@ -993,7 +1116,7 @@ def rest_pose(world: World, spec: Spec, x: float, y: float, heading: float) -> t
     not looked at. A mount lies flat on the ground."""
     arena, body = world.arena, _body(world, spec)
     s, c = sin_cos(heading)
-    reach, arm = body.contacts[0]
+    reach, arm = body.contacts[0]                           # (a car's front axle; the springs do the rest)
     if body.fixed:
         reach, arm = spec.half[0], spec.half[1]
     level = [[arena.height(x + c * a - s * b, y + s * a + c * b) for a in (reach, -reach)]

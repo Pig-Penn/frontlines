@@ -82,6 +82,17 @@ def ready(cat: dict) -> dict:
             if not _is_number(hull.get("slope", {}).get(key)):
                 raise _bad(f"hulls.{pid}.slope.{key}", "must be a number")
             hull["slope"][key] = _radians(hull["slope"][key])
+        if on_wheels(hull):
+            axles = hull["axles"]
+            if not (isinstance(axles, list) and len(axles) >= 2 and all(map(_is_number, axles))
+                    and axles == sorted(axles, reverse=True)):
+                raise _bad(f"hulls.{pid}.axles", "must be a list of two or more numbers, from front to rear")
+            for key in ("wheel", "circle", "max_plate"):
+                if not _is_number(hull.get(key)):
+                    raise _bad(f"hulls.{pid}.{key}", "must be a number")
+            for key in ("wheels", "scout"):             # a catalog from before there were cars has neither
+                if not isinstance(cat.get(key), dict):
+                    raise _bad(key, "is missing")
         if not isinstance(hull.get("inside"), dict):
             raise _bad(f"hulls.{pid}.inside", "must be a table of boxes")
     for pid, turret in cat["turrets"].items():
@@ -109,6 +120,39 @@ def ready(cat: dict) -> dict:
     if not isinstance(cat["default_force"], dict):
         raise _bad("default_force", "must be an object")
     return cat
+
+
+# -- what goes with what ------------------------------------------------------
+
+def on_wheels(hull: dict) -> bool:
+    return "axles" in hull
+
+
+def fitting_tracks(catalog: dict, hull: dict) -> list[str]:
+    """The tracks, or for a car the tyres, that go on a hull."""
+    return [] if hull["fixed"] else [
+        t for t, entry in catalog["tracks"].items() if entry.get("tyre", False) == on_wheels(hull)]
+
+
+def fitting_turrets(catalog: dict, hull: dict) -> list[str]:
+    """The turrets that go on a hull. A turret without a ring is a mount's shield."""
+    return [t for t, entry in catalog["turrets"].items()
+            if (entry["ring"] == 0 if hull["fixed"] else 0 < entry["ring"] <= hull["max_ring"])]
+
+
+def fitting_engines(catalog: dict, hull: dict) -> list[str]:
+    return [] if hull["fixed"] else [
+        e for e, entry in catalog["engines"].items() if entry["size"] <= hull["max_engine"]]
+
+
+def fitting_guns(catalog: dict, turret: dict) -> list[str]:
+    return [g for g, entry in catalog["guns"].items() if entry["calibre"] <= turret["max_calibre"]]
+
+
+def thickest(catalog: dict, hull: dict | None) -> int:
+    """The most mm any plate of a machine with this hull may have."""
+    most = int(catalog["armour"]["max"])
+    return most if hull is None else min(most, int(hull.get("max_plate", most)))
 
 
 # -- one design --------------------------------------------------------------
@@ -179,12 +223,17 @@ def make_spec(catalog: dict, design: object) -> tuple[Spec | None, list[dict]]:
         if engine_id is None:
             reject("engine", f"must be one of: {_name_list(list(engines))}")
         elif engines[engine_id]["size"] > hull["max_engine"]:
-            fits = [e for e in engines if engines[e]["size"] <= hull["max_engine"]]
-            reject("engine", f"{engine_id} is too big for the {hull_id} hull; allowed: {_name_list(fits)}")
+            reject("engine", f"{engine_id} is too big for the {hull_id} hull; allowed: "
+                             f"{_name_list(fitting_engines(catalog, hull))}")
             engine_id = None
         tracks_id = _lookup(tracks_t, design.get("tracks"))
+        fits = fitting_tracks(catalog, hull)
         if tracks_id is None:
-            reject("tracks", f"must be one of: {_name_list(list(tracks_t))}")
+            reject("tracks", f"must be one of: {_name_list(fits)}")
+        elif tracks_id not in fits:
+            reject("tracks", f"{tracks_id} does not fit the {hull_id} hull, which runs on "
+                             f"{'wheels' if on_wheels(hull) else 'tracks'}; allowed: {_name_list(fits)}")
+            tracks_id = None
 
     turret_id = None
     wanted = design.get("turret")
@@ -192,18 +241,18 @@ def make_spec(catalog: dict, design: object) -> tuple[Spec | None, list[dict]]:
         turret_id = "shield"
     else:
         turret_id = _lookup(turrets, wanted)
-        open_ones = [t for t in turrets if turrets[t]["open"]]
-        closed = [t for t in turrets if not turrets[t]["open"]]
+        fits = [t for t in turrets if turrets[t]["ring"] > 0] if hull is None else fitting_turrets(catalog, hull)
         if turret_id is None:
-            reject("turret", f"must be one of: {_name_list(open_ones if fixed else closed)}")
-        elif fixed and turret_id not in open_ones:
-            reject("turret", f"a mount takes only: {_name_list(open_ones)}")
+            reject("turret", f"must be one of: {_name_list(fits)}")
+        elif hull is None or turret_id in fits:
+            pass
+        elif fixed:
+            reject("turret", f"a mount takes only: {_name_list(fits)}")
             turret_id = None
-        elif hull is not None and not fixed and turret_id in open_ones:
-            reject("turret", f"{turret_id} is only for the mount; allowed: {_name_list(closed)}")
+        elif turrets[turret_id]["ring"] == 0:
+            reject("turret", f"{turret_id} is only for the mount; allowed: {_name_list(fits)}")
             turret_id = None
-        elif hull is not None and turrets[turret_id]["ring"] > hull["max_ring"]:
-            fits = [t for t in closed if turrets[t]["ring"] <= hull["max_ring"]]
+        else:
             reject("turret", f"{turret_id} is too big for the {hull_id} hull; allowed: {_name_list(fits)}")
             turret_id = None
     turret = turrets[turret_id] if turret_id else None
@@ -212,13 +261,12 @@ def make_spec(catalog: dict, design: object) -> tuple[Spec | None, list[dict]]:
     if gun_id is None:
         reject("gun", f"must be one of: {_name_list(list(guns))}")
     elif turret is not None and guns[gun_id]["calibre"] > turret["max_calibre"]:
-        fits = [g for g in guns if guns[g]["calibre"] <= turret["max_calibre"]]
-        reject("gun", f"{gun_id} is too big for the {turret_id} turret "
-                      f"(max {turret['max_calibre']} mm); allowed: {_name_list(fits)}")
+        reject("gun", f"{gun_id} is too big for the {turret_id} turret (max {turret['max_calibre']} mm); "
+                      f"allowed: {_name_list(fitting_guns(catalog, turret))}")
         gun_id = None
 
     # armour: which faces the commander may set, and what the rest come to
-    low, high, roof = int(arm["min"]), int(arm["max"]), int(arm["roof"])
+    low, high, roof = int(arm["min"]), thickest(catalog, hull), int(arm["roof"])
     sent = design.get("armour")
     if sent is None:
         sent = {}
@@ -250,13 +298,13 @@ def make_spec(catalog: dict, design: object) -> tuple[Spec | None, list[dict]]:
                 continue
             mm = _plate(faces[face], low, high)
             if mm is None:
-                reject(path, f"must be a whole number of mm from {low} to {high}")
+                reject(path, f"must be a whole number of mm from {low} to {high}"
+                             + (f" on the {hull_id} hull" if high < arm["max"] else ""))
             else:
                 chosen[part][face] = mm
     if rejs:
         return None, rejs
 
-    open_turret = bool(turret["open"])
     plates = {"hull": {}, "turret": {}}
     for face in FACES:
         if fixed:
@@ -269,7 +317,7 @@ def make_spec(catalog: dict, design: object) -> tuple[Spec | None, list[dict]]:
             thin = fixed and face != "front"
             plates["turret"][face] = 0 if thin else chosen["turret"].get(face, low)
         else:
-            plates["turret"][face] = 0 if open_turret else roof
+            plates["turret"][face] = 0 if fixed or (turret["open"] and face == "top") else roof
 
     density = arm["density"]
     armour_kg = (_box_mass(hull, hull["slope"], plates["hull"], density)
@@ -294,7 +342,7 @@ def make_spec(catalog: dict, design: object) -> tuple[Spec | None, list[dict]]:
     if mass > hull["max_mass"]:
         return None, [{"path": "armour", "reason": (
             f"the machine weighs {mass / 1000:.1f} t but the {hull_id} hull carries at most "
-            f"{hull['max_mass'] / 1000:.0f} t; use thinner armour or lighter parts")}]
+            f"{hull['max_mass'] / 1000:g} t; use thinner armour or lighter parts")}]
 
     l, w, h = hull["length"], hull["width"], hull["height"]
     k = mass / 12.0

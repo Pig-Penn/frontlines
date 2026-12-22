@@ -11,9 +11,10 @@ from __future__ import annotations
 from math import isfinite
 
 from .model import FIGHTING, Arena, World
-from .parts import few, load_catalog
+from .parts import (few, fitting_engines, fitting_guns, fitting_tracks, fitting_turrets, load_catalog,
+                    thickest)
 
-ACTIONS = ("move", "attack", "hold", "cover", "retreat")
+ACTIONS = ("move", "attack", "hold", "cover", "retreat", "scout")
 FIRE = ("free", "return", "hold")
 SPEED = ("full", "careful")
 MAX_ORDERS = 16
@@ -86,13 +87,14 @@ def _units(world: World, side: str, named: object, path: str, reject) -> list[st
 
 def _order(world: World, side: str, entry: dict, path: str, reject) -> dict | None:
     action = _word(entry.get("action"))
-    if action not in ACTIONS:
+    if action not in ACTIONS or action == "scout" and "scout" not in world.catalog:     # (an older battle)
         reject(f"{path}.action", f"must be one of: {', '.join(ACTIONS)}")
         return None
     order: dict = {"action": action}
     for key, allowed in (("fire", FIRE), ("speed", SPEED)):
         value = entry.get(key)
-        order[key] = allowed[0] if value is None else _word(value)
+        usual = "return" if key == "fire" and action == "scout" else allowed[0]     # it is there to look
+        order[key] = usual if value is None else _word(value)
         if key == "fire" and order[key] == "never":
             order[key] = "hold"
         if order[key] not in allowed:
@@ -120,8 +122,8 @@ def _order(world: World, side: str, entry: dict, path: str, reject) -> dict | No
         order["to"] = spot
         if isinstance(to, str):
             order["place"] = world.arena.place(to)["name"]
-    if action == "move" and "to" not in order:
-        reject(f"{path}.to", "a move needs \"to\": a place or [x, y]")
+    if action in ("move", "scout") and "to" not in order:
+        reject(f"{path}.to", f"a {action} needs \"to\": a place or [x, y]")
         return None
     if action == "attack" and "to" not in order and "target" not in order:
         reject(f"{path}.target", "an attack needs a \"target\" you know of, or a \"to\"")
@@ -168,23 +170,20 @@ def _place_or_point(places: list[str] | None) -> dict:
 def _fitted(catalog: dict, faces: dict) -> dict:
     """A design as one form for each hull and turret that go together, with only
     the engines and guns that fit."""
-    hulls, turrets, guns, engines = (catalog[key] for key in ("hulls", "turrets", "guns", "engines"))
-    plates, forms = _object(faces, list(faces)), []
-    for hid, hull in hulls.items():
-        for tid, turret in turrets.items():
-            if turret["open"] != hull["fixed"] or turret["ring"] > hull["max_ring"] and not hull["fixed"]:
-                continue
+    forms = []
+    for hid, hull in catalog["hulls"].items():
+        most = {face: {**rule, "maximum": thickest(catalog, hull)} for face, rule in faces.items()}
+        plates = _object(most, list(most))
+        for tid in fitting_turrets(catalog, hull):
             form: dict = {"name": {"type": "string", "minLength": 1, "maxLength": 24},
                           "hull": {"type": "string", "enum": [hid]}, "turret": {"type": "string", "enum": [tid]},
-                          "gun": {"type": "string", "enum": [g for g in guns
-                                                             if guns[g]["calibre"] <= turret["max_calibre"]]}}
+                          "gun": {"type": "string", "enum": fitting_guns(catalog, catalog["turrets"][tid])}}
             if hull["fixed"]:
                 shield = _object({"front": faces["front"]}, ["front"])
                 form["armour"] = _object({"turret": shield}, ["turret"])
             else:
-                form["engine"] = {"type": "string", "enum": [e for e in engines
-                                                             if engines[e]["size"] <= hull["max_engine"]]}
-                form["tracks"] = {"type": "string", "enum": list(catalog["tracks"])}
+                form["engine"] = {"type": "string", "enum": fitting_engines(catalog, hull)}
+                form["tracks"] = {"type": "string", "enum": fitting_tracks(catalog, hull)}
                 form["armour"] = _object({"hull": plates, "turret": plates}, ["hull", "turret"])
             forms.append(_object(form, list(form)))
     return {"anyOf": forms}

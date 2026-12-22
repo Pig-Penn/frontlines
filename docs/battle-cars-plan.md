@@ -1,7 +1,9 @@
 # Battle mode: cars and wheels
 
 Status: **approved** by the owner on 2026-12-21, with all nine defaults. Stage 1
-(the engine) is next, in its own session.
+(the engine) is built, reviewed and measured (2026-12-22; section 6). Stage 2
+(the look, and AI commanders) waits for the owner's go-ahead; section 7 is its
+handoff.
 
 The first addition after stages A to C ([battle-plan.md](battle-plan.md)). The
 owner chose cars before planes, infantry and larger battles. Formats and rules
@@ -114,3 +116,96 @@ cars on offer, to see whether models use them, scout and flank.
 
 Roads, trucks and half-tracks, machine guns, amphibious cars, towing guns,
 crews changing machines, and changing wheels in battle.
+
+## 6. Stage 1: findings (2026-12-22)
+
+None of the nine choices had to change. Final prices and tuning are in
+`battle.json`, the rules in [battle-contracts.md](battle-contracts.md).
+
+**Tanks are untouched.** 108 battles without cars, a third of them with random
+builds, are byte-identical to the code before this step.
+
+**Wheels behave** (tested in `tests/test_battle_cars.py`): a parked car stands
+still, never turns on the spot, slides when it bends too fast, pulls to the side of a
+lost wheel, and loses more speed in a wood than a tank. The scout car's outer front
+wheel draws a circle within 1 m of its 12 m, the armoured car's about 1.5 m wider
+than its 14.5 m, because its six wheels scrub.
+
+**Stuck machines.** No car in 504 battles with fixed forces, nor in 512 with random
+builds (each of those was played twice, so 256 different ones). Four heavy tanks of random
+designs, all with the 100 kW engine, got stuck in the second set. Before the fixes below it was three
+armoured cars in 504. Cars change gear about 0.6 times a minute and spend
+about a second in the minute turning in legs.
+
+**Balance**, everything led by `steady`, 24 battles a pairing, wins against:
+
+| Force | mediums | lights | heavies | all 72 |
+|---|---|---|---|---|
+| 8 armoured cars | 6 | 9 | 16 | 31 |
+| 8 armoured cars, open turret | 3 | 12 | 11 | 26 |
+| 8 scout cars, 37 mm | 2 | 12 | 7 | 21 |
+| 3 mediums, 1 armoured car, 1 scout car | 9 | 21 | 12 | 42 |
+| 3 mediums, 2 armoured cars | 9 | 22 | 13 | 44 |
+| 2 mediums, 4 armoured cars | 9 | 21 | 18 | 48 |
+| 1 heavy, 4 armoured cars | 5 | 10 | 11 | 26 |
+| *4 mediums, for comparison* | - | 21 | 12 | - |
+
+- Cars alone win 36%, and 15% against mediums, the best tanks. Eight
+  armoured cars still beat two heavies, as eight light tanks do (17 of 24).
+- Mediums with cars do as well as mediums against the other tanks (35, 33 and 39
+  of 48 against 33) and somewhat worse head to head (27 of 72).
+- The armoured car first cost 24 for its hull, and cars alone won half their
+  battles. It now costs 34.
+
+**Scouting pays, but not against everyone.** The `raider` force, 480 battles each
+on seeds not used for tuning, with its `scout` orders kept or turned into another:
+
+| | wins | v hunter | v ambusher | v steady | scouts lost (of 2) |
+|---|---|---|---|---|---|
+| `scout` | 45.0% | 93 | 57 | 66 | 1.15, at 111 s |
+| `move` | 36.5% | 48 | 65 | 62 | 1.88, at 42 s |
+| `attack` | 37.9% | 54 | 66 | 62 | 1.89, at 43 s |
+
+The whole gain is against the hunter, who comes looking. Against the ambusher, who
+sits still, scouting is a little worse, though that may be chance.
+
+**What was wrong and is fixed:**
+
+- A driver followed a long arc to a far point, left the straight line its route had been
+  checked on, and drove into a house again and again. It now turns first, and
+  turns in legs when a wall is in the way.
+- The fresh review found six defects: a reversing car turned round in front of the
+  enemy at 350 m; an open turret's wall stopped a burst only by luck of
+  rounding; a car with a jammed turret drove up to enemies it could not
+  shoot; a lost wheel still stopped shells; `scout` crashed a battle saved
+  before cars; and the viewer failed on an impossible wheel event. It also named rules that no
+  test held. The rules that shape play now have tests.
+
+**Left as it is, for later:**
+
+- The same rounding fault lets some weak bursts past the **shield of a fixed gun** (110
+  of 200 in a test). Mending it changes battles without cars, so it was not done here.
+- The replay test failed on one raider mirror battle (seed 61): a car that blew up just
+  after it was lost from sight shows as a wreck the other side never saw. That code is older than
+  this step.
+- A scout car with both rear wheels gone may still drive, but does not get up a hill.
+- A braked machine creeps on side slopes steeper than any the arenas have.
+
+**The viewer already shows cars** properly: wheels that turn, steer and come off,
+the open turret with its crew, and wheels in the damage panel.
+
+## 7. Handoff to stage 2
+
+- **Viewer:** what is left is finish, not function: sloped plates to look at up
+  close, wheels that bounce on the ground, the hull shapes of the two cars.
+- **Briefing:** `briefing.py` was only made true for cars (parts, what fits,
+  `scout`, wheels, `backs_off`). It has no example of a car and gives no advice on using
+  one. `EXAMPLES` and `orders_rules` are the places.
+- **Schema:** `build_schema(fitted=True)` already offers only fitting tyres,
+  turrets, guns and plates.
+- **To measure with local models:** whether builds stay legal; how often cars are
+  bought, `scout` is ordered and a flank is hit, with cars on offer and
+  without. No model has yet played with cars.
+- **Worth a look:** scouting against an enemy who waits, where it gains nothing yet.
+- **To watch:** `runs/battle-cars-demo-1023` and `runs/battle-cars-demo-1026`
+  (raider against hunter, on the owner's PC only).

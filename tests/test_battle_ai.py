@@ -312,14 +312,14 @@ def test_fitted_designs_have_only_parts_that_go_together():
             design = {"name": "x", "hull": hull, "turret": turret, "gun": gun, "armour": {"turret": faces}}
             for engine in props["engine"]["enum"] if "engine" in props else [None]:
                 if engine is not None:
-                    design.update(engine=engine, tracks="standard")
+                    design.update(engine=engine, tracks=props["tracks"]["enum"][0])
                     design["armour"] = {"turret": faces, "hull": faces}
                 bad = check_force(CATALOG, ARENA, "a", build_of(1, design)).rejections
                 assert not [r for r in bad if not re.search("too heavy|weigh|budget|standard force|dropped",
                                                             r["reason"])], (design, bad)
     for hid, hull in CATALOG["hulls"].items():
         for tid, turret in CATALOG["turrets"].items():
-            good = turret["open"] if hull["fixed"] else not turret["open"] and turret["ring"] <= hull["max_ring"]
+            good = tid == "shield" if hull["fixed"] else tid != "shield" and turret["ring"] <= hull["max_ring"]
             assert ((hid, tid) in pairs) == good
 
 

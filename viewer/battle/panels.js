@@ -6,10 +6,10 @@ import { h, s, clear, num, plural, titleCase } from '../util.js';
 import { CREW, clock, lastAt } from './replay.js';
 
 export const RESULT = {
-  through: 'Went through', stopped: 'Stopped by the armour', ricochet: 'Bounced off', track: 'Hit the track',
+  through: 'Went through', stopped: 'Stopped by the armour', ricochet: 'Bounced off', track: 'Hit the track', wheel: 'Hit a wheel',
   barrel: 'Hit the barrel', blast: 'Burst outside',
 };
-const SHORT = { through: 'Penetrated', stopped: 'Stopped', ricochet: 'Bounced', track: 'Track hit', barrel: 'Barrel hit', blast: 'Blast' };
+const SHORT = { through: 'Penetrated', stopped: 'Stopped', ricochet: 'Bounced', track: 'Track hit', wheel: 'Wheel hit', barrel: 'Barrel hit', blast: 'Blast' };
 const PART = { track_l: 'left track', track_r: 'right track', ring: 'turret ring', ammo: 'ammunition', fuel: 'fuel tank' };
 const ENDS = {
   destroyed: 'the enemy has no machine left that can fight', hill: 'held the hill',
@@ -19,7 +19,8 @@ const DRAWS = {
   destroyed: 'neither side has a machine left that can fight', time: 'time ran out with the sides even',
   stalemate: 'nobody could move or fire, and the sides were even',
 };
-const partName = (p) => PART[p] || String(p);
+const partName = (p) => PART[p] || wheelName(p) || String(p);
+const wheelName = (p) => { const m = /^wheel_([lr])(\d+)$/.exec(p); return m ? `${m[1] === 'l' ? 'left' : 'right'} ${['front', 'second', 'third', 'fourth', 'fifth', 'sixth'][m[2] - 1] || `no. ${m[2]}`} wheel` : ''; };
 
 const COMPASS = ['east', 'north-east', 'north', 'north-west', 'west', 'south-west', 'south', 'south-east'];
 
@@ -33,16 +34,17 @@ export function whereabouts([x, y], places) {
 }
 
 /** An order in a few words. */
-export function orderText(order, places = [], falling = false) {
+export function orderText(order, places = [], falling = null) {
   const text = orderWords(order, places);
-  return falling ? `Falls back out of the fire (order stands: ${text})` : text;
+  if (!falling) return text;
+  return `${falling.type === 'backs_off' ? 'Backs out of sight' : 'Falls back out of the fire'} (order stands: ${text})`;
 }
 
 function orderWords(order, places) {
   if (!order) return 'Hold (no order yet)';
   const place = order.place || (Array.isArray(order.to) ? whereabouts(order.to, places) : '');
   const what = order.target || place;
-  const words = { attack: `Attack ${order.target || 'towards ' + (place || 'the enemy')}`, move: `Move to ${place}`, hold: 'Hold', cover: `Take cover${what ? ' near ' + what : ''}`, retreat: `Fall back${what ? ' to ' + what : ''}` };
+  const words = { attack: `Attack ${order.target || 'towards ' + (place || 'the enemy')}`, move: `Move to ${place}`, hold: 'Hold', cover: `Take cover${what ? ' near ' + what : ''}`, retreat: `Fall back${what ? ' to ' + what : ''}`, scout: `Scout ${place || 'ahead'}` };
   const extra = [order.fire === 'return' ? 'fire only when shot at' : order.fire === 'hold' ? 'hold fire' : '', order.speed === 'careful' ? 'careful' : ''];
   return [words[order.action] || String(order.action), ...extra].filter(Boolean).join(', ');
 }
@@ -71,14 +73,14 @@ export function story(replay, t, count, view = 'both') {
       const known = !one || u.side === view || sees(u.id, e.t), who = by && by !== u && name(by.id, e.t);
       const why = known && e.reason ? `: ${e.reason}` : '';
       out.push({ t: e.t, unit: u.id, side: by && who ? by.side : u.side, text: e.status === 'destroyed' ? `${u.id} blew up` : `${who ? `${who} knocked out ${u.id}` : `${u.id} is out`}${why}` });
-    } else if (e.type === 'hit' && u && (e.result === 'track' || e.result === 'ricochet') && sees(u.id, e.t)) {
+    } else if (e.type === 'hit' && u && (e.result === 'track' || e.result === 'wheel' || e.result === 'ricochet') && sees(u.id, e.t)) {
       const shooter = name(e.by, e.t);
-      out.push({ t: e.t, unit: u.id, side: by ? by.side : u.side, text: e.result === 'track' ? `${shooter || 'An enemy'} hit a track of ${u.id}` : `A shell from ${shooter || 'an unseen gun'} bounced off ${u.id}` });
+      out.push({ t: e.t, unit: u.id, side: by ? by.side : u.side, text: e.result === 'track' || e.result === 'wheel' ? `${shooter || 'An enemy'} hit a ${e.result} of ${u.id}` : `A shell from ${shooter || 'an unseen gun'} bounced off ${u.id}` });
     } else if (e.type === 'ram' && Array.isArray(e.units)) {
       const first = replay.units.get(e.units[0]);
       if (first && e.units.some((id) => sees(id, e.t))) out.push({ t: e.t, unit: first.id, side: first.side, text: `${e.units.filter((id) => id && sees(id, e.t)).join(' and ')} collided` });
-    } else if (e.type === 'falls_back' && u && sees(u.id, e.t)) {
-      out.push({ t: e.t, unit: u.id, side: u.side, text: `${u.id} falls back out of the fire` });
+    } else if ((e.type === 'falls_back' || e.type === 'backs_off') && u && sees(u.id, e.t)) {
+      out.push({ t: e.t, unit: u.id, side: u.side, text: e.type === 'backs_off' ? `${u.id} was noticed and backs out of sight` : `${u.id} falls back out of the fire` });
     } else if (e.type === 'hill') {
       out.push({ t: e.t, unit: null, side: e.side, text: e.side ? `${replay.sides[e.side].name} took the hill` : 'The hill is nobody’s' });
     }
@@ -190,7 +192,7 @@ export class SidePanel {
       const word = c.status !== 'fighting' ? titleCase(c.status) : c.fire !== null ? 'On fire' : broken ? 'Damaged' : Object.values(c.crew).some((v) => v !== 'ok') ? 'Hurt' : 'Ready';
       item.hidden = false; put(name, design);
       put(state, word); state.dataset.is = word;
-      put(order, c.status === 'fighting' ? orderText(last && last.order, replay.places, !!replay.falling(id, t)) : c.reason);
+      put(order, c.status === 'fighting' ? orderText(last && last.order, replay.places, replay.falling(id, t)) : c.reason);
       row.classList.toggle('out', c.status !== 'fighting');
       row.classList.toggle('on', id === selected);
     }
@@ -231,11 +233,11 @@ export class UnitPanel {
     if (!this.id) return;
     const { replay, id } = this, u = replay.units.get(id), c = replay.condition(id, t), hits = lastAt(u.hits, t) + 1, order = replay.order(id, t);
     if (!replay.open(view, u.side, t)) return this._scout(u, t, following, view);
-    const fall = replay.falling(id, t), key = [id, u.states.indexOf(c), hits, order && order.round, following, !!fall, view].join();
+    const fall = replay.falling(id, t), key = [id, u.states.indexOf(c), hits, order && order.round, following, fall && fall.type, view].join();
     if (key !== this.key) {
       this.key = key;
       const open = [...this.root.querySelectorAll('details')].map((d) => d.open);
-      this._build(u, c, u.hits.slice(0, hits), order, following, t, !!fall, view);
+      this._build(u, c, u.hits.slice(0, hits), order, following, t, fall, view);
       this.root.querySelectorAll('details').forEach((d, i) => { if (open.length > i) d.open = open[i]; });
     }
     const pose = replay.pose(id, t);
@@ -287,7 +289,7 @@ export class UnitPanel {
 
   _hit(e, n, view) {
     const where = e.box === 'hull' || e.box === 'turret' ? `${e.box}, ${e.face}` : partName(e.box);
-    const plain = e.result === 'track' || e.result === 'barrel';
+    const plain = ['track', 'wheel', 'barrel'].includes(e.result);
     return h('li', { value: n, class: e.result }, h('button', { type: 'button', title: 'Watch this hit', onclick: () => this.actions.jump(e.t - 1.5) },
       h('b', null, RESULT[e.result] || String(e.result)), h('span', null, `${clock(e.t)} from ${this.replay.shooter(view, e) || 'an unseen gun'}: ${where}`),
       plain ? null : h('small', null, `${num(e.armour, 0)} mm at ${num(e.angle, 0)}° stands for ${num(e.effective, 0)} mm; the shell goes through ${num(e.pen, 0)}`)));
@@ -307,7 +309,7 @@ export class UnitPanel {
     });
     this.turret = s('g', { class: c.turretOff ? 'gone' : '' },
       box(turret.length / 2 + spec.gun.length / 2, 0, spec.gun.length, Math.max(0.12, spec.gun.calibre / 1000 * 1.8), { class: `cp barrel ${c.parts.barrel}` }),
-      turret.open ? box(turret.length / 2, 0, 0.1, turret.width, { class: 'shell' }) : box(0, 0, turret.length, turret.width, { class: 'shell', rx: 0.3 }),
+      hull.fixed ? box(turret.length / 2, 0, 0.1, turret.width, { class: 'shell' }) : box(0, 0, turret.length, turret.width, { class: 'shell', rx: 0.3 }),
       inside(turret.inside, [turret.length / 2, turret.width / 2], true), inside(turret.inside, [turret.length / 2, turret.width / 2], false));
     const arrows = hits.slice(-6).map((e, i) => {
       const shell = this.replay.shells.get(e.shell), p = this.replay.toHull(u.id, e.t, e.pos), v = shell ? shell.vel : [0, 0, 0], size = Math.hypot(...v) || 1;
@@ -317,18 +319,19 @@ export class UnitPanel {
         s('text', { x: -(py + dy * far * 1.25), y: -(px + dx * far * 1.25) + 0.12 }, n));
     });
     return s('svg', { class: 'xray', viewBox: `${-wide} ${-reach} ${wide * 2} ${reach + back}`, role: 'img', 'aria-label': 'The machine from above with its parts and hits' },
-      [1, -1].map((k) => (spec.tracks ? box(0, k * (W + tw) / 2, L, tw, { class: `cp track ${c.parts[k > 0 ? 'track_l' : 'track_r']}` }) : null)),
+      [1, -1].map((k) => (!spec.tracks ? null : hull.axles && hull.axles.length ? hull.axles.map((x, i) => box(x, k * (W + tw) / 2, hull.wheel * 2, tw, { class: `cp track ${c.parts[`wheel_${k > 0 ? 'l' : 'r'}${i + 1}`]}`, rx: 0.1 }))
+        : box(0, k * (W + tw) / 2, L, tw, { class: `cp track ${c.parts[k > 0 ? 'track_l' : 'track_r']}` }))),
       box(0, 0, L, W, { class: 'shell', rx: 0.12 }), inside(hull.inside, [L / 2, W / 2], false), this.turret, arrows);
   }
 
   _design(u) {
     const { spec } = u, a = spec.armour, deg = (r) => `${Math.round(r * 180 / Math.PI)}°`, row = (k, v) => [h('dt', null, k), h('dd', null, v)];
     const plates = (box) => ['front', 'side', 'rear'].map((f) => h('td', null, `${a[box][f]}`, h('small', null, ` ${deg(spec[box].slope[f])}`)));
-    return h('div', null, h('dl', null, row('Hull', spec.hull.name), spec.engine ? row('Engine', spec.engine.name) : null, spec.tracks ? row('Tracks', spec.tracks.name) : null,
+    return h('div', null, h('dl', null, row('Hull', spec.hull.name), spec.engine ? row('Engine', spec.engine.name) : null, spec.tracks ? row(spec.tracks.tyre ? 'Tyres' : 'Tracks', spec.tracks.name) : null,
       row('Turret', spec.turret.name), row('Gun', spec.gun.name), row('Goes through', `${spec.gun.pen} mm close by`), row('Reload', `${spec.gun.reload} s`),
       row('Weight', `${num(spec.mass / 1000, 1)} t`), spec.engine ? row('Power', `${num(spec.engine.power / spec.mass, 1)} kW a tonne`) : null, row('Cost', `${spec.cost}`)),
     h('table', null, h('thead', null, h('tr', null, h('th', null, 'Armour, mm'), h('th', null, 'Front'), h('th', null, 'Side'), h('th', null, 'Rear'))),
-      h('tbody', null, spec.hull.fixed ? null : h('tr', null, h('th', null, 'Hull'), plates('hull')), h('tr', null, h('th', null, spec.turret.open ? 'Shield' : 'Turret'), plates('turret')))));
+      h('tbody', null, spec.hull.fixed ? null : h('tr', null, h('th', null, 'Hull'), plates('hull')), h('tr', null, h('th', null, spec.hull.fixed ? 'Shield' : 'Turret'), plates('turret')))));
   }
 }
 
