@@ -766,7 +766,9 @@ squads. A model may meet squads of a scripted enemy; its briefing then calls the
   crest, seen from the threat. In the open men lie down.
 - **Nerves.** `Squad.stress` rises with fire that strikes at or beside it (12.5) and falls by
   itself. At `squads.nerves.pin` the squad is `pinned`: men lie, crawl to cover near by or stay, and
-  shoot less. It is free again below `squads.nerves.free`. From full it takes 10 to 20 seconds.
+  shoot less. It is free again below `squads.nerves.free`. From full it takes 10 to 20 seconds once the fire
+  stops. If it goes on for `squads.nerves.crawl_s`, men without good cover crawl off to where it does not reach,
+  if there is such a place near. Fire that only passes over men who lie behind a crest hardly frightens them.
 - With fewer than `squads.fewest` men up, or with half its men down while pinned, a squad
   gives up: status `abandoned`. It then does nothing, sees nothing and counts for nothing.
 
@@ -829,8 +831,9 @@ The six of section 7.1, for squads as follows. `speed: careful` is a walk.
   `squads.away.hide_s` and goes on with its order; at most once every `squads.away.again_s`.
 - Sent to a wood by name, it takes the edge that looks towards the threat.
 - **Machines and squads.** A machine sent to `attack` a squad stops at machine gun range with a free line
-  and does not drive into the wood. If it has fired for 15 s and they still lie there, or a crest is in the way,
-  it goes closer, once for the first reason and at most twice in all. Scouts treat squads that notice them like other enemies.
+  and does not drive into the wood. If it has stood and fired for `chase.tires_s`
+  and they still lie there, a crest is in the way, or it does not see them where they were last known, it goes
+  closer, at most three times and to no less than 25 m; only then does it go in among the trees. Scouts treat squads that notice them like other enemies.
 - **Scripted commanders.** `combined` brings three tanks and four rifle squads: the squads go for the guns, the
   tanks wait behind the hill until those are busy, or 90 s. The other four send tanks at squads on the hill or
   near their guns, at most half of them while they know of machines, and one to search when an unseen squad

@@ -75,10 +75,11 @@ def new_order(squad: Squad, order: dict) -> None:
 def think(world: World, rng) -> list[dict]:
     """Every squad looks at its orders and its surroundings, and its men move."""
     events: list[dict] = []
-    beat = world.tick // 6
-    for k, squad in enumerate(world.squads.values()):
-        if squad.status == FIGHTING:
-            _Leader(world, squad, rng, events).work(beat, k)
+    beat, turn = world.tick // 6, {"a": 0, "b": 0}
+    for squad in world.squads.values():
+        if squad.status == FIGHTING:                        # the first of both sides at the same time
+            _Leader(world, squad, rng, events).work(beat, turn[squad.side])
+        turn[squad.side] += 1
     return events
 
 
@@ -122,11 +123,11 @@ def eye(world: World, squad: Squad) -> list[float]:
 
 def points(world: World, squad: Squad) -> list[list[float]]:
     """What there is to see of it: up to three of its men, the first, the last and one
-    between them."""
-    men, body = squad.up(), world.catalog["squads"]["sight"]["body"]
+    between them; of one with nobody up, where they lie."""
+    men, body = squad.up() or squad.men, world.catalog["squads"]["sight"]["body"]
     if len(men) > 3:
         men = [men[0], men[len(men) // 2], men[-1]]
-    return [[man.x, man.y, world.arena.height(man.x, man.y) + body[man.pose]] for man in men]
+    return [[man.x, man.y, world.arena.height(man.x, man.y) + body.get(man.pose, body["lie"])] for man in men]
 
 
 def shown(world: World, squad: Squad) -> float:
@@ -369,6 +370,7 @@ class _Leader:
             return
         if not squad.pinned and squad.stress >= rule["pin"]:
             squad.pinned = True
+            self.mind["pinned"] = self.t
             self.tell("pinned", state="on")
             self.events += settle(self.world, squad, squad.hit_by)
             if squad.status == FIGHTING:
@@ -376,11 +378,30 @@ class _Leader:
         squad.stress -= squad.stress * THINK_S / rule["calm_s"]
         if squad.pinned and squad.stress < rule["free"]:
             squad.pinned = False
+            self.mind.pop("pinned", None)
             self.tell("pinned", state="off")
             if "go" in self.mind:                           # it was not stuck, only lying low
                 self.mind["go"]["mark"] = [NEVER, self.t]
+        elif squad.pinned and self.t - self.mind.get("pinned", self.t) > rule["crawl_s"]:
+            self.mind["pinned"] = self.t
+            self.crawl_off()
         if squad.stress < 0.01:
             squad.stress = 0.0
+
+    def crawl_off(self) -> None:
+        """The fire does not stop: all of them crawl to where it does not reach, if there is
+        such a place near enough and most have no good cover where they are."""
+        squad, men = self.squad, self.squad.up()
+        if squad.hit_from is None or 2 * len([man for man in men if man.mind.get("snug")]) > len(men):
+            return
+        threat = self.towards(squad.hit_from)
+        x, y = self.hideaway(*self.mid, [threat])
+        dx, dy = x - self.mid[0], y - self.mid[1]
+        if length2(dx, dy) < 3 or not self.hidden(x, y, [threat]):
+            return
+        for man in men:
+            to = _free(self.world, self.solid, man.x + dx, man.y + dy)
+            man.mind.update(to=list(to), snug=cover(self.world, *to, threat) >= self.rule["cover"]["snug"])
 
     def duck(self) -> None:
         """Pinned: every man stays where he is, or crawls to better cover a few metres

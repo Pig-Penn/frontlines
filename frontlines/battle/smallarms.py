@@ -220,16 +220,17 @@ class _Fire:
         """Every man is hit by chance: by how he stands and what he has before him."""
         world, squad, rule = self.world, self.foe, self.rule["harm"]
         at, (hits, scares) = self.middle(), self.total()
-        body, up, bare, struck = world.catalog["squads"]["sight"]["body"], squad.up(), 0.0, []
+        body, up, bare, near, struck = world.catalog["squads"]["sight"]["body"], squad.up(), 0.0, 0.0, []
         for i, man in enumerate(squad.men):
             if man.state == "down":
                 continue
             open_ = _open(world, at, man, body) * rule["pose"][man.pose]
             bare += open_ / len(up)
+            near += (1.0 if open_ > 0 else rule["past"]) / len(up)      # or it only passes over him
             roll, bad = rng.random(), rng.random()
             if roll < rule["each"] * hits * open_:
                 struck.append((i, bad < rule["down"]))
-        fright = scares * rule["fright"] * (rule["least"] + (1 - rule["least"]) * bare) + rule["loss"] * len(struck)
+        fright = scares * rule["fright"] * (rule["least"] * near + (1 - rule["least"]) * bare) + rule["loss"] * len(struck)
         x, y, z = foot.middle(world, squad)
         foot.strain(world, squad, fright, unit([at[0] - x, at[1] - y, at[2] - z]), self.by)
         for i, down in struck:

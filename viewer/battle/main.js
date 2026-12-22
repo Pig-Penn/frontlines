@@ -387,7 +387,7 @@ class Battle {
     if (hill.side) {
       $('hillbox').style.setProperty('--nc', this.colors[hill.side]);
       $('hillbox').classList.toggle('stopped', !!hill.stopped);
-      put($('hillbox'), hill.stopped ? `${replay.sides[hill.side].name}'s hill clock is stopped at ${Math.floor(hill.clock)} of ${need} s by ${hill.stopped}`
+      put($('hillbox'), hill.stopped ? `${replay.sides[hill.side].name}'s hill clock is stopped at ${Math.floor(hill.clock)} of ${need} s by ${replay.shown(this.view, hill.stopped, t) ? hill.stopped : 'an unseen squad'}`
         : `${replay.sides[hill.side].name} holds the hill ${Math.floor(hill.clock)} of ${need} s`);
     }
     $('outcome').hidden = !over;

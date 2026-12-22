@@ -128,21 +128,21 @@ _SQUAD_NUMBERS = {
     "move": ("walk", "jog", "run", "crawl", "hurt", "apart"),
     "move.route": ("steep", "slope", "lean", "wood", "open"),
     "sight": ("size", "upright"),
-    "nerves": ("pin", "free", "most", "calm_s"),
+    "nerves": ("pin", "free", "most", "calm_s", "crawl_s"),
     "attack": ("near", "far", "past", "side", "in_wood", "meet"),
     "post": ("reach", "turn"),
 }
 _ARMS_NUMBERS = {
     "rifle": ("good", "reach", "weight"), "mg": ("good", "reach", "weight"),
     "turret_mg": ("good", "reach", "weight", "react_s", "moving", "lines_up"),
-    "harm": ("each", "down", "close", "hurt", "pinned", "crew", "walls", "fright", "least", "loss"),
+    "harm": ("each", "down", "close", "hurt", "pinned", "crew", "walls", "fright", "least", "past", "loss"),
     "harm.pose": ("stand", "run", "kneel", "lie"),
     "worth": ("gun", "open", "squad", "front"),
     "": ("keep_s", "opens"),
     "duck": ("s", "pace", "sight", "odds"),
     "burst": ("reach", "lying", "odds", "down", "trees", "shakes", "fright"),
     "he": ("blast", "cover", "keep", "keep_fixed", "nearest", "off", "care", "swap_s"),
-    "chase": ("stop", "near", "wood", "worth_shell", "pause_s", "again_s"),
+    "chase": ("stop", "near", "wood", "worth_shell", "pause_s", "again_s", "tires_s"),
 }
 
 

@@ -1,5 +1,6 @@
 """Infantry in battle mode (docs/battle-contracts.md section 12)."""
 
+import copy
 import hashlib
 import importlib.util
 import json
@@ -263,6 +264,36 @@ def test_pinned_men_lie_and_recover(much):
     assert math.hypot(squad.at()[0] - 500, squad.at()[1] - 500) < 25     # and on it goes
 
 
+def test_pinned_men_crawl_to_cover_near_by():
+    world = make_world([(MEN, 500, 500, 0.0)], [(TANK, 900, 500, 3.14)], field(houses=[(512, 500)]))
+    squad = world.squads["a1"]
+    for i, man in enumerate(squad.men):                             # beside the house, not behind it
+        man.x, man.y = 498.0 + i % 2, 505.0 + 1.5 * i
+    threat, before = [900.0, 500.0, 2.0], [(man.x, man.y) for man in squad.men]
+    bare = [foot.cover(world, x, y, threat) for x, y in before]
+    foot.strain(world, squad, 1.5, (1.0, 0.0, 0.0), "b1")
+    run(world, 12)
+    now = [foot.cover(world, man.x, man.y, threat) for man in squad.men]
+    assert squad.pinned and sum(now) > sum(bare) and all(n >= b - 0.01 for n, b in zip(now, bare))
+    assert all(math.hypot(man.x - x, man.y - y) < 8 for man, (x, y) in zip(squad.men, before))
+
+
+def test_men_whom_the_fire_keeps_down_crawl_out_of_it():
+    arena = field()
+    for row in arena.heights[65:75]:                                # a bank 496 m from the edge, that begins 20 m beside them
+        row[62] = 6.0
+    world = make_world([(MEN, 508, 500, math.pi)], [(TANK, 200, 500, 0.0)], arena)
+    squad, from_ = world.squads["a1"], [-1.0, 0.0, 0.0]
+    leader = foot._Leader(world, squad, None, [])
+    assert not leader.hidden(*squad.at(), [leader.towards(from_)])
+    for _ in range(90):
+        foot.strain(world, squad, 1.5, from_, "b1")
+        run(world, 1)
+        assert squad.pinned and all(man.pose == "lie" for man in squad.men)
+    leader = foot._Leader(world, squad, None, [])
+    assert leader.hidden(*squad.at(), [leader.towards(from_)])
+
+
 def test_a_squad_that_is_hit_and_sees_nobody_falls_back_out_of_sight():
     world = make_world([(MEN, 300, 500, 0.0)], [(TANK, 900, 500, 3.14)], field(houses=[(240, 505)], woods=[(330, 420, 40)]))
     squad = world.squads["a1"]
@@ -416,8 +447,13 @@ def test_a_squad_on_the_hill_stops_the_clock_and_never_runs_one():
     for _ in range(70):
         assert second() == [] and sim._outcome(world, 1) is None
     assert world.hill == {"side": "a", "clock": 6.0, "stopped": "b1"}
+    other = copy.deepcopy(squad)                                    # another comes: the first keeps the name
+    other.id = "b0"
+    world.squads = {"b0": other, **world.squads}
+    assert second() == [] and world.hill["stopped"] == "b1"
+    del world.squads["b0"]
     squad.pinned = True
-    assert second() == [{"type": "hill", "t": 78.0, "side": "a", "clock": 6.0}]
+    assert second() == [{"type": "hill", "t": 79.0, "side": "a", "clock": 6.0}]
     second()
     assert world.hill == {"side": "a", "clock": 7.0}
     world.machines["a1"].pos[0] = 100.0

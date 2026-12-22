@@ -272,16 +272,21 @@ def test_a_real_battle(tmp_path):
     assert {m["status"] for m in first["state"]["machines"]} <= {FIGHTING, "abandoned", "destroyed"}
 
 
-def test_the_same_on_every_machine(tmp_path):
+@pytest.mark.parametrize("styles, fingerprint", [
+    (("hunter", "steady"), "404f01ee21386e366d9f7eeb650995f3f224d3f7626e8947bfcac56d9640dc2e"),
+    (("combined", "ambusher"), "a08563458146fc83029fa2118dd22561fd620de6abb0e0134c8f81ec1d750a6b"),                        # rifle squads against guns
+])
+def test_the_same_on_every_machine(tmp_path, styles, fingerprint):
     """The fingerprint of a whole battle. CI plays it on Windows and Linux and on
     two versions of Python. A change to the rules or to battle.json changes it:
     then put the new one here. If only one platform disagrees, that is a bug."""
-    manifest = runner.run_battle(tmp_path, "x", 42, SPECS)
+    specs = {side: {"kind": "scripted", "strategy": style} for side, style in zip("ab", styles)}
+    manifest = runner.run_battle(tmp_path, "x", 42, specs)
     run, digest = tmp_path / "x", hashlib.sha256()
     for path in ["arena.json", "forces.json"] + [f"rounds/round_{n + 1:04d}.json"
                                                  for n in range(manifest["latest_turn"])]:
         digest.update((run / path).read_bytes())
-    assert digest.hexdigest() == "404f01ee21386e366d9f7eeb650995f3f224d3f7626e8947bfcac56d9640dc2e"
+    assert digest.hexdigest() == fingerprint
 
 
 def test_a_build_no_file_can_hold(tmp_path, monkeypatch):

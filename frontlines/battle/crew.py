@@ -29,7 +29,8 @@ And only in battles with infantry:
   ``since`` when he is on it, ``on``: how well the machine gun is firing at it, 0 if not;
 - ``swapped``: when it last wanted HE for men; ``paused``: for which squad it stopped on
   its way somewhere, and when; ``nearer``: how often it went closer to a squad it was sent
-  at because the ground was in the way or its fire did too little; ``duck``: until when
+  at because it did not see them, the ground was in the way or its fire did too little,
+  ``stood``: since when it stands and fires at that one; ``duck``: until when
   small arms fire keeps heads down.
 
 ``mind["still"]`` belongs to the physics.
@@ -70,7 +71,7 @@ def new_order(m: Machine, order: dict) -> None:
     if m.order == order and nav is not None and not nav.get("stuck"):
         return
     m.order = order
-    for note in ("nav", "mark", "halt", "go", "turning", "away", "scout", "nearer"):
+    for note in ("nav", "mark", "halt", "go", "turning", "away", "scout", "nearer", "stood"):
         m.mind.pop(note, None)
 
 
@@ -521,7 +522,8 @@ class _Crew:
             return
         if m.aim < 1 and spread * far > least * self.gunnery["sure" if self.speed < 0.5 else "wild"]:
             return                                      # worth waiting for a steadier gun
-        if not self.free(at, foe, aim["part"], kind):
+        if not self.free(at, foe, aim["part"], kind) or (kind == "he" and self.world.squads and self.own_men_near(
+                spot, self.spec.gun["he"]["blast"] * self.world.catalog["small_arms"]["burst"]["reach"])):
             aim["clear"] = False
             m.mind["blocked"] = [foe.id, self.t + self.rule["blocked_s"]]
             return
@@ -709,13 +711,23 @@ class _Crew:
         uid, done = m.order.get("target"), m.mind.get("nav", {}).get("done")
         if uid in self.world.squads and self.known.get(uid, {}).get("status") == FIGHTING:
             nav = m.mind.get("nav", {})                     # where it may drive to: not up to them
-            if nav.get("stuck") or done and not self.known[uid]["seen"]:
-                return None
             men, closer = m.mind.get("men"), m.mind.get("nearer", 0)
-            if men is not None and closer < 2 and not self.spec.turret["open"]:
-                # there, and a crest is in the way (even if another squad can be shot at), or,
-                # but only once, it has fired at them for long and they still lie there
-                if closer < 1 and self.t - men["since"] > 15.0 if men["at"] == uid and men["clear"] else done:
+            if nav.get("stuck"):
+                return None
+            if done and not self.known[uid]["seen"]:        # they lie still in there: go and look
+                if closer >= 3 or self.spec.turret["open"]:
+                    return None
+                m.mind["nearer"] = closer + 1
+                return uid
+            if men is not None and closer < 3 and not self.spec.turret["open"]:
+                # there, and a crest is in the way (even if another squad can be shot at), or it
+                # has stood and fired at them for long and they still lie there
+                chase, tired = self.world.catalog["small_arms"]["chase"], done
+                if men["at"] == uid and men["clear"]:
+                    stands = done or closer == 0 and men["far"] < chase["stop"]
+                    tired = stands and self.t - m.mind.setdefault("stood", self.t) > chase["tires_s"]
+                if tired:
+                    m.mind.pop("stood", None)
                     m.mind["nearer"] = closer + 1
                     return uid
             x, y = self.stand_off(uid)
@@ -788,7 +800,7 @@ class _Crew:
         while out < far and any(length2(x + dx * out - w["x"], y + dy * out - w["y"]) < w["r"] + wide
                                 for w in self.world.arena.woods):
             out += 8.0
-        out = max(10.0, min(out, far) - 15 * self.m.mind.get("nearer", 0))
+        out = max(25.0, min(out, far) - 15 * self.m.mind.get("nearer", 0))
         return [x + dx * out, y + dy * out]
 
     def halt_for_men(self, men: dict) -> bool:

@@ -14,7 +14,10 @@ battle. The arms:
 - ``machines``: the same tanks, and one more in place of the squads; the tanks wait as in ``combined``;
 - ``machines_now``: the same four tanks, which wait for nobody;
 - ``still``: as ``combined``, but the squads hold where they start;
-- ``squads``: nothing but squads, all told to attack.
+- ``squads``: nothing but squads, all told to attack;
+- ``machines_late``: as ``machines``, but they wait twice as long, which suits them best (part 1e).
+
+The last two are only told, they decide nothing.
 
 Seeds 30001 to 30240 are for the test alone, 20001 to 20999 for tuning.
 """
@@ -35,12 +38,13 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from frontlines.battle import runner  # noqa: E402
+from frontlines.battle import commanders as styles, runner  # noqa: E402
 from frontlines.battle.commanders import DESIGNS, STYLES, ScriptedCommander  # noqa: E402
 from frontlines.battle.model import FIGHTING  # noqa: E402
 from frontlines.storage import read_json  # noqa: E402
 
 ARMS = ("combined", "machines", "machines_now", "still")
+EXTRA = ("squads", "machines_late")
 MORE = 1.96                 # standard errors in a 95% range
 
 
@@ -69,7 +73,12 @@ class Arm:
             foes = sorted(((e["pos"], uid) for uid, e in view.known.items() if e["status"] == FIGHTING))
             order = {"target": foes[0][1]} if foes else {"to": "hill"}
             return {"plan": "", "orders": [{"units": "all", "action": "attack", **order}]}
-        raw = self.staff.command(view)
+        usual = styles.LATEST
+        styles.LATEST = 7 if self.arm == "machines_late" else usual
+        try:
+            raw = self.staff.command(view)
+        finally:
+            styles.LATEST = usual
         if self.arm == "still":
             foot = [s.id for s in view.squads]
             raw["orders"] = [{**order, "units": [u for u in order["units"] if u not in foot]} for order in raw["orders"]]
@@ -80,11 +89,11 @@ class Arm:
 def play(job: dict) -> dict:
     """One battle, as a line of numbers. The side that is looked at is ``side``."""
     side, foe = job["side"], "b" if job["side"] == "a" else "a"
-    specs = {side: {"kind": "scripted", "strategy": "combined" if job["arm"] in (*ARMS, "squads") else job["arm"]},
+    specs = {side: {"kind": "scripted", "strategy": "combined" if job["arm"] in (*ARMS, *EXTRA) else job["arm"]},
              foe: {"kind": "scripted", "strategy": job["foe"]}}
     with tempfile.TemporaryDirectory() as folder:
         commanders = runner.make_commanders(specs)
-        if job["arm"] in (*ARMS, "squads"):
+        if job["arm"] in (*ARMS, *EXTRA):
             commanders[side] = Arm(job["arm"])
         began = time.perf_counter()
         run = runner.create_battle(Path(folder), "x", job["seed"], specs, commanders)
@@ -175,9 +184,9 @@ def spread(values: list[float]) -> tuple[float, float]:
 
 def table(rows: list[dict]) -> str:
     out = []
-    for foe in sorted({r["foe"] for r in rows if r["arm"] in (*ARMS, "squads")}):
+    for foe in sorted({r["foe"] for r in rows if r["arm"] in (*ARMS, *EXTRA)}):
         arms = {arm: {(r["seed"], r["side"]): r for r in rows if r["arm"] == arm and r["foe"] == foe}
-                for arm in (*ARMS, "squads")}
+                for arm in (*ARMS, *EXTRA)}
         out += [f"\nagainst {foe}", f"{'':14}{'n':>5}{'wins':>8}{'to guns':>9}{'tanks':>7}{'guns out':>9}{'by sqds':>8}"
                 f"{'ducked':>8}{'found':>7}{'clock':>7}{'sq lost':>8}{'men':>6}{'time':>6}{'by time':>8}{'s/min':>7}{'kB/min':>8}"]
         for arm, held in arms.items():

@@ -92,9 +92,10 @@ export function story(replay, t, count, view = 'both') {
       out.push({ t: e.t, unit: u.id, side: u.side, text: e.type === 'backs_off' ? `${u.id} was noticed and backs out of sight` : `${u.id} falls back out of the fire` });
     } else if (e.type === 'hill') {
       const was = replay.hill[Math.max(0, lastAt(replay.hill, e.t) - 1)], same = !!e.side && was.side === e.side && e.t > was.t;       // the same holder, with the clock stopped or running on
-      const word = !e.side ? 'The hill is nobody’s' : same && e.stopped ? `${e.stopped} stops the hill clock of ${replay.sides[e.side].name} at ${Math.floor(e.clock || 0)} s`
+      const who = name(e.stopped, e.t);
+      const word = !e.side ? 'The hill is nobody’s' : same && e.stopped ? `${who || 'An unseen squad'} stops the hill clock of ${replay.sides[e.side].name} at ${Math.floor(e.clock || 0)} s`
         : same ? `The hill clock of ${replay.sides[e.side].name} runs on` : `${replay.sides[e.side].name} took the hill`;
-      out.push({ t: e.t, unit: same && e.stopped && replay.squads.has(e.stopped) ? e.stopped : null, side: e.side, text: word });
+      out.push({ t: e.t, unit: same && who && replay.squads.has(who) ? who : null, side: e.side, text: word });
     }
   }
   return out;

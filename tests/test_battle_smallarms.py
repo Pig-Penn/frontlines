@@ -23,7 +23,7 @@ FACES = {"front": 0.0, "side": math.pi / 2, "rear": math.pi}
 def catalog(seconds=60, far=False):
     """Rounds of any length, and if ``far`` squads that are seen from a long way off."""
     cat = copy.deepcopy(CATALOG)
-    cat["end"]["round_s"], cat["end"]["quiet_s"] = seconds, 1e9
+    cat["end"].update(round_s=seconds, quiet_s=1e9, rounds=1000)
     if far:
         cat["squads"]["sight"]["size"] = 2.0
     return cat
@@ -224,6 +224,36 @@ def test_nobody_shoots_through_a_hill_or_his_own_men():
     assert of(shoot(world, 1), "burst", unit="a1")
 
 
+def test_neither_side_shoots_first():
+    """Two squads that beat each other in the same second both strike."""
+    cat = catalog(far=True)
+    cat["small_arms"]["harm"].update(each=1000.0, down=1.0)
+    world = make_world([(MEN, 450, 500, 0.0)], [(MEN, 550, 500, math.pi)], catalog=cat)
+    order(world, "a1", "hold")
+    order(world, "b1", "hold")
+    events = shoot(world, 2)
+    assert {e["unit"] for e in of(events, "burst")} == {"a1", "b1"}
+    assert [world.squads[uid].status for uid in ("a1", "b1")] == [ABANDONED, ABANDONED]
+
+
+def test_fire_that_passes_over_men_does_not_keep_them_down():
+    fright = {}
+    for ridge in (False, True):
+        world = tank_and_men(200, he=False)
+        squad = world.squads["b1"]
+        for man in squad.men:
+            man.pose = "lie"
+        fire = smallarms._Fire(world, "a1", "mg", "b1")
+        fire.guns.append(([500.0, 500.0, 2.0], 10.0, 10.0, [700.0, 500.0, 0.5]))
+        if ridge:
+            for row in world.arena.heights:
+                row[82] = row[83] = 9.0                             # 660 m from the edge
+        fire.on_squad(random.Random(1), [])
+        fright[ridge] = squad.stress
+    settles = CATALOG["squads"]["nerves"]["calm_s"] * fright[True]
+    assert 0 < settles < CATALOG["squads"]["nerves"]["free"] and fright[False] > 3 * fright[True]
+
+
 def test_a_squad_on_its_way_to_a_target_does_not_begin_from_afar():
     world = beside(GUN, 230, 0.0)
     squad = world.squads["a1"]
@@ -358,6 +388,36 @@ def test_a_gun_has_only_shells_for_men():
     assert of(events, "pinned", unit="b1", state="on")
 
 
+def test_no_fire_at_men_past_or_near_the_own_ones():
+    def used(*mine, men=700, **more):
+        world = make_world([(TANK, 500, 500, 0.0), *mine], [(MEN, men, 500, math.pi)], catalog=catalog(20, True), **more)
+        for uid in list(world.squads):
+            order(world, uid, "hold", fire="hold")
+            for man in world.squads[uid].men:
+                man.pose = "stand"
+        tell(world, "a1", "hold")
+        sight.update(world)
+        m = world.machines["a1"]
+        m.ammo["he"] = 30 if men > 700 else 0
+        mind = crew._Crew(world, m, [], random.Random(1), [])
+        return mind.means("b1", [500.0, 500.0, 2.0], [[float(men), 500.0, 0.5]], float(men - 500))[0]
+    assert used() == "mg" and used((MEN, 600, 500, 0.0)) is None            # they stand between
+    assert used(men=760) == "he" and used((MEN, 768, 500, 0.0), men=760) == "mg"
+
+
+def test_no_shell_bursts_at_a_gun_that_the_own_men_have_reached():
+    for near in (False, True):
+        world = make_world([(TANK, 450, 500, 0.0), (MEN, 710 if near else 300, 500, 0.0)], [(GUN, 700, 500, math.pi)],
+                           catalog=catalog(30, True))
+        tell(world, "a1", "hold")
+        tell(world, "b1", "hold", fire="hold")
+        order(world, "a2", "hold", fire="hold")
+        m = world.machines["a1"]
+        m.loaded, m.ammo["ap"] = "he", 0
+        events = sim.play_round(world, {}).events
+        assert bool(of(events, "shot", unit="a1", ammo="he")) != near
+
+
 def test_some_rounds_are_kept_for_guns():
     world = tank_and_men(300, seconds=30, arena=field(woods=[(700, 500, 40)]))
     m = world.machines["a1"]
@@ -374,16 +434,47 @@ def test_an_attacking_tank_stops_at_machine_gun_range(woods):
     for _ in range(2):
         sim.play_round(world, {})
         nearest = min(nearest, math.dist(world.machines["a1"].pos[:2], world.squads["b1"].at()))
+        assert "nearer" in world.machines["a1"].mind or not world.arena.in_wood(*world.machines["a1"].pos[:2])
         if world.outcome is not None:                       # it went closer, and that was the end of them
             break
     assert world.machines["a1"].fired_at > 0 and nearest < ARMS["chase"]["stop"] + 5
-    assert nearest > 25 and not world.arena.in_wood(*world.machines["a1"].pos[:2])
+    assert nearest > 20                                     # into the wood only to look for them, and not up to them
+
+
+def test_an_attacking_tank_opens_fire_before_it_goes_closer():
+    world = tank_and_men(330, seconds=1, he=False)
+    world.catalog["small_arms"]["harm"]["each"] = 0.0                       # nobody is hit, so it can take its time
+    tell(world, "a1", "attack", target="b1")
+    far = []
+    for _ in range(40):
+        sim.play_round(world, {})
+        m = world.machines["a1"]
+        if "nearer" not in m.mind:
+            far.append(math.dist(m.pos[:2], world.squads["b1"].at()))
+    assert min(far) > 0.75 * ARMS["chase"]["stop"] and far[-1] < ARMS["chase"]["stop"]
+
+
+def test_a_tank_goes_to_look_for_men_who_lie_still_in_a_wood():
+    world = make_world([(TANK, 300, 500, 0.0)], [(MEN, 600, 500, math.pi), (GUN, 1000, 20, math.pi)],
+                       field(woods=[(600, 500, 45)]), catalog=catalog(30))
+    order(world, "b1", "hold")
+    tell(world, "b2", "hold", fire="hold")
+    know(world, "a", "b1")
+    tell(world, "a1", "attack", target="b1")
+    for _ in range(8):
+        sim.play_round(world, {})
+    assert world.squads["b1"].status == ABANDONED
 
 
 def test_a_tank_on_its_way_stops_for_men_only_for_a_while():
-    world = tank_and_men(200, seconds=60, he=False)
+    world = tank_and_men(200, seconds=1, b=[(GUN, 1000, 20, 0.0)], he=False)     # the gun keeps the battle going
     tell(world, "a1", "attack", to=[500.0, 800.0])
-    events = sim.play_round(world, {}).events + sim.play_round(world, {}).events
+    events, stood = [], 0
+    for _ in range(120):
+        events += sim.play_round(world, {}).events
+        m = world.machines["a1"]
+        stood += "paused" in m.mind and not of(events, "arrived") and math.hypot(*m.vel[:2]) < 0.5
+    assert 0.5 * ARMS["chase"]["pause_s"] <= stood < 3 * ARMS["chase"]["pause_s"]
     assert of(events, "burst", unit="a1") and of(events, "arrived", unit="a1")
 
 

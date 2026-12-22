@@ -326,6 +326,9 @@ Written before the infantry code. Section 6 says what has to be shown; this says
 
   `machines_now` is stricter than section 6: tanks that wait for squads they do not have
   would be a poor comparison.
+- **Added before the test was run** (it decides nothing): a fifth arm, `machines_late`, four tanks that
+  wait 3.5 minutes at most instead of 1.5. Part 1e found that they do best so, and that infantry's
+  lead over them in wins is smaller then.
 - **Seeds:** tuning on 20001 to 20999. The test on 30001 to 30240, each from both sides: 480
   battles an arm. Nothing of the test's seeds is looked at before the tuning is finished.
 - **Pass:** `combined` wins more often than each of the other three arms, with the 95% range of the paired
