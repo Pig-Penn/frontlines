@@ -77,6 +77,8 @@ def _kmh(speed: float) -> int:
 
 
 def _machine_word(hull_id: str) -> str:
+    if hull_id == "squad":
+        return "infantry squad"
     if hull_id.endswith("_car"):
         return hull_id.replace("_", " ")
     return "fixed gun" if hull_id == "mount" else f"{hull_id} tank"

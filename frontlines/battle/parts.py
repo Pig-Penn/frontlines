@@ -13,7 +13,7 @@ from math import ceil, floor
 from pathlib import Path
 
 from .maths import PI, TAU, cos, length2, sin_cos
-from .model import Arena, Force, Spec
+from .model import Arena, Force, Spec, SquadSpec
 
 DATA = Path(__file__).resolve().parent.parent / "data" / "battle.json"
 FACES = ("front", "side", "rear", "top", "bottom")
@@ -119,7 +119,67 @@ def ready(cat: dict) -> dict:
             raise _bad(f"armour.{key}", "must be a number")
     if not isinstance(cat["default_force"], dict):
         raise _bad("default_force", "must be an object")
+    _ready_infantry(cat)
     return cat
+
+
+_SQUAD_NUMBERS = {
+    "": ("ahead", "room", "fewest"),
+    "move": ("walk", "jog", "run", "crawl", "hurt", "apart"),
+    "move.route": ("steep", "slope", "lean", "wood", "open"),
+    "sight": ("size", "upright"),
+    "nerves": ("pin", "free", "most", "calm_s"),
+}
+_ARMS_NUMBERS = {"rifle": ("good", "reach", "weight"), "mg": ("good", "reach", "weight"),
+                 "turret_mg": ("good", "reach", "weight"), "duck": ("s", "pace", "sight"),
+                 "burst": ("reach", "lying")}
+
+
+def _ready_infantry(cat: dict) -> None:
+    """The tables ``squads`` and ``small_arms``, which an older catalog does not have:
+    both or neither."""
+    if "squads" not in cat and "small_arms" not in cat:
+        return
+    for key in ("squads", "small_arms"):
+        if key not in cat:
+            raise _bad(key, "is missing")
+        if not isinstance(cat[key], dict):
+            raise _bad(key, "must be an object")
+    squads, arms = cat["squads"], cat["small_arms"]
+    for path, keys in _SQUAD_NUMBERS.items():
+        table = squads
+        for step in path.split(".") if path else ():
+            table = table.get(step) if isinstance(table, dict) else None
+        if not isinstance(table, dict):
+            raise _bad(f"squads.{path}", "must be an object")
+        for key in keys:
+            if not _is_number(table.get(key)):
+                raise _bad(f"squads.{path + '.' if path else ''}{key}", "must be a number")
+    for name, keys in _ARMS_NUMBERS.items():
+        if not isinstance(arms.get(name), dict):
+            raise _bad(f"small_arms.{name}", "must be an object")
+        for key in keys:
+            if not _is_number(arms[name].get(key)):
+                raise _bad(f"small_arms.{name}.{key}", "must be a number")
+    weapons = squads.get("weapons")
+    if not isinstance(weapons, dict) or not weapons:
+        raise _bad("squads.weapons", "must be a table of weapons")
+    for wid, weapon in weapons.items():
+        if not isinstance(weapon, dict):
+            raise _bad(f"squads.weapons.{wid}", "must be an object")
+        if not isinstance(weapon.get("name"), str):
+            raise _bad(f"squads.weapons.{wid}.name", "must be text")
+        if not _is_number(weapon.get("cost")):
+            raise _bad(f"squads.weapons.{wid}.cost", "must be a number")
+        men = weapon.get("men")
+        if not (isinstance(men, list) and men and all(isinstance(g, str) and g in arms for g in men)):
+            raise _bad(f"squads.weapons.{wid}.men", "must be a list of keys of small_arms")
+
+
+def without_squads(catalog: dict) -> dict:
+    """The catalog as a model is given it: no infantry (contracts 12.1). A new
+    table of the same parts; ``small_arms`` stays."""
+    return {key: value for key, value in catalog.items() if key != "squads"}
 
 
 # -- what goes with what ------------------------------------------------------
@@ -359,11 +419,54 @@ def make_spec(catalog: dict, design: object) -> tuple[Spec | None, list[dict]]:
     return spec, []
 
 
+def is_squad(catalog: dict, design: object) -> bool:
+    """Whether a design asks for infantry, and the catalog has any: its hull is
+    "squad", ignoring case and outer spaces."""
+    if not (isinstance(catalog.get("squads"), dict) and isinstance(design, dict)):
+        return False
+    hull = design.get("hull")
+    return isinstance(hull, str) and hull.strip().lower() == "squad"
+
+
+def make_squad(catalog: dict, design: object) -> tuple[SquadSpec | None, list[dict]]:
+    """Build one design of infantry, ``{"name", "hull": "squad", "weapon"}``;
+    anything else sent is ignored. As ``make_spec``: ``(spec, [])`` or
+    ``(None, rejections)``."""
+    rejs: list[dict] = []
+    if not isinstance(design, dict):
+        return None, [{"path": "", "reason": "a design must be an object with name, hull and weapon"}]
+    name = design.get("name")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 24:
+        rejs.append({"path": "name", "reason": "must be text of 1 to 24 characters"})
+        name = ""
+    hull = design.get("hull")
+    if not (isinstance(hull, str) and hull.strip().lower() == "squad"):
+        rejs.append({"path": "hull", "reason": "must be \"squad\" for infantry"})
+    squads = catalog.get("squads")
+    weapons = squads["weapons"] if isinstance(squads, dict) else {}
+    weapon_id = _lookup(weapons, design.get("weapon"))
+    if weapon_id is None:
+        rejs.append({"path": "weapon", "reason": f"must be one of: {_name_list(list(weapons))}"})
+    if rejs:
+        return None, rejs
+    name = name.strip()
+    kind = weapons[weapon_id]
+    accepted = {"name": name, "hull": "squad", "weapon": weapon_id}
+    return SquadSpec(name=name, design=accepted, weapon=weapon_id, kind=kind,
+                     cost=int(ceil(kind["cost"]))), []
+
+
 # -- placing machines --------------------------------------------------------
 
 def footprint(spec: Spec) -> float:
     """The radius of the circle a machine is treated as when it is put down."""
     return length2(spec.hull["length"] / 2, spec.hull["width"] / 2)
+
+
+def _zone(arena: Arena, side: str, ahead: float = 0.0) -> tuple[float, float]:
+    """A side's zone, reaching ``ahead`` metres further to the front."""
+    lo, hi = arena.zones[side]
+    return (lo, hi + ahead) if side == "a" else (lo - ahead, hi)
 
 
 def _house_clear(arena: Arena, x: float, y: float, r: float) -> bool:
@@ -381,13 +484,14 @@ def _house_clear(arena: Arena, x: float, y: float, r: float) -> bool:
     return True
 
 
-def _spot_ok(arena: Arena, side: str, r: float, x: float, y: float, taken: list) -> bool:
-    lo, hi = arena.zones[side]
+def _spot_ok(arena: Arena, side: str, r: float, x: float, y: float, taken: list,
+             ahead: float = 0.0, stand: float = STAND) -> bool:
+    lo, hi = _zone(arena, side, ahead)
     lo, hi = max(lo, r + 4.0), min(hi, arena.size - r - 4.0)
     if not (lo <= x <= hi and r + 4.0 <= y <= arena.size - r - 4.0):
         return False
     n = arena.normal(x, y)
-    if length2(n[0], n[1]) > STAND * n[2]:
+    if length2(n[0], n[1]) > stand * n[2]:
         return False
     for ox, oy, orad in taken:
         reach = r + orad + GAP
@@ -396,19 +500,20 @@ def _spot_ok(arena: Arena, side: str, r: float, x: float, y: float, taken: list)
     return _house_clear(arena, x, y, r)
 
 
-def free_spot(arena: Arena, side: str, r: float, x: float, y: float,
-              taken: list) -> tuple[float, float] | None:
+def free_spot(arena: Arena, side: str, r: float, x: float, y: float, taken: list,
+              ahead: float = 0.0, stand: float = STAND) -> tuple[float, float] | None:
     """The nearest spot to (x, y) in the side's zone where a machine of radius
     ``r`` clears the others (``taken`` is ``[(x, y, radius)]``), the houses and
-    ground too steep to stand on. Searches rings 2 m apart, in a fixed order."""
-    if _spot_ok(arena, side, r, x, y, taken):
+    ground steeper than ``stand``. The zone reaches ``ahead`` metres further to the
+    front. Searches rings 2 m apart, in a fixed order."""
+    if _spot_ok(arena, side, r, x, y, taken, ahead, stand):
         return x, y
     for k in range(1, 151):
         count = max(8, 6 * k)
         for i in range(count):
             s, c = sin_cos(TAU * i / count)
             px, py = x + 2.0 * k * c, y + 2.0 * k * s
-            if _spot_ok(arena, side, r, px, py, taken):
+            if _spot_ok(arena, side, r, px, py, taken, ahead, stand):
                 return px, py
     return None
 
@@ -422,7 +527,17 @@ def start_spots(arena: Arena, side: str, count: int) -> list[tuple[float, float]
     """A line of ``count`` spots in the side's zone, spread north to south about
     the middle of the arena, a little staggered. Not yet checked for the ground."""
     lo, hi = arena.zones[side]
-    line = hi - 60.0 if side == "a" else lo + 60.0
+    return _line_spots(arena, side, count, hi - 60.0 if side == "a" else lo + 60.0)
+
+
+def squad_spots(arena: Arena, side: str, count: int, ahead: float) -> list[tuple[float, float]]:
+    """The same for infantry: near the front of the zone that reaches ``ahead``
+    metres further, 15 m behind its edge."""
+    lo, hi = _zone(arena, side, ahead)
+    return _line_spots(arena, side, count, hi - 15.0 if side == "a" else lo + 15.0)
+
+
+def _line_spots(arena: Arena, side: str, count: int, line: float) -> list[tuple[float, float]]:
     mid = arena.size / 2
     gap = min(70.0, 640.0 / max(count, 1))
     out = []
@@ -481,11 +596,12 @@ def check_force(catalog: dict, arena: Arena, side: str, raw: object) -> Force:
                 {"path": "", "reason": "The build could not be read."}], plan="", raw=None)
 
 
-def _at_spot(arena: Arena, side: str, at: object, path: str, rejs: list[dict]) -> tuple[float, float] | None:
+def _at_spot(arena: Arena, side: str, at: object, path: str, rejs: list[dict],
+             ahead: float = 0.0) -> tuple[float, float] | None:
     """Where a machine asked to go, or None for the start line. A rejection is
-    added when what was sent could not be used, or lies outside the zone and was
-    moved to its edge."""
-    zone = arena.zones[side]
+    added when what was sent could not be used, or lies outside the zone (which
+    reaches ``ahead`` metres further for infantry) and was moved to its edge."""
+    zone = _zone(arena, side, ahead)
     where = f"x from {zone[0]:.0f} to {zone[1]:.0f}"
     if at is None or (isinstance(at, str) and at.strip().lower() == "start"):
         return None
@@ -522,14 +638,14 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
     if not data_ok:
         rejs.append({"path": "", "reason": "the build must be an object with designs, force and plan"})
 
-    specs: dict[str, Spec] = {}
+    specs: dict[str, Spec | SquadSpec] = {}
     bad_designs: list[str] = []
     if isinstance(designs_in, list):
         limit = int(catalog["max_designs"])
         if len(designs_in) > limit:
             rejs.append({"path": "designs", "reason": f"at most {limit} designs; the rest are dropped"})
         for i, design in enumerate(designs_in[:limit]):
-            spec, found = make_spec(catalog, design)
+            spec, found = (make_squad if is_squad(catalog, design) else make_spec)(catalog, design)
             for rej in found:
                 rejs.append({"path": f"designs[{i}]" + ("." + rej["path"] if rej["path"] else ""),
                              "reason": rej["reason"]})
@@ -548,7 +664,9 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
         rejs.append({"path": "designs", "reason": "must be a list of 1 to "
                                                    f"{catalog['max_designs']} designs"})
 
-    entries: list[tuple[int, Spec, object]] = []
+    squadded = isinstance(designs_in, list) and any(is_squad(catalog, d) for d in designs_in)
+    unit = "unit" if squadded else "machine"                  # what a force is made of, in the words said
+    entries: list[tuple[int, Spec | SquadSpec, object]] = []
     if isinstance(force_in, list):
         for i, entry in enumerate(force_in):
             if isinstance(entry, str):
@@ -561,7 +679,7 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
             spec = next((s for s in specs.values() if s.name.lower() == key), None)
             if spec is None:
                 if key in bad_designs:
-                    why = f"design '{wanted.strip()[:24]}' was rejected, so this machine is dropped"
+                    why = f"design '{wanted.strip()[:24]}' was rejected, so this {unit} is dropped"
                 else:
                     have = ", ".join(specs) or "none valid"
                     why = f"no design with that name; use one of: {have}"
@@ -576,15 +694,15 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
     elif data_ok:
         rejs.append({"path": "force", "reason": "must be a list of machines, each {\"design\": name, \"at\": place}"})
 
-    kept: list[tuple[int, Spec, object]] = []
+    kept: list[tuple[int, Spec | SquadSpec, object]] = []
     spent = 0
     cap, budget = int(catalog["max_machines"]), int(catalog["budget"])
     for i, spec, at in entries:
         if len(kept) >= cap:
-            rejs.append({"path": f"force[{i}]", "reason": f"at most {cap} machines; this and the rest are dropped"})
+            rejs.append({"path": f"force[{i}]", "reason": f"at most {cap} {unit}s; this and the rest are dropped"})
             break
         if spent + spec.cost > budget:
-            rejs.append({"path": f"force[{i}]", "reason": f"over the budget of {budget} (this machine costs "
+            rejs.append({"path": f"force[{i}]", "reason": f"over the budget of {budget} (this {unit} costs "
                                                           f"{spec.cost}, {budget - spent} left); this and the rest are dropped"})
             break
         spent += spec.cost
@@ -592,33 +710,41 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
 
     if not kept:
         if allow_default:
-            return _default_force(catalog, arena, side, "No valid machines were left.", raw, rejs)
+            return _default_force(catalog, arena, side, f"No valid {unit}s were left.", raw, rejs)
         raise ValueError("the default force has no machines")
 
+    infantry = catalog["squads"] if squadded else {}
+    ahead = float(infantry.get("ahead", 0.0))
     wants: list[tuple[float, float] | None] = []
     for i in dict.fromkeys(i for i, _, _ in kept):          # each entry's machines in a row about its spot
         group = [at for n, _, at in kept if n == i]
-        spot = _at_spot(arena, side, group[0], f"force[{i}].at", rejs)
+        foot = isinstance(next(spec for n, spec, _ in kept if n == i), SquadSpec)
+        spot = _at_spot(arena, side, group[0], f"force[{i}].at", rejs, ahead if foot else 0.0)
         wants += [spot and (spot[0], spot[1] + (k - (len(group) - 1) / 2) * APART) for k in range(len(group))]
-    starts = [k for k, want in enumerate(wants) if want is None]
-    lines = start_spots(arena, side, len(starts))
-    for n, k in enumerate(starts):
-        wants[k] = lines[n]
+    for foot in (False, True):                              # machines and squads each have a start line
+        starts = [k for k, want in enumerate(wants)
+                  if want is None and isinstance(kept[k][1], SquadSpec) == foot]
+        lines = squad_spots(arena, side, len(starts), ahead) if foot else start_spots(arena, side, len(starts))
+        for n, k in enumerate(starts):
+            wants[k] = lines[n]
     taken: list[tuple[float, float, float]] = []
-    machines = []
+    machines, squads = [], []
     for (i, spec, _), want in zip(kept, wants):
-        r = footprint(spec)
-        spot = free_spot(arena, side, r, want[0], want[1], taken)
+        foot = isinstance(spec, SquadSpec)
+        r = float(infantry["room"]) if foot else footprint(spec)
+        spot = free_spot(arena, side, r, want[0], want[1], taken, *((ahead, infantry["move"]["route"]["steep"])
+                                                                   if foot else ()))
         if spot is None:
-            rejs.append({"path": f"force[{i}]", "reason": "no free ground in your zone for this machine; dropped"})
+            rejs.append({"path": f"force[{i}]", "reason": f"no free ground in your zone for this {unit}; dropped"})
             continue
         taken.append((spot[0], spot[1], r))
-        machines.append({"id": f"{side}{len(machines) + 1}", "design": spec.name,
-                         "x": round(spot[0], 2), "y": round(spot[1], 2), "heading": heading_for(side)})
-    if not machines:
+        (squads if foot else machines).append({
+            "id": f"{side}{len(machines) + len(squads) + 1}", "design": spec.name,
+            "x": round(spot[0], 2), "y": round(spot[1], 2), "heading": heading_for(side)})
+    if not machines and not squads:
         if allow_default:
-            return _default_force(catalog, arena, side, "No machine could be placed.", raw, rejs)
+            return _default_force(catalog, arena, side, f"No {unit} could be placed.", raw, rejs)
         raise ValueError("the default force could not be placed")
-    return Force(side=side, specs=dict(specs), machines=machines, rejections=rejs, plan=plan,
-                 raw=_safe_raw(raw))
-
+    return Force(side=side, specs={n: s for n, s in specs.items() if isinstance(s, Spec)}, machines=machines,
+                 rejections=rejs, plan=plan, raw=_safe_raw(raw),
+                 squad_specs={n: s for n, s in specs.items() if isinstance(s, SquadSpec)}, squads=squads)

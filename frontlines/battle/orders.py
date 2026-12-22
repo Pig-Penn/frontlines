@@ -50,7 +50,7 @@ def check_orders(world: World, side: str, raw: object) -> tuple[dict, list[dict]
         if order is None:
             continue
         for uid in units:
-            if world.spec(world.machines[uid]).fixed and (
+            if uid in world.machines and world.spec(world.machines[uid]).fixed and (
                     order["action"] not in ("hold", "attack") or "to" in order):
                 reject(f"{path}.units", f"{uid} is a fixed gun: it can only hold, or attack a target")
                 continue
@@ -62,22 +62,31 @@ def _word(value: object) -> str | None:
     return value.strip().lower() if isinstance(value, str) else None
 
 
+def _number(uid: str) -> int:
+    return int(uid[1:]) if uid[1:].isdigit() else 0
+
+
 def _units(world: World, side: str, named: object, path: str, reject) -> list[str]:
     own = [m.id for m in world.fighting(side)]
+    mine = [s.id for s in world.squads_of(side)]
+    squads = any(s.side == side for s in world.squads.values())
+    if mine:
+        own = sorted(own + mine, key=_number)          # the ids are one series
+    word = "units" if squads else "machines"
     if _word(named) == "all" or named == ["all"]:
         return own
     if isinstance(named, str):
         named = [named]
     if not isinstance(named, list) or not named:
-        reject(f"{path}.units", f"must be a list of your machines: {', '.join(own)}")
+        reject(f"{path}.units", f"must be a list of your {word}: {', '.join(own)}")
         return []
     units = []
     for name in named[:32]:
         uid = _word(name)
-        machine = world.machines.get(uid) if uid else None
+        machine = (world.machines.get(uid) or world.squads.get(uid)) if uid else None
         if machine is None or machine.side != side:
             shown = f"'{uid[:20]}'" if uid else "that"
-            reject(f"{path}.units", f"{shown} is not one of your machines: {', '.join(own)}")
+            reject(f"{path}.units", f"{shown} is not one of your {word}: {', '.join(own)}")
         elif machine.status != FIGHTING:
             reject(f"{path}.units", f"{uid} is {machine.status} and takes no more orders")
         elif uid not in units:

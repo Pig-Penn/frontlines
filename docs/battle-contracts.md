@@ -747,8 +747,8 @@ squads. A model may meet squads of a scripted enemy; its briefing then calls the
   line at the front of that. Beyond, it is moved as near as allowed, with a rejection.
   It needs `squads.room` metres clear around it; steep ground up to `squads.move.route.steep` will do.
 - In `Force`: `squad_specs` and `squads` (`id`, `design`, `x`, `y`, `heading`). In
-  `forces.json` a side has `squad_specs` (each `SquadSpec` as a table, its design included)
-  and `squads` only if it has a squad; `designs`, `specs` and `machines` name machines only.
+  `forces.json` a side has `squad_specs` (each `SquadSpec` as a table, its design included) only
+  if it designed a squad and `squads` only if it brings one; `designs`, `specs` and `machines` name machines only.
 
 ### 12.3 Men and moving (foot.py)
 

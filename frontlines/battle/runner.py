@@ -36,7 +36,7 @@ from ..runner import json_safe
 from ..storage import MANIFEST_NAME, atomic_write_json, read_json
 from . import parts
 from .arena import generate_arena
-from .model import SIDES, Arena, Force, Spec, World
+from .model import SIDES, Arena, Force, Spec, SquadSpec, World
 
 RUN_FORMAT = "frontlines-battle-run"
 ARENA_FORMAT = "frontlines-battle-arena"
@@ -70,14 +70,21 @@ def _as_read(data: object) -> object:
 
 def _force_out(force: Force) -> dict:
     """A side's entry in ``forces.json``. ``designs`` and ``specs`` have the same
-    names; a spec leaves out its design, which stands beside it."""
+    names; a spec leaves out its design, which stands beside it. Infantry has keys
+    of its own, only when there is some: ``squad_specs`` (whole, design too) and
+    ``squads``."""
     specs = {}
     for name, spec in force.specs.items():
         specs[name] = asdict(spec)
         del specs[name]["design"]
-    return {"raw": json_safe(force.raw), "designs": {n: s.design for n, s in force.specs.items()},
-            "specs": specs, "machines": force.machines, "rejections": force.rejections,
-            "plan": force.plan}
+    out = {"raw": json_safe(force.raw), "designs": {n: s.design for n, s in force.specs.items()},
+           "specs": specs, "machines": force.machines, "rejections": force.rejections,
+           "plan": force.plan}
+    if force.squad_specs:
+        out["squad_specs"] = {name: asdict(spec) for name, spec in force.squad_specs.items()}
+    if force.squads:
+        out["squads"] = force.squads
+    return out
 
 
 def _force_in(side: str, data: dict) -> Force:
@@ -85,8 +92,10 @@ def _force_in(side: str, data: dict) -> Force:
     for name, saved in data["specs"].items():
         values = {**saved, "design": data["designs"][name], "inertia": tuple(saved["inertia"])}
         specs[name] = Spec(**{f.name: values[f.name] for f in fields(Spec)})
+    squad_specs = {name: SquadSpec(**{f.name: saved[f.name] for f in fields(SquadSpec) if f.name in saved})
+                   for name, saved in data.get("squad_specs", {}).items()}
     return Force(side=side, specs=specs, machines=data["machines"], rejections=data["rejections"],
-                 plan=data["plan"], raw=data["raw"])
+                 plan=data["plan"], raw=data["raw"], squad_specs=squad_specs, squads=data.get("squads", []))
 
 
 def load_world(run_dir: Path, round_number: int) -> World:
@@ -170,8 +179,9 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
     forces, logs, cost = {}, {}, 0.0
     try:
         for side in SIDES:
-            raw, logs[side] = _ask(commanders[side], "build", cost, max_cost_usd, catalog, arena, side)
-            forces[side] = parts.check_force(catalog, arena, side, raw)
+            given = parts.without_squads(catalog) if _by_model(specs[side].get("kind")) else catalog   # 12.1
+            raw, logs[side] = _ask(commanders[side], "build", cost, max_cost_usd, given, arena, side)
+            forces[side] = parts.check_force(given, arena, side, raw)
             cost += _cost(logs[side])
     except BaseException:
         (run_dir / "rounds").rmdir()
