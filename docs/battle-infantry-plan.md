@@ -2,7 +2,7 @@
 
 Status: **approved** (owner, 2026-12-22), with all ten defaults of section 1; the owner left
 the details to the coordinator. **Stage 1 (rifle squads in the engine) is built and passed its test**
-(2026-12-22; findings and the handoff to stage 2 in section 10). Stage 2 has not been started.
+(2026-12-22; findings and the handoff to stage 2 in section 10). Stage 2 is under way (its test: section 11).
 
 The next addition after cars ([battle-cars-plan.md](battle-cars-plan.md)), chosen by the
 owner. Formats and rules go into [battle-contracts.md](battle-contracts.md) before any
@@ -83,7 +83,7 @@ All ten defaults were chosen (2026-12-22).
 | # | Choice | Recommended default | Alternative |
 |---|---|---|---|
 | 1 | **Squads or single men** | You order a **squad**; the engine moves each man by himself. Each has his place, his cover and his wounds, but the squad decides and shoots as one. | The squad as one block with a strength number. Cheaper, and dull to look at. Orders to single men: far too many for a commander. |
-| 2 | **Which squads** | Two. **Rifle squad:** 8 men, one with a light machine gun; against gun crews and other infantry. **Rocket squad:** 6 men, two with rocket launchers that go through about 110 mm within 100 m; against tanks. | Also a mortar team, which shells what others see. Powerful against guns and good to watch, but it needs shells that fly over hills. Better later. |
+| 2 | **Which squads** | Two. **Rifle squad:** 8 men, one with a light machine gun; against gun crews and other infantry. **Rocket squad:** 6 men, two with rocket launchers that go through about 110 mm within 100 m; against tanks. | Also a mortar team, which shells what others see. Powerful against guns and good to watch, but it needs shells that fly over hills. Better later. **Added by the owner (2026-12-22):** an AT rifle squad as a third choice, 8 men, two of them with AT rifles; "obviously not every squad should get them". And every rocket launcher and AT rifle is worked by a team of two, a gunner and an assistant who loads and takes over. |
 | 3 | **Where they start** | Up to **140 m ahead** of the side's zone, as if they had walked there before dawn. They are then in the fight from the first minute. | Riding on tanks and jumping off. Lovely to watch and a good later step, but it needs new orders and much more code. Or both sides start as today, and infantry mostly comes too late. |
 | 4 | **The hill** | A squad on the hill **stops the enemy's clock**, unless it is pinned down. Only tanks and cars can run your own clock. | Squads count like tanks. Then the cheapest way to win is to send men to lie on the hill. |
 | 5 | **Tanks against men** | Every tank and car turret has a **machine gun, at no cost**, which it uses only on men. Fixed guns have none; that is their weakness. | A machine gun as a part to buy. One more choice for small models, and those who forget it are helpless. |
@@ -244,6 +244,8 @@ does not start.**
 **Stage 2: rockets, and the look.** Rocket squads and how tanks deal with them (opus / high),
 `combined` complete, the finished figures, tracers and squad panel (sonnet / medium), a
 fresh review, balance over all five commanders, and the frame rate measured in a real battle.
+**Last, after the rockets have had their test: the AT rifle squad** (the owner's decision, 2026-12-22), with a small test of
+its own against cars. Failing that one does not fail the stage.
 
 **Stage 3: AI commanders.** The briefing (opus / high), the fitted form, `--no-infantry` in
 `tools/battle/play.py`, infantry in `report.py` (sonnet / medium), local models with and
@@ -431,3 +433,36 @@ unseen squad in the viewer. Seven of its deliberate faults had passed the tests:
 **To watch:** `runs/battle-rifles-against-guns` (seed 20246, `combined` against `ambusher`, 4:03; runs are not in
 git, so `python -m frontlines battle --seed 20246 --a scripted:combined --b scripted:ambusher` plays it again).
 The squads open fire at 2:01; all four guns fall by 3:42, three of them to rifles.
+
+## 11. The test of stage 2, fixed before any tuning (2026-12-22)
+
+Written before the rocket code. The questions: do rocket squads stop tanks, are they worth their price against a tank
+and against rifle squads, and does *using* them win battles.
+
+- **Enemies:** `hunter`, `steady` and `raider`, unchanged but for what 12.11 of the contracts gives every crew. They count together, a third
+  each. **The attacker**, `combined`: three `Hunter` tanks, two rifle squads and two rocket squads.
+- **Arms**, each on the same battlefields:
+
+| Arm | Force | Orders |
+|---|---|---|
+| `combined` | 3 tanks, 2 rifle squads, 2 rocket squads | as written |
+| `rifles` | 3 tanks, 4 rifle squads | the same, the rifles in the rocket squads' places and with their orders |
+| `rifles_only` | the same | the plan of stage 1, which was made for four rifle squads |
+| `machines` | 3 tanks, and a fourth in place of the squads | the same plan for the tanks, waiting time included |
+| `machines_now` | the same four tanks | the tanks wait for nobody |
+| `still` | as `combined` | the rocket squads hold where they start; tanks and rifles as in `combined` |
+
+- **Seeds:** tuning on 20001 to 20999. The test on 33001 to 33080, each from both sides against each of the three: 480 battles an arm.
+  Nothing of them is looked at before the tuning is finished and the rules are frozen and committed.
+- **Pass:** all of
+  1. `combined` wins more often than each of the other five arms, with the 95% range of the paired difference above 0 (a draw is half
+     a win), all three enemies taken together;
+  2. rockets put out at least 0.5 enemy machines a battle, the lower end of the 95% range counting. The two squads
+     cost 130 points, about half a `Hunter`.
+- **Reported, deciding nothing:** each enemy by itself; the same arms against `ambusher` on the same seeds, where two rifle squads fewer go for
+  the guns; own tanks lost; rockets fired, hits and what they did; what rocket squads were lost to; and the ranges with all battles on
+  one seed taken as one observation.
+- **What may be tuned:** the numbers of `squads.weapons.rockets`, `small_arms.rocket` and `small_arms.chase`, how crews treat
+  rockets, and the orders of `combined`. Not the enemies' plans, nor this test. A rocket squad costs 65 points or more.
+- **Added the same day, before anything was tuned or played:** the owner's teams of two at each launcher. The test did not change.
+- If the test is run again after a further change, the later one uses seeds 34001 to 34080 and both are reported.

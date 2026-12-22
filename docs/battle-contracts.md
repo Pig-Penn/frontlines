@@ -703,8 +703,8 @@ call in order; `raw` beside `model` is the one that counted (null if none).
 
 ## 12. Infantry
 
-Stage 1 of [battle-infantry-plan.md](battle-infantry-plan.md): rifle squads. Rockets come
-with stage 2. A **squad** is ordered like a machine; its men move one by one. Squads live
+Stages 1 and 2 of [battle-infantry-plan.md](battle-infantry-plan.md): rifle squads and rocket
+squads (12.11). A **squad** is ordered like a machine; its men move one by one. Squads live
 beside the machines, in `World.squads`, never among them.
 
 ### 12.1 Battles without squads do not change
@@ -739,7 +739,8 @@ squads. A model may meet squads of a scripted enemy; its briefing then calls the
 ```
 
 - `weapon` is a key of `squads.weapons`; whatever else is sent is ignored. The entry has
-  `name`, `cost` and `men`, a list of what each man carries (`rifle` or `mg`).
+  `name`, `cost` and `men`, a list of what each man carries (`rifle`, `mg` or `rocket`). A weapon whose
+  men carry `rocket` needs the table `small_arms.rocket`; a catalog without either is still good.
 - In `force` a squad is an entry like any other, with `count` and `at`. It takes part in
   the budget, the 8 units, the 4 designs and the ids: ids follow the force's order, so `a1` may be a
   tank and `a2` a squad.
@@ -855,7 +856,8 @@ Only in battles with a squad:
 - A round has `men` beside `frames`: `{"t0", "dt": 0.2, "ids": ["a5.1", ...], "poses": [[...]]}`, per frame three numbers a man:
   x, y (0.1 m) and the index of his pose in `POSES` (0 stand, 1 run, 2 kneel, 3 lie, 4 down). Round 1 begins with t = 0.
   One lying who moves crawls. A height is the ground's.
-- `state.squads`: a list of every `Squad`, as its dataclass. In `state.known` an enemy squad has `men`.
+- `state.squads`: a list of every `Squad`, as its dataclass. In `state.known` an enemy squad has `men` and
+  `weapon`, the key of its kind in `squads.weapons` (a battle saved in stage 1 has no `weapon`).
 - **Events:**
 
 | Type | Keys |
@@ -863,13 +865,17 @@ Only in battles with a squad:
 | `burst` | `unit` (who fires), `with`: `rifles` or `mg`, `at` (the unit fired at), `pos`, `to`: from a man who fires (the muzzle) to where it strikes, at most one a second for each unit |
 | `man` | `unit`, `man` (1 is the first), `state`: `hurt` or `down`, `by`, `pos` |
 | `pinned` | `unit`, `state`: `on` or `off`, `pos` |
+| `takes` | `unit`, `man`, `from` (the man who had it, 1 is the first), `gun`, `pos`: an assistant takes over the weapon of his team (12.11) |
 | `duck` | `unit` (a machine), `state`: `on` or `off`, `by` (null with `off`), `pos`; no `off` when the machine is out of the fight |
 
+- A rocket is a shell: its `shot` has the squad's id as `unit`, the `man` who fired (1 is the first) and
+  `ammo` `"rocket"`; `impact` and `hit` are as for other shells, with the squad in `by`. Whatever flies on after a
+  `hit` on a track does so as in 9.
 - `status`, `spotted`, `lost_sight`, `arrived`, `stuck`, `falls_back` and `backs_off` may name a squad in `unit`; `by` may
   name one anywhere. `spotted` has a key `squad` when only squads see the enemy: the first of them.
 - `hill` has a key `stopped`, the id of a squad, when one stops the clock, and its `clock` is then what stands on
   it; `side` is still whose clock it is. When the clock runs on there is another `hill` event with that `clock` and no `stopped`.
-- `known_events`: a side is told of the four new events of its own units, `by` as for a hit.
+- `known_events`: a side is told of the new events of its own units, `by` as for a hit.
 
 ### 12.9 Python interfaces
 
@@ -895,10 +901,20 @@ def settle(world, squad, by) -> list[dict]: ...     # whether it gives up, after
 def volley(world, rng) -> list[dict]: ...           # once a second
 def blast(world, impact, rng) -> list[dict]: ...    # an HE shell burst
 def ducks(world, machine) -> bool: ...
+
+# rockets.py
+def think(world, rng) -> list[dict]: ...            # 10 times a second, after foot.think
+def carries(world, squad) -> bool: ...              # whether it has a launcher in use and a rocket for it
+def odds(world, at, target: Machine) -> float: ...  # rough odds that a rocket from there that hits gets through
+def spots(world, side) -> list[tuple]: ...          # (id, x, y) of the enemy rocket squads this side has to fear
+
+# damage.py
+def munition(catalog, shell) -> dict: ...           # the gun's entry, or small_arms.rocket
 ```
 
 **Order within a tick** (8.1): `foot.think` comes after `crew.think`. `smallarms.blast` comes after `damage.hit` of
 the same shell. Every 60 ticks `smallarms.volley` comes before `damage.burn`. Every 12 ticks a frame of men.
+`rockets.think` comes after `foot.think`, with the stream `battle:rockets`, and only when a squad's kind has a launcher.
 `foot` and `smallarms` are called only while `world.squads` is not empty.
 
 ### 12.10 The viewer
@@ -906,4 +922,65 @@ the same shell. Every 60 ticks `smallarms.volley` comes before `damage.burn`. Ev
 Men are drawn from `men`, all of a side in one go: they stand, run, kneel, lie and crawl, and stay
 lying when down. A `burst` is a few thin lines from `pos` to `to`. A one-sided view hides squads it does not
 see, as machines (9.3), and bursts of units it does not see. A squad has a card in the
-side's panel with its men up, pinned or not, and its order. The finished look comes with stage 2.
+side's panel with its men up, pinned or not, and its order.
+
+### 12.11 Rocket squads (rockets.py)
+
+`{"name": "Tank hunters", "hull": "squad", "weapon": "rockets"}`: six men: two launcher teams of two, and two
+riflemen. The squad has `small_arms.rocket.carries` rockets between them (`Squad.rockets`).
+
+**The rocket** is a `Shell` with `ammo` `"rocket"` in the physics of section 5; its entry is `small_arms.rocket`, which has
+what a gun's entry has (`calibre`, `shell`, `velocity`, `drag`, `pen`, `spread`, `aim_s`, `reload`, `length`, `he`), so that `guns` stays as it is.
+
+- It is slow and drops much, so it is dangerous only near by; it does not kick, and starts from the launcher of a man who kneels.
+- It gets through `pen` mm at any range, times the usual draw. Angles count as in 6.1, but it never ricochets: what does
+  not get through is `stopped`. It breaks a track or a wheel with the chance of HE, and goes on behind it like AP.
+  Inside, it does what an AP shell of its calibre does.
+- It bursts where it strikes, with `he.blast` and `he.pen`, on men and on crews in the open. **Its own shield check:** the crew of a
+  gun or of an open turret is safe from a burst that lies on the outer side of a plate which is thicker than what is left of
+  `he.pen`, also when it burst right on that plate. (HE shells keep the old check, whose rounding lets some
+  through; mending that would change old battles.) A rocket that goes *through* the shield hits like any shell.
+
+**Teams.** A weapon in `squads.weapons` may have `teams`: pairs of places in `men` (from 0), the gunner first and then
+his assistant, who carries a rifle. Each `Man` has `team`, 1, 2..., or 0 for none. It is the same for every heavy weapon of men (the
+`rocket`, and any that come after it).
+
+- The assistant stays beside his gunner, `squads.team.apart` metres off instead of `move.apart`: on the way, in the places the
+  squad takes and when it is pinned.
+- He loads. With him on his feet or lying within `squads.team.near` metres, and not pinned, a reload takes the weapon's `reload`; a man alone
+  takes `squads.team.alone` times as long. While the weapon is being loaded he does not fire his rifle.
+- When the gunner is down the assistant takes the weapon over, once he has been beside him for `squads.team.takes_s` seconds and is not
+  pinned: the two exchange what is in `Man.gun`, a `takes` event tells it, and he works it alone. An assistant who is down is not replaced. With
+  both down the weapon is lost.
+
+**Who fires at what.** A launcher is for machines. A man with one fires when he is not pinned, stands still, has a free
+line and sees the target himself with his squad (`by`), and it is within `reach`. The squad has one such target at a time,
+`mind["tank"]`: what its order names, else the one a rocket is likeliest to stop; closed machines before guns. The riflemen go on
+as in 12.5. `fire` rules count as for rifles.
+
+- He aims `aim_s` seconds, then fires; `reload` seconds later he may fire again. A new man errs in range and lead
+  (`range_error`, `lead_error`); a miss that the squad sees halves the error on that target.
+- **They wait for a good shot.** From cover, unnoticed, they let a tank come to where the odds of hitting and getting through
+  are at least `good`, and take a lesser shot (`fair`) only when it is driving away, or has found them.
+- A launch is seen from far: for `flash_s` seconds the squad shows `flash` times as far as one that shoots rifles.
+- With no rockets left or no launcher up it is a rifle squad with few men.
+
+**Orders** as in 12.6, but `attack` goes for machines of every kind: to within `rocket` range of its side or rear, through cover, by a
+way its target does not look at, and it does not run at a tank across open ground within its machine gun's reach: it takes the best
+place it can get to and waits there. `hold` and `move` to a wood, a house or the hill take the edge from which the ground where tanks
+drive is within range.
+
+**What machines do about them** (crew.py, route.py). A squad's kind is known from the moment it is first seen (`known[...]["weapon"]`).
+
+- **Gunners.** Rockets within `small_arms.chase.fear` metres that can be hit come before any machine; beyond, the old order stands.
+  A gunner who no longer sees a rocket squad goes on firing at where it was for `chase.search_s`.
+- **Going after them.** A machine sent at a rocket squad stops at `chase.rockets` metres, more than a rocket reaches, never goes
+  into the wood after them, and comes no closer when it does not see them: it fires into the place where they
+  were, moves to another side of it, and in the end holds there. At rifles it does as before, unless that
+  would bring it within reach of rockets it knows of.
+- **Driving by.** Routes of machines are charged `chase.dread` times over for ground within `chase.fear` metres of a known enemy rocket squad that
+  still fights and was seen in the last `chase.forget_s` seconds; so they go round if there is a way that is not much longer.
+  A route under way is planned again when such a squad becomes known near it. Without a way round they go through.
+- **Struck or missed by a rocket** whose squad it does not see, a crew that is not sent somewhere holds that place under fire if it can
+  and otherwise backs out of `chase.fear` metres.
+- Without squads on the field none of this is looked at (12.1).
