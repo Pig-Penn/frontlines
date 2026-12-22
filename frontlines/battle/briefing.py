@@ -172,8 +172,7 @@ def build_rules(catalog: dict, arena: Arena) -> str:
         "BUDGET",
         f"You have {catalog['budget']} points for the whole force: 1 to {catalog['max_machines']} machines of at most "
         f"{catalog['max_designs']} designs. Points not spent are lost. Machines past the budget are dropped from the "
-        "end of your list, so add up the costs. Four to six machines is a sound size: two or three, however strong, are "
-        "soon surrounded.",
+        "end of your list, so add up the costs.",
         "", "HULLS"]
     for hid, hull in hulls.items():
         if hull["fixed"]:

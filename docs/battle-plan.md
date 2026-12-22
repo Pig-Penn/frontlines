@@ -1,7 +1,7 @@
 # Battle mode plan
 
 Status: **approved** by the owner on 2026-12-21, with all ten defaults. Stages
-A and B are built and reviewed; stage C waits for the owner's go-ahead. The
+A, B and C are built and reviewed. What comes next waits for the owner. The
 owner's wish: commanders build individual modelled
 machines, order them around, and the machines fight and take realistic damage,
 with good physics.
@@ -249,6 +249,52 @@ all of them unable to drive. A second shell at a turret blown off in the same
 tick now ends there (`impact`, `gone`). The balance hardly moved over 504
 battles: destroyed 351, hill 125, stand-off 26, time 2; sides 243 to 252, 9
 draws; ambusher 62%, steady 47%, hunter 40%; half are over in 2:17.
+
+**Stage C, AI commanders** (2026-12-21). Local models play whole battles alone.
+In 38 battles (46 forces) and a second set of 12 there was no missed answer and
+no default force:
+
+| Commander | Won against the scripted three | Build calls | Median time an answer | Orders refused |
+|---|---|---|---|---|
+| `gemma4:e4b` | 8 of 12 | 1.9 | 3 s | 0 of 164 |
+| `gemma4:12b` | 4 of 6 | 3.0 | 9 s | 0 of 39 |
+| `qwen3.5:9b` | 7 of 24 | 2.2 | 7 s | 6 of 434 |
+
+These are few battles, so the win rates are rough. The orders count all
+battles, also those between models. The two demos afterwards had more refusals:
+in the second, `gemma4:e4b` wrote "move" with a target instead of a place six times.
+
+- **Time:** `qwen3.5:9b` against itself took 1 to 1.5 minutes to build and about 15
+  seconds a round for both sides together. A battle took 2 to 3 minutes both at 30
+  and at 15 seconds a round (3 to 6 rounds, and 6 to 9). One that goes the full 8
+  minutes would take about 5 minutes at 30 seconds and 9 at 15. Two different
+  models take 24 seconds a round, because they push each other out of memory.
+- **Builds:** giving the reply's grammar only parts that fit together ended the
+  illegal designs. What is left are lists with a machine too many: 20 of 26 `qwen`
+  builds had nothing refused at the first try, but 2 of 20 `gemma` builds. The
+  extra machine is dropped. Forces cost 830 to 900 of 1,000 on average.
+- **Wording that mattered:** `fire: hold` was taken for a steady aim, and those
+  tanks never fired, so models are offered `never`. A `count` for each design
+  replaced listing the same machine several times.
+- **Two heavy tanks may be too strong for models:** all 17 forces of two machines
+  were two heavies, and 12 of them won. Not changed; a question of balance for the owner.
+- **Habits:** nearly every plan is "attack the hill". Models rarely flank or
+  use cover, and hardly use houses or woods.
+
+**The review of stage C** (2026-12-21) found eleven things; all are fixed but one.
+The main ones: through one side's eyes the viewer drew the order line to where a
+hidden enemy really was and named shooters that side had not seen; two battles
+started with one id overwrote each other; the cost limit was not looked at within
+a build; and commanders were told a few untrue things (no word of draws, orders
+"refused" that stood). Nothing hidden was found in a briefing, and 40 battles with
+junk answers all finished. Left as it is, because it is the engine's rule: a crew
+that fell back ignores the same order sent again. Its commander is told so.
+
+**What a Claude battle would cost** (an estimate from the local models' text
+lengths and `prices.json`, with thinking assumed at about 1,500 tokens an answer; no
+Claude model has played): for both sides, a battle of 5 rounds, about $0.02 with
+Haiku 5.5, $0.30 with Sonnet 5.5, $0.55 with Opus 5.5 and $1.10 with Fable 5.2.
+A battle of all 16 rounds would be two to three times that. `--max-cost` limits it.
 
 ## 4. Checks
 

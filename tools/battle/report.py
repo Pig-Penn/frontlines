@@ -111,7 +111,8 @@ def table(folder: Path) -> None:
                 row["orders"] += len(orders) if isinstance(orders, list) else 0
                 row["refused"] += len({r["path"].split(".")[0] for r in given["rejections"]
                                        if not r["path"].endswith(".face")})
-    print("\nA build is legal when it lost no machine.")
+    print("\nA build is legal here when every machine had a usable design; machines past the budget or the limit are "
+          "dropped and do not count against it.")
     for (who_, foe, round_s), r in sorted(rows.items()):
         n, seconds = r["battles"], sorted(r["answer_s"])
         print(f"{who_} against {foe}, {round_s} s: {n} forces, won {r['won']}, drawn {r['drawn']} | builds legal at once "
