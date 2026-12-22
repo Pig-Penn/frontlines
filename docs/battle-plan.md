@@ -276,8 +276,14 @@ in the second, `gemma4:e4b` wrote "move" with a target instead of a place six ti
 - **Wording that mattered:** `fire: hold` was taken for a steady aim, and those
   tanks never fired, so models are offered `never`. A `count` for each design
   replaced listing the same machine several times.
-- **Two heavy tanks may be too strong for models:** all 17 forces of two machines
-  were two heavies, and 12 of them won. Not changed; a question of balance for the owner.
+- **Two heavy tanks looked too strong, and are not:** all 17 forces of two machines
+  were two heavies, and 12 of them won. The owner left the decision to the
+  session, which played 960 battles (40 a pairing) with one scripted commander
+  (steady) and different forces. The weights beat each other in a circle: two
+  heavies with the 75l win 86% against four mediums, four mediums 92% against eight
+  lights, eight lights 65% against the two heavies. Against the three scripted
+  forces those heavies win 68%, with the 88 only 42%. So nothing was changed. A
+  higher price would hardly matter either: two would still fit the budget.
 - **Habits:** nearly every plan is "attack the hill". Models rarely flank or
   use cover, and hardly use houses or woods.
 
@@ -292,7 +298,8 @@ that fell back ignores the same order sent again. Its commander is told so.
 
 **What a Claude battle would cost** (an estimate from the local models' text
 lengths and `prices.json`, with thinking assumed at about 1,500 tokens an answer; no
-Claude model has played): for both sides, a battle of 5 rounds, about $0.02 with
+Claude model has played; the owner allowed a few battles with Haiku and Sonnet, not
+Opus for now, and will set up the sign-in first): for both sides, a battle of 5 rounds, about $0.02 with
 Haiku 5.5, $0.30 with Sonnet 5.5, $0.55 with Opus 5.5 and $1.10 with Fable 5.2.
 A battle of all 16 rounds would be two to three times that. `--max-cost` limits it.
 
