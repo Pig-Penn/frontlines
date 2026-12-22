@@ -303,6 +303,25 @@ Opus for now, and will set up the sign-in first): for both sides, a battle of 5 
 Haiku 5.5, $0.30 with Sonnet 5.5, $0.55 with Opus 5.5 and $1.10 with Fable 5.2.
 A battle of all 16 rounds would be two to three times that. `--max-cost` limits it.
 
+**Still to do: the first Claude battles** (allowed by the owner on 2026-12-21; they
+wait until the owner has signed in and says so).
+
+- **Sign-in, by the owner:** install Anthropic's `ant` tool
+  (https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart) and run
+  `ant auth login` in a terminal of their own. It needs a Claude Console account
+  with credit, separate from claude.ai. Setting `ANTHROPIC_API_KEY` in the Windows
+  user settings works too. No key or code goes into a chat. If Claude Code warns
+  that its own `/login` is expiring or has ended, run `/login` first: otherwise it
+  can switch to the new sign-in without asking, which sends the conversation to the
+  Console organisation and bills it.
+- **Battles:** four with Haiku 5.5 on one side and two with Sonnet 5.5, against
+  scripted and local commanders. About $0.35 in all, at most about $1. No Opus for
+  now; ask the owner before anything larger.
+- **How:** check Sonnet's entry in `prices.json` against the price page (Haiku's was
+  checked on 2026-12-21). Give every battle a `--max-cost`. Play one Haiku battle
+  first and compare its cost with the estimate. Report the total spent and how the
+  play compares with the local models.
+
 ## 4. Checks
 
 - **The same everywhere:** one battle's files are byte-identical on Windows and
