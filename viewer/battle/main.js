@@ -46,7 +46,7 @@ class Battle {
     this.field = new Field(this.scene, this.store.arena, this.ground, this.colors);
     this.machines = new Map();
     for (const u of this.replay.units.values()) {
-      const m = new Machine3D(u, this.colors[u.side]);
+      const m = new Machine3D(u, this.colors[u.side], { ground: this.ground, suspension: this.replay.parts.suspension });
       this.scene.add(m.root); this.machines.set(u.id, m);
       this.poses.set(u.id, { pos: [0, 0, 0], rot: [1, 0, 0, 0] });
       u.marked = 0;

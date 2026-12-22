@@ -428,7 +428,7 @@ def think(world, rng) -> list[dict]: ...            # 10 times a second; sets co
 def check_orders(world, side: str, raw: object) -> tuple[dict, list[dict]]: ...  # unit id -> order, rejections
 BUILD_SCHEMA: dict;  ORDERS_SCHEMA: dict            # the general ones
 def build_schema(catalog, arena, fitted=False) -> dict: ...       # and those of one battle, with its names
-def orders_schema(units, targets, arena) -> dict: ...
+def orders_schema(units, targets, arena, fitted=False, fixed=None) -> dict: ...
 
 # route.py: the A* grid the drivers use (a cache in World.physics)
 
@@ -645,11 +645,15 @@ is particular to a side or a round is in the second text.
 
 - **Build rules:** the aim, the parts with what fits each hull and turret *by
   name*, what armour costs, a few worked examples with their cost, weight and
-  speed (from `make_spec`), and the battlefield with its places.
+  speed (from `make_spec`), what cars are worth beside tanks as measured in test
+  battles, and the battlefield with its places.
 - **Build text:** the side, its zone and the places in it; after a failed try
   the last answer, what was wrong with it, each design's cost, and what is unspent.
 - **Orders rules:** the aim, the actions, what crews do by themselves, sight,
-  how a battle ends, and the places.
+  how a battle ends, when scouting pays, how to come at an enemy's side, and the
+  places.
+- With no hull on wheels among the parts, neither text mentions cars. `scout` stays, as
+  any machine may be given it.
 - **Orders text**, from the `View` alone: time and rounds played and left; the
   hill; own machines with place, condition, ammunition, standing order and
   distance to the nearest enemy; known enemies, in sight or last seen; what
@@ -660,9 +664,12 @@ is particular to a side or a round is in the second text.
 
 - The reply is held to `build_schema` or `orders_schema`. `plan` comes first in
   them, so that a model that does not think aloud still settles on one before it
-  writes orders. A local model gets the `fitted` build schema, with one form for
-  each hull and turret that go together and only the engines and guns that fit.
-  Claude gets the plain one without the length and number limits, which its API
+  writes orders. A local model or `claude-code` gets the `fitted` build schema, with one form for
+  each hull and turret that go together and only the engines and guns that fit, and
+  the `fitted` orders schema, with one form for each kind of order: a `move` or `scout`
+  must have a `to` and cannot have a `target`, and a fixed gun is only offered `hold` and
+  `attack` with a target.
+  `claude` gets the plain ones without the length and number limits, which its API
   refuses. The checks of sections 3 and 7 apply to all.
 - **Build:** at most three calls. It is asked again when machines had no usable
   design (a moved start place, a design listed twice or a last machine there was no

@@ -4,6 +4,7 @@ asked, and that nothing a model does stops a battle. No model is called."""
 import copy
 import json
 import re
+import sys
 
 import pytest
 
@@ -12,7 +13,7 @@ from frontlines.battle import ai, briefing, orders, runner, sim
 from frontlines.battle.arena import generate_arena
 from frontlines.battle.commanders import ScriptedCommander
 from frontlines.battle.model import FIGHTING, SIDES
-from frontlines.battle.parts import check_force, load_catalog
+from frontlines.battle.parts import DATA, check_force, load_catalog
 from frontlines.leaders.base import LeaderResult
 from frontlines.storage import read_json
 
@@ -464,7 +465,7 @@ def test_the_report_reads_any_battle(tmp_path, monkeypatch, capsys):
     report.table(tmp_path)
     report.show(tmp_path / "x", True)
     out = capsys.readouterr().out
-    assert "against itself, 30 s: 2 forces" in out and "YOUR MACHINES" in out and "MISSED timeout" in out
+    assert "against itself, cars on offer, 30 s: 2 forces" in out and "YOUR MACHINES" in out and "MISSED timeout" in out
 
 
 def test_an_interrupted_battle_goes_on_with_its_cost_and_news(tmp_path, monkeypatch):
@@ -494,3 +495,75 @@ def test_the_command_line(tmp_path, monkeypatch, capsys):
     settings = read_json(tmp_path / "x" / "run.json")["settings"]
     assert settings["deadline_s"] == 9 and settings["max_cost_usd"] == 1
     assert cli.main([*args[:-1], "y", "--deadline", "0"]) != 0
+
+
+def test_without_cars_among_the_parts_none_is_mentioned():
+    from frontlines.battle import parts
+    from tools.battle.play import without_cars
+    catalog = parts.ready(without_cars(read_json(parts.DATA)))
+    texts = {}
+    for name, cat in (("with", CATALOG), ("without", catalog)):
+        world = sim.new_world(cat, ARENA, {s: check_force(cat, ARENA, s, FULL) for s in SIDES}, 3)
+        world.hill = {**world.hill, "side": "a", "clock": 5.0}
+        texts[name] = "\n".join([briefing.build_rules(cat, ARENA), briefing.orders_rules(cat, ARENA),
+                                 *(briefing.orders_text(sim.view_of(world, side)) for side in SIDES)])
+        assert "action" in texts[name] and "scout with" in texts[name]
+    assert "scout_car + e200" in texts["with"] and "cars alone" in texts["with"].lower()
+    assert "tanks or cars" in texts["with"]
+    assert not re.search(r"\bcars?\b|_car\b|\btyres\b|runflat", texts["without"])
+
+
+def test_a_batch_of_battles(tmp_path, monkeypatch, capsys):
+    """Without cars on offer, played once each, and none kept in which the server failed."""
+    from frontlines.battle import parts
+    from tools.battle import play, report
+    monkeypatch.setattr(parts, "DATA", parts.DATA)              # the tool changes it: put it back afterwards
+    monkeypatch.setattr(play.urllib.request, "urlopen", lambda *a, **k: open(parts.DATA, "rb"))
+    hunter = {"kind": "scripted", "strategy": "hunter"}
+    real, asked = runner.make_commanders, []
+
+    def commanders(specs):
+        side = "a" if specs["a"]["kind"] == "ollama" else "b"
+        leader = asked.pop() if asked else FakeLeader(FULL, advance(side))
+        return {**real({"a": hunter, "b": hunter}), side: ai.ModelCommander(SPEC, side, 9, leader)}
+    monkeypatch.setattr(play.runner, "make_commanders", commanders)
+    argv = ["play.py", str(tmp_path), "--models", "fake", "--foes", "hunter", "--seeds", "3", "--no-cars"]
+    monkeypatch.setattr(sys, "argv", argv)
+    asked.append(FakeLeader(FULL, RuntimeError("down")))
+    with pytest.raises(SystemExit, match="not kept"):
+        play.main()
+    assert not list(tmp_path.glob("*/run.json"))
+    (tmp_path / "fake-tanks-hunter-a-3" / "rounds").mkdir(parents=True)     # as a kill during a build leaves it
+    monkeypatch.setattr(parts, "DATA", DATA)
+    play.main()
+    assert len(list(tmp_path.glob("*/run.json"))) == 2
+    before = {p: p.read_bytes() for p in tmp_path.glob("*/run.json")}
+    monkeypatch.setattr(parts, "DATA", DATA)
+    play.main()
+    assert before == {p: p.read_bytes() for p in tmp_path.glob("*/run.json")}
+    report.table(tmp_path)
+    assert "no cars on offer" in capsys.readouterr().out
+    monkeypatch.setattr(sys, "argv", [*argv[:5], "hunter,raider", *argv[6:]])
+    with pytest.raises(SystemExit, match="raider"):
+        play.main()
+
+
+def test_the_report_tells_how_a_side_fought():
+    from tools.battle import report
+    car = {**TANK, "name": "Car", "hull": "armoured_car", "tracks": "tyres", "turret": "small", "gun": "50"}
+    gun = {"name": "Gun", "hull": "mount", "turret": "shield", "gun": "75l"}
+    forces = {"a": {"designs": {"Tank": TANK, "Car": car}, "machines": [{"id": "a1", "design": "Tank"}, {"id": "a2", "design": "Car"}]},
+              "b": {"designs": {"Tank": TANK, "Gun": gun}, "machines": [{"id": "b1", "design": "Tank"}, {"id": "b2", "design": "Gun"}]}}
+
+    def hit(by, unit, face, result="through"):
+        return {"type": "hit", "by": by, "unit": unit, "face": face, "result": result}
+    hill = [ARENA.hill["x"], ARENA.hill["y"]]
+    rounds = [{"orders": {"a": {"accepted": {"a1": {"action": "attack", "to": hill}, "a2": {"action": "scout", "to": hill}}}},
+               "events": [hit("a1", "b1", "left"), hit("a1", "b1", "front"), hit("a2", "b1", "rear", "stopped"),
+                          hit("a1", "b2", "left"), hit("a1", "a2", "rear"), hit("b1", "a1", "rear"),
+                          hit("a1", "b1", "left", "track")]}]
+    way = report.manner(CATALOG, ARENA, forces, rounds, "a")
+    assert way == {"machines": 2, "cars": 1, "actions": {"attack": 1, "scout": 1}, "hill": 1, "hits": 3, "flank": 2,
+                   "through": 1}
+    lines = report.fought([{**way, "won": True, "t": 60.0}], [way])
+    assert "with cars 1 (won 1), without 0" in lines[0] and "scout 1 (50%)" in lines[1] and "2 of 3 (67%)" in lines[2]

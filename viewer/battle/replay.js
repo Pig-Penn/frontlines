@@ -426,6 +426,18 @@ export class Replay {
   }
 }
 
+/** How far up its spring a car's wheel is drawn (below 0: down), from where it rests,
+ * so that it touches the ground: (x, y, z) is the bottom of the resting wheel in the
+ * hull, and it goes at most `down` and `up`. A car lying over lets its wheels hang. */
+export function wheelLift(ground, pos, rot, x, y, z, down, up) {
+  const [w, a, b, c] = rot, upright = 1 - 2 * (a * a + b * b);
+  if (upright < 0.5) return -down;
+  const east = pos[0] + (1 - 2 * (b * b + c * c)) * x + 2 * (a * b - w * c) * y + 2 * (a * c + w * b) * z;
+  const north = pos[1] + 2 * (a * b + w * c) * x + (1 - 2 * (a * a + c * c)) * y + 2 * (b * c - w * a) * z;
+  const height = pos[2] + 2 * (a * c - w * b) * x + 2 * (b * c + w * a) * y + upright * z;
+  return Math.min(up, Math.max(-down, (ground.height(east, north) - height) / upright));
+}
+
 /** The battlefield's ground: bilinear between grid points, level past the edge. */
 export class Ground {
   constructor(arena) {

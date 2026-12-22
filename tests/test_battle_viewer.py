@@ -47,6 +47,19 @@ def test_a_tree_falls_when_the_first_machine_reaches_it(tmp_path):
     assert done.stdout.startswith("ok")
 
 
+@pytest.mark.skipif(NODE is None, reason="needs Node")
+def test_marks_lie_on_a_car_and_its_wheels_on_the_ground(tmp_path):
+    shutil.copytree(VIEWER, tmp_path / "viewer")
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    runner.run_battle(tmp_path / "runs", "fight", 54, {**SPECS, "a": {"kind": "scripted", "strategy": "raider"}},
+                      round_s=5, rounds=1)
+    done = subprocess.run([NODE, str(ROOT / "tests" / "battle_machine_check.mjs"), str(tmp_path / "viewer"),
+                           str(tmp_path / "runs" / "fight")],
+                          capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert done.stdout.startswith("ok")
+
+
 def test_nothing_from_elsewhere_would_be_noticed():
     for bad in ("fetch('https://a.b/c')", "{ src: '//a.b/c' }", 'href="http://a.b"', "url(//a.b)", "`https://${host}`"):
         assert ELSEWHERE.search(bad), bad

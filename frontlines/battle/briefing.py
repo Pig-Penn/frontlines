@@ -4,7 +4,9 @@ Two rules texts that never change during a battle and are the same for both
 sides, so that a model server can reuse what it has read, and two texts that say
 how things stand. ``orders_text`` is made from a ``View`` alone, and the build's
 from what both sides may know: the parts, the battlefield and the side's own
-attempt. Every number comes from the catalog.
+attempt. Every number comes from the catalog, but for how forces and scouts did in
+test battles, which docs/battle-cars-plan.md section 6 records. Without cars among
+the parts, cars are not mentioned.
 """
 
 from __future__ import annotations
@@ -86,6 +88,14 @@ def _part(name: str) -> str:
     return PARTS.get(name, name)
 
 
+def _cars(catalog: dict) -> bool:
+    return any(on_wheels(hull) for hull in catalog["hulls"].values())
+
+
+def _movers(catalog: dict) -> str:
+    return "tanks or cars" if _cars(catalog) else "tanks"
+
+
 def _places(arena: Arena) -> list[str]:
     lines = []
     for p in arena.places:
@@ -105,7 +115,7 @@ def _ends(catalog: dict, arena: Arena) -> list[str]:
     return [
         "You win when one of these happens:",
         "- every enemy machine is out of the fight (destroyed, or its crew has given it up);",
-        f"- your tanks or cars have been on {arena.hill['name']}, the hill in the middle, for {end['hill_s']} seconds "
+        f"- your {_movers(catalog)} have been on {arena.hill['name']}, the hill in the middle, for {end['hill_s']} seconds "
         "without a break and without an enemy one on it. Fixed guns do not count;",
         f"- time runs out ({_clock(end['rounds'] * end['round_s'])}), or nothing on the field can drive any more and "
         f"nobody has fired for {end['quiet_s']} seconds, and your machines still fighting cost over "
@@ -129,6 +139,8 @@ EXAMPLES = (
     ("a medium tank", "medium", "e300", "standard", "medium", "75l", (80, 35, 25), (90, 40, 30)),
     ("a cheaper medium tank", "medium", "e200", "standard", "medium", "50", (50, 25, 15), (50, 25, 15)),
     ("a heavy tank", "heavy", "e500", "wide", "large", "88", (110, 60, 40), (120, 60, 45)),
+    ("an armoured car", "armoured_car", "e200", "tyres", "small", "50", (30, 10, 10), (30, 15, 10)),
+    ("a scout car", "scout_car", "e200", "tyres", "open", "20", (15, 10, 10), (15, 10, 10)),
     ("a fixed gun", "mount", None, None, "shield", "75l", None, (20, 10, 10)),
 )
 
@@ -216,7 +228,7 @@ def build_rules(catalog: dict, arena: Arena) -> str:
               f"Whole mm from {armour['min']} to {armour['max']} for the front, side and rear of the hull and of the "
               f"turret. Every tonne costs {armour['cost_per_tonne']:g} points and slows the machine. A shell that gets "
               "through usually wrecks something inside; about two such hits put a tank out. Most shots hit the front.",
-              "", "EXAMPLES of what things come to", *_examples(catalog),
+              "", "EXAMPLES of what things come to", *_examples(catalog), *_mixing(catalog),
               "", "THE BATTLEFIELD", *_field(arena), "Places:", *_places(arena),
               "", "YOUR ANSWER",
               "- plan: one or two short sentences, 30 words at most: what force you want and how it will win.",
@@ -225,6 +237,15 @@ def build_rules(catalog: dict, arena: Arena) -> str:
               "\"at\" is \"start\" (a line at the front of your zone), a place in your zone, or [x, y] "
               "in your zone. A machine may stand in a wood, where it is hard to see."]
     return "\n".join(lines)
+
+
+def _mixing(catalog: dict) -> list[str]:
+    """What cars are good for, as measured (docs/battle-cars-plan.md, section 6)."""
+    if not _cars(catalog):
+        return []
+    return ["In test battles 3 medium tanks with 2 cars did as well as 4 medium tanks against light and heavy tanks, but "
+            "won only 3 in 8 against those 4. Cars alone won a third. A car is there to find the enemy and to come at his "
+            "side; it loses a duel with a tank."]
 
 
 def _running(catalog: dict) -> list[str]:
@@ -301,10 +322,11 @@ def _says_standard(rejection: dict) -> bool:
 # -- the orders ------------------------------------------------------------------------
 
 def orders_rules(catalog: dict, arena: Arena) -> str:
-    end, sight, crew = catalog["end"], catalog["sight"], catalog["crew"]
+    end, sight, crew, cars = catalog["end"], catalog["sight"], catalog["crew"], _cars(catalog)
     lines = [
-        "You command one side in a battle between two small forces of tanks, cars and fixed guns, with the technology "
-        f"of the 1940s. Every {end['round_s']} seconds you give orders; your crews drive, aim and fire by themselves in "
+        "You command one side in a battle between two small forces of "
+        f"{'tanks, cars' if cars else 'tanks'} and fixed guns, with the technology of the 1940s. Every {end['round_s']} "
+        "seconds you give orders; your crews drive, aim and fire by themselves in "
         "between.",
         "", *_ends(catalog, arena), "",
         "ORDERS. One order is for one machine or several (\"units\") and has an \"action\":",
@@ -318,7 +340,8 @@ def orders_rules(catalog: dict, arena: Arena) -> str:
         "the turret showing.",
         "- retreat, with or without \"to\": back to your own zone, or there.",
         "- scout with \"to\": find a spot that sees the place and is hard to see, watch from there, and back out of "
-        "sight when noticed. It fires only when shot at. Any machine that drives can do it; cars are best at it.",
+        "sight when noticed. It fires only when shot at, and does not take the hill. Any machine that drives can do it"
+        + ("; cars are best at it." if cars else "."),
         "A fixed gun can only hold, or attack a target from where it stands.",
         "Optional, and best left out: \"fire\" is free (default: the crew shoots when it can), return (only after it has "
         "been shot at) or never (it does not shoot at all); \"speed\" is full (default) "
@@ -329,11 +352,17 @@ def orders_rules(catalog: dict, arena: Arena) -> str:
         "",
         "WHAT TO KNOW",
         f"- A tank is seen from about {sight['base']:.0f} m, from further when it moves or fires, and from only "
-        f"{sight['in_wood'] * 100:.0f}% of that in a wood. A car is seen from less far. Hills, woods and houses block sight. You see only what your "
-        "machines see.",
+        f"{sight['in_wood'] * 100:.0f}% of that in a wood."
+        + (" A car is seen from less far." if cars else "")
+        + " Hills, woods and houses block sight. You see only what your machines see.",
+        "- Scouting helps most against an enemy who comes to you: one or two machines scout beside the hill while the "
+        "others wait in cover for what they find, then all attack it. Against an enemy who sits still it gained nothing "
+        "in test battles, so do not wait long.",
         "- Armour is thick in front and thin at the sides and the rear. Two or three tanks on one enemy, from "
         "different sides, beat one after the other. A tank alone usually loses, and so do tanks that arrive one by one: "
         "wait for the slow ones.",
+        "- To come at an enemy's side, send one or two machines to attack \"to\" an [x, y] beside or behind him, not over "
+        "the hill, while the others keep him busy from the front.",
         "- Shells that are stopped or bounce off say that the plate is too thick from there: get to its side or closer.",
         "- Nothing is repaired during a battle, though men change seats. A machine that cannot drive can only hold or "
         "attack a target it can see. One that cannot shoot can still stand on the hill, or leave.",
@@ -533,10 +562,11 @@ def orders_text(view: View) -> str:
         lines.append("The hill is held by nobody alone.")
     else:
         left = max(0.0, end["hill_s"] - hill["clock"])
-        lines.append(f"YOU hold the hill alone, for {hill['clock']:.0f} s; {left:.0f} s more win the battle. Keep a tank or a car on it."
+        lines.append(f"YOU hold the hill alone, for {hill['clock']:.0f} s; {left:.0f} s more win the battle. Keep one of "
+                     f"your {_movers(view.catalog)} on it."
                      if hill["side"] == side else
                      f"THE ENEMY holds the hill alone, for {hill['clock']:.0f} s. In {left:.0f} s you lose, unless one of "
-                     "your tanks or cars gets on to it or its machines there are put out.")
+                     f"your {_movers(view.catalog)} gets on to it or its machines there are put out.")
     last = view.last
     if last is not None:
         news = _news(last["events"], side)

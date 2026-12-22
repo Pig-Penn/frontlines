@@ -116,9 +116,10 @@ class ModelCommander:
         try:
             units = [m.id for m in view.machines if m.status == FIGHTING]
             targets = [uid for uid, e in view.known.items() if e["status"] == FIGHTING]
+            fixed = [m.id for m in view.machines if view.specs[m.spec[2:]].fixed]
             # Claude's server works a new schema out first, so it gets one for all rounds
             schema = orders_schema(None, None, view.arena) if self.kind == "claude" \
-                else orders_schema(units, targets, view.arena)
+                else orders_schema(units, targets, view.arena, fitted=True, fixed=fixed)
             raw, missed = self._ask(briefing.orders_rules(view.catalog, view.arena), briefing.orders_text(view),
                                     schema)
         except Exception as exc:

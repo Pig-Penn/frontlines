@@ -215,8 +215,11 @@ def build_schema(catalog: dict, arena: Arena | None = None, fitted: bool = False
 
 
 def orders_schema(units: list[str] | None = None, targets: list[str] | None = None,
-                  arena: Arena | None = None) -> dict:
-    """What orders must look like; with lists, only these names are allowed."""
+                  arena: Arena | None = None, fitted: bool = False, fixed: list[str] | None = None) -> dict:
+    """What orders must look like; with lists, only these names are allowed.
+    ``fitted`` has a form for each kind of order, with what it needs and nothing it
+    cannot use: a move or a scout always says where to, and names no target.
+    ``fixed`` are the units that are fixed guns, which only hold or attack a target."""
     unit = {"type": "string", "maxLength": 4} if units is None else {"type": "string", "enum": units}
     where = _place_or_point([p["name"] for p in arena.places] if arena else None)
     order = {"units": {"type": "array", "items": unit, "minItems": 1, "maxItems": 8},
@@ -227,9 +230,26 @@ def orders_schema(units: list[str] | None = None, targets: list[str] | None = No
     order["face"] = where
     order["fire"] = {"type": "string", "enum": ["free", "return", "never"]}
     order["speed"] = {"type": "string", "enum": list(SPEED)}
+    if fitted:
+        drives = None if units is None else [uid for uid in units if uid not in (fixed or [])]
+
+        def form(actions: list[str], needs: list[str], may: list[str], moving: bool = True) -> dict:
+            fields = {**order, "action": {"type": "string", "enum": actions}}
+            if moving and drives is not None:
+                fields["units"] = {**order["units"], "items": {"type": "string", "enum": drives}}
+            keys = ["units", "action", *needs]
+            return _object({key: fields[key] for key in keys + may}, keys)
+        extra = ["face", "fire", "speed"]
+        item: dict = {"anyOf": [
+            *([form(["attack"], ["target"], extra, False)] if "target" in order else []),
+            *([] if drives == [] else [form(["attack", "move", "scout"], ["to"], extra),
+                                       form(["cover", "retreat"], [], ["to", *extra])]),
+            form(["hold"], [], extra, False)]}
+    else:
+        item = _object(order, ["units", "action"])
     return _object({
         "plan": {"type": "string", "maxLength": PLAN_MAX},
-        "orders": {"type": "array", "maxItems": MAX_ORDERS, "items": _object(order, ["units", "action"])},
+        "orders": {"type": "array", "maxItems": MAX_ORDERS, "items": item},
     }, ["plan", "orders"])
 
 

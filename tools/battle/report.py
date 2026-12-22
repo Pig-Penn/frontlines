@@ -69,6 +69,57 @@ def show(run: Path, texts: bool) -> None:
                      if e["type"] == "status"], data["state"]["hill"])
 
 
+def manner(catalog: dict, arena, forces: dict, rounds: list[dict], side: str) -> dict:
+    """How a side fought: the cars it bought, its orders by kind (one for each
+    machine it named), how many sent a machine to the hill, how many of its shells
+    on the plates of enemy tanks and cars struck the side or the rear, and how many
+    of those went through."""
+    hulls = {m["id"]: catalog["hulls"][force["designs"][m["design"]]["hull"]]
+             for force in (forces["a"], forces["b"]) for m in force["machines"]}
+    own = [uid for uid in hulls if uid.startswith(side)]
+    out = {"machines": len(own), "cars": sum(bool(hulls[uid].get("axles")) for uid in own), "actions": {}, "hill": 0, "hits": 0, "flank": 0,
+           "through": 0}
+    for data in rounds:
+        for order in data["orders"][side]["accepted"].values():
+            out["actions"][order["action"]] = out["actions"].get(order["action"], 0) + 1
+            to = order.get("to")
+            out["hill"] += to is not None and order["action"] in ("attack", "move") and \
+                (to[0] - arena.hill["x"]) ** 2 + (to[1] - arena.hill["y"]) ** 2 <= arena.hill["r"] ** 2
+        for e in data["events"]:
+            if e["type"] != "hit" or not str(e["by"]).startswith(side) or e["unit"].startswith(side) \
+                    or hulls[e["unit"]]["fixed"] or e["result"] not in ("through", "stopped", "ricochet"):
+                continue
+            out["hits"] += 1
+            if e["face"] in ("left", "right", "rear"):
+                out["flank"] += 1
+                out["through"] += e["result"] == "through"
+    return out
+
+
+def fought(ways: list[dict], foes: list[dict]) -> list[str]:
+    """What ``manner`` found over many battles, in words. "Scouted" is a force that
+    ordered it at least once."""
+    def part(of: list[dict], key: str, whole: str) -> str:
+        some, everything = sum(w[key] for w in of), sum(w[whole] for w in of)
+        return f"{some} of {everything}" + (f" ({100 * some / everything:.0f}%)" if everything else "")
+
+    def wins(of: list[dict]) -> str:
+        return f"{len(of)}" + (f" (won {sum(w['won'] for w in of)})" if of else "")
+    actions: dict[str, int] = {}
+    for way in ways:
+        for action, count in way["actions"].items():
+            actions[action] = actions.get(action, 0) + count
+    total = sum(actions.values()) or 1
+    given = ", ".join(f"{a} {n} ({100 * n / total:.0f}%)" for a, n in sorted(actions.items(), key=lambda i: (-i[1], i[0])))
+    minutes = sum(w["t"] for w in ways) / len(ways) / 60
+    return [f"forces with cars {wins([w for w in ways if w['cars']])}, without {wins([w for w in ways if not w['cars']])}; "
+            f"cars among machines {part(ways, 'cars', 'machines')}; {minutes:.1f} minutes fought on average",
+            f"orders by machine: {given}; sent on to the hill {sum(w['hill'] for w in ways)}; "
+            f"scouted {wins([w for w in ways if w['actions'].get('scout')])}",
+            f"hits on the side or rear {part(ways, 'flank', 'hits')}, {sum(w['through'] for w in ways)} of them through; "
+            f"the enemy's {part(foes, 'flank', 'hits')}"]
+
+
 def table(folder: Path) -> None:
     """One line for each AI commander and kind of opponent, then the battles."""
     rows: dict[tuple, dict] = {}
@@ -84,11 +135,17 @@ def table(folder: Path) -> None:
         for side in SIDES:
             if "model" not in forces[side]:
                 continue
-            foe = who["b" if side == "a" else "a"]
+            other = "b" if side == "a" else "a"
+            foe = who[other]
             row = rows.setdefault((name_of(who[side]), "itself" if foe == who[side] else name_of(foe),
-                                   manifest["settings"]["round_s"]), {
+                                   "cars on offer" if any(h.get("axles") for h in catalog["hulls"].values())
+                                   else "no cars on offer", manifest["settings"]["round_s"]), {
                 "battles": 0, "won": 0, "drawn": 0, "first": 0, "legal": 0, "calls": 0, "spent": 0,
-                "build_s": 0.0, "answers": 0, "missed": 0, "answer_s": [], "orders": 0, "refused": 0})
+                "build_s": 0.0, "answers": 0, "missed": 0, "answer_s": [], "orders": 0, "refused": 0,
+                "ways": [], "foes": []})
+            way = manner(catalog, arena, forces, rounds, side)
+            row["ways"].append({**way, "won": out["winner"] == side, "t": out["t"]})
+            row["foes"].append(manner(catalog, arena, forces, rounds, other))
             built, checked = forces[side]["model"], []
             for attempt in built.get("attempts", []):
                 force = parts.check_force(catalog, arena, side, attempt["raw"])
@@ -113,13 +170,15 @@ def table(folder: Path) -> None:
                                        if not r["path"].endswith(".face")})
     print("\nA build is legal here when every machine had a usable design; machines past the budget or the limit are "
           "dropped and do not count against it.")
-    for (who_, foe, round_s), r in sorted(rows.items()):
+    for (who_, foe, offer, round_s), r in sorted(rows.items()):
         n, seconds = r["battles"], sorted(r["answer_s"])
-        print(f"{who_} against {foe}, {round_s} s: {n} forces, won {r['won']}, drawn {r['drawn']} | builds legal at once "
+        print(f"{who_} against {foe}, {offer}, {round_s} s: {n} forces, won {r['won']}, drawn {r['drawn']} | builds legal at once "
               f"{r['first']}, in the end {r['legal']}, {r['calls'] / n:.1f} calls, {r['build_s'] / n:.0f} s, "
               f"spent {r['spent'] / n:.0f} | {r['answers']} answers, {r['missed']} missed, median "
               f"{seconds[len(seconds) // 2]:.1f} s, slowest {seconds[-1]:.1f} s | {r['orders']} orders, "
               f"{r['refused']} refused")
+        for line in fought(r["ways"], r["foes"]):
+            print("    " + line)
 
 
 def main() -> None:

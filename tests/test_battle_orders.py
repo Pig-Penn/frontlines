@@ -162,7 +162,9 @@ def test_schemas_are_plain():
                "minItems", "maxItems", "minimum", "maximum", "minLength", "maxLength"}
     for schema in (orders.BUILD_SCHEMA, orders.ORDERS_SCHEMA, orders.build_schema(CATALOG, ARENA),
                    orders.build_schema(CATALOG, ARENA, fitted=True),
-                   orders.orders_schema(["a1"], [], ARENA), orders.orders_schema(["a1"], ["b1"], ARENA)):
+                   orders.orders_schema(["a1"], [], ARENA), orders.orders_schema(["a1"], ["b1"], ARENA),
+                   orders.orders_schema(["a1"], [], ARENA, fitted=True),
+                   orders.orders_schema(["a1"], ["b1"], ARENA, fitted=True)):
         json.dumps(schema)
         for part in walk(schema):
             assert set(part) <= allowed
@@ -190,6 +192,31 @@ def fits(schema, value):
         return isinstance(value, str) and value in schema.get("enum", [value]) \
             and len(value) <= schema.get("maxLength", 99)
     return isinstance(value, (int, float)) and schema.get("minimum", value) <= value <= schema.get("maximum", value)
+
+
+def test_a_fitted_schema_asks_for_what_an_order_needs(world):
+    """An order it lets through is never refused for something missing."""
+    world.known["a"]["b1"] = {"status": "fighting"}
+    tank = next(m.id for m in world.machines.values() if m.side == "a" and not world.spec(m).fixed)
+    schema = orders.orders_schema([tank], ["b1"], ARENA, fitted=True)
+    for action in orders.ACTIONS:
+        for more in ({}, {"target": "b1"}, {"to": ARENA.places[0]["name"]}, {"to": [300, 300]}):
+            raw = {"plan": "", "orders": [{"units": [tank], "action": action, **more}]}
+            good = action in ("hold", "cover", "retreat") if not more else action == "attack" if "target" in more \
+                else action != "hold"
+            assert fits(schema, raw) == good, (action, more)
+            assert not good or orders.check_orders(world, "a", raw)[1] == []
+    both = orders.orders_schema(["a1", tank], ["b1"], ARENA, fitted=True, fixed=["a1"])
+    for uid in ("a1", tank):
+        for more in ({"action": "scout", "to": [300, 300]}, {"action": "cover"}, {"action": "attack", "to": [300, 300]},
+                     {"action": "attack", "target": "b1"}, {"action": "hold"}):
+            raw = {"plan": "", "orders": [{"units": [uid], **more}]}
+            assert fits(both, raw) == (orders.check_orders(world, "a", raw)[1] == []), (uid, more)
+    only = orders.orders_schema(["a1"], [], ARENA, fitted=True, fixed=["a1"])
+    assert [f["properties"]["action"]["enum"] for f in only["properties"]["orders"]["items"]["anyOf"]] == [["hold"]]
+    nobody = orders.orders_schema(["a1"], [], ARENA, fitted=True)
+    assert "target" not in json.dumps(nobody) and fits(nobody, {"plan": "", "orders": [
+        {"units": ["a1"], "action": "attack", "to": [300, 300]}]})
 
 
 @pytest.mark.parametrize("style", STYLES)

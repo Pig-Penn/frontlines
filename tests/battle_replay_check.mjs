@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const [, , modulePath, run] = process.argv;
-const { Replay, Ground, CREW, clock, lastAt, noise } = await import(pathToFileURL(modulePath));
+const { Replay, Ground, CREW, clock, lastAt, noise, wheelLift } = await import(pathToFileURL(modulePath));
 const read = (...name) => JSON.parse(readFileSync(join(run, ...name), 'utf8'));
 const near = (a, b, by, what) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a} is not ${b}`);
 const manifest = read('run.json'), forces = read('forces.json'), arena = read('arena.json');
@@ -89,6 +89,20 @@ assert.ok(landed > 3, 'too few shells to mean anything');
 
 // Hull and world frames undo each other; the ground is under the machines.
 const ground = new Ground(arena);
+
+// A car's wheel goes down or up to the ground under it, within its spring's travel.
+{
+  const flat = { height: () => 10 }, slope = { height: (x) => 10 + x / 10 }, level = [1, 0, 0, 0];
+  const lift = (land, z, rot = level, x = 1.4) => wheelLift(land, [100, 100, 10 + z], rot, x, 0.9, -0.8, 0.16, 0.17);
+  near(lift(flat, 0.8), 0, 1e-9, 'resting on flat ground');
+  near(lift(flat, 0.9), -0.1, 1e-9, 'the body lifted: the wheel reaches down');
+  near(lift(flat, 0.7), 0.1, 1e-9, 'the body pressed down: the wheel comes up');
+  near(lift(flat, 3), -0.16, 1e-9, 'no further down than its travel');
+  near(lift(flat, -1), 0.17, 1e-9, 'nor further up');
+  near(wheelLift(slope, [0, 0, 10.8], level, 1, 0, -0.8, 0.16, 0.17), 0.1, 1e-9, 'uphill of the middle');
+  near(lift(flat, 0.8, [0, 1, 0, 0]), -0.16, 1e-9, 'on its roof the wheels hang');
+}
+
 for (const id of replay.units.keys()) {
   const p = [500, 400, 12], back = replay.toWorld(id, 20, replay.toHull(id, 20, p));
   back.forEach((v, k) => near(v, p[k], 1e-6, 'frames'));

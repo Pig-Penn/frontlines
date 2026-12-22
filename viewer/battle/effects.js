@@ -6,7 +6,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, pixels, smooth } from './shapes.js';
 import { lastAt, noise } from './replay.js';
-import { soldierGeometry, wheelGeometry } from './machines.js';
+import { soldierGeometry } from './machines.js';
 
 const G = 9.81, WIND = [1.3, 0.5];
 const LONGEST = 12;                  // seconds the longest burst lasts
@@ -391,7 +391,7 @@ export class Effects {
     const tyre = (this.machines.get(unit.id).tyres || []).find((w) => w.part === e.part);
     if (!tyre) return;
     const n = this.belts.length, [x, y] = this.replay.toWorld(unit.id, e.t, [tyre.pivot.position.x - (noise(n, 1) - 0.3) * 2.5, tyre.y * (1.5 + noise(n, 2) * 1.5), 0]);
-    const w = unit.spec.tracks.width, mesh = new THREE.Mesh(wheelGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.2 }));
+    const w = unit.spec.tracks.width, mesh = new THREE.Mesh(tyre.mesh.geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.2 }));
     mesh.scale.set(tyre.r, w, tyre.r);
     mesh.rotation.set(Math.PI / 2 + (noise(n, 3) - 0.5) * 0.2, 0, noise(n, 4) * 6.28);
     mesh.position.set(x, y, this.ground.height(x, y) + w / 2 + 0.03);
