@@ -204,9 +204,9 @@
     "sight": {"size": 0.25, "upright": 1.4,
       "eyes": {"stand": 1.6, "run": 1.5, "kneel": 1.0, "lie": 0.5}, "body": {"stand": 1.2, "run": 1.2, "kneel": 0.7, "lie": 0.3}},
     "nerves": {"pin": 1.0, "free": 0.4, "most": 1.5, "calm_s": 12.0},
-    "cover": {"trees": 0.5, "deep": 8.0, "wall": 0.9, "corner": 0.5, "ground": 0.8, "snug": 0.2},
+    "cover": {"trees": 0.65, "deep": 8.0, "wall": 0.9, "corner": 0.5, "ground": 0.8, "snug": 0.2},
     "post": {"reach": 24.0, "spots": 72, "near": 30.0, "every_s": 20.0, "turn": 70},
-    "attack": {"near": 60.0, "far": 150.0, "past": 20, "side": 90, "meet": 200.0, "line_s": 5.0, "tries": 4,
+    "attack": {"near": 60.0, "far": 150.0, "past": 55, "side": 105, "in_wood": 35.0, "meet": 200.0, "line_s": 5.0, "tries": 4,
       "groups": 3, "bound_s": 4.0},
     "fear": {"machine": 350.0, "squad": 250.0, "most": 5},
     "away": {"hide_s": 12.0, "again_s": 30.0, "hit_s": 25.0, "reach": 100.0, "back": 60.0},
@@ -215,9 +215,15 @@
   "small_arms": {
     "rifle": {"good": 150, "reach": 300, "weight": 1.0},
     "mg": {"good": 200, "reach": 350, "weight": 4.0},
-    "turret_mg": {"good": 200, "reach": 400, "weight": 6.0},
-    "duck": {"s": 3.0, "pace": 0.5, "sight": 0.6},
-    "burst": {"reach": 2.0, "lying": 0.4}
+    "turret_mg": {"good": 200, "reach": 400, "weight": 10.0, "react_s": 1.0, "moving": 0.5, "lines_up": 0.06},
+    "harm": {"each": 0.0085, "down": 0.5, "close": 0.4, "hurt": 0.5, "pinned": 0.35, "crew": 0.65, "walls": 0.3,
+      "pose": {"stand": 1.0, "run": 1.0, "kneel": 0.5, "lie": 0.33}, "fright": 0.04, "least": 0.3, "loss": 0.15},
+    "worth": {"gun": 3.0, "open": 1.5, "squad": 1.5, "front": 0.8},
+    "keep_s": 8.0, "opens": 180.0,
+    "duck": {"s": 3.0, "pace": 0.5, "sight": 0.6, "odds": 0.09},
+    "burst": {"reach": 2.0, "lying": 0.4, "odds": 0.5, "down": 0.2, "trees": 0.5, "shakes": 4.0, "fright": 0.9},
+    "he": {"blast": 3.0, "cover": 0.3, "keep": 0.4, "keep_fixed": 0.1, "nearest": 25.0, "off": 2.0, "care": 0.4, "swap_s": 10.0},
+    "chase": {"stop": 180.0, "near": 45.0, "wood": 12.0, "worth_shell": 0.05, "pause_s": 8.0, "again_s": 45.0}
   },
   "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "quiet_s": 60, "draw_share": 0.05},
   "default_force": {

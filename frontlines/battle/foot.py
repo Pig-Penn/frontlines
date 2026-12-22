@@ -799,8 +799,8 @@ class _Leader:
         if fixed:
             way = _footprint(world, foe)
             front, arc = atan2(way[3], way[2]), world.spec(foe).turret["arc"]
-        for ring in range(4):
-            far = rule["near"] + 10 + ring * (rule["far"] - rule["near"] - 20) / 3
+        rings = [rule["near"] + 10 + ring * (rule["far"] - rule["near"] - 20) / 3 for ring in range(4)]
+        for far in [rule["in_wood"]] + rings:               # the nearest only for one deep in a wood
             for k in range(20):
                 angle = front + k * TAU / 20
                 off = abs(wrap(angle - front))
@@ -812,6 +812,8 @@ class _Leader:
                     continue
                 dx, dy = x - self.mid[0], y - self.mid[1]
                 cost = length2(dx, dy) + 0.3 * max(0.0, far - 100)
+                if far == rule["in_wood"]:
+                    cost += 100
                 if fixed:
                     cost += 100 * max(0.0, rule["side"] - off)
                     for share in (0.25, 0.5, 0.75):         # not across its front

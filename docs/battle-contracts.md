@@ -774,6 +774,7 @@ squads. A model may meet squads of a scripted enemy; its briefing then calls the
 
 - A squad sees as an open turret does, from the eyes of its leader, lower when he lies. To save time squads look, and
   are looked for, every third time (0.6 s), one after the other; between, who saw goes on seeing.
+  Between two squads the watcher's turn decides.
 - It shows from `sight.base` x `squads.sight.size` metres, with the factors for a wood and
   for having just fired that machines have, and `squads.sight.upright` for a squad that is on
   its feet or moves instead of `moving`. The line has to be clear to a man who is up.
@@ -789,7 +790,10 @@ in id order. Fire is dice, not bullets.
 
 - **Who fires at whom.** A squad has one target at a time in `mind["aim"]`: what its order names, else what it can
   hurt most: crews of fixed guns and open turrets, and squads. A closed machine is never one. A turret machine
-  gun fires at the squad its gunner has chosen (`mind["men"]`, below).
+  gun fires at the squad its gunner has chosen (`mind["men"]`, below). All choose first, then all fire
+  strikes, so neither side shoots first. `aim` is `{"at", "seen"}`: fire goes on for `small_arms.keep_s` at where a target went
+  out of sight, if it is still about there. A squad on its way to a target opens at `small_arms.opens` metres at most,
+  unless it has been fired at.
 - A man fires when he has a free line, is not running, and his order's fire rule allows it. A pinned squad's
   fire is weaker. A light machine gun counts for several rifles.
 - **Harm** follows from the range (`small_arms.*.good` and `reach`), the target's pose, its cover (trees, a house,
@@ -801,11 +805,13 @@ in id order. Fire is dice, not bullets.
   `small_arms.duck.pace` and sees at `small_arms.duck.sight`; the driver is not affected. A `duck` event tells when it begins and ends.
 - **Bursts of shells** (`smallarms.blast`, called for every HE shell that bursts): a man within the
   burst's reach (`he.blast` x `small_arms.burst.reach`) is hit by chance, less with distance, less when he lies, and not behind a house, a
-  wreck or a crest. Every shell that lands near stresses a squad.
+  wreck or a crest. Every shell that lands near stresses a squad. The men of the side that fired it are hit
+  like others; crews do not fire HE where they know their own men to be near.
 - **Turret machine guns.** With `small_arms` in the catalog every turret but the `shield` has one, free, with
   ammunition enough. It fires at squads within its `reach` with a free line, when the turret points there. A
   crew looks for a machine first; only without one worth a shell does it take a squad, with the
-  machine gun or HE (`mind["men"]`: `at`, `with`: `mg` or `he`, `clear`). A fixed gun has only HE.
+  machine gun or HE (`mind["men"]`; all these notes are explained at the top of `crew.py`). A tank keeps
+  `small_arms.he.keep` of its HE for other targets. A fixed gun has only HE.
 
 ### 12.6 Orders
 
@@ -849,7 +855,7 @@ Only in battles with a squad:
 | `burst` | `unit` (who fires), `with`: `rifles` or `mg`, `at` (the unit fired at), `pos`, `to`: from a man who fires (the muzzle) to where it strikes, at most one a second for each unit |
 | `man` | `unit`, `man` (1 is the first), `state`: `hurt` or `down`, `by`, `pos` |
 | `pinned` | `unit`, `state`: `on` or `off`, `pos` |
-| `duck` | `unit` (a machine), `state`: `on` or `off`, `by`, `pos` |
+| `duck` | `unit` (a machine), `state`: `on` or `off`, `by` (null with `off`), `pos`; no `off` when the machine is out of the fight |
 
 - `status`, `spotted`, `lost_sight`, `arrived`, `stuck`, `falls_back` and `backs_off` may name a squad in `unit`; `by` may
   name one anywhere. `spotted` has a key `squad` when only squads see the enemy: the first of them.

@@ -221,7 +221,7 @@ def test_a_gun_is_attacked_from_beside_its_arc_and_shield(seed):
     squad, gun = world.squads["a1"], world.machines["b1"]
     x, y = squad.at()
     far, off = math.hypot(x - gun.pos[0], y - gun.pos[1]), abs(math.atan2(y - gun.pos[1], gun.pos[0] - x))
-    assert 45 < far < 165 and off > CATALOG["turrets"]["shield"]["arc"] + 0.3
+    assert (25 if arena.in_wood(*gun.pos[:2]) else 45) < far < 165 and off > CATALOG["turrets"]["shield"]["arc"] + 0.3
     crew = foot._Leader(world, squad, None, []).aim_at("b1")
     free = [man for man in squad.up() if foot.can_fire(man) and sight.clear_line(
         world, [man.x, man.y, arena.height(man.x, man.y) + 0.8], crew, ("b1",))]
@@ -484,6 +484,9 @@ def test_a_battle_with_squads_is_the_same_twice_and_from_every_round(tmp_path):
     assert files(again) == whole
     rounds = sorted((first / "rounds").glob("round_*.json"))
     assert len(rounds) >= 3
+    fired = [e for path in rounds for e in read_json(path)["events"] if e["type"] == "burst"]
+    assert {e["with"] for e in fired} == {"rifles", "mg"}
+    assert any("men" in m["mind"] for path in rounds[:-1] for m in read_json(path)["state"]["machines"])
     data = read_json(rounds[0])
     assert data["men"]["ids"][:2] == ["a3.1", "a3.2"] and data["men"]["dt"] == 0.2 and data["men"]["t0"] == 0.0
     assert len(data["men"]["poses"]) == 101 and len(data["men"]["poses"][0]) == 3 * len(data["men"]["ids"])

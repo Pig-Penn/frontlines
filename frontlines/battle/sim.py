@@ -8,7 +8,7 @@ from __future__ import annotations
 import copy
 
 from ..model import rng_for
-from . import crew, damage, foot, physics, sight
+from . import crew, damage, foot, physics, sight, smallarms
 from .maths import length2
 from .model import DT, FIGHTING, SIDES, TICKS_PER_S, Bump, Force, Machine, RoundResult, View, World
 
@@ -56,13 +56,9 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
     think, harm, fires = (rng_for(world.seed, number, f"battle:{stream}")
                           for stream in ("crew", "damage", "burn"))
     events: list[dict] = []
-    smallarms = men = None
+    men = None
     if world.squads:
         walks, fight = (rng_for(world.seed, number, f"battle:{stream}") for stream in ("foot", "fire"))
-        try:
-            from . import smallarms             # not there yet: until then nobody on foot shoots
-        except ImportError:
-            pass
         men = {"t0": round(world.t if world.tick == 0 else (world.tick + MEN_TICKS) / TICKS_PER_S, 3),
                "dt": MEN_TICKS / TICKS_PER_S,
                "ids": [f"{s.id}.{i + 1}" for s in world.squads.values() for i in range(len(s.men))],
@@ -88,10 +84,10 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
                                "pos": [round(v, 2) for v in thing.pos], "what": thing.what})
             crew.splash(world, thing)
             events += damage.hit(world, thing, harm)
-            if smallarms is not None:
+            if world.squads:
                 events += smallarms.blast(world, thing, fight)
         if world.tick % TICKS_PER_S == 0:
-            if smallarms is not None:
+            if world.squads:
                 events += smallarms.volley(world, fight)
             events += damage.burn(world, fires)
             events += _hill(world)

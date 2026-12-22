@@ -30,7 +30,7 @@ def update(world: World) -> list[dict]:
         from . import foot                  # which itself asks for clear lines
         for k, s in enumerate(world.squads.values()):
             due[s.id] = world.tick == 0 or (world.tick // 12 + k) % SQUAD_LOOKS == 0
-            shows[s.id] = foot.shown(world, s) if due[s.id] else 0.0
+            shows[s.id] = foot.shown(world, s)
     for side in SIDES:
         watchers = [(m.id, m.pos, eye(world, m), _keen(world, m)) for m in world.fighting(side)]
         watchers += [(s.id, foot.middle(world, s), foot.eye(world, s) if due[s.id] else None, 1.0)
@@ -44,11 +44,11 @@ def update(world: World) -> list[dict]:
             pos, vel = (foot.middle(world, foe), foot.pace(foe)) if squad else (foe.pos, foe.vel)
             if entry is not None and not alive and entry["status"] == foe.status and vel == [0.0, 0.0, 0.0]:
                 continue                                    # a wreck is noted once
-            now, before = due.get(foe.id, True), entry["by"] if entry is not None else ()
-            points = (foot.points(world, foe) if now else []) if squad else _points(world, foe)
-            by = [uid for uid, own, at, keen in watchers
+            before = entry["by"] if entry is not None else ()
+            points = foot.points(world, foe) if squad else _points(world, foe)
+            by = [uid for uid, own, at, keen in watchers    # between two squads the watcher's turn counts
                   if (_sees(world, lines, (uid, foe.id), own, at, keen * shows[foe.id], pos, points)
-                      if now and at is not None else uid in before)]
+                      if due.get(uid, due.get(foe.id, True)) else uid in before)]
             if by:
                 if alive and (entry is None or not entry["seen"]):
                     events.append({"type": "spotted", "t": round(t, 3), "side": side, "unit": foe.id,
@@ -84,6 +84,8 @@ def shown(world: World, m: Machine) -> float:
 def _keen(world: World, m: Machine) -> float:
     rule = world.catalog["sight"]
     keen = 1.0 if world.spec(m).turret["open"] else rule["buttoned"]
+    if world.squads and m.mind.get("duck", 0.0) > world.t:  # as smallarms.ducks
+        keen *= world.catalog["small_arms"]["duck"]["sight"]
     state = m.crew.get("commander", "ok")
     if state == "lost" or "commander" in (m.swap.get("seat"), m.swap.get("from")):
         return keen * rule["no_commander"]

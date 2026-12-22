@@ -129,12 +129,21 @@ _SQUAD_NUMBERS = {
     "move.route": ("steep", "slope", "lean", "wood", "open"),
     "sight": ("size", "upright"),
     "nerves": ("pin", "free", "most", "calm_s"),
-    "attack": ("near", "far", "past", "side", "meet"),
+    "attack": ("near", "far", "past", "side", "in_wood", "meet"),
     "post": ("reach", "turn"),
 }
-_ARMS_NUMBERS = {"rifle": ("good", "reach", "weight"), "mg": ("good", "reach", "weight"),
-                 "turret_mg": ("good", "reach", "weight"), "duck": ("s", "pace", "sight"),
-                 "burst": ("reach", "lying")}
+_ARMS_NUMBERS = {
+    "rifle": ("good", "reach", "weight"), "mg": ("good", "reach", "weight"),
+    "turret_mg": ("good", "reach", "weight", "react_s", "moving", "lines_up"),
+    "harm": ("each", "down", "close", "hurt", "pinned", "crew", "walls", "fright", "least", "loss"),
+    "harm.pose": ("stand", "run", "kneel", "lie"),
+    "worth": ("gun", "open", "squad", "front"),
+    "": ("keep_s", "opens"),
+    "duck": ("s", "pace", "sight", "odds"),
+    "burst": ("reach", "lying", "odds", "down", "trees", "shakes", "fright"),
+    "he": ("blast", "cover", "keep", "keep_fixed", "nearest", "off", "care", "swap_s"),
+    "chase": ("stop", "near", "wood", "worth_shell", "pause_s", "again_s"),
+}
 
 
 def _ready_infantry(cat: dict) -> None:
@@ -147,22 +156,17 @@ def _ready_infantry(cat: dict) -> None:
             raise _bad(key, "is missing")
         if not isinstance(cat[key], dict):
             raise _bad(key, "must be an object")
-    squads, arms = cat["squads"], cat["small_arms"]
-    for path, keys in _SQUAD_NUMBERS.items():
-        table = squads
-        for step in path.split(".") if path else ():
-            table = table.get(step) if isinstance(table, dict) else None
-        if not isinstance(table, dict):
-            raise _bad(f"squads.{path}", "must be an object")
-        for key in keys:
-            if not _is_number(table.get(key)):
-                raise _bad(f"squads.{path + '.' if path else ''}{key}", "must be a number")
-    for name, keys in _ARMS_NUMBERS.items():
-        if not isinstance(arms.get(name), dict):
-            raise _bad(f"small_arms.{name}", "must be an object")
-        for key in keys:
-            if not _is_number(arms[name].get(key)):
-                raise _bad(f"small_arms.{name}.{key}", "must be a number")
+    squads = cat["squads"]
+    for section, numbers in (("squads", _SQUAD_NUMBERS), ("small_arms", _ARMS_NUMBERS)):
+        for path, keys in numbers.items():
+            table, name = cat[section], f"{section}.{path}" if path else section
+            for step in path.split(".") if path else ():
+                table = table.get(step) if isinstance(table, dict) else None
+            if not isinstance(table, dict):
+                raise _bad(name, "must be an object")
+            for key in keys:
+                if not _is_number(table.get(key)):
+                    raise _bad(f"{name}.{key}", "must be a number")
     for path, key in (("attack", "past"), ("attack", "side"), ("post", "turn")):
         squads[path][key] = _radians(squads[path][key])
     weapons = squads.get("weapons")
@@ -176,8 +180,8 @@ def _ready_infantry(cat: dict) -> None:
         if not _is_number(weapon.get("cost")):
             raise _bad(f"squads.weapons.{wid}.cost", "must be a number")
         men = weapon.get("men")
-        if not (isinstance(men, list) and men and all(isinstance(g, str) and g in arms for g in men)):
-            raise _bad(f"squads.weapons.{wid}.men", "must be a list of keys of small_arms")
+        if not (isinstance(men, list) and men and all(g in ("rifle", "mg") for g in men)):
+            raise _bad(f"squads.weapons.{wid}.men", "must be a list of rifle and mg")
 
 
 def without_squads(catalog: dict) -> dict:
