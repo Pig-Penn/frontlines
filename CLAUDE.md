@@ -56,7 +56,10 @@ empty (a session older than that file), write the path out instead.
 # 5 to 60, default 30, is the time between orders; --rounds N ends it early)
 & $env:FRONTLINES_PY -m frontlines battle --seed 42 --a scripted:hunter --b scripted:ambusher
 
-& $env:FRONTLINES_PY -m frontlines view                  # viewer at http://127.0.0.1:8765
+# The viewer, for wars and battles, at http://127.0.0.1:8765 (add --port N if
+# another program has 8765: Windows lets both open it and gives no error)
+& $env:FRONTLINES_PY -m frontlines view
+
 & $env:FRONTLINES_PY -m frontlines --help                # run, resume, mapgen, view, battle
 ```
 
@@ -101,7 +104,12 @@ frontlines/            Python package, run as `python -m frontlines`
   data/                catalog.json (units, terrain, tuning), prices.json (Claude prices),
                        battle.json (battle mode's parts and tuning)
 viewer/                browser viewer: plain ES modules, no build step, no packages
-tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py
+  battle/              the 3D battle viewer (docs/battle-contracts.md, section 9): replay.js (what a battle
+                       looks like at any moment; imports nothing), data.js (loads and polls the files),
+                       shapes.js, machines.js, field.js, effects.js, camera.js, panels.js, main.js
+  vendor/              three.js 0.170.0, unmodified, with its licence
+tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py;
+                       battle_*_check.mjs are run by test_battle_viewer.py, which skips them without Node
 tools/naval/           naval playtest tooling: arms, metrics, batch runs, baseline (see its README)
 tools/command/         phase 6 playtest tooling (batch, play, metrics, table, det, tokens) and
                        naval_baseline_c20.json, the fixed point for --no-command
@@ -121,9 +129,11 @@ runs/                  game output, one directory per run (git-ignored)
   same change. Record a small design decision in the design doc; bring the
   owner anything that changes a documented decision, adds real cost, or
   changes how the game feels to watch.
-- **Standard library only.** The one exception is `frontlines/leaders/claude.py`,
-  which may import `anthropic`, and `make_leader` imports it lazily so other
-  games never load it.
+- **Standard library only.** The one exception in Python is
+  `frontlines/leaders/claude.py`, which may import `anthropic`, and `make_leader`
+  imports it lazily so other games never load it. The one library in the viewer
+  is three.js in `viewer/vendor/`, for battles; nothing is loaded from the
+  internet.
 - **The engine is deterministic.** Randomness comes only from
   `model.rng_for(seed, turn, stream)`. No global `random` state, no wall-clock
   time, no unsorted dict or set iteration where it could change an outcome.
