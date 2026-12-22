@@ -386,7 +386,7 @@ lost to guns a battle. These seeds are used up too.
 | Men in houses, off the field, jumping | none | none in 49 battles with random orders |
 | Upright in poor cover under fire | a few seconds | 1% of the time under fire |
 | Without squads the same as `c3d6b57` | 108 of 108 | 108 of 108 |
-| Pictures a second | 60 | **not measured** (the GPU was in use) |
+| Drawing a picture, `runs/battle-rifles-against-guns`, 1600 x 773 (measured afterwards by the coordinator) | 16.7 ms (60 a second) | whole field 4.1 ms, close to a squad 2.2 ms; the slowest hundredth 8.5 and 2.9 |
 
 ### What was built differently from the plan
 
@@ -425,7 +425,7 @@ unseen squad in the viewer. Seven of its deliberate faults had passed the tests:
    rules into the contracts first, and fix its test before tuning, as in section 9. Seeds 30001 to 30240 are used up.
 3. Look again at `chase` in `crew.py` (`stand_off`, `quarry`), and at the `hunter`, `steady` and `raider` pairs, where
    rifles do nothing to closed tanks today.
-4. Measure the frame rate in `runs/battle-rifles-against-guns` with nothing else on the GPU.
+4. The frame rate is measured (table above). Measure it again with the finished figures, with nothing else on the GPU.
 5. The fingerprint of a battle with squads in `test_battle_runner.py` changes with every rule: put the new one there.
 
 **To watch:** `runs/battle-rifles-against-guns` (seed 20246, `combined` against `ambusher`, 4:03; runs are not in
