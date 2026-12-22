@@ -10,6 +10,9 @@ Routes:
   /runs/<run_id>/map.json
   /runs/<run_id>/catalog.json
   /runs/<run_id>/turns/turn_NNNN.json
+
+A battle (docs/battle-contracts.md 9.1) has arena.json, parts.json, forces.json
+and rounds/round_NNNN.json instead of the map, the catalog and the turns.
 """
 
 from __future__ import annotations
@@ -40,7 +43,8 @@ _CONTENT_TYPES = {
     ".txt": "text/plain; charset=utf-8",
 }
 
-_RUN_FILE = re.compile(r"^(run|map|catalog)\.json$|^turns/turn_\d{4,}\.json$")
+_RUN_FILE = re.compile(r"^(run|map|catalog|arena|parts|forces)\.json$"
+                       r"|^(turns/turn|rounds/round)_\d{4,}\.json$")
 _RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
@@ -102,6 +106,7 @@ def list_runs(runs_root: Path) -> list[dict]:
             ]
             summary = {
                 "run_id": entry.name,
+                "mode": manifest.get("mode") or "war",
                 "status": manifest.get("status"),
                 "latest_turn": manifest.get("latest_turn"),
                 "max_turns": (manifest.get("settings") or {}).get("max_turns"),

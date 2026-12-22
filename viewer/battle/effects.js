@@ -1,0 +1,501 @@
+// What flies, burns and bursts. Every effect is worked out from the time since
+// its event, never carried from one picture to the next, so it plays backwards,
+// stands still on pause and slows down with the battle. All of it is for looks:
+// shells follow the file, the rest is the viewer's own (contracts 9.2).
+
+import * as THREE from '../vendor/three.module.min.js';
+import { Kit, pixels, smooth } from './shapes.js';
+import { lastAt, noise } from './replay.js';
+import { soldierGeometry } from './machines.js';
+
+const G = 9.81, WIND = [1.3, 0.5];
+const LONGEST = 12;                  // seconds the longest burst lasts
+const RUN_S = [0.9, 4.2];            // seconds between men leaving, their speed
+const FIRE_FADE = 100;               // seconds after which a wreck only smoulders
+
+// ---- soft round puffs that face the camera -------------------------------------
+
+class Puffs {
+  constructor(scene, capacity, additive) {
+    Object.assign(this, { capacity, additive, count: 0 });
+    this.raw = new Float32Array(capacity * 9);           // x y z size turn r g b a
+    this.depth = new Float32Array(capacity);
+    this.order = new Uint32Array(capacity);
+    const g = this.geometry = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    this.place = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
+    this.paint = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
+    this.turn = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
+    for (const [name, a] of [['place', this.place], ['paint', this.paint], ['turn', this.turn]]) { a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, a); }
+    const cloud = pixels(128, (x, y) => {
+      const v = smooth(x / 16, y / 16, 21, 8) * 130 + smooth(x / 8, y / 8, 22, 16) * 80 + smooth(x / 4, y / 4, 23, 32) * 45;
+      return [v, v, v];
+    }, { repeat: true, srgb: false });
+    this.material = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      uniforms: { cloud: { value: cloud }, haze: { value: new THREE.Color() }, density: { value: 0 } },
+      vertexShader: `attribute vec4 place; attribute vec4 paint; attribute float turn;
+        varying vec2 at; varying vec4 tint; varying float seed; varying float far;
+        void main() { at = position.xy; tint = paint; seed = turn;
+          vec4 p = viewMatrix * vec4(place.xyz, 1.0); far = -p.z;
+          float c = cos(turn), s = sin(turn);
+          p.xy += vec2(c * at.x - s * at.y, s * at.x + c * at.y) * place.w;
+          gl_Position = projectionMatrix * p; }`,
+      fragmentShader: `uniform sampler2D cloud; uniform vec3 haze; uniform float density;
+        varying vec2 at; varying vec4 tint; varying float seed; varying float far;
+        void main() { float n = texture2D(cloud, at * 0.27 + vec2(seed * 0.37, seed * 0.71)).r;
+          float r = length(at);
+          ${additive ? 'float a = pow(max(0.0, 1.0 - r - (n - 0.5) * 0.5 * r), 1.6);'
+    : 'float a = smoothstep(1.0, 0.25, r + (n - 0.5) * 0.9 * smoothstep(0.1, 0.8, r));'}
+          float c = cos(seed), s = sin(seed); float up = s * at.x + c * at.y;
+          float fog = 1.0 - exp(-density * density * far * far);
+          vec3 color = ${additive ? 'tint.rgb * (1.0 - fog)' : 'mix(tint.rgb * (0.8 + 0.28 * up + (n - 0.5) * 0.4), haze, fog)'};
+          gl_FragColor = vec4(color, a * tint.a);
+          if (gl_FragColor.a < 0.004) discard; }`,
+    });
+    this.mesh = new THREE.Mesh(g, this.material);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = additive ? 9 : 8;
+    scene.add(this.mesh);
+  }
+
+  add(x, y, z, size, turn, r, g, b, a) {
+    if (this.count >= this.capacity || a <= 0.004 || size <= 0) return;
+    this.raw.set([x, y, z, size, turn, r, g, b, a], this.count * 9);
+    this.count += 1;
+  }
+
+  finish(camera, fog) {
+    const { raw, count, depth, place, paint, turn } = this, p = camera.position, v = camera.getWorldDirection(new THREE.Vector3());
+    for (let i = 0; i < count; i++) {
+      this.order[i] = i;
+      depth[i] = (raw[i * 9] - p.x) * v.x + (raw[i * 9 + 1] - p.y) * v.y + (raw[i * 9 + 2] - p.z) * v.z;
+    }
+    const order = this.order.subarray(0, count);
+    if (!this.additive) order.sort((a, b) => depth[b] - depth[a]);       // the furthest first
+    for (let k = 0; k < count; k++) {
+      const o = order[k] * 9;
+      place.array[k * 4] = raw[o]; place.array[k * 4 + 1] = raw[o + 1]; place.array[k * 4 + 2] = raw[o + 2]; place.array[k * 4 + 3] = raw[o + 3];
+      turn.array[k] = raw[o + 4];
+      paint.array[k * 4] = raw[o + 5]; paint.array[k * 4 + 1] = raw[o + 6]; paint.array[k * 4 + 2] = raw[o + 7]; paint.array[k * 4 + 3] = raw[o + 8];
+    }
+    for (const a of [place, paint, turn]) { a.clearUpdateRanges(); a.addUpdateRange(0, count * a.itemSize); a.needsUpdate = true; }
+    this.geometry.instanceCount = count;
+    this.mesh.visible = count > 0;
+    this.material.uniforms.density.value = fog.density;
+    fog.color.getRGB(this.material.uniforms.haze.value, THREE.SRGBColorSpace);
+    this.count = 0;
+  }
+}
+
+const norm = (v) => { const s = 1 / (Math.hypot(...v) || 1); return v.map((x) => x * s); };
+const grown = (age, rate) => 1 - Math.exp(-age * rate);
+
+export class Effects {
+  constructor(scene, replay, ground, machines) {
+    Object.assign(this, { scene, replay, ground, machines });
+    this.smoke = new Puffs(scene, 6000, false);
+    this.glow = new Puffs(scene, 2500, true);
+    this.read = 0;                       // events taken in so far
+    this.bursts = [];                    // {t, draw(age)}, in order of time
+    this.shells = [];                    // in order of time
+    this.flights = new Map();            // unit -> the way its turret flew
+    this.men = [];
+    this.belts = [];                     // tracks lying on the ground
+    this.pose = { pos: [0, 0, 0], rot: [1, 0, 0, 0] };
+    this._meshes();
+  }
+
+  _meshes() {
+    const mesh = (geometry, material, count) => {
+      const m = new THREE.InstancedMesh(geometry, material, count);
+      m.count = 0; m.frustumCulled = false;
+      this.scene.add(m);
+      return m;
+    };
+    const line = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).rotateZ(-Math.PI / 2);
+    this.tracers = mesh(line, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }), 400);
+    this.tracers.renderOrder = 10;
+    this.chunks = mesh(new Kit().box(1, 0.7, 0.35, '#ffffff').geometry(), new THREE.MeshStandardMaterial({ roughness: 0.9 }), 1500);
+    this.chunks.castShadow = true;
+    const scorch = pixels(64, (x, y) => {
+      const r = Math.hypot(x - 31.5, y - 31.5) / 32, a = Math.max(0, 1 - r - (smooth(x / 5, y / 5, 31) - 0.4) * 0.6);
+      return [26, 21, 15, Math.min(255, a * 420)];
+    });
+    this.scars = mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshStandardMaterial({ map: scorch, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }), 700);
+    this.scars.receiveShadow = true;
+    this.scarTimes = [];
+    this.runners = {};
+    for (const m of this.machines.values()) {
+      const side = m.unit.side;
+      if (this.runners[side]) continue;
+      this.runners[side] = mesh(soldierGeometry(m.cloth), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 40);
+      this.runners[side].castShadow = true;
+    }
+    this.lamps = [0, 1].map(() => { const l = new THREE.PointLight('#ffb35c', 0, 60, 1.6); this.scene.add(l); return l; });
+  }
+
+  // ---- taking in events ------------------------------------------------------------
+
+  /** Read the events that have been loaded since the last call. */
+  sync() {
+    const { replay } = this;
+    for (; this.read < replay.events.length; this.read++) this._event(replay.events[this.read], this.read);
+    this.shells = [...replay.shells.values()];
+  }
+
+  _event(e, seed) {
+    const add = (draw) => this.bursts.push({ t: e.t, draw });
+    const shell = this.replay.shells.get(e.shell), size = Math.max(0.35, (shell ? shell.calibre : 50) / 75);
+    const ok = Array.isArray(e.pos), unit = this.replay.units.get(e.unit);
+    if (e.type === 'shot' && ok && Array.isArray(e.vel)) add(this._muzzle(e.pos, norm(e.vel), size, seed));
+    else if (e.type === 'impact' && ok && e.what !== 'gone') {
+      const he = shell && shell.ammo === 'he';
+      if (e.what === 'house') add(this._burst(e.pos, he ? size * 1.3 : size * 0.7, seed, he, [0.62, 0.52, 0.42]));
+      else { this._scar(e, he ? size * 2.4 : 0.8); add(this._burst(e.pos, he ? size * 1.4 : size * 0.75, seed, he, [0.36, 0.3, 0.21])); }
+    } else if (e.type === 'hit' && ok) {
+      const he = e.result === 'blast' || (shell && shell.ammo === 'he');
+      if (he) add(this._burst(e.pos, size, seed, true, [0.3, 0.27, 0.23]));
+      else add(this._strike(e, size, seed, shell));
+    } else if (e.type === 'explode' && ok) { this._scar(e, 5.5); add(this._explosion(e, seed)); if (unit) this._throw(unit, e, seed); }
+    else if (e.type === 'ram' && ok) add(this._burst(e.pos, Math.min(1, (e.speed || 3) / 8), seed, false, [0.45, 0.4, 0.3]));
+    else if (e.type === 'part' && unit && e.state === 'out' && (e.part === 'track_l' || e.part === 'track_r')) this._shed(unit, e);
+    else if (e.type === 'status' && unit && e.status === 'abandoned') this._bail(unit, e, seed);
+  }
+
+  _scar(e, size) {
+    const [x, y] = e.pos, n = this.scarTimes.length;
+    if (n >= 700) return;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...this.ground.normal(x, y)));
+    q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), noise(n, 8) * 6.28));
+    this.scars.setMatrixAt(n, m.compose(new THREE.Vector3(x, y, this.ground.height(x, y) + 0.06), q, new THREE.Vector3(size, size, 1)));
+    this.scars.instanceMatrix.needsUpdate = true;
+    this.scarTimes.push({ t: e.t });
+  }
+
+  // Each of these returns a function that draws the effect at an age.
+
+  _muzzle(p, d, k, seed) {
+    const low = p[2] - this.ground.height(p[0], p[1]) < 4, floor = this.ground.height(p[0], p[1]);
+    return (age) => {
+      if (age < 0.1) {
+        const f = 1 - age / 0.1;
+        for (let i = 0; i < 5; i++) this.glow.add(p[0] + d[0] * i * 0.65 * k, p[1] + d[1] * i * 0.65 * k, p[2] + d[2] * i * 0.65 * k, (1.5 - i * 0.18) * k * (0.6 + f), seed + i, 1, 0.72, 0.32, f);
+        this._lamp(p, 260 * k * f);
+      }
+      if (age < 2.8) {
+        for (let i = 0; i < 12; i++) {
+          const n = noise(seed, i), out = (i * 0.28 + grown(age, 4) * (1.2 + n * 3.4)) * k, side = (noise(seed, i + 40) - 0.5) * (0.5 + age) * k;
+          this.smoke.add(p[0] + d[0] * out - d[1] * side + WIND[0] * age * 0.6, p[1] + d[1] * out + d[0] * side + WIND[1] * age * 0.6, p[2] + d[2] * out + age * 0.35 + (n - 0.5) * 0.5 * k,
+            (0.35 + grown(age, 1.6) * 1.7) * k, n * 6, 0.83, 0.81, 0.75, 0.42 * (1 - age / 2.8) ** 1.5);
+        }
+        if (low) {
+          for (let i = 0; i < 10; i++) {
+            const a = i * 0.628 + noise(seed, i + 9), r = (0.8 + grown(age, 3) * 3.4) * k;
+            this.smoke.add(p[0] + Math.cos(a) * r, p[1] + Math.sin(a) * r, floor + 0.35 + age * 0.4, (0.5 + grown(age, 1.4) * 1.5) * k, a, 0.62, 0.56, 0.43, 0.24 * (1 - age / 2.8));
+          }
+        }
+      }
+    };
+  }
+
+  _sparks(p, d, count, speed, seed, spread, age, life = 0.75) {
+    if (age > life) return;
+    for (let i = 0; i < count; i++) {
+      const n = noise(seed, i + 60), v = speed * (0.35 + n), a = noise(seed, i + 90) * 6.28, b = (noise(seed, i + 120) - 0.3) * spread;
+      const vx = d[0] * v + Math.cos(a) * b * v, vy = d[1] * v + Math.sin(a) * b * v, vz = d[2] * v + Math.abs(b) * v * 0.7;
+      const s = grown(age, 3) / 3, f = 1 - age / (life * (0.5 + n * 0.5));
+      if (f > 0) this.glow.add(p[0] + vx * s, p[1] + vy * s, p[2] + vz * s - G / 2 * age * age, 0.05 + 0.05 * n, i, 1, 0.75, 0.35, f * 1.8);
+    }
+  }
+
+  /** An armour-piercing shell against a machine. */
+  _strike(e, k, seed, shell) {
+    const p = e.pos, through = e.result === 'through', on = shell ? norm(shell.vel) : [0, 0, 1];
+    const away = e.result === 'ricochet' && Array.isArray(e.vel) ? norm(e.vel) : on.map((v, i) => -v * 0.6 + (i === 2 ? 0.5 : 0));
+    return (age) => {
+      if (age < 0.16) {
+        const f = 1 - age / 0.16;
+        this.glow.add(...p, (through ? 2.6 : 1.7) * k * (0.5 + f * 0.7), seed, 1, through ? 0.6 : 0.85, through ? 0.25 : 0.6, f * 1.3);
+        this._lamp(p, 160 * k * f);
+      }
+      this._sparks(p, away, e.result === 'track' ? 10 : 22, 22, seed, e.result === 'ricochet' ? 0.25 : 0.9, age);
+      if (through && age < 0.7) for (let i = 0; i < 4; i++) { const f = 1 - age / 0.7; this.glow.add(p[0] - on[0] * age * 2, p[1] - on[1] * age * 2, p[2] + age * (1 + i * 0.5), (0.5 + age) * k, seed + i, 1, 0.45, 0.12, f * 0.7); }
+      if (age < 3) {
+        const c = through ? 0.2 : 0.55;
+        for (let i = 0; i < 6; i++) this.smoke.add(p[0] + (noise(seed, i) - 0.5) * 1.2 + WIND[0] * age, p[1] + (noise(seed, i + 7) - 0.5) * 1.2 + WIND[1] * age, p[2] + 0.2 + age * (0.6 + i * 0.15), (0.35 + grown(age, 1.2) * 1.6) * k, i, c, c * 0.95, c * 0.88, (through ? 0.5 : 0.3) * (1 - age / 3));
+      }
+    };
+  }
+
+  /** Earth, brick or blast thrown up where a shell lands. */
+  _burst(p, k, seed, he, [r, g, b]) {
+    const bits = this._bits(p, he ? 14 : 5, he ? 9 * Math.sqrt(k) : 5, seed, 0.09 + 0.05 * k, [r * 0.7, g * 0.7, b * 0.7], 6);
+    return (age) => {
+      if (he && age < 0.5) {
+        const f = 1 - age / 0.5;
+        if (age < 0.12) this.glow.add(...p, 4 * k, seed, 1, 0.8, 0.5, 1 - age / 0.12);
+        for (let i = 0; i < 8; i++) { const a = i * 0.785 + seed; this.glow.add(p[0] + Math.cos(a) * age * 5 * k, p[1] + Math.sin(a) * age * 5 * k, p[2] + 0.4 + noise(seed, i) * 3 * age * k, (0.7 + age * 2) * k, a, 1, 0.5 * f + 0.1, 0.12 * f, f); }
+        this._lamp(p, 320 * k * f * f);
+      }
+      const life = he ? 4.5 : 2.4;
+      if (age < life) {
+        const f = 1 - age / life, count = he ? 20 : 10;
+        for (let i = 0; i < count; i++) {
+          const a = noise(seed, i) * 6.28, n = noise(seed, i + 30), out = grown(age, 2.5) * (0.4 + n * 1.8) * k, up = grown(age, 1.8) * (he ? 1 + 4.5 * n : 0.8 + 2.4 * n) * k;
+          const dark = he && i % 2 ? 0.45 : 1;
+          this.smoke.add(p[0] + Math.cos(a) * out + WIND[0] * age * 0.8, p[1] + Math.sin(a) * out + WIND[1] * age * 0.8, p[2] + 0.2 + up - age * age * 0.05, (0.5 + grown(age, 1.3) * 1.8) * k, a, r * dark, g * dark, b * dark, 0.6 * f * f);
+        }
+      }
+      bits(age);
+    };
+  }
+
+  _explosion(e, seed) {
+    const p = [e.pos[0], e.pos[1], e.pos[2] + 1];
+    const bits = this._bits(p, 34, 13, seed, 0.28, [0.1, 0.1, 0.09], Infinity);
+    return (age) => {
+      if (age < 0.25) { const f = 1 - age / 0.25; this.glow.add(...p, 15 * (1.2 - f * 0.5), seed, 1, 0.85, 0.6, f * 1.5); }
+      this._lamp(p, 700 * Math.max(0, 1 - age / 0.9) ** 2);
+      if (age < 1.7) {
+        for (let i = 0; i < 26; i++) {
+          const n = noise(seed, i), a = noise(seed, i + 30) * 6.28, life = 0.7 + n, f = 1 - age / life, r = grown(age, 4) * (1 + n * 3.5);
+          if (f > 0) this.glow.add(p[0] + Math.cos(a) * r, p[1] + Math.sin(a) * r, p[2] + grown(age, 2) * (1 + noise(seed, i + 60) * 7), 1.2 + grown(age, 3) * 2.4, a, 1, 0.25 + 0.4 * f, 0.08 + 0.1 * f, f * 0.85);
+        }
+      }
+      this._sparks(p, [0, 0, 1], 40, 30, seed, 1.6, age, 1.6);
+      if (age < LONGEST) {
+        for (let i = 0; i < 34; i++) {
+          const n = noise(seed, i + 200), a = noise(seed, i + 230) * 6.28, r = grown(age, 1.5) * (0.6 + n * 3.6), up = grown(age, 0.35) * (4 + noise(seed, i + 260) * 17), f = 1 - age / LONGEST, c = 0.07 + age * 0.012 + n * 0.05;
+          this.smoke.add(p[0] + Math.cos(a) * r + WIND[0] * age * 1.2, p[1] + Math.sin(a) * r + WIND[1] * age * 1.2, p[2] + up, 1.2 + grown(age, 0.7) * 4, a, c, c * 0.96, c * 0.92, 0.72 * f * Math.min(1, age * 5));
+        }
+        for (let i = 0; i < 16; i++) {                      // the ring of dust it kicks up
+          const a = i * 0.393, r = 2 + grown(age, 1.8) * 9;
+          if (age < 4) this.smoke.add(p[0] + Math.cos(a) * r, p[1] + Math.sin(a) * r, this.ground.height(p[0] + Math.cos(a) * r, p[1] + Math.sin(a) * r) + 0.6, 1 + grown(age, 1) * 2.5, a, 0.6, 0.54, 0.42, 0.4 * (1 - age / 4));
+        }
+      }
+      bits(age);
+    };
+  }
+
+  /** Pieces that fly, land and lie there for `stay` seconds. */
+  _bits(p, count, speed, seed, size, color, stay) {
+    const bits = [];
+    for (let i = 0; i < count; i++) {
+      const a = noise(seed, i + 300) * 6.28, n = noise(seed, i + 330), v = [Math.cos(a) * speed * n * 0.7, Math.sin(a) * speed * n * 0.7, speed * (0.45 + noise(seed, i + 360) * 0.7)];
+      let s = 0.1;
+      const z = (time) => p[2] + v[2] * time - G / 2 * time * time;
+      while (s < 6 && z(s) > this.ground.height(p[0] + v[0] * s, p[1] + v[1] * s)) s += 0.05;
+      bits.push({ v, s, size: size * (0.4 + noise(seed, i + 390)), spin: 3 + n * 12, color: new THREE.Color(...color).multiplyScalar(0.7 + n * 0.6) });
+    }
+    return (age) => {
+      for (const b of bits) {
+        if (age > b.s + stay) continue;
+        const s = Math.min(age, b.s), x = p[0] + b.v[0] * s, y = p[1] + b.v[1] * s;
+        const z = age < b.s ? p[2] + b.v[2] * s - G / 2 * s * s : this.ground.height(x, y) + b.size * 0.15;
+        this._chunk(x, y, z, b.size, s * b.spin, b.color);
+      }
+    };
+  }
+
+  _chunk(x, y, z, size, turn, color) {
+    const m = this.chunks;
+    if (m.count >= 1500) return;
+    this.q ||= new THREE.Quaternion(); this.e ||= new THREE.Euler(); this.v ||= new THREE.Vector3(); this.s ||= new THREE.Vector3(); this.m ||= new THREE.Matrix4();
+    m.setMatrixAt(m.count, this.m.compose(this.v.set(x, y, z), this.q.setFromEuler(this.e.set(turn, turn * 0.7, turn * 0.4)), this.s.setScalar(size)));
+    m.setColorAt(m.count, color);
+    m.count += 1;
+  }
+
+  _lamp(p, power) {
+    const l = this.lamps[0].intensity <= this.lamps[1].intensity ? this.lamps[0] : this.lamps[1];
+    if (power > l.intensity) { l.intensity = power; l.position.set(p[0], p[1], p[2] + 1); }
+  }
+
+  /** The way a turret flies when the ammunition goes up. */
+  _throw(unit, e, seed) {
+    const machine = this.machines.get(unit.id), pose = this.replay.pose(unit.id, e.t), root = new THREE.Quaternion(pose.rot[1], pose.rot[2], pose.rot[3], pose.rot[0]);
+    const from = new THREE.Vector3(...machine.turretAt).applyQuaternion(root).add(new THREE.Vector3(...pose.pos));
+    const first = root.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), pose.turret));
+    const v = Array.isArray(e.turret) && e.turret.length === 3 && e.turret.every(Number.isFinite) ? [...e.turret] : [0, 0, 8];
+    const rest = machine.turretHalf[2] * 0.9, floor = (x, y) => this.ground.height(x, y) + rest;
+    const clear = unit.spec.hull.length * 0.75 + 1, flat = Math.hypot(v[0], v[1]), time = 2 * v[2] / G + 0.15;
+    const a = flat > 0.3 ? Math.atan2(v[1], v[0]) : noise(seed, 1) * 6.28, speed = Math.max(flat, clear / Math.max(0.5, time));
+    v[0] = Math.cos(a) * speed; v[1] = Math.sin(a) * speed;
+    const steps = [], dt = 1 / 30, p = from.clone();
+    let landed = null;
+    for (let n = 0; n < 240; n++) {
+      steps.push(p.clone());
+      v[2] -= G * dt;
+      p.x += v[0] * dt; p.y += v[1] * dt; p.z += v[2] * dt;
+      if (p.z < floor(p.x, p.y)) {
+        p.z = floor(p.x, p.y);
+        landed ??= n * dt;
+        v[2] = v[2] < -2.5 ? -v[2] * 0.22 : 0; v[0] *= 0.45; v[1] *= 0.45;
+        if (Math.hypot(...v) < 0.4) { steps.push(p.clone()); break; }
+      }
+    }
+    // It tumbles about a level axis and comes down on its roof, lying as the ground lies.
+    const axis = new THREE.Vector3(-Math.sin(a), Math.cos(a), 0), up = new THREE.Vector3(0, 0, 1).applyQuaternion(first);
+    const last = new THREE.Quaternion().setFromUnitVectors(up, new THREE.Vector3(...this.ground.normal(p.x, p.y)).negate()).multiply(first);
+    this.flights.set(unit.id, { t: e.t, steps, dt, first, last, axis, landed: landed || 1, turns: noise(seed, 2) < 0.5 ? 1 : 0, pos: new THREE.Vector3(), rot: new THREE.Quaternion() });
+  }
+
+  /** Where a thrown turret is, or null while it is still on. */
+  flight(id, t) {
+    const f = this.flights.get(id);
+    if (!f || t < f.t) return null;
+    const n = (t - f.t) / f.dt, i = Math.min(Math.floor(n), f.steps.length - 1), j = Math.min(i + 1, f.steps.length - 1);
+    f.pos.lerpVectors(f.steps[i], f.steps[j], Math.min(1, n - i));
+    const s = Math.min(1, (t - f.t) / f.landed);
+    f.rot.slerpQuaternions(f.first, f.last, s * s * (3 - 2 * s));
+    if (f.turns && s < 1) f.rot.premultiply(new THREE.Quaternion().setFromAxisAngle(f.axis, s * Math.PI * 2));
+    return f;
+  }
+
+  /** A broken track, left lying behind its machine. */
+  _shed(unit, e) {
+    if (this.belts.some((b) => b.unit === unit.id && b.part === e.part)) return;
+    const machine = this.machines.get(unit.id), side = e.part === 'track_l' ? 1 : -1, L = unit.spec.hull.length, w = unit.spec.tracks.width * 0.48;
+    const pos = [], uv = [], index = [], n = 16;
+    for (let i = 0; i <= n; i++) {
+      const s = i / n, bend = side * s * s * 0.9;
+      for (const k of [1, -1]) {
+        const [x, y] = this.replay.toWorld(unit.id, e.t, [L * (0.3 - 1.35 * s), side * unit.gauge / 2 + bend + k * w, 0]);
+        pos.push(x, y, this.ground.height(x, y) + 0.09 + Math.max(0, Math.sin(s * 9)) * 0.05); uv.push(k > 0 ? 0 : 1, s * L * 1.35 / 0.17);
+      }
+      if (i < n) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(index); g.computeVertexNormals();
+    const map = machine.belts[0].material.map.clone();
+    map.needsUpdate = true; map.offset.set(0, 0);
+    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, side: THREE.DoubleSide, roughness: 0.8, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }));
+    mesh.receiveShadow = true; mesh.visible = false;
+    this.scene.add(mesh);
+    this.belts.push({ unit: unit.id, part: e.part, t: e.t, mesh });
+  }
+
+  /** Those who can still walk get out and run for their own lines. */
+  _bail(unit, e, seed) {
+    const crew = Object.values(this.replay.condition(unit.id, e.t).crew).filter((s) => s !== 'lost').length;
+    for (let i = 0; i < crew; i++) {
+      const [x, y] = this.replay.toWorld(unit.id, e.t, [-unit.spec.hull.length * 0.35, (i % 2 ? -1 : 1) * unit.spec.hull.width * 0.9, 0]);
+      const home = (unit.side === 'a' ? Math.PI : 0) + (noise(seed, i) - 0.5) * 1.5;
+      this.men.push({ side: unit.side, t: e.t + 0.5 + i * RUN_S[0], x, y, way: home, far: 18 + noise(seed, i + 5) * 16, turn: noise(seed, i + 9) - 0.5 });
+    }
+  }
+
+  // ---- drawing a moment ------------------------------------------------------------
+
+  update(t, camera, distance) {
+    const { replay } = this;
+    for (const l of this.lamps) l.intensity = 0;
+    this.chunks.count = 0;
+    for (let i = lastAt(this.bursts, t); i >= 0; i--) this.bursts[i].draw(t - this.bursts[i].t);
+    this._fires(t); this._dust(t); this._tracers(t, camera, distance); this._men(t);
+    for (const b of this.belts) b.mesh.visible = t >= b.t;
+    this.scars.count = lastAt(this.scarTimes, t) + 1;
+    this.chunks.instanceMatrix.needsUpdate = true;
+    if (this.chunks.instanceColor) this.chunks.instanceColor.needsUpdate = true;
+    this.smoke.finish(camera, this.scene.fog); this.glow.finish(camera, this.scene.fog);
+  }
+
+  _fires(t) {
+    for (const u of this.replay.units.values()) {
+      if (!u.fires.length) continue;
+      const spot = this.machines.get(u.id).enginePlace;
+      for (const fire of u.fires) {
+        const end = fire.end ?? Infinity;
+        if (t < fire.t || t > end + 11) continue;
+        const seed = Math.round(fire.t * 60), blown = u.blasts.length && t >= u.blasts[0].t, tired = Math.min(1, (t - fire.t) / FIRE_FADE);
+        if (t < end) {
+          const at = this.replay.toWorld(u.id, t, blown ? [0.1, 0, 0.7] : spot), big = (blown ? 1.35 : 0.8) * (1 - 0.72 * tired);
+          for (let k = Math.floor(t * 22) - 13; k <= t * 22; k++) {
+            const age = t - k / 22, life = 0.6;
+            if (age < 0 || age > life || k / 22 < fire.t) continue;
+            const f = 1 - age / life, a = noise(k, seed) * 6.28, r = noise(k, seed + 1) * 0.7 * big;
+            this.glow.add(at[0] + Math.cos(a) * r + WIND[0] * age * 0.5, at[1] + Math.sin(a) * r, at[2] + age * 3.2 * big, (0.35 + 0.5 * f) * big, a, 1, 0.3 + 0.35 * f, 0.07, 0.75 * f);
+          }
+          this._lamp(at, 14 * big * (0.8 + 0.4 * noise(Math.floor(t * 14), seed)));
+        }
+        const rate = 4.5;
+        for (let k = Math.floor((t - 11) * rate); k <= t * rate; k++) {
+          const born = k / rate, age = t - born;
+          if (age < 0 || born < fire.t || born > end) continue;
+          const weak = 1 - 0.65 * Math.min(1, (born - fire.t) / FIRE_FADE), at = this.replay.toWorld(u.id, born, spot), n = noise(k, seed + 2), f = 1 - age / 11, c = 0.09 + age * 0.016 + n * 0.05;
+          this.smoke.add(at[0] + WIND[0] * age * (0.7 + age * 0.05) + (n - 0.5) * age * 0.5, at[1] + WIND[1] * age * (0.7 + age * 0.05) + (noise(k, seed + 3) - 0.5) * age * 0.5, at[2] + 0.4 + grown(age, 0.22) * 14 * (0.6 + 0.4 * weak), (0.5 + grown(age, 0.35) * 3.4) * (0.6 + 0.4 * weak), n * 6.28, c, c * 0.97, c * 0.94, 0.62 * f * weak * Math.min(1, age * 3));
+        }
+      }
+    }
+  }
+
+  _dust(t) {
+    const rate = 6, life = 2.6, pose = this.pose;
+    for (const u of this.replay.units.values()) {
+      if (!u.gauge) continue;
+      for (let k = Math.max(1, Math.floor((t - life) * rate)); k <= t * rate; k++) {
+        const born = k / rate, age = t - born;
+        this.replay.pose(u.id, born, pose);
+        if (pose.speed < 1.2) continue;
+        const [w, , , z] = pose.rot, h = 2 * Math.atan2(z, w), c = Math.cos(h), s = Math.sin(h), f = 1 - age / life;
+        for (const side of [1, -1]) {
+          const n = noise(k, side + 5), b = side * u.gauge / 2, x = pose.pos[0] - c * u.spec.hull.length * 0.45 - s * b, y = pose.pos[1] - s * u.spec.hull.length * 0.45 + c * b;
+          this.smoke.add(x + WIND[0] * age * 0.6 + (n - 0.5) * age, y + WIND[1] * age * 0.6, this.ground.height(x, y) + 0.3 + age * (0.3 + n * 0.5), 0.45 + grown(age, 1.1) * 1.9, n * 6.28, 0.6, 0.54, 0.42, Math.min(0.34, pose.speed * 0.045) * f * Math.min(1, age * 6));
+        }
+      }
+    }
+  }
+
+  _tracers(t, camera, distance) {
+    const m = this.tracers, a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(), q = new THREE.Quaternion(), x = new THREE.Vector3(1, 0, 0), color = new THREE.Color(), mat = new THREE.Matrix4();
+    m.count = 0;
+    const line = (p0, p1, wide, r, g, bl) => {
+      if (m.count >= 400) return;
+      a.set(...p0); b.set(...p1); d.subVectors(b, a);
+      const long = d.length();
+      if (long < 0.01) return;
+      const near = Math.max(wide, a.distanceTo(camera.position) * wide * 0.022);
+      m.setMatrixAt(m.count, mat.compose(a.add(b).multiplyScalar(0.5), q.setFromUnitVectors(x, d.divideScalar(long)), this.scale(long, near)));
+      m.setColorAt(m.count, color.setRGB(r, g, bl)); m.count += 1;
+    };
+    for (let i = lastAt(this.shells, t); i >= 0; i--) {
+      const s = this.shells[i], age = t - s.t;
+      if (age > 7.5) break;
+      const stop = s.end ? s.end.t - s.t : 6, now = Math.min(age, stop), k = Math.max(0.5, s.calibre / 75), v = Math.hypot(...s.vel);
+      if (age <= stop) {
+        const head = this.replay.path(s, now);
+        line(this.replay.path(s, Math.max(0, now - 12 / v)), head, 0.09 * k, 1, 0.82, 0.45);
+        this.glow.add(...head, Math.max(0.5, distance * 0.006) * k, i, 1, 0.8, 0.45, 0.9);
+      }
+      for (let n = 0; n < 10; n++) {                       // the streak it leaves in the air
+        const from = stop * n / 10, to = Math.min(now, stop * (n + 1) / 10);
+        if (to <= from) break;
+        const f = Math.exp(-(age - (from + to) / 2) * 3.2) * 0.42;
+        if (f > 0.02) line(this.replay.path(s, from), this.replay.path(s, to), 0.05 * k, f, f * 0.82, f * 0.58);
+      }
+    }
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    m.visible = m.count > 0;
+  }
+
+  scale(long, wide) { this.size ||= new THREE.Vector3(); return this.size.set(long, wide, wide); }
+
+  _men(t) {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'ZYX'), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+    for (const r of Object.values(this.runners)) r.count = 0;
+    for (const man of this.men) {
+      const age = t - man.t, mesh = this.runners[man.side];
+      if (age < 0 || mesh.count >= 40) continue;
+      const gone = Math.min(man.far, age * RUN_S[1]), way = man.way + man.turn * gone / man.far, x = man.x + Math.cos(way) * gone, y = man.y + Math.sin(way) * gone;
+      const down = Math.min(1, Math.max(0, (age - man.far / RUN_S[1]) / 0.5)), stride = Math.abs(Math.sin(age * 9)) * 0.12 * (1 - down);
+      p.set(x, y, this.ground.height(x, y) + stride + down * 0.12);
+      mesh.setMatrixAt(mesh.count, m.compose(p, q.setFromEuler(e.set(0, 0.25 + down * 1.25, way)), one));
+      mesh.count += 1;
+    }
+    for (const r of Object.values(this.runners)) { r.instanceMatrix.needsUpdate = true; r.visible = r.count > 0; }
+  }
+}

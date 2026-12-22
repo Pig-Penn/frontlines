@@ -435,6 +435,44 @@ A shell that hits a track from the side gives two `hit` events: the track,
 then the hull behind it. `explode` stands for everything inside; no `part`
 events follow it. A viewer ignores types it does not know.
 
+### 9.1 The server
+
+`frontlines view` serves battles read-only beside wars (`docs/contracts.md`
+6.10):
+
+| Path | Serves |
+|---|---|
+| `/runs/<run_id>/run.json`, `arena.json`, `parts.json`, `forces.json`, `rounds/round_NNNN.json` | the battle's files |
+| `/api/runs` | every run; `mode` is `"war"` for a manifest without one, otherwise the manifest's |
+| `/battle/index.html?run=<run_id>` | the 3D viewer, a static page |
+
+The list links a battle to that page, and the war viewer sends `?run=` with a
+battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
+`autoplay=1` from its address.
+
+### 9.2 The 3D viewer
+
+`viewer/battle/`, plain ES modules, with three.js 0.170.0 in `viewer/vendor/`
+(unchanged from the npm package, with its licence) as the only library.
+
+- It depends only on the run files. Everything on screen is worked out from the
+  time shown, so scrubbing back and forth always gives the same picture.
+  `replay.js` holds that part without a page or a graphics card, and is tested
+  with Node.
+- Rounds are loaded in order, and `run.json` is read again every 2 seconds
+  until its status is `finished`, so a battle can be watched while it is played.
+- Between frames, positions follow a smooth curve and attitudes the shorter
+  arc. A shell flies from its `shot` (or the `hit` it bounced off) to its
+  `impact` or `hit`, slowed by the gun's `drag` and pulled by gravity.
+- A machine's condition comes from the events, and is set right by each
+  round's `state`.
+- **Only for looks**, decided by the viewer and without effect on the battle:
+  debris, smoke, dust, ruts, falling trees, where a thrown turret lands (it
+  starts with the event's `turret` velocity, and is pushed clear of its own
+  hull), and the crew that runs from an abandoned machine.
+- Drawn plates lie inside the hit boxes of section 6, since a sloped plate is
+  drawn sloped. Hit marks are moved on to the drawn plate.
+
 ## 10. How a battle ends
 
 Checked once a second, in this order:

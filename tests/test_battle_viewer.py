@@ -1,0 +1,68 @@
+"""The 3D battle viewer (battle contracts 9.2): the parts a browser is not needed for."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from frontlines.battle import runner
+
+ROOT = Path(__file__).resolve().parent.parent
+VIEWER = ROOT / "viewer"
+SPECS = {"a": {"kind": "scripted", "strategy": "hunter"}, "b": {"kind": "scripted", "strategy": "steady"}}
+NODE = shutil.which("node")
+ELSEWHERE = re.compile(r"['\"`(]\s*(?:https?:|wss?:)?//[\w$]")
+
+
+@pytest.mark.skipif(NODE is None, reason="needs Node")
+@pytest.mark.parametrize("seed, round_s", [(53, 30), (86, 7)])
+def test_the_replay_matches_the_files(tmp_path, seed, round_s):
+    runner.run_battle(tmp_path / "runs", "fight", seed, SPECS, round_s=round_s)
+    module = tmp_path / "replay.mjs"        # Node takes .js for the older kind of module
+    shutil.copy(VIEWER / "battle" / "replay.js", module)
+    done = subprocess.run([NODE, str(ROOT / "tests" / "battle_replay_check.mjs"), str(module),
+                           str(tmp_path / "runs" / "fight")],
+                          capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert done.stdout.startswith("ok")
+
+
+@pytest.mark.skipif(NODE is None, reason="needs Node")
+def test_a_tree_falls_when_the_first_machine_reaches_it(tmp_path):
+    """However many rounds are loaded at once, and whichever machine is listed first."""
+    shutil.copytree(VIEWER, tmp_path / "viewer")
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    runner.run_battle(tmp_path / "runs", "fight", 53, SPECS, round_s=5, rounds=6)
+    done = subprocess.run([NODE, str(ROOT / "tests" / "battle_field_check.mjs"), str(tmp_path / "viewer"),
+                           str(tmp_path / "runs" / "fight")],
+                          capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert done.stdout.startswith("ok")
+
+
+def test_nothing_from_elsewhere_would_be_noticed():
+    for bad in ("fetch('https://a.b/c')", "{ src: '//a.b/c' }", 'href="http://a.b"', "url(//a.b)", "`https://${host}`"):
+        assert ELSEWHERE.search(bad), bad
+
+
+def test_three_js_is_the_file_from_the_npm_package():
+    """0.170.0, whose tarball matched the registry's sha512 when it was taken."""
+    data = (VIEWER / "vendor" / "three.module.min.js").read_bytes()
+    assert hashlib.sha256(data).hexdigest() == "08fd7545d13d2c7fb65ab691530a802dafefd638596501854f267d0fb13c39e7"
+    assert "MIT" in (VIEWER / "vendor" / "three.LICENSE.txt").read_text(encoding="utf-8")
+
+
+def test_the_viewer_loads_nothing_from_elsewhere_and_writes_no_html():
+    files = [p for p in VIEWER.rglob("*") if p.suffix in (".js", ".html", ".css") and "vendor" not in p.parts]
+    assert any(p.parent.name == "battle" for p in files)
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        assert not ELSEWHERE.search(text.replace("http://www.w3.org/2000/svg", "")), path
+        assert not re.search(r"\.\s*(?:innerHTML|outerHTML|insertAdjacentHTML)|document\.write", text), path
+        for name in re.findall(r"from '(\.[^']+)'", text):
+            assert (path.parent / name).is_file(), f"{path}: {name}"

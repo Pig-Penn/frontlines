@@ -1,0 +1,109 @@
+/* The battle page: a window on the field, with paper laid over its edges.
+   Colours, type and the timeline's buttons come from ../viewer.css. */
+
+body.battle { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; display: flex; flex-direction: column; background: var(--band); }
+.battle #masthead { flex: none; padding: 6px 16px; }
+.battle .brand { font-size: 20px; }
+#stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: #c3c6b8; }
+#scene, #labels { position: absolute; inset: 0; }
+#scene canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#scene canvas:active { cursor: grabbing; }
+#labels { overflow: hidden; pointer-events: none; }
+
+.sheet { background: rgba(239, 229, 200, 0.94); border: 1px solid var(--ink-2); box-shadow: 2px 3px 0 rgba(42, 33, 24, 0.3); padding: 9px 12px 10px; }
+.sheet header { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+.sheet h2 { font-family: var(--display); font-size: 16px; letter-spacing: 0.06em; margin: 0; }
+.sheet .sw { width: 11px; height: 11px; background: var(--nc); border: 1px solid var(--ink); flex: none; align-self: center; }
+.sheet small { font-family: var(--mono); font-size: 11px; color: var(--ink-2); }
+.sheet p { margin: 5px 0 0; }
+
+/* ---------- sides ---------- */
+#sides { position: absolute; left: 12px; top: 12px; bottom: 12px; width: 272px; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+.side { pointer-events: auto; border-top: 4px solid var(--nc); overflow-y: auto; min-height: 90px; flex: 0 1 auto; }
+.sd-count { flex-basis: 100%; font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); }
+.sd-plan { font-style: italic; font-size: 13.5px; line-height: 1.3; }
+.sd-refused { font-family: var(--mono); font-size: 11px; color: var(--stamp); }
+.sd-units { list-style: none; margin: 7px 0 0; padding: 0; }
+.su { display: grid; grid-template-columns: 26px 1fr auto; gap: 0 6px; width: 100%; text-align: left; padding: 3px 5px; background: none; border: 0; border-top: 1px solid rgba(90, 75, 54, 0.25); color: var(--ink); font: 13px var(--serif); cursor: pointer; }
+.su:hover { background: var(--paper-2); }
+.su.on { background: var(--paper-2); box-shadow: inset 3px 0 0 var(--nc); }
+.su:focus-visible, .u-hits button:focus-visible, .u-follow:focus-visible, .plain:focus-visible, .x:focus-visible, #story button:focus-visible { outline: 2px solid var(--stamp); outline-offset: 1px; }
+.su b { font-family: var(--mono); }
+.su-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.su-state { font-family: var(--mono); font-size: 11px; color: var(--olive); }
+.su-state[data-is="Hurt"], .su-state[data-is="Damaged"] { color: #8a5a10; }
+.su-state[data-is="On fire"], .su-state[data-is="Abandoned"], .su-state[data-is="Destroyed"] { color: var(--stamp); }
+.su-order { grid-column: 2 / -1; font-size: 12px; color: var(--ink-2); }
+.su.out b, .su.out .su-name { text-decoration: line-through; color: var(--ink-3); }
+
+/* ---------- the selected machine ---------- */
+#unit { position: absolute; right: 12px; top: 12px; width: 326px; max-height: calc(100% - 24px); overflow-y: auto; border-top: 4px solid var(--nc); }
+#unit h2 { flex: 1; } #unit h2 span { font-family: var(--serif); font-weight: 400; letter-spacing: 0; }
+.x { border: 0; background: none; font-size: 20px; line-height: 1; padding: 0 4px; cursor: pointer; color: var(--ink-2); }
+.u-status { font-family: var(--mono); font-size: 13px; color: var(--olive); font-weight: 700; }
+.u-status[data-is="out"] { color: var(--stamp); }
+.u-line { font-size: 13.5px; } .u-line.dim { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); }
+.u-cut { display: grid; grid-template-columns: 1fr 134px; gap: 8px; margin-top: 8px; align-items: start; }
+.u-parts h3 { font-family: var(--display); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-2); margin: 0 0 2px; }
+.u-parts ul { list-style: none; padding: 0; margin: 0 0 8px; }
+.pt { display: flex; align-items: center; gap: 5px; font-size: 12.5px; line-height: 1.35; } .pt span { margin-left: auto; font-family: var(--mono); font-size: 10.5px; }
+.pt i { width: 8px; height: 8px; border-radius: 50%; background: #6f8a45; flex: none; }
+.pt.damaged i, .pt.hurt i { background: #d8932b; } .pt.out i, .pt.lost i { background: #a8281b; }
+.pt.damaged span, .pt.hurt span { color: #8a5a10; } .pt.out span, .pt.lost span { color: var(--stamp); }
+.xray { width: 100%; max-height: 270px; background: var(--paper-2); border: 1px solid var(--rule); }
+.xray .shell { fill: rgba(90, 75, 54, 0.1); stroke: var(--ink); stroke-width: 0.06; }
+.cp { fill: #a9b886; stroke: #4c5a2e; stroke-width: 0.03; }
+.cp.track { fill: #b8b09a; stroke: var(--ink-2); } .cp.ring { fill: none; stroke-width: 0.07; stroke-dasharray: 0.16 0.08; }
+.cp.crew text { font: 700 0.33px var(--mono); text-anchor: middle; fill: #26300f; stroke: none; }
+.cp.damaged, .cp.hurt { fill: #e0a43c; stroke: #8a5a10; } .cp.out, .cp.lost { fill: #b5392a; stroke: #6b130b; }
+.cp.ring.damaged, .cp.ring.out { fill: none; } .cp.lost text { fill: #fff; } .gone { opacity: 0.18; }
+.ch line { stroke: var(--ink); stroke-width: 0.05; } .ch circle { fill: var(--ink); } .ch text { font: 700 0.36px var(--mono); text-anchor: middle; }
+.ch.through line { stroke: var(--stamp); stroke-width: 0.08; } .ch.through circle, .ch.through text { fill: var(--stamp); }
+.u-follow { width: 100%; margin-top: 8px; padding: 5px; font: 12px var(--mono); background: var(--band); color: var(--brass); border: 1px solid var(--ink); cursor: pointer; }
+.u-follow[aria-pressed="true"] { background: var(--paper-2); color: var(--ink); }
+#unit details { margin-top: 8px; border-top: 1px dashed var(--rule); padding-top: 5px; }
+#unit summary { cursor: pointer; font-family: var(--display); font-size: 12px; letter-spacing: 0.08em; }
+.u-hits { margin: 4px 0 0; padding: 0 0 0 26px; font: 12px var(--mono); }
+.u-hits button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 2px 3px; cursor: pointer; color: var(--ink); font: 13px var(--serif); }
+.u-hits button:hover { background: var(--paper-2); } .u-hits b, .u-hits span, .u-hits small { display: block; }
+.u-hits .through b { color: var(--stamp); } .u-hits span { font-size: 12.5px; }
+#unit dl { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; margin: 5px 0; font-size: 13px; } #unit dt { color: var(--ink-2); } #unit dd { margin: 0; }
+#unit table { width: 100%; font: 12.5px var(--mono); border-collapse: collapse; } #unit th { text-align: left; font-weight: 400; color: var(--ink-2); } #unit td { padding: 1px 0; }
+
+/* ---------- over the field ---------- */
+.tag { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; display: flex; flex-direction: column; align-items: center; will-change: transform; background: none; border: 0; padding: 0; }
+.tag b { font: 700 12px var(--mono); color: #fff; background: var(--nc); border: 1px solid rgba(20, 15, 8, 0.75); padding: 0 6px; }
+.tag.on b { outline: 2px solid var(--brass); }
+.tag.fire b { box-shadow: 0 0 0 2px #ff8a2a; }
+.tag.out b { background: rgba(43, 42, 31, 0.7); color: #cdc3a4; text-decoration: line-through; font-size: 10px; }
+.tag i { font: 700 13px var(--mono); font-style: normal; margin-bottom: 2px; color: #fff; text-shadow: 0 0 3px #000, 0 1px 3px #000, 0 0 6px #000; white-space: nowrap; }
+.tag i.through { color: #ffb14a; } .tag i:empty { display: none; }
+.place { position: absolute; left: 0; top: 0; font: italic 13px var(--serif); color: #fffbe9; text-shadow: 0 0 3px #1b170f, 0 1px 3px #1b170f, 0 0 7px #1b170f; white-space: nowrap; will-change: transform; }
+.place.hill { font-weight: 700; font-size: 15px; }
+#story { position: absolute; left: 300px; bottom: 12px; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; pointer-events: none; }
+#story button { pointer-events: auto; border: 0; border-left: 4px solid var(--nc); background: rgba(27, 25, 17, 0.72); color: #f4eedb; font: 13px var(--serif); padding: 2px 10px 3px 8px; cursor: pointer; text-align: left; }
+#story button:hover { background: rgba(27, 25, 17, 0.92); } #story time { font: 11px var(--mono); color: var(--brass); margin-right: 7px; }
+#story li:nth-child(-n+2):not(:nth-last-child(-n+3)) { opacity: 0.7; }
+#hillbox { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); padding: 4px 14px 5px; background: rgba(27, 25, 17, 0.8); color: #f4eedb; font: 13px var(--mono); border-bottom: 4px solid var(--nc); }
+#outcome { position: absolute; top: 14%; left: 50%; transform: translateX(-50%); text-align: center; padding: 14px 30px 14px; border-top: 6px solid var(--nc); max-width: 420px; margin: 0; }
+#outcome b { display: block; font-family: var(--display); font-size: 27px; letter-spacing: 0.08em; } #outcome span { display: block; margin: 3px 0 5px; }
+#waiting { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); margin: 0; padding: 4px 14px; background: rgba(27, 25, 17, 0.8); color: var(--brass); font: 13px var(--mono); }
+
+/* ---------- controls ---------- */
+#controls { flex: none; background: var(--paper); border-top: 3px double var(--ink-2); padding: 7px 16px 6px; }
+.track { position: relative; flex: 1 1 auto; min-width: 80px; margin: 0 10px; }
+.track #slider { width: 100%; margin: 0; display: block; }
+#marks { display: block; width: calc(100% - 16px); height: 16px; margin: 0 8px; }
+#marks .rd { stroke: var(--ink-3); stroke-width: 1; } #marks line { vector-effect: non-scaling-stroke; }
+#marks .sh { stroke: var(--rule); stroke-width: 1.5; } #marks .kl { stroke-width: 4; }
+#time { font: 13px var(--mono); min-width: 210px; text-align: right; }
+.plain { background: none; border: 1px solid var(--rule); font: 12px var(--mono); color: var(--ink-2); padding: 1px 8px; cursor: pointer; margin-right: 10px; }
+.plain:hover { background: var(--paper-2); }
+
+@media (max-width: 1000px) {
+  #sides { width: 210px; } #unit { width: 270px; } .u-cut { grid-template-columns: 1fr; } #story { left: 232px; } .keys { display: none; } #time { min-width: 120px; }
+}
+@media (max-width: 680px) {
+  #sides { display: none; } #story { left: 8px; } #unit { max-height: 45%; left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; }
+  .battle .runtitle, #controls .speed { display: none; }
+}

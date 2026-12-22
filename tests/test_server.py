@@ -186,6 +186,14 @@ def test_api_runs_lists_a_battle(env, monkeypatch):
     assert (battle["latest_turn"], battle["max_turns"]) == (2, 2)
     assert [(n["id"], n["name"]) for n in battle["nations"]] == [("a", "Red"), ("b", "Blue")]
     assert battle["outcome"]["winner"] == "a" and battle["outcome"]["turn"] == 2
-    # The war viewer asks for map.json next; it must get an error, not a page.
+    assert (battle["mode"], listed["sample_run"]["mode"]) == ("battle", "war")
+    for name in ("arena.json", "parts.json", "forces.json", "rounds/round_0001.json", "rounds/round_0002.json"):
+        status, headers, body = get(srv, f"/runs/fight/{name}")
+        assert status == 200 and headers["Cache-Control"] == "no-store", name
+        assert json.loads(body) == json.loads((runs / "fight" / name).read_text(encoding="utf-8"))
+    for name in ("rounds/round_0003.json", "rounds/", "rounds/round_1.json", "rounds/turn_0001.json",
+                 "turns/round_0001.json", "rounds/..%2frun.json", "secret.json"):
+        assert get(srv, f"/runs/fight/{name}")[0] in (403, 404), name
+    # A battle has no map: it must give an error, not a page.
     assert get(srv, "/runs/fight/run.json")[0] == 200
     assert get(srv, "/runs/fight/map.json")[0] == 404

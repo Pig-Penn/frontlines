@@ -1,7 +1,8 @@
 # Battle mode plan
 
-Status: **approved** by the owner on 2026-12-21, with all ten defaults. Stage A
-is being built. The owner's wish: commanders build individual modelled
+Status: **approved** by the owner on 2026-12-21, with all ten defaults. Stages
+A and B are built and reviewed; stage C waits for the owner's go-ahead. The
+owner's wish: commanders build individual modelled
 machines, order them around, and the machines fight and take realistic damage,
 with good physics.
 
@@ -211,6 +212,36 @@ tests now catch all but one, which was dead code and is gone. Left open:
 - Now and then a route begins with a needless step to the side (10 of 980).
 - Tanks that pass close by each other still twitch for a moment in 23 of 60
   scripted battles (38 before the fix).
+
+**Stage B, the viewer** (2026-12-21). The run list opens battles as well as
+wars. On the owner's PC (GTX 1070) a battle of 11 machines at 1600 by 900 played
+from start to end at 57 frames a second, the slowest hundredth of frames taking
+19 ms, with no console message. A battle can be watched while it is played. What
+the eye and the recorded movement say, in seeds 15, 53, 63 and 86; nothing in
+the engine was changed for it:
+
+- **Twitching:** tanks passing within about 10 m sway a few degrees left and
+  right for some seconds (seed 53, a3 at 2:00 to 2:10). It looks like careful
+  driving more than a fault.
+- **Holding under fire:** this does look odd. A gun or tank told to hold stands
+  still while shells keep hitting it.
+- **A shelling that drags on:** in seed 15 a4 hits the gun b3 with 12
+  high-explosive shells in 96 seconds before its crew is out, and nothing else
+  happens in the last 50 seconds.
+- **First steps to the side:** one in the four battles (seed 86, a5 at 0:30, 34
+  degrees off). Not disturbing.
+- **Pace:** the approach is calm (25 to 38 km/h), then the fight comes in bursts
+  that are easy to miss at 1x from the whole-field view. Half speed, pausing and
+  following one machine help.
+
+**The review of stage B** (2026-12-21) ran the viewer's code on 40 battles and 528
+designs: no crash, leak or security hole. Fixed: a tree fell late when several
+rounds loaded at once, the crew of an exploded gun hung in the air, a draw was
+explained with a winner's reason, a live battle's address froze at an old time,
+the slider could stop following, and smaller ones. Left open, in the engine:
+when a turret is blown off and a second shell hits it in the same tick, no event
+says where that shell ended, so the viewer would draw it flying on for up to 6
+seconds (seen in none of the 40 battles).
 
 ## 4. Checks
 

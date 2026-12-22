@@ -980,8 +980,9 @@ Standard-library HTTP server bound to `127.0.0.1`.
 | Path | Serves |
 |---|---|
 | `/` and static paths | files from `viewer/` |
-| `/api/runs` | JSON list of `{run_id, status, latest_turn, created, nations, outcome}`, newest first |
+| `/api/runs` | JSON list of `{run_id, mode, status, latest_turn, max_turns, created, nations, outcome}`, newest first; `mode` is `"war"` unless the manifest says otherwise |
 | `/runs/<run_id>/run.json`, `map.json`, `catalog.json`, `turns/turn_NNNN.json` | the run's files |
+| a battle's files, `/battle/index.html` | see `docs/battle-contracts.md` 9.1 |
 
 Paths are resolved and checked to stay inside `viewer/` and `runs/`. JSON
 responses send `Cache-Control: no-store` so a live game is always fresh.

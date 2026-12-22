@@ -34,12 +34,17 @@ function leaderText(l) {
   return `${str(l.kind)} ${str(l.model)}${l.effort ? ' (effort ' + str(l.effort) + ')' : ''}`.trim();
 }
 
+/** Battles (docs/battle-contracts.md) have a page of their own. */
+const isBattle = (run) => run.mode === 'battle';
+const battleHref = (id) => `battle/index.html?run=${encodeURIComponent(id)}`;
+
 function outcomeText(run) {
   const o = run.outcome && typeof run.outcome === 'object' ? run.outcome : null;
   if (!o) return run.status === 'running' ? 'In progress' : run.status === 'aborted' ? 'Aborted' : 'No result';
   const names = new Map((Array.isArray(run.nations) ? run.nations : []).map((n) => [n && n.id, str(n && n.name) || str(n && n.id)]));
-  if (o.winner) return `${names.get(o.winner) || o.winner} won on turn ${o.turn}`;
-  return `Draw on turn ${o.turn}`;
+  const when = isBattle(run) ? `in round ${o.turn}` : `on turn ${o.turn}`;
+  if (o.winner) return `${names.get(o.winner) || o.winner} won ${when}`;
+  return `Draw ${when}`;
 }
 
 function renderPicker(runs) {
@@ -50,9 +55,10 @@ function renderPicker(runs) {
   }
   for (const run of runs) {
     const nations = (Array.isArray(run.nations) ? run.nations : []).filter((n) => n && typeof n === 'object');
-    const card = h('a', { class: 'runcard', href: `?run=${encodeURIComponent(run.run_id)}` },
+    const card = h('a', { class: 'runcard', href: isBattle(run) ? battleHref(run.run_id) : `?run=${encodeURIComponent(run.run_id)}` },
       h('div', { class: 'rc-top' },
         h('span', { class: `status ${str(run.status).replace(/[^a-z]/g, '')}` }, str(run.status, '?').toUpperCase()),
+        isBattle(run) ? h('span', { class: 'status' }, 'BATTLE') : null,
         h('span', { class: 'rc-id' }, str(run.run_id))),
       h('div', { class: 'rc-sides' }, nations.map((n, i) => [
         i ? h('span', { class: 'vs' }, 'versus') : null,
@@ -61,7 +67,7 @@ function renderPicker(runs) {
           h('small', null, leaderText(n.leader))),
       ])),
       h('div', { class: 'rc-meta' },
-        h('span', null, `${str(run.latest_turn, '?')}${run.max_turns ? ' / ' + str(run.max_turns) : ''} turns`),
+        h('span', null, `${str(run.latest_turn, '?')}${run.max_turns ? ' / ' + str(run.max_turns) : ''} ${isBattle(run) ? 'rounds' : 'turns'}`),
         h('span', null, outcomeText(run)),
         h('span', null, typeof run.created === 'string' ? run.created.replace('T', ' ').replace('Z', ' UTC') : '')));
     list.appendChild(card);
@@ -70,7 +76,7 @@ function renderPicker(runs) {
 
 async function showPicker(runs) {
   $('picker').hidden = false;
-  $('runtitle').textContent = 'Select a war';
+  $('runtitle').textContent = 'Select a war or a battle';
   renderPicker(runs);
   setInterval(async () => {
     try { renderPicker(await fetchRuns()); } catch (e) { /* keep the old list */ }
@@ -586,6 +592,7 @@ async function main() {
   let runId = wanted;
   if (!runId && runs.length === 1 && !params.has('picker')) runId = runs[0].run_id;
   if (!runId) { await showPicker(runs); return; }
+  if (runs.some((r) => r.run_id === runId && isBattle(r))) { location.replace(battleHref(runId)); return; }
 
   const store = new RunStore(runId);
   try {
