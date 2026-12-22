@@ -1,0 +1,148 @@
+"""The fixed point of battles without squads: 108 battles and their fingerprints.
+
+    python tools/battle/fixed.py                     compare with fixed_c3d6b57.json
+    python tools/battle/fixed.py --some 12           only every ninth battle, to be quick
+    python tools/battle/fixed.py --record FILE       write the fingerprints of this code
+
+72 battles between the four scripted commanders of that time and 36 with random
+builds; in half of those the orders are random too. A fingerprint covers every
+file of a run but ``parts.json``, and ``run.json`` without its clock time.
+Infantry must not change any of them (docs/battle-contracts.md section 12.1).
+A change that is meant to alter battles without squads needs a new record.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import random
+import sys
+import tempfile
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from frontlines.battle import parts, runner  # noqa: E402
+from frontlines.battle.commanders import ScriptedCommander  # noqa: E402
+from frontlines.battle.model import FIGHTING  # noqa: E402
+from frontlines.storage import read_json  # noqa: E402
+
+RECORD = Path(__file__).with_name("fixed_c3d6b57.json")
+STYLES = ("hunter", "ambusher", "steady", "raider")
+HULLS = ("light", "medium", "heavy", "scout_car", "armoured_car", "mount")
+
+
+class RandomCommander:
+    """Builds anything that fits together, and leads it like a scripted commander or at random."""
+
+    def __init__(self, seed: int, side: str, style: str | None):
+        self.seed, self.side, self.style = seed, side, style
+
+    def rng(self, what: object) -> random.Random:
+        return random.Random(f"{self.seed}:{self.side}:{what}")
+
+    def build(self, catalog, arena, side) -> dict:
+        rng, designs = self.rng("build"), []
+        for i in range(4):
+            hid = HULLS[rng.randrange(len(HULLS))]
+            hull = catalog["hulls"][hid]
+
+            def pick(names: list) -> str | None:
+                return names[rng.randrange(len(names))] if names else None
+            turret = pick(parts.fitting_turrets(catalog, hull))
+            most = min(parts.thickest(catalog, hull), {"light": 45, "medium": 90, "heavy": 130}.get(hid, 40))
+            plates = {box: {face: rng.randrange(10, most // (1 if face == "front" else 2) + 1)
+                            if most >= 20 else 10 for face in ("front", "side", "rear")} for box in ("hull", "turret")}
+            designs.append({"name": f"R{i}", "hull": hid, "turret": turret, "armour": plates,
+                            "engine": pick(parts.fitting_engines(catalog, hull)),
+                            "tracks": pick(parts.fitting_tracks(catalog, hull)),
+                            "gun": pick(parts.fitting_guns(catalog, catalog["turrets"][turret]))})
+        force = [{"design": f"R{rng.randrange(4)}", "at": "start" if rng.random() < 0.4 else [
+            round(rng.uniform(*arena.zones[side]), 1), round(rng.uniform(200, 824), 1)]} for _ in range(8)]
+        return {"designs": designs, "force": force, "plan": "Whatever comes."}
+
+    def command(self, view) -> dict:
+        if self.style is not None:
+            return ScriptedCommander(self.style).command(view)
+        rng, orders = self.rng(view.round), []
+        foes = [uid for uid, e in view.known.items() if e["status"] == FIGHTING]
+        for m in view.machines:
+            if m.status != FIGHTING:
+                continue
+            action = ("move", "attack", "attack", "hold", "cover", "retreat", "scout")[rng.randrange(7)]
+            order = {"units": [m.id], "action": action, "fire": ("free", "free", "return")[rng.randrange(3)],
+                     "speed": ("full", "careful")[rng.randrange(2)]}
+            if action == "attack" and foes and rng.random() < 0.6:
+                order["target"] = foes[rng.randrange(len(foes))]
+            elif action in ("move", "attack", "scout") or rng.random() < 0.5:
+                order["to"] = [round(rng.uniform(150, 874), 1), round(rng.uniform(200, 824), 1)]
+            orders.append(order)
+        return {"orders": orders, "plan": ""}
+
+
+def battles() -> list[dict]:
+    """The 108: what each is called, its seed and who plays."""
+    out = []
+    for i in range(72):
+        a, b = STYLES[i % 4], STYLES[(i // 4) % 4]
+        out.append({"name": f"{a}-{b}-{9001 + i}", "seed": 9001 + i, "styles": (a, b), "random": False})
+    for i in range(36):
+        pair = (STYLES[i % 4], STYLES[(i // 4) % 4]) if i % 2 == 0 else (None, None)
+        out.append({"name": f"random-{9101 + i}", "seed": 9101 + i, "styles": pair, "random": True})
+    return out
+
+
+def play(battle: dict, root: Path) -> str:
+    """Play one of the battles in ``root`` and return its fingerprint."""
+    specs = {side: {"kind": "scripted", "strategy": style or "hunter"}
+             for side, style in zip(("a", "b"), battle["styles"])}
+    commanders = runner.make_commanders(specs) if not battle["random"] else {
+        side: RandomCommander(battle["seed"], side, style) for side, style in zip(("a", "b"), battle["styles"])}
+    run = runner.create_battle(root, battle["name"], battle["seed"], specs, commanders)
+    runner.play_battle(run, commanders)
+    return fingerprint(run)
+
+
+def fingerprint(run: Path) -> str:
+    digest = hashlib.sha256()
+    manifest = read_json(run / "run.json")
+    manifest.pop("created")
+    digest.update(json.dumps(manifest, sort_keys=True).encode())
+    for path in [run / "arena.json", run / "forces.json", *sorted((run / "rounds").glob("*.json"))]:
+        digest.update(path.name.encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def _one(battle: dict) -> tuple[str, str]:
+    with tempfile.TemporaryDirectory() as folder:
+        return battle["name"], play(battle, Path(folder))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--record", type=Path)
+    parser.add_argument("--some", type=int, default=108, help="play about this many, spread over the list")
+    parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) * 2 // 3))
+    args = parser.parse_args()
+    todo = battles()[::max(1, 108 // args.some)]
+    with ProcessPoolExecutor(args.workers) as pool:
+        found = dict(pool.map(_one, todo))
+    if args.record:
+        args.record.write_text(json.dumps(found, indent=1) + "\n", encoding="utf-8", newline="\n")
+        print(f"recorded {len(found)} battles in {args.record}")
+        return
+    held = json.loads(RECORD.read_text(encoding="utf-8"))
+    wrong = [name for name in found if found[name] != held[name]]
+    print(f"{len(found) - len(wrong)} of {len(found)} battles are byte-identical")
+    if wrong:
+        sys.exit("different: " + ", ".join(wrong))
+
+
+if __name__ == "__main__":
+    main()

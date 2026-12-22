@@ -281,7 +281,7 @@ def play_battle(run_dir: Path, commanders: dict,
                 manifest["status"] = "finished"
             atomic_write_json(run_dir / MANIFEST_NAME, manifest)
             world.load_state(copy.deepcopy(data["state"]))
-            world.physics = {}
+            world.forget()
             if on_round is not None:
                 on_round(data)
     except BaseException as exc:

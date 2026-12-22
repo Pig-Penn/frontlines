@@ -276,6 +276,12 @@ class World:
             "hill": dict(self.hill), "outcome": self.outcome,
         }
 
+    def forget(self) -> None:
+        """Empty the cache, but for the route finder's grids (names that begin with
+        ``grid``): they follow from the arena and the catalog alone."""
+        self.physics = {name: held for name, held in self.physics.items()
+                        if isinstance(name, str) and name.startswith("grid")}
+
     def load_state(self, data: dict) -> None:
         """Take over a state written by ``to_dict``."""
         self.tick, self.round = data["tick"], data["round"]
