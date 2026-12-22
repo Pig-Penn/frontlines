@@ -1,7 +1,8 @@
 # Battle mode plan
 
 Status: **approved** by the owner on 2026-12-21, with all ten defaults. Stages
-A, B and C are built and reviewed. What comes next waits for the owner. The
+A, B and C are built and reviewed. Cars and wheels come next (the owner's choice);
+their plan is [battle-cars-plan.md](battle-cars-plan.md), not approved yet. The
 owner's wish: commanders build individual modelled
 machines, order them around, and the machines fight and take realistic damage,
 with good physics.
@@ -160,7 +161,8 @@ watch, so tuning by eye happens here. (sonnet / medium, then a review.)
 and Claude, fog in the viewer, and a local model battle as the demo.
 (opus / high for the briefing and orders.)
 
-**Later, each with its own plan:** cars and wheels; planes, which need a
+**Later, each with its own plan:** cars and wheels
+([proposed](battle-cars-plan.md)); planes, which need a
 flight model and anti-air guns; infantry; larger battles; and fighting the war
 game's battles this way.
 
