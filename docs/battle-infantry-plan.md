@@ -1,0 +1,308 @@
+# Battle mode: infantry
+
+Status: **a plan, not approved yet** (2026-12-22). No code is written before the owner
+approves it.
+
+The next addition after cars ([battle-cars-plan.md](battle-cars-plan.md)), chosen by the
+owner. Formats and rules go into [battle-contracts.md](battle-contracts.md) before any
+code. The numbers for soldiers below are starting points for tuning.
+
+**What it is for.** Each kind of force should have something it fears:
+
+- fixed guns stop tanks (today they do, and nothing answers them);
+- **infantry stops fixed guns**: it is hard to see, gets close, and shoots at a crew that
+  has only a shield in front;
+- tanks stop infantry in the open, with machine guns and high explosive;
+- infantry with rockets stops a tank that comes too close to a wood.
+
+**What it looks like.** Small groups of men running from wood to wood ahead of the tanks,
+lying down when bullets strike round them, a gun crew ducking behind its shield while the
+tanks move, and a rocket from the edge of a wood into the side of a tank that came
+alone.
+
+## 0. What was measured first (2026-12-22)
+
+Throwaway scripts on the owner's PC, with the code of commit `c3d6b57`.
+
+**Silencing guns is a job worth having.** `hunter`, `steady` and `raider` against
+`ambusher`, 100 battles each, on the same seeds. In each arm some of the four guns were
+simply put out at a set time, the ones nearest to the hill first. ± is the 95% range of
+the difference between paired battles.
+
+| | attackers win | difference |
+|---|---|---|
+| as it is | 45.0% | - |
+| one gun out at 90 s | 51.7% | +6.7 ± 5.7 |
+| two guns out at 90 s | 64.7% | +19.7 ± 5.7 |
+| one gun out at 150 s | 51.0% | +6.0 ± 3.4 |
+| two guns out at 150 s | 54.3% | +9.3 ± 3.8 |
+| all four out from the start | 94.7% | +49.7 ± 6.2 |
+
+- Guns made 62% of the attackers' losses. For comparison, telling the `raider` where every
+  enemy stands gained +1.7 ± 5.7: **knowing is worth little, silencing is worth much.**
+- This is a ceiling, not a forecast: nobody paid for the help, and it always worked.
+- Early help counts most. The `raider`, who waits, still gains +18 from two guns at 150 s; the
+  others attack before that.
+
+**Men on foot are slow for these battles.** The median battle lasts 150 s, over all pairings
+of the four scripted commanders.
+
+| Start | to the hill's edge | to 100 m from the nearest gun |
+|---|---|---|
+| the usual start line | 114 s at a jog (2.5 m/s) | 221 s |
+| the front edge of the zone | 89 s | 198 s |
+| 140 m ahead of the zone | 33 s | 146 s |
+
+From today's start zone infantry would arrive when half the battles are over. So it
+must start further forward, or ride (choice 3).
+
+**The land.** Over 200 battlefields there are 5.5 woods and 4.6 houses on average, 1.4 woods and 0.8 houses
+within 200 m of the hill. Only 1.3 of the ambusher's 4 guns stand in a wood.
+
+**What it costs to run.** 48 battles, 10.5 machines each:
+
+| | today | with infantry |
+|---|---|---|
+| engine time for a minute of battle | 1.2 s (most 1.9) | 64 moving men add about 0.5 s, 128 about 1.1 s. Shooting and deciding are not in that; about twice as much is expected |
+| files for a minute of battle | 422 kB, of it 379 kB frames | about 35 kB for a squad of 8 at 5 frames a second, as much as one machine at 10 |
+| drawing one picture (GTX 1070, 1600 x 773) | 4.7 ms whole field, 3.5 ms close | 128 more men: +0.2 ms. A picture has 16.7 ms |
+
+- **A quarter to a third of the engine's time is waste:** the drivers' route grid is worked
+  out again every round (about 0.13 s each for tracks and for wheels), though it depends only on the
+  battlefield and the catalog. Keeping it between rounds changes no result and should pay
+  for most of the infantry.
+- **The shield fault does not matter today.** With it mended the attackers won 41.4%
+  instead of 43.1% (360 battles each, -1.7 ± 2.0), and the guns lost were the same (659 and
+  661).
+
+## 1. The choices that shape how it feels to watch
+
+"Approve" means all ten defaults.
+
+| # | Choice | Recommended default | Alternative |
+|---|---|---|---|
+| 1 | **Squads or single men** | You order a **squad**; the engine moves each man by himself. Each has his place, his cover and his wounds, but the squad decides and shoots as one. | The squad as one block with a strength number. Cheaper, and dull to look at. Orders to single men: far too many for a commander. |
+| 2 | **Which squads** | Two. **Rifle squad:** 8 men, one with a light machine gun; against gun crews and other infantry. **Rocket squad:** 6 men, two with rocket launchers that go through about 110 mm within 100 m; against tanks. | Also a mortar team, which shells what others see. Powerful against guns and good to watch, but it needs shells that fly over hills. Better later. |
+| 3 | **Where they start** | Up to **140 m ahead** of the side's zone, as if they had walked there before dawn. They are then in the fight from the first minute. | Riding on tanks and jumping off. Lovely to watch and a good later step, but it needs new orders and much more code. Or both sides start as today, and infantry mostly comes too late. |
+| 4 | **The hill** | A squad on the hill **stops the enemy's clock**, unless it is pinned down. Only tanks and cars can run your own clock. | Squads count like tanks. Then the cheapest way to win is to send men to lie on the hill. |
+| 5 | **Tanks against men** | Every tank and car turret has a **machine gun, at no cost**, which it uses only on men. Fixed guns have none; that is their weakness. | A machine gun as a part to buy. One more choice for small models, and those who forget it are helpless. |
+| 6 | **Under fire** | Men who are shot at **lie down and are pinned**: they stop, crawl or shoot less, and recover in some 10 to 20 seconds. Gun crews and crews in open turrets under rifle fire work at half speed. | Only losses count. Simpler, but squads would walk on through machine-gun fire. |
+| 7 | **Houses** | Men use them as walls to hide behind, and do not go in. | Men can occupy a house and shoot from it. Good to watch, but houses near the hill are rare (0.8 a battlefield) and it needs rules of its own. Later. |
+| 8 | **Size and price** | A squad counts as one of the 8 units and costs about 55 (rifles) or 65 (rockets) of the 1,000 points. Commanders often leave 100 to 170 points unspent, which now buys something. | Squads on top of the 8 machines. That belongs to "larger battles". |
+| 9 | **How casualties look** | Men fall and lie still. No blood. | Men who are hit simply disappear. |
+| 10 | **The shield fault** | Leave it for shells from tanks and guns, so old battles stay the same; the new weapons get it right from the start. | Mend it for all. It changes battles without infantry, and the measurement above shows no gain. |
+
+**Risks.**
+
+1. **Infantry may be decoration**, as scouting was against an enemy who waits. So the
+   first stage ends with a test of its job (section 6) and a stop if it fails.
+2. **Or be too good:** squads in every wood that nobody can dig out, and battles that drag on.
+   The checks look at the length and at battles that end by the clock.
+3. **Men who look silly:** running in place, bunching up, standing in the open under fire. The
+   checks count some of this; the rest needs the eye.
+4. **More to read for small models:** two squads and a rule about where they start. No new
+   order is added.
+
+**Cost.** None for scripted and local battles. A few short battles with Haiku or Sonnet on
+the owner's plan at the end of stage 3.
+
+## 2. The rules, in outline
+
+### 2.1 Building
+
+A design with `"hull": "squad"` and a `weapon`, `rifles` or `rockets`, and nothing else:
+`{"name": "Grenadiers", "hull": "squad", "weapon": "rifles"}`. Parts sent with it are
+ignored, as they are for a fixed gun. In `force` a squad is like any other entry, with `count` and `at`.
+Its id is the next one (`a5`), its place may be up to `squads.ahead` metres in front of the
+zone, and it takes part in the budget, the 8 units and "what is left at the end".
+
+### 2.2 Moving and cover
+
+- Men decide and move ten times a second: a jog in cover, a run in the open, a crawl when
+  pinned. They keep 3 to 5 m apart, go round houses and out of the way of vehicles, and
+  never hold a vehicle up. A vehicle that drives over a man who cannot get away hurts him.
+- The squad follows a route of its own kind: men take slopes and woods easily and prefer
+  woods to open ground.
+- A squad that stops spreads out over the best cover within about 25 m: in a wood, behind a
+  house or a wreck, behind a crest. In the open they lie down.
+- What protects a man: lying down, trees, and anything solid between him and the shot.
+
+### 2.3 Seeing
+
+- A squad looks with open eyes, like an open turret, from its leader's place.
+- It shows from much less far than a machine: about 125 m when it lies in the open, 50 m in a
+  wood; more when it moves or shoots, as for machines. A gun hidden in a wood shows at 150 m,
+  so a squad in a wood can watch it without being seen.
+- What a squad sees its side knows at once, and the other way round, as now.
+
+### 2.4 Fighting
+
+- **Rifles and machine guns** are worked out by dice once a second, not bullet by
+  bullet: the range, whether the target lies down, its cover, whether the shooters are
+  pinned, and a free line between them. They reach about 300 m and are good within 150 m.
+  They hurt men, gun crews and the crews of open turrets, **not through a shield or a wall**: from
+  the front a gun crew can only be made to duck, from the side or behind it is hit. They do nothing to
+  a closed tank.
+- **Rockets** are real shells in the existing physics: slow, with much drop, so only
+  dangerous within about 100 m. They go through the same thickness at any range, about
+  110 mm: any side or rear, and light tanks from the front, but no good sloped front. Eight a squad.
+- **High explosive** from tanks and guns hurts men within its burst, less when they lie
+  down.
+- **Tank machine guns** fire at men within about 400 m when the gunner has no tank or gun
+  worth a shell. The turret points one way: it is the machine gun or the gun, not both.
+- A man is `ok`, `hurt` (slower, shoots less) or `down`. A squad with fewer than 3 men
+  left, or that loses half its men while pinned, gives up the fight: `abandoned`, like a crew that
+  bails out.
+
+### 2.5 Orders
+
+The same six, and no new one:
+
+| Order | What a squad does |
+|---|---|
+| `move`, `retreat` | goes there by the most covered way |
+| `attack` | goes through cover to where its weapon works: rifles to the side of a gun, rockets to the side of a tank; part of the squad shoots while the rest runs |
+| `hold` | takes the best cover near by and shoots at what comes; `face` says where to look |
+| `cover` | goes out of sight |
+| `scout` | as now, and squads are the best at it |
+
+A squad that is hit and has nobody to shoot at falls back, as a tank does.
+
+### 2.6 What tanks, cars and guns do about infantry
+
+- Gunners know squads as targets: machine gun, or high explosive when it is worth a
+  shell. A tank or a gun within range comes first, but not before rockets within 120 m.
+- A tank sent after a squad stops at machine-gun range instead of driving into the wood.
+  Tanks do not drive close past a wood in which they know of rockets, if there is a way round.
+- Cars that scout also back off from squads that notice them.
+
+## 3. How it is built
+
+- **Squads live beside the machines, not among them:** `World.squads`, a new module
+  `foot.py` (deciding, moving, shooting) and a `Squad` with its men. The code for machines
+  meets them at a few places: sight, the choice of a target, bursts, the hill, the end of the battle,
+  orders and the view.
+- **Battles without squads stay byte-identical.** This follows from five rules, to be
+  pinned in the contracts:
+  1. no new field in `Machine`, `Shell`, `Spec` or in the catalog's existing parts, because all of
+     those are written to the files. Turret machine guns and squads get tables of their own;
+  2. the state, the frames and the events gain keys only when there is a squad;
+  3. infantry draws from its own random streams (`battle:foot`, `battle:fire`);
+  4. the scripted `hunter`, `ambusher`, `steady` and `raider` keep their forces and orders;
+  5. an old catalog without the new tables means no infantry, so old battles load and go on.
+
+  As with cars, only the saved parts list (`parts.json`) of a new battle differs.
+- **Deterministic everywhere:** only `battle/maths.py`, no `sum`, `**` or sets, and men in a
+  fixed order. Tuning and prices are in `battle.json`.
+- **Files:** a round gets `men`: `{"t0", "dt": 0.2, "ids", "poses"}`, for each man x, y (0.1 m) and
+  what he is doing (standing, running, kneeling, lying, down). The height comes from the ground.
+  Shooting is one `burst` event a second for each squad or machine gun that shoots, not one
+  a bullet.
+- **Viewer:** all men of a side are drawn in one go. The figure exists already (the crews
+  that run from a wreck); it gets poses, tracers and a panel that shows the squad man by man.
+  One-sided views hide squads the side does not see.
+
+## 4. Commanders
+
+- **A fifth scripted commander, `combined`:** three medium tanks, two rifle squads and two
+  rocket squads (about 970 points). The rifles go through the woods for known or likely guns
+  while the tanks wait; the tanks come when the guns are busy or out, or after a set time;
+  the rockets go to the woods beside the hill. This is the plan the `raider` lacked.
+- **AI commanders' briefing:** the two squads in the parts list with their price, one example force
+  with squads, where they may start, and short advice made of measured numbers: what they are
+  good against and what kills them. Squads in the orders text have their men left, whether they are pinned,
+  and what is near. As with cars, a catalog without squads gives today's text
+  word for word.
+- **Reply form:** a squad's design has only its name and its weapon, so a small model
+  cannot fill in a wrong part.
+
+## 5. Stages
+
+Each runs in its own session, starts from this file and the contracts, and ends with its
+findings here, a battle to watch and the owner's go-ahead.
+
+**Stage 1: rifle squads in the engine.** The question: do they silence guns, and does it win
+battles?
+
+| # | Part | Model / effort |
+|---|---|---|
+| 1a | Contracts; record the fixed point (hashes of 108 battles) before any change; keep the route grids between rounds | coordinator |
+| 1b | Building: the catalog tables, designs, the forward start, orders and the general schemas | sonnet / medium |
+| 1c | `foot.py`: moving, cover, pinning; seeing and being seen | opus / high |
+| 1d | Rifle and machine-gun fire, bursts on men, ducking crews, turret machine guns, how the machines' crews treat squads | opus / high |
+| 1e | `combined`, with rifle squads only at first | opus / high |
+| 1f | A plain picture: men that move, lie and fall, and lines for bursts | sonnet / medium |
+| 1g | Fresh review, batches, tuning | opus / high; coordinator |
+
+1c comes before 1d; 1b and 1f can run beside them. **If rifle squads do not pass the
+test in section 6 after tuning, the stage ends with a report to the owner and stage 2
+does not start.**
+
+**Stage 2: rockets, and the look.** Rocket squads and how tanks deal with them (opus / high),
+`combined` complete, the finished figures, tracers and squad panel (sonnet / medium), a
+fresh review, balance over all five commanders, and the frame rate measured in a real battle.
+
+**Stage 3: AI commanders.** The briefing (opus / high), the fitted form, `--no-infantry` in
+`tools/battle/play.py`, infantry in `report.py` (sonnet / medium), local models with and
+without squads on offer, and then a few short battles with Haiku and Sonnet on the owner's plan.
+
+## 6. Checks
+
+**The same as before.** 108 battles without squads, a third of them with random builds, give
+the same bytes as commit `c3d6b57` in every file but `parts.json`. A few of them go into the test suite.
+Battles with squads are byte-identical in CI on Windows and Linux with Python 3.11 and 3.15,
+and when taken up from any round.
+
+**Does it do its job?** Decided before tuning, and measured on seeds not used for tuning, at
+least 480 paired battles an arm (good to about 5 or 6 points):
+
+| Arm | What it tells |
+|---|---|
+| `combined` | - |
+| the same tanks, with the squads' points spent on machines | whether infantry is worth its price |
+| `combined`, with the squads told to sit still | whether *using* them matters, not just owning them |
+
+- **Pass for stage 1:** against `ambusher`, rifle squads win clearly more often than both other
+  arms (the 95% range of the difference lies above 0), and fewer tanks are lost to fixed guns.
+- **Counted in every battle:** guns put out or kept ducking for 10 s or more by squads,
+  hidden enemies first seen by a squad, tanks lost to rockets, seconds the enemy's clock was
+  stopped, and what each squad died of.
+
+**Not too good, not too dull.**
+
+- No commander wins more than 60 to 65% over all others, and a force of squads alone usually
+  loses.
+- The median battle stays under 3 minutes, and no more than 5 battles in 100 end by the time limit
+  (2 of 504 did before).
+- Men: nobody inside a house or off the field, no squad stuck, nobody standing upright under
+  fire for more than a few seconds.
+
+**Speed.** With four squads on the field at most 2 s of engine time a minute of battle, a battle's files
+under twice today's size, and 60 pictures a second on the owner's PC.
+
+**AI commanders** (stage 3), in the same arms as for cars: whether builds stay legal, how
+often squads are bought and sent after guns, guns silenced, and wins. With cars the models
+bought and scouted more but won no more often, so **buying squads is not success**; silencing guns
+and winning is.
+
+## 7. Not in this step
+
+Mortars, riding on tanks, trucks and half-tracks, going into houses, digging in, mines,
+smoke, hand-to-hand fighting, crews of wrecks who fight on, medics, squads that man an
+abandoned gun, and more than 8 units a side.
+
+## 8. Handoff
+
+To stage 1, once approved: read this file, the contracts (sections 1, 3, 6 to 9) and the code
+of `sight.py`, `crew.py` (`choose`, `look`, `pace`), `damage.py` (`_blast`) and `sim.py`.
+Things found while planning:
+
+- `crew.py` and `sim.py` look up everything in `World.known`, and `Shell.by`, in
+  `World.machines`: `splash`, `look`, `close_in`, `view_of`. Those are the places where a
+  squad's id would crash.
+- `make_spec`'s result is written to `forces.json` with whole catalog entries (hence rule 1 of
+  section 3).
+- `sim._stand_off` ends a battle when no machine can drive; squads that can walk count as
+  able to move there. A side that has only squads left still fights on.
+- `World.physics` is emptied after every round, which is why the grids are rebuilt. They may be
+  kept, but nothing that depends on the state may.
