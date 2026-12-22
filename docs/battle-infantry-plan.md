@@ -370,6 +370,10 @@ tanks win 83 to 89%), so there was little left to win.
 In a battle the four squads also made 2.1 guns duck for 10 s or more and were the ones to spot an enemy 9.9 times.
 1.3 of them were lost: 71% to turret machine guns, 26% to fixed guns' shells, 3% to tanks' shells.
 
+**Repeated by the coordinator** on seeds 32001 to 32080 (160 battles an arm, the same code): `combined` won 96.9%, `machines`
+88.4% and `machines_now` 87.8%. The leads are +8.4 ± 5.5 and +9.1 ± 5.6 points, with 0.71 ± 0.15 and 0.66 ± 0.16 fewer tanks
+lost to guns a battle. These seeds are used up too.
+
 ### The other checks of section 6 (tuning seeds)
 
 | Check | Limit | Measured |
