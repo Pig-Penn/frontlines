@@ -585,7 +585,13 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
   starts with the event's `turret` velocity, and is pushed clear of its own
   hull), and the crew that runs from an abandoned machine.
 - Drawn plates lie inside the hit boxes of section 6, since a sloped plate is
-  drawn sloped. Hit marks are moved on to the drawn plate.
+  drawn sloped. Hit marks are moved on to the drawn plate. A hit on a field
+  gun's turret box is shown on its shield.
+- A turret that fires a machine gun has it drawn beside the main gun, and its
+  tracers start at that muzzle, not at the event's `pos`.
+- Guns and open turrets show their crew, made of the parts of the infantry's
+  men (`squads.js`), in poses that follow the seat, the shots and the crew's
+  condition.
 
 ### 9.3 Fog, and what the commanders said
 

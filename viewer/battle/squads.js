@@ -17,7 +17,7 @@ import { HEAVY, lastAt, noise, shotDelay } from './replay.js';
 const CAP = 128;                  // men a side can show
 const THIGH = 0.4, LIMB = 0.3, HIP = 0.1, SHOULDER = 0.22, CHEST = 0.5, NECK = 0.58;
 
-// The row of numbers.
+// The row of numbers. `P` names its places, for those who pose a man of their own.
 const HZ = 0, LEAN = 1, THA = 2, THB = 3, KNA = 4, KNB = 5, ROLL = 6, LYING = 7, SPLAY = 8, TWIST = 9,
   GX = 10, GY = 11, GZ = 12, GP = 13, GYAW = 14, GROLL = 15, LX = 16, LY = 17, LZ = 18, RX = 19, RY = 20, RZ = 21, HEAD = 22, SIZE = 23;
 
@@ -34,6 +34,8 @@ const FALLEN = [        // on his face, on his back, on his side
 ];
 // Where the hands of the fallen lie, for each way of falling: left x, y, z, right x, y, z.
 const SPRAWL = [[0.85, 0.36, 0.05, 0.2, -0.45, 0.05], [-0.25, 0.6, 0.05, -0.55, -0.5, 0.05], [0.45, -0.05, 0.08, 0.3, -0.4, 0.05]];
+
+export const P_AT = { HZ, LEAN, THA, THB, KNA, KNB, ROLL, LYING, SPLAY, TWIST, GX, GY, GZ, GP, GYAW, GROLL, LX, LY, LZ, RX, RY, RZ, HEAD, SIZE };
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const ease = (k) => k * k * (3 - 2 * k);
@@ -165,8 +167,102 @@ const MESHES = ['body', 'head', 'thigh', 'shin', 'upper', 'fore', 'rifle', 'mg',
 const TWICE = ['thigh', 'shin', 'upper', 'fore'], SHADOWS = ['body', 'thigh', 'shin'];
 const MESH_OF = { rifle: 'rifle', mg: 'mg', rocket: 'tube', at_rifle: 'atr' };
 
-export class Squads3D {
+/** The joints of one man: puts his parts where a row of numbers says. */
+class Rig {
+  constructor() {
+    const v = () => new THREE.Vector3(), m = () => new THREE.Matrix4(), q = () => new THREE.Quaternion();
+    this.root = m(); this.hips = m(); this.chest = m(); this.local = m(); this.step = m(); this.world = m();
+    this.quat = q(); this.tilt = q(); this.yaw = q(); this.p = v(); this.s = v(); this.one = new THREE.Vector3(1, 1, 1);
+    this.up = new THREE.Vector3(0, 0, 1); this.down = new THREE.Vector3(0, 0, -1); this.dir = v();
+    this.euler = new THREE.Euler(0, 0, 0, 'ZYX');
+    this.P = new Float32Array(SIZE);
+    this.shoulderAt = v(); this.handAt = v(); this.elbow = v(); this.neck = v();
+  }
+
+  /** The man `this.P` describes, standing at `this.root`: each of his parts is put on its mesh in `out`.
+   * `look` turns his head; `gun` is the mesh of what he carries, or null. */
+  _body(out, gun, lying, look) {
+    const { P, hips, chest, local, step } = this;
+    hips.makeTranslation(0, 0, P[HZ]).multiply(step.makeRotationX(P[ROLL]));
+    chest.copy(hips).multiply(step.makeRotationY(P[LEAN]));
+    this._put(out.body, chest);
+    const neck = this.neck.set(0.01, 0, NECK).applyMatrix4(chest);
+    this.euler.set(P[ROLL], P[HEAD], look);
+    this._put(out.head, local.compose(neck, this.tilt.setFromEuler(this.euler), this.one));
+    if (gun) {
+      this.euler.set(P[GROLL], P[GP], P[GYAW]);
+      this._put(out[gun], local.compose(this.elbow.set(P[GX], P[GY], P[GZ]), this.tilt.setFromEuler(this.euler), this.one));
+    }
+    // Legs.
+    for (let side = 1; side >= -1; side -= 2) {
+      local.copy(hips).multiply(step.makeTranslation(0, side * HIP, 0)).multiply(step.makeRotationZ(-side * P[SPLAY] * lying))
+        .multiply(step.makeRotationX(side * P[SPLAY] * (1 - lying))).multiply(step.makeRotationY(side > 0 ? P[THA] : P[THB]));
+      this._put(out.thigh, local);
+      local.multiply(step.makeTranslation(0, 0, -THIGH)).multiply(step.makeRotationY(side > 0 ? P[KNA] : P[KNB]));
+      this._put(out.shin, local);
+    }
+    // Arms, from the shoulder to where the hand is to be.
+    for (let side = 1; side >= -1; side -= 2) {
+      this.shoulderAt.set(0, side * SHOULDER, CHEST).applyMatrix4(chest);
+      const h = side > 0 ? LX : RX;
+      this.handAt.set(P[h], P[h + 1], P[h + 2]);
+      this._arm(out, side, lying);
+    }
+  }
+
+  /** Put an instance where `local` (in the man's frame) says. */
+  _put(mesh, local) {
+    mesh.setMatrixAt(mesh.count, this.world.multiplyMatrices(this.root, local));
+    mesh.count += 1;
+  }
+
+  /** The arm from `shoulderAt` to `handAt`: upper arm and forearm, the elbow down and out. */
+  _arm(out, side, lying) {
+    const { shoulderAt: a, handAt: b, elbow, dir } = this;
+    dir.subVectors(b, a);
+    const long = dir.length() || 1e-6, reach = Math.min(long, LIMB * 1.98);
+    dir.divideScalar(long);
+    b.copy(a).addScaledVector(dir, reach);
+    // The way the elbow sticks out, square to the arm.
+    let px = -0.25, py = side * (0.6 + lying), pz = -1 + lying * 0.6;
+    const d = px * dir.x + py * dir.y + pz * dir.z;
+    px -= dir.x * d; py -= dir.y * d; pz -= dir.z * d;
+    const n = Math.hypot(px, py, pz) || 1, out2 = Math.sqrt(Math.max(0, LIMB * LIMB - reach * reach / 4)) / n;
+    elbow.copy(a).addScaledVector(dir, reach / 2);
+    elbow.x += px * out2; elbow.y += py * out2; elbow.z += pz * out2;
+    if (elbow.z < 0.05) elbow.z = 0.05;
+    this._limb(out.upper, a, elbow);
+    this._limb(out.fore, elbow, b);
+  }
+
+  _limb(mesh, a, b) {
+    const d = this.dir.subVectors(b, a), long = d.length() || 1e-6;
+    this.tilt.setFromUnitVectors(this.down, d.divideScalar(long));
+    this._put(mesh, this.local.compose(a, this.tilt, this.s.set(1, 1, long / LIMB)));
+  }
+}
+
+const kits = new Map();      // side colour -> a man's parts
+let rig = null;
+
+/** One man as a single solid, posed by the row `P`, feet at the origin and facing +x: for those who do not move as
+ * squads do, such as the crew of a gun. He is made of the same parts as the infantry. `gun` is what he carries, if
+ * anything, and `pouch` that he carries his gunner's ammunition. */
+export function manGeometry(color, P, gun = null, pouch = false) {
+  if (!kits.has(color)) kits.set(color, parts(color));
+  rig ||= new Rig();
+  const kit = new Kit(), shapes = kits.get(color), out = {};
+  for (const name of Object.keys(shapes)) out[name] = { count: 0, setMatrixAt: (i, m) => kit.merge(shapes[name], m) };
+  rig.P.set(P);
+  rig.root.identity();
+  rig._body(out, gun && (MESH_OF[gun] || 'rifle'), clamp01(P[LYING]), 0);
+  if (pouch) rig._put(out.pouch, rig.chest);
+  return kit.geometry();
+}
+
+export class Squads3D extends Rig {
   constructor(scene, replay, ground, colors) {
+    super();
     Object.assign(this, { scene, replay, ground, colors });
     this.sides = {};
     this.shownIds = new Set();           // squads drawn in the last picture
@@ -183,14 +279,9 @@ export class Squads3D {
       }
       this.sides[side] = out;
     }
-    const v = () => new THREE.Vector3(), m = () => new THREE.Matrix4(), q = () => new THREE.Quaternion();
-    this.root = m(); this.hips = m(); this.chest = m(); this.local = m(); this.step = m(); this.world = m();
-    this.quat = q(); this.tilt = q(); this.yaw = q(); this.p = v(); this.s = v(); this.one = new THREE.Vector3(1, 1, 1);
-    this.up = new THREE.Vector3(0, 0, 1); this.down = new THREE.Vector3(0, 0, -1); this.dir = v();
-    this.euler = new THREE.Euler(0, 0, 0, 'ZYX'); this.color = new THREE.Color();
-    this.from = new Float32Array(SIZE); this.to = new Float32Array(SIZE); this.P = new Float32Array(SIZE); this.run = new Float32Array(SIZE);
+    this.color = new THREE.Color();
+    this.from = new Float32Array(SIZE); this.to = new Float32Array(SIZE); this.run = new Float32Array(SIZE);
     this.own = { a: 0, b: 0, way: 0, sw: 0, stroke: 0 };
-    this.shoulderAt = v(); this.handAt = v(); this.elbow = v(); this.neck = v();
   }
 
   /** Whether a squad was drawn in the last picture. */
@@ -248,7 +339,7 @@ export class Squads3D {
   }
 
   _man(out, q, m, men, t, big, seed, aim, burst) {
-    const { replay, ground, from, to, P, own, root, hips, chest, local, step, p, s, quat } = this;
+    const { replay, ground, from, to, P, own, root, p, s, quat } = this;
     const x = men.x[m], y = men.y[m], speed = men.speed[m], state = men.state[m], down = state === 2;
     const gun = replay.gunAt(q, m, t), team = q.teams.length ? replay.team(q, m, t) : null;
     own.a = noise(m + 1, seed) - 0.5; own.b = noise(m + 1, seed + 1) - 0.5;
@@ -316,34 +407,11 @@ export class Squads3D {
     if (team && !down && team.assistant === m) this._load(q, team, men, m, t);
     root.compose(p.set(x, y, z), quat, s.setScalar(big));
 
-    hips.makeTranslation(0, 0, P[HZ]).multiply(step.makeRotationX(P[ROLL]));
-    chest.copy(hips).multiply(step.makeRotationY(P[LEAN]));
     this.color.setRGB(down ? 0.6 : 1, down ? 0.6 : state === 1 ? 0.84 : 1, down ? 0.58 : state === 1 ? 0.7 : 1);
     out.body.setColorAt(out.body.count, this.color);
     out.owners[out.body.count] = q.id; out.men[out.body.count] = m;
-    this._put(out.body, chest);
-    if (team && !team.took && team.assistant === m) this._put(out.pouch, chest);
-    const neck = this.neck.set(0.01, 0, NECK).applyMatrix4(chest);
-    this.euler.set(P[ROLL], P[HEAD], down ? 0 : own.b * 0.25 * (1 - aim) * Math.sin(t * 0.6 + m));
-    this._put(out.head, local.compose(neck, this.tilt.setFromEuler(this.euler), this.one));
-    // What he carries.
-    this.euler.set(P[GROLL], P[GP], P[GYAW]);
-    this._put(out[MESH_OF[gun] || 'rifle'], local.compose(this.elbow.set(P[GX], P[GY], P[GZ]), this.tilt.setFromEuler(this.euler), this.one));
-    // Legs.
-    for (let side = 1; side >= -1; side -= 2) {
-      local.copy(hips).multiply(step.makeTranslation(0, side * HIP, 0)).multiply(step.makeRotationZ(-side * P[SPLAY] * lying))
-        .multiply(step.makeRotationX(side * P[SPLAY] * (1 - lying))).multiply(step.makeRotationY(side > 0 ? P[THA] : P[THB]));
-      this._put(out.thigh, local);
-      local.multiply(step.makeTranslation(0, 0, -THIGH)).multiply(step.makeRotationY(side > 0 ? P[KNA] : P[KNB]));
-      this._put(out.shin, local);
-    }
-    // Arms, from the shoulder to where the hand is to be.
-    for (let side = 1; side >= -1; side -= 2) {
-      this.shoulderAt.set(0, side * SHOULDER, CHEST).applyMatrix4(chest);
-      const h = side > 0 ? LX : RX;
-      this.handAt.set(P[h], P[h + 1], P[h + 2]);
-      this._arm(out, side, lying);
-    }
+    this._body(out, MESH_OF[gun] || 'rifle', lying, down ? 0 : own.b * 0.25 * (1 - aim) * Math.sin(t * 0.6 + m));
+    if (team && !team.took && team.assistant === m) this._put(out.pouch, this.chest);
   }
 
   /** A man who stands and moves is at a jog: on the way to running as he goes faster. */
@@ -374,36 +442,5 @@ export class Squads3D {
       P[h + 2] += (high + (side ? 0 : fiddle) - P[h + 2]) * k;
     }
     P[LEAN] += 0.2 * k;
-  }
-
-  /** Put an instance where `local` (in the man's frame) says. */
-  _put(mesh, local) {
-    mesh.setMatrixAt(mesh.count, this.world.multiplyMatrices(this.root, local));
-    mesh.count += 1;
-  }
-
-  /** The arm from `shoulderAt` to `handAt`: upper arm and forearm, the elbow down and out. */
-  _arm(out, side, lying) {
-    const { shoulderAt: a, handAt: b, elbow, dir } = this;
-    dir.subVectors(b, a);
-    const long = dir.length() || 1e-6, reach = Math.min(long, LIMB * 1.98);
-    dir.divideScalar(long);
-    b.copy(a).addScaledVector(dir, reach);
-    // The way the elbow sticks out, square to the arm.
-    let px = -0.25, py = side * (0.6 + lying), pz = -1 + lying * 0.6;
-    const d = px * dir.x + py * dir.y + pz * dir.z;
-    px -= dir.x * d; py -= dir.y * d; pz -= dir.z * d;
-    const n = Math.hypot(px, py, pz) || 1, out2 = Math.sqrt(Math.max(0, LIMB * LIMB - reach * reach / 4)) / n;
-    elbow.copy(a).addScaledVector(dir, reach / 2);
-    elbow.x += px * out2; elbow.y += py * out2; elbow.z += pz * out2;
-    if (elbow.z < 0.05) elbow.z = 0.05;
-    this._limb(out.upper, a, elbow);
-    this._limb(out.fore, elbow, b);
-  }
-
-  _limb(mesh, a, b) {
-    const d = this.dir.subVectors(b, a), long = d.length() || 1e-6;
-    this.tilt.setFromUnitVectors(this.down, d.divideScalar(long));
-    this._put(mesh, this.local.compose(a, this.tilt, this.s.set(1, 1, long / LIMB)));
   }
 }

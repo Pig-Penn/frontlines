@@ -1,0 +1,188 @@
+// Sheets of every machine, crew pose and soldier, one row each and a column a
+// view, all drawn by the battle viewer's own modules. See serve.py.
+
+import * as THREE from './viewer/vendor/three.module.min.js';
+import { Machine3D } from './viewer/battle/machines.js';
+import { CREW_POSES, crewGeometry } from './viewer/battle/crew.js';
+import { P_AT, manGeometry, posture } from './viewer/battle/squads.js';
+
+const asked = new URLSearchParams(location.search);
+const SIDE = asked.get('side') === 'b' ? '#3a6ea5' : '#b5483a';
+const W = 360, H = 240;
+const flat = { height: () => 0 };
+
+// yaw: where the camera is, from the front; pitch: how high.
+const VIEWS = {
+  front: { yaw: 0.6, pitch: 0.32 }, back: { yaw: Math.PI - 0.6, pitch: 0.4 }, side: { yaw: Math.PI / 2, pitch: 0.05 },
+  above: { yaw: 0.9, pitch: 1.3 }, usual: { yaw: 0.9, pitch: 0.5 },
+};
+const MACHINE = { far: { front: 15, back: 15, side: 18, above: 17, usual: 34 }, at: 1.1 };
+const MAN = { far: { front: 4.6, back: 4.6, side: 4.6, above: 4.6, usual: 24 }, at: 0.7 };
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H, false);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#aab4ac');
+scene.add(new THREE.HemisphereLight('#cfdcea', '#7d7552', 1.9));
+const sun = new THREE.DirectionalLight('#ffe9c4', 3.1);
+sun.position.set(14, -18, 30);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -9, right: 9, bottom: -9, top: 9, far: 80 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.03;
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: '#8a8460', roughness: 1 }));
+ground.receiveShadow = true;
+scene.add(sun, ground);
+const camera = new THREE.PerspectiveCamera(30, W / H, 0.3, 500);
+camera.up.set(0, 0, 1);
+
+function shoot(view, how) {
+  const { yaw, pitch } = VIEWS[view], d = how.far[view];
+  camera.position.set(d * Math.cos(pitch) * Math.cos(yaw), d * Math.cos(pitch) * Math.sin(yaw), how.at + d * Math.sin(pitch));
+  camera.lookAt(0, 0, how.at);
+  renderer.render(scene, camera);
+  return renderer.domElement;
+}
+
+/** A sheet: a row for each of `rows`, a column for each of `columns`; `draw(row, column)` gives the picture. */
+async function sheet(name, title, columns, rows, draw) {
+  if (!rows.length || !name.includes(asked.get('only') || '')) return 0;
+  const canvas = document.createElement('canvas');
+  canvas.width = W * columns.length;
+  canvas.height = 22 + H * rows.length;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#1f2120';
+  g.fillRect(0, 0, canvas.width, 22);
+  g.fillStyle = '#fff';
+  g.font = 'bold 14px sans-serif';
+  columns.forEach((c, i) => g.fillText(c, i * W + 8, 16));
+  for (let y = 0; y < rows.length; y++) {
+    const cell = draw(rows[y]);
+    columns.forEach((column, x) => g.drawImage(cell.picture(column), x * W, 22 + y * H));
+    g.fillStyle = '#111';
+    g.fillText(rows[y].label, 8, 22 + y * H + 18);
+    cell.clear?.();
+    await new Promise((ok) => setTimeout(ok, 0));       // let the page breathe
+  }
+  const head = document.createElement('h2');
+  head.textContent = title;
+  document.getElementById('sheets').append(head, canvas);
+  if (asked.get('save')) await post(`/save?name=${name}.png`, canvas.toDataURL('image/png'));
+  return 1;
+}
+
+async function post(to, body) {
+  const answer = await fetch(to, { method: 'POST', body });
+  if (!answer.ok) throw new Error(`${to}: ${answer.status}`);
+}
+
+function machine(spec, suspension, state = {}, ducking = false) {
+  const m = new Machine3D({ id: 'a1', side: 'a', spec, gauge: 1 }, SIDE, { ground: flat, suspension });
+  const h = spec.hull, z = h.fixed ? h.height / 2 : h.height / 2 - h.hull_up + h.clearance;
+  const pose = { pos: [0, 0, z], rot: [1, 0, 0, 0], turret: 0, gun: 0, left: 0, right: 0, steer: 0 };
+  m.update(100, pose, { parts: {}, crew: {}, status: 'fighting', fire: null, since: 0, ...state }, 99, null, ducking);
+  return m;
+}
+
+/** A machine as a cell of a sheet, taken out of the scene again afterwards. */
+function standing(m, views) {
+  scene.add(m.root);
+  return {
+    picture: views,
+    clear() {
+      scene.remove(m.root);
+      m.root.traverse((x) => { x.geometry?.dispose(); x.material?.map?.dispose(); x.material?.dispose(); });
+    },
+  };
+}
+
+const STATES = ['fighting', 'lost track or wheel', 'crew hit', 'ducking', 'abandoned', 'destroyed'];
+
+/** One machine in one state. */
+function inState(spec, suspension, what) {
+  const seats = Object.keys(spec.turret.inside), state = {};
+  if (what === 'lost track or wheel') {
+    const whole = machine(spec, suspension);
+    const part = whole.tyres ? whole.tyres[0].part : whole.belts ? 'track_l' : 'breech';        // a mount has neither
+    state.parts = { [part]: 'out' };
+  }
+  if (what === 'crew hit') state.crew = Object.fromEntries(seats.map((s, i) => [s, ['lost', 'hurt', 'ok'][i % 3]]));
+  if (what === 'abandoned' || what === 'destroyed') state.status = what;
+  return machine(spec, suspension, state, what === 'ducking');
+}
+
+function figure(geometry) {
+  const mesh = new THREE.Mesh(geometry, cloth);
+  mesh.castShadow = true;
+  scene.add(mesh);
+  return { picture: (view) => shoot(view, MAN), clear: () => scene.remove(mesh) };
+}
+const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+
+// A man of a squad: the row of `posture` for each way he is seen. `shoulder` is a launcher up.
+const MAN_POSES = [
+  ['stand', 0], ['run', 1], ['kneel', 2], ['lie', 3], ['crawl', 3, { crawl: 1 }], ['aim standing', 0, { aim: 1 }],
+  ['shoulder up', 2, { shoulder: true, only: 'rocket' }], ['down on face', 4, { way: 0 }], ['down on back', 4, { way: 1 }], ['down on side', 4, { way: 2 }],
+];
+
+function soldier({ gun, pouch, pose, extra }) {
+  const P = new Float32Array(P_AT.SIZE);
+  posture(P, pose, gun, extra.aim || 0, extra.crawl || 0, !!extra.shoulder, { a: 0, b: 0.2, way: extra.way || 0, sw: 0, stroke: 0.6 });
+  return figure(manGeometry(SIDE, P, gun, pouch));
+}
+
+async function main() {
+  const list = await (await fetch('list.json')).json();
+  const views = Object.keys(VIEWS);
+  let sheets = 0;
+  const groups = new Map();
+  for (const m of list.machines) {
+    const key = `${m.hull}-${m.turret}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
+  }
+  for (const [key, rows] of groups) {
+    sheets += await sheet(`machines-${key}`, key.replace('-', ' hull, turret '), views, rows,
+      (row) => standing(machine(row.spec, list.suspension), (view) => shoot(view, MACHINE)));
+  }
+  // States: each hull under its largest turret, with a middling gun.
+  const shown = [...new Set(list.machines.map((m) => m.hull))].map((hull) => {
+    const mine = list.machines.filter((m) => m.hull === hull), turret = mine[mine.length - 1].turret;
+    const under = mine.filter((m) => m.turret === turret);
+    return under[Math.floor(under.length / 2)];
+  });
+  sheets += await sheet('states', 'States', STATES, shown, (row) => {
+    let cell = null;
+    return {
+      picture(what) {
+        cell?.clear();
+        cell = standing(inState(row.spec, list.suspension, what), null);
+        return shoot('usual', { far: { usual: 17 }, at: 1 });
+      },
+      clear: () => cell?.clear(),
+    };
+  });
+  sheets += await sheet('crew', 'Gun and turret crews, and those who run', views, CREW_POSES.map((label) => ({ label })),
+    (row) => figure(crewGeometry(SIDE, row.label)));
+  for (const squad of list.squads) {
+    const rows = squad.men.flatMap((man) => MAN_POSES.filter(([, , extra]) => !extra?.only || extra.only === man.gun)
+      .map(([name, pose, extra]) => ({ ...man, pose, extra: extra || {}, label: `${man.gun}${man.pouch ? ' + pouch' : ''}, ${name}` })));
+    sheets += await sheet(`squad-${squad.weapon}`, squad.name, views, rows, soldier);
+  }
+  const told = document.getElementById('told');
+  told.textContent = `${list.machines.length} machines, ${list.squads.length} kinds of squad, ${sheets} sheets${asked.get('save') ? ' saved' : ''}.`
+    + list.refused.map((r) => ` Not buildable: ${r.label} (${r.reason}).`).join('');
+  if (asked.get('save')) await post('/done', '');
+}
+
+main().catch(async (error) => {
+  document.getElementById('told').textContent = `Failed: ${error.message}`;
+  console.error(error);
+  if (asked.get('save')) await post(`/done?error=${encodeURIComponent(error.message)}`, '');
+});

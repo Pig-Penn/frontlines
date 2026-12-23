@@ -6,7 +6,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, pixels, smooth } from './shapes.js';
 import { HEAVY, lastAt, noise, shotDelay } from './replay.js';
-import { soldierGeometry } from './machines.js';
+import { crewGeometry } from './crew.js';
+import { coaxAt } from './machines.js';
 
 const G = 9.81, WIND = [1.3, 0.5];
 const LONGEST = 12;                  // seconds the longest burst lasts
@@ -138,8 +139,12 @@ export class Effects {
     for (const m of this.machines.values()) {
       const side = m.unit.side;
       if (this.runners[side]) continue;
-      this.runners[side] = mesh(soldierGeometry(m.cloth), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 40);
-      this.runners[side].castShadow = true;
+      const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+      this.runners[side] = ['run0', 'run1', 'fallen'].map((pose) => {       // the two halves of a stride, and down
+        const runner = mesh(crewGeometry(m.side, pose), cloth, 40);
+        runner.castShadow = true;
+        return runner;
+      });
     }
     this.lamps = [0, 1].map(() => { const l = new THREE.PointLight('#ffb35c', 0, 60, 1.6); this.scene.add(l); return l; });
   }
@@ -618,6 +623,13 @@ export class Effects {
     }
     if (!out.length) {          // a turret's machine gun, or a squad whose men the files do not give
       const from = [e.pos[0], e.pos[1], Number.isFinite(e.pos[2]) ? e.pos[2] : ground.height(e.pos[0], e.pos[1]) + 1.1];
+      const unit = mg && replay.units.get(e.unit);
+      if (unit) {       // the event has the turret's middle: the tracers start at the muzzle drawn beside the gun, on the way to the men
+        const [ahead, aside] = coaxAt(unit.spec), far = Math.hypot(goal[0] - from[0], goal[1] - from[1]) || 1;
+        const dx = (goal[0] - from[0]) / far, dy = (goal[1] - from[1]) / far;
+        from[0] += dx * ahead - dy * aside; from[1] += dy * ahead + dx * aside;
+        from[2] += (goal[2] - from[2]) * ahead / far;
+      }
       const count = mg ? TURRET_SHOTS : 6;
       for (let k = 0; k < count; k++) shot((k + noise(e.index, k) * 0.5) / count * 0.9, from, 7, mg);
     }
@@ -659,16 +671,20 @@ export class Effects {
 
   _men(t) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'ZYX'), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
-    for (const r of Object.values(this.runners)) r.count = 0;
+    const all = Object.values(this.runners).flat();
+    for (const r of all) r.count = 0;
     for (const man of this.men) {
-      const age = t - man.t, mesh = this.runners[man.side];
-      if (age < 0 || mesh.count >= 40 || !this.sees([man.unit], t)) continue;
+      const age = t - man.t;
+      if (age < 0 || !this.sees([man.unit], t)) continue;
       const gone = Math.min(man.far, age * RUN_S[1]), way = man.way + man.turn * gone / man.far, x = man.x + Math.cos(way) * gone, y = man.y + Math.sin(way) * gone;
-      const down = Math.min(1, Math.max(0, (age - man.far / RUN_S[1]) / 0.5)), stride = Math.abs(Math.sin(age * 9)) * 0.12 * (1 - down);
-      p.set(x, y, this.ground.height(x, y) + stride + down * 0.12);
-      mesh.setMatrixAt(mesh.count, m.compose(p, q.setFromEuler(e.set(0, 0.25 + down * 1.25, way)), one));
+      const down = Math.min(1, Math.max(0, (age - man.far / RUN_S[1]) / 0.5)), stride = Math.abs(Math.sin(age * 9)) * 0.08 * (1 - down);
+      // He pitches forward as he stops, and then lies.
+      const mesh = this.runners[man.side][down >= 0.6 ? 2 : Math.sin(age * 9) > 0 ? 0 : 1];
+      if (mesh.count >= 40) continue;
+      p.set(x, y, this.ground.height(x, y) + stride);
+      mesh.setMatrixAt(mesh.count, m.compose(p, q.setFromEuler(e.set(0, down < 0.6 ? down * 1.6 : 0, way)), one));
       mesh.count += 1;
     }
-    for (const r of Object.values(this.runners)) { r.instanceMatrix.needsUpdate = true; r.visible = r.count > 0; }
+    for (const r of all) { r.instanceMatrix.needsUpdate = true; r.visible = r.count > 0; }
   }
 }

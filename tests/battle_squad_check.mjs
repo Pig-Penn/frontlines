@@ -336,7 +336,7 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
   assert.ok(fx.smoke.count === 0 || fx.smoke.count > 0);
   // a ducking crew is lower
   const duckers = machines.get('b1'), c = { parts: {}, crew: {}, status: 'fighting', fire: null, since: 0 };
-  const tall = () => Math.max(...[...duckers.crew.values()].map((m) => m.scale.z));
+  const tall = () => Math.max(...[...duckers.crew.values()].map((m) => { m.geometry.computeBoundingBox(); return m.geometry.boundingBox.max.z * m.scale.z; }));
   duckers.update(1, { pos: [800, 544, 8], rot: [1, 0, 0, 0], turret: 0, gun: 0, left: 0, right: 0, steer: 0 }, c, 9, null, false);
   const up = tall();
   duckers.update(1, { pos: [800, 544, 8], rot: [1, 0, 0, 0], turret: 0, gun: 0, left: 0, right: 0, steer: 0 }, c, 9, null, true);

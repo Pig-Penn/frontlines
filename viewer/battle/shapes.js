@@ -25,6 +25,18 @@ export class Kit {
     return this;
   }
 
+  /** A solid made before, with the colours it has, put where `place` says. */
+  merge(geometry, place) {
+    const p = geometry.attributes.position, n = geometry.attributes.normal, c = geometry.attributes.color;
+    n3.getNormalMatrix(place);
+    for (let i = 0; i < p.count; i++) {
+      v3.fromBufferAttribute(p, i).applyMatrix4(place); this.pos.push(v3.x, v3.y, v3.z);
+      v3.fromBufferAttribute(n, i).applyMatrix3(n3).normalize(); this.nor.push(v3.x, v3.y, v3.z);
+      this.col.push(c.getX(i), c.getY(i), c.getZ(i));
+    }
+    return this;
+  }
+
   box(l, w, h, color, place) { return this.add(new THREE.BoxGeometry(l, w, h), color, place); }
 
   /** A cylinder lying along x, radius r0 behind and r1 in front. */
