@@ -135,7 +135,9 @@ viewer/                browser viewer: plain ES modules, no build step, no packa
                        tankettes.js, infantrygun.js, teams.js (mortar and machine gun teams), towed.js (a field gun on tow);
                        of the second faction: men2.js (its men, as men.js), riveted.js (its shared parts),
                        landship.js (its heavy tank), frigate.js (its medium tank), sloop.js (its light tank), cutter.js (its tankette),
-                       barge.js (its truck), skiff.js (its light car, closed or with a machine gun), monitor.js (its armoured car)
+                       barge.js (its truck), skiff.js (its light car, closed or with a machine gun), monitor.js (its armoured car),
+                       halftrack.js (the chassis of its half-tracks), launch.js (troop carrier), gunboat.js (gun carrier), tug.js (gun tractor),
+                       bombard.js (its assault gun), culverin.js (its tank destroyer), freighter.js (its heavy truck)
   vendor/              three.js 0.170.0, unmodified, with its licence
 tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py;
                        battle_*_check.mjs are run by test_battle_viewer.py, which skips them without Node
