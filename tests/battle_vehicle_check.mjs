@@ -11,7 +11,20 @@ const load = (...name) => import(pathToFileURL(join(viewer, ...name)).href);
 const brush = new Proxy({}, { get: () => () => ({}), set: () => true });
 globalThis.document = { createElement: () => ({ getContext: () => brush }) };
 const THREE = await load('vendor', 'three.module.min.js');
+// Every solid a kit is given is remembered, so that one that touches nothing can be found.
+const { Kit } = await load('battle', 'shapes.js');
+const { add, merge, geometry } = Kit.prototype, solids = new WeakMap();
+for (const [name, old] of [['add', add], ['merge', merge]]) {
+  Kit.prototype[name] = function (...args) {
+    const from = this.pos.length, out = old.apply(this, args), box = new THREE.Box3();
+    for (let i = from; i < this.pos.length; i += 3) box.expandByPoint(new THREE.Vector3().fromArray(this.pos, i));
+    (this.solids ||= []).push(box);
+    return out;
+  };
+}
+Kit.prototype.geometry = function (...args) { const g = geometry.apply(this, args); solids.set(g, this.solids || []); return g; };
 const { SIZES, Vehicle3D } = await load('battle', 'vehicles.js');
+const { LINK } = await load('battle', 'tanks.js');
 const { TowedGun3D } = await load('battle', 'towed.js');
 
 const p = new THREE.Vector3(), step = new THREE.Matrix4();
@@ -37,8 +50,58 @@ const isOf = (group) => (o) => { for (let q = o; q; q = q.parent) if (q === grou
 const near = (a, b, by, what) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a.toFixed(3)}, not ${b}`);
 const pose = (up, more = {}) => ({ pos: [0, 0, up], rot: [1, 0, 0, 0], turret: 0, gun: 0, left: 0, right: 0, steer: 0, ...more });
 
+/** The lines from one solid that go through the other, as a list of points. */
+function crossings(a, b) {
+  const corners = (mesh) => {
+    const at = mesh.geometry.attributes.position, index = mesh.geometry.index, out = [];
+    mesh.updateWorldMatrix(true, false);
+    for (let i = 0; i < (index ? index.count : at.count); i++) out.push(new THREE.Vector3().fromBufferAttribute(at, index ? index.getX(i) : i).applyMatrix4(mesh.matrixWorld));
+    return out;
+  };
+  const A = corners(a), B = corners(b), both = new THREE.Box3().setFromPoints(A).intersect(new THREE.Box3().setFromPoints(B)), out = [];
+  if (both.isEmpty()) return out;
+  const faces = (list) => { const l = []; for (let i = 0; i < list.length; i += 3) if (new THREE.Box3().setFromPoints(list.slice(i, i + 3)).intersectsBox(both)) l.push(list.slice(i, i + 3)); return l; };
+  const ray = new THREE.Ray(), hit = new THREE.Vector3(), FA = faces(A), FB = faces(B);
+  for (const [from, onto] of [[FA, FB], [FB, FA]]) {
+    for (const f of from) for (let k = 0; k < 3; k++) {
+      const p0 = f[k], p1 = f[(k + 1) % 3], long = p0.distanceTo(p1);
+      if (long < 1e-6) continue;
+      ray.origin.copy(p0); ray.direction.subVectors(p1, p0).normalize();
+      for (const [x, y, z] of onto) if (ray.intersectTriangle(x, y, z, false, hit) && hit.distanceTo(p0) <= long) out.push(hit.clone());
+    }
+  }
+  return out;
+}
+/** The volume inside a mesh: negative if its faces look inwards. */
+function volume(g) {
+  const at = g.attributes.position, n = g.index ? g.index.count : at.count, v = [0, 1, 2].map(() => new THREE.Vector3());
+  let sum = 0;
+  for (let i = 0; i < n; i += 3) { v.forEach((q, k) => q.fromBufferAttribute(at, g.index ? g.index.getX(i + k) : i + k)); sum += v[0].dot(v[1].cross(v[2])) / 6; }
+  return sum;
+}
+/** The solids of a mesh that do not hang together with the largest group; boxes nearer than `by` count as touching. */
+function loose(g, by = 0.06) {
+  const boxes = solids.get(g).map((b) => b.clone().expandByScalar(by / 2)), group = boxes.map((_, i) => i), of = (i) => { while (group[i] !== i) i = group[i]; return i; }, count = new Map();
+  boxes.forEach((b, i) => { for (let k = 0; k < i; k++) if (of(i) !== of(k) && b.intersectsBox(boxes[k])) group[of(i)] = of(k); });
+  boxes.forEach((_, i) => count.set(of(i), (count.get(of(i)) || 0) + 1));
+  const most = [...count].sort((a, b) => b[1] - a[1])[0][0];
+  return boxes.filter((_, i) => of(i) !== most);
+}
+/** How far below the boots of a man the vehicle's floor is drawn. */
+function floorUnder(man, body) {
+  const at = man.geometry.attributes.position, low = new THREE.Vector3(0, 0, Infinity), q = new THREE.Vector3();
+  man.updateWorldMatrix(true, false);
+  for (let i = 0; i < at.count; i++) if (q.fromBufferAttribute(at, i).applyMatrix4(man.matrixWorld).z < low.z) low.copy(q);
+  const hits = new THREE.Raycaster(low.clone().setZ(low.z + 0.12), new THREE.Vector3(0, 0, -1), 0, 1).intersectObject(body, false);
+  return hits.length ? low.z - hits[0].point.z : Infinity;
+}
+/** How far a mesh of `list` has turned about y since `before`, in radians. */
+const turned = (now, before) => { const [a, q] = [before, now].map((m) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(m))); q.premultiply(a.invert()); return 2 * Math.atan2(q.y, q.w); };
+const instances = (mesh) => Array.from({ length: mesh.count }, (_, i) => { const m = new THREE.Matrix4(); mesh.getMatrixAt(i, m); return m; });
+
 const told = [];
 for (const [kind, size] of Object.entries(SIZES)) {
+  const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4 };
   for (const version of size.versions) {
     for (const color of ['#b5483a', '#3a6ea5']) {
       const v = new Vehicle3D(kind, color, { version, id: color === '#b5483a' ? 'a1' : 'b2' }), what = `${kind}, ${version}`;
@@ -54,20 +117,39 @@ for (const [kind, size] of Object.entries(SIZES)) {
       for (const [who, man] of v.crew) {
         const { box: his } = boxOf(man);
         assert.ok(his.min.z > 0.05 && his.max.z > (size.gun ? 1.45 : 1.2) && his.max.x < box.max.x && his.min.x > box.min.x, `${what}: its ${who} is not in his place`);
+        const seat = seats.find((s) => s.who === who);
+        assert.ok(his.max.y < size.width / 2 && his.min.y > -size.width / 2, `${what}: its ${who} is outside`);
+        assert.ok(his.max.z < covered[kind], `${what}: the head of its ${who} is too high`);
+        assert.ok(his.min.z > seat.z - 0.06 && his.min.z < seat.z + 0.01, `${what}: the boots of its ${who} are ${(his.min.z - seat.z).toFixed(3)} m from the floor`);
       }
       assert.ok([...v.grime.uScar.value, ...v.grime.uOpen.value, v.grime.uLid.value].every((spot) => spot.w === 0), `${what}: a new one has no marks of hits or fire`);
+      const single = loose(v.body.geometry);
+      assert.equal(single.length, 0, `${what}: ${single.length} parts touch nothing, the first ${JSON.stringify(single[0])}`);
+      for (const [who, man] of v.crew) near(floorUnder(man, v.body), 0, 0.045, `${what}: the floor under its ${who}`);
+      if (size.gun) near(v.gun.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(...size.gun.at)), 0, 1e-6, `${what}: its gun is not where it should be`);
+      assert.ok(volume(v.body.geometry) > 0.1, `${what}: its plates face inwards`);
+      for (const spot of v.frame.children.filter((o) => o.name === 'glass')) for (const [who, man] of v.crew) assert.equal(crossings(man, spot).length, 0, `${what}: its ${who} reaches through the glass`);
       for (const key of ['uMud', 'uWear', 'uPowder']) assert.equal(v.grime[key].value, 1);
       if (color === '#b5483a') told.push(`${what} ${triangles}`);
       // Wheels turn and steer, tracks roll, and coming back gives the same picture.
       const seen = () => { const out = []; v.root.updateMatrixWorld(true); v.root.traverse((o) => { out.push(...o.matrixWorld.elements); if (o.isInstancedMesh) out.push(...o.instanceMatrix.array); }); return JSON.stringify(out); };
-      const before = seen();
+      const before = seen(), wheels = v.belts && v.wheels.map(({ mesh }) => instances(mesh));
       v.update(pose(size.up, { left: 0.9, right: 0.7, steer: 0.4 }));
       assert.notEqual(seen(), before, `${what}: nothing rolls`);
       if (size.wheels) {
         const [first, second] = v.axles, [l, r] = first.wheels;
         assert.ok(l.pivot.rotation.z > r.pivot.rotation.z && r.pivot.rotation.z > 0.3 && second.wheels[0].pivot.rotation.z === 0, `${what}: the front wheels steer, the inner one more`);
         near(l.mesh.rotation.y * size.wheels.r, 0.9, 1e-9, `${what}: a wheel rolls as far as it goes`);
-      } else assert.ok(v.belts[0].material.map.offset.y > 0, `${what}: its tracks run`);
+        near(r.mesh.rotation.y * size.wheels.r, 0.7, 1e-9, `${what}: a wheel on the right`);
+      } else {
+        // The left track by its own way and the right by its own, forwards, and the wheels with them.
+        v.belts.forEach((belt, i) => near(belt.material.map.offset.y, ([0.9, 0.7][i] / LINK) % 1, 1e-9, `${what}: how far a track runs`));
+        v.wheels.forEach(({ mesh, list }, k) => instances(mesh).forEach((m, i) => {
+          const run = m.elements[13] > 0 ? 0.9 : 0.7, r = list[i][3], full = 2 * Math.PI;
+          const off = (((turned(m, wheels[k][i]) - run / r) % full) + 1.5 * full) % full - full / 2;
+          near(off, 0, 1e-3, `${what}: a wheel rolls with its track`);
+        }));
+      }
       v.update(pose(size.up));
       assert.equal(seen(), before, `${what}: not the same again`);
     }
@@ -83,6 +165,16 @@ for (const [kind, size] of Object.entries(SIZES)) {
     const v = new Vehicle3D(kind, '#b5483a'), most = size.gun.traverse * Math.PI / 180;
     v.update(pose(size.up, { turret: 2, gun: 1 }));
     near(v.turret.rotation.z, most, 1e-9, `${kind}: how far its gun turns`);
+    // At the ends of its swing nothing of it goes through a man.
+    const parts = []; v.turret.traverse((o) => { if (o.isMesh && o.name !== 'man' && !v.numbers.includes(o.material)) parts.push(o); });
+    for (const turret of [-1, 0, 1]) for (const gun of [-1, 0, 1]) {
+      v.update(pose(size.up, { turret, gun }));
+      for (const [who, man] of v.crew) for (const part of parts) {
+        const cut = crossings(man, part);
+        assert.ok(!cut.length, `${kind}: its gun, at ${turret}, ${gun}, goes through its ${who} in ${cut.length} places`);
+      }
+    }
+    v.update(pose(size.up, { turret: 2, gun: 1 }));
     near(-v.gun.rotation.y, size.gun.elevation[1] * Math.PI / 180, 1e-9, `${kind}: how far its gun rises`);
   }
 }
@@ -96,6 +188,8 @@ for (const [name, spec] of Object.entries(JSON.parse(readFileSync(guns, 'utf8'))
     near(box.min.z, 0, 0.03, `${what}: stands on the ground`);
     for (const { wheels, r } of gun.axles) for (const { mesh } of wheels) near(mesh.getWorldPosition(p).z, r, 1e-6, `${what}: a wheel`);
     assert.ok(gun.axles[0].wheels[0].mesh.rotation.y !== 0 && gun.grime.uMud.value === 0.5, `${what}: rolls and gets dirty`);
+    // It stands with its muzzle to the rear, so its wheels turn backwards in its own frame, and forwards in the tractor's.
+    for (const { wheels, r } of gun.axles) for (const { mesh } of wheels) near(mesh.rotation.y, -2 / r, 1e-9, `${what}: which way a wheel rolls`);
     // The eye of its drawbar is on the hook.
     const eye = gun.heavy ? gun.bar.localToWorld(new THREE.Vector3(-gun.reach, 0, 0)) : gun.bed.localToWorld(new THREE.Vector3(gun.eye[0], 0, gun.eye[1]));
     const hook = v.frame.localToWorld(new THREE.Vector3(size.hook[0], 0, size.hook[1]));

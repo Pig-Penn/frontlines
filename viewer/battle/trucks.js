@@ -16,8 +16,8 @@ export function truck(m, kit, panes) {
   const { size, version } = m, { bed, wheels } = size, c = (k) => m._shade(k), F = bed.floor, W = bed.wide / 2;
   // The frame: two rails, what crosses them, springs and the shaft to the rear axles.
   for (const s of [1, -1]) {
-    kit.box(5.9, 0.08, 0.16, c(0.62), at(-0.08, s * 0.42, 0.72));
-    wheels.axles.forEach((x, i) => { for (const [long, z] of [[0.95, 0.6], [0.7, 0.57], [0.45, 0.54]]) kit.box(long, 0.07, 0.025, DARK, at(x, s * (i ? 0.42 : 0.5), z)); });
+    kit.box(6.1, 0.08, 0.16, c(0.62), at(0.02, s * 0.42, 0.72));                                   // they carry the bumper
+    wheels.axles.forEach((x) => { for (const [long, z] of [[0.95, 0.6], [0.7, 0.57], [0.45, 0.54]]) kit.box(long, 0.07, 0.025, DARK, at(x, s * 0.42, z)); });
     kit.box(0.09, 0.12, 0.14, STEEL, at(3.16, s * 0.55, 0.68));
   }
   for (const x of [2.7, 1.2, 0, -1.65, -2.95]) kit.box(0.1, 0.84, 0.12, c(0.55), at(x, 0, 0.72));
@@ -40,7 +40,7 @@ export function truck(m, kit, panes) {
     // The wing over the front wheel, and the step below the door.
     kit.handled(() => band(kit, [[2.92, 0.84], [2.72, 1.05], [2.45, 1.13], [1.72, 1.13], [1.5, 0.98], [1.26, 0.66], [0.36, 0.62]], s * 0.81, 0.5, c(0.94), 0.035));
     slab(kit, [[1.62, s * 0.57, 0.8], [2.7, s * 0.5, 0.8], [2.7, s * 0.56, 1.1], [1.62, s * 0.57, 1.1]], 0.02, c(0.7), [0, s, 0]);
-    lamp(kit, 2.86, s * 0.72, 1.24, c(0.86));
+    lamp(kit, 2.86, s * 0.72, 1.24, c(0.86), 0.095, 0.28);
     for (let i = 0; i < 4; i++) kit.box(0.7, 0.035, 0.012, DARK, at(0.8, s * (0.65 + i * 0.1), 0.645));
   }
 
@@ -69,9 +69,9 @@ export function truck(m, kit, panes) {
     slab(panes, [[screen(1.63), s * 0.03, 1.63], [screen(1.63), s * 0.88, 1.63], [screen(2.2), s * 0.88, 2.2], [screen(2.2), s * 0.03, 2.2]], 0.008, GLASS, [1, 0, 0]);
     pipe(kit, [[screen(2.18) + 0.03, s * 0.5, 2.18], [screen(1.75) + 0.03, s * 0.34, 1.75]], 0.008, DARK, 4);
   }
-  kit.box(0.14, 1.7, 0.16, c(0.7), at(X1 - 0.1, 0, 1.52));
+  kit.box(0.14, 1.7, 0.16, c(0.7), at(X1 - 0.1, 0, 1.51));
   for (const y of [0.32, 0.45, 0.58]) kit.rod(0.035, 0.035, 0.012, GLASS, at(X1 - 0.18, y, 1.54), 8);
-  steering(kit, 1.24, 0.42, 1.62, 0.22);
+  steering(kit, 1.12, 0.42, 1.61, 0.22);
   seat(kit, 0.87, 0, 1.25, 1.7, LEATHER, 0.5);
 
   // Behind the cab the spare wheel, upright; beneath the bed tool boxes, petrol and the silencer.
@@ -110,8 +110,8 @@ export function truck(m, kit, panes) {
     const rows = bows.flatMap((x, i) => (i + 1 < bows.length ? [hoop(x, 0.03), hoop(x + (bows[1] - bows[0]) * 0.35, 0.03, 0.035), hoop(x + (bows[1] - bows[0]) * 0.7, 0.03, 0.035)] : [hoop(x, 0.03)]));
     cloth(kit, rows, CANVAS);
     for (const s of [1, -1]) {                                              // lashed down over the boards
-      for (let i = 0; i < 9; i++) pipe(kit, [[bed.from + 0.15 + i * 0.33, s * (W + 0.045), F + 0.46], [bed.from + 0.15 + i * 0.33, s * (W + 0.04), F + 0.02]], 0.008, '#4c4632', 4);
-      kit.cloth(() => kit.box(long - 0.12, 0.012, 0.05, '#665f43', at(mid, s * (W + 0.032), F + 0.45)));
+      for (let i = 0; i < 9; i++) pipe(kit, [[bed.from + 0.15 + i * 0.33, s * (W + 0.056), F + 0.46], [bed.from + 0.15 + i * 0.33, s * (W + 0.046), F + 0.02]], 0.008, '#4c4632', 4);
+      kit.cloth(() => kit.box(long - 0.12, 0.012, 0.05, '#665f43', at(mid, s * (W + 0.046), F + 0.45)));
     }
     cloth(kit, [hoop(bows[4], 0.03), hoop(bows[4], 0.03).map(([x, y]) => [x, y * 0.98, F + 0.36])], CANVAS);                       // shut in front, rolled up behind
     kit.cloth(() => kit.rod(0.075, 0.075, 2 * W * 0.8, '#6b6446', at(bows[0] - 0.05, 0, 2.63, 0, 0, Math.PI / 2), 9));
@@ -143,16 +143,16 @@ export function utilityCar(m, kit, panes) {
   const { version, size } = m, c = (k) => m._shade(k), armed = version === 'gun', Y = 0.6;
   // Frame, bumpers and springs.
   for (const s of [1, -1]) {
-    kit.box(3.1, 0.06, 0.09, c(0.6), at(-0.02, s * 0.34, 0.41));
-    for (const x of size.wheels.axles) for (const [long, z] of [[0.7, 0.33], [0.45, 0.31]]) kit.box(long, 0.05, 0.02, DARK, at(x, s * 0.42, z));
+    kit.box(3.26, 0.06, 0.09, c(0.6), at(0.05, s * 0.27, 0.41));
+    for (const x of size.wheels.axles) for (const [long, z] of [[0.7, 0.33], [0.45, 0.31]]) kit.box(long, 0.05, 0.02, DARK, at(x, s * 0.27, z));
     kit.box(0.12, 0.1, 0.1, c(0.75), at(-1.6, s * 0.5, 0.45));
-    kit.box(0.1, 0.035, 0.05, STEEL, at(1.7, s * 0.34, 0.46));
+    kit.box(0.1, 0.035, 0.05, STEEL, at(1.7, s * 0.27, 0.46));
   }
   kit.box(0.07, 1.3, 0.13, c(0.85), at(1.69, 0, 0.44)).box(0.3, 0.24, 0.2, c(0.5), at(0.5, 0, 0.36)).rod(0.03, 0.03, 1.5, STEEL, at(-0.3, 0, 0.33), 8);
   hook(kit, -1.56, 0, 0.5, -1, c(0.8));
-  // Bonnet and grille.
+  // Bonnet and grille: low down the nose is narrow, so that the wheels can turn.
   const bonnet = (wide, low, high) => [[-wide, low], [wide, low], [wide, high - 0.05], [wide * 0.82, high], [-wide * 0.82, high], [-wide, high - 0.05]];
-  kit.add(along(0.52, bonnet(0.5, 0.45, 1.0), 1.5, bonnet(0.42, 0.45, 0.93)), m.paint);
+  kit.add(along(0.52, bonnet(0.5, 0.79, 1.0), 1.5, bonnet(0.42, 0.79, 0.93)), m.paint).box(1.0, 0.46, 0.38, c(0.62), at(1.02, 0, 0.62));
   kit.box(0.05, 0.96, 0.5, c(1.05), at(1.52, 0, 0.7)).box(0.012, 0.52, 0.34, SOOTY, at(1.55, 0, 0.7));
   for (let i = -3; i <= 3; i++) kit.box(0.02, 0.032, 0.36, c(1.05), at(1.556, i * 0.074, 0.7));
   for (const s of [1, -1]) {
@@ -160,7 +160,6 @@ export function utilityCar(m, kit, panes) {
     kit.box(0.02, 0.03, 0.06, STEEL, at(1.15, s * 0.465, 0.9, 0, 0, -s * 0.08));
     // Flat wings, and the sides with their low way in.
     kit.handled(() => band(kit, [[1.62, 0.74], [1.5, 0.84], [0.68, 0.84], [0.56, 0.7], [0.5, 0.47]], s * 0.63, 0.34, c(0.94), 0.028));
-    kit.box(0.98, 0.03, 0.4, c(0.85), at(1.02, s * 0.475, 0.63, 0, 0, -s * 0.08));
     const side = (points, k) => kit.add(prism(points, s > 0 ? Y - 0.02 : -Y - 0.02, s > 0 ? Y + 0.02 : -Y + 0.02), c(k));
     side([[0.32, 0.42], [0.55, 0.42], [0.55, 1.0], [0.38, 1.0], [0.32, 0.86]], 1.04);
     side([[-0.42, 0.42], [0.32, 0.42], [0.32, 0.6], [-0.36, 0.6]], 1.04);
@@ -172,17 +171,17 @@ export function utilityCar(m, kit, panes) {
     kit.box(0.035, 0.07, 0.05, DARK, at(-1.53, s * 0.5, 0.62)).box(0.01, 0.05, 0.03, '#7c2a20', at(-1.553, s * 0.5, 0.62));
     kit.box(0.42, 0.05, 0.02, STEEL, at(-0.02, s * (Y + 0.02), 0.44));
   }
-  kit.handled(() => kit.box(2.0, 2 * Y - 0.02, 0.035, c(0.7), at(-0.48, 0, 0.44)));
+  kit.handled(() => kit.box(2.04, 2 * Y - 0.05, 0.035, c(0.7), at(-0.46, 0, 0.44)));
   for (const s of [1, -1]) kit.box(0.84, 0.17, 0.34, c(0.8), at(-1.06, s * 0.5, 0.62));                 // inside: the wheel boxes
   kit.box(0.035, 2 * Y, 0.5, m.paint, at(-1.5, 0, 0.7)).box(0.05, 2 * Y - 0.06, 0.03, c(1.15), at(-1.5, 0, 0.95));
   // The dash, the wheel, the levers and the seats.
   kit.box(0.05, 2 * Y - 0.04, 0.2, c(0.9), at(0.42, 0, 0.9)).box(0.05, 2 * Y - 0.04, 0.4, c(0.7), at(0.52, 0, 0.62));
   for (const y of [-0.1, 0.02, 0.14]) kit.rod(0.034, 0.034, 0.012, GLASS, at(0.39, y, 0.91), 8);
-  steering(kit, 0.42, 0.31, 1.15, 0.17);
+  steering(kit, 0.28, 0.31, 1.16, 0.17, 0.2);
   for (const y of [0, 0.07]) pipe(kit, [[0.24, y, 0.46], [0.16, y, 0.8]], 0.011, STEEL).add(new THREE.SphereGeometry(0.022, 6, 5), DARK, at(0.16, y, 0.82));
   for (const s of [1, -1]) seat(kit, 0.07, s * 0.31, 0.78, 0.42, CANVAS, 0.42);
   if (armed) {
-    chest(kit, -1.18, 0.26, 0.46, [0.42, 0.22, 0.24], '#4d5338', '#565d40'); chest(kit, -1.18, -0.28, 0.46, [0.42, 0.22, 0.24], '#4d5338', '#565d40');
+    chest(kit, -1.2, 0.455, 0.79, [0.42, 0.22, 0.24], '#4d5338', '#565d40'); chest(kit, -1.2, -0.455, 0.79, [0.42, 0.22, 0.24], '#4d5338', '#565d40');
   } else {
     seat(kit, -0.75, 0, 0.8, 0.8, CANVAS, 0.42);
     kit.cloth(() => kit.rod(0.06, 0.06, 1.1, '#6b6446', at(-1.42, 0, 1.0, 0, 0, Math.PI / 2), 8));                               // the hood, folded

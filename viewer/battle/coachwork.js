@@ -63,17 +63,17 @@ export function seat(kit, x, y, z, wide, color = LEATHER, back = 0.46) {
   for (const s of [1, -1]) kit.box(0.34, 0.03, 0.18, DARK, at(x, y + s * wide * 0.4, z - 0.17));
 }
 
-/** A steering wheel on its column, the wheel's middle at (x, y, z). */
-export function steering(kit, x, y, z, r = 0.19) {
+/** A steering wheel, its middle at (x, y, z), on a column that ends `reach` ahead of it. */
+export function steering(kit, x, y, z, r = 0.19, reach = 0.26) {
   const lean = 0.95;
   kit.add(new THREE.TorusGeometry(r, 0.014, 5, 16), DARK, at(x, y, z, 0, -lean + 0.3));
   for (const a of [0, Math.PI / 2]) kit.box(r * 1.9, 0.018, 0.012, STEEL, at(x, y, z, 0, -lean + 0.3).multiply(at(0, 0, 0, 0, 0, a)));
-  pipe(kit, [[x, y, z], [x + 0.38, y, z - 0.42]], 0.018, STEEL);
+  pipe(kit, [[x, y, z], [x + reach, y, z - reach * 1.1]], 0.018, STEEL);
 }
 
-/** A lamp on a stalk, facing ahead. */
-export function lamp(kit, x, y, z, paint, r = 0.095) {
-  kit.post(0.02, 0.02, 0.12, DARK, at(x - 0.03, y, z - r - 0.03), 6);
+/** A lamp on a stalk of a length, facing ahead. */
+export function lamp(kit, x, y, z, paint, r = 0.095, long = 0.12) {
+  kit.post(0.02, 0.02, long, DARK, at(x - 0.03, y, z - r + 0.03 - long / 2), 6);
   kit.rod(r * 0.6, r, 0.13, paint, at(x, y, z), 12);
   kit.rod(r * 0.82, r * 0.82, 0.014, LAMP, at(x + 0.066, y, z), 12);
 }
@@ -107,7 +107,7 @@ export function roadWheel(r, wide, paint, dual = false) {
   if (wheels.has(key)) return wheels.get(key);
   const kit = new Kit(), w = dual ? wide * 0.47 : wide, rim = r * 0.58, dull = paint.clone().multiplyScalar(0.85);
   for (const y0 of dual ? [wide * 0.265, -wide * 0.265] : [0]) {
-    const wall = [[rim, -0.42], [rim * 1.12, -0.5], [r * 0.86, -0.5], [r * 0.96, -0.4], [r * 0.975, 0], [r * 0.96, 0.4], [r * 0.86, 0.5], [rim * 1.12, 0.5], [rim, 0.42]];
+    const wall = [[rim, -0.42], [rim * 1.12, -0.5], [r * 0.86, -0.5], [r * 0.96, -0.4], [r * 0.975, 0], [r * 0.96, 0.4], [r * 0.86, 0.5], [rim * 1.12, 0.5], [rim, 0.42], [rim, -0.42]];
     kit.add(new THREE.LatheGeometry(wall.map(([a, y]) => new THREE.Vector2(a, y * w)), 20), RUBBER, at(0, y0, 0));
     for (let i = 0; i < 28; i++) {                               // blocks from the middle of the tread to its shoulders
       const a = i * Math.PI / 14, s = i % 2 ? 1 : -1;
@@ -117,7 +117,7 @@ export function roadWheel(r, wide, paint, dual = false) {
   }
   const disc = (radius, thick, color, n = 16, place = null) => kit.add(new THREE.CylinderGeometry(radius, radius, thick, n), color, place);
   disc(rim * 0.99, w * 0.3, '#3c3d37', 18, at(0, 0, 0));
-  if (dual) disc(rim * 0.99, wide * 0.72, '#3c3d37', 18);
+  if (dual) disc(rim * 0.99, wide * 0.66, '#3c3d37', 18);
   const face = dual ? wide * 0.36 : w * 0.24;
   disc(rim * 0.86, 2 * face, paint, 18);
   for (let i = 0; i < 6; i++) {

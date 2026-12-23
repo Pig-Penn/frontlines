@@ -17,14 +17,14 @@ export function primeMover(m, kit, panes) {
   tracksUnder(m, GEAR);
   // Hull between the tracks, the deck over them, bumper, nose.
   kit.add(prism([[-2.42, 0.42], [2.05, 0.42], [2.5, 0.72], [2.5, deck], [-2.5, deck], [-2.5, 0.55]], -W + 0.05, W - 0.05), c(0.88));
-  kit.handled(() => kit.box(4.76, 2 * out, 0.045, c(0.85), at(-0.12, 0, deck)));
+  kit.handled(() => kit.box(4.74, 2 * out, 0.045, c(0.85), at(-0.12, 0, deck)));
   kit.box(0.12, 2.0, 0.24, c(0.95), at(2.72, 0, 0.68)).box(0.02, 1.96, 0.05, c(1.2), at(2.785, 0, 0.76));
   for (const s of [1, -1]) {
     kit.box(0.3, 0.12, 0.16, c(0.7), at(2.55, s * 0.6, 0.66));
     kit.handled(() => band(kit, [[2.24, deck], [2.56, 0.9], [2.7, 0.78]], s * (W + 0.21), 0.42, c(0.92), 0.035));
     band(kit, [[-2.5, deck], [-2.68, 0.84]], s * (W + 0.21), 0.42, c(0.92), 0.035);
     hook(kit, 2.76, s * 0.72, 0.62, 1, c(0.85));
-    lamp(kit, 2.36, s * 1.04, 1.18, c(0.86), 0.1);
+    lamp(kit, 2.36, s * 1.04, 1.18, c(0.86), 0.1, 0.22);
     for (let i = 0; i < 4; i++) kit.box(0.1, 0.06, 0.12, c(0.75), at(-1.55 + i * 0.95, s * (W - 0.03), 0.6));                 // brackets of the wheels
   }
 
@@ -42,9 +42,9 @@ export function primeMover(m, kit, panes) {
   for (let i = 0; i < 4; i++) kit.box(0.05, 0.36, 0.16, LINKS, at(2.42 - i * 0.004, -0.6 + i * 0.4, 0.8, 0, 0.1));                 // spare links on the nose
 
   // The open body: cowl, sides that dip at each step, benches.
-  kit.box(0.1, 2.44, 0.6, c(1.0), at(1.58, 0, 1.24)).box(0.22, 2.4, 0.05, c(1.1), at(1.52, 0, 1.55));
+  kit.box(0.1, 2.44, 0.6, c(1.0), at(1.58, 0, 1.24)).box(0.22, 2.4, 0.05, c(1.1), at(1.525, 0, 1.55));
   for (const y of [0.32, 0.45, 0.58, 0.71]) kit.rod(0.036, 0.036, 0.014, GLASS, at(1.52, y, 1.44), 8);
-  steering(kit, 1.38, 0.5, 1.72, 0.22);
+  steering(kit, 1.24, 0.5, 1.66, 0.19, 0.34);
   for (const y of [0.18, 0.1]) pipe(kit, [[1.2, y, 0.95], [1.12, y, 1.45]], 0.013, STEEL);
   const rows = [m.size.seats[0].x, ...new Set(m.size.seats.slice(2).map((s) => s.x))];
   for (const s of [1, -1]) {
@@ -59,7 +59,7 @@ export function primeMover(m, kit, panes) {
     pipe(kit, [[1.5, s * 1.18, 1.56], [1.4, s * 1.16, 2.2]], 0.026, m.paint);
   }
   rows.forEach((x, i) => {
-    for (const y of i ? [0.72, 0, -0.72] : [0.5, -0.5]) seat(kit, x + 0.05, y, 1.3, i ? 0.6 : 0.62, i ? CANVAS : LEATHER, 0.44);
+    for (const y of i ? [0.72, 0, -0.72] : [0.5, -0.5]) seat(kit, x + 0.05, y, 1.25, i ? 0.6 : 0.62, i ? CANVAS : LEATHER, 0.44);
     kit.box(0.05, 2.36, 0.5, c(0.8), at(x - 0.3, 0, 1.18));
     pipe(kit, [[x - 0.32, -1.1, 1.4], [x - 0.34, -1.1, 1.8], [x - 0.34, 1.1, 1.8], [x - 0.32, 1.1, 1.4]], 0.018, DARK);                 // a rail to hold on to
   });
@@ -102,7 +102,7 @@ export function primeMover(m, kit, panes) {
   for (const s of [1, -1]) { lying(0.27, 0.03, c(1.05), s * 0.33, 18); kit.box(0.34, 0.05, 0.52, c(0.9), at(wx, s * 0.42, 1.18)); lying(0.06, 0.08, DARK, s * 0.44, 8); }
   kit.box(0.3, 0.3, 0.24, c(0.7), at(-1.5, 0, 1.06)).rod(0.04, 0.04, 0.4, STEEL, at(-1.6, 0.3, 1.1), 8);
   pipe(kit, [[wx, 0.06, wz - 0.17], [-2.56, 0.03, 0.99], [-2.6, 0.03, 0.8]], 0.018, '#77766c');
-  kit.box(0.08, 0.5, 0.34, c(0.95), at(-2.52, 0, 0.86));
+  kit.box(0.1, 0.5, 0.34, c(0.95), at(-2.51, 0, 0.86));
   for (const s of [1, -1]) kit.post(0.035, 0.035, 0.26, STEEL, at(-2.59, 0.03 + s * 0.075, 0.95), 8);
   kit.add(new THREE.TorusGeometry(0.06, 0.02, 5, 12).rotateX(Math.PI / 2), STEEL, at(-2.63, 0.03, 0.8));
   const [hx, hz] = m.size.hook;

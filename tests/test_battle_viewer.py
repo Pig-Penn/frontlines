@@ -156,11 +156,17 @@ def test_the_vehicles_that_are_not_in_the_game_yet(tmp_path):
     assert done.stdout.startswith("ok")
 
 
+def loads(text):
+    """The modules beside it that a module names, however it loads them."""
+    return set(re.findall(r"(?:from|import)\s*\(?\s*['\"`]\./([^'\"`]+)['\"`]", text))
+
+
 def test_no_battle_loads_the_vehicles_that_are_not_in_the_game_yet():
     theirs = {"vehicles.js", "coachwork.js", "trucks.js", "tractor.js", "destroyer.js", "towed.js"}
     for path in (VIEWER / "battle").glob("*.js"):
         if path.name not in theirs:
-            assert not theirs & set(re.findall(r"from '\./([^']+)'", path.read_text(encoding="utf-8"))), path
+            assert not theirs & loads(path.read_text(encoding="utf-8")), path
+    assert loads("import './a.js'; import x from \"./b.js\"; const c = await import(`./c.js`); export { d } from './d.js'") == {"a.js", "b.js", "c.js", "d.js"}
 
 
 def test_the_viewer_loads_nothing_from_elsewhere_and_writes_no_html():

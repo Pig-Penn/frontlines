@@ -24,43 +24,46 @@ const NEW = { dirt: 0, wear: 0, powder: 0 };
  *
  * length, width, height: all that is drawn but the men, the gun and the aerial; `heights` where a version differs.
  * up: how high the centre of mass is, which is the origin of `root` as on a machine.
- * wheels: r and w of a tyre, `out` the middle of a wheel from the middle of the vehicle, axles from front to rear, how
+ * wheels: r and w of a tyre, `out` the middle of a single wheel from the middle of the vehicle (a pair sits 0.4 w further
+ *   in, so that its outer tyre is about in line), axles from front to rear, how
  *   many of them steer, how far a wheel moves up and down, and which axles have two tyres a side.
  * tracks: length and width of a track, `gauge` between their inner edges.
- * seats: a man's feet, or the floor under his seat; `only` for one version. hook: where something is towed, [x, z].
+ * seats: x and y of a man's hips and the z of the floor under his boots; `only` for one version; one `on` the turret
+ *   turns with it. hook: where something is towed, [x, z]. post: of a machine gun that is fixed ahead for now; if it is to
+ *   turn, it must rise first: at 0 to 40 degrees left it would hit the men in front.
  * gun: where it turns and tips, how far each way (degrees), and the gun, as in the catalog. */
 export const SIZES = {
   truck: {
     name: 'Utility truck (6 wheels)', versions: ['covered', 'open'],
     length: 6.47, width: 2.2, height: 2.8, up: 1.0,
     wheels: { r: 0.44, w: 0.24, out: 0.86, axles: [2.05, -1.15, -2.15], steer: 1, travel: 0.09, dual: [false, true, true] },
-    seats: [{ who: 'driver', x: 0.82, y: 0.42, z: 0.8, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 0.82, y: -0.42, z: 0.8, pose: 'ride', dress: 'loader' }],
+    seats: [{ who: 'driver', x: 0.82, y: 0.42, z: 0.92, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 0.82, y: -0.42, z: 0.92, pose: 'ride', dress: 'loader' }],
     bed: { from: -3.05, to: -0.1, wide: 2.06, floor: 1.1 }, hook: [-3.17, 0.72],
   },
   prime_mover: {
     name: 'Prime mover (tracked artillery tractor)', versions: ['standard'],
     length: 5.8, width: 2.68, height: 2.24, up: 0.95,
     tracks: { length: 5.1, width: 0.42, gauge: 1.7 },
-    seats: [{ who: 'driver', x: 0.98, y: 0.5, z: 0.92, pose: 'drive', dress: 'gunner' }, { who: 'commander', x: 0.98, y: -0.5, z: 0.92, pose: 'ride', dress: 'gun commander' },
-      ...[0.1, -0.78].flatMap((x, row) => [0.72, 0, -0.72].map((y, i) => ({ who: `gunner ${row * 3 + i + 1}`, x, y, z: 0.92, pose: 'ride', dress: i === 1 ? 'loader' : 'gunner' })))],
+    seats: [{ who: 'driver', x: 0.98, y: 0.5, z: 0.98, pose: 'drive', dress: 'gunner' }, { who: 'commander', x: 0.98, y: -0.5, z: 0.98, pose: 'ride', dress: 'gun commander' },
+      ...[0.1, -0.78].flatMap((x, row) => [0.72, 0, -0.72].map((y, i) => ({ who: `gunner ${row * 3 + i + 1}`, x, y, z: 0.98, pose: 'ride', dress: i === 1 ? 'loader' : 'gunner' })))],
     hook: [-2.8, 0.72],
   },
   light_destroyer: {
     name: 'Light tank destroyer (open, fixed gun)', versions: ['standard'],
     length: 4.9, width: 2.82, height: 1.74, up: 0.85,
     tracks: { length: 4.6, width: 0.38, gauge: 2.0 },
-    seats: [{ who: 'driver', x: 1.02, y: 0.56, z: 0.18, pose: 'drive', dress: 'tanker' }, { who: 'gunner', x: -0.36, y: 0.52, z: 0.44, pose: 'lay', dress: 'tanker' },
+    seats: [{ who: 'driver', x: 1.24, y: 0.56, z: 0.5, pose: 'crouch', dress: 'tanker' }, { who: 'gunner', x: -0.36, y: 0.56, z: 0.52, pose: 'lay', dress: 'tanker', on: 'turret' },
       { who: 'commander', x: -1.2, y: -0.42, z: 0.52, pose: 'look', dress: 'tank commander' }],
-    gun: { at: [0.5, 0, 1.4], traverse: 12, elevation: [-6, 14], calibre: 75, length: 3.6, pen: 135, reload: 6 },
+    gun: { at: [0.5, 0, 1.46], traverse: 12, elevation: [-6, 14], calibre: 75, length: 3.6, pen: 135, reload: 6 },
     armour: { front: 25, side: 12, rear: 10 }, hook: [-2.38, 0.6],
   },
   utility_car: {
     name: 'Utility car (4 seats)', versions: ['standard', 'gun'],
     length: 3.52, width: 1.6, height: 1.62, heights: { gun: 1.78 }, up: 0.62,
     wheels: { r: 0.36, w: 0.16, out: 0.66, axles: [1.08, -1.06], steer: 1, travel: 0.08, dual: [false, false] },
-    seats: [{ who: 'driver', x: 0.02, y: 0.31, z: 0.36, pose: 'drive', dress: 'gunner' }, { who: 'front seat', x: 0.02, y: -0.31, z: 0.36, pose: 'ride', dress: 'gun commander' },
-      { who: 'rear left', x: -0.8, y: 0.31, z: 0.4, pose: 'ride', dress: 'gunner', only: 'standard' }, { who: 'rear right', x: -0.8, y: -0.31, z: 0.4, pose: 'ride', dress: 'gunner', only: 'standard' },
-      { who: 'machine gunner', x: -0.98, y: 0, z: 0.42, pose: 'post', dress: 'gunner', only: 'gun' }],
+    seats: [{ who: 'driver', x: 0.0, y: 0.31, z: 0.49, pose: 'drive', dress: 'gunner' }, { who: 'front seat', x: 0.0, y: -0.31, z: 0.49, pose: 'ride', dress: 'gun commander' },
+      { who: 'rear left', x: -0.8, y: 0.31, z: 0.49, pose: 'ride', dress: 'gunner', only: 'standard' }, { who: 'rear right', x: -0.8, y: -0.31, z: 0.49, pose: 'ride', dress: 'gunner', only: 'standard' },
+      { who: 'machine gunner', x: -0.98, y: 0, z: 0.49, pose: 'post', dress: 'gunner', only: 'gun' }],
     post: { x: -0.62, z: 1.6 }, hook: [-1.66, 0.5],
   },
 };
@@ -134,11 +137,12 @@ export class Vehicle3D extends Drawn3D {
     }
     this.grime.uLong.value = size.length / 2;
     this.crew = new Map();
-    for (const { who, x, y, z, pose, dress, only } of empty ? [] : size.seats) {
+    for (const { who, x, y, z, pose, dress, only, on } of empty ? [] : size.seats) {
       if (only && only !== version) continue;
       const man = new THREE.Mesh(crewGeometry(color, pose, dress), this.material);
-      man.position.set(x, y, z); man.castShadow = true; man.name = 'man';
-      this.frame.add(man); this.crew.set(who, man);
+      man.castShadow = true; man.name = 'man';
+      if (on) { const [gx, gy, gz] = size.gun.at; man.position.set(x - gx, y - gy, z - gz); this.turret.add(man); } else { man.position.set(x, y, z); this.frame.add(man); }
+       this.crew.set(who, man);
     }
     this.update({ pos: [0, 0, size.up], rot: [1, 0, 0, 0], turret: 0, gun: 0, left: 0, right: 0, steer: 0 });
   }
