@@ -16,7 +16,7 @@ export const STEEL = '#3b3c38', DARK = '#22231f', RUBBER = '#2b2a28', WOOD = '#6
 const BRIGHT = '#6e706a', RUST = '#4a382c', SOOTY = '#0c0b0a', LINKS = '#34342f', CANVAS = '#77704f', GLASS = '#8fa3a3';
 
 /** What sets the three hulls apart. Heights are above the middle of the track. */
-const STYLES = {
+export const STYLES = {
   light: { wheels: 4, road: 0.31, face: 'spoked', ends: 0.85, sprocket: 0.24, idler: 0.2, drive: 'front', top: 0.37 },
   medium: { wheels: 3, road: 0.23, face: 'dish', ends: 1.2, bogie: 0.25, rollers: 3, sprocket: 0.26, idler: 0.21, drive: 'rear', top: 0.4 },
   heavy: { wheels: 9, road: 0.35, face: 'plain', ends: 0.95, layered: true, sprocket: 0.28, idler: 0.26, drive: 'front', top: 0.41 },

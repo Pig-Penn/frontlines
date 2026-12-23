@@ -9,7 +9,7 @@ OUT_DIR, which must be outside the repository. In the page's address: ?save=1
 photographs, &only=NAME takes the sheets whose name contains NAME, &side=b
 draws them in blue. The sheets `wrecks-*` have every hull by what happened to
 it, `used-*` machines of both sides new, half used and heavily used. The sheets
-`vehicles-*` show vehicles that are drawn but not in the game: their list is in
+`vehicles-*` and `more-*` show vehicles and weapons that are drawn but not in the game: their list is in
 viewer/battle/vehicles.js, not in the catalog.
 """
 

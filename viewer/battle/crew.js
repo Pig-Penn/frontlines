@@ -31,7 +31,18 @@ const POSES = {
   ride: [[0.38, -0.1, -1.64, -1.62, 1.8, 1.72, 0, 0, 0.1, 0, 0.04], [0.34, 0.12, 0.5], [0.36, -0.1, 0.5]],
   crouch: [[0.2, -0.02, -1.72, -1.72, 0.62, 0.62, 0, 0, 0.1, 0, 0.0], [0.32, 0.07, 0.34], [0.32, -0.07, 0.34]],          // on the floor of a low hull
   post: [[0.81, 0.12, -0.2, 0.2, 0.14, 0.06, 0, 0, 0.12, 0, -0.04], [0.52, 0.03, 1.19], [0.3, -0.03, 1.15]],
+  grip: [[0.2, 0.1, -1.72, -1.72, 0.62, 0.62, 0, 0, 0.1, 0, 0.0], [0.45, 0.04, 0.62], [0.45, -0.04, 0.62]],
+  levers: [[0.2, -0.06, -1.72, -1.72, 0.62, 0.62, 0, 0, 0.1, 0, 0.04], [0.47, 0.11, 0.58], [0.47, -0.11, 0.58]],
+  watch: [[0.81, 0.06, -0.14, 0.14, 0.12, 0.04, 0, 0, 0.09, 0, 0.02], [0.27, 0.2, 1.2], [0.27, -0.2, 1.2]],
 };
+/** Moving a gun by hand, a whole stride each: at its wheels, and at its trail. */
+export const STRIDE = 8;
+for (const [name, lean, x, y, z] of [['shove', 0.62, 0.58, 0.05, 0.72], ['heave', 0.46, 0.48, 0.07, 0.77]]) {
+  for (let i = 0; i < STRIDE; i++) {
+    const a = i / STRIDE * Math.PI * 2, s = Math.sin(a), c = Math.cos(a);
+    POSES[`${name}${i}`] = [[0.73, lean, 0.1 + 0.42 * s, 0.1 - 0.42 * s, 0.34 + 0.6 * Math.max(0, -c), 0.34 + 0.6 * Math.max(0, c), 0, 0, 0.06, 0, 0.06], [x, y, z], [x, -y, z]];
+  }
+}
 
 /** Getting away from a machine: a whole stride, one pose after the other. */
 export const RUN = Array.from({ length: 10 }, (_, i) => `run${i}`);
@@ -81,7 +92,7 @@ export function crewGeometry(color, pose, dress, calibre = 75) {
     row.set(body.slice(0, 9), HZ);
     row[TWIST] = body[9]; row[HEAD] = body[10];
     row[LX] = left[0]; row[LY] = left[1]; row[LZ] = left[2]; row[RX] = right[0]; row[RY] = right[1]; row[RZ] = right[2];
-    if (pose.startsWith('run')) settle(row, 0.03);
+    if (/^(run|shove|heave)/.test(pose)) settle(row, 0.03);
     else if (!dress.startsWith('tank')) settle(row);       // he is on the ground, not on a turret's floor
     out = manGeometry(color, row, { dress });
     if (holds) out = withThing(out, holds, calibre);

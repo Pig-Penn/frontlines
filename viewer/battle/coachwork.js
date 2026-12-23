@@ -88,10 +88,13 @@ export function can(kit, x, y, z, color, turn = 0) {
 
 /** Tracks as a tank has them, on the ground under the vehicle; `style` as in tanks.js, by default the light hull's. */
 export function tracksUnder(m, style) {
-  const { length, width, gauge } = m.size.tracks;
-  m.half = [length / 2, gauge / 2, 0];
-  m.spec = { ...m.spec, hull_id: 'light', hull: { ...m.spec?.hull, length, hull_up: -m.up, clearance: 0 }, tracks: { width } };
-  tankTracks(m, style);
+  const { length, width, gauge, scale = 1 } = m.size.tracks;
+  // A small vehicle has a tank's running gear made smaller: it is built full size on a stand, which is then shrunk.
+  const stand = Object.create(m), root = new THREE.Group();
+  root.position.z = -m.up; root.scale.setScalar(scale); m.root.add(root);
+  Object.assign(stand, { root, half: [length / 2 / scale, gauge / 2 / scale, 0], spec: { hull_id: 'light', hull: { length, hull_up: 0, clearance: 0 }, tracks: { width: width / scale } } });
+  tankTracks(stand, style);
+  Object.assign(m, { belts: stand.belts, wheels: stand.wheels, rolled: stand.rolled });
 }
 
 /** A solid along x between two outlines ([y, z], anticlockwise from ahead of it with y to the right) at x0 and x1: a bonnet. */
