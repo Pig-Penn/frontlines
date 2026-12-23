@@ -18,8 +18,8 @@ MEN_TICKS = 12
 
 
 def copied(thing):
-    """A deep copy of plain data or of the classes of ``model``, many times faster than
-    ``copy.deepcopy``, which counts for the arena and the catalog."""
+    """A deep copy of plain data or of the classes of ``model``. ``copy.deepcopy`` takes many
+    times as long for the arena and the catalog, which every view has whole."""
     return pickle.loads(pickle.dumps(thing, pickle.HIGHEST_PROTOCOL))
 
 
