@@ -1,25 +1,33 @@
-// The truck of the second faction (vehicles.js), on four wheels: a house of a cab over the
-// engine, round in front like the bows of its tanks and with one lamp as they have, two
-// upright exhausts behind it, and a bed with sides of planks under canvas round as a tunnel.
+// The truck of the second faction (vehicles.js), on four wheels: a flat-nosed cab over the
+// engine, its grille standing out in front, two upright exhausts behind it, and a bed with
+// sides of planks under canvas round as a tunnel.
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft } from './shapes.js';
 import { DARK, STEEL, WOOD, hook } from './tanks.js';
-import { CANVAS, GLASS, LEATHER, PLANK, SOOTY, band, chest, cloth, pipe, prism, roadWheel, seat, slab, steering } from './coachwork.js';
-import { half, rivet, rivetRing, rivets, roundDoor, roundLamp, stack } from './riveted.js';
+import { CANVAS, GLASS, LEATHER, PLANK, SOOTY, along, band, chest, cloth, pipe, prism, roadWheel, seat, slab, steering } from './coachwork.js';
+import { rivet, rivets, roundDoor, roundLamp, stack } from './riveted.js';
 import { crate } from './trucks.js';
 import { WHEEL } from './weather.js';
 
-const CAB = { x: 2.4, r: 1.1, rear: 1.42, low: 1.2, belt: 1.72, head: 2.28, roof: 2.42 };       // `x`: where its round front is struck from
-const NOSE = { x: 2.85, r: 0.66, low: 0.62 };                       // the narrow part between the front wheels
+const CAB = { nose: 3.3, wide: 1.1, round: 0.3, rear: 1.42, foot: 0.72, belt: 1.68, head: 2.3, roof: 2.42, lean: 0.15 };       // `round`: of its corners; the windscreen leans back
 const FLOOR = 0.98, ARCH = 0.64, DEG = Math.PI / 180;
 
-/** A wall round [x, 0] from angle `from` to `to` in degrees, 0 being ahead, in flats of 15 degrees. */
-function wall(kit, { x, r }, z0, z1, from, to, color, thick = 0.035, out = 0) {
-  const on = (a, z) => [x + (r + out) * Math.cos(a), (r + out) * Math.sin(a), z], lap = thick * 0.14;       // so that no slit opens between two flats
-  for (let d = from; d < to; d += 15) {
-    const a = d * DEG - lap, b = (d + 15) * DEG + lap;
-    slab(kit, [on(a, z0), on(b, z0), on(b, z1), on(a, z1)], thick, color, [Math.cos((a + b) / 2), Math.sin((a + b) / 2), 0]);
+/** The outline of the cab from its right side round the nose to its left at height z, `out` metres outside it. */
+function outline(z, out = 0) {
+  const { nose, wide, round, belt, lean } = CAB, x = nose - round - Math.max(0, z - belt) * lean, y = wide - round, r = round + out;
+  const corner = (s) => Array.from({ length: 6 }, (_, i) => { const a = i * Math.PI / 10; return [x + r * Math.sin(a), s * (y + r * Math.cos(a)), z]; });
+  return [...corner(-1), ...corner(1).reverse()];
+}
+const TIP = 5;                                  // the outline's flat front lies between this point and the next
+
+/** Plates along it from z0 to z1; `flat` says whether the front is shut too. */
+function skin(kit, z0, z1, color, flat = true, thick = 0.035, out = 0) {
+  const low = outline(z0, out), high = outline(z1, out);
+  for (let i = 0; i + 1 < low.length; i++) {
+    if (i === TIP && !flat) continue;
+    const a = low[i], b = low[i + 1], u = 0.007 / Math.hypot(b[0] - a[0], b[1] - a[1]), wider = (p, q) => p.map((v, k) => v - (q[k] - v) * u);        // so that no slit opens between two
+    slab(kit, [wider(a, b), wider(b, a), wider(high[i + 1], high[i]), wider(high[i], high[i + 1])], thick, color, [(a[0] + b[0]) / 2 - CAB.rear - 1.2, a[1] + b[1], 0]);
   }
 }
 
@@ -45,72 +53,71 @@ export function barge(m, kit, panes) {
   kit.rod(0.05, 0.05, 3.2, STEEL, at(-0.4, 0, 0.6), 8).box(0.8, 0.34, 0.32, c(0.5), at(1.5, 0, 0.72));
   hook(kit, bed.from + 0.02, 0, size.hook[1], -1, c(0.8));
 
-  // The nose between the wheels: the radiator behind upright slats, and a bent bar before it.
-  const { x: nx, r: nr, low } = NOSE, { x: X, r: R, rear, belt, head, roof } = CAB, sill = CAB.low;
-  wall(kit, NOSE, low, sill, -90, 90, c(0.95));
-  wall(kit, NOSE, 0.7, 1.13, -60, 60, SOOTY, 0.012, 0.035);
-  for (let i = -8; i <= 8; i++) { const a = i * 0.122; kit.box(0.045, 0.03, 0.43, c(1.12), at(nx + (nr + 0.055) * Math.cos(a), (nr + 0.055) * Math.sin(a), 0.915, 0, 0, a)); }
-  for (const z of [0.66, 1.13]) wall(kit, NOSE, z, z + 0.055, -75, 75, c(1.06), 0.055, 0.03);
-  rivetRing(kit, nx, 0, 0.687, nr + 0.08, 15, line, -1.2, 1.36);
-  pipe(kit, Array.from({ length: 11 }, (_, i) => { const a = (i - 5) * 14 * DEG; return [nx + 0.79 * Math.cos(a), 0.79 * Math.sin(a), 0.56]; }), 0.05, c(0.8), 8);
+  // The bumper, and the box under the cab between the wheels.
+  const { nose, wide: Y, rear, foot, belt, head, roof } = CAB, sill = 1.2, inner = 0.66;
+  kit.box(0.07, 2.2, 0.2, c(0.8), at(3.6, 0, 0.6)).box(0.09, 2.2, 0.03, c(1.05), at(3.605, 0, 0.7));
   for (const s of [1, -1]) {
-    kit.box(0.2, 0.07, 0.1, c(0.6), at(nx + 0.65, s * 0.3, 0.6)); hook(kit, nx + 0.79, s * 0.3, 0.56, 1, c(0.8));
-    for (const [x0, x1, z] of [[rear, 1.86, low], [1.86, nx, 0.96]]) slab(kit, [[x0, s * nr, z], [x1, s * nr, z], [x1, s * nr, sill], [x0, s * nr, sill]], 0.035, c(0.8), [0, s, 0]);          // cut away where the wheels turn
+    kit.box(0.7, 0.08, 0.13, c(0.6), at(3.24, s * 0.42, 0.72)); hook(kit, 3.63, s * 0.62, 0.6, 1, c(0.7));
+    rivets(kit, [[3.637, s * 0.75, 0.6], [3.637, s * 1.06, 0.6]], [1, 0, 0], line, 0.14, 0.026);
+    for (const [x0, x1, z] of [[rear, 1.86, 0.62], [1.86, nose - 0.3, 0.96]]) slab(kit, [[x0, s * inner, z], [x1, s * inner, z], [x1, s * inner, sill], [x0, s * inner, sill]], 0.035, c(0.8), [0, s, 0]);          // cut away where the wheels turn
+    slab(kit, [[rear, s * (inner - 0.03), sill], [nose - 0.28, s * (inner - 0.03), sill], [nose - 0.28, s * Y, sill], [rear, s * Y, sill]], 0.03, c(0.7), [0, 0, 1]);
+  }
+  kit.box(1.7, 2 * inner, 0.05, c(0.6), at(rear + 0.85, 0, FLOOR - 0.025));
+
+  // The nose: flat, with round corners; the grille stands out from it in a housing with a round top.
+  skin(kit, foot, belt, m.paint); skin(kit, belt - 0.05, belt + 0.015, c(1.12), true, 0.02, 0.033); skin(kit, foot, foot + 0.07, c(0.85), true, 0.02, 0.033);
+  const arch = (w, z0, z1) => [[-w, z0], [w, z0], ...Array.from({ length: 9 }, (_, i) => { const a = i * Math.PI / 8; return [w * Math.cos(a), z1 + w * 0.55 * Math.sin(a)]; })];
+  kit.add(along(nose, arch(0.47, 0.72, 1.24), nose + 0.17, arch(0.45, 0.72, 1.23)), c(1.0)).add(along(nose + 0.16, arch(0.45, 0.72, 1.23), nose + 0.21, arch(0.41, 0.75, 1.21)), c(1.14));
+  kit.add(along(nose + 0.2, arch(0.36, 0.8, 1.19), nose + 0.216, arch(0.36, 0.8, 1.19)), SOOTY);
+  for (let i = -5; i <= 5; i++) { const y = i * 0.062, up = 1.19 + 0.36 * 0.55 * Math.sqrt(1 - (y / 0.36) ** 2); kit.box(0.03, 0.026, up - 0.8, c(1.16), at(nose + 0.225, y, (up + 0.8) / 2)); }
+  for (const s of [1, -1]) {
+    rivets(kit, [[nose + 0.08, s * 0.462, 0.8], [nose + 0.08, s * 0.462, 1.2]], [0, s, 0], line, 0.13, 0.024);
+    kit.rod(0.05, 0.05, 0.16, DARK, at(nose + 0.06, s * 0.74, 1.12), 8); roundLamp(kit, nose + 0.15, s * 0.74, 1.12, 0.125, c(0.95), c(0.75));
   }
 
-  // The cab stands out over the wheels: its floor, the shelf round it, breast, windscreen and roof.
-  kit.box(1.6, 2 * nr, 0.05, c(0.6), at(rear + 0.8, 0, FLOOR - 0.025));
+  // The windscreen, in two halves that lean back, and the roof with its ribs.
+  const screen = (z, out = 0) => nose - (z - belt) * CAB.lean + out;
+  skin(kit, belt, head, m.paint, false); skin(kit, head, roof, c(1.02));
+  for (const z of [belt + 0.035, head - 0.01]) kit.box(0.05, 1.62, 0.06, m.paint, at(screen(z, 0.012), 0, z, 0, -0.15));
+  kit.box(0.05, 0.06, head - belt, m.paint, at(screen((belt + head) / 2, 0.012), 0, (belt + head) / 2, 0, -0.15));
   for (const s of [1, -1]) {
-    slab(kit, [[rear, s * (nr - 0.03), sill], [X, s * (nr - 0.03), sill], [X, s * R, sill], [rear, s * R, sill]], 0.03, c(0.7), [0, 0, 1]);
-    for (let i = 0; i < 6; i++) {
-      const q = (r, x, k) => [x + r * Math.cos(k * 15 * DEG), s * r * Math.sin(k * 15 * DEG), sill], inner = (k) => (k > 5 ? [X, s * (nr - 0.03), sill] : q(nr - 0.04, nx, k));
-      slab(kit, [inner(i), q(R, X, i), q(R, X, i + 1), inner(i + 1)], 0.03, c(0.7), [0, 0, 1]);
-    }
+    slab(panes, [[screen(belt + 0.05), s * 0.02, belt + 0.05], [screen(belt + 0.05), s * 0.81, belt + 0.05], [screen(head - 0.03), s * 0.81, head - 0.03], [screen(head - 0.03), s * 0.02, head - 0.03]], 0.008, GLASS, [1, 0, 0]);
+    pipe(kit, [[screen(head - 0.04, 0.045), s * 0.42, head - 0.04], [screen(belt + 0.14, 0.03), s * 0.27, belt + 0.14]], 0.009, DARK, 4);
   }
-  wall(kit, CAB, sill, belt, -90, 90, m.paint);
-  wall(kit, CAB, sill + 0.03, sill + 0.13, -90, 90, c(1.08), 0.03, 0.03); wall(kit, CAB, belt - 0.05, belt + 0.02, -90, 90, c(1.08), 0.03, 0.03);
-  rivetRing(kit, X, 0, sill + 0.08, R + 0.055, 26, line, -1.5, 1.62);
-  wall(kit, CAB, belt, head, -90, -60, m.paint); wall(kit, CAB, belt, head, 60, 90, m.paint);
-  wall(kit, CAB, head, roof, -90, 90, c(1.02));
-  wall(panes, CAB, belt + 0.02, head, -60, 60, GLASS, 0.008, 0.012);
-  for (const d of [-60, -30, 0, 30, 60]) { const a = d * DEG, p = (z) => [X + (R + 0.018) * Math.cos(a), (R + 0.018) * Math.sin(a), z]; pipe(kit, [p(belt), p(head)], 0.03, m.paint); }
-  for (const s of [1, -1]) { const p = (d, z) => [X + (R + 0.04) * Math.cos(d * DEG), s * (R + 0.04) * Math.sin(d * DEG), z]; pipe(kit, [p(18, head - 0.02), p(8, belt + 0.12)], 0.009, DARK, 4); }        // wipers
-  roundLamp(kit, X + R + 0.07, 0, 1.47, 0.15, c(0.95), c(0.75));
-  const plan = (r, z, d = 0) => [[rear - 0.03 + d, -r, z], ...half(X, r, z), [rear - 0.03 + d, r, z]];
-  kit.add(loft([plan(R + 0.06, roof - 0.02), plan(R + 0.06, roof + 0.03), plan(R - 0.08, roof + 0.13, 0.12), plan(R - 0.45, roof + 0.18, 0.4)]), c(1.05));
-  rivetRing(kit, X, 0, roof + 0.005, R + 0.055, 26, line, -1.55, 1.57);
-  // A round lid in the roof, to look out for aircraft.
-  kit.post(0.33, 0.32, 0.05, c(0.9), at(1.98, 0, roof + 0.195), 18).post(0.28, 0.25, 0.04, c(1.14), at(1.98, 0, roof + 0.235), 18).box(0.05, 0.24, 0.03, DARK, at(1.98, 0, roof + 0.265)).box(0.08, 0.16, 0.06, DARK, at(1.66, 0, roof + 0.2));
+  kit.box(0.16, 1.66, 0.022, c(1.1), at(screen(head, 0.1), 0, head + 0.03, 0, 0.12));                             // a brow over it
+  const plan = (z, out, d = 0) => { const o = outline(roof, out); return [[rear - 0.03 + d, -Y - out, z], ...o.map(([x, y]) => [x, y, z]), [rear - 0.03 + d, Y + out, z]]; };
+  kit.add(loft([plan(roof - 0.02, 0.05), plan(roof + 0.03, 0.05), plan(roof + 0.1, -0.05, 0.07), plan(roof + 0.13, -0.2, 0.2)]), c(1.05));
+  for (const y of [-0.6, -0.2, 0.2, 0.6]) kit.box(1.3, 0.045, 0.03, c(1.14), at(2.26, y, roof + 0.135));
 
-  // The sides: a door each, with a round window as a ship has.
-  const wx = 1.95, wz = 2.02, wr = 0.27;
+  // The sides: cut out over the wheel, with a door each.
+  const hub = wheels.r, cutR = 0.67, glass = (path) => path.moveTo(1.66, 1.75).lineTo(1.66, 2.25).lineTo(2.2, 2.25).quadraticCurveTo(2.55, 2.24, 2.58, 1.9).lineTo(2.58, 1.75).lineTo(1.66, 1.75);
   for (const s of [1, -1]) {
-    const shape = new THREE.Shape([[rear, sill], [X, sill], [X, roof], [rear, roof]].map(([x, z]) => new THREE.Vector2(x, z)));
-    shape.holes.push(new THREE.Path().absarc(wx, wz, wr, 0, Math.PI * 2, true));
-    kit.add(new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: false, curveSegments: 10 }).translate(0, 0, -0.02).rotateX(Math.PI / 2), m.paint, at(0, s * (R + 0.012), 0));
-    kit.add(new THREE.TorusGeometry(wr + 0.015, 0.03, 6, 20).rotateX(Math.PI / 2), c(1.14), at(wx, s * (R + 0.035), wz));
-    panes.add(new THREE.CylinderGeometry(wr + 0.01, wr + 0.01, 0.008, 20), GLASS, at(wx, s * (R + 0.012), wz));
-    for (let i = 0; i < 10; i++) { const a = (i + 0.5) * Math.PI / 5; rivet(kit, [wx + (wr + 0.075) * Math.cos(a), s * (R + 0.032), wz + (wr + 0.075) * Math.sin(a)], [0, s, 0], line, 0.024); }
-    const y = s * (R + 0.034);
-    for (const x of [1.53, X - 0.06]) kit.box(0.014, 0.012, 1.06, DARK, at(x, y, 1.82));
-    for (const z of [1.29, 2.35]) kit.box(X - 0.06 - 1.53, 0.012, 0.014, DARK, at((X + 1.47) / 2, y, z));
-    kit.box(0.15, 0.03, 0.035, STEEL, at(1.64, s * (R + 0.05), 1.66));
-    for (const z of [1.4, 2.24]) kit.box(0.1, 0.025, 0.055, c(0.75), at(X - 0.06, s * (R + 0.04), z));
-    rivets(kit, [[1.47, y - s * 0.002, sill + 0.05], [1.47, y - s * 0.002, roof - 0.04]], [0, s, 0], line, 0.14, 0.026);
-    // Steps, a rail to climb by, and a round mirror.
-    for (const [z, out] of [[0.68, 1.1], [0.94, 1.08]]) kit.handled(() => kit.box(0.2, 0.44, 0.03, DARK, at(1.55, s * (out - 0.2), z)));
-    kit.box(0.04, 0.05, 0.56, DARK, at(1.63, s * 0.86, 0.94));
-    const [mx, my] = [X + 0.42, s * (R + 0.06)];
-    pipe(kit, [[X + 0.3, s * (R - 0.03), belt + 0.02], [mx, my, belt + 0.12], [mx, my, belt + 0.24]], 0.013, DARK, 5);
+    const shape = new THREE.Shape(), a0 = Math.asin((0.86 - hub) / cutR), a1 = Math.asin((foot - hub) / cutR), X = nose - CAB.round;
+    shape.moveTo(rear, 0.86).lineTo(front - cutR * Math.cos(a0), 0.86).absarc(front, hub, cutR, Math.PI - a0, a1, true).lineTo(X, foot).lineTo(X, belt).lineTo(X - (roof - belt) * CAB.lean, roof).lineTo(rear, roof).lineTo(rear, 0.86);
+    shape.holes.push(glass(new THREE.Path()));
+    kit.add(new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: false, curveSegments: 10 }).translate(0, 0, -0.02).rotateX(Math.PI / 2), m.paint, at(0, s * (Y + 0.014), 0));
+    panes.add(new THREE.ExtrudeGeometry(glass(new THREE.Shape()), { depth: 0.008, bevelEnabled: false, curveSegments: 6 }).rotateX(Math.PI / 2), GLASS, at(0, s * (Y + 0.012), 0));
+    pipe(kit, [...glass(new THREE.Path()).getPoints(6)].map(({ x, y: z }) => [x, s * (Y + 0.036), z]), 0.016, c(1.14), 5);
+    const y = s * (Y + 0.036), seam = (x0, z0, x1, z1) => kit.box(Math.abs(x1 - x0) + 0.014, 0.01, Math.abs(z1 - z0) + 0.014, DARK, at((x0 + x1) / 2, y, (z0 + z1) / 2));
+    seam(1.54, 1.0, 1.54, 2.34); seam(1.54, 2.34, 2.68, 2.34); seam(2.68, 1.24, 2.68, 2.34);
+    kit.box(X - rear, 0.02, 0.05, c(1.12), at((X + rear) / 2, y, belt - 0.018));
+    kit.box(0.16, 0.035, 0.035, STEEL, at(1.68, s * (Y + 0.055), 1.55));
+    for (const z of [1.42, 2.18]) kit.box(0.1, 0.03, 0.055, c(0.75), at(2.68, s * (Y + 0.04), z));
+    rivets(kit, [[1.47, s * (Y + 0.032), 0.94], [1.47, s * (Y + 0.032), 2.36]], [0, s, 0], line, 0.16, 0.024);
+    // Steps, and a round mirror on a stalk.
+    for (const [z, out] of [[0.62, 1.1], [0.84, 1.08]]) kit.handled(() => kit.box(0.2, 0.44, 0.03, DARK, at(1.55, s * (out - 0.2), z)));
+    kit.box(0.04, 0.05, 0.56, DARK, at(1.63, s * 0.86, 0.9));
+    const [mx, my] = [3.18, s * (Y + 0.06)];
+    pipe(kit, [[3.1, s * (Y - 0.03), belt + 0.02], [mx, my, belt + 0.12], [mx, my, belt + 0.24]], 0.013, DARK, 5);
     kit.rod(0.06, 0.095, 0.05, DARK, at(mx, my, belt + 0.32, 0, 0, Math.PI), 14).rod(0.08, 0.08, 0.008, GLASS, at(mx - 0.028, my, belt + 0.32), 14);
   }
-  kit.box(0.045, 2 * R, sill - FLOOR + 0.5, m.paint, at(rear, 0, (belt + FLOOR) / 2)).box(0.045, 2 * R, roof - 2.18, m.paint, at(rear, 0, (roof + 2.18) / 2));
-  for (const s of [1, -1]) kit.box(0.045, R - 0.3, 0.5, m.paint, at(rear, s * (R + 0.3) / 2, 1.95));
+  kit.box(0.045, 2 * Y, 1.0, m.paint, at(rear, 0, 1.25)).box(0.045, 2 * Y, roof - 2.18, m.paint, at(rear, 0, (roof + 2.18) / 2));
+  for (const s of [1, -1]) kit.box(0.045, Y - 0.3, 0.5, m.paint, at(rear, s * (Y + 0.3) / 2, 1.95));
   // Inside: the engine's cover between two seats, the dash and the wheel.
-  kit.box(1.5, 0.3, 0.4, c(0.7), at(2.55, 0, FLOOR + 0.2)).box(0.12, 2.04, 0.2, c(0.68), at(2.78, 0, 1.6));
-  for (const y of [0.32, 0.45, 0.58]) kit.rod(0.04, 0.04, 0.012, GLASS, at(2.71, y, 1.62), 8);
-  steering(kit, 2.25, 0.42, 1.68, 0.21, 0.3);
-  for (const s of [1, -1]) seat(kit, 2.0, s * 0.42, 1.31, 0.5, LEATHER, 0.52);
+  kit.box(1.6, 0.3, 0.4, c(0.7), at(2.45, 0, FLOOR + 0.2)).box(0.14, 2.1, 0.2, c(0.68), at(2.92, 0, 1.58));
+  for (const y of [0.32, 0.45, 0.58]) kit.rod(0.04, 0.04, 0.012, GLASS, at(2.845, y, 1.6), 8);
+  steering(kit, 2.45, 0.42, 1.68, 0.21, 0.36);
+  for (const s of [1, -1]) seat(kit, 2.2, s * 0.42, 1.31, 0.5, LEATHER, 0.52);
 
   // Mudguards: round over the front wheels; behind, a riveted plate also covers the upper half of the wheel.
   for (const x of [front, back]) {
@@ -187,5 +194,5 @@ export function barge(m, kit, panes) {
     chest(kit, -1.4, 0.05, F, [0.7, 0.36, 0.28], '#4d5338', '#565d40');
     kit.cloth(() => kit.rod(0.15, 0.15, 1.2, CANVAS, at(-2.6, 0, F + 0.15, 0, 0, 1.45), 10));
   }
-  m._number(m.frame, 0.5, at(2.02, R + 0.04, 1.5), at(2.02, -R - 0.04, 1.5));
+  m._number(m.frame, 0.5, at(2.1, Y + 0.04, 1.42), at(2.1, -Y - 0.04, 1.42));
 }

@@ -88,8 +88,8 @@ So that additions fit, and a second faction can differ on purpose:
 
 `landship.js` draws the heavy tank, `cutter.js` the tankette and `barge.js` the truck, `SIZES.landship`, `SIZES.cutter` and `SIZES.barge` have their numbers, and the showroom's sheets are `faction2-*`. Their looks so
 far, for whatever comes next: riveted plates laid over plates, tracks of deep links all round tall frames that reach ahead of a round bow with one lamp, a toothed wheel left open at
-the rear, drum turrets, heavy collars round the guns, plain muzzles, upright exhausts in pairs. These pieces are in `riveted.js` for other vehicles to use. The truck has the round front,
-the one lamp, the rivets, the round doors and the exhausts too, and round windows. The men wear the first faction's uniform until one is decided.
+the rear, drum turrets, heavy collars round the guns, plain muzzles, upright exhausts in pairs. These pieces are in `riveted.js` for other vehicles to use. The truck shares only
+the rivets, the round locker doors and the pair of exhausts: its cab is flat-nosed with two lamps, because a round one with round windows looked like a boat to the owner. The men wear the first faction's uniform until one is decided.
 
 What the engine lacks for the heavy tank: a second turret, with its own gun, gunner, arc and target; a machine gun on a vehicle at all (only squads have them); a turret as a drum and
 a hull that is not one box with sloped sides, for hits; and tall tracks that cover the sides, so that a hit there meets track and side plate, not hull. The drum, the hull and the tracks hold

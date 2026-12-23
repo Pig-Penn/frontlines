@@ -145,7 +145,7 @@ export const SIZES = {
     name: 'Truck of the second faction (4 wheels, cab over the engine)', versions: ['covered', 'open'], faction: 2,
     length: 7.44, width: 2.51, height: 3.03, up: 1.15,
     wheels: { r: 0.52, w: 0.28, out: 1.02, axles: [2.35, -1.95], steer: 1, travel: 0.09, dual: [false, false] },
-    seats: [{ who: 'driver', x: 1.95, y: 0.42, z: 0.98, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 1.95, y: -0.42, z: 0.98, pose: 'ride', dress: 'loader' }],
+    seats: [{ who: 'driver', x: 2.15, y: 0.42, z: 0.98, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 2.15, y: -0.42, z: 0.98, pose: 'ride', dress: 'loader' }],
     bed: { from: -3.46, to: 0.96, wide: 2.3, floor: 1.36, high: 0.5 }, hook: [-3.6, 0.82],
   },
   mortar: {
