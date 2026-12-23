@@ -675,7 +675,8 @@ is particular to a side or a round is in the second text.
 - **Squads in the orders text** have lines of their own: men left and wounded, shots left against machines, pinned or not, on
   the move or in place, the nearest known enemy and, for a squad that can only hurt men and gun crews, the nearest of those. Known enemy squads
   have their kind and how many men were last seen. With own squads in the fight, a standing enemy machine is told with the way from
-  it to the nearest wood or house if that is within 80 m, and that there is no cover if not. When a squad stops the hill's clock the text says so.
+  it to the nearest wood or house if that is within 80 m, and that there is no cover if not. When a squad stops the hill's clock the text says so; when the enemy's
+  clock runs, it names the own squad that is soonest on the hill.
 - **Orders text**, from the `View` alone: time and rounds played and left; the
   hill; own machines with place, condition, ammunition, standing order and
   distance to the nearest enemy; known enemies, in sight or last seen; what
@@ -699,8 +700,9 @@ is particular to a side or a round is in the second text.
   design (a moved start place, a design listed twice or a last machine there was no
   money left for is not worth a call), when the reply
   was broken, or when more than `UNSPENT` of the budget is left and there is room
-  for another machine. The try that puts the most cost on the field counts, the
-  later one if equal. With none, the default force plays.
+  for another machine. It is also asked again when squads it asked for were dropped because the list was too dear or too long; it is then told what
+  the list came to and counts that would fit. The try that puts the most cost on the field counts, the
+  later one if equal; one that lost squads so counts 300 points less. With none, the default force plays.
 - **Orders:** one call a round. What was rejected is told in the next briefing, with the
   reason; a bad `face` does not cost the order. The same order again changes
   nothing (`crew.new_order`), so a machine that stopped short is told it needs another.

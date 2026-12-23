@@ -279,7 +279,8 @@ def build_rules(catalog: dict, arena: Arena) -> str:
               "\"at\" is \"start\" (a line at the front of your zone), a place in your zone, or [x, y] "
               "in your zone. A machine may stand in a wood, where it is hard to see."
               + (f" A squad may start up to {catalog['squads']['ahead']:g} m in front of your zone, best in a wood; \"start\" "
-                 "puts it that far forward." if foot else "")]
+                 "puts it that far forward. Write the squads FIRST in the list: what is over the budget is dropped from the end."
+                 if foot else "")]
     return "\n".join(lines)
 
 
@@ -414,11 +415,56 @@ def _verdict(catalog: dict, tried: Force) -> list[str]:
     fits = [(min(room, left // spec.cost), name) for name, spec in designs.items() if spec.cost <= left]
     lines.append(f"As it is, {_many(units, 'unit' if tried.squads else 'machine')} would take the field, for {spent(tried)} of "
                  f"{catalog['budget']} points. The other {left} would be lost.")
+    cut = squads_cut(catalog, tried)
+    if cut is not None:
+        return lines + cut
     if fits and room > 0:
         lines.append("They would still buy " + ", or ".join(f"{count} more {name}" for count, name in fits) + ".")
     lines.append(("Correct what is wrong and send" if wrong else "Send") + " the whole build again. Keep the designs "
                  "that are good exactly as they are, and raise the counts to use the points.")
     return lines
+
+
+def squads_cut(catalog: dict, tried: Force) -> list[str] | None:
+    """When squads a side asked for were dropped because the whole list was too dear or too
+    long: what it came to, and counts that would fit. None when no squad was."""
+    specs = {name.lower(): spec for name, spec in {**tried.specs, **tried.squad_specs}.items()}
+    raw = tried.raw.get("force") if isinstance(tried.raw, dict) else None
+    wanted: dict[str, int] = {}
+    for entry in raw if isinstance(raw, list) else []:
+        name, count = (entry.get("design"), entry.get("count", 1)) if isinstance(entry, dict) else (entry, 1)
+        key = name.strip().lower() if isinstance(name, str) else None
+        if key in specs:
+            good = isinstance(count, (int, float)) and not isinstance(count, bool) and count >= 1
+            wanted[key] = wanted.get(key, 0) + (int(min(count, 99)) if good else 1)
+    asked = 0
+    for key, count in wanted.items():
+        asked += count if isinstance(specs[key], SquadSpec) else 0
+    if asked <= len(tried.squads) or is_standard(tried):
+        return None
+
+    def size(counts: dict[str, int]) -> tuple[int, int]:
+        """What it costs, and how many units it is."""
+        cost = units = 0
+        for key, count in counts.items():
+            cost, units = cost + count * specs[key].cost, units + count
+        return cost, units
+
+    def told(counts: dict[str, int]) -> str:
+        return ", ".join(f"{count} x {specs[key].name}" for key, count in counts.items())
+    fit, budget, most = dict(wanted), int(catalog["budget"]), int(catalog["max_machines"])
+    cost, units = whole, number = size(wanted)
+    while cost > budget or units > most:                    # fewer of the dearest, or of the cheapest if there are too many
+        more = [key for key in fit if fit[key] > 1]
+        if not more:
+            break
+        fit[(max if cost > budget else min)(more, key=lambda key: specs[key].cost)] -= 1
+        cost, units = size(fit)
+    lines = [f"You asked for {told(wanted)}: {whole} points and {number} units, but you have "
+             f"{budget} points and may bring {most}. So squads you asked for were dropped."]
+    if cost <= budget and units <= most:
+        lines.append(f"This would fit, for {cost} points: {told(fit)}.")
+    return lines + ["Send the whole build again with counts that fit, and the squads first in the list."]
 
 
 def is_standard(force: Force) -> bool:
@@ -617,6 +663,20 @@ def _own_squad(view: View, squad: Squad, foes: dict) -> str:
     return f"- {'; '.join(parts)}. Order: {order}."
 
 
+def _nearest_to_hill(view: View, squads: list[Squad]) -> str | None:
+    """The squad that is soonest on the hill, and when."""
+    free = [s for s in squads if not s.pinned]
+    if not free:
+        return None
+    hill, jog = view.arena.hill, view.catalog["squads"]["move"]["jog"]
+
+    def way(squad: Squad) -> float:
+        x, y = squad.at()
+        return max(0.0, length2(x - hill["x"], y - hill["y"]) - hill["r"])
+    squad = min(free, key=lambda s: (way(s), s.id))
+    return f"{squad.id} is nearest, {way(squad):.0f} m from its edge, about {way(squad) / jog:.0f} s on foot"
+
+
 def _foe_word(view: View, entry: dict) -> str:
     return _squad_word(view.catalog, entry.get("weapon")) if entry["hull"] == "squad" else _machine_word(entry["hull"])
 
@@ -781,6 +841,9 @@ def orders_text(view: View) -> str:
                      if hill["side"] == side else
                      f"THE ENEMY holds the hill alone, for {hill['clock']:.0f} s. In {left:.0f} s you lose, unless one of "
                      f"your {_movers(view.catalog)} gets on to it or its machines there are put out.")
+        near = _nearest_to_hill(view, squads)
+        if hill["side"] != side and "stopped" not in hill and near is not None:
+            lines.append(f"A squad on the hill STOPS that clock: {near}. Move it there.")
         if "stopped" in hill:
             lines.append(f"Your squad {hill['stopped']} on the hill stops that clock while it is not pinned down." if hill["side"] != side
                          else f"But the clock STANDS STILL: {'enemy squad ' + hill['stopped'] if hill['stopped'] else 'an enemy squad you have not seen'}"

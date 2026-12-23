@@ -30,5 +30,25 @@ The questions: do models use squads sensibly, do the squads do something, and do
 - **An advantage in wins** is claimed only if the 95% range of the paired difference lies above 0. With 96 pairs it is about 12 points wide on
   either side, so only a large one would show.
 - **Reported, deciding nothing:** each model and enemy by itself, what rocket squads put out, what squads are lost to, how they are ordered.
+- **Corrected while it was being played, before any of its builds, orders or guns were read** (only win or loss lines had been seen; a fresh review
+  found it): `report.py` called a build illegal when squads were over the budget. It now does what its note always said: legal is a build in which every
+  unit had a usable design. It also prints criteria 2 and 3 as they are written: forces, not orders, and each silenced gun once.
 - If one of the four fails, the text may be changed, at most twice, and is then measured again on new seeds (5101 on). Then it ships with its flaws
   written down.
+
+## 3. The early look, and the first change to the text (2026-12-23)
+
+36 battles on seeds 5901 to 5903, `gemma4:e4b` 18, `gemma4:12b` 12, `nemotron-3.5-bolt:e4b` 6. **Only 4 of the 36 forces had squads, but 24 of the 36 first
+answers asked for them.** Models write the tanks first, spend too much, and what is at the end of the list is dropped. `gemma4:12b`
+asked for rocket squads 12 times out of 12 and got them twice. Told only that something was over the budget, `gemma4:e4b` often sent the same list again
+with more of the cheap units. And squads lay idle in a wood while the enemy's clock on the hill ran out.
+
+A measurement of that text would have measured nothing, so the first of the two allowed changes was made **before** it was played:
+
+- the build rules say to write the squads first in the list;
+- when squads were asked for and dropped, the model is asked again, and told what its list came to and counts that would fit. Such a try counts 300 points
+  less than it costs, so a corrected one wins;
+- when the enemy's clock runs, the orders text names the squad that is soonest on the hill, and how long it takes.
+
+**What this does to the comparison:** the help with adding up is given only when squads were dropped, so the arm `none` has today's text and no such help. Points
+spent are reported for both arms.
