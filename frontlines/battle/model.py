@@ -326,6 +326,7 @@ class World:
     physics: dict = field(default_factory=dict, repr=False, compare=False)   # a cache; never saved
     squad_specs: dict[str, SquadSpec] = field(default_factory=dict)
     squads: dict[str, Squad] = field(default_factory=dict)      # by side and then number, as the machines
+    stranded: float | None = None            # since when no machine can drive, in a battle with squads (12.7)
 
     @property
     def t(self) -> float:
@@ -360,6 +361,7 @@ class World:
                       for side in SIDES},
             "hill": dict(self.hill), "outcome": self.outcome,
             **({"squads": [asdict(s) for s in self.squads.values()]} if self.squads else {}),
+            **({"stranded": self.stranded} if self.stranded is not None else {}),
         }
 
     def forget(self) -> None:
@@ -379,6 +381,7 @@ class World:
         self.known = {side: {uid: dict(e) for uid, e in data["known"][side].items()}
                       for side in SIDES}
         self.hill, self.outcome = dict(data["hill"]), data["outcome"]
+        self.stranded = data.get("stranded")
 
 
 @dataclass

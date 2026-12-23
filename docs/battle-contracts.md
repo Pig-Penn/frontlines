@@ -661,6 +661,8 @@ Checked once a second, in this order:
 4. Nothing on either side can drive any more and nobody has fired for
    `end.quiet_s`: decided the same way (`stalemate`).
 
+A battle with squads can also end as `stranded`: [12.7](battle-infantry-contracts.md).
+
 `outcome` is `{"type", "winner", "turn", "t", "left": {"a": cost, "b": cost}}`.
 
 ## 11. AI commanders

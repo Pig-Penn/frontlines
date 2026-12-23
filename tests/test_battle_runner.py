@@ -12,8 +12,10 @@ from dataclasses import asdict
 
 import pytest
 
+from battle_machines import Machines
 from frontlines.battle import parts, runner
 from frontlines.battle.arena import generate_arena
+from frontlines.battle.commanders import ScriptedCommander
 from frontlines.battle.model import (FIGHTING, SIDES, TICKS_PER_S, Machine, RoundResult, View,
                                      World)
 from frontlines.model import rng_for
@@ -285,16 +287,17 @@ def test_a_real_battle(tmp_path):
     assert {m["status"] for m in first["state"]["machines"]} <= {FIGHTING, "abandoned", "destroyed"}
 
 
-@pytest.mark.parametrize("styles, fingerprint", [
-    (("hunter", "steady"), "404f01ee21386e366d9f7eeb650995f3f224d3f7626e8947bfcac56d9640dc2e"),
-    (("combined", "ambusher"), "a9c551c625db3d576af7764c6ab0b27c50b78867935df8854c988e402d8e9632"),    # infantry against guns
+@pytest.mark.parametrize("commander, styles, fingerprint", [
+    (Machines, ("hunter", "steady"), "e0b1fb16df334aea85f2eb05ddd5b4bff9080bc40da94cb81ba47997a2702ea6"),
+    (ScriptedCommander, ("combined", "steady"), "1c5515ae89e0a743cf48d833d1f53ab0023f7b34e6c8c1fae6339b6b5d3c1c46"),    # squads of all kinds
 ])
-def test_the_same_on_every_machine(tmp_path, styles, fingerprint):
+def test_the_same_on_every_machine(tmp_path, commander, styles, fingerprint):
     """The fingerprint of a whole battle. CI plays it on Windows and Linux and on
     two versions of Python. A change to the rules or to battle.json changes it:
     then put the new one here. If only one platform disagrees, that is a bug."""
     specs = {side: {"kind": "scripted", "strategy": style} for side, style in zip("ab", styles)}
-    manifest = runner.run_battle(tmp_path, "x", 42, specs)
+    commanders = {side: commander(style) for side, style in zip("ab", styles)}
+    manifest = runner.play_battle(runner.create_battle(tmp_path, "x", 42, specs, commanders), commanders)
     run, digest = tmp_path / "x", hashlib.sha256()
     for path in ["arena.json", "forces.json"] + [f"rounds/round_{n + 1:04d}.json"
                                                  for n in range(manifest["latest_turn"])]:

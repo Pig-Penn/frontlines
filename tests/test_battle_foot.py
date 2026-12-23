@@ -39,9 +39,9 @@ FIXED = _fixed()
 
 
 @pytest.mark.parametrize("battle", FIXED.battles()[5::27], ids=lambda b: b["name"])
-def test_battles_without_squads_are_as_they_were(battle, tmp_path):
-    """Four of the 108 battles recorded before there was infantry; all of them:
-    python tools/battle/fixed.py."""
+def test_battles_are_as_they_were(battle, tmp_path):
+    """Four of the 108 recorded battles, three with squads and one without; all of them:
+    python tools/battle/fixed.py. A change that is meant to alter them records them anew."""
     assert FIXED.play(battle, tmp_path) == json.loads(FIXED.RECORD.read_text(encoding="utf-8"))[battle["name"]]
 
 
@@ -459,6 +459,58 @@ def test_a_squad_on_the_hill_stops_the_clock_and_never_runs_one():
     world.machines["a1"].pos[0] = 100.0
     squad.pinned = False
     assert second()[0]["side"] is None and second() == []
+
+
+def test_a_battle_in_which_nothing_drives_any_more_ends_after_a_while():
+    """12.7, ``stranded``: whatever men and standing tanks still do."""
+    spell = CATALOG["end"]["stranded_s"]
+    world = make_world([(TANK, 100, 200, 0.0), (MEN, 200, 500, 0.0)], [(TANK, 900, 800, 3.14), (MEN, 800, 500, 3.14)],
+                       catalog=copy.deepcopy(CATALOG))
+    a1, b1 = world.machines["a1"], world.machines["b1"]
+
+    def seconds(n):
+        for _ in range(n):
+            world.tick += 60
+            b1.fired_at = world.t                                   # a gun that fires does not hold it off
+            sim._strand(world)
+            if sim._outcome(world, 1):
+                return sim._outcome(world, 1)
+        return None
+    a1.parts["track_l"] = "out"
+    assert seconds(200) is None and "stranded" not in world.to_dict()       # the other one drives
+    b1.parts["engine"] = "out"
+    assert seconds(spell) is None and world.to_dict()["stranded"] == 201.0
+    again = copy.deepcopy(world)
+    again.load_state(json.loads(json.dumps(world.to_dict())))
+    assert again.stranded == 201.0
+    end = seconds(1)
+    assert (end["type"], end["winner"], end["t"]) == ("stranded", None, 201.0 + spell)
+    world.squads["b2"].status = ABANDONED                           # what still fights decides, as at the end of time
+    assert sim._outcome(world, 1)["winner"] == "a"
+    world.hill = {"side": "b", "clock": CATALOG["end"]["hill_s"]}
+    assert (sim._outcome(world, 1)["type"], sim._outcome(world, 1)["winner"]) == ("hill", "b")
+    world.hill = {"side": None, "clock": 0.0}
+    del world.catalog["end"]["stranded_s"]                          # a battle begun before the rule
+    assert sim._outcome(world, 1) is None
+
+
+def test_a_new_driver_starts_the_wait_anew():
+    world = make_world([(TANK, 100, 200, 0.0), (MEN, 200, 500, 0.0)], [(GUN, 900, 800, 3.14)])
+    crew = world.machines["a1"].crew
+    crew["driver"] = "lost"
+    world.tick = 60 * 10
+    sim._strand(world)
+    assert world.stranded == 10.0
+    crew["driver"] = "ok"
+    sim._strand(world)
+    assert world.stranded is None
+
+
+def test_a_battle_without_squads_is_never_stranded():
+    world = make_world([(TANK, 100, 200, 0.0)], [(GUN, 900, 800, 3.14)])
+    world.machines["a1"].parts["engine"] = "out"
+    sim.play_round(world, {})
+    assert world.stranded is None and "stranded" not in world.to_dict()
 
 
 def test_squads_count_in_the_end_and_keep_a_battle_going():

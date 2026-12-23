@@ -20,6 +20,7 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 | **War game** | All seven phases, geography and the navy are built (2026-12-15). Scripted, local and Claude leaders. |
 | **War viewer (2D)** | Map, truth against belief, documents, staff. |
 | **Battle engine** | Tanks, fixed guns and cars; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
+| **Scripted battle commanders** | Five, all with squads that have a measured job ([battle-commanders-plan.md](battle-commanders-plan.md)). A battle ends 90 s after the last machine that could drive is lost. |
 | **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars, field guns, crews and infantry. |
 | **Drawn, not in the game** | Two trucks, prime mover, utility car, light tank destroyer, assault gun, two tankettes, infantry gun, mortar and machine gun teams ([battle-factions.md](battle-factions.md)). |
 | **AI battle commanders** | Local models and Claude build and order tanks, guns, cars and squads. Rifle squads go for guns. |
@@ -29,11 +30,13 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 
 **Battle mode**
 
-- `combined`, the only scripted commander with infantry, wins 91% against the other four (the aim is at most 65%). They get squads next.
+- `combined` still wins most: 68% +- 8 against the other four, which now have squads too (it was 92%; the aim is at most 65%). `ambusher` and `hunter` are the weakest, with 38% and 40% +- 9.
+- The squads of `steady` stop fewer machines than was asked for in one of two tests (0.38 a battle, the aim is 0.5).
+- The tanks of `ambusher` leave the hill to chase squads near its guns.
 - A squad caught in the open within 200 m of a turret machine gun is lost in about half a minute.
 - Attacking a standing tank without cover near it costs far more rocket squads than tanks.
-- Crews are still a little too timid towards rockets; 6% of the rocket test's battles ended by time (the aim is 5%).
-- AT rifles break about one track a battle on heavy tanks, more than was meant.
+- Crews are still a little too timid towards rockets.
+- AT rifles hold their fire at a tank's side from more than about 110 m, the price of breaking fewer tracks.
 - AI commanders nearly always plan "attack the hill" and seldom flank. Cars did not make them win more.
 - Infantry did not make AI commanders win more either: 27 against 37 of 96 without it. The loss is that of the smallest local model, which buys squads instead of tanks.
 - Some weak bursts pass a fixed gun's shield. Mending it would change every old battle, so it was left.

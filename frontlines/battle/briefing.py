@@ -151,6 +151,8 @@ def _way(arena: Arena, x: float, y: float) -> str:
 
 def _ends(catalog: dict, arena: Arena) -> list[str]:
     end, foot = catalog["end"], bool(_infantry(catalog))
+    stranded = f", or no machine of either side has been able to drive for {end['stranded_s']} seconds in a battle with squads," \
+        if foot and "stranded_s" in end else ","
     return [
         "You win when one of these happens:",
         f"- every enemy machine{' and squad' if foot else ''} is out of the fight (destroyed, or its crew has given it up);",
@@ -158,7 +160,7 @@ def _ends(catalog: dict, arena: Arena) -> list[str]:
         "without a break and without an enemy one on it. Fixed guns do not count"
         + (", nor do squads, but a squad on the hill stops the enemy's clock while it is not pinned down;" if foot else ";"),
         f"- time runs out ({_clock(end['rounds'] * end['round_s'])}), or nothing on the field can {'drive or walk' if foot else 'drive'} any more "
-        f"and nobody has fired for {end['quiet_s']} seconds, and your machines{' and squads' if foot else ''} still fighting cost over "
+        f"and nobody has fired for {end['quiet_s']} seconds{stranded} and your machines{' and squads' if foot else ''} still fighting cost over "
         f"{end['draw_share'] * catalog['budget']:.0f} points more than the enemy's. Less is a draw."]
 
 
@@ -583,7 +585,7 @@ def _leading_squads(catalog: dict) -> list[str]:
                      f"{COVER_M:.0f} m of it, best while a tank of yours keeps it busy: without cover that cost 14 squads for 1 tank in tests.")
     if "at_rifles" in heavy:
         lines.append(f"- Squads with AT rifles: move to a wood or house with a wide view of the enemy's way, and wait there. They fire by themselves, from "
-                     f"up to {heavy['at_rifles']['reach']:g} m, at {'cars, ' if _cars(catalog) else ''}thin sides and rears, and tracks. They do "
+                     f"up to {heavy['at_rifles']['reach']:g} m, at {'cars, ' if _cars(catalog) else ''}thin sides and rears. They do "
                      "nothing to a thick front.")
     lines.append(f"- A squad in the open within {arms['turret_mg']['good']:g} m of an enemy tank is lost in half a minute. Pinned down it "
                  "cannot move. Keep squads in woods, and send them ahead of the tanks, not alone against tanks.")

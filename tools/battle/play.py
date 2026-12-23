@@ -7,9 +7,10 @@ Every model meets every scripted commander on every seed, once from each side.
 ``--no-cars`` takes the hulls on wheels and their tyres out of the parts on offer
 (not the ``scout`` order), and ``--no-infantry`` takes the squads and their weapons
 out, by giving the engine a shorter parts file: the battles' own ``parts.json`` then
-says so too. ``raider`` is refused as a foe with ``--no-cars``, and ``combined`` with
-``--no-infantry``: each brings what is not on offer. Local models only, so nothing is
-spent.
+says so too. ``raider`` is refused as a foe with ``--no-cars``, for it brings
+what is not on offer, and ``combined`` with ``--no-infantry``, for three tanks are all
+it has without. The other four then bring their machines alone (824 to 871 of 1000
+points), a weaker enemy than with infantry. Local models only, so nothing is spent.
 
 A run's name is MODEL-KIND-FOE-SIDE-SEED, where KIND is ``cars`` or ``tanks`` without
 infantry and ``cars-foot`` or ``tanks-foot`` with it, so one folder can hold both.
@@ -93,7 +94,7 @@ def main() -> None:
     if args.no_cars and "raider" in args.foes.split(","):
         sys.exit("the raider brings cars, so it cannot play with --no-cars")
     if args.no_infantry and "combined" in args.foes.split(","):
-        sys.exit("combined brings infantry, so it cannot play with --no-infantry")
+        sys.exit("combined has only three tanks without infantry, so it does not play with --no-infantry")
     try:
         urllib.request.urlopen(f"{SERVER}/api/version", timeout=10).close()
     except OSError as exc:

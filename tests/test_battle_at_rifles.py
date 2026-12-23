@@ -140,7 +140,7 @@ def test_it_seldom_breaks_a_track_and_a_tyre_like_a_shell():
             strike(world, "left", box, seed=seed)
             count += world.machines["b1"].parts[box] == "out"
         broken[box] = count / 150 / world.spec(world.machines["b1"]).tracks["break"]
-    assert broken["track_l"] == pytest.approx(RIFLE["tracks"], abs=0.2) and broken["wheel_l1"] > 0.85
+    assert broken["track_l"] == pytest.approx(RIFLE["tracks"], abs=0.1) and broken["wheel_l1"] > 0.85
 
 
 # -- what they shoot at -----------------------------------------------------------------------
@@ -160,8 +160,9 @@ def test_cars_come_first_then_sides_guns_and_running_gear():
     assert target(140, SIDE, more=(car, side, gun))[0] == "b2"
     assert target(140, SIDE, more=(gun, side))[0] == "b3"
     assert target(140, SIDE, more=(gun,))[0] == "b2"
-    assert target(140, SIDE, more=(car, side, gun), target="b1")[:2] == ("b1", "track")
-    assert target(60, SIDE)[1] == "hull" and target(60, FRONT)[1] == "track"
+    assert target(60, SIDE, more=(car, side, gun), target="b1")[:2] == ("b1", "hull")
+    assert target(140, SIDE, more=(car, side, gun), target="b1")[0] == "b2"                      # too far to be worth a shot
+    assert target(60, SIDE)[1] == "hull" and not target(60, FRONT)[2]      # no shot at a thick front, nor at the tracks beside it
 
 
 def test_the_point_of_aim_is_the_box_itself():
@@ -220,7 +221,7 @@ def test_shots_come_every_few_seconds():
 
 
 def test_an_attack_leads_to_a_place_with_a_shot(monkeypatch):
-    world = make_world([(SQUAD, 200, 500, 0.0)], [(HUNTER, 520, 500, FRONT)], catalog=catalog(1))
+    world = make_world([(SQUAD, 200, 500, 0.0)], [(LIGHT, 520, 500, SIDE)], catalog=catalog(1))
     know(world, "a", "b1")
     order(world, "a1", "attack", target="b1")
     boss = foot._Leader(world, world.squads["a1"], rng_for(1, 1, "battle:foot"), [])

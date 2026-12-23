@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from battle_machines import Machines
 from frontlines.battle import parts, runner
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,11 +22,18 @@ NODE = shutil.which("node")
 ELSEWHERE = re.compile(r"['\"`(]\s*(?:https?:|wss?:)?//[\w$]")
 
 
+def fight(root, run_id, seed, specs, more=(), **settings) -> None:
+    """A battle without squads: these checks look at machines, or make up squads of their own.
+    ``more``: designs that both sides bring besides."""
+    commanders = {side: Machines(spec["strategy"], *more) for side, spec in specs.items()}
+    runner.play_battle(runner.create_battle(root, run_id, seed, specs, commanders, **settings), commanders)
+
+
 @pytest.mark.skipif(NODE is None, reason="needs Node")
 @pytest.mark.parametrize("seed, round_s, first", [(53, 30, "hunter"), (86, 7, "hunter"), (54, 30, "raider")])
 def test_the_replay_matches_the_files(tmp_path, seed, round_s, first):
     """The raider brings cars."""
-    runner.run_battle(tmp_path / "runs", "fight", seed, {**SPECS, "a": {"kind": "scripted", "strategy": first}},
+    fight(tmp_path / "runs", "fight", seed, {**SPECS, "a": {"kind": "scripted", "strategy": first}},
                       round_s=round_s)
     module = tmp_path / "replay.mjs"        # Node takes .js for the older kind of module
     shutil.copy(VIEWER / "battle" / "replay.js", module)
@@ -41,7 +49,7 @@ def test_a_tree_falls_when_the_first_machine_reaches_it(tmp_path):
     """However many rounds are loaded at once, and whichever machine is listed first."""
     shutil.copytree(VIEWER, tmp_path / "viewer")
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
-    runner.run_battle(tmp_path / "runs", "fight", 53, SPECS, round_s=5, rounds=6)
+    fight(tmp_path / "runs", "fight", 53, SPECS, round_s=5, rounds=6)
     done = subprocess.run([NODE, str(ROOT / "tests" / "battle_field_check.mjs"), str(tmp_path / "viewer"),
                            str(tmp_path / "runs" / "fight")],
                           capture_output=True, text=True, encoding="utf-8", timeout=120)
@@ -53,8 +61,10 @@ def test_a_tree_falls_when_the_first_machine_reaches_it(tmp_path):
 def test_marks_lie_on_a_car_and_its_wheels_on_the_ground(tmp_path):
     shutil.copytree(VIEWER, tmp_path / "viewer")
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
-    runner.run_battle(tmp_path / "runs", "fight", 54, {**SPECS, "a": {"kind": "scripted", "strategy": "raider"}},
-                      round_s=5, rounds=1)
+    scout = {"name": "Scout", "hull": "scout_car", "engine": "e200", "tracks": "tyres", "turret": "open", "gun": "20",
+             "armour": {box: {"front": 15, "side": 10, "rear": 10} for box in ("hull", "turret")}}
+    fight(tmp_path / "runs", "fight", 54, {**SPECS, "a": {"kind": "scripted", "strategy": "raider"}}, more=[scout],
+          round_s=5, rounds=1)
     done = subprocess.run([NODE, str(ROOT / "tests" / "battle_machine_check.mjs"), str(tmp_path / "viewer"),
                            str(tmp_path / "runs" / "fight")],
                           capture_output=True, text=True, encoding="utf-8", timeout=120)
@@ -101,7 +111,7 @@ def test_a_wreck_shows_what_happened_whichever_way_one_comes_to_it(tmp_path):
     shutil.copytree(VIEWER, tmp_path / "viewer")
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     (tmp_path / "specs.json").write_text(json.dumps(every_shape()), encoding="utf-8")
-    runner.run_battle(tmp_path / "runs", "fight", 53, SPECS, round_s=30)
+    fight(tmp_path / "runs", "fight", 53, SPECS, round_s=30)
     done = subprocess.run([NODE, str(ROOT / "tests" / "battle_wreck_check.mjs"), str(tmp_path / "viewer"),
                            str(tmp_path / "specs.json"), str(tmp_path / "runs" / "fight")],
                           capture_output=True, text=True, encoding="utf-8", timeout=240)
@@ -114,8 +124,8 @@ def test_squads_are_drawn_and_told_from_the_files(tmp_path):
     """Infantry (contracts 12.8, 12.10): the check gives a real battle made-up squads, as the contract's files have them."""
     shutil.copytree(VIEWER, tmp_path / "viewer")
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
-    runner.run_battle(tmp_path / "runs", "fight", 15, {"a": {"kind": "scripted", "strategy": "raider"}, "b": {"kind": "scripted", "strategy": "ambusher"}},
-                      round_s=30)           # lasts 229 s: the check needs the made-up squads' whole story
+    fight(tmp_path / "runs", "fight", 23, {"a": {"kind": "scripted", "strategy": "raider"}, "b": {"kind": "scripted", "strategy": "ambusher"}},
+                      round_s=30)           # lasts 243 s: the check needs the made-up squads' whole story
     done = subprocess.run([NODE, str(ROOT / "tests" / "battle_squad_check.mjs"), str(tmp_path / "viewer"),
                            str(tmp_path / "runs" / "fight")],
                           capture_output=True, text=True, encoding="utf-8", timeout=120)

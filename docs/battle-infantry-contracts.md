@@ -11,24 +11,26 @@ Stages 1 and 2 of [battle-infantry-plan.md](battle-infantry-plan.md): rifle squa
 squads (12.11) and AT rifle squads (12.12). A **squad** is ordered like a machine; its men move one by one. Squads live
 beside the machines, in `World.squads`, never among them.
 
-### 12.1 Battles without squads do not change
+### 12.1 Old battles, battles without squads, and the guard
 
-A battle without squads gives the same bytes as commit `c3d6b57` in every file but
-`parts.json`. `tools/battle/fixed.py` holds the fingerprints of 108 such battles; four of
-them are in the test suite. Five rules keep it so:
+`tools/battle/fixed.py` holds the fingerprints of 108 battles, every file but `parts.json`: 72 between the five
+scripted commanders, with squads, and 36 of random builds without. Four of them are in the test suite. They guard
+against changes nobody meant. A change that is meant to alter battles records them anew in the same commit. (Until
+2026-12-23 the point was commit `c3d6b57`, from before infantry; the old one is `fixed_c3d6b57.json` in commit `1284923`.)
+
+What holds for the files:
 
 1. `Machine`, `Shell`, `Spec`, and the catalog's hulls, engines, tracks, turrets and
-   guns get no new field, because they are written to the files. Squads and turret machine
+   guns get no new field for infantry. Squads and turret machine
    guns have catalog tables of their own (`squads`, `small_arms`). What a crew has to
    remember about squads goes into `Machine.mind`, and only once there is something.
 2. The state, the frames, the events and `forces.json` gain keys only when there is a squad.
 3. Infantry draws from its own streams, `battle:foot` and `battle:fire`, and nothing
    about squads draws from the streams of the machines (`battle:crew`, `battle:damage`,
    `battle:burn`) unless a squad is there.
-4. The scripted `hunter`, `ambusher`, `steady` and `raider` keep their forces, and their
-   orders against an enemy without squads.
-5. A catalog without `squads` means no infantry: old battles load and go on, and a design
-   with `"hull": "squad"` is refused.
+4. A catalog without `squads` means no infantry: old battles load and open in the viewer, and a design
+   with `"hull": "squad"` is refused. The scripted commanders then bring their machines alone, 726 to 871 points.
+5. An old battle taken up again is led by today's commanders under its own `parts.json`. It need not go on as it was begun.
 
 Models are offered squads as any side is: section 11.
 
@@ -137,7 +139,8 @@ The six of section 7.1, for squads as follows. `speed: careful` is a walk.
   closer, at most three times and to no less than 25 m; only then does it go in among the trees. Scouts treat squads that notice them like other enemies.
 - **Scripted commanders.** `combined` brings three tanks, two rifle squads and two rocket squads: the rifles go for the guns, the
   rockets lie in ambush on both sides of the hill and go only for machines that stand near by, and the
-  tanks wait close behind the hill until the guns are busy or somebody is on it, or 90 s. The other four send tanks at squads on the hill or
+  tanks wait close behind the hill until the guns are busy or somebody is on it, or 90 s. What the squads of the other four are for is in
+  [battle-commanders-plan.md](battle-commanders-plan.md). All four send tanks at squads on the hill or
   near their guns, at most half of them while they know of machines, and one to search when an unseen squad
   stops their clock.
 
@@ -149,6 +152,17 @@ The six of section 7.1, for squads as follows. `speed: careful` is a walk.
 - `strength` and `left` count squads that still fight at their full cost. A side with only squads left
   fights on.
 - While a squad fights, the battle is no stand-off.
+- **`stranded`:** in a battle with squads, beaten ones included, that ends when for `end.stranded_s` (90 s) no machine of
+  either side has been able to drive. Decided as at the end of time, and checked right after it (section 10, 3). 90 s lets
+  a full clock on the hill run out and leaves one more round of orders.
+  - **Able to drive** is a machine that still fights, with engine and running gear that work (`damage.can_move`: both tracks,
+    or enough wheels) and a man in the driver's seat. Stuck, or ordered to stand, it still counts. Fixed guns never do.
+  - Nothing is repaired in a battle. But a man may change to an empty driver's seat: from then on the machine drives, and if
+    all stand again the 90 s start anew.
+  - A crew in a standing tank that still shoots does not hold the end off, nor do shots, men on the move or a clock that
+    runs. Until then the battle goes on as ever and can end by `destroyed` or `hill`. What still fights counts at its full cost.
+  - `state.stranded` is the time since when, there only while it lasts. No side is told, for none knows whether the enemy
+    can drive. A battle whose `parts.json` has no `stranded_s` does not end this way.
 
 ### 12.8 Files
 

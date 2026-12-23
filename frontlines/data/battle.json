@@ -231,7 +231,7 @@
       "good": 0.35, "fair": 0.12, "flash": 3.0, "flash_s": 3.0, "he": {"pen": 8, "blast": 3.0, "velocity": 100}},
     "at_rifle": {"calibre": 14.5, "shell": 0.064, "velocity": 1000, "drag": 0.0008, "pen": 34, "length": 1.5, "spread": 0.003,
       "aim_s": 2.0, "reload": 5.0, "reach": 300.0, "near": 100.0, "far": 200.0, "wait_s": 4.0,
-      "range_error": 0.1, "lead_error": 0.4, "carries": 40, "good": 0.3, "fair": 0.12, "behind": 0.3, "tracks": 0.4},
+      "range_error": 0.1, "lead_error": 0.4, "carries": 40, "good": 0.3, "fair": 0.12, "behind": 0.3, "tracks": 0.2},
     "harm": {"each": 0.0085, "down": 0.5, "close": 0.4, "hurt": 0.5, "pinned": 0.35, "crew": 0.65, "walls": 0.3,
       "pose": {"stand": 1.0, "run": 1.0, "kneel": 0.5, "lie": 0.33}, "fright": 0.04, "least": 0.3, "past": 0.25, "loss": 0.15},
     "worth": {"gun": 3.0, "open": 1.5, "squad": 1.5, "front": 0.8},
@@ -242,7 +242,7 @@
     "chase": {"stop": 180.0, "near": 45.0, "wood": 12.0, "worth_shell": 0.05, "pause_s": 8.0, "again_s": 45.0, "tires_s": 15.0,
       "rockets": 115.0, "sides": 3, "fear": 85.0, "dread": 3.0, "search_s": 30.0, "forget_s": 60.0}
   },
-  "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "quiet_s": 60, "draw_share": 0.05},
+  "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "quiet_s": 60, "stranded_s": 90, "draw_share": 0.05},
   "default_force": {
     "designs": [
       {"name": "Standard tank", "hull": "medium", "engine": "e200", "tracks": "standard", "turret": "medium", "gun": "50", "armour": {"hull": {"front": 50, "side": 30, "rear": 20}, "turret": {"front": 50, "side": 30, "rear": 20}}}

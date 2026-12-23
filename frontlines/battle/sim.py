@@ -102,6 +102,8 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
                 events += smallarms.volley(world, fight)
             events += damage.burn(world, fires)
             events += _hill(world)
+            if world.squads:
+                _strand(world)
             world.outcome = _outcome(world, number)
         if world.tick % FRAME_TICKS == 0:
             poses.append(_pose(world))
@@ -178,13 +180,25 @@ def _stronger(world: World, left: dict) -> str | None:
     return "a" if left["a"] > left["b"] else "b"
 
 
+def _drives(world: World) -> bool:
+    """Whether any machine, of either side, can still drive and has somebody in the driver's seat."""
+    return any(m.status == FIGHTING and damage.can_move(m) and m.crew["driver"] != "lost"
+               for m in world.machines.values())
+
+
+def _strand(world: World) -> None:
+    """Notes since when nothing drives any more; a man who takes the driver's seat ends it."""
+    if _drives(world):
+        world.stranded = None
+    elif world.stranded is None:
+        world.stranded = world.t
+
+
 def _stand_off(world: World, quiet: float) -> bool:
     """Nothing left that can drive or walk, and nobody has fired for a while."""
     if any(squad.status == FIGHTING for squad in world.squads.values()):
         return False
-    machines = world.machines.values()
-    return not any(m.status == FIGHTING and damage.can_move(m) and m.crew["driver"] != "lost" for m in machines) \
-        and world.t - max(0.0, *(m.fired_at for m in machines)) >= quiet
+    return not _drives(world) and world.t - max(0.0, *(m.fired_at for m in world.machines.values())) >= quiet
 
 
 def _outcome(world: World, number: int) -> dict | None:
@@ -198,6 +212,8 @@ def _outcome(world: World, number: int) -> dict | None:
         how, winner = "hill", world.hill["side"]
     elif world.tick >= rule["rounds"] * rule["round_s"] * TICKS_PER_S:
         how, winner = "time", _stronger(world, left)
+    elif world.stranded is not None and world.t - world.stranded >= rule.get("stranded_s", float("inf")):
+        how, winner = "stranded", _stronger(world, left)    # a battle begun before the rule has no such number
     elif _stand_off(world, rule["quiet_s"]):
         how, winner = "stalemate", _stronger(world, left)
     else:

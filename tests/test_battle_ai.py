@@ -9,6 +9,7 @@ import sys
 
 import pytest
 
+from battle_machines import Machines
 from frontlines import cli
 from frontlines.battle import ai, briefing, orders, runner, sim
 from frontlines.battle.arena import generate_arena
@@ -68,7 +69,7 @@ def commander(*answers, kind="ollama", side="a", cost=0.0):
 def battle():
     """A scripted battle, with the world and the file of each round as the runner
     has them: ``[(world, last), ...]``."""
-    made = {"a": ScriptedCommander("ambusher"), "b": ScriptedCommander("steady")}
+    made = {"a": Machines("ambusher"), "b": Machines("steady")}
     forces = {s: check_force(CATALOG, ARENA, s, made[s].build(CATALOG, ARENA, s)) for s in SIDES}
     world = sim.new_world(CATALOG, ARENA, forces, 3)
     seen, last = [(copy.deepcopy(world), None)], None
@@ -224,6 +225,9 @@ def test_a_machine_that_stopped_short_says_so(battle):
 def test_how_a_battle_ends_is_told_in_full():
     text = " ".join(briefing._ends(CATALOG, ARENA))
     assert "50 points more" in text and "draw" in text and "60 seconds" in text
+    assert "able to drive for 90 seconds" in text
+    without = {key: value for key, value in CATALOG.items() if key != "squads"}
+    assert "able to drive for" not in " ".join(briefing._ends(without, ARENA))
 
 
 def test_the_news_is_kept_short(battle):
@@ -375,8 +379,8 @@ RIFLES, ROCKETS = ({"name": name, "hull": "squad", "weapon": name.lower()} for n
 
 
 def played(catalog, a, b, rounds, seed=3):
-    """Two scripted commanders: the world and the last round's file before every round."""
-    arena, made = generate_arena(seed), {"a": ScriptedCommander(a), "b": ScriptedCommander(b)}
+    """Two scripted commanders, only ``combined`` with infantry: the world and the last round's file before every round."""
+    arena, made = generate_arena(seed), {s: (ScriptedCommander if name == "combined" else Machines)(name) for s, name in zip(SIDES, (a, b))}
     forces = {s: check_force(catalog, arena, s, made[s].build(catalog, arena, s)) for s in SIDES}
     world, last = sim.new_world(catalog, arena, forces, seed), None
     while world.outcome is None and world.round < rounds:
@@ -398,7 +402,8 @@ def ask(view):
 
 
 def test_without_infantry_every_word_is_what_it_was():
-    """The fingerprint of texts and forms as they were before models knew of squads (commit f575a51). It
+    """The fingerprint of texts and forms as they were before models knew of squads (commit f575a51), but for
+    the two forces in the battle, which are those of 2026-12-23. It
     changes with every change to the briefing or the parts: then put the new one here."""
     words = []
     for seed in (3, 11):
@@ -413,7 +418,7 @@ def test_without_infantry_every_word_is_what_it_was():
             view = sim.view_of(world, side, last)
             words += [briefing.orders_text(view), json.dumps(ask(view))]
     assert not any("squad" in text or "infantry" in text.lower() for text in words)
-    assert hashlib.sha256("\0".join(words).encode()).hexdigest() == "bcb3d742d04625631fec3531170ec108f4eda78b5ea2c2049ccca6aa6c851c5a"
+    assert hashlib.sha256("\0".join(words).encode()).hexdigest() == "c652cbc8880e1f1aa1f825c94bb846d0f3adfa2812d0eb5a26e8b505dd75bc85"
 
 
 def test_the_rules_tell_of_every_kind_of_squad():
@@ -872,7 +877,7 @@ def test_a_batch_of_battles(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit, match="raider"):
         play.main()
     monkeypatch.setattr(sys, "argv", [*argv[:5], "hunter,combined", *argv[6:]])
-    with pytest.raises(SystemExit, match="brings infantry"):
+    with pytest.raises(SystemExit, match="only three tanks"):
         play.main()
 
 

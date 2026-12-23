@@ -14,12 +14,14 @@ const PART = { track_l: 'left track', track_r: 'right track', ring: 'turret ring
 const ENDS = {
   destroyed: 'the enemy has no machine left that can fight', hill: 'held the hill',
   time: 'time ran out with more left fighting', stalemate: 'nobody could move or fire; more left fighting',
+  stranded: 'no machine on either side could drive any more; more left fighting',
 };
 const GUN_WORD = { rifle: 'rifle', mg: 'light machine gun', rocket: 'rocket launcher', at_rifle: 'anti-tank rifle' };
 const gunWord = (g) => GUN_WORD[g] || 'rifle';
 const DRAWS = {
   destroyed: 'neither side has a machine left that can fight', time: 'time ran out with the sides even',
   stalemate: 'nobody could move or fire, and the sides were even',
+  stranded: 'no machine on either side could drive any more, and the sides were even',
 };
 const partName = (p) => PART[p] || wheelName(p) || String(p);
 const wheelName = (p) => { const m = /^wheel_([lr])(\d+)$/.exec(p); return m ? `${m[1] === 'l' ? 'left' : 'right'} ${['front', 'second', 'third', 'fourth', 'fifth', 'sixth'][m[2] - 1] || `no. ${m[2]}`} wheel` : ''; };
