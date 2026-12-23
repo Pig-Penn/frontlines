@@ -17,7 +17,7 @@ that runs and is fun to watch matters more than polish.
 | The war game's finished phases | `docs/phase<N>-plan.md`, `docs/geography-plan.md`, `docs/naval-plan.md` |
 | Battle mode: formats, rules and interfaces | `docs/battle-contracts.md`; its section 12, infantry, is `docs/battle-infantry-contracts.md` |
 | Battle mode: what each faction has, and the second faction | `docs/battle-factions.md` |
-| Battle mode: plans and findings | `docs/battle-plan.md`, `docs/battle-cars-plan.md`, `docs/battle-infantry-plan.md`, `docs/battle-infantry-ai-plan.md` |
+| Battle mode: plans and findings | `docs/battle-plan.md`, `docs/battle-cars-plan.md`, `docs/battle-infantry-plan.md`, `docs/battle-infantry-ai-plan.md`, `docs/battle-factions-plan.md` |
 
 This file does not restate them. Start with `docs/status.md`. A finished stage
 changes a few lines there and keeps its details in its own plan. When you delegate, take the model and

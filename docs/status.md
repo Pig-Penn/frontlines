@@ -6,11 +6,12 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 ## Now
 
 - **Battle mode:** infantry is done, for scripted commanders and for AI commanders ([battle-infantry-ai-plan.md](battle-infantry-ai-plan.md)).
-  A rule of at least two tanks before any squad was looked at and not built (section 8 there). Nothing is in progress.
+  A rule of at least two tanks before any squad was looked at and not built (section 8 there).
+- **The second faction:** the plan to make it playable waits for the owner's approval ([battle-factions-plan.md](battle-factions-plan.md)). No code yet.
 
 ## Next
 
-1. **A second faction**, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md).
+1. **A second faction**, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
 2. Later: planes and larger battles. Not planned yet.
 
 ## What works
