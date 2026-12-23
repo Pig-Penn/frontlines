@@ -83,13 +83,15 @@ So that additions fit, and a second faction can differ on purpose:
 | Vehicle | Size | Men | Guns suggested |
 |---|---|---|---|
 | Heavy tank, two turrets | 8.6 m long, 4.75 m wide, 3.1 m high to the cupola: bigger than the first faction's, which is 7.6 by 4.0 by 2.9 m as drawn | 5: driver, machine gunner, gunner, commander, loader | 105 mm, short, in the main turret, all round; a machine gun in a small turret on the right of the bow, 75 degrees each way |
+| Tankette, engine in the open behind | 3.8 m long, 2.2 m wide, 1.9 m high to the turret's roof: a little bigger than the first faction's with a turret, which is 3.3 by 1.7 by 1.7 m | 2: driver, and a commander who also loads and fires, alone in the turret | 20 mm autocannon, all round |
 
-`landship.js` draws it, `SIZES.landship` has its numbers, and the showroom's sheets are `faction2-*`. Its looks so far, for whatever comes next: riveted plates
-laid over plates, tracks of deep links all round tall frames, round bow, drum turrets, heavy collars round the guns, plain muzzles. These pieces are in `riveted.js`
-for other vehicles to use. Its men wear the first faction's uniform until one is decided.
+`landship.js` draws the heavy tank and `cutter.js` the tankette, `SIZES.landship` and `SIZES.cutter` have their numbers, and the showroom's sheets are `faction2-*`. Their looks so
+far, for whatever comes next: riveted plates laid over plates, tracks of deep links all round tall frames that reach ahead of a round bow with one lamp, a toothed wheel left open at
+the rear, drum turrets, heavy collars round the guns, plain muzzles, upright exhausts in pairs. These pieces are in `riveted.js` for other vehicles to use. The men wear the first faction's uniform until one is decided.
 
-What the engine lacks for it: a second turret, with its own gun, gunner, arc and target; a machine gun on a vehicle at all (only squads have them); a turret as a drum and
-a hull that is not one box with sloped sides, for hits; and tall tracks that cover the sides, so that a hit there meets track and side plate, not hull.
+What the engine lacks for the heavy tank: a second turret, with its own gun, gunner, arc and target; a machine gun on a vehicle at all (only squads have them); a turret as a drum and
+a hull that is not one box with sloped sides, for hits; and tall tracks that cover the sides, so that a hit there meets track and side plate, not hull. The drum, the hull and the tracks hold
+for the tankette too, and besides: an engine with no plate round it, which any rifle can hit from behind, and a crew of two, one of whom has three jobs.
 
 ### Taken as given, unless the owner says otherwise
 
@@ -100,7 +102,7 @@ a hull that is not one box with sloped sides, for hits; and tall tracks that cov
 
 ### Open
 
-Which vehicles come after the heavy tank, what it turns out to be good and bad at, and names for both.
+Which vehicles come after these two, what they turn out to be good and bad at, and names for both.
 
 ### What it means for the code
 

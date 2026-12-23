@@ -174,7 +174,7 @@ def loads(text):
 def test_no_battle_loads_the_vehicles_that_are_not_in_the_game_yet():
     theirs = {"vehicles.js", "coachwork.js", "trucks.js", "tractor.js", "destroyer.js", "towed.js",
               "hauler.js", "tankettes.js", "assault.js", "infantrygun.js", "teams.js",
-              "riveted.js", "landship.js"}
+              "riveted.js", "landship.js", "cutter.js"}
     for path in (VIEWER / "battle").glob("*.js"):
         if path.name not in theirs:
             assert not theirs & loads(path.read_text(encoding="utf-8")), path

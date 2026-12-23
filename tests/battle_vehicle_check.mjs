@@ -100,10 +100,10 @@ function floorUnder(man, body) {
 const turned = (now, before) => { const [a, q] = [before, now].map((m) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(m))); q.premultiply(a.invert()); return 2 * Math.atan2(q.y, q.w); };
 const instances = (mesh) => Array.from({ length: mesh.count }, (_, i) => { const m = new THREE.Matrix4(); mesh.getMatrixAt(i, m); return m; });
 
-const told = [], closed = new Set(['turret_tankette', 'assault_gun', 'landship']);         // men who stand in the hatch of a closed hull, whose inside is not drawn
+const told = [], closed = new Set(['turret_tankette', 'assault_gun', 'landship', 'cutter']);         // men who stand in the hatch of a closed hull, whose inside is not drawn
 for (const [kind, size] of Object.entries(SIZES)) {
   if (size.team) continue;
-  const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4, heavy_truck: size.height, tankette: 1.7, turret_tankette: 2.6, assault_gun: 2.75, infantry_gun: 1.9, landship: 4.0 };
+  const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4, heavy_truck: size.height, tankette: 1.7, turret_tankette: 2.6, assault_gun: 2.75, infantry_gun: 1.9, landship: 4.0, cutter: 2.6 };
   for (const version of size.versions) {
     for (const color of ['#b5483a', '#3a6ea5']) {
       const v = new Vehicle3D(kind, color, { version, id: color === '#b5483a' ? 'a1' : 'b2' }), what = `${kind}, ${version}`;

@@ -22,6 +22,7 @@ import { openTankette, turretTankette } from './tankettes.js';
 import { assaultGun } from './assault.js';
 import { infantryGun } from './infantrygun.js';
 import { landship } from './landship.js';
+import { cutter } from './cutter.js';
 
 const NEW = { dirt: 0, wear: 0, powder: 0 };
 
@@ -131,6 +132,14 @@ export const SIZES = {
     second: { at: [2.35, -0.66, 1.86], out: 0.51, traverse: 75, elevation: [-1, 12], calibre: 8, length: 0.55, pen: 8, reload: 0.1 },
     armour: { front: 70, side: 60, rear: 45, turret: 70 }, hook: [-3.62, 0.78],
   },
+  cutter: {
+    name: 'Tankette of the second faction (open engine behind)', versions: ['standard'], faction: 2,
+    length: 3.78, width: 2.2, height: 2.26, up: 0.65, over: true,
+    tracks: { length: 3.75, width: 0.36, gauge: 1.2 },
+    seats: [{ who: 'driver', x: 0.55, y: 0.2, z: 0.36, inside: true }, { who: 'commander', x: -0.36, y: 0.08, z: 0.6, pose: 'look', dress: 'tank commander', on: 'turret' }],
+    gun: { at: [-0.2, 0, 1.66], out: 0.46, traverse: 180, elevation: [-6, 20], calibre: 20, length: 1.25, pen: 38, reload: 1 },
+    armour: { front: 20, side: 14, rear: 8, turret: 16 }, hook: [-1.82, 0.4],
+  },
   mortar: {
     name: 'Light mortar (3 men)', versions: ['set up', 'changing', 'carried'], team: true, crew: 3,
     length: 1.5, width: 1.4, height: 0.9, gun: { calibre: 60, length: 0.68, elevation: [45, 80], traverse: 8, reload: 3 },
@@ -140,7 +149,7 @@ export const SIZES = {
     length: 1.6, width: 1.1, height: 0.66, gun: { at: [0, 0, 0.55], calibre: 8, length: 0.66, elevation: [-10, 20], traverse: 40, reload: 0.1 },
   },
 };
-const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun, landship };
+const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun, landship, cutter };
 
 let glass = null;
 /** The one glass of all windscreens. */

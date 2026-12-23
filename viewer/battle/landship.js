@@ -5,8 +5,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft } from './shapes.js';
 import { DARK, STEEL, WOOD, hook } from './tanks.js';
-import { RUST, SOOTY, pipe, prism, slab } from './coachwork.js';
-import { bent, collar, drum, laid, loopTracks, rivet, rivetRing, rivets, roundDoor, roundLamp, sideFrame, slit } from './riveted.js';
+import { SOOTY, pipe, prism, slab } from './coachwork.js';
+import { axleEnd, bent, bowBand, chute, collar, drum, laid, loopTracks, rivet, rivetRing, rivets, roundBow, roundDoor, roundLamp, sideFrame, slit, stack } from './riveted.js';
 import { GUN, TURRET } from './weather.js';
 import { machineGun } from './tankettes.js';
 
@@ -23,12 +23,8 @@ export function landship(m, kit) {
   // The hull between the frames, its bow round like a ship's, with a band laid round it.
   const { low: bottom, top, fore, bow: B, round: Q, slope, tail, end } = HULL;
   kit.add(prism([[tail, bottom], [B, bottom], [B, fore], [slope, top], [tail, top], [end, top - 0.34], [end, bottom + 0.3]], -W, W), c(0.92));
-  const bow = (r, z) => Array.from({ length: 13 }, (_, i) => { const a = (i / 12 - 0.5) * Math.PI; return [B + r * Math.cos(a), r * Math.sin(a), z]; });
-  kit.add(loft([bow(Q - 0.3, bottom + 0.01), bow(Q, bottom + 0.27), bow(Q, fore - 0.12), bow(Q - 0.12, fore)]), m.paint);
-  for (const [z, high] of [[0.95, 0.24], [1.36, 0.07]]) {
-    kit.add(loft([bow(Q + 0.012, z - high / 2 - 0.025), bow(Q + 0.012, z + high / 2 + 0.025)]), c(0.42)).add(loft([bow(Q + 0.035, z - high / 2), bow(Q + 0.035, z + high / 2)]), c(1.08));
-    for (const e of high > 0.1 ? [-0.07, 0.07] : [0]) rivetRing(kit, B, 0, z + e, Q + 0.03, 18, line, -1.48, 1.62);
-  }
+  roundBow(kit, B, Q, bottom, fore, m.paint);
+  bowBand(kit, m, B, Q, 0.95, 0.24, [-0.07, 0.07]); bowBand(kit, m, B, Q, 1.36, 0.07, [0]);
   for (const a of [-1.0, -0.5, 0.5, 1.0]) for (const e of [-0.04, 0.04]) for (const z of [0.79, 1.13, 1.25]) rivet(kit, [B + (Q - 0.005) * Math.cos(a + e), (Q - 0.005) * Math.sin(a + e), z], [Math.cos(a), Math.sin(a), 0], line);
   kit.rod(0.06, 0.06, 0.1, c(0.75), at(B + Q, 0, 1.2), 8); roundLamp(kit, B + Q + 0.13, 0, 1.2, 0.16, c(0.95), c(0.75));
   for (const s of [1, -1]) hook(kit, B + Q - 0.26, s * 0.55, bottom + 0.18, 1, c(0.8));
@@ -53,15 +49,9 @@ export function landship(m, kit) {
     laid(kit, on([[2.88, 0.72], [3.5, 0.88], [3.86, 1.08], [3.88, 1.36], [3.6, 1.55], upper(2.88)]), 0.03, c(0.98), face, 0.17);             // on the horn
     laid(kit, on([[2.7, 0.7], [3.5, 0.88], [3.86, 1.08], [3.88, 1.36], [3.6, 1.55], upper(2.7)], s * W), 0.025, c(0.96), [0, -s, 0], 0.17);
     for (const x of [-2.72, -2.12, 0.36, 1.06]) roundDoor(kit, [x, y + s * 0.03, 0.84], s, 0.2, c(1.12), c(0.72));
-    [-2.75, -2.1, -1.35, -0.4, 0.35, 1.05, 1.9].forEach((x) => {                       // chutes for the mud, a lip over each
-      const z = ridge(x) - 0.3, d = (x > -1.7 && x < 0) || x > 1.5 ? 0.065 : 0.03;
-      kit.box(0.32, 0.02, 0.08, SOOTY, at(x, y + s * d, z, 0, -0.35)).box(0.36, 0.07, 0.022, c(0.8), at(x + 0.02, y + s * (d + 0.025), z + 0.06, 0, -0.35));
-    });
+    for (const x of [-2.75, -2.1, -1.35, -0.4, 0.35, 1.05, 1.9]) chute(kit, x, y + s * ((x > -1.7 && x < 0) || x > 1.5 ? 0.065 : 0.03), ridge(x) - 0.3, s, c(0.8));
     for (let i = 0; i < 3; i++) pipe(kit, [[2.3, y + s * 0.05, 0.72 + i * 0.25], [2.3, y + s * 0.13, 0.72 + i * 0.25], [2.58, y + s * 0.13, 0.72 + i * 0.25], [2.58, y + s * 0.05, 0.72 + i * 0.25]], 0.015, STEEL, 5);
-    for (let i = 0; i < 9; i++) {                       // the ends of the rollers' axles, along the foot
-      const x = -2.6 + i * 0.57;
-      kit.add(new THREE.CylinderGeometry(0.1, 0.1, 0.05, 10), c(1.0), at(x, y + s * 0.02, 0.34)).add(new THREE.CylinderGeometry(0.04, 0.04, 0.08, 6), STEEL, at(x, y + s * 0.03, 0.34));
-    }
+    for (let i = 0; i < 9; i++) axleEnd(kit, -2.6 + i * 0.57, y, 0.34, s, 0.1, c(1.0));
   }
 
   // The round foot of the turret stands out over the tracks.
@@ -76,9 +66,7 @@ export function landship(m, kit) {
   kit.handled(() => kit.box(0.25, 4.2, 0.18, WOOD, at(beam, 0, top + 0.13)));
   for (const s of [1, -1]) {
     kit.box(0.31, 0.07, 0.21, DARK, at(beam, s * 1.1, top + 0.115)).box(0.27, 0.05, 0.2, STEEL, at(beam, s * 1.99, top + 0.13));
-    pipe(kit, [[end + 0.05, s * 0.8, 1.02], [pipes, s * 0.8, 1.1], [pipes, s * 0.8, 2.1]], 0.06, RUST, 8);
-    kit.post(0.115, 0.115, 0.62, c(0.62), at(pipes, s * 0.8, 1.52), 10).post(0.045, 0.045, 0.012, SOOTY, at(pipes, s * 0.8, 2.135), 8);
-    for (const z of [1.27, 1.77]) kit.post(0.13, 0.13, 0.04, DARK, at(pipes, s * 0.8, z), 10);
+    stack(kit, [[end + 0.05, s * 0.8, 1.02], [pipes, s * 0.8, 1.1], [pipes, s * 0.8, 2.1]], 1.52, 0.115, 0.62, c(0.62));
     kit.box(0.24, 0.05, 0.05, DARK, at(end - 0.09, s * 0.8, 1.38));
   }
   laid(kit, [[end, -0.62, 0.86], [end, 0.62, 0.86], [end, 0.62, 1.46], [end, -0.62, 1.46]], 0.03, c(1.05), [-1, 0, 0], 0.17);

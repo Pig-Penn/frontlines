@@ -5,7 +5,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft } from './shapes.js';
 import { DARK, STEEL, wheelShape } from './tanks.js';
-import { GLASS, SOOTY, slab } from './coachwork.js';
+import { GLASS, RUST, SOOTY, pipe, slab } from './coachwork.js';
 import { WHEEL } from './weather.js';
 
 const LINKS = '#3a3a35', LAMP = '#d8d3b4', Z = new THREE.Vector3(0, 0, 1), ONE = new THREE.Vector3(1, 1, 1);
@@ -96,6 +96,37 @@ export function collar(kit, x0, x1, r, color) {
   for (let i = 0; i < 12; i++) { const a = (i + 0.5) * Math.PI / 6; rivet(kit, [x1 - 0.015, r * 0.94 * Math.cos(a), r * 0.94 * Math.sin(a)], [1, 0, 0], bright, 0.03); }
 }
 
+/** A hull's front, round like a ship's, struck from [x, 0] with radius `r`, from z0 to z1; `k` is how much its edges are taken off. */
+export function roundBow(kit, x, r, z0, z1, color, k = 1) {
+  kit.add(loft([half(x, r - 0.3 * k, z0 + 0.01), half(x, r, z0 + 0.27 * k), half(x, r, z1 - 0.12 * k), half(x, r - 0.12 * k, z1)]), color);
+}
+/** Points round such a front at height z, from the right to the left. */
+export const half = (x, r, z) => Array.from({ length: 13 }, (_, i) => { const a = (i / 12 - 0.5) * Math.PI; return [x + r * Math.cos(a), r * Math.sin(a), z]; });
+
+/** A band laid round it at height z, with a row of rivets at each height of `rows` from its middle. */
+export function bowBand(kit, m, x, r, z, high, rows, count = 18) {
+  kit.add(loft([half(x, r + 0.012, z - high / 2 - 0.025), half(x, r + 0.012, z + high / 2 + 0.025)]), m._shade(0.42)).add(loft([half(x, r + 0.035, z - high / 2), half(x, r + 0.035, z + high / 2)]), m._shade(1.08));
+  for (const e of rows) rivetRing(kit, x, 0, z + e, r + 0.03, count, m._shade(1.3), -1.48, 1.62);
+}
+
+/** A chute for the mud in a side that faces `side`, a lip over it. */
+export function chute(kit, x, y, z, side, color, k = 1) {
+  kit.box(0.32 * k, 0.02, 0.08 * k, SOOTY, at(x, y, z, 0, -0.35)).box(0.36 * k, 0.07 * k, 0.022, color, at(x + 0.02, y + side * 0.025, z + 0.06 * k, 0, -0.35));
+}
+
+/** The end of a roller's axle in such a side. */
+export function axleEnd(kit, x, y, z, side, r, color) {
+  kit.add(new THREE.CylinderGeometry(r, r, 0.05, 10), color, at(x, y + side * 0.02, z)).add(new THREE.CylinderGeometry(r * 0.4, r * 0.4, 0.08, 6), STEEL, at(x, y + side * 0.03, z));
+}
+
+/** An upright exhaust: a pipe through `points` and, round the end of it, a silencer `long` high with its middle at z. */
+export function stack(kit, points, z, r, long, color) {
+  const [x, y, top] = points[points.length - 1], up = (r0, high, c, at_, n = 10) => kit.post(r0, r0, high, c, at(x, y, at_), n);
+  pipe(kit, points, r * 0.52, RUST, 8);
+  up(r, long, color, z); up(r * 0.39, 0.012, SOOTY, top + 0.035, 8);
+  for (const s of [-1, 1]) up(r * 1.13, 0.04, DARK, z + s * (long / 2 - 0.06));
+}
+
 /** The line round circles [x, z, r], given anticlockwise with x to the right and z up: points [x, z], closed. */
 export function around(circles, less = 0, bend = 0.12) {
   const n = circles.length, angle = circles.map(([x, z, r], i) => {
@@ -123,11 +154,12 @@ function linkShape(pitch) {
 export const LINK_DEEP = 0.1, PITCH = 0.25;        // from the line of the track to the ground; how long a link is
 
 /** Tracks of deep links round circles (see `around`), one on each side at `out`, and a toothed wheel in the circle `drive`.
+ * A small vehicle has shorter and thinner links: `pitch`, and `deep` as a share of LINK_DEEP.
  * `m.roll(left, right)` moves them: forwards the links on the ground go to the rear. */
-export function loopTracks(m, circles, { out, width, drive }) {
+export function loopTracks(m, circles, { out, width, drive, pitch = PITCH, deep = 1 }) {
   const line = around(circles), run = [0];
   for (let i = 1; i <= line.length; i++) { const a = line[i - 1], b = line[i % line.length]; run.push(run[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
-  const total = run[line.length], count = Math.round(total / PITCH), step = total / count;
+  const total = run[line.length], count = Math.round(total / pitch), step = total / count;
   const make = (shape, n) => { const mesh = new THREE.InstancedMesh(shape, m.material, n); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; m.frame.add(mesh); return mesh; };
   m.loops = [1, -1].map((side) => ({ side, mesh: make(linkShape(PITCH), count) }));
   const [dx, dz, dr] = circles[drive], teeth = make(wheelShape('sprocket', m._shade(1.2)), 2);
@@ -148,7 +180,7 @@ export function loopTracks(m, circles, { out, width, drive }) {
       for (let i = 0; i < count; i++) {
         const d = i * step - (((gone % total) + total) % total), a = spot(d - step * 0.45), b = spot(d + step * 0.45), t = Math.atan2(b[1] - a[1], b[0] - a[0]);
         q.setFromAxisAngle(axle, Math.PI - t);                // the link's x points against the line, so its z points outwards
-        mesh.setMatrixAt(i, mat.compose(p.set((a[0] + b[0]) / 2, side * out, (a[1] + b[1]) / 2), q, s.set(1, width, 1)));
+        mesh.setMatrixAt(i, mat.compose(p.set((a[0] + b[0]) / 2, side * out, (a[1] + b[1]) / 2), q, s.set(pitch / PITCH, width, deep)));
       }
       mesh.instanceMatrix.needsUpdate = true;
       teeth.setMatrixAt(k, mat.compose(p.set(dx, side * out, dz), q.setFromAxisAngle(axle, gone / dr), s.set(dr * 0.86, width * 1.12, dr * 0.86)));
