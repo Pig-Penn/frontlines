@@ -443,25 +443,27 @@ def squads_cut(catalog: dict, tried: Force) -> list[str] | None:
     if asked <= len(tried.squads) or is_standard(tried):
         return None
 
-    def worth(counts: dict[str, int]) -> int:
-        total = 0
+    def size(counts: dict[str, int]) -> tuple[int, int]:
+        """What it costs, and how many units it is."""
+        cost = units = 0
         for key, count in counts.items():
-            total += count * specs[key].cost
-        return total
+            cost, units = cost + count * specs[key].cost, units + count
+        return cost, units
 
     def told(counts: dict[str, int]) -> str:
         return ", ".join(f"{count} x {specs[key].name}" for key, count in counts.items())
-    fit, most = dict(wanted), int(catalog["max_machines"])
-    while worth(fit) > catalog["budget"] or sum(fit.values()) > most:       # fewer of the dearest, or of the cheapest if too many
+    fit, budget, most = dict(wanted), int(catalog["budget"]), int(catalog["max_machines"])
+    cost, units = whole, number = size(wanted)
+    while cost > budget or units > most:                    # fewer of the dearest, or of the cheapest if there are too many
         more = [key for key in fit if fit[key] > 1]
         if not more:
             break
-        dear = worth(fit) > catalog["budget"]
-        fit[(max if dear else min)(more, key=lambda key: specs[key].cost)] -= 1
-    lines = [f"You asked for {told(wanted)}: {worth(wanted)} points and {sum(wanted.values())} units, but you have "
-             f"{catalog['budget']} points and may bring {most}. So squads you asked for were dropped."]
-    if worth(fit) <= catalog["budget"] and sum(fit.values()) <= most:
-        lines.append(f"This would fit, for {worth(fit)} points: {told(fit)}.")
+        fit[(max if cost > budget else min)(more, key=lambda key: specs[key].cost)] -= 1
+        cost, units = size(fit)
+    lines = [f"You asked for {told(wanted)}: {whole} points and {number} units, but you have "
+             f"{budget} points and may bring {most}. So squads you asked for were dropped."]
+    if cost <= budget and units <= most:
+        lines.append(f"This would fit, for {cost} points: {told(fit)}.")
     return lines + ["Send the whole build again with counts that fit, and the squads first in the list."]
 
 
