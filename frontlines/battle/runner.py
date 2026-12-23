@@ -29,6 +29,7 @@ import copy
 import json
 from dataclasses import asdict, fields
 from datetime import datetime, timezone
+from math import isfinite
 from pathlib import Path
 from typing import Callable
 
@@ -258,9 +259,15 @@ def _play_round(world: World, commanders: dict, last: dict | None, cost: float,
     if result.round != number or world.round != number:
         raise RuntimeError(f"round {number} was played as round {result.round}, "
                            f"and the world stands at {world.round}")
-    return _as_read({"format": ROUND_FORMAT, "version": VERSION, "round": number, "orders": orders,
-                     "frames": result.frames, "events": result.events, "state": world.to_dict(),
-                     **({"men": result.men} if result.men is not None else {})})
+    data = _as_read({"format": ROUND_FORMAT, "version": VERSION, "round": number, "orders": orders,
+                     "events": result.events, "state": world.to_dict()})
+    data["frames"] = result.frames              # most of the file, and nobody plays on from them
+    if result.men is not None:
+        data["men"] = result.men
+    for key in ("frames", "men"):
+        if key in data and not all(all(map(isfinite, pose)) for pose in data[key]["poses"]):
+            raise ValueError(f"the {key} of round {number} hold a number that is not finite")
+    return data
 
 
 def play_battle(run_dir: Path, commanders: dict,

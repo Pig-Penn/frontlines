@@ -173,8 +173,11 @@ def _slope_at(arena: Arena, x: float, y: float) -> float:
 
 def _in_house(houses: list, x: float, y: float, pad: float) -> bool:
     for h in houses:
-        s, c = sin_cos(h["heading"])
         dx, dy = x - h["x"], y - h["y"]
+        far = h["w"] + h["d"] + 2 * pad                     # farther out than any corner
+        if abs(dx) > far or abs(dy) > far:
+            continue
+        s, c = sin_cos(h["heading"])
         lx, ly = dx * c + dy * s, -dx * s + dy * c
         if abs(lx) <= h["w"] / 2 + pad and abs(ly) <= h["d"] / 2 + pad:
             return True
@@ -253,6 +256,7 @@ def _route_costs(arena: Arena) -> tuple[float, float] | None:
     """Mean cost of driving from three spots on each side's start line to the
     hill, on a 16 m grid (one Dijkstra from the hill). None if a side is cut off."""
     n = int(SIZE / ROUTE_STEP) + 1
+    heights = [[arena.height(i * ROUTE_STEP, j * ROUTE_STEP) for i in range(n)] for j in range(n)]
     cost_at = [[0.0] * n for _ in range(n)]
     blocked = [[False] * n for _ in range(n)]
     for j in range(n):
@@ -261,19 +265,23 @@ def _route_costs(arena: Arena) -> tuple[float, float] | None:
             blocked[j][i] = _in_house(arena.houses, x, y, 5.0)
             cost_at[j][i] = 1.0 + (1.2 if arena.in_wood(x, y) else 0.0)
     start = (int(round(arena.hill["x"] / ROUTE_STEP)), int(round(arena.hill["y"] / ROUTE_STEP)))
+    lines = [[(int(round(x / ROUTE_STEP)), int(round(y / ROUTE_STEP))) for y in (312.0, 512.0, 712.0)]
+             for x in (ZONE - 60.0, SIZE - ZONE + 60.0)]
+    waiting = {spot for line in lines for spot in line}
     best = {start: 0.0}
     queue = [(0.0, start[0], start[1])]
-    while queue:
+    while queue and waiting:
         dist, i, j = heapq.heappop(queue)
         if dist > best.get((i, j), 1e18):
             continue
-        here = arena.height(i * ROUTE_STEP, j * ROUTE_STEP)
+        waiting.discard((i, j))                             # nothing cheaper will be found for this one
+        here = heights[j][i]
         for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
             a, b = i + di, j + dj
             if not (0 <= a < n and 0 <= b < n) or blocked[b][a]:
                 continue
             step = ROUTE_STEP * (1.41421356 if di and dj else 1.0)
-            slope = abs(arena.height(a * ROUTE_STEP, b * ROUTE_STEP) - here) / step
+            slope = abs(heights[b][a] - here) / step
             if slope > 0.4:
                 continue
             nd = dist + step * (cost_at[j][i] + cost_at[b][a]) / 2 * (1.0 + 5.0 * slope)
@@ -281,10 +289,10 @@ def _route_costs(arena: Arena) -> tuple[float, float] | None:
                 best[(a, b)] = nd
                 heapq.heappush(queue, (nd, a, b))
     means = []
-    for x in (ZONE - 60.0, SIZE - ZONE + 60.0):
+    for line in lines:
         total = 0.0
-        for y in (312.0, 512.0, 712.0):
-            cost = best.get((int(round(x / ROUTE_STEP)), int(round(y / ROUTE_STEP))))
+        for spot in line:
+            cost = best.get(spot)
             if cost is None:
                 return None
             total += cost

@@ -208,6 +208,19 @@ def test_a_round_that_fails_leaves_no_file(tmp_path, monkeypatch):
     assert list((tmp_path / "x" / "rounds").iterdir()) == []
 
 
+def test_a_frame_that_is_no_number_leaves_no_file(tmp_path, monkeypatch):
+    def broken(world, orders):
+        result = fake_play_round(world, orders)
+        result.frames["poses"][0][0] = float("nan")         # and the state is sound
+        return result
+
+    install_fakes(monkeypatch, play_round=broken)
+    with pytest.raises(ValueError, match="not finite"):
+        runner.run_battle(tmp_path, "x", 1, SPECS)
+    assert read_json(tmp_path / "x" / "run.json")["status"] == "aborted"
+    assert list((tmp_path / "x" / "rounds").iterdir()) == []
+
+
 def test_load_world_gives_back_any_round(tmp_path, fakes):
     states = []
     runner.run_battle(tmp_path, "x", 42, SPECS, lambda data: states.append(data["state"]), rounds=3)

@@ -111,14 +111,17 @@ def _points(world: World, m: Machine) -> list[list[float]]:
 def _sees(world: World, lines: dict, key: tuple, own, at: list, far: float, pos, points: list) -> bool:
     """Whether the first of two units (their ids are ``key``), which is at ``own`` with its
     eye at ``at``, sees the second one at ``pos``, which shows ``far`` metres."""
-    d = sub(pos, own)
-    if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > far * far:
+    x, y, z = pos[0] - own[0], pos[1] - own[1], pos[2] - own[2]
+    if x * x + y * y + z * z > far * far:
         return False
     held = lines.get(key)                   # nothing that stands still moves the ground between
     if held is None or held[0] != at or held[1] != points:
-        held = lines[key] = (at, points, [_open(world, at, p) for p in points])
-    for p, free in zip(points, held[2]):
-        if free and not _wreck_between(world, at, p, key):
+        held = lines[key] = (at, points, [None] * len(points))
+    found = held[2]                         # by point: whether the line is open, None as long as nobody asked
+    for i, p in enumerate(points):
+        if found[i] is None:
+            found[i] = _open(world, at, p)
+        if found[i] and not _wreck_between(world, at, p, key):
             return True
     return False
 
@@ -136,23 +139,27 @@ def _open(world: World, a, b) -> bool:
 
 def over_ground(arena: Arena, a, b, sag: float = 0.0) -> bool:
     """Whether the line clears the ground, looked at once every grid cell. With
-    ``sag`` it is an arc that rises this far above the straight line's middle."""
+    ``sag`` it is an arc that rises this far above the straight line's middle. Every
+    fourth place first, then those between: what is in the way is mostly wider than that."""
     x, y, z = a
     dx, dy, dz = b[0] - x, b[1] - y, b[2] - z
     count = int(sqrt(dx * dx + dy * dy) / STEP) + 1
     heights, cell, top = arena.heights, arena.cell, arena.n - 1
-    for k in range(1, count):
-        t = k / count
-        u, v = (x + dx * t) / cell, (y + dy * t) / cell
-        if u < 0 or v < 0 or u >= top or v >= top:
-            continue
-        i, j = int(u), int(v)
-        u -= i
-        v -= j
-        low, high = heights[j], heights[j + 1]
-        ground = (low[i] * (1 - u) + low[i + 1] * u) * (1 - v) + (high[i] * (1 - u) + high[i + 1] * u) * v
-        if ground > z + dz * t + 4 * sag * t * (1 - t):
-            return False
+    for first in (2, 4, 1, 3):
+        for k in range(first, count, 4):
+            t = k / count
+            u, v = (x + dx * t) / cell, (y + dy * t) / cell
+            if u < 0 or v < 0 or u >= top or v >= top:
+                continue
+            i, j = int(u), int(v)
+            u -= i
+            v -= j
+            low, high = heights[j], heights[j + 1]
+            line = z + dz * t
+            if sag:
+                line += 4 * sag * t * (1 - t)
+            if (low[i] * (1 - u) + low[i + 1] * u) * (1 - v) + (high[i] * (1 - u) + high[i + 1] * u) * v > line:
+                return False
     return True
 
 
