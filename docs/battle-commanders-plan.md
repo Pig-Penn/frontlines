@@ -113,7 +113,7 @@ played after the first half had been seen.
 breaks a track in 6 of 12, against 11 of 12 with the old `tracks` 0.4. Lowering `fair` alone to 0.09 or 0.07 is not enough (1 and 8 of 12 fire). In whole battles it is not measured, and it would need the
 AT rifle test again.
 
-## 5. The test (2026-12-23): passed, with two results inside the margin only
+## 5. The first test (2026-12-23): passed, with two results inside the margin only
 
 300 battles on 52001 to 52015, played once, on commit `1284923`; the old forces on the same battlefields, with the rule `stranded` too. By the lighter process of
 [coordinator.md](coordinator.md), changed while this was going on, a limit is missed only by more than the margin of error.
@@ -138,7 +138,34 @@ battlefields, so it is probably a little above 65% in truth.
 | `steady` | machines stopped by its two squads | 0.5 | 0.62 | +10.0 +- 11.8 |
 | `raider` | machines stopped by its rocket squads | 0.5 | 0.59 | +19.2 +- 11.0 |
 
-**Known weak spots:** `hunter` is the weakest, above all against `steady` (17%). The tanks of `ambusher` still leave the hill to chase squads. AT rifles hold their fire at a tank's side from 160 m.
+## 6. After the review: one fault mended, and a second test
+
+A fresh review found that the four took all their tanks for lost when all were sent at squads: the men then dropped their plan, in about 3 battles of 10. Round 2 had mended that, and going back to
+round 1 brought it back. It was mended for the four (`combined` has the same fault in small and was left alone). `raider` also sent its car and a tank to one place; that is mended too.
+
+- **On the battlefields of round 1,** each change by itself: the first changes 88 of 300 battles and 23 results, and no commander by more than the margin (`ambusher` -5.4 +- 6.1 points is the most); the
+  second changes none of the 300.
+- **The second test,** as section 3 has it for a change after the test: 300 battles on 52016 to 52030, once, commit `c9cc235`. The arms `still` were not played again.
+
+| | First test, 52001 to 52015 | Second test, 52016 to 52030 | Limit |
+|---|---|---|---|
+| `hunter` | 33% +- 8 | 40% +- 9 | the worst at least 35% |
+| `ambusher` | 44% +- 9 | 38% +- 9 | |
+| `steady` | 52% +- 9 | 51% +- 9 | |
+| `raider` | 50% +- 9 | 52% +- 9 | |
+| `combined` | 70% +- 8 | 68% +- 8 | the best at most 65%: inside the margin both times |
+| Ended by time | 2.7% +- 1.8 | 4.0% +- 2.2 | at most 5% |
+| Median battle | 233 s | 239 s | 120 to 240 s |
+| `hunter`: squads beaten | 0.84 | 0.81 +- 0.14 | 0.5 |
+| `ambusher`: guns lost; squads beaten by guards | 0.10; 0.62 | 0.20; 0.55 +- 0.13 | 0.3; 0.5 |
+| `steady`: machines stopped | 0.62 +- 0.16 | **0.38 +- 0.11** | 0.5: missed in the second, just beyond the margin |
+| `raider`: machines stopped | 0.59 +- 0.14 | 0.44 +- 0.12 | 0.5: missed in the second, inside the margin |
+
+They ended by destruction (145), on the hill (123), `stranded` (20) and by time (12). The mended fault is not why `steady`'s squads did less: on the same battlefields it changes their number by 0.00 +- 0.05. Over
+the 600 battles of round 1's battlefields and the second test, all with the final version, `steady` has 0.51 +- 0.09 and `raider` 0.48 +- 0.08: about the number asked for, and no more.
+
+**Known weak spots:** `hunter` loses above all to `steady` (17 and 13% won). The squads of `steady` stop only about one machine in two or three battles. The tanks of `ambusher` still leave the hill to chase squads.
+AT rifles hold their fire at a tank's side from 160 m.
 
 **For whoever goes on:** AI commanders that play these four now meet squads, so the numbers of stage 3 ([battle-infantry-ai-plan.md](battle-infantry-ai-plan.md)) are not to be compared with new ones.
 
