@@ -28,7 +28,7 @@ function edgesOf(kind, size, g) {
 }
 
 export class Kit {
-  constructor() { this.pos = []; this.nor = []; this.col = []; this.edge = []; this.paint = []; this.parts = []; this.rubbed = 0; }
+  constructor() { this.pos = []; this.nor = []; this.col = []; this.edge = []; this.paint = []; this.parts = []; this.rubbed = 0; this.grown = 1; }
 
   /** What is added from here on, up to the next call, is this part of the whole: a wreck may move or lose it. */
   part(name = '', info = null) { this.parts.push({ name, info, from: this.pos.length / 3 }); return this; }
@@ -39,13 +39,16 @@ export class Kit {
   /** What `make` adds is of cloth: fire only darkens it. */
   cloth(make) { this.rubbed = 0.7; make(); this.rubbed = 0; return this; }
 
+  /** What `make` adds comes out k times as large, struck from the origin. */
+  larger(k, make) { this.grown = k; make(); this.grown = 1; return this; }
+
   add(geometry, color, place = null) {
     const g = geometry.index ? geometry.toNonIndexed() : geometry;
     const c = new THREE.Color(color), p = g.attributes.position, n = g.attributes.normal;
     const edges = edgesOf(geometry.type, geometry.parameters, g), paint = color instanceof THREE.Color ? 1 : 0;       // steel, rubber and wood are given by name
     if (place) { m4.copy(place); n3.getNormalMatrix(m4); }
     for (let i = 0; i < p.count; i++) {
-      v3.fromBufferAttribute(p, i); if (place) v3.applyMatrix4(m4); this.pos.push(v3.x, v3.y, v3.z);
+      v3.fromBufferAttribute(p, i); if (place) v3.applyMatrix4(m4); v3.multiplyScalar(this.grown); this.pos.push(v3.x, v3.y, v3.z);
       v3.fromBufferAttribute(n, i); if (place) v3.applyMatrix3(n3).normalize(); this.nor.push(v3.x, v3.y, v3.z);
       this.col.push(c.r, c.g, c.b); this.edge.push(...edges(i)); this.paint.push(paint, this.rubbed);
     }
@@ -57,7 +60,7 @@ export class Kit {
     const p = geometry.attributes.position, n = geometry.attributes.normal, c = geometry.attributes.color, w = geometry.attributes.grime;
     n3.getNormalMatrix(place);
     for (let i = 0; i < p.count; i++) {
-      v3.fromBufferAttribute(p, i).applyMatrix4(place); this.pos.push(v3.x, v3.y, v3.z);
+      v3.fromBufferAttribute(p, i).applyMatrix4(place).multiplyScalar(this.grown); this.pos.push(v3.x, v3.y, v3.z);
       v3.fromBufferAttribute(n, i).applyMatrix3(n3).normalize(); this.nor.push(v3.x, v3.y, v3.z);
       this.col.push(c.getX(i), c.getY(i), c.getZ(i)); this.edge.push(FAR, FAR, FAR, FAR); this.paint.push(w ? w.getX(i) : 0, 0);
     }

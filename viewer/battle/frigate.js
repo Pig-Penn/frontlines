@@ -4,7 +4,7 @@
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft } from './shapes.js';
-import { DARK, STEEL, WOOD, hook } from './tanks.js';
+import { DARK, WOOD, hook } from './tanks.js';
 import { RUST, SOOTY, pipe, prism } from './coachwork.js';
 import { chute, coax, collar, drum, laid, loopTracks, rivet, rivetRing, rivets, roundDoor, roundLamp, slit } from './riveted.js';
 import { GUN, TURRET } from './weather.js';
@@ -29,8 +29,9 @@ function longCowl(kit, c, line) {
   for (let i = 0; i < 4; i++) kit.box(0.025, 0.035, r * 1.66, c(1.1), at(to - 0.018, 0, z, i * Math.PI / 4));
 }
 
-export function frigate(m, kit) {
-  const { size } = m, { gun, seats } = size, c = (k) => m._shade(k), W = size.tracks.gauge / 2, out = W + size.tracks.width + 0.06, line = c(1.3);
+/** Its hull with the tracks and the cowl, up to the deck at HULL.top; the assault gun has the same. */
+export function frigateHull(m, kit, c, line) {
+  const { size } = m, W = size.tracks.gauge / 2, out = W + size.tracks.width + 0.06;
   loopTracks(m, ROUND, { out: W + size.tracks.width / 2 + 0.02, width: size.tracks.width, drive: 3, pitch: 0.21, deep: 0.8, rollers: [...[-2.2, -1.46, -0.72, 0.02, 0.76, 1.5].map((x) => [x, 0.42, 0.31]), [2.11, 0.46, 0.31]] });
 
   // The hull between the tracks, its nose flat, with a lamp in the middle and two round covers on the slope over it.
@@ -45,22 +46,6 @@ export function frigate(m, kit) {
   }
   laid(kit, [[chin[0], -W + 0.05, chin[1] + 0.02], [chin[0], W - 0.05, chin[1] + 0.02], [lip[0], W - 0.05, lip[1] - 0.03], [lip[0], -W + 0.05, lip[1] - 0.03]], 0.035, c(1.05), [1, 0, 0.1], 0.14, 0.03);
   roundLamp(kit, chin[0] + 0.12, 0, 0.87, 0.12, c(0.95), c(0.75));
-
-  // The house stands out over the tracks, its corners cut off in front.
-  const { rear, side, front, wide: O, brow, low: foot, roof } = HOUSE, plan = (d, z) => [[rear + d * 0.5, -O + d, z], [side, -O + d, z], [front - d, -brow, z], [front - d, brow, z], [side, O - d, z], [rear + d * 0.5, O - d, z]];
-  kit.add(loft([plan(0.03, foot), plan(0, foot + 0.03), plan(0.03, roof - 0.03), plan(0.07, roof)]), m.paint);
-  for (const s of [1, -1]) {
-    laid(kit, [[rear + 0.06, s * (O - 0.004), foot + 0.05], [0.16, s * (O - 0.004), foot + 0.05], [0.16, s * (O - 0.03), roof - 0.05], [rear + 0.06, s * (O - 0.03), roof - 0.05]], 0.02, c(1.0), [0, s, 0.08], 0.15, 0.028);
-    laid(kit, [[0.22, s * (O - 0.004), foot + 0.05], [side - 0.05, s * (O - 0.004), foot + 0.05], [side - 0.05, s * (O - 0.03), roof - 0.05], [0.22, s * (O - 0.03), roof - 0.05]], 0.035, c(1.08), [0, s, 0.08], 0.15, 0.028);
-    const nx = O - brow, ny = front - side, turn = Math.atan2(ny, nx);                 // the cut corner faces `turn` to the side
-    slit(kit, at((side + front) / 2 - 0.02, s * ((O + brow) / 2 - 0.02), 1.51, 0, 0, s * turn), c(1.02), SOOTY, 0.24);
-    for (const z of [foot + 0.07, roof - 0.07]) rivets(kit, [[side + 0.03, s * (O - 0.02), z], [front - 0.02, s * (brow + 0.02), z]], [nx, s * ny, 0], line, 0.14, 0.028);
-  }
-  for (const z of [foot + 0.07, roof - 0.07]) rivets(kit, [[front - 0.02, -brow + 0.06, z], [front - 0.02, brow - 0.03, z]], [1, 0, 0], line, 0.14, 0.028);
-  const [driver] = seats, dy = driver.y;
-  slit(kit, at(front - 0.03, dy, 1.5), c(1.1), SOOTY, 0.36); kit.box(0.14, 0.44, 0.022, c(1.15), at(front + 0.03, dy, 1.65, 0, 0.12));
-  kit.add(new THREE.CylinderGeometry(0.13, 0.13, 0.04, 14).rotateZ(Math.PI / 2), c(1.1), at(front, -0.36, 1.5)); kit.rod(0.04, 0.04, 0.07, DARK, at(front + 0.03, -0.36, 1.5), 8);
-  kit.post(0.22, 0.21, 0.03, c(0.85), at(1.62, dy, roof + 0.012), 16).post(0.185, 0.175, 0.03, c(1.12), at(1.62, dy, roof + 0.035), 16).box(0.05, 0.2, 0.025, DARK, at(1.62, dy, roof + 0.06));
 
   // Boxes inside the tracks, and plates over the upper half of the wheels.
   const ridge = (x) => 1.18 + 0.0204 * x, upper = (x) => [x, ridge(x) - 0.06];
@@ -87,6 +72,26 @@ export function frigate(m, kit) {
   kit.handled(() => kit.box(0.7, 0.2, 0.16, WOOD, at(-2.45, 0.85, 1.42))); for (const x of [-2.65, -2.25]) kit.box(0.05, 0.23, 0.19, DARK, at(x, 0.85, 1.42));
   laid(kit, [[tail, -0.75, 0.7], [tail, 0.75, 0.7], [tail, 0.75, 1.12], [tail, -0.75, 1.12]], 0.03, c(1.05), [-1, 0, 0], 0.16, 0.03);
   hook(kit, size.hook[0] + 0.1, 0, size.hook[1], -1, c(0.7));
+  return { out };
+}
+
+export function frigate(m, kit) {
+  const { gun, seats } = m.size, c = (k) => m._shade(k), line = c(1.3), { out } = frigateHull(m, kit, c, line), { roof } = HOUSE;
+  // The house stands out over the tracks, its corners cut off in front.
+  const { rear, side, front, wide: O, brow, low: foot } = HOUSE, plan = (d, z) => [[rear + d * 0.5, -O + d, z], [side, -O + d, z], [front - d, -brow, z], [front - d, brow, z], [side, O - d, z], [rear + d * 0.5, O - d, z]];
+  kit.add(loft([plan(0.03, foot), plan(0, foot + 0.03), plan(0.03, roof - 0.03), plan(0.07, roof)]), m.paint);
+  for (const s of [1, -1]) {
+    laid(kit, [[rear + 0.06, s * (O - 0.004), foot + 0.05], [0.16, s * (O - 0.004), foot + 0.05], [0.16, s * (O - 0.03), roof - 0.05], [rear + 0.06, s * (O - 0.03), roof - 0.05]], 0.02, c(1.0), [0, s, 0.08], 0.15, 0.028);
+    laid(kit, [[0.22, s * (O - 0.004), foot + 0.05], [side - 0.05, s * (O - 0.004), foot + 0.05], [side - 0.05, s * (O - 0.03), roof - 0.05], [0.22, s * (O - 0.03), roof - 0.05]], 0.035, c(1.08), [0, s, 0.08], 0.15, 0.028);
+    const nx = O - brow, ny = front - side, turn = Math.atan2(ny, nx);                 // the cut corner faces `turn` to the side
+    slit(kit, at((side + front) / 2 - 0.02, s * ((O + brow) / 2 - 0.02), 1.51, 0, 0, s * turn), c(1.02), SOOTY, 0.24);
+    for (const z of [foot + 0.07, roof - 0.07]) rivets(kit, [[side + 0.03, s * (O - 0.02), z], [front - 0.02, s * (brow + 0.02), z]], [nx, s * ny, 0], line, 0.14, 0.028);
+  }
+  for (const z of [foot + 0.07, roof - 0.07]) rivets(kit, [[front - 0.02, -brow + 0.06, z], [front - 0.02, brow - 0.03, z]], [1, 0, 0], line, 0.14, 0.028);
+  const [driver] = seats, dy = driver.y;
+  slit(kit, at(front - 0.03, dy, 1.5), c(1.1), SOOTY, 0.36); kit.box(0.14, 0.44, 0.022, c(1.15), at(front + 0.03, dy, 1.65, 0, 0.12));
+  kit.add(new THREE.CylinderGeometry(0.13, 0.13, 0.04, 14).rotateZ(Math.PI / 2), c(1.1), at(front, -0.36, 1.5)); kit.rod(0.04, 0.04, 0.07, DARK, at(front + 0.03, -0.36, 1.5), 8);
+  kit.post(0.22, 0.21, 0.03, c(0.85), at(1.62, dy, roof + 0.012), 16).post(0.185, 0.175, 0.03, c(1.12), at(1.62, dy, roof + 0.035), 16).box(0.05, 0.2, 0.025, DARK, at(1.62, dy, roof + 0.06));
 
   // The turret: a drum, a collar, a box behind, and the commander's tower on the left at the back.
   const [tx, , tz] = gun.at, t = new Kit(), z0 = DRUM.low - tz, high = DRUM.high - tz, R = DRUM.r;

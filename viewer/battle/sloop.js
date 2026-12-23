@@ -5,13 +5,27 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft } from './shapes.js';
 import { DARK, STEEL, hook } from './tanks.js';
-import { RUST, SOOTY, band, pipe, prism, slab } from './coachwork.js';
+import { RUST, SOOTY, band, pipe, prism } from './coachwork.js';
 import { chute, coax, collar, laid, loopTracks, rivetRing, rivets, roundLamp, slit } from './riveted.js';
 import { GUN, TURRET } from './weather.js';
 
 const FRONT = [2.02, 0.68, 0.27], REAR = [-2.05, 0.64, 0.27], ROUND = [[-1.32, 0.46, 0.4], [1.32, 0.46, 0.4], FRONT, REAR];       // circles the track lies round, [x, z, r]
 const HULL = { low: 0.36, roof: 1.3, brow: 0.7, tip: [2.3, 0.62], deck: -1.3, tail: -2.08, wide: 0.98 };       // `brow` and `deck`: where the roof begins and ends
 const CONE = { foot: 0.82, low: 0.76, top: 0.6, z0: 1.37, z1: 1.86 };
+
+/** The front of its hull from the brow to the tip: ribs, rivets, the driver's hood at y0, a lamp and hooks. The tank destroyer has the same. */
+export function sloopNose(kit, c, line, { roof, brow, tip }, W, y0) {
+  const dx = tip[0] - brow, dz = roof - tip[1], long = Math.hypot(dx, dz), lean = Math.atan2(dz, dx), out = [Math.sin(lean), 0, Math.cos(lean)];
+  const spot = (u, y, up = 0) => [brow + dx * u + out[0] * up, y, roof - dz * u + out[2] * up], on = (u, y, up) => at(...spot(u, y, up), 0, lean);
+  for (const y of [-0.54, -0.36, -0.18, 0, 0.18, 0.36, 0.54]) { const from = y > 0 ? 0.42 : 0.06; kit.box(long * (0.95 - from), 0.075, 0.012, c(0.8), on((from + 0.95) / 2, y, 0.004)).box(long * (0.93 - from), 0.03, 0.045, c(1.14), on((from + 0.95) / 2, y, 0.022)); }
+  for (const s of [1, -1]) rivets(kit, [spot(0.03, s * (W - 0.05)), spot(0.97, s * (W - 0.05))], out, line, 0.12, 0.024);
+  rivets(kit, [spot(0.975, -W + 0.08), spot(0.975, W - 0.08)], out, line, 0.12, 0.024);
+  const box = (x0, x1, hw, z) => [[brow + x0, y0 - hw, z], [brow + x1, y0 - hw, z], [brow + x1, y0 + hw, z], [brow + x0, y0 + hw, z]];
+  kit.add(loft([box(-0.12, 0.58, 0.27, 1.05), box(-0.12, 0.45, 0.24, 1.37)]), c(1.05)).add(loft([box(-0.13, 0.5, 0.265, 1.37), box(-0.11, 0.48, 0.25, 1.395)]), c(1.18));
+  slit(kit, at(brow + 0.485, y0, 1.255, 0, -0.35), c(1.0), SOOTY, 0.32);
+  roundLamp(kit, brow + 0.96, -0.6, 1.0, 0.09, c(0.95), c(0.75)); kit.box(0.09, 0.05, 0.16, DARK, at(brow + 0.93, -0.6, 0.93));
+  for (const s of [1, -1]) hook(kit, tip[0] - 0.06, s * 0.42, 0.54, 1, c(0.8));
+}
 
 export function sloop(m, kit) {
   const { size } = m, { gun } = size, c = (k) => m._shade(k), W = size.tracks.gauge / 2, mid = W + size.tracks.width / 2 + 0.02, line = c(1.3);
@@ -25,17 +39,7 @@ export function sloop(m, kit) {
     laid(kit, [[-1.5, s * O, 1.055], [-0.42, s * O, 1.055], [-0.42, s * O, roof - 0.03], [-1.24, s * O, roof - 0.03]], 0.02, c(1.0), [0, s, 0], 0.13, 0.024);
     laid(kit, [[-0.36, s * O, 1.055], [1.08, s * O, 1.055], [0.72, s * O, roof - 0.03], [-0.36, s * O, roof - 0.03]], 0.03, c(1.08), [0, s, 0], 0.13, 0.024);
   }
-  // Ribs down the nose, plates on it, and the driver's hood on its left.
-  const dx = tip[0] - brow, dz = roof - tip[1], long = Math.hypot(dx, dz), lean = Math.atan2(dz, dx), out = [Math.sin(lean), 0, Math.cos(lean)];
-  const spot = (u, y, up = 0) => [brow + dx * u + out[0] * up, y, roof - dz * u + out[2] * up], on = (u, y, up) => at(...spot(u, y, up), 0, lean);
-  for (const y of [-0.54, -0.36, -0.18, 0, 0.18, 0.36, 0.54]) { const from = y > 0 ? 0.42 : 0.06; kit.box(long * (0.95 - from), 0.075, 0.012, c(0.8), on((from + 0.95) / 2, y, 0.004)).box(long * (0.93 - from), 0.03, 0.045, c(1.14), on((from + 0.95) / 2, y, 0.022)); }
-  for (const s of [1, -1]) rivets(kit, [spot(0.03, s * (W - 0.05)), spot(0.97, s * (W - 0.05))], out, line, 0.12, 0.024);
-  rivets(kit, [spot(0.975, -W + 0.08), spot(0.975, W - 0.08)], out, line, 0.12, 0.024);
-  const [driver] = size.seats, y0 = driver.y, box = (x0, x1, hw, z) => [[x0, y0 - hw, z], [x1, y0 - hw, z], [x1, y0 + hw, z], [x0, y0 + hw, z]];
-  kit.add(loft([box(0.58, 1.28, 0.27, 1.05), box(0.58, 1.15, 0.24, 1.37)]), c(1.05)).add(loft([box(0.57, 1.2, 0.265, 1.37), box(0.59, 1.18, 0.25, 1.395)]), c(1.18));
-  slit(kit, at(1.185, y0, 1.255, 0, -0.35), c(1.0), SOOTY, 0.32);
-  roundLamp(kit, 1.66, -0.6, 1.0, 0.09, c(0.95), c(0.75)); kit.box(0.09, 0.05, 0.16, DARK, at(1.63, -0.6, 0.93));
-  for (const s of [1, -1]) hook(kit, 2.24, s * 0.42, 0.54, 1, c(0.8));
+  sloopNose(kit, c, line, HULL, W, size.seats[0].y);
 
   // Thin guards over the ends of the tracks, and round doors between the wheels.
   const arc = ([x, z, r], a, b) => Array.from({ length: 7 }, (_, i) => { const q = a + (b - a) * i / 6; return [x + (r + 0.1) * Math.cos(q), z + (r + 0.1) * Math.sin(q)]; });

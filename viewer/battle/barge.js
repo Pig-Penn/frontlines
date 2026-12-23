@@ -10,7 +10,7 @@ import { archedGrille, dishWheel, rivet, rivets, roundDoor, roundLamp, stack } f
 import { crate } from './trucks.js';
 
 const CAB = { nose: 3.3, wide: 1.1, round: 0.3, rear: 1.42, foot: 0.72, belt: 1.68, head: 2.3, roof: 2.42, lean: 0.15 };       // `round`: of its corners; the windscreen leans back
-const FLOOR = 0.98, ARCH = 0.64, DEG = Math.PI / 180;
+const AXLE = 2.35, HUB = 0.52, FLOOR = 0.98, ARCH = 0.64, DEG = Math.PI / 180;
 
 /** The outline of the cab from its right side round the nose to its left at height z, `out` metres outside it. */
 function outline(z, out = 0) {
@@ -30,19 +30,8 @@ function skin(kit, z0, z1, color, flat = true, thick = 0.035, out = 0) {
   }
 }
 
-export function barge(m, kit, panes) {
-  const { size, version } = m, { bed, wheels } = size, c = (k) => m._shade(k), F = bed.floor, W = bed.wide / 2, line = c(1.3), [front, back] = wheels.axles;
-  m.wheelShape = dishWheel(wheels.r, wheels.w, c);
-
-  // The frame, its cross members, springs and shaft.
-  for (const s of [1, -1]) {
-    kit.box(6.3, 0.09, 0.18, c(0.6), at(-0.3, s * 0.42, 0.82)).box(bed.to - bed.from - 0.1, 0.08, 0.32, c(0.5), at((bed.to + bed.from) / 2, s * 0.42, 1.06));
-    for (const x of wheels.axles) for (const [long, z] of [[1.0, 0.69], [0.74, 0.655], [0.48, 0.62]]) kit.box(long, 0.08, 0.03, DARK, at(x, s * 0.42, z));
-  }
-  for (const x of [1.3, 0, -1.2, -2.7, -3.4]) kit.box(0.1, 0.84, 0.14, c(0.52), at(x, 0, 0.82));
-  kit.rod(0.05, 0.05, 3.2, STEEL, at(-0.4, 0, 0.6), 8).box(0.8, 0.34, 0.32, c(0.5), at(1.5, 0, 0.72));
-  hook(kit, bed.from + 0.02, 0, size.hook[1], -1, c(0.8));
-
+/** The cab with the bumper, over front wheels at AXLE; the heavy truck has it too, with other lamps and grille, and its own things inside. */
+export function cabin(m, kit, panes, c, line, { grille = { w: 0.47, low: 0.72, spring: 1.24 }, lamps = 0.74, inside = true } = {}) {
   // The bumper, and the box under the cab between the wheels.
   const { nose, wide: Y, rear, foot, belt, head, roof } = CAB, sill = 1.2, inner = 0.66;
   kit.box(0.07, 2.2, 0.2, c(0.8), at(3.6, 0, 0.6)).box(0.09, 2.2, 0.03, c(1.05), at(3.605, 0, 0.7));
@@ -52,13 +41,13 @@ export function barge(m, kit, panes) {
     for (const [x0, x1, z] of [[rear, 1.86, 0.62], [1.86, nose - 0.3, 0.96]]) slab(kit, [[x0, s * inner, z], [x1, s * inner, z], [x1, s * inner, sill], [x0, s * inner, sill]], 0.035, c(0.8), [0, s, 0]);          // cut away where the wheels turn
     slab(kit, [[rear, s * (inner - 0.03), sill], [nose - 0.28, s * (inner - 0.03), sill], [nose - 0.28, s * Y, sill], [rear, s * Y, sill]], 0.03, c(0.7), [0, 0, 1]);
   }
-  kit.box(1.7, 2 * inner, 0.05, c(0.6), at(rear + 0.85, 0, FLOOR - 0.025));
+  if (inside) kit.box(1.7, 2 * inner, 0.05, c(0.6), at(rear + 0.85, 0, FLOOR - 0.025));
 
   // The nose: flat, with round corners; the grille stands out from it in a housing with a round top.
   skin(kit, foot, belt, m.paint); skin(kit, belt - 0.05, belt + 0.015, c(1.12), true, 0.02, 0.033); skin(kit, foot, foot + 0.07, c(0.85), true, 0.02, 0.033);
-  archedGrille(kit, c, line, nose, { w: 0.47, low: 0.72, spring: 1.24 });
+  archedGrille(kit, c, line, nose, grille);
   for (const s of [1, -1]) {
-    kit.rod(0.05, 0.05, 0.16, DARK, at(nose + 0.06, s * 0.74, 1.12), 8); roundLamp(kit, nose + 0.15, s * 0.74, 1.12, 0.125, c(0.95), c(0.75));
+    kit.rod(0.05, 0.05, 0.16, DARK, at(nose + 0.06, s * lamps, 1.12), 8); roundLamp(kit, nose + 0.15, s * lamps, 1.12, 0.125, c(0.95), c(0.75));
   }
 
   // The windscreen, in two halves that lean back, and the roof with its ribs.
@@ -76,10 +65,10 @@ export function barge(m, kit, panes) {
   for (const y of [-0.6, -0.2, 0.2, 0.6]) kit.box(1.3, 0.045, 0.03, c(1.14), at(2.26, y, roof + 0.135));
 
   // The sides: cut out over the wheel, with a door each.
-  const hub = wheels.r, cutR = 0.67, glass = (path) => path.moveTo(1.66, 1.75).lineTo(1.66, 2.25).lineTo(2.2, 2.25).quadraticCurveTo(2.55, 2.24, 2.58, 1.9).lineTo(2.58, 1.75).lineTo(1.66, 1.75);
+  const hub = HUB, cutR = 0.67, glass = (path) => path.moveTo(1.66, 1.75).lineTo(1.66, 2.25).lineTo(2.2, 2.25).quadraticCurveTo(2.55, 2.24, 2.58, 1.9).lineTo(2.58, 1.75).lineTo(1.66, 1.75);
   for (const s of [1, -1]) {
     const shape = new THREE.Shape(), a0 = Math.asin((0.86 - hub) / cutR), a1 = Math.asin((foot - hub) / cutR), X = nose - CAB.round;
-    shape.moveTo(rear, 0.86).lineTo(front - cutR * Math.cos(a0), 0.86).absarc(front, hub, cutR, Math.PI - a0, a1, true).lineTo(X, foot).lineTo(X, belt).lineTo(X - (roof - belt) * CAB.lean, roof).lineTo(rear, roof).lineTo(rear, 0.86);
+    shape.moveTo(rear, 0.86).lineTo(AXLE - cutR * Math.cos(a0), 0.86).absarc(AXLE, hub, cutR, Math.PI - a0, a1, true).lineTo(X, foot).lineTo(X, belt).lineTo(X - (roof - belt) * CAB.lean, roof).lineTo(rear, roof).lineTo(rear, 0.86);
     shape.holes.push(glass(new THREE.Path()));
     kit.add(new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: false, curveSegments: 10 }).translate(0, 0, -0.02).rotateX(Math.PI / 2), m.paint, at(0, s * (Y + 0.014), 0));
     panes.add(new THREE.ExtrudeGeometry(glass(new THREE.Shape()), { depth: 0.008, bevelEnabled: false, curveSegments: 6 }).rotateX(Math.PI / 2), GLASS, at(0, s * (Y + 0.012), 0));
@@ -99,11 +88,28 @@ export function barge(m, kit, panes) {
   }
   kit.box(0.045, 2 * Y, 1.0, m.paint, at(rear, 0, 1.25)).box(0.045, 2 * Y, roof - 2.18, m.paint, at(rear, 0, (roof + 2.18) / 2));
   for (const s of [1, -1]) kit.box(0.045, Y - 0.3, 0.5, m.paint, at(rear, s * (Y + 0.3) / 2, 1.95));
+  if (!inside) return;
   // Inside: the engine's cover between two seats, the dash and the wheel.
   kit.box(1.6, 0.3, 0.4, c(0.7), at(2.45, 0, FLOOR + 0.2)).box(0.14, 2.1, 0.2, c(0.68), at(2.92, 0, 1.58));
   for (const y of [0.32, 0.45, 0.58]) kit.rod(0.04, 0.04, 0.012, GLASS, at(2.845, y, 1.6), 8);
   steering(kit, 2.45, 0.42, 1.68, 0.21, 0.36);
   for (const s of [1, -1]) seat(kit, 2.2, s * 0.42, 1.31, 0.5, LEATHER, 0.52);
+}
+
+export function barge(m, kit, panes) {
+  const { size, version } = m, { bed, wheels } = size, c = (k) => m._shade(k), F = bed.floor, W = bed.wide / 2, line = c(1.3), [front, back] = wheels.axles;
+  m.wheelShape = dishWheel(wheels.r, wheels.w, c);
+
+  // The frame, its cross members, springs and shaft.
+  for (const s of [1, -1]) {
+    kit.box(6.3, 0.09, 0.18, c(0.6), at(-0.3, s * 0.42, 0.82)).box(bed.to - bed.from - 0.1, 0.08, 0.32, c(0.5), at((bed.to + bed.from) / 2, s * 0.42, 1.06));
+    for (const x of wheels.axles) for (const [long, z] of [[1.0, 0.69], [0.74, 0.655], [0.48, 0.62]]) kit.box(long, 0.08, 0.03, DARK, at(x, s * 0.42, z));
+  }
+  for (const x of [1.3, 0, -1.2, -2.7, -3.4]) kit.box(0.1, 0.84, 0.14, c(0.52), at(x, 0, 0.82));
+  kit.rod(0.05, 0.05, 3.2, STEEL, at(-0.4, 0, 0.6), 8).box(0.8, 0.34, 0.32, c(0.5), at(1.5, 0, 0.72));
+  hook(kit, bed.from + 0.02, 0, size.hook[1], -1, c(0.8));
+
+  cabin(m, kit, panes, c, line);
 
   // Mudguards: round over the front wheels; behind, a riveted plate also covers the upper half of the wheel.
   for (const x of [front, back]) {
@@ -180,5 +186,5 @@ export function barge(m, kit, panes) {
     chest(kit, -1.4, 0.05, F, [0.7, 0.36, 0.28], '#4d5338', '#565d40');
     kit.cloth(() => kit.rod(0.15, 0.15, 1.2, CANVAS, at(-2.6, 0, F + 0.15, 0, 0, 1.45), 10));
   }
-  m._number(m.frame, 0.5, at(2.1, Y + 0.04, 1.42), at(2.1, -Y - 0.04, 1.42));
+  m._number(m.frame, 0.5, at(2.1, CAB.wide + 0.04, 1.42), at(2.1, -CAB.wide - 0.04, 1.42));
 }
