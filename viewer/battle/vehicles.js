@@ -158,8 +158,8 @@ export const SIZES = {
     name: 'Light tank of the second faction (round turret, driver in a post)', versions: ['standard'], faction: 2,
     length: 4.74, width: 2.4, height: 2.23, up: 0.75, over: true,
     tracks: { length: 4.75, width: 0.38, gauge: 1.56 },
-    seats: [{ who: 'driver', x: 1.2, y: 0.36, z: 0.42, inside: true }, { who: 'gunner', x: 0.3, y: 0.38, z: 0.5, inside: true }, { who: 'commander', x: -0.02, y: 0, z: 0.8, pose: 'look', dress: 'tank commander', on: 'turret' }],
-    gun: { at: [0.1, 0, 1.66], out: 0.8, beside: [0.42, -0.28], traverse: 180, elevation: [-8, 20], calibre: 37, length: 1.2, pen: 55, reload: 3 },
+    seats: [{ who: 'driver', x: 1.48, y: 0.36, z: 0.42, inside: true }, { who: 'gunner', x: 0.65, y: 0.38, z: 0.5, inside: true }, { who: 'commander', x: 0.33, y: 0, z: 0.8, pose: 'look', dress: 'tank commander', on: 'turret' }],
+    gun: { at: [0.45, 0, 1.66], out: 0.8, beside: [0.42, -0.28], traverse: 180, elevation: [-8, 20], calibre: 37, length: 1.2, pen: 55, reload: 3 },
     armour: { front: 28, side: 16, rear: 12, turret: 28 }, hook: [-2.2, 0.46],
   },
   frigate: {

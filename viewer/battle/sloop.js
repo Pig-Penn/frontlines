@@ -12,8 +12,8 @@ import { GUN, TURRET } from './weather.js';
 
 const REAR = [-1.92, 0.54, 0.4], ROUND = [[-1.3, 0.46, 0.4], [1.2, 0.46, 0.4], [1.84, 0.62, 0.46], REAR];       // circles the track lies round, [x, z, r]
 const GAP = { from: -0.42, to: 0.5, low: 0.62, high: 0.88 };                   // the opening in a side where the mud falls out
-const HULL = { low: 0.36, waist: 1.0, tail: -2.1, wide: 0.9, roof: 1.36, step: 0.98, deck: -0.8, end: 1.12 };       // `step`: where the narrow part in front begins; `deck` and `end`: where the roof begins to fall, and how low
-const FORE = { front: 1.36, wide: 0.66, roof: 1.32 }, NOSE = { x: 1.7, z: 0.66, r: 0.34 }, POST = { x: 1.42, r: 0.3, top: 1.42 };
+const HULL = { low: 0.36, waist: 1.0, tail: -2.1, wide: 0.9, roof: 1.36, step: 1.32, deck: -0.45, end: 1.12 };       // `step`: where the narrow part in front begins; `deck` and `end`: where the roof begins to fall, and how low
+const FORE = { front: 1.6, wide: 0.66, roof: 1.32 }, NOSE = { x: 1.7, z: 0.66, r: 0.34 }, POST = { x: 1.7, r: 0.3, top: 1.42 };
 const BOWL = [[0.78, 1.4], [0.805, 1.5], [0.8, 1.63], [0.775, 1.73], [0.72, 1.82], [0.64, 1.89], [0.56, 1.93]], TOP = 1.945;       // the turret's side from its foot to its roof, [r, z]
 const DRUM = { x: -2.17, z: 1.19, r: 0.15, half: 0.46 };
 
@@ -49,8 +49,8 @@ function front(kit, c, line, W, y0) {
   for (const s of [1, -1]) hook(kit, x + r * 0.86, s * 0.5, z - r * 0.62, 1, c(0.8));
 
   const { x: px, r: R, top } = POST;
-  kit.post(R, R, top - 0.8, c(1.04), at(px, y0, (top + 0.8) / 2), 24).box(0.3, 2 * R, top - 1.1, c(1.04), at(px - 0.15, y0, (top + 1.1) / 2)).post(R + 0.012, R + 0.012, 0.035, c(1.18), at(px, y0, top - 0.012), 24);
-  kit.add(new THREE.SphereGeometry(R - 0.035, 18, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.32, 1).rotateX(Math.PI / 2), c(1.12), at(px, y0, top)).box(0.06, 0.16, 0.05, c(0.75), at(px - R + 0.03, y0, top + 0.012));
+  kit.post(R, R, top - 0.6, c(1.04), at(px, y0, (top + 0.6) / 2), 24).box(0.3, 2 * R, top - 1.1, c(1.04), at(px - 0.15, y0, (top + 1.1) / 2)).post(R + 0.012, R + 0.012, 0.035, c(1.18), at(px, y0, top - 0.012), 24);
+  kit.add(new THREE.SphereGeometry(R - 0.035, 18, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.32, 1).rotateX(Math.PI / 2), c(1.12), at(px, y0, top)).box(0.16, 0.06, 0.05, c(0.75), at(px, y0 + R - 0.03, top + 0.012));
   rivetRing(kit, px, y0, top - 0.07, R, 9, line, -1.35, 1.6); rivetRing(kit, px, y0, 1.06, R, 9, line, -1.35, 1.6);
   slit(kit, at(px + R - 0.03, y0, 1.24), c(1.1), SOOTY, 0.32);
   for (const s of [1, -1]) kit.box(0.07, 0.05, 0.12, c(1.0), at(px + R * Math.cos(1.0) - 0.01, y0 + s * R * Math.sin(1.0), 1.24, 0, 0, s * 1.0)).box(0.012, 0.03, 0.05, SOOTY, at(px + (R + 0.028) * Math.cos(1.0), y0 + s * (R + 0.028) * Math.sin(1.0), 1.24, 0, 0, s * 1.0));
@@ -89,7 +89,7 @@ export function sloop(m, kit) {
   // The hull: a box between the tracks, over it a body that stands out over them and falls to the rear, and a narrower part in front.
   const { low, waist, tail, wide: O, roof, step, deck: D, end } = HULL, fall = Math.atan2(roof - end, D - tail), up = [-Math.sin(fall), 0, Math.cos(fall)], deck = (x) => roof - (D - x) * Math.tan(fall);
   kit.add(prism([[tail, 0.52], [tail + 0.2, low], [NOSE.x, low], [NOSE.x, waist], [tail, waist]], -W + 0.004, W - 0.004), c(0.92));
-  kit.add(prism([[tail, waist - 0.02], [step, waist - 0.02], [step, roof], [D, roof], [tail, end]], -W, W), c(0.98)).add(prism([[tail, 1.05], [step, 1.165], [step, roof], [D, roof], [tail, end]], -O, O), c(0.98));
+  kit.add(prism([[tail, waist - 0.02], [step, waist - 0.02], [step, roof], [D, roof], [tail, end]], -W, W), c(0.98)).add(prism([[tail, 1.05], [step, 1.178], [step, roof], [D, roof], [tail, end]], -O, O), c(0.98));
   const { front: F, wide: N, roof: G } = FORE;
   kit.add(prism([[step - 0.02, waist - 0.02], [F, waist - 0.02], [F, G], [step - 0.02, G]], -N, N), c(1.02));
   for (const s of [1, -1]) {
@@ -108,9 +108,9 @@ export function sloop(m, kit) {
 
   // The deck: a wide cover, louvres behind it, a filler cap; the silencer at its end, a plate and a hook below.
   const on = (x, y, lift = 0) => [x + up[0] * lift, y, deck(x) + up[2] * lift], flat = (x, y, lift) => at(...on(x, y, lift), 0, -fall);
-  laid(kit, [on(-0.88, -0.6), on(-0.88, 0.6), on(-1.3, 0.6), on(-1.3, -0.6)], 0.02, c(1.08), up, 0.14, 0.024);
-  for (const y of [-0.42, 0.42]) kit.box(0.05, 0.16, 0.03, DARK, flat(-0.9, y, 0.02));
-  for (let i = 0; i < 4; i++) kit.box(0.055, 0.7, 0.014, SOOTY, flat(-1.42 - i * 0.09, -0.08, 0.004)).box(0.06, 0.74, 0.02, c(1.1), flat(-1.385 - i * 0.09, -0.08, 0.022).multiply(at(0, 0, 0, 0, -0.4)));
+  laid(kit, [on(-0.53, -0.6), on(-0.53, 0.6), on(-1.03, 0.6), on(-1.03, -0.6)], 0.02, c(1.08), up, 0.14, 0.024);
+  for (const y of [-0.42, 0.42]) kit.box(0.05, 0.16, 0.03, DARK, flat(-0.55, y, 0.02));
+  for (let i = 0; i < 4; i++) kit.box(0.055, 0.7, 0.014, SOOTY, flat(-1.15 - i * 0.09, -0.08, 0.004)).box(0.06, 0.74, 0.02, c(1.1), flat(-1.115 - i * 0.09, -0.08, 0.022).multiply(at(0, 0, 0, 0, -0.4)));
   kit.post(0.075, 0.07, 0.05, c(1.12), flat(-1.5, -0.66, 0.02), 12).box(0.12, 0.025, 0.025, DARK, flat(-1.5, -0.66, 0.05));
   silencer(kit, c, line, deck);
   laid(kit, [[tail, -0.55, 0.56], [tail, 0.55, 0.56], [tail, 0.55, 0.94], [tail, -0.55, 0.94]], 0.025, c(1.04), [-1, 0, 0], 0.13, 0.026);
