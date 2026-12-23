@@ -90,6 +90,27 @@ def test_the_four_play_whole_battles(a, b, seed):
     assert world.round > 2
 
 
+@pytest.mark.parametrize("style", STYLES[:4])
+def test_tanks_that_chase_men_are_not_lost(style):
+    """With no enemy machine about all of them may be sent at squads: the men keep to their plan."""
+    world = start(2, style, "combined")
+    world.round, world.tick, hill = 3, 3 * 1800, world.arena.hill
+    for i, uid in enumerate(world.squads):
+        if uid[0] == "b":
+            know(world, "a", uid, [hill["x"] + 10 * i - 50, hill["y"]])
+    said = ScriptedCommander(style).command(sim.view_of(world, "a"))
+    chase = {u for o in said["orders"] if o.get("target") in world.squads for u in o["units"]} & set(world.machines)
+    assert chase == {m.id for m in world.fighting("a") if not world.spec(m).fixed}
+    assert "alone" not in said["plan"] and "guns." not in said["plan"]
+
+
+def test_the_raider_sends_no_two_machines_to_one_place():
+    world = start(2, "raider", "steady")
+    world.round, world.tick, world.hill = 3, 3 * 1800, {"side": "b", "clock": 10.0}
+    spots = [tuple(o["to"]) for u, o in command(world, "a", "raider").items() if u in world.machines]
+    assert len(spots) == 4 == len(set(spots))
+
+
 def test_the_styles_differ():
     assert len({json.dumps(DESIGNS[style]) for style in STYLES}) == 5
     world = start(2, "ambusher", "hunter", alone="ab")

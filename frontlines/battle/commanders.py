@@ -6,7 +6,7 @@ of its own (docs/battle-contracts.md section 8).
 - ``ambusher``: hidden guns that cover the hill, with rifle squads that keep others from them,
   rockets beside the hill, and tanks that strike once the enemy has shown himself.
 - ``steady``: a heavy and two medium tanks that take the hill together and hold it from behind
-  its crest, with AT rifles and rockets on both sides of them.
+  its crest, with AT rifles and rockets beside it, where the ground is low.
 - ``raider``: a car that goes round the enemy, rocket squads in ambush by the hill, and tanks
   that wait under cover for what those find.
 - ``combined``: rifle squads that go through cover for the enemy's guns and rocket squads
@@ -268,6 +268,7 @@ class _Staff:
         men = {uid: e for uid, e in self.foes.items() if e["hull"] == "squad"}
         self.foes = {uid: e for uid, e in self.foes.items() if uid not in men}
         self.men = men
+        self.armour = list(self.tanks)      # those that ``against`` sends at squads too: they are not lost
         self.sweep = self.against(men) if men or "stopped" in view.hill else []
 
     def against(self, men: dict) -> list[dict]:
@@ -398,7 +399,7 @@ def _strike_from_two_sides(staff: _Staff) -> list[dict]:
              or (e["pos"][0] - hill["x"]) * staff.ahead < 0}
     if held and not close:
         staff.plan = "Throw them off the hill."
-        return staff.sit(tanks) + staff.sit(raiders) + watch + staff.withdraw()
+        return staff.sit(tanks + raiders) + watch + staff.withdraw()
     if close and beat > 0:
         prey = _loneliest(tanks, close)
         staff.plan = f"All on {prey}, from two sides."
@@ -459,7 +460,7 @@ def _combined(staff: _Staff, waits: bool, ambush: bool = False) -> list[dict]:
     army = not guns and len([e for e in view.known.values() if e["hull"] not in ("mount", "squad")]) > 2
     orders = _rifles(staff, squads, guns, others, len(squads) if army else 1 if held else 0) + staff.withdraw()
     if hunters:
-        orders += _rockets(staff, hunters, guns)
+        orders += _rockets(staff, hunters, guns, not staff.tanks)
     busy = [uid for uid in guns if any(
         s.mind.get("aim", {}).get("at") == uid and view.t - s.fired_at < 5 for s in squads)]
     if ambush and not staff.tanks and not guns and all(s.rockets == 0 and "flash" in s.mind for s in hunters):
@@ -581,15 +582,15 @@ def _likely(view: View) -> list[list[float]]:
     return spots or [[front, hill["y"]]]
 
 
-def _rockets(staff: _Staff, squads: list[Squad], guns: dict) -> list[dict]:
+def _rockets(staff: _Staff, squads: list[Squad], guns: dict, alone: bool) -> list[dict]:
     """They lie in ambush, one on each side of the hill, and go only for a machine that
     stands near by: whoever runs after one that drives is shot down in the open. When the
-    tanks are lost, or it is late, they go for any that is known, and for another one after
+    tanks are lost (``alone``), or it is late, they go for any that is known, and for another one after
     a while if they have not got at it. Those without rockets still stop the enemy's clock."""
     if not squads:
         return []
     view, orders, left = staff.view, [], _ambushes(staff.view)
-    late = not staff.tanks or _beat(view) > 5
+    late = alone or _beat(view) > 5
     for s in sorted(squads, key=lambda s: s.id):
         x, y = s.at()
         spot = min(left, key=lambda p: length2(p[0] - x, p[1] - y) - (60 if s.order.get("to") == p else 0))
@@ -684,7 +685,7 @@ def _last_men(staff: _Staff) -> list[dict] | None:
     late, when his tanks have not come for the hill, for the men who are with those."""
     view = staff.view
     squads = [s for s in view.squads if s.status == FIGHTING]
-    if staff.tanks or not squads:
+    if staff.armour or not squads:
         return None
     foes = {uid: e for uid, e in view.known.items() if e["status"] == FIGHTING}
     tanks = {uid: e for uid, e in foes.items() if e["hull"] not in ("mount", "squad")}
@@ -790,8 +791,7 @@ def _hunter(staff: _Staff) -> list[dict]:
 def _steady(staff: _Staff) -> list[dict]:
     """The tanks take the hill, stay behind its crest and let them come. Rockets lie beside it, and AT
     rifles look after the side where cars come round."""
-    men = _beaters(staff, _with(staff, RIFLES)) + _rockets(staff, _with(staff, ROCKETS), _guns(staff)) \
-        + _at_rifles(staff, _with(staff, AT_RIFLES))
+    men = _rockets(staff, _with(staff, ROCKETS), _guns(staff), not staff.armour) + _at_rifles(staff, _with(staff, AT_RIFLES))
     waiting = _form_up(staff, [(-90, 30 * (i - 1)) for i in range(3)])
     if waiting is not None:
         staff.plan = "The men go ahead; the tanks close up behind the hill."
@@ -819,7 +819,7 @@ def _at_rifles(staff: _Staff, squads: list[Squad]) -> list[dict]:
 
 
 def _raider(staff: _Staff) -> list[dict]:
-    return _strike_from_two_sides(staff) + _rockets(staff, _with(staff, ROCKETS), _guns(staff)) + _at_rifles(staff, _with(staff, AT_RIFLES))
+    return _strike_from_two_sides(staff) + _rockets(staff, _with(staff, ROCKETS), _guns(staff), not staff.armour)
 
 
 def _guards(staff: _Staff, squads: list[Squad]) -> list[dict]:
@@ -844,5 +844,5 @@ def _guards(staff: _Staff, squads: list[Squad]) -> list[dict]:
 
 def _ambusher(staff: _Staff) -> list[dict]:
     """Rockets lie beside the hill, the others about the guns."""
-    guards, orders = _stopper(staff, _with(staff, RIFLES) + _with(staff, AT_RIFLES))
-    return _strikers(staff) + orders + _guards(staff, guards) + _rockets(staff, _with(staff, ROCKETS), _guns(staff))
+    guards, orders = _stopper(staff, _with(staff, RIFLES))
+    return _strikers(staff) + orders + _guards(staff, guards) + _rockets(staff, _with(staff, ROCKETS), _guns(staff), not staff.armour)

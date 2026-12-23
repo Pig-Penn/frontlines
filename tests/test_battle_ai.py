@@ -877,7 +877,7 @@ def test_a_batch_of_battles(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit, match="raider"):
         play.main()
     monkeypatch.setattr(sys, "argv", [*argv[:5], "hunter,combined", *argv[6:]])
-    with pytest.raises(SystemExit, match="brings infantry"):
+    with pytest.raises(SystemExit, match="three tanks without infantry"):
         play.main()
 
 

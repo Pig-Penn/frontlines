@@ -110,7 +110,7 @@ side sees, and H shows the whole field.
 |---|---|
 | `scripted:hunter` | Riflemen beat the ground, then its tanks go round the hill together and hunt |
 | `scripted:ambusher` | Waits under cover with fixed guns, guarded by riflemen |
-| `scripted:steady` | Takes the hill and holds it, with anti-tank squads on both sides |
+| `scripted:steady` | Takes the hill and holds it, with anti-tank squads beside it |
 | `scripted:raider` | Rocket squads lie in wait, a car goes round, and tanks strike what they find |
 | `scripted:combined` | Tanks and squads of infantry together |
 

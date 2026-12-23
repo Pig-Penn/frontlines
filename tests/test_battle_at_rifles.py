@@ -140,7 +140,7 @@ def test_it_seldom_breaks_a_track_and_a_tyre_like_a_shell():
             strike(world, "left", box, seed=seed)
             count += world.machines["b1"].parts[box] == "out"
         broken[box] = count / 150 / world.spec(world.machines["b1"]).tracks["break"]
-    assert broken["track_l"] == pytest.approx(RIFLE["tracks"], abs=0.2) and broken["wheel_l1"] > 0.85
+    assert broken["track_l"] == pytest.approx(RIFLE["tracks"], abs=0.1) and broken["wheel_l1"] > 0.85
 
 
 # -- what they shoot at -----------------------------------------------------------------------

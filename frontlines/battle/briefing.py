@@ -585,7 +585,7 @@ def _leading_squads(catalog: dict) -> list[str]:
                      f"{COVER_M:.0f} m of it, best while a tank of yours keeps it busy: without cover that cost 14 squads for 1 tank in tests.")
     if "at_rifles" in heavy:
         lines.append(f"- Squads with AT rifles: move to a wood or house with a wide view of the enemy's way, and wait there. They fire by themselves, from "
-                     f"up to {heavy['at_rifles']['reach']:g} m, at {'cars, ' if _cars(catalog) else ''}thin sides and rears, and tracks. They do "
+                     f"up to {heavy['at_rifles']['reach']:g} m, at {'cars, ' if _cars(catalog) else ''}thin sides and rears. They do "
                      "nothing to a thick front.")
     lines.append(f"- A squad in the open within {arms['turret_mg']['good']:g} m of an enemy tank is lost in half a minute. Pinned down it "
                  "cannot move. Keep squads in woods, and send them ahead of the tanks, not alone against tanks.")
