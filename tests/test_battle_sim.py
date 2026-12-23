@@ -61,7 +61,7 @@ class Battle:
 
     def __init__(self, seed, a, b):
         self.arena = generate_arena(seed)
-        self.commanders = {"a": ScriptedCommander(a), "b": ScriptedCommander(b)}
+        self.commanders = {"a": ScriptedCommander(a, infantry=False), "b": ScriptedCommander(b, infantry=False)}
         self.forces = {side: check_force(CATALOG, self.arena, side,
                                          self.commanders[side].build(CATALOG, self.arena, side)) for side in SIDES}
         self.seed = seed

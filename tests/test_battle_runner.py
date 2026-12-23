@@ -14,6 +14,7 @@ import pytest
 
 from frontlines.battle import parts, runner
 from frontlines.battle.arena import generate_arena
+from frontlines.battle.commanders import ScriptedCommander
 from frontlines.battle.model import (FIGHTING, SIDES, TICKS_PER_S, Machine, RoundResult, View,
                                      World)
 from frontlines.model import rng_for
@@ -292,9 +293,10 @@ def test_a_real_battle(tmp_path):
 def test_the_same_on_every_machine(tmp_path, styles, fingerprint):
     """The fingerprint of a whole battle. CI plays it on Windows and Linux and on
     two versions of Python. A change to the rules or to battle.json changes it:
-    then put the new one here. If only one platform disagrees, that is a bug."""
+    then put the new one here. The four older commanders play without infantry. If only one platform disagrees, that is a bug."""
     specs = {side: {"kind": "scripted", "strategy": style} for side, style in zip("ab", styles)}
-    manifest = runner.run_battle(tmp_path, "x", 42, specs)
+    commanders = {side: ScriptedCommander(style, infantry=False) for side, style in zip("ab", styles)}
+    manifest = runner.play_battle(runner.create_battle(tmp_path, "x", 42, specs, commanders), commanders)
     run, digest = tmp_path / "x", hashlib.sha256()
     for path in ["arena.json", "forces.json"] + [f"rounds/round_{n + 1:04d}.json"
                                                  for n in range(manifest["latest_turn"])]:

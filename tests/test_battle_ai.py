@@ -68,7 +68,7 @@ def commander(*answers, kind="ollama", side="a", cost=0.0):
 def battle():
     """A scripted battle, with the world and the file of each round as the runner
     has them: ``[(world, last), ...]``."""
-    made = {"a": ScriptedCommander("ambusher"), "b": ScriptedCommander("steady")}
+    made = {"a": ScriptedCommander("ambusher", infantry=False), "b": ScriptedCommander("steady", infantry=False)}
     forces = {s: check_force(CATALOG, ARENA, s, made[s].build(CATALOG, ARENA, s)) for s in SIDES}
     world = sim.new_world(CATALOG, ARENA, forces, 3)
     seen, last = [(copy.deepcopy(world), None)], None
@@ -375,8 +375,8 @@ RIFLES, ROCKETS = ({"name": name, "hull": "squad", "weapon": name.lower()} for n
 
 
 def played(catalog, a, b, rounds, seed=3):
-    """Two scripted commanders: the world and the last round's file before every round."""
-    arena, made = generate_arena(seed), {"a": ScriptedCommander(a), "b": ScriptedCommander(b)}
+    """Two scripted commanders, only ``combined`` with infantry: the world and the last round's file before every round."""
+    arena, made = generate_arena(seed), {"a": ScriptedCommander(a, infantry=False), "b": ScriptedCommander(b, infantry=False)}
     forces = {s: check_force(catalog, arena, s, made[s].build(catalog, arena, s)) for s in SIDES}
     world, last = sim.new_world(catalog, arena, forces, seed), None
     while world.outcome is None and world.round < rounds:

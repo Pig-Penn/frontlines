@@ -5,21 +5,22 @@ import json
 
 import pytest
 
-from frontlines.battle import orders, sim
+from frontlines.battle import orders, runner, sim
 from frontlines.battle.arena import generate_arena
 from frontlines.battle.commanders import DESIGNS, STYLES, ScriptedCommander
 from frontlines.battle.maths import length2
 from frontlines.battle.model import ABANDONED, SIDES
-from frontlines.battle.parts import check_force, load_catalog
+from frontlines.battle.parts import check_force, load_catalog, without_squads
 from frontlines.battle.sight import clear_line
 
 CATALOG = load_catalog()
 
 
-def start(seed, a, b):
+def start(seed, a, b, infantry=False):
+    """Without ``infantry`` the four older commanders bring what they had before they got squads."""
     arena, names = generate_arena(seed), {"a": a, "b": b}
     return sim.new_world(CATALOG, arena, {
-        side: check_force(CATALOG, arena, side, ScriptedCommander(names[side]).build(CATALOG, arena, side))
+        side: check_force(CATALOG, arena, side, ScriptedCommander(names[side], infantry).build(CATALOG, arena, side))
         for side in SIDES}, seed)
 
 
@@ -37,13 +38,14 @@ def test_names():
         ScriptedCommander("napoleon")
 
 
+@pytest.mark.parametrize("infantry", (True, False))
 @pytest.mark.parametrize("style", STYLES)
-def test_builds_are_accepted_whole(style):
+def test_builds_are_accepted_whole(style, infantry):
     for seed in range(1, 9):
         arena = generate_arena(seed)
         for side in SIDES:
-            build = ScriptedCommander(style).build(CATALOG, arena, side)
-            assert build == ScriptedCommander(style).build(CATALOG, arena, side)
+            build = ScriptedCommander(style, infantry).build(CATALOG, arena, side)
+            assert build == ScriptedCommander(style, infantry).build(CATALOG, arena, side)
             json.dumps(build, allow_nan=False)
             force = check_force(CATALOG, arena, side, copy.deepcopy(build))
             assert not force.rejections and len(force.machines) + len(force.squads) == len(build["force"])
@@ -52,6 +54,61 @@ def test_builds_are_accepted_whole(style):
             assert 0.85 * CATALOG["budget"] <= sum(cost) <= CATALOG["budget"]
             low, high = arena.zones[side]
             assert all(low <= m["x"] <= high for m in force.machines)
+            weapons = sorted(force.squad_specs[s["design"]].weapon for s in force.squads)
+            assert weapons == (BROUGHT[style] if infantry or style == "combined" else [])
+
+
+BROUGHT = {"hunter": ["rifles", "rifles"], "ambusher": ["rifles", "rifles", "rockets"], "steady": ["at_rifles", "rockets"],
+           "raider": ["rockets", "rockets"], "combined": ["rifles", "rifles", "rockets", "rockets"]}
+
+
+@pytest.mark.parametrize("style", STYLES[:4])
+def test_no_infantry_on_offer_means_the_old_force(style):
+    arena = generate_arena(4)
+    assert ScriptedCommander(style).build(without_squads(CATALOG), arena, "a") \
+        == ScriptedCommander(style, infantry=False).build(CATALOG, arena, "a")
+
+
+def test_an_old_battle_goes_on_as_it_was_begun(tmp_path):
+    """A run names only the strategy: who takes it up again brings today's commanders, and they lead what is there."""
+    specs = {"a": {"kind": "scripted", "strategy": "hunter"}, "b": {"kind": "scripted", "strategy": "raider"}}
+
+    def old():
+        return {side: ScriptedCommander(spec["strategy"], infantry=False) for side, spec in specs.items()}
+
+    class Stop(Exception):
+        pass
+
+    def stop(data):
+        raise Stop
+    whole, cut = (runner.create_battle(tmp_path, name, 6, specs, old(), rounds=4) for name in ("whole", "cut"))
+    runner.play_battle(whole, old())
+    with pytest.raises(Stop):
+        runner.play_battle(cut, old(), stop)
+    runner.play_battle(cut, runner.make_commanders(specs))
+    rounds = sorted(p.name for p in (whole / "rounds").iterdir())
+    assert len(rounds) > 1
+    assert all((whole / "rounds" / name).read_bytes() == (cut / "rounds" / name).read_bytes() for name in rounds)
+
+
+@pytest.mark.parametrize("a, b, seed", [("hunter", "ambusher", 3), ("raider", "steady", 4)])
+def test_the_four_play_whole_battles_with_infantry(a, b, seed):
+    """No order is refused, nobody gets two, and a commander that is made anew each round gives the same ones."""
+    world, names = start(seed, a, b, infantry=True), {"a": a, "b": b}
+    kept = {side: ScriptedCommander(names[side]) for side in SIDES}
+    while world.outcome is None:
+        given = {}
+        for side in SIDES:
+            view = sim.view_of(world, side)
+            before = copy.deepcopy(view)
+            said = kept[side].command(view)
+            assert view == before and said == ScriptedCommander(names[side]).command(before)
+            units = [uid for order in said["orders"] for uid in order["units"]]
+            assert len(units) == len(set(units))
+            given[side], bad = orders.check_orders(world, side, said)
+            assert not bad
+        sim.play_round(world, given)
+    assert world.round > 2
 
 
 def test_the_styles_differ():

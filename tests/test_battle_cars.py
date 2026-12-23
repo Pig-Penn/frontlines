@@ -521,7 +521,7 @@ def test_a_scout_that_is_shot_at_backs_out_of_sight():
 def test_a_battle_with_cars_goes_on_from_its_state():
     """Played straight through or taken back from JSON every round: the same bits."""
     arena, results = generate_arena(9), []
-    commander = {"a": ScriptedCommander("raider"), "b": ScriptedCommander("raider")}
+    commander = {"a": ScriptedCommander("raider", infantry=False), "b": ScriptedCommander("raider", infantry=False)}
     for again in (False, True):
         forces = {s: parts.check_force(CATALOG, arena, s, commander[s].build(CATALOG, arena, s)) for s in SIDES}
         world, out = sim.new_world(CATALOG, arena, forces, 9), []

@@ -19,7 +19,7 @@ ARENA = generate_arena(3)
 @pytest.fixture
 def world():
     """a: four guns and three tanks; b: tanks, of which a knows b1 and a wreck b2."""
-    build = {"a": ScriptedCommander("ambusher"), "b": ScriptedCommander("steady")}
+    build = {"a": ScriptedCommander("ambusher", infantry=False), "b": ScriptedCommander("steady", infantry=False)}
     world = sim.new_world(CATALOG, ARENA, {
         side: check_force(CATALOG, ARENA, side, build[side].build(CATALOG, ARENA, side)) for side in SIDES}, 3)
     for uid, status in (("b1", "fighting"), ("b2", ABANDONED)):

@@ -25,8 +25,10 @@ them are in the test suite. Five rules keep it so:
 3. Infantry draws from its own streams, `battle:foot` and `battle:fire`, and nothing
    about squads draws from the streams of the machines (`battle:crew`, `battle:damage`,
    `battle:burn`) unless a squad is there.
-4. The scripted `hunter`, `ambusher`, `steady` and `raider` keep their forces, and their
-   orders against an enemy without squads.
+4. The scripted `hunter`, `ambusher`, `steady` and `raider` have squads of their own since 2026-12-23
+   ([battle-commanders-plan.md](battle-commanders-plan.md)). `ScriptedCommander(name, infantry=False)` builds what
+   they had before, as does a catalog without squads. A commander without squads on the field gives the
+   orders it gave then, so an old run goes on as it was begun.
 5. A catalog without `squads` means no infantry: old battles load and go on, and a design
    with `"hull": "squad"` is refused.
 
@@ -137,7 +139,8 @@ The six of section 7.1, for squads as follows. `speed: careful` is a walk.
   closer, at most three times and to no less than 25 m; only then does it go in among the trees. Scouts treat squads that notice them like other enemies.
 - **Scripted commanders.** `combined` brings three tanks, two rifle squads and two rocket squads: the rifles go for the guns, the
   rockets lie in ambush on both sides of the hill and go only for machines that stand near by, and the
-  tanks wait close behind the hill until the guns are busy or somebody is on it, or 90 s. The other four send tanks at squads on the hill or
+  tanks wait close behind the hill until the guns are busy or somebody is on it, or 90 s. What the squads of the other four are for is in
+  [battle-commanders-plan.md](battle-commanders-plan.md). All four send tanks at squads on the hill or
   near their guns, at most half of them while they know of machines, and one to search when an unseen squad
   stops their clock.
 

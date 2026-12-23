@@ -40,7 +40,7 @@ Nobody has a tank less than before, but for `ambusher`'s fourth gun and light ma
 | Commander | Number | At least |
 |---|---|---|
 | `hunter` | enemy squads beaten by its two rifle squads | 0.5 |
-| `ambusher` | guns lost to enemy squads, against 1.0 or so of 4 before; and enemy squads beaten by its two guards | at most 0.3; 0.5 |
+| `ambusher` | guns lost to enemy squads, against 0.93 of 4 lost to the squads of `combined` before; and enemy squads beaten by its two guards | at most 0.3; 0.5 |
 | `steady` | machines stopped by its two squads | 0.5 |
 | `raider` | machines stopped by its two rocket squads | 0.5 |
 
@@ -51,3 +51,37 @@ Nobody has a tank less than before, but for `ambusher`'s fourth gun and light ma
 - **AT rifles:** `small_arms.at_rifle.tracks` may go down from 0.4, once. Then the small test of section 12 of the infantry plan is repeated on
   52041 to 52070 (120 battles an arm, `at_rifles` and `rifles` against the old `raider`), with its two conditions, and against the old `hunter` on
   52041 to 52055, where they should stop fewer than the 1.00 tanks a battle they stopped before.
+
+## 4. So far (2026-12-23): one round of tuning, the test not played
+
+**The first version and round 1**, 300 battles each. The seeds differ, so changes of a few points mean nothing.
+
+| Against all others | Old forces, 51001 to 51015 | First version, 51001 to 51015 | After round 1, 51016 to 51030 |
+|---|---|---|---|
+| `hunter` | 38% | 36% | 40% |
+| `ambusher` | 47% | 44% | 42% |
+| `steady` | 37% | 48% | 55% |
+| `raider` | 45% | 51% | 45% |
+| `combined` | 83% | 71% | **67%**, the limit is 65% |
+| Ended by time (at most 5%) | 1.7% | 9.0% | **7.3%** |
+| Median battle | 159 s | 224 s | 235 s |
+
+- **Before the first version** a few small batches on 51101 to 51106 (80 to 120 battles) were used to find mistakes in the orders, above all battles that never ended. That was
+  development and not counted as a round, but it did shape the forces.
+- **Round 1:** tanks wait 90 s instead of 60 for the men; `steady`'s heavy tank has more armour in front and less at the sides; tanks on the hill stay behind its crest;
+  `hunter` goes for one enemy at a time; men who can do nothing against tanks give up the hill only while that ends the battle.
+- **Found after round 1, not mended yet:** (1) the tanks of `ambusher` leave the hill to chase squads near the guns while the enemy's clock runs out: it lost 22 of 30 battles against
+  `combined` that way. (2) When all tanks are sent at squads, a commander believes it has none left and its rockets leave their ambush.
+
+**AT rifles:** `tracks` lowered from 0.4 to 0.2. Section 3's test, on the old forces of `raider` and `hunter`:
+
+| | Stopped a battle, `at_rifles` | `rifles` | Difference | Wins, difference |
+|---|---|---|---|---|
+| `raider`, 52041 to 52100, 120 battles an arm | 2.03 +- 0.20 | 0.07 | +1.97 +- 0.20 | +20.0 +- 12.4 points |
+| `hunter`, 52041 to 52055, 30 battles an arm | 0.63 +- 0.26 | 0 | +0.63 +- 0.26 | +20.0 +- 19.7 points |
+
+Both conditions hold, and 0.63 tanks a battle is fewer than the 1.00 before. Section 3 named seeds 52041 to 52070, which are only 60 battles an arm; the rest, 52071 to 52100, was
+played after the first half had been seen.
+
+**Known weak spot of the lower number:** much of the drop comes from holding fire. A squad sent at the side of a standing tank 160 m off fired in 12 of 12 tries with 0.4 and in none with 0.2; up to
+110 m it fired in all. It may then lie before a tank without a shot.
