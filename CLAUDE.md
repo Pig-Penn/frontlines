@@ -125,7 +125,8 @@ viewer/                browser viewer: plain ES modules, no build step, no packa
   battle/              the 3D battle viewer (docs/battle-contracts.md, section 9): replay.js (what a battle
                        looks like at any moment; imports nothing), data.js (loads and polls the files),
                        shapes.js, machines.js (cars, and every machine as shown), tanks.js, guns.js (field guns), squads.js
-                       (soldiers and their poses), men.js (dress, bodies, kit and weapons of all men), crew.js, field.js,
+                       (soldiers and their poses), men.js (dress, bodies, kit and weapons of all men), crew.js,
+                       weather.js (dirt, wear, soot and rust), wrecks.js (what a lost machine looks like), field.js,
                        effects.js, camera.js, panels.js, main.js
   vendor/              three.js 0.170.0, unmodified, with its licence
 tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py;
