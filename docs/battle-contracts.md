@@ -595,6 +595,24 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
   (`squads.js`) and clothes of their own (`men.js`): overalls and a padded helmet
   in tanks and cars, helmets and shirtsleeves at field guns, with the commander
   dressed a little differently.
+- **A lost machine shows what happened to it** (`wrecks.js`), as its state at the
+  time shown says. One whose `status` is `destroyed`, or whose turret is off, has
+  *blown up*: the ring open and black, plates torn. One that is `abandoned` is
+  *burnt out* once its fires have lasted about 30 seconds in all; else *knocked out*
+  if a machine part is `out` or the whole crew is lost: a sunken gun, flat tyres, a
+  field gun with a bent shield and a wheel off; else only *left*: whole, with its
+  hatches open. A burnt car comes down on to its rims (up to 0.3 m, looks only).
+  A look moves, drops or adds parts of the same meshes. Marks and
+  numbers go with the part they are on; only those over a thrown turret's ring go.
+- **A new machine is clean, and use shows.** Every machine starts a battle with fresh
+  paint. `Replay.use(id, t)` counts from the files, as numbers from 0 to 1, its `dirt`
+  (the way driven, from the frames), its `wear` (hits, bullets fired at it, near blasts,
+  and a little for its own shots) and the `powder` at its muzzle (its shots). A field gun
+  never drives, so it gets no dirt. `Machine3D.update` draws the numbers it is given,
+  however they were counted. The shader (`weather.js`) puts dirt on the running gear
+  first, then low on the hull and at the tail; wear on edges and hatches; bare metal
+  round the first eight marks. The `id` only says where dirt and chips sit. Soot starts at the engine, the hatches and the ring, spreads
+  with the seconds it has burned, and stays when a fire is put out.
 
 ### 9.3 Fog, and what the commanders said
 

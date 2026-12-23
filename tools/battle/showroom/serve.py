@@ -7,7 +7,8 @@ What is shown comes from the parts catalog, so a new hull, turret, gun, tyre or
 squad weapon appears without changing this tool. Pictures (PNG sheets) go to
 OUT_DIR, which must be outside the repository. In the page's address: ?save=1
 photographs, &only=NAME takes the sheets whose name contains NAME, &side=b
-draws them in blue.
+draws them in blue. The sheets `wrecks-*` have every hull by what happened to
+it, `used-*` machines of both sides new, half used and heavily used.
 """
 
 from __future__ import annotations

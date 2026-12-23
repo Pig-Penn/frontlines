@@ -10,11 +10,16 @@ import { crewGeometry, dressOf } from './crew.js';
 import { gunBarrel, mount, toMountPlate } from './guns.js';
 import { DARK, LINK, NOSE, PLATE, RUBBER, STEEL, WOOD, mantlet, openTurret, rollTracks, seatOf, tankHull, tankTracks, tankTurret, toTankPlate, turretCoax } from './tanks.js';
 import { noise, wheelLift } from './replay.js';
+import { HULL, SCARS, TURRET, WHEEL, grime, numberColor, trackColor, weatheredMaterial } from './weather.js';
+import { BURNT, burnAt, flatTyres, holeOf, lookAt, wreckOf } from './wrecks.js';
 
 const LOCK = 0.7;              // radians: the most a front wheel is drawn turned (as in replay.js)
 const TRAVEL = 0.17;           // metres a wheel is drawn to move, at most, either way from where it rests
 const LOWER = 0.8, LOWER_REAR = 0.5;   // a car's lower nose and tail: metres in for each metre down
-const SOOT = new THREE.Color('#15120f');
+const OPEN_S = 0.45, DROOP_S = 1.2;      // seconds: until the hatches of a lost machine are open, and until its gun has sunk
+const NEW = { dirt: 0, wear: 0, powder: 0 }, ORIGIN = [0, 0, 0];
+const FLAT = 0.16;                       // how much lower a wheel is on a flat tyre, as a share of its radius
+const lying = new THREE.Quaternion();
 
 /** Army paint with the side's colour in it. */
 export function paintOf(color) {
@@ -24,21 +29,23 @@ export function paintOf(color) {
 }
 
 const tyreKinds = new Map();
-/** A car's wheel: radius 1, width 1, turning about y. A run-flat has a heavier wall and a smaller rim. */
-function tyreGeometry(runflat, paint) {
-  const key = `${runflat}${paint.getHexString()}`;
+/** A car's wheel: radius 1, width 1, turning about y. A run-flat has a heavier wall and a smaller rim.
+ * `bare`: the rubber has burned away, down to the rim and the wires that were in it. */
+function tyreGeometry(runflat, paint, bare = false) {
+  const key = `${runflat}${paint.getHexString()}${bare}`;
   if (tyreKinds.has(key)) return tyreKinds.get(key);
   const kit = new Kit(), rim = runflat ? 0.5 : 0.6, dull = paint.clone().multiplyScalar(0.9);
   const disc = (r, w, color, n = 16) => kit.add(new THREE.CylinderGeometry(r, r, w, n), color);
   const wall = [[rim, -0.4], [rim + 0.08, -0.5], [0.84, -0.5], [0.93, -0.42], [0.93, 0.42], [0.84, 0.5], [rim + 0.08, 0.5], [rim, 0.4]];
-  kit.add(new THREE.LatheGeometry(wall.map(([r, y]) => new THREE.Vector2(r, y)), 20), RUBBER);
-  for (let i = 0; i < 18; i++) {                                        // tread blocks, two staggered rows
+  if (bare) for (const [r, y, turn] of [[rim + 0.05, 0.3, 0.1], [rim + 0.09, 0, -0.12], [rim + 0.05, -0.3, 0.05]]) kit.add(new THREE.TorusGeometry(r, 0.025, 4, 18).rotateX(Math.PI / 2 + turn), '#5a4334', at(0, y, 0));
+  else kit.add(new THREE.LatheGeometry(wall.map(([r, y]) => new THREE.Vector2(r, y)), 20), RUBBER);
+  for (let i = 0; i < 18 && !bare; i++) {                                        // tread blocks, two staggered rows
     for (const row of [1, -1]) {
       const a = (i + (row > 0 ? 0.5 : 0)) * Math.PI / 9;
       kit.box(0.08, 0.4, 0.2, '#201f1d', at(0.955 * Math.cos(a), row * 0.22, 0.955 * Math.sin(a), 0, -a, 0));
     }
   }
-  if (runflat) for (const y of [0.49, -0.49]) kit.add(new THREE.TorusGeometry(0.76, 0.055, 5, 20).rotateX(Math.PI / 2), '#1b1a19', at(0, y, 0));
+  if (runflat && !bare) for (const y of [0.49, -0.49]) kit.add(new THREE.TorusGeometry(0.76, 0.055, 5, 20).rotateX(Math.PI / 2), '#1b1a19', at(0, y, 0));
   disc(rim + 0.01, 0.62, '#3c3d37');
   for (const y of [0.34, -0.34]) kit.add(new THREE.TorusGeometry(rim - 0.05, 0.06, 5, 20).rotateX(Math.PI / 2), dull, at(0, y, 0));
   disc(rim * 0.62, 0.72, dull); disc(0.2, 0.96, paint, 10); disc(0.09, 1.08, STEEL, 6);
@@ -46,7 +53,7 @@ function tyreGeometry(runflat, paint) {
     const a = i * Math.PI / 3, r = rim * 0.46;
     kit.add(new THREE.CylinderGeometry(0.05, 0.05, 0.8, 5), DARK, at(r * Math.cos(a), 0, r * Math.sin(a)));
   }
-  const g = kit.geometry();
+  const g = kit.geometry(WHEEL);
   tyreKinds.set(key, g);
   return g;
 }
@@ -94,8 +101,11 @@ export class Machine3D {
     Object.assign(this, { unit, spec: unit.spec, side: color, paint: paintOf(color), land });
     this.root = new THREE.Group();
     this.turret = new THREE.Group(); this.gun = new THREE.Group(); this.barrel = new THREE.Group();
-    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.18 });
-    this.tinted = [this.material];         // everything soot darkens
+    this.grime = grime();                  // mud, wear and soot, as numbers the paint reads (weather.js)
+    this.material = weatheredMaterial(this.grime);
+    this.numbers = []; this.links = [];    // the materials with pictures of their own: numbers and tracks
+    this.looks = new Map(); this.look = 'whole'; this.wreck = null;      // see wrecks.js
+    this.riders = [];                      // marks and numbers on a part that a wreck may have elsewhere
     this.marks = [];                       // one per hit, shown from its time on
     this.crew = new Map();                 // seat -> figure, on an open mount
     const { hull, turret } = this.spec;
@@ -120,11 +130,26 @@ export class Machine3D {
     this.handle.position.set(0, 0, 0.6);
     this.handle.userData.unit = unit.id;
     this.root.add(this.handle);
-    this.soot = -1;
+    wreckOf(this, 'whole');
+    this._weather();
   }
 
-  _mesh(kit, parent) {
-    const m = new THREE.Mesh(kit.geometry(), this.material);
+  /** What stays the same about the dirt on this machine: where its ground and its openings are, and what sets it apart from its like. */
+  _weather() {
+    const u = this.grime, { hull } = this.spec, id = String(this.unit.id), n = (id.charCodeAt(0) || 0) * 53 + (parseInt(id.slice(1), 10) || 0);
+    u.uSeed.value = noise(n, 1) * 50;
+    u.uMuzzle.value = new THREE.Box3().setFromObject(this.barrel).max.x - this.barrel.getWorldPosition(new THREE.Vector3()).x + this.turretHalf[0];
+    u.uFloor.value = this.car ? this.shape.floor : hull.fixed ? -this.half[2] : hull.hull_up - this.half[2] - hull.clearance;
+    u.uLong.value = this.half[0];
+    u.uTurret.value.set(...this.turretAt); u.uGun.value.set(this.turretHalf[0], 0, 0);
+    const open = u.uOpen.value, [x, y, z, size] = this.vent;
+    this.vents.forEach((v, i) => open[i].set(...v));
+    u.uLid.value.set(x + this.turretAt[0], y, z + this.turretAt[2], size);
+    this.ringOpen = open[open.length - 1].set(this.spec.turret.x, 0, this.turretAt[2] - this.turretHalf[2], 0);        // shut until the turret is off
+  }
+
+  _mesh(kit, parent, group = parent === this.root ? HULL : TURRET) {
+    const m = new THREE.Mesh(kit.geometry(group, group === HULL ? 1 : 0.7), this.material);
     m.castShadow = m.receiveShadow = true;
     parent.add(m);
     return m;
@@ -170,7 +195,8 @@ export class Machine3D {
     const lower = [ring(low), ring(line, tub)];
     if (sill > line + 0.01) lower.push(ring(sill, tub));
     kit.add(loft(lower), this._shade(0.9));
-    kit.add(loft([ring(sill, W), ring(top)]), this.paint);
+    kit.part('body').add(loft([ring(sill, W), ring(top)]), this.paint).part();
+    this.roof = { outline: ring(top).map(([x, y]) => [x, y]), z: top, floor: low + 0.12, edge: wide(top), from: rearX(top) + back, to: frontX(top) - cut };
 
     // Welded plates, their outer faces on the lines the armour is drawn to.
     const face = (x, z, angle, t, length, width, color) => kit.box(t, width, length, color, at(x, 0, z, 0, -angle).multiply(at(-t / 2)));
@@ -197,20 +223,24 @@ export class Machine3D {
     const flat = r * 0.75, end = r + 0.2;
     for (const s of [1, -1]) {
       hubs.forEach((x, i) => {
+        kit.part('guard', { x, y: s * tub, z: fz, half: 0, side: s, end: 0 });
         const before = i > 0 && x - hubs[i - 1] < 2 * end + 0.1, after = i + 1 < hubs.length && hubs[i + 1] - x < 2 * end + 0.1;
-        strip(kit, x - flat, fz, x + flat, fz, s * fy, fw, this._shade(0.84));
+        kit.handled(() => strip(kit, x - flat, fz, x + flat, fz, s * fy, fw, this._shade(0.84)));
         if (before) strip(kit, hubs[i - 1] + flat, fz, x - flat, fz, s * fy, fw, this._shade(0.84));
         else strip(kit, x - end, fz - 0.2, x - flat, fz, s * fy, fw, this._shade(0.8));
         if (!after) strip(kit, x + flat, fz, x + end, fz - 0.2, s * fy, fw, this._shade(0.8));
       });
       const lx = frontX(sill) - cut * 0.3;
+      kit.part('lamp');
       kit.box(0.05, 0.05, 0.1, DARK, at(lx - 0.04, s * W * 0.87, sill + 0.04));
       kit.rod(0.07, 0.095, 0.13, this._shade(0.8), at(lx, s * W * 0.87, sill + 0.1), 10);
       kit.rod(0.075, 0.075, 0.015, '#d8d3b4', at(lx + 0.07, s * W * 0.87, sill + 0.1), 10);
+      kit.part();
       kit.box(0.16, 0.05, 0.09, STEEL, at(frontX(low + 0.1) + 0.02, s * tub * nose * 0.75, low + 0.1));      // towing hooks
       kit.box(0.14, 0.05, 0.09, STEEL, at(rearX(low + 0.12) - 0.02, s * tub * 0.6, low + 0.12));
     }
     const hind = hubs[0];
+    kit.part('cloth');
     for (let i = 0; i < 2; i++) {                                                     // petrol cans
       kit.box(0.17, 0.14, 0.3, i ? this._shade(0.75) : this._shade(0.9), at(hind - 0.1 + i * 0.21, -(W + 0.09), sill + 0.15));
       kit.box(0.09, 0.05, 0.04, DARK, at(hind - 0.1 + i * 0.21, -(W + 0.09), sill + 0.32));
@@ -218,6 +248,7 @@ export class Machine3D {
     if (small) kit.rod(0.035, 0.035, r * 1.9, WOOD, at(hind, W + 0.1, sill + 0.04), 6);                     // a pick
     else kit.rod(0.11, 0.11, r * 1.8, '#77704f', at(hind, W + 0.11, sill + 0.11), 8);                        // a rolled sheet
 
+    kit.part();
     // Between the first two axles: a locker on each side.
     this.lockers = [];
     let spare = null;
@@ -237,12 +268,16 @@ export class Machine3D {
     }
 
     // The roof: the turret's ring, the driver's hatch, the engine deck and its grille.
-    kit.post(TW * 0.88, TW * 0.84, 0.05, this._shade(0.82), at(turret.x, 0, top + 0.012), 18);
+    kit.part('ring').post(TW * 0.88, TW * 0.84, 0.05, this._shade(0.82), at(turret.x, 0, top + 0.012), 18).part();
+    this.vents = [];
     const room = frontX(top) - (turret.x + TL);
     if (room > 0.3) {
-      const hx = turret.x + TL + room * 0.48, size = Math.min(0.23, room * 0.4);
-      kit.post(size, size * 0.92, 0.045, this._shade(1.1), at(hx, wide(top) * 0.33, top + 0.022), 12);
-      kit.box(0.05, size * 1.2, 0.04, DARK, at(hx - size, wide(top) * 0.33, top + 0.035));
+      const hx = turret.x + TL + room * 0.48, size = Math.min(0.23, room * 0.4), hy = wide(top) * 0.33;
+      this.vents.push([hx, hy, top, 0.3]);
+      kit.part('lid', { hinge: [hx - size, hy, top + 0.03], hole: [hx, hy, top + 0.007, size * 0.9] });
+      kit.handled(() => kit.post(size, size * 0.92, 0.045, this._shade(1.1), at(hx, hy, top + 0.022), 12));
+      kit.box(0.05, size * 1.2, 0.04, DARK, at(hx - size, hy, top + 0.035));
+      kit.part();
       kit.box(0.14, 0.09, 0.07, this._shade(0.9), at(hx + size * 0.2, -wide(top) * 0.3, top + 0.035));          // a periscope
       kit.box(0.02, 0.07, 0.035, '#8fa3a3', at(hx + size * 0.2 + 0.075, -wide(top) * 0.3, top + 0.045));
     }
@@ -250,9 +285,12 @@ export class Machine3D {
     const high = 0.05 + power * 0.14, across = wide(top) * 1.45;
     kit.add(loft([[[d0, -across / 2, top], [d1, -across / 2, top], [d1, across / 2, top], [d0, across / 2, top]],
       [[d0 + 0.07, -across * 0.42, top + high], [d1 - 0.07, -across * 0.42, top + high], [d1 - 0.07, across * 0.42, top + high], [d0 + 0.07, across * 0.42, top + high]]]), this._shade(0.82));
+    this.vents.push([deck, 0, top + high, across * 0.5]);
+    kit.part('gear');
     const slats = Math.max(3, Math.floor((d1 - d0 - 0.2) / 0.14));
     for (let i = 0; i < slats; i++) kit.box(0.055, across * 0.66, 0.02, DARK, at(d0 + 0.13 + (d1 - d0 - 0.26) * i / (slats - 1), 0, top + high + 0.006));
     kit.box(d1 - d0 - 0.16, 0.035, 0.03, this._shade(1.1), at(deck, 0, top + high + 0.018));
+    kit.part();
     this.enginePlace = [deck, 0, top + 0.1];
 
     if (small) {       // two pipes under the tail, and the spare wheel on the plate above them
@@ -267,9 +305,9 @@ export class Machine3D {
       kit.rod(0.05, 0.05, 0.22, '#40332a', at(x - 0.1, -tub * 0.55, z), 8);
       spare = [rearX(line) - w / 2 - 0.02, 0, line + 0.1, r * 0.92, Math.PI / 2];
     }
-    this._mesh(kit, this.root);
+    this.body = this._mesh(kit, this.root);
     if (spare) {
-      const [x, y2, z, size, turn] = spare, m = new THREE.Mesh(tyreGeometry(this._runflat(), this.paint), this.material);
+      const [x, y2, z, size, turn] = spare, m = this.spare = new THREE.Mesh(tyreGeometry(this._runflat(), this.paint), this.material);
       m.position.set(x, y2, z); m.rotation.z = turn; m.scale.set(size, w, size);
       m.castShadow = m.receiveShadow = true;
       this.root.add(m);
@@ -283,11 +321,12 @@ export class Machine3D {
   /** The machine's number, on the left and then the right of a group. */
   _number(parent, size, ...places) {
     const mat = new THREE.MeshStandardMaterial({ map: numberTexture(this.unit.id.toUpperCase(), this.side), transparent: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2 });
-    this.tinted.push(mat);
-    places.forEach((place, i) => {
+    this.numbers.push(mat);
+    return places.map((place, i) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size / 2), mat);
       m.applyMatrix4(place.clone().multiply(i ? at(0, -0.03, 0, Math.PI / 2) : at(0, 0.03, 0, -Math.PI / 2, 0, Math.PI)));
       parent.add(m);
+      return m;
     });
   }
 
@@ -305,7 +344,8 @@ export class Machine3D {
     kit.add(new THREE.CylinderGeometry(0.035, 0.035, Math.hypot(0.24, span * 0.45), 6), '#55564e', at(0, span * 0.5, 0.12, lean));
     kit.add(new THREE.CylinderGeometry(r * 0.24, r * 0.24, w * 0.55, 10), '#4a4b44', at(0, span, 0));     // the drum
     kit.add(new THREE.CylinderGeometry(r * 0.09, r * 0.09, w * 0.9, 6), STEEL, at(0, span, 0));
-    const arm = kit.geometry(), tyre = tyreGeometry(this._runflat(), this.paint);
+    const arm = kit.geometry(WHEEL), tyre = tyreGeometry(this._runflat(), this.paint);
+    this.rims = [tyre, tyreGeometry(this._runflat(), this.paint, true)];
     axles.forEach((x, k) => {
       for (const side of [1, -1]) {
         const pivot = new THREE.Group(), mesh = new THREE.Mesh(tyre, this.material), link = new THREE.Mesh(arm, this.material);
@@ -400,7 +440,14 @@ export class Machine3D {
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
     m.visible = false;
     (onTurret ? this.turret : this.root).add(m);
-    this.marks.push({ t: hit.t, mesh: m });
+    this.marks.push({ t: hit.t, mesh: m, size: size * (onTurret ? -1 : 1) });
+    // What it is on, if a wreck may have that part elsewhere, or a hole there.
+    let part = null;
+    if (this.spec.hull.fixed) part = !onTurret ? 'block' : Math.abs(q[1]) > this.turretHalf[1] * 0.16 ? `shield${q[1] > 0 ? 1 : -1}` : null;
+    else if (!onTurret && hit.face === 'top' && Math.hypot(q[0] - this.spec.turret.x, q[1]) < holeOf(this) + size * 0.4) part = 'hole';
+    if (!part) return;
+    this.riders.push({ part, mesh: m });
+    if (this.wreck) this._ride(this.riders[this.riders.length - 1], this.wreck);
   }
 
   /** A machine the view does not draw is not in the scene at all (its turret may have been thrown out of it). */
@@ -409,19 +456,54 @@ export class Machine3D {
     this.root.visible = on; this.turret.visible = on;
   }
 
-  /** Show the machine at a time. `flown` places a turret that has been thrown off; `ducking` is a crew under small arms fire. */
-  update(t, pose, state, sinceShot, flown, ducking = false) {
+  /** Put a mark or a number where its part of the machine is now, or hide it with the part. */
+  _ride(rider, wreck) {
+    const { part, mesh } = rider;
+    rider.home ||= { at: mesh.position.clone(), turn: mesh.quaternion.clone() };
+    rider.lost = wreck.hidden.has(part);
+    mesh.position.copy(rider.home.at); mesh.quaternion.copy(rider.home.turn);
+    const move = wreck.moves[part];
+    if (move) { mesh.position.applyMatrix4(move); mesh.quaternion.premultiply(lying.setFromRotationMatrix(move)); }
+    mesh.visible = !rider.lost;
+  }
+
+  /** The machine as this look has it (wrecks.js): other shapes for the same meshes, and none more. */
+  _become(look) {
+    const wreck = this.wreck = wreckOf(this, look), bare = look === 'burnt' || look === 'blown' ? 1 : 0;
+    this.look = look;
+    this.body.geometry = wreck.body; this.top.geometry = wreck.top;
+    for (const rider of this.riders) this._ride(rider, wreck);
+    if (this.wheels) for (const w of this.wheels) w.mesh.geometry = bare ? w.bare : w.sound;
+    if (this.tyres) for (const tyre of this.tyres) tyre.mesh.geometry = this.rims[bare];
+    if (this.spare) this.spare.geometry = this.rims[bare];
+    if (this.hatch) this.hatch.visible = look !== 'blown';
+    this.ringOpen.w = look === 'blown' ? this.turretHalf[1] * 1.3 : 0;
+  }
+
+  /** Show the machine at a time. `flown` places a turret that has been thrown off; `ducking` is a crew under small arms fire;
+   * `use` is how dirty and worn it is, and how sooty its muzzle, each from 0 to 1 (Replay.use).
+   * All of it follows from these alone, so a moment looks the same whichever way one comes to it. */
+  update(t, pose, state, sinceShot, flown, ducking = false, use = NEW) {
+    const burn = burnAt(this.unit, state, t), gone = state.status === 'fighting' ? 0 : t - state.since;      // seconds it has been out of the fight
+    let look = lookAt(state, burn);
+    if (look !== 'blown' && gone < OPEN_S) look = 'whole';
+    if (look !== this.look) this._become(look);
     this.root.position.set(...pose.pos);
     this.root.quaternion.set(pose.rot[1], pose.rot[2], pose.rot[3], pose.rot[0]);
     if (flown) {
       if (this.turret.parent !== this.root.parent) this.root.parent.add(this.turret);
       this.turret.position.copy(flown.pos); this.turret.quaternion.copy(flown.rot);
     } else {
-      if (this.turret.parent !== this.root) { this.root.add(this.turret); this.turret.position.set(...this.turretAt); }
-      this.turret.rotation.set(0, 0, pose.turret);
+      if (this.turret.parent !== this.root) this.root.add(this.turret);
+      this.turret.position.set(...this.turretAt); this.turret.rotation.set(0, 0, pose.turret);
+      const lean = this.wreck && this.wreck.moves.lean;
+      if (lean) { this.turret.position.applyMatrix4(lean); this.turret.quaternion.premultiply(lying.setFromRotationMatrix(lean)); }
     }
-    const dead = state.parts.breech === 'out' || state.status !== 'fighting';
-    this.gun.rotation.y = dead ? Math.max(-pose.gun, 0.06) : -pose.gun;
+    // The gun of a machine that is out of the fight sinks on its mount, as low as it goes if it was knocked out.
+    const dead = state.parts.breech === 'out' || state.status !== 'fighting', low = -(this.spec.turret.elevation?.[0] ?? -0.1);
+    const held = dead ? Math.max(-pose.gun, 0.06) : -pose.gun, sunk = look === 'knocked' || look === 'burnt' ? Math.min(0.16, low) : 0.06;
+    const fall = Math.min(1, Math.max(0, gone - OPEN_S) / DROOP_S);
+    this.gun.rotation.y = held + Math.max(0, sunk - held) * fall * fall;
     const back = sinceShot < 0.06 ? sinceShot / 0.06 : Math.max(0, 1 - (sinceShot - 0.06) / 0.7);
     this.barrel.position.x = -back * back * Math.min(0.45, 0.12 + this.spec.gun.calibre / 220);
     const bent = state.parts.barrel === 'out' ? 0.05 : 0;
@@ -431,33 +513,55 @@ export class Machine3D {
         this.belts[i].visible = state.parts[part] !== 'out';
         this.belts[i].material.map.offset.y = (run / LINK) % 1;
       });
-      if (Math.abs(pose.left - this.rolled[0]) + Math.abs(pose.right - this.rolled[1]) > 0.002) rollTracks(this, pose.left, pose.right);
+      if (pose.left !== this.rolled[0] || pose.right !== this.rolled[1]) rollTracks(this, pose.left, pose.right);
     }
-    if (this.tyres) {
-      // Both front wheels point about one centre: the inner one turns more (curvature k = tan(steer) / wheelbase).
-      const k = Math.tan(pose.steer || 0) / this.wheelbase;
-      for (const tyre of this.tyres) {
-        const on = state.parts[tyre.part] !== 'out', { down, up, floor, hub } = this.shape;
-        // Each wheel goes down or up on its spring to the ground under it; a bare arm hangs.
-        const lift = !on ? -down : this.land ? wheelLift(this.land.ground, pose.pos, pose.rot, tyre.x, tyre.y, floor, down, up) : 0;
-        tyre.pivot.visible = on;
-        tyre.pivot.position.z = hub + lift;
-        tyre.link.rotation.x = tyre.side * Math.atan2(lift, tyre.span);
-        tyre.pivot.rotation.z = tyre.front ? Math.atan(k * this.wheelbase / (1 - k * tyre.y)) : 0;
-        tyre.mesh.rotation.y = (tyre.side > 0 ? pose.left : pose.right) / tyre.r;
-      }
-    }
-    if (this.hatch) this.hatch.rotation.y = state.status === 'abandoned' ? -1.9 : 0;
+    // With the rubber burnt away a car comes down on to its rims.
+    if (this.tyres) this._stand(pose, state.parts, look === 'blown' ? Math.min(1, gone / 0.6) : look === 'burnt' ? Math.min(1, (burn - BURNT) / 0.12) : 0);
+    if (this.hatch) this.hatch.rotation.y = state.status === 'fighting' ? 0 : -1.9 * Math.min(1, gone / OPEN_S);
     for (const [seat, m] of this.crew) this._man(m, seat, state, sinceShot, flown, ducking);
     for (const mark of this.marks) mark.mesh.visible = t >= mark.t;
-    // Soot: a blown-up wreck goes black in a few seconds, a fire blackens slowly.
-    let soot = state.fire === null ? 0 : Math.min(0.5, (t - state.fire) / 40);
-    if (state.status === 'abandoned') soot = Math.max(soot, 0.18);
-    if (state.status === 'destroyed') soot = 0.5 + 0.38 * Math.min(1, (t - state.since) / 4);
-    if (Math.abs(soot - this.soot) > 0.01 || (soot === 0 && this.soot !== 0)) {
-      this.soot = soot;
-      for (const m of this.tinted) m.color.set(1, 1, 1).lerp(SOOT, soot);
+    for (const rider of this.riders) if (rider.lost) rider.mesh.visible = false;
+    this._scars();
+    // Dirt and wear as they are given, soot and rust with the fire.
+    const u = this.grime, mud = use.dirt;
+    u.uMud.value = mud; u.uWear.value = use.wear; u.uPowder.value = use.powder; u.uBurn.value = burn;
+    u.uDull.value = look === 'whole' ? 0 : look === 'left' ? 0.25 : 0.75;
+    for (const m of this.links) trackColor(m.color, mud, burn);
+    for (const m of this.numbers) numberColor(m.color, mud, burn);
+  }
+
+  /** The paint is chipped round the marks that show, wherever a wreck has them. */
+  _scars() {
+    const scars = this.grime.uScar.value;
+    let n = 0;
+    for (const { mesh, size } of this.marks) {
+      if (!mesh.visible || n === SCARS) continue;
+      const { x, y, z } = mesh.position, [ax, ay, az] = size < 0 ? this.turretAt : ORIGIN;
+      scars[n++].set(x + ax, y + ay, z + az, size);
     }
+    for (; n < SCARS; n++) scars[n].set(0, 0, 0, 0);
+  }
+
+  /** The wheels of a car, on the ground under each; `settled` is how far a burnt one has come down on to its rims, from 0 to 1. */
+  _stand(pose, parts, settled) {
+    // Both front wheels point about one centre: the inner one turns more (curvature k = tan(steer) / wheelbase).
+    const k = Math.tan(pose.steer || 0) / this.wheelbase, { down, up, floor, hub } = this.shape, rim = this._runflat() ? 0.6 : 0.7;
+    const bare = this.look === 'burnt' || this.look === 'blown';
+    if (this.look === 'knocked' && this.flatIn !== parts) { this.flatIn = parts; this.flat = flatTyres(this, parts); }
+    const less = bare ? this.tyres[0].r * (1 - rim) : 0, sunk = settled * less;
+    this.root.translateZ(-sunk);
+    this.tyres.forEach((tyre, i) => {
+      const on = parts[tyre.part] !== 'out', soft = on && this.look === 'knocked' && this.flat[i];
+      // Each wheel goes down or up on its spring to the ground under it; a bare arm hangs. On its rim, or on a flat, a wheel hangs lower.
+      const lift = (!on ? -down : this.land ? wheelLift(this.land.ground, pose.pos, pose.rot, tyre.x, tyre.y, floor, down, up) : 0)
+        - (on && bare ? less - sunk : soft ? tyre.r * FLAT : 0);
+      tyre.pivot.visible = on;
+      tyre.pivot.position.z = hub + lift;
+      tyre.link.rotation.x = tyre.side * Math.atan2(lift, tyre.span);
+      tyre.pivot.rotation.z = tyre.front ? Math.atan(k * this.wheelbase / (1 - k * tyre.y)) : 0;
+      tyre.pivot.scale.set(1, soft ? 1.12 : 1, soft ? 1 - FLAT : 1);
+      tyre.mesh.rotation.y = (tyre.side > 0 ? pose.left : pose.right) / tyre.r;
+    });
   }
 
   /** One man of the crew as he is at this moment. */

@@ -44,6 +44,7 @@ class Battle {
     this.colors = { a: safeColor(this.replay.sides.a.nation.color, '#b5483a'), b: safeColor(this.replay.sides.b.nation.color, '#3a6ea5') };
     this.ground = new Ground(store.arena);
     this.poses = new Map();
+    this.use = {};
     this.loaded = 0;                     // frames the field and effects know of
     this.drawnRounds = -1;
   }
@@ -302,7 +303,7 @@ class Battle {
     for (const [id, m] of this.machines) {
       const pose = replay.pose(id, t, this.poses.get(id)), u = replay.units.get(id), shot = u.shots[lastAt(u.shots, t)];
       m.show(replay.drawn(this.view, id, t));
-      if (m.shown) m.update(t, pose, replay.condition(id, t), shot ? t - shot.t : 99, this.effects.flight(id, t), !!replay.ducking(id, t));
+      if (m.shown) m.update(t, pose, replay.condition(id, t), shot ? t - shot.t : 99, this.effects.flight(id, t), !!replay.ducking(id, t), replay.use(id, t, this.use));
     }
     this.squadView.update(t, this.view, camera.distance);
     if (camera.follow && !this._drawn(camera.follow)) camera.follow = null;       // out of sight: no following

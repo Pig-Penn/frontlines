@@ -339,7 +339,7 @@ export class Squads3D extends Rig {
       posture(to, pose, gun, aim, crawling, shoulder, own);
       if (pose === 0 && speed > 0.5) this._jog(to, gun, aim, speed, shoulder);
       if (blend < 1) {
-        posture(from, prev, gun, aim, 0, shoulder && prev === 2, own);
+        posture(from, prev, gun, aim, 0, prev === 2, own);          // one who knelt had his launcher up, whatever he does next
         for (let i = 0; i < SIZE; i++) P[i] = from[i] + (to[i] - from[i]) * blend;
       } else P.set(to);
     }

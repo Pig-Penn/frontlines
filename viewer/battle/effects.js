@@ -8,6 +8,7 @@ import { Kit, pixels, smooth } from './shapes.js';
 import { HEAVY, lastAt, noise, shotDelay } from './replay.js';
 import { RUN, crewGeometry, dressOf } from './crew.js';
 import { coaxAt } from './machines.js';
+import { weatheredMaterial } from './weather.js';
 
 const G = 9.81, WIND = [1.3, 0.5];
 const LONGEST = 12;                  // seconds the longest burst lasts
@@ -445,10 +446,10 @@ export class Effects {
 
   /** A wheel that came off, left lying on its side a little way off. */
   _lose(unit, e) {
-    const tyre = (this.machines.get(unit.id).tyres || []).find((w) => w.part === e.part);
+    const machine = this.machines.get(unit.id), tyre = (machine.tyres || []).find((w) => w.part === e.part);
     if (!tyre) return;
     const n = this.belts.length, [x, y] = this.replay.toWorld(unit.id, e.t, [tyre.pivot.position.x - (noise(n, 1) - 0.3) * 2.5, tyre.y * (1.5 + noise(n, 2) * 1.5), 0]);
-    const w = unit.spec.tracks.width, mesh = new THREE.Mesh(tyre.mesh.geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.2 }));
+    const w = unit.spec.tracks.width, mesh = new THREE.Mesh(machine.rims[0], weatheredMaterial({ ...machine.grime, uBurn: { value: 0 }, uDull: { value: 0 } }));
     mesh.scale.set(tyre.r, w, tyre.r);
     mesh.rotation.set(Math.PI / 2 + (noise(n, 3) - 0.5) * 0.2, 0, noise(n, 4) * 6.28);
     mesh.position.set(x, y, this.ground.height(x, y) + w / 2 + 0.03);

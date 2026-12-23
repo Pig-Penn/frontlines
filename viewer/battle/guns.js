@@ -7,6 +7,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at } from './shapes.js';
 import { round } from './crew.js';
+import { GUN } from './weather.js';
 import { DARK, PLATE, RUBBER, STEEL, WOOD, wheelShape } from './tanks.js';
 
 const BRIGHT = '#6e706a', SOOTY = '#0c0b0a', BRASS = '#b08a3c';
@@ -35,7 +36,7 @@ export function gunBarrel(m) {
   }
   kit.rod(c * 0.5, c * 0.5, 0.02, SOOTY, at(n + 0.005), 8);
   if (turret.open) breech(m, kit, c, hull.fixed);
-  m._mesh(kit, m.barrel);
+  m._mesh(kit, m.barrel, GUN);
 }
 
 function breech(m, kit, c, onMount) {
@@ -58,6 +59,8 @@ export function mount(m) {
   // What a hit on the carriage marks: its middle block.
   m.base = { x0: -0.46, x1: 0.46, y: 0.72, z0: -H + 0.18, z1: H };
   const { x0, x1, y, z0, z1 } = m.base;
+  m.heavy = heavy;
+  kit.part('block');
   kit.box(x1 - x0, 2 * y, z1 - z0, m._shade(0.8), at((x0 + x1) / 2, 0, (z0 + z1) / 2));
   for (const s of [1, -1]) {
     kit.box(0.5, 0.3, 0.025, m._shade(1.02), at(0.02, s * 0.52, z1 + 0.004));
@@ -66,12 +69,15 @@ export function mount(m) {
   if (heavy) platform(m, kit);
   else trails(m, kit);
   ammunition(m, kit);
+  kit.part();
   const bag = new THREE.Matrix4().makeScale(0.55, 1, 0.42);
   for (let i = 0; i < 18; i++) {                                                    // sandbags, two rows
     const k = i % 2, a = ((i >> 1) / 8 - 0.5) * 2.1 + k * 0.1;
-    kit.add(new THREE.SphereGeometry(0.34, 7, 5), k ? '#a08c62' : '#8f7c55', at(2.05 * Math.cos(a), 2.05 * Math.sin(a), -H + 0.14 + k * 0.22, 0, 0, a).multiply(bag));
+    kit.part('bag', { i, x: 2.05 * Math.cos(a), y: 2.05 * Math.sin(a) });
+    kit.cloth(() => kit.add(new THREE.SphereGeometry(0.34, 7, 5), k ? '#a08c62' : '#8f7c55', at(2.05 * Math.cos(a), 2.05 * Math.sin(a), -H + 0.14 + k * 0.22, 0, 0, a).multiply(bag)));
   }
-  m._mesh(kit, m.root);
+  m.vents = [[-0.6, 0.4, 0.3, 0.8]];
+  m.body = m._mesh(kit, m.root);
   works(m, heavy);
   cradle(m, heavy);
   m.enginePlace = [-0.6, 0.4, 0.3];
@@ -81,12 +87,14 @@ export function mount(m) {
 function trails(m, kit) {
   const [, W, H] = m.half, size = clamp((m.spec.gun.calibre - 20) / 55, 0, 1);
   const r = 0.33 + 0.13 * size, wide = 0.15 + 0.07 * size, thick = 0.11 + 0.08 * size, hub = -H + r;
+  m.hub = hub;
   kit.add(new THREE.CylinderGeometry(0.06 + 0.02 * size, 0.06 + 0.02 * size, 2 * W + 0.2, 8), STEEL, at(0.1, 0, hub));
   const shape = wheelShape('spoked', m._shade(1.2));
   for (const s of [1, -1]) {
-    kit.merge(shape, at(0.1, s * (W + 0.1), hub).multiply(new THREE.Matrix4().makeScale(r, wide, r)));
-    kit.add(new THREE.TorusGeometry(r * 0.96, r * 0.07, 5, 18).rotateX(Math.PI / 2), RUBBER, at(0.1, s * (W + 0.1), hub));
+    kit.part(`wheel${s}`).merge(shape, at(0.1, s * (W + 0.1), hub).multiply(new THREE.Matrix4().makeScale(r, wide, r)));
+    kit.part(`tyre${s}`).add(new THREE.TorusGeometry(r * 0.96, r * 0.07, 5, 18).rotateX(Math.PI / 2), RUBBER, at(0.1, s * (W + 0.1), hub));
     // The trail, from the carriage back to the spade.
+    kit.part('trail');
     const a = [-0.3, s * 0.55, -H + 0.3], b = [-2.0, s * 1.12, -H + 0.1];
     beam(kit, a, b, thick, thick * 1.25, m._shade(0.92));
     beam(kit, [a[0] - 0.05, a[1], a[2] + thick * 0.62], [b[0] + 0.5, b[1] - s * 0.17, b[2] + thick * 0.9], 0.05, 0.035, m._shade(1.1));
@@ -127,6 +135,7 @@ function ammunition(m, kit) {
   const [, , H] = m.half, c = m.spec.gun.calibre, one = new Kit(), x = -1.18, y = -0.4;
   const long = round(one, c, at()), shell = one.geometry();
   const thick = Math.max(0.022, c * 0.00062), step = thick * 2.7, wall = 0.2, across = Math.max(0.36, step * 3 + 0.08), deep = Math.max(0.3, step * 2 + 0.1);
+  kit.part('ammo');
   kit.box(deep, across, 0.04, WOOD, at(x, y, -H + 0.02));
   for (const e of [1, -1]) {
     kit.box(0.035, across, wall, WOOD, at(x + e * deep / 2, y, -H + wall / 2));
@@ -139,6 +148,7 @@ function ammunition(m, kit) {
       kit.merge(shell, at(x + (i - 0.5) * step, y + (j - 1) * step, -H + 0.04 + long * 0.52, 0, -Math.PI / 2, 0));
     }
   }
+  kit.part();
   for (const [px, py, turn] of [[-1.35, 0.05, 0.4], [-1.55, -0.15, 2.0], [-1.05, 0.22, 1.1]]) {
     kit.rod(thick, thick, long * 0.62, BRASS, at(px, py, -H + thick, 0, 0, turn), 8);
   }
@@ -172,7 +182,9 @@ function works(m, heavy) {
   top.rod(0.052, 0.052, 0.09, DARK, at(0.33, 0.44, 0.22), 8);
   top.box(0.13, 0.11, 0.12, DARK, at(0.6, 0.44, 0.21));
   // The shield.
+  m.shieldAt = face(0);
   for (const s of [1, -1]) {
+    top.part(`shield${s}`);
     top.box(thick, TW * 0.72, tall, m.paint, at(face(0), s * TW * 0.53, 0, 0, -lean));
     top.box(thick, TW * 0.4, tall * 0.85, m._shade(0.93), at(face(0) - 0.12, s * TW * 1.03, -0.03, 0, -lean, s * 0.7));
     // A rolled upper edge, rivets, and struts that hold it from behind.
@@ -185,17 +197,21 @@ function works(m, heavy) {
     top.box(thick, TW * 0.7, 0.2, m._shade(0.88), at(face(-TH) + 0.02, s * TW * 0.53, -TH - 0.1, 0, 0.12));
     for (const y of [0.3, 0.75]) top.rod(0.02, 0.02, 0.07, DARK, at(face(-TH) + 0.02, s * TW * y, -TH, 0, 0, Math.PI / 2), 6);       // hinges
   }
+  top.part();
   top.box(thick, TW * 0.4, tall * 0.3, m.paint, at(face(TH * 0.72), 0, TH * 0.72, 0, -lean));
+  top.part('shield-1');
   top.box(0.012, 0.2, 0.055, SOOTY, at(face(0.18) + thick / 2 + 0.001, -TW * 0.62, 0.18, 0, -lean));       // the loader's vision slit
   top.box(0.04, 0.24, 0.025, m._shade(1.2), at(face(0.23) + thick / 2 + 0.01, -TW * 0.62, 0.23, 0, -lean));
   if (heavy) {                              // a heavier gun has a shield built up with strips
     for (const s of [1, -1]) {
+      top.part(`shield${s}`);
       for (const y of [0.19, 0.87]) top.box(thick + 0.03, 0.05, tall * 0.96, m._shade(1.12), at(face(0), s * TW * y, 0, 0, -lean));
       top.box(thick + 0.025, TW * 0.68, 0.05, m._shade(1.12), at(face(0), s * TW * 0.53, 0, 0, -lean));
     }
   }
-  m._mesh(top, m.turret);
-  m._number(m.turret, 0.7, at(face(0.1) + thick + 0.012, -TW * 0.55, 0.12, 0, -lean, -Math.PI / 2));
+  m.vent = [0, 0, -0.5, 0.7];
+  m.top = m._mesh(top, m.turret);
+  m._number(m.turret, 0.7, at(face(0.1) + thick + 0.012, -TW * 0.55, 0.12, 0, -lean, -Math.PI / 2)).forEach((mesh) => m.riders.push({ part: 'shield-1', mesh }));
 }
 
 /** What rises with the barrel but does not run back with it: the cradle and the recoil gear. */
@@ -217,7 +233,7 @@ function cradle(m, heavy) {
   } else if (c >= 0.045) {
     tube(-0.55, 0.42, 0, r * 1.7 + 0.04 + c * 0.25, 0.03 + c * 0.35);
   }
-  m._mesh(kit, m.gun);
+  m._mesh(kit, m.gun, GUN);
 }
 
 /** Move a point on a mount's hit box on to what is drawn there: [x, y, z, lean, turn, the way the face points]. */

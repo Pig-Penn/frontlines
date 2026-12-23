@@ -9,6 +9,7 @@ import { P_AT, loadOf, manGeometry, posture, settle } from './viewer/battle/squa
 
 const asked = new URLSearchParams(location.search);
 const SIDE = asked.get('side') === 'b' ? '#3a6ea5' : '#b5483a';
+const COLORS = ['#b5483a', '#3a6ea5'];
 const flat = { height: () => 0 };
 
 // yaw: where the camera is, from the front; pitch: how high.
@@ -84,11 +85,13 @@ async function post(to, body) {
   if (!answer.ok) throw new Error(`${to}: ${answer.status}`);
 }
 
-function machine(spec, suspension, state = {}, ducking = false) {
-  const m = new Machine3D({ id: 'a1', side: 'a', spec, gauge: 1 }, SIDE, { ground: flat, suspension });
+function machine(spec, suspension, state = {}, ducking = false, { id = 'a1', color = SIDE, use = undefined, hits = [], flown = null } = {}) {
+  const m = new Machine3D({ id, side: id[0], spec, gauge: 1 }, color, { ground: flat, suspension });
   const h = spec.hull, z = h.fixed ? h.height / 2 : h.height / 2 - h.hull_up + h.clearance;
   const pose = { pos: [0, 0, z], rot: [1, 0, 0, 0], turret: 0, gun: 0, left: 0, right: 0, steer: 0 };
-  m.update(100, pose, { parts: {}, crew: {}, status: 'fighting', fire: null, since: 0, ...state }, 99, null, ducking);
+  for (const [box, face, x, y, z, result = 'through'] of hits) m.addMark({ box, face, result, t: 0 }, [x, y, z], 0);
+  if (flown) scene.add(m.root);
+  m.update(100, pose, { parts: {}, crew: {}, status: 'fighting', fire: null, since: 0, ...state }, 99, flown, ducking, use);
   return m;
 }
 
@@ -98,8 +101,8 @@ function standing(m, views) {
   return {
     picture: views,
     clear() {
-      scene.remove(m.root);
-      m.root.traverse((x) => { x.geometry?.dispose(); x.material?.map?.dispose(); x.material?.dispose(); });
+      scene.remove(m.root, m.turret);
+      for (const g of [m.root, m.turret]) g.traverse((x) => { x.geometry?.dispose(); x.material?.map?.dispose(); x.material?.dispose(); });
     },
   };
 }
@@ -117,6 +120,33 @@ function inState(spec, suspension, what) {
   if (what === 'crew hit') state.crew = Object.fromEntries(seats.map((s, i) => [s, ['lost', 'hurt', 'ok'][i % 3]]));
   if (what === 'abandoned' || what === 'destroyed') state.status = what;
   return machine(spec, suspension, state, what === 'ducking');
+}
+
+// What is left of a machine, by what happened to it: the state in the files that gives each look (viewer/battle/wrecks.js).
+const LOST = {
+  'in the fight': {}, left: { status: 'abandoned' }, 'knocked out': { status: 'abandoned', parts: { engine: 'out', breech: 'out' } },
+  'burnt out': { status: 'abandoned', fire: 0 }, 'blown up': { status: 'destroyed', turretOff: true },
+};
+
+function lost({ spec, color, id }, suspension, how) {
+  const { hull, turret } = spec, up = hull.hull_up, [L, W] = [hull.length / 2, hull.width / 2], state = LOST[how];
+  const z = up + hull.height / 2 + turret.height / 2, on = hull.fixed ? 0 : 1;
+  const hits = how === 'in the fight' || how === 'left' ? [] : [['hull', 'front', L, 0.3, up + 0.1], ['hull', 'left', 0.2, W, up + 0.25], ['turret', 'front', turret.x + turret.length / 2, -0.4 - 0.1 * on, z],
+    ['turret', 'left', turret.x - 0.1, turret.width / 2, z]].slice(0, hull.fixed ? 3 : 4);
+  // A turret thrown off lies on its roof beside the hull.
+  const flown = state.turretOff ? { pos: new THREE.Vector3(-0.6, W + 2.3, turret.height * 0.45), rot: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI, 0, 0.7)) } : null;
+  return machine(spec, suspension, state, false, { id, color, use: { dirt: hull.fixed ? 0 : 0.6, wear: hits.length ? 0.5 : 0.1, powder: 0.3 }, hits, flown });
+}
+
+// How far a machine is used, with the hits that go with it; a field gun does not drive, so it gets no dirt.
+const USED = { new: [0, 0, 0, 0], 'half used': [0.5, 0.4, 0.4, 2], 'heavily used': [1, 1, 1, 5] };
+
+function used({ spec, color, id }, suspension, how) {
+  const { hull, turret } = spec, up = hull.hull_up, [L, W] = [hull.length / 2, hull.width / 2], [dirt, wear, powder, n] = USED[how];
+  const z = up + hull.height / 2 + turret.height / 2, side = turret.width / 2;
+  const hits = [['hull', 'front', L, 0.45, up + 0.1, 'stopped'], ['turret', 'left', turret.x - 0.3, side, z, 'ricochet'], ['hull', 'left', -0.6, W, up + 0.25, 'stopped'],
+    ['turret', 'front', turret.x + turret.length / 2, -0.45, z, 'stopped'], ['hull', 'rear', -L, -0.4, up + 0.15, 'through']].slice(0, n);
+  return machine(spec, suspension, {}, false, { id, color, use: { dirt: hull.fixed ? 0 : dirt, wear, powder }, hits });
 }
 
 function figure(geometry) {
@@ -199,6 +229,19 @@ async function main() {
       clear: () => cell?.clear(),
     };
   });
+  // Wrecks: every hull, and a light and a heavy gun, by what happened to it; then new and used machines of both sides.
+  const guns = list.machines.filter((m) => m.spec.hull.fixed), some = [...shown.filter((m) => !m.spec.hull.fixed), guns[0], guns[guns.length - 1]];
+  const changing = (make, view, far) => (row) => {
+    let cell = null;
+    return { picture(what) { cell?.clear(); cell = standing(make(row, what), null); return shoot(view, { far: { [view]: far }, at: 0.8 }); }, clear: () => cell?.clear() };
+  };
+  for (const [name, view, far] of [['front', 'front', 12], ['back', 'back', 12], ['usual', 'usual', 60]]) {       // `usual` is about as small as in a battle
+    sheets += await sheet(`wrecks-${name}`, `Wrecks, ${name}`, Object.keys(LOST), some.map((m, i) => ({ ...m, id: `${'ab'[i % 2]}${i + 1}`, color: COLORS[i % 2] })), changing((row, how) => lost(row, list.suspension, how), view, far), ...(far > 20 ? [300, 200] : [480, 320]));
+  }
+  for (const [name, view, far] of [['front', 'front', 11], ['back', 'back', 11], ['usual', 'usual', 60]]) {
+    sheets += await sheet(`used-${name}`, `New and used, ${name}`, Object.keys(USED), some.flatMap((m, i) => [0, 1].map((k) => ({ ...m, id: `${'ab'[k]}${i * 2 + k + 1}`, color: COLORS[k] }))),
+      changing((row, how) => used(row, list.suspension, how), view, far), ...(far > 20 ? [300, 200] : [560, 370]));
+  }
   sheets += await sheet('crew', 'Gun and turret crews, and those who run', views, Object.entries(CREW_POSES).flatMap(([dress, poses]) => poses.map((pose) => ({ label: `${dress}, ${pose}`, dress, pose }))),
     (row) => figure(crewGeometry(SIDE, row.pose, row.dress)));
   sheets += await sheet('lineup', 'Riflemen beside the men of tanks and guns', ['front', 'back'], [{ label: 'red', color: '#b5483a' }, { label: 'blue', color: '#3a6ea5' }], lineup, 1100, 480);

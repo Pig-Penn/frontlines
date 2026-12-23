@@ -7,6 +7,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft, pixels, smooth } from './shapes.js';
 import { round } from './crew.js';
+import { GUN, WHEEL } from './weather.js';
 
 export const TRACK_HEIGHT = 0.8, LINK = 0.17;
 export const NOSE = 0.35;             // how far up the hull the sloped plates begin
@@ -80,14 +81,15 @@ function trackGeometry(length, width, style) {
 }
 
 const wheels = new Map();
-/** A wheel of a track: radius 1, width 1, turning about y. */
-export function wheelShape(kind, paint) {
-  const key = `${kind}${paint.getHexString()}`;
+/** A wheel of a track: radius 1, width 1, turning about y. `bare`: its rubber has burned away. */
+export function wheelShape(kind, paint, bare = false) {
+  const key = `${kind}${paint.getHexString()}${bare}`;
   if (wheels.has(key)) return wheels.get(key);
   const kit = new Kit(), dull = paint.clone().multiplyScalar(0.8), bright = paint.clone().multiplyScalar(1.15);
   const disc = (r, w, color, n = 16, place = null) => kit.add(new THREE.CylinderGeometry(r, r, w, n), color, place);
   const around = (count, r, f) => { for (let i = 0; i < count; i++) { const a = i * Math.PI * 2 / count; f(r * Math.cos(a), r * Math.sin(a), a); } };
   const tyre = (inner) => {
+    if (bare) return;
     const wall = [[inner, -0.43], [1 - 0.05, -0.43], [1, -0.36], [1, 0.36], [1 - 0.05, 0.43], [inner, 0.43]];
     kit.add(new THREE.LatheGeometry(wall.map(([r, y]) => new THREE.Vector2(r, y)), 18), RUBBER);
   };
@@ -114,7 +116,7 @@ export function wheelShape(kind, paint) {
     around(6, 0.46, (x, z, a) => kit.box(0.78, 0.6, 0.11, paint, at(x, 0, z, 0, -a, 0)));
     disc(0.27, 0.94, dull, 10); disc(0.11, 1.04, STEEL, 6);
   }
-  const g = kit.geometry();
+  const g = kit.geometry(WHEEL);
   wheels.set(key, g);
   return g;
 }
@@ -126,7 +128,7 @@ export function tankTracks(m) {
     const mat = new THREE.MeshStandardMaterial({ map: treadTexture(), roughness: 0.7, metalness: 0.35, side: THREE.DoubleSide });
     const belt = new THREE.Mesh(geometry, mat);
     belt.position.set(0, s * (W + w / 2), z); belt.castShadow = belt.receiveShadow = true;
-    m.tinted.push(mat); m.root.add(belt);
+    m.links.push(mat); m.root.add(belt);
     return belt;
   });
   // Each entry: [x, side, z, radius, how far out, how wide].
@@ -152,7 +154,7 @@ export function tankTracks(m) {
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     m.root.add(mesh);
-    return { mesh, list };
+    return { mesh, list, sound: mesh.geometry, bare: wheelShape(kind, m._shade(1.3), true) };
   });
   if (style.bogie) bogies(m, run, style, low);
   rollTracks(m, 0, 0);
@@ -215,7 +217,8 @@ export function tankHull(m) {
   const style = styleOf(m.spec), heavy = style === 'heavy', light = style === 'light', medium = !light && !heavy;
   const [TL] = m.turretHalf, w = tracks.width, deckTop = lift + top;
   const ring = (a, b, hw, z) => [[b, -hw, z], [a, -hw, z], [a, hw, z], [b, hw, z]];
-  kit.add(loft([ring(frontX(low), rearX(low), wide(low), lift + low), ring(L, -L, W, lift + nose), ring(xf, xr, yTop, deckTop)]), m.paint);
+  kit.part('body').add(loft([ring(frontX(low), rearX(low), wide(low), lift + low), ring(L, -L, W, lift + nose), ring(xf, xr, yTop, deckTop)]), m.paint).part();
+  m.roof = { outline: [[xr, -yTop], [xf, -yTop], [xf, yTop], [xr, yTop]], z: deckTop, floor: lift + low + 0.15, edge: yTop + ts, from: xr + 0.05, to: xf - 0.05 };
 
   // ---- the front --------------------------------------------------------------
   const slab = rise / Math.cos(front), glacis = at((L + xf) / 2, 0, lift + (nose + top) / 2, 0, -front);
@@ -248,29 +251,38 @@ export function tankHull(m) {
       kit.add(loft(s > 0 ? [[a, b, f, e], [c, d, h, g]] : [[e, f, b, a], [g, h, d, c]]), m._shade(1.06));
     }
     const fy = s * (W + w / 2);
-    kit.box(L * 1.94, w + 0.1, 0.035, m._shade(0.86), at(0, fy, trackTop + 0.05));            // fender
-    for (const e of [1, -1]) kit.box(0.26, w + 0.1, 0.03, m._shade(0.8), at(e * (L * 0.97 + 0.1), fy, trackTop - 0.035, 0, e * 0.75, 0));
+    for (const e of [1, 0, -1]) {            // the fender, in three lengths, with a flap at each end
+      kit.part('guard', { x: e * L * 0.7, y: s * W, z: trackTop + 0.05, half: L * 0.27, side: s, end: e });
+      kit.handled(() => kit.box(e ? L * 0.54 : L * 0.86, w + 0.1, 0.035, m._shade(0.86), at(e * L * 0.7, fy, trackTop + 0.05)));
+      if (e) kit.box(0.26, w + 0.1, 0.03, m._shade(0.8), at(e * (L * 0.97 + 0.1), fy, trackTop - 0.035, 0, e * 0.75, 0));
+    }
+    kit.part('lamp');
     // A lamp and its guard.
     kit.box(0.06, 0.06, 0.1, DARK, at(L * 0.86, s * (W + w * 0.3), trackTop + 0.1));
     kit.rod(0.07, 0.095, 0.13, m._shade(0.82), at(L * 0.86, s * (W + w * 0.3), trackTop + 0.17), 10);
     kit.rod(0.075, 0.075, 0.015, '#d8d3b4', at(L * 0.86 + 0.07, s * (W + w * 0.3), trackTop + 0.17), 10);
+    kit.part();
   }
   skirts(m, kit, trackTop);
   stowage(m, kit, trackTop);
+  kit.part();
 
   // ---- the roof and the engine deck ---------------------------------------------
-  kit.post(m.turretHalf[1] * 0.9, m.turretHalf[1] * 0.86, 0.05, m._shade(0.82), at(turret.x, 0, deckTop + 0.012), 18);
+  kit.part('ring').post(m.turretHalf[1] * 0.9, m.turretHalf[1] * 0.86, 0.05, m._shade(0.82), at(turret.x, 0, deckTop + 0.012), 18).part();
   const hx = Math.min(xf - 0.3, turret.x + TL + 0.3), room = xf - (turret.x + TL);
   if (room > 0.2) {
     for (const s of light ? [1] : [1, -1]) {
       const y = s * Math.min(seat * W, yTop - 0.3);
-      kit.post(0.23, 0.21, 0.045, m._shade(1.12), at(hx, y, deckTop + 0.022), 12);
+      kit.part('lid', { hinge: [hx - 0.21, y, deckTop + 0.03], hole: [hx, y, deckTop + 0.007, 0.21] });
+      kit.handled(() => kit.post(0.23, 0.21, 0.045, m._shade(1.12), at(hx, y, deckTop + 0.022), 12));
       kit.box(0.05, 0.24, 0.04, DARK, at(hx - 0.21, y, deckTop + 0.035));
+      kit.part();
       kit.box(0.12, 0.09, 0.06, m._shade(0.9), at(Math.min(xf - 0.08, hx + 0.2), y, deckTop + 0.03));          // a periscope
       kit.box(0.02, 0.07, 0.03, GLASS, at(Math.min(xf - 0.08, hx + 0.2) + 0.065, y, deckTop + 0.037));
     }
   }
   engineDeck(m, kit, deckTop, style);
+  kit.part();
 
   // ---- the tail -----------------------------------------------------------------
   const rz = nose + rise * 0.46, tail = at(rearX(rz), 0, lift + rz, 0, rear, Math.PI);
@@ -286,9 +298,10 @@ export function tankHull(m) {
   exhausts(m, kit, style);
 
   m.enginePlace = [(k.d0 + k.d1) / 2, 0, deckTop + 0.1];
-  m._mesh(kit, m.root);
+  m.vents = [[(k.d0 + k.d1) / 2, 0, deckTop + k.deckH, k.deckY * 0.8], ...(room > 0.2 ? [[hx, Math.min(seat * W, yTop - 0.3), deckTop, 0.34]] : []), [rearX(nose) - 0.1, 0, lift + nose, 0.3]];
+  m.body = m._mesh(kit, m.root);
   const out = W + w * 0.85 + 0.012;
-  m._number(m.root, medium ? 0.48 : 0.5, at(-L * 0.45, out, trackTop + 0.19), at(-L * 0.45, -out, trackTop + 0.19));
+  m._number(m.root, medium ? 0.48 : 0.5, at(-L * 0.45, out, trackTop + 0.19), at(-L * 0.45, -out, trackTop + 0.19)).forEach((mesh, i) => m.riders.push({ part: `stow${i ? -1 : 1}`, mesh }));
 }
 
 /** Plates hung outside the tracks, on hulls armoured well enough at the side to carry them. */
@@ -302,6 +315,7 @@ function skirts(m, kit, trackTop) {
     for (let i = 0; i < count; i++) {
       const x = -span + long * (i + 0.5), z = trackTop + 0.035 - tall / 2;
       const last = i === count - 1, first = i === 0;
+      kit.part('skirt', { y, top: trackTop + 0.035, side: s });
       kit.box(long - 0.04, thick, tall, m._shade(i % 2 ? 1.0 : 1.08), at(x, y, z));
       if (first || last) kit.box(tall * 0.7, thick, tall * 0.7, m._shade(i % 2 ? 1.0 : 1.08), at(x + (last ? 1 : -1) * (long / 2 - 0.02), y, z + tall * 0.02, 0, Math.PI / 4, 0));
       for (const e of [1, -1]) kit.box(0.06, thick + 0.012, 0.05, DARK, at(x + e * long * 0.3, y, trackTop + 0.01));
@@ -313,16 +327,19 @@ function skirts(m, kit, trackTop) {
 function stowage(m, kit, trackTop) {
   const { tracks } = m.spec, [L, W] = m.half, style = styleOf(m.spec), w = tracks.width, z = trackTop + 0.068;
   const box = (x, s, long, high, color) => {
+    kit.part('stow', { side: s });
     kit.box(long, w * 0.7, high, color, at(x, s * (W + w * 0.5), z + high / 2));
     kit.box(long + 0.02, w * 0.72, 0.025, m._shade(1.14), at(x, s * (W + w * 0.5), z + high));
     for (const e of [1, -1]) kit.box(0.05, 0.02, 0.07, DARK, at(x + e * long * 0.32, s * (W + w * 0.855), z + high - 0.05));
   };
   const tool = (x, s, long, y = 0.5) => {
+    kit.part('cloth');
     kit.rod(0.028, 0.028, long, WOOD, at(x, s * (W + w * y), z + 0.035), 6);
     kit.box(0.2, 0.14, 0.035, STEEL, at(x + long / 2 + 0.06, s * (W + w * y), z + 0.035));
   };
   if (style === 'light') {
     for (const s of [1, -1]) box(-L * 0.45, s, L * 0.3, 0.22, m._shade(0.92));
+    kit.part('cloth');
     for (let i = 0; i < 2; i++) {                                  // petrol cans
       const x = -L * 0.79 + i * 0.2;
       kit.box(0.17, w * 0.6, 0.3, m._shade(i ? 0.72 : 0.86), at(x, W + w * 0.5, z + 0.15));
@@ -333,6 +350,7 @@ function stowage(m, kit, trackTop) {
   } else if (style === 'medium') {
     for (const s of [1, -1]) box(-L * 0.45, s, L * 0.46, 0.24, m._shade(0.92));
     box(-L * 0.79, 1, L * 0.14, 0.2, m._shade(0.78));
+    kit.part('cloth');
     kit.rod(0.12, 0.12, L * 0.8, WOOD, at(L * 0.24, -(W + w * 0.52), z + 0.12), 8);                 // a log for soft ground
     for (const x of [-0.05, 0.53]) kit.rod(0.13, 0.13, 0.05, DARK, at(L * x, -(W + w * 0.52), z + 0.12), 8);
     tool(L * 0.3, 1, L * 0.42);
@@ -341,6 +359,7 @@ function stowage(m, kit, trackTop) {
     for (const s of [1, -1]) box(-L * 0.45, s, L * 0.42, 0.22, m._shade(0.92));
     box(-L * 0.78, -1, L * 0.18, 0.18, m._shade(0.8));
     // A tow cable with its eyes, along the left side.
+    kit.part('cloth');
     kit.rod(0.026, 0.026, L * 0.9, BRIGHT, at(L * 0.2, W + w * 0.4, z + 0.035), 6);
     for (const x of [-0.27, 0.68]) kit.add(new THREE.TorusGeometry(0.075, 0.026, 5, 10), BRIGHT, at(L * x, W + w * 0.4, z + 0.035));
     for (const x of [-0.1, 0.45]) kit.box(0.06, 0.14, 0.05, m._shade(0.8), at(L * x, W + w * 0.4, z + 0.04));
@@ -355,6 +374,7 @@ function engineDeck(m, kit, deckTop, style) {
   const long = d1 - d0, mid = (d0 + d1) / 2, high = deckTop + deckH;
   kit.add(loft([[[d0, -deckY, deckTop], [d1, -deckY, deckTop], [d1, deckY, deckTop], [d0, deckY, deckTop]],
     [[d0 + 0.05, -deckY + 0.07, high], [d1 - 0.05, -deckY + 0.07, high], [d1 - 0.05, deckY - 0.07, high], [d0 + 0.05, deckY - 0.07, high]]]), m._shade(0.84));
+  kit.part('gear');
   const slats = (x0, x1, y, wd) => {
     const n = Math.max(3, Math.floor((x1 - x0) / 0.13));
     for (let i = 0; i < n; i++) kit.box(0.05, wd, 0.02, DARK, at(x0 + (x1 - x0) * i / (n - 1), y, high + 0.006));
@@ -386,6 +406,7 @@ function engineDeck(m, kit, deckTop, style) {
   } else if (engine && engine.size >= 4) {
     for (const s of [1, -1]) kit.box(long * 0.34, 0.2, 0.13, m._shade(0.95), at(d1 - long * 0.2, s * (deckY - 0.05), high + 0.05));
   }
+  kit.part('cloth');
   if (style !== 'light') kit.rod(0.11, 0.11, deckY * 1.7, CANVAS, at(d1 + 0.12, 0, deckTop + 0.1, 0, 0, Math.PI / 2), 8);          // a rolled sheet
 }
 
@@ -464,7 +485,7 @@ export function mantlet(m) {
   kit.rod(0.052, 0.052, 0.1, m._shade(0.8), at(x + deep / 2, coax.y, coax.z), 8);
   kit.rod(0.026, 0.026, long, DARK, at(coax.from + long / 2, coax.y, coax.z), 6);
   kit.rod(0.042, 0.042, 0.14, STEEL, at(coax.muzzle - 0.2, coax.y, coax.z), 8);
-  m._mesh(kit, m.gun);
+  m._mesh(kit, m.gun, GUN);
 }
 
 export function tankTurret(m) {
@@ -482,7 +503,8 @@ export function tankTurret(m) {
 
   const size = turret.ring, [sx, sideways] = seatOf(turret, 'commander'), cx = sx * L, cy = sideways * W;
   const tall = [0.11, 0.21, 0.28][size - 1] ?? 0.2, wide = [0.29, 0.33, 0.37][size - 1] ?? 0.3;
-  kit.post(wide, wide * 0.88, tall, m._shade(0.95), at(cx, cy, H + tall / 2 - 0.02), 14);                 // cupola
+  kit.part('cupola', { hole: [cx, cy, H + tall - 0.016, wide * 0.74] });
+  kit.handled(() => kit.post(wide, wide * 0.88, tall, m._shade(0.95), at(cx, cy, H + tall / 2 - 0.02), 14));
   const blocks = size === 3 ? 8 : size === 2 ? 6 : 3;
   for (let i = 0; i < blocks; i++) {
     const a = i * Math.PI * 2 / blocks + 0.3;
@@ -496,8 +518,12 @@ export function tankTurret(m) {
   }
   if (turret.inside.loader) {             // the loader's hatch: two flaps
     const [x, y] = roof('loader');
-    for (const e of [1, -1]) kit.box(0.4, 0.18, 0.035, m._shade(1.12), at(x, y + e * 0.095, H + 0.016));
-    for (const e of [1, -1]) kit.box(0.07, 0.03, 0.025, DARK, at(x, y + e * 0.19, H + 0.03));
+    for (const e of [1, -1]) {
+      kit.part('lid', { hinge: [x, y + e * 0.19, H + 0.02], turn: [-e * 2.1, 0, 0], hole: [x, y + e * 0.095, H + 0.006, 0.19, 0.09] });
+      kit.handled(() => kit.box(0.4, 0.18, 0.035, m._shade(1.12), at(x, y + e * 0.095, H + 0.016)));
+      kit.box(0.07, 0.03, 0.025, DARK, at(x, y + e * 0.19, H + 0.03));
+    }
+    kit.part();
   }
   if (size > 1) kit.add(new THREE.SphereGeometry(0.13, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2), m._shade(1.02), at(L * 0.2, 0, H));       // ventilator
   for (const [x, y] of [[L - fx - 0.2, 0], [-L * 0.45, W - sy - 0.16], [-L * 0.45, -(W - sy - 0.16)]]) {
@@ -508,19 +534,23 @@ export function tankTurret(m) {
     kit.add(new THREE.CylinderGeometry(H * 0.22, H * 0.22, 0.012, 10), m._shade(0.85), at(-L * 0.42, s * (W - sy / 2 + thick + 0.004), -H * 0.05, s * t.side));
   }
 
+  kit.part('cloth');
   if (size === 1) {                        // a rail for kit behind a small turret
     for (const y of [-0.45, 0.45]) kit.box(0.22, 0.035, 0.035, DARK, at(-L - 0.08, y * W, 0));
     kit.rod(0.02, 0.02, W * 0.94, DARK, at(-L - 0.19, 0, 0, 0, 0, Math.PI / 2), 6);
     kit.rod(0.09, 0.09, W * 0.8, CANVAS, at(-L - 0.1, 0, -H * 0.2, 0, 0, Math.PI / 2), 8);
   } else {                                 // a bin on the back
+    kit.part();
     const { long, across, high, x, z } = binOf(m);
     kit.box(long, across, high, m._shade(0.88), at(x, 0, z));
     kit.box(long + 0.03, across + 0.03, 0.035, m._shade(1.1), at(x, 0, H * 0.4));
     for (const y of [-0.3, 0.3]) kit.box(long + 0.045, 0.05, high + H * 0.02, DARK, at(x, y * across, z));
   }
+  kit.part('aerial');
   kit.post(0.035, 0.035, 0.06, DARK, at(-L * 0.72, -W * 0.55, H + 0.02), 6);
   kit.post(0.012, 0.008, 2.2, DARK, at(-L * 0.72, -W * 0.55, H + 1.1), 4);                                        // aerial
-  m._mesh(kit, m.turret);
+  m.vent = [cx, cy, H + tall, 0.42];
+  m.top = m._mesh(kit, m.turret);
   // The commander's hatch, which stands open on a tank that has been left.
   const lid = wide * 0.82;
   m.hatch = m._mesh(new Kit().post(lid, lid * 0.92, 0.05, m._shade(1.08), at(lid), 12)
@@ -577,7 +607,8 @@ export function openTurret(m) {
   for (const s of [1, -1]) {                // grab rails outside, under the rim
     kit.box(2 * L * 0.5, 0.025, 0.03, DARK, at(-L * 0.12, s * (half(H - 0.08) + k.ts + 0.03), H - 0.08));
   }
-  m._mesh(kit, m.turret);
+  m.vent = [0, 0, H, Math.min(L, W) * 0.8];
+  m.top = m._mesh(kit, m.turret);
   const out = armour.turret.side * PLATE - Math.tan(t.side) * H + 0.012;
   m._number(m.turret, Math.min(0.8, L * 0.7), at(-L * 0.1, W + out, -0.05, t.side), at(-L * 0.1, -W - out, -0.05, -t.side));
 }
@@ -633,5 +664,7 @@ function toTurretPlate(m, face, [x, y, z]) {
   // An open turret has no roof: the scar is on its floor.
   const roof = open ? -H + 0.06 : H, wide = half(H) - 0.16;
   const rear = open ? 0.16 : cut * 1.4 + 0.04, fore = open ? 0.16 : cut + 0.04;         // a closed roof has its corners off
-  return [clamp(x, back(H) + rear, front(H) - fore), clamp(y, -wide, wide), roof];
+  const px = clamp(x, back(H) + rear, front(H) - fore), py = clamp(y, -wide, wide);
+  const on = open ? Math.min(1, (k.W * 0.82 - 0.1) / (Math.hypot(px, py) || 1)) : 1;       // the floor is round
+  return [px * on, py * on, roof];
 }

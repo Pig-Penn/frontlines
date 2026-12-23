@@ -494,6 +494,15 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
   const first = [3.2, 4.5, 12.3, 15.5].map(pic);
   assert.deepEqual([15.5, 12.3, 4.5, 3.2].map(pic), [...first].reverse(), 'scrubbing changes the figures');
   assert.ok(first[1] !== pic(2), 'the assistant loads after a shot');
+  // One who kneels with his launcher up and lies down, or gets up, takes it from his shoulder: it does not jump on to his back.
+  {
+    const real = r.menAt, at = new THREE.Matrix4(), tube = (pose, prev, blend) => {
+      r.menAt = (id, t, out) => { real.call(r, id, t, out); for (let m = 0; m < out.n; m++) { out.pose[m] = pose; out.prev[m] = prev; out.blend[m] = blend; out.speed[m] = 0; } return out; };
+      draw.update(9, 'both', 100); r.menAt = real; draw.sides.a.tube.getMatrixAt(0, at); return [...at.elements];
+    };
+    const kneels = tube(2, 2, 1);
+    for (const pose of [3, 0]) tube(pose, 2, 0.001).forEach((v, i) => assert.ok(Math.abs(v - kneels[i]) < 0.05, `the launcher jumps when he goes from his knee to pose ${pose}`));
+  }
   // The effects: a trail for the rocket, none for the rifle round; nothing of an unseen squad's shot in the other side's view.
   const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2('#aaaaaa', 0.0004);
   const fx = new Effects(scene, r, ground, new Map()), camera = new THREE.PerspectiveCamera(42, 1.5, 0.5, 4000);

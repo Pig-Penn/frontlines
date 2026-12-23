@@ -62,11 +62,8 @@ def test_marks_lie_on_a_car_and_its_wheels_on_the_ground(tmp_path):
     assert done.stdout.startswith("ok")
 
 
-@pytest.mark.skipif(NODE is None, reason="needs Node")
-def test_marks_lie_on_tanks_and_field_guns(tmp_path):
+def every_shape() -> dict:
     """Every hull, each turret and guns from the smallest to the largest, as the designs make them."""
-    shutil.copytree(VIEWER, tmp_path / "viewer")
-    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     cat = parts.load_catalog()
     designs = [("light", "e100", "narrow", "small", "37", 20), ("light", "e200", "wide", "open", "20", 30),
                ("medium", "e200", "standard", "medium", "50", 50), ("medium", "e300", "wide", "medium", "75l", 95),
@@ -83,10 +80,31 @@ def test_marks_lie_on_tanks_and_field_guns(tmp_path):
         spec, rejected = parts.make_spec(cat, design)
         assert spec, rejected
         specs[spec.name] = {key: value for key, value in asdict(spec).items() if key != "design"}
+    return specs
+
+
+@pytest.mark.skipif(NODE is None, reason="needs Node")
+def test_marks_lie_on_tanks_and_field_guns(tmp_path):
+    shutil.copytree(VIEWER, tmp_path / "viewer")
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    specs = every_shape()
     (tmp_path / "specs.json").write_text(json.dumps(specs), encoding="utf-8")
     done = subprocess.run([NODE, str(ROOT / "tests" / "battle_body_check.mjs"), str(tmp_path / "viewer"),
                            str(tmp_path / "specs.json")],
                           capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert done.stdout.startswith("ok")
+
+
+@pytest.mark.skipif(NODE is None, reason="needs Node")
+def test_a_wreck_shows_what_happened_whichever_way_one_comes_to_it(tmp_path):
+    shutil.copytree(VIEWER, tmp_path / "viewer")
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    (tmp_path / "specs.json").write_text(json.dumps(every_shape()), encoding="utf-8")
+    runner.run_battle(tmp_path / "runs", "fight", 53, SPECS, round_s=30)
+    done = subprocess.run([NODE, str(ROOT / "tests" / "battle_wreck_check.mjs"), str(tmp_path / "viewer"),
+                           str(tmp_path / "specs.json"), str(tmp_path / "runs" / "fight")],
+                          capture_output=True, text=True, encoding="utf-8", timeout=240)
     assert done.returncode == 0, done.stderr[-3000:]
     assert done.stdout.startswith("ok")
 
