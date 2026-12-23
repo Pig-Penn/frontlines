@@ -57,6 +57,9 @@ def cos(angle: float) -> float:
     return sin_cos(angle)[1]
 
 
+ATAN_SERIES = tuple(1 / n for n in (19, 17, 15, 13, 11, 9, 7, 5, 3))
+
+
 def _atan_unit(x: float) -> float:
     """atan for 0 <= x <= 1: the argument is halved three times, then a series."""
     scale = 1.0
@@ -65,8 +68,8 @@ def _atan_unit(x: float) -> float:
         scale *= 2
     q = x * x
     total = 0.0
-    for n in (19, 17, 15, 13, 11, 9, 7, 5, 3):
-        total = q * (1 / n - total)
+    for part in ATAN_SERIES:
+        total = q * (part - total)
     return scale * x * (1 - total)
 
 

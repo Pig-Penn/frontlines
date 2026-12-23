@@ -165,7 +165,8 @@ def step(world: World, dt: float = DT) -> list[Impact | Bump]:
     bodies = [_body(world, world.specs[m.spec]) for m in machines]
     awake = []
     for m, body in zip(machines, bodies):
-        _aim(world, m, body.spec, dt)
+        if m.turret != m.want_turret or m.gun != m.want_gun:
+            _aim(world, m, body.spec, dt)
         awake.append(not body.fixed and _speeds(world, field, m, body, dt))
     out = _bumps(field, machines, bodies, awake)
     for m, body, moves in zip(machines, bodies, awake):
@@ -178,8 +179,6 @@ def step(world: World, dt: float = DT) -> list[Impact | Bump]:
 
 def _aim(world: World, m: Machine, spec: Spec, dt: float) -> None:
     """Turn the turret and the gun towards where the crew wants them."""
-    if m.turret == m.want_turret and m.gun == m.want_gun:
-        return
     if m.status != FIGHTING or m.turret_off:
         return
     man = m.crew.get("gunner") or m.crew.get("commander", "ok")     # a small turret has no gunner
@@ -362,11 +361,13 @@ def _speeds(world: World, field: _Field, m: Machine, body: _Body, dt: float) -> 
             else:
                 t0, t2 = n2 / s, -n0 / s
             s0, s2 = n1 * t2, -n1 * t0
-            ahead = (share_l if y > 0 else share_r) * load
-            sideways = (px - wz * y) * s0 + (py + wz * x) * s + (bz + wx * y - wy * x) * s2
+            if y > 0:
+                along, ahead, slip = speed_l, share_l * load, slip_l
+            else:
+                along, ahead, slip = speed_r, share_r * load, slip_r
+            sideways = along * s0 + (py + wz * x) * s + (bz + wx * y - wy * x) * s2
             across = side * sideways
             most = reach * load
-            slip = slip_l if y > 0 else slip_r
             if -slip < sideways < slip:
                 left = most * abs(sideways) / slip
                 across = left if across > left else (-left if across < -left else across)
@@ -703,16 +704,19 @@ def _bumps(field: _Field, machines: list, bodies: list, awake: list) -> list[Bum
     """Machines against each other and against houses. ``awake`` gains the ones
     that were at rest and are struck, or have lost their peace to a neighbour."""
     out: list[Bump] = []
+    if True not in awake:
+        return out
     count = len(machines)
     spots = [(m.pos[0], m.pos[1], m.pos[2], body.radius) for m, body in zip(machines, bodies)]
     for i in range(count):
         a = machines[i]
         x, y, z, r = spots[i]
         for j in range(i + 1, count):
-            if not (awake[i] or awake[j]):
-                continue
             x2, y2, z2, r2 = spots[j]
-            dx, dy, dz, reach = x2 - x, y2 - y, z2 - z, r + r2
+            dx, reach = x2 - x, r + r2
+            if dx >= reach or -dx >= reach or not (awake[i] or awake[j]):       # most are far apart
+                continue
+            dy, dz = y2 - y, z2 - z
             if dx * dx + dy * dy + dz * dz >= reach * reach:
                 continue
             for near, other in ((i, j), (j, i)):
