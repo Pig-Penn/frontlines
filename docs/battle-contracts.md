@@ -999,3 +999,21 @@ in `squads.stalk`):
   An attacker that left does not go back for an enemy nobody sees, and a scout leaves its post.
 - The keys of `chase` that are about rockets are needed only in a catalog that has rockets.
 - Without squads on the field none of this is looked at (12.1).
+
+### 12.12 AT rifle squads
+
+Rules written before the code. A third entry of `squads.weapons`, `at_rifles`: eight men, two AT rifles each with a team of two
+(12.11), and four riflemen; no machine gun. A little dearer than a rifle squad. Everything of 12.11 about teams, gunners, lines and orders
+holds, with the table `small_arms.at_rifle`, but for this:
+
+- **The shot** is a `Shell` with `ammo` and `gun` `"at_rifle"`: fast and flat, solid, so it glances off and loses strength with distance like any
+  AP round. About 30 mm at 100 m; useful to about 300 m. It has no burst.
+- **Behind the plate it does little.** Its few fragments follow from its calibre; what the round itself meets is harmed `behind` times
+  as often as by a gun's.
+- **What he shoots at.** Only what he can hurt: cars first, then sides and rears that he gets through, guns through their shields, and
+  the running gear of what he cannot get through. Each target has a point of aim, the hull or a track or wheel. Where the odds of doing any harm
+  are below `fair` he does not fire: never at a thick front.
+- **No ambush at rocket range.** He opens fire from as far as the odds are `good`. The shot shows no more than rifle fire does (no `flash`).
+- **`attack`** on a machine goes to where he has such a shot, `near` to `far` metres away, as `stalk` does for rockets.
+- **Crews** do not fear it as they do rockets: `known[...]["weapon"]` is `"at_rifles"`, and they treat the squad as they treat rifles. A closed tank
+  whose sides it can get through is not kept away by it.
