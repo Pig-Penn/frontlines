@@ -3,7 +3,8 @@ grid that costs distance, slope and woods, keeps off houses, and goes round
 what stands in the way. There is one grid for tracks, one for wheels, which
 pay more for slopes and woods, and one for men, who pay for open ground and more
 where known enemies look (section 12.3). The grids follow from the arena and the
-catalog alone and are kept in ``World.physics``. What changes in a battle is laid over a
+catalog alone and are kept in ``World.physics``; the ways from a node are worked out when a
+search first gets there. What changes in a battle is laid over a
 grid for one search: ground that is looked at (``Watched``) or feared (``Feared``).
 """
 
@@ -24,6 +25,40 @@ PLAIN = {"open": 1.0, "pad": PAD, "by": 3.0, "guess": 1.0}      # what only men 
 #                             open, how far off a house's wall a way keeps and may begin, and how eagerly the
 #                             search makes for the goal
 SHORT = 40.0                # metres that men go without looking for cover on the way
+AHEAD = ((1, 0), (0, 1), (1, 1), (-1, 1))       # the neighbours to which a node keeps the cost of the way
+
+
+class _Ways(dict):
+    """By node of a grid the ways from there, as ``(node, cost)``. Each is worked out once, from
+    the node that comes first to the other."""
+
+    def __init__(self, grid: "Grid"):
+        super().__init__()
+        self.grid, self.ahead = grid, {}
+
+    def __missing__(self, node: int) -> list[tuple[int, float]]:
+        n = self.grid.n
+        i, j, ways = node % n, node // n, []
+        if 0 < i < n - 1 and 0 < j < n - 1:
+            for k in (2, 1, 3, 0):
+                other = node - AHEAD[k][1] * n - AHEAD[k][0]
+                ways.append((other, self.costs(other)[k]))
+            for k, cost in enumerate(self.costs(node)):
+                ways.append((node + AHEAD[k][1] * n + AHEAD[k][0], cost))
+        ways = self[node] = [way for way in ways if way[1] is not None]
+        return ways
+
+    def costs(self, node: int) -> list[float | None]:
+        """What the ways from a node to those ``AHEAD`` of it cost. None leads onto the rim."""
+        held = self.ahead.get(node)
+        if held is None:
+            n, held = self.grid.n, []
+            i, j = node % n, node // n
+            for di, dj in AHEAD:
+                held.append(self.grid.cost(i * STEP, j * STEP, (i + di) * STEP, (j + dj) * STEP)
+                            if 0 < i < n - 1 and 0 < j and 0 < i + di < n - 1 and j + dj < n - 1 else None)
+            self.ahead[node] = held
+        return held
 
 
 class Grid:
@@ -37,18 +72,8 @@ class Grid:
             s, c = sin_cos(house["heading"])
             self.houses.append((house["x"], house["y"], c, s, house["w"] / 2, house["d"] / 2,
                                 length2(house["w"], house["d"]) / 2))
-        n = self.n
-        self.ways: list[list] = [[] for _ in range(n * n)]          # (node, cost) from each node
-        for j in range(1, n - 1):
-            for i in range(1, n - 1):
-                for di, dj in ((1, 0), (0, 1), (1, 1), (-1, 1)):
-                    if not (0 < i + di < n - 1 and 0 < j + dj < n - 1):
-                        continue
-                    cost = self.cost(i * STEP, j * STEP, (i + di) * STEP, (j + dj) * STEP)
-                    if cost is not None:
-                        here, there = j * n + i, (j + dj) * n + i + di
-                        self.ways[here].append((there, cost))
-                        self.ways[there].append((here, cost))
+        self.woods = [(wood["x"], wood["y"], wood["r"]) for wood in arena.woods]
+        self.ways = _Ways(self)
 
     def at(self, node: int) -> tuple[float, float]:
         return node % self.n * STEP, node // self.n * STEP
@@ -63,23 +88,35 @@ class Grid:
         if far < 1e-6:
             return 0.0
         pieces = int(far / 8) + 1
-        total, before = 0.0, arena.height(ax, ay)
+        steep, climbs, leans, height = self.steep, self.slope, self.lean, arena.height
+        mx, my, wooded = ax + dx / 2, ay + dy / 2, False
+        for x, y, r in self.woods:                          # most ways are far from every wood
+            reach = r + far
+            if -reach < x - mx < reach and -reach < y - my < reach:
+                wooded = True
+        aside_x, aside_y = dy / far * 2, dx / far * 2
+        total, before = 0.0, height(ax, ay)
         for k in range(1, pieces + 1):
             x, y = ax + dx * k / pieces, ay + dy * k / pieces
-            here = arena.height(x, y)
+            here = height(x, y)
             slope = abs(here - before) * pieces / far
-            if slope > self.steep:
+            if slope > steep:
                 return None
-            lean = abs(arena.height(x - dy / far * 2, y + dx / far * 2) - here) / 2
-            total += (1 + self.slope * slope + self.lean * lean) * (self.wood if arena.in_wood(x, y) else self.open)
+            lean = abs(height(x - aside_x, y + aside_y) - here) / 2
+            total += (1 + climbs * slope + leans * lean) * (
+                self.wood if wooded and arena.in_wood(x, y) else self.open)
             before = here
         return total * far / pieces
 
     def house_on(self, ax, ay, bx, by, pad: float = PAD) -> bool:
         """Whether a house stands within ``pad`` of the straight line."""
         dx, dy = bx - ax, by - ay
+        left, right = (ax, bx) if ax < bx else (bx, ax)
+        low, high = (ay, by) if ay < by else (by, ay)
         for x, y, c, s, w, d, r in self.houses:
-            if _gap(x, y, ax, ay, bx, by) > r + pad * 1.5:
+            reach = r + pad * 1.5
+            if x + reach < left or x - reach > right or y + reach < low or y - reach > high \
+                    or _gap(x, y, ax, ay, bx, by) > reach:
                 continue
             px, py = (ax - x) * c + (ay - y) * s, (ay - y) * c - (ax - x) * s
             qx, qy = dx * c + dy * s, dy * c - dx * s
@@ -122,10 +159,15 @@ class Watched(Grid):
         self.plain, self.close = ground.ways, rule["close"]
         self.charges = (1.0, rule["watched"], rule["beside"])
         self.eyes = [(eye, seen.setdefault(eye, {})) for eye in eyes]
+        self.charged: dict[int, float] = {}                 # what ``charge`` has found, by node
         self.ways = self                    # ``ways[node]`` asks __getitem__
 
     def __getitem__(self, node: int) -> list[tuple[int, float]]:
-        return [(to, cost * self.charge(to)) for to, cost in self.plain[node]]
+        charged, out = self.charged, []
+        for to, cost in self.plain[node]:
+            times = charged.get(to)
+            out.append((to, cost * (self.charge(to) if times is None else times)))
+        return out
 
     def cost(self, ax, ay, bx, by) -> float | None:
         total = super().cost(ax, ay, bx, by)
@@ -139,14 +181,19 @@ class Watched(Grid):
         return total * charge / pieces
 
     def charge(self, node: int) -> float:
-        most = 0
-        for eye, seen in self.eyes:
-            held = seen.get(node)
-            if held is None:
-                held = seen[node] = self._look(eye, *self.at(node))
-            if held > most:
-                most = held
-        return self.charges[most]
+        times = self.charged.get(node)
+        if times is None:
+            most = 0
+            for eye, seen in self.eyes:
+                held = seen.get(node)
+                if held is None:
+                    held = seen[node] = self._look(eye, *self.at(node))
+                if held > most:
+                    most = held
+                    if self.charges[most] == self.charges[2]:       # no other eye makes it dearer
+                        break
+            times = self.charged[node] = self.charges[most]
+        return times
 
     def _look(self, eye: tuple, x: float, y: float) -> int:
         """2 beside whoever looks, 1 where he sees a man who runs, else 0: roughly, by the
@@ -269,7 +316,7 @@ def _search(ground: Grid, start, goal, standing) -> list[list[float]]:
         cost = _drive(ground, sx, sy, x, y, standing) or 1.5 * length2(x - sx, y - sy)
         best[k] = cost
         heapq.heappush(queue, (cost + ground.guess * length2(gx - x, gy - y), k))
-    brushes = _brushes(ground, standing)
+    brushes, ways, guesses = _brushes(ground, standing), ground.ways, {}
     done: dict[int, bool] = {}
     last, least = None, 1e18
     while queue:
@@ -281,12 +328,18 @@ def _search(ground: Grid, start, goal, standing) -> list[list[float]]:
         done[k] = True
         if k in ends and best[k] + ends[k] < least:
             last, least = k, best[k] + ends[k]
-        for to, cost in ground.ways[k]:
-            total = best[k] + cost + brushes.get((k, to), 0.0)
+        reached = best[k]
+        for to, cost in ways[k]:
+            total = reached + cost
+            if brushes:
+                total += brushes.get((k, to), 0.0)
             if total < best.get(to, 1e18):
                 best[to], back[to] = total, k
-                x, y = ground.at(to)
-                heapq.heappush(queue, (total + ground.guess * length2(gx - x, gy - y), to))
+                left = guesses.get(to)
+                if left is None:
+                    x, y = ground.at(to)
+                    left = guesses[to] = ground.guess * length2(gx - x, gy - y)
+                heapq.heappush(queue, (total + left, to))
     if last is None:                                        # cut off: as near as one gets
         last = min(done, key=lambda k: (length2(ground.at(k)[0] - gx, ground.at(k)[1] - gy), k))
         gx, gy = ground.at(last)
@@ -301,13 +354,14 @@ def _search(ground: Grid, start, goal, standing) -> list[list[float]]:
 
 def _pull(ground: Grid, points: list, standing) -> list[list[float]]:
     """Leave out every point that a straight drive makes needless."""
-    out, i = [], 0
+    out, i, legs = [], 0, [0.0]                             # what each leg costs from the point before
+    for a, b in zip(points, points[1:]):
+        leg = _drive(ground, *a, *b, standing)
+        legs.append(length2(b[0] - a[0], b[1] - a[1]) * 1.5 if leg is None else leg)
     while i < len(points) - 1:
         along, keep = 0.0, i + 1
         for j in range(i + 1, min(i + 14, len(points))):
-            step = _drive(ground, *points[j - 1], *points[j], standing)
-            along += length2(points[j][0] - points[j - 1][0], points[j][1] - points[j - 1][1]) * 1.5 \
-                if step is None else step
+            along += legs[j]
             cost = _drive(ground, *points[i], *points[j], standing)
             if cost is not None and cost <= along * 1.02:
                 keep = j
@@ -335,8 +389,9 @@ def _brushes(ground: Grid, standing) -> dict[tuple[int, int], float]:
         for b in range(max(1, j - wide), min(n - 1, j + wide + 2)):
             for a in range(max(1, i - wide), min(n - 1, i + wide + 2)):
                 k = b * n + a
+                here = ground.at(k)
                 for to, _ in ground.ways[k]:
-                    if _gap(x, y, *ground.at(k), *ground.at(to)) < r:
+                    if _gap(x, y, *here, *ground.at(to)) < r:
                         out[(k, to)] = out.get((k, to), 0.0) + STANDING
     return out
 
