@@ -11,7 +11,7 @@ import { gunBarrel, mount, toMountPlate } from './guns.js';
 import { DARK, LINK, NOSE, PLATE, RUBBER, STEEL, WOOD, mantlet, openTurret, rollTracks, seatOf, tankHull, tankTracks, tankTurret, toTankPlate, turretCoax } from './tanks.js';
 import { noise, wheelLift } from './replay.js';
 import { HULL, SCARS, TURRET, WHEEL, grime, numberColor, trackColor, weatheredMaterial } from './weather.js';
-import { BURNT, burnAt, fallOf, flatTyres, heelOf, holeOf, lookAt, wreckOf } from './wrecks.js';
+import { BURNT, burnAt, fallOf, flatTyres, heelOf, holeOf, lookAt, partUnder, wreckOf } from './wrecks.js';
 
 const LOCK = 0.7;              // radians: the most a front wheel is drawn turned (as in replay.js)
 const TRAVEL = 0.17;           // metres a wheel is drawn to move, at most, either way from where it rests
@@ -20,7 +20,7 @@ const OPEN_S = 0.45, DROOP_S = 1.2;      // seconds: until the hatches of a lost
 const NEW = { dirt: 0, wear: 0, powder: 0 }, ORIGIN = [0, 0, 0];
 const FLAT = 0.16;                       // how much lower a wheel is on a flat tyre, as a share of its radius
 const lying = new THREE.Quaternion();
-const tilt = new THREE.Euler();
+const tilt = new THREE.Euler(), turned = new THREE.Quaternion(), lyingAt = new THREE.Vector3(), UP = new THREE.Vector3(0, 0, 1);
 
 /** Army paint with the side's colour in it. */
 export function paintOf(color) {
@@ -139,7 +139,9 @@ export class Machine3D {
   _weather() {
     const u = this.grime, { hull } = this.spec, id = String(this.unit.id), n = (id.charCodeAt(0) || 0) * 53 + (parseInt(id.slice(1), 10) || 0);
     u.uSeed.value = noise(n, 1) * 50;
-    u.uMuzzle.value = new THREE.Box3().setFromObject(this.barrel).max.x - this.barrel.getWorldPosition(new THREE.Vector3()).x + this.turretHalf[0];
+    // The muzzle, in the axes the shader counts in: the barrel's own, moved out to the gun and the turret.
+    const ends = this.barrel.children.map(({ geometry }) => { geometry.computeBoundingBox(); return geometry.boundingBox.max.x; });
+    u.uMuzzle.value = Math.max(...ends) + this.turretHalf[0] + this.turretAt[0];
     u.uFloor.value = this.car ? this.shape.floor : hull.fixed ? -this.half[2] : hull.hull_up - this.half[2] - hull.clearance;
     u.uLong.value = this.half[0];
     u.uTurret.value.set(...this.turretAt); u.uGun.value.set(this.turretHalf[0], 0, 0);
@@ -446,6 +448,7 @@ export class Machine3D {
     let part = null;
     if (this.spec.hull.fixed) part = !onTurret ? 'block' : Math.abs(q[1]) > this.turretHalf[1] * 0.16 ? `shield${q[1] > 0 ? 1 : -1}` : null;
     else if (!onTurret && hit.face === 'top' && Math.hypot(q[0] - this.spec.turret.x, q[1]) < holeOf(this) + size * 0.4) part = 'hole';
+    else part = partUnder(this, m.position, normal, onTurret);
     if (!part) return;
     this.riders.push({ part, mesh: m });
     if (this.wreck) this._ride(this.riders[this.riders.length - 1], this.wreck);
@@ -524,7 +527,7 @@ export class Machine3D {
     // With the rubber burnt away a car comes down on to its rims.
     if (this.tyres) this._stand(pose, state.parts, look === 'blown' ? Math.min(1, gone / 0.6) : look === 'burnt' ? Math.min(1, (burn - BURNT) / 0.12) : 0);
     if (this.hatch) this.hatch.rotation.y = state.status === 'fighting' ? 0 : -1.9 * Math.min(1, gone / OPEN_S);
-    for (const [seat, m] of this.crew) this._man(m, seat, state, sinceShot, flown, ducking);
+    for (const [seat, m] of this.crew) this._man(m, seat, state, sinceShot, flown, ducking, pose.turret);
     for (const mark of this.marks) mark.mesh.visible = t >= mark.t;
     for (const rider of this.riders) if (rider.lost) rider.mesh.visible = false;
     this._scars();
@@ -572,7 +575,7 @@ export class Machine3D {
   }
 
   /** One man of the crew as he is at this moment. */
-  _man(m, seat, state, sinceShot, flown, ducking) {
+  _man(m, seat, state, sinceShot, flown, ducking, yaw) {
     const lost = state.crew[seat] === 'lost', hurt = state.crew[seat] === 'hurt';
     m.visible = !flown && (lost || state.status === 'fighting');     // nobody is left when the mount goes up
     if (!m.visible) return;
@@ -589,5 +592,10 @@ export class Machine3D {
     m.scale.setScalar(0.94);
     m.position.set(sx * TL - (lost ? 0.8 : 0.1) - kick * 0.06, sy * TW * (lost ? 1.35 : 1), -this.turretAt[2] - this.half[2]);
     m.rotation.set(0, lost ? 0 : lean, lost ? noise(seat.length, this.unit.id.charCodeAt(1)) * 2 - 1 : 0);
+    if (lost && this.wreck && this.wreck.moves.lean) {        // the gun has tipped over, but he lies on the ground
+      const { position, quaternion } = this.turret;
+      m.position.applyAxisAngle(UP, yaw).add(lyingAt.set(...this.turretAt)).sub(position).applyQuaternion(lying.copy(quaternion).invert());
+      m.quaternion.premultiply(turned.setFromAxisAngle(UP, yaw)).premultiply(lying);
+    }
   }
 }

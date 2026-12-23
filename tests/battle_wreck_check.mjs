@@ -74,7 +74,7 @@ function picture(m) {
 }
 const make = (spec, id = 'a1') => new Machine3D({ id, side: id[0], spec }, '#b5483a', flat);
 const size = (g) => { g.computeBoundingBox(); return g.boundingBox; };
-let marks = 0;
+let marks = 0, torn = 0;
 for (const [name, spec] of Object.entries(specs)) {
   const { hull, turret } = spec, fixed = hull.fixed, m = make(spec), field = new THREE.Group();
   level = pose.pos[2] - (hull.height / 2 - hull.hull_up + (hull.clearance ?? 0));          // it stands on its wheels
@@ -110,7 +110,8 @@ for (const [name, spec] of Object.entries(specs)) {
     for (const mark of m.marks) {
       const { mesh } = mark, at = `${what}: ${mark.box} ${mark.face} ${mark.u} ${mark.v}`;
       const ring = look === 'blown' && !fixed && mark.box === 'hull' && mark.face === 'top';
-      if (!mesh.visible) { assert.ok(ring, `${at}: the mark is gone`); assert.ok(Math.hypot(mesh.position.x - turret.x, mesh.position.y) < holeOf(m) + 0.2, `${at}: hidden beside the hole`); continue; }
+      if (!mesh.visible) { const off = m.riders.some((r) => r.mesh === mesh && /^(body|top)/.test(r.part) && m.wreck.hidden.has(r.part));         // with what it was on
+        assert.ok(off || ring, `${at}: the mark is gone`); assert.ok(off || Math.hypot(mesh.position.x - turret.x, mesh.position.y) < holeOf(m) + 0.2, `${at}: hidden beside the hole`); torn += off; continue; }
       const p = mesh.getWorldPosition(new THREE.Vector3()), out = up.clone().applyQuaternion(mesh.getWorldQuaternion(new THREE.Quaternion()));
       const ray = new THREE.Raycaster(p.clone().addScaledVector(out, 0.35), out.clone().negate(), 0, 0.6), hits = ray.intersectObjects(solid, false);
       const off = Math.min(...hits.map((h) => Math.abs(h.distance - 0.35)));
@@ -159,7 +160,7 @@ for (const [name, spec] of Object.entries(specs)) {
       m.update(100, { ...pose, turret: yaw }, { ...fighting, ...LOST.knocked }, 99, null);
       const p = new THREE.Vector3(), into = new THREE.Matrix4();
       m.root.updateMatrixWorld(true); into.copy(m.root.matrixWorld).invert().multiply(m.gun.matrixWorld);
-      for (let x = 0.2; x < m.grime.uMuzzle.value - m.turretHalf[0]; x += 0.1) { p.set(x, 0, 0).applyMatrix4(into); if (over(p.x, p.y)) assert.ok(p.z > m.roof.z, `${name}: its gun goes into the hull at ${yaw.toFixed(2)}`); }
+      for (let x = 0.2; x < m.grime.uMuzzle.value - m.turretHalf[0] - m.turretAt[0]; x += 0.1) { p.set(x, 0, 0).applyMatrix4(into); if (over(p.x, p.y)) assert.ok(p.z > m.roof.z, `${name}: its gun goes into the hull at ${yaw.toFixed(2)}`); }
     }
   }
   // The open lid is joined to the cupola, and the shut one lies on it.
@@ -179,6 +180,61 @@ for (const [name, spec] of Object.entries(specs)) {
     const part = (s) => (spec.hull.axles && m.tyres ? `wheel_${s}1` : `track_${s}`), roll = (state) => { m.update(100, pose, { ...fighting, ...state }, 99, null); return new THREE.Vector3(0, 1, 0).applyQuaternion(m.root.quaternion).z; };
     assert.equal(roll(LOST.left), 0); assert.equal(roll(LOST.blown), 0);
     assert.ok(roll({ status: 'abandoned', parts: { [part('l')]: 'out' } }) < -0.03 && roll({ status: 'abandoned', parts: { [part('r')]: 'out' } }) > 0.03, `${name} heels over the wrong way`);
+  }
+
+  // Hits all over the upper sides, some on a mudguard or a skirt: none hangs in the air when that is torn off.
+  if (!fixed) for (const id of ['a1', 'b2', 'a4', 'b7']) {
+    const other = make(spec, id), all = new THREE.Group();
+    all.add(other.root);
+    for (const [face, s] of [['left', 1], ['right', -1]]) for (let u = -0.98; u < 1; u += 0.07) for (const v of [-0.2, 0.2, 0.5, 0.8, 0.98]) other.addMark({ box: 'hull', face, result: 'through', t: 0 }, [u * hull.length / 2, s * hull.width / 2, hull.hull_up + v * hull.height / 2], 0);
+    for (const s of [1, -1]) for (const u of [0.7, 0.8, 0.9, 0.98]) for (const v of [-0.5, -0.2, 0, 0.2, 0.5, 0.8]) for (const [face, end] of [['front', 1], ['rear', -1]]) other.addMark({ box: 'hull', face, result: 'through', t: 0 }, [end * hull.length / 2, s * u * hull.width / 2, hull.hull_up + v * hull.height / 2], 0);
+    const lay = new Map();              // how far each was from a surface on the whole machine
+    for (const look of ['whole', 'burnt', 'blown']) {
+      other.update(100, pose, { ...fighting, ...LOST[look] }, 99, null); all.updateMatrixWorld(true);
+      const solid = []; other.root.traverse((o) => { if (o.isMesh && o.castShadow && o.visible) { if (o.isInstancedMesh) o.computeBoundingSphere(); solid.push(o); } });
+      for (const { mesh } of other.marks) {
+        if (!mesh.visible) { torn += 1; continue; }
+        const p = mesh.getWorldPosition(new THREE.Vector3()), out = up.clone().applyQuaternion(mesh.getWorldQuaternion(new THREE.Quaternion()));
+        const hits = new THREE.Raycaster(p.clone().addScaledVector(out, 0.35), out.clone().negate(), 0, 0.6).intersectObjects(solid, false);
+        const far = Math.min(...hits.map((h) => Math.abs(h.distance - 0.35)));
+        if (look === 'whole') lay.set(mesh, far);
+        else assert.ok(lay.get(mesh) > 0.1 || far < 0.13, `${name} as ${id}, ${look}: a mark at ${mesh.position.toArray().map((k) => k.toFixed(2))} hangs in the air`);
+      }
+    }
+  }
+  // Those who are lost lie where they are, however the gun has tipped over or the hull heels.
+  if (m.crew.size) {
+    const dead = { crew: Object.fromEntries(Object.keys(turret.inside).map((s) => [s, 'lost'])) }, low = (look, yaw) => {
+      m.update(100, { ...pose, turret: yaw }, { ...fighting, ...LOST[look], ...dead }, 99, null); m.root.updateMatrixWorld(true);
+      return [...m.crew].map(([seat, man]) => [seat, new THREE.Box3().setFromObject(man, true), new THREE.Vector3().setFromMatrixPosition(man.matrixWorld), new THREE.Box3().setFromObject(m.top, true)]);
+    };
+    for (const look of ['whole', 'left', 'knocked', 'burnt']) for (const yaw of [0, 0.5, -1.2]) {
+      const where = low('whole', yaw);
+      low(look, yaw).forEach(([seat, box, p, top], i) => {
+        const what = `${name}, ${look}, turned ${yaw}: its ${seat}`;
+        if (fixed) { assert.ok(p.distanceTo(where[i][2]) < 1e-6 && box.min.distanceTo(where[i][1].min) + box.max.distanceTo(where[i][1].max) < 1e-5, `${what} has moved`); assert.ok(box.min.z - level > -0.12, `${what} is ${(level - box.min.z).toFixed(2)} m in the ground`); }
+        else assert.ok(box.min.z > top.min.z - 0.35 && box.min.x > top.min.x - 0.3 && box.max.x < top.max.x + 0.3, `${what} is not in the turret`);
+      });
+    }
+  }
+  // Soot from firing begins a little behind the muzzle as drawn, on every gun.
+  {
+    m.update(100, { ...pose, gun: 0 }, fighting, 99, null); m.root.updateMatrixWorld(true);
+    const box = new THREE.Box3(); m.barrel.children.forEach((o) => box.expandByObject(o, true));
+    assert.ok(Math.abs(box.max.x - m.root.position.x - m.grime.uMuzzle.value) < 0.01, `${name}: soot counts from ${m.grime.uMuzzle.value}, its muzzle is at ${box.max.x - m.root.position.x}`);
+  }
+  // Every painted surface reads this machine's own values.
+  let bound = 0;
+  field.traverse((o) => {
+    if (!o.isMesh || o.material.customProgramCacheKey() !== 'weathered') return;
+    const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' };
+    o.material.onBeforeCompile(shader); bound += 1;
+    for (const k of Object.keys(m.grime)) assert.equal(shader.uniforms[k], m.grime[k], `${name}: ${k} is another machine's`);
+  });
+  assert.ok(bound > 3);
+  if (m.hatch) {
+    m.update(100, pose, { ...fighting, ...LOST.blown }, 99, { pos: new THREE.Vector3(3, 12, 1), rot: new THREE.Quaternion(1, 0, 0, 0) });
+    assert.ok(!m.hatch.visible, `${name}: the lid stays on a turret that was blown off`);
   }
 
   // ---- the same moment is the same picture, whichever way one comes to it ----
@@ -286,6 +342,7 @@ for (const [name, spec] of Object.entries(specs)) {
     assert.ok(near.every((w) => w > 0 && w < 0.3) && near[1] > near[2], `${near}`);
     assert.deepEqual([after(shot('he'), lands(12)), after(shot('ap'), lands(3))].map((u) => u.wear), [0, 0]);
     assert.ok(after({ type: 'shot', shell: 1, unit: me, ammo: 'ap', pos: [x, y, 1], vel: [9, 0, 0] }).powder > 0.1);
+    assert.ok(after({ type: 'shot', shell: 1, unit: me, ammo: 'ap', pos: [x, y, 1], vel: [9, 0, 0] }).wear > 0, 'its own shots wear it a little');
   }
   // Backwards is also a way driven.
   const back = new Replay(read('run.json'), read('forces.json'), read('parts.json')), round = read('rounds', readdirSync(join(run, 'rounds')).sort()[0]), ahead = new Replay(read('run.json'), read('forces.json'), read('parts.json'));
@@ -296,4 +353,6 @@ for (const [name, spec] of Object.entries(specs)) {
   }
   assert.ok(looks.has('blown') && looks.has('whole'), `the battle left ${[...looks]}`);
 }
-console.log(`ok ${marks} marks`);
+// The page hands each machine its own use.
+assert.match(readFileSync(join(viewer, 'battle', 'main.js'), 'utf8'), /\bm\.update\(t, .*replay\.use\(id, t, this\.use\)\);/, 'main.js does not pass on how much a machine has been used');
+console.log(`ok ${marks} marks, ${torn} gone with what they were on`);

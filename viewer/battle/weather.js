@@ -81,7 +81,7 @@ else {
   float scorch = 0.0, ofTurret = step(0.5, turret);
   for (int i = 0; i < ${SCARS}; i++) {
     vec4 o = uScar[i]; float size = abs(o.w);
-    if (size <= 0.0 || (o.w < 0.0 ? 1.0 : 0.0) != ofTurret) continue;
+    if (size <= 0.0 || wheel > 0.5 || (o.w < 0.0 ? 1.0 : 0.0) != ofTurret) continue;
     float far = length(vPlace - o.xyz) / size + (middle - 0.5) * 0.5 + (fine - 0.5) * 0.7;
     worn = max(worn, 1.0 - smoothstep(0.75, 0.95, far)); scorch = max(scorch, 1.0 - smoothstep(0.7, 2.0, far));
   }

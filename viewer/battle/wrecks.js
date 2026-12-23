@@ -144,8 +144,27 @@ function dark(kit, { info }) {
   else kit.post(r, r, 0.012, BLACK, at(x, y, z), 12);
 }
 
+/** Moves parts as `move` says, and keeps it for the marks on them, under the names `partUnder` gives. */
+const noted = (out, on, move) => (p) => {
+  const to = move(p);
+  if (to === GONE) out.hidden.add(on + p.from); else if (to) out.moves[on + p.from] = to;
+  return to;
+};
+
+/** The part of the hull or of the turret that a mark at `spot`, facing `normal`, lies on: a name for `wreckOf`, or null for the body itself. */
+export function partUnder(m, spot, normal, onTurret) {
+  const g = m.looks.get('whole')[onTurret ? 'top' : 'body'], from = spot.clone().addScaledVector(normal, 0.3);
+  let best = 0.1, index = -1;
+  for (const hit of new THREE.Raycaster(from, normal.clone().negate(), 0, 0.5).intersectObject(new THREE.Mesh(g), false)) {
+    const far = Math.abs(hit.distance - 0.3);
+    if (far < best) { best = far; index = hit.faceIndex * 3; }
+  }
+  const part = index < 0 ? null : g.userData.parts.find((p) => index >= p.from && index < p.to);
+  return part && part.name && part.name !== 'body' ? (onTurret ? 'top' : 'body') + part.from : null;
+}
+
 /** The hull of a tank or a car. */
-function hullOf(m, look, seed, side) {
+function hullOf(m, look, seed, side, out) {
   const g = m.looks.get('whole').body, kit = new Kit(), hard = look === 'burnt' || look === 'blown', blown = look === 'blown', { z, edge, from, to } = m.roof;
   for (const p of g.userData.parts) if (p.name === 'lid') dark(kit, p);
   if (blown) {
@@ -157,7 +176,7 @@ function hullOf(m, look, seed, side) {
       torn(kit, line, (i, [x, y]) => { const k = noise(seed, i + (s > 0 ? 90 : 120)); return [x + (k - 0.5) * 0.12, y + s * (0.04 + 0.12 * k), z + 0.03 + 0.2 * k * k]; }, m._shade(1));
     }
   }
-  return changed(g, ({ name, info, from: first }) => {
+  return changed(g, noted(out, 'body', ({ name, info, from: first }) => {
     const k = noise(seed, first % 997);
     if (name === 'lid') return blown && k < 0.5 ? GONE : lidOpen(info);
     if (name === 'ring' || name === 'gear') return blown ? GONE : undefined;          // gear: grilles and fans, blown off the engine deck
@@ -172,10 +191,10 @@ function hullOf(m, look, seed, side) {
       return k < (blown ? 0.5 : 0.18) ? GONE : turnAbout(0, info.y, info.top, info.side * (blown ? 0.55 : 0.16) * noise(seed, first % 991), 0, 0);
     }
     return undefined;
-  }, kit, blown ? (low, up) => up > 0.99 && low > z - 1e-3 : null);
+  }), kit, blown ? (low, up) => up > 0.99 && low > z - 1e-3 : null);
 }
 
-function turretOf(m, look) {
+function turretOf(m, look, out) {
   const g = m.looks.get('whole').top, kit = new Kit(), hard = look === 'burnt' || look === 'blown', [, W, H] = m.turretHalf;
   for (const p of g.userData.parts) if (p.info && p.info.hole) dark(kit, p);
   if (look === 'blown') {                    // it lies on its roof: its open underside is what one sees
@@ -183,7 +202,7 @@ function turretOf(m, look) {
     kit.add(new THREE.TorusGeometry(W * 0.78, 0.04, 5, 20), CHAR, at(0, 0, -H - 0.05, 0.03));
     for (let i = 0; i < 4; i++) kit.box(0.3, 0.12, 0.14, i % 2 ? CHAR : RUSTY, at(W * 0.4 * Math.cos(i * 1.7), W * 0.4 * Math.sin(i * 1.7), -H - 0.08, 0.3, 0.2, i));
   }
-  return changed(g, ({ name, info }) => (name === 'lid' ? lidOpen(info) : hard && (name === 'cloth' || name === 'aerial') ? GONE : undefined), kit);
+  return changed(g, noted(out, 'top', ({ name, info }) => (name === 'lid' ? lidOpen(info) : hard && (name === 'cloth' || name === 'aerial') ? GONE : undefined)), kit);
 }
 
 /** What moves on a lost field gun, by part. A light one has lost a wheel and leans on that axle end. */
@@ -234,7 +253,7 @@ export function wreckOf(m, look) {
     out.body = mountOf(m, look, seed, out.moves);
     out.top = changed(m.looks.get('whole').top, ({ name }) => out.moves[name], new Kit());
   } else {
-    out.body = hullOf(m, look, seed, side); out.top = turretOf(m, look);
+    out.body = hullOf(m, look, seed, side, out); out.top = turretOf(m, look, out);
     if (look === 'blown') out.hidden.add('hole').add(`stow${side}`);
   }
   m.looks.set(look, out);
