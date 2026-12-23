@@ -7,7 +7,7 @@
 72 battles between the four scripted commanders of that time and 36 with random
 builds; in half of those the orders are random too. A fingerprint covers every
 file of a run but ``parts.json``, and ``run.json`` without its clock time.
-Infantry must not change any of them (docs/battle-contracts.md section 12.1).
+Infantry must not change any of them (docs/battle-infantry-contracts.md section 12.1).
 A change that is meant to alter battles without squads needs a new record.
 """
 

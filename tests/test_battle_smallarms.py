@@ -1,4 +1,4 @@
-"""Rifles, machine guns and shells among men (docs/battle-contracts.md 12.5)."""
+"""Rifles, machine guns and shells among men (docs/battle-infantry-contracts.md 12.5)."""
 
 import copy
 import json

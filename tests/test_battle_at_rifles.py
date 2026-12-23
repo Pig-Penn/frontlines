@@ -1,5 +1,5 @@
 """AT rifle squads: a bullet that gets through by its speed, and what it is aimed at
-(docs/battle-contracts.md 12.12). Teams, lines and places are those of the rocket squads."""
+(docs/battle-infantry-contracts.md 12.12). Teams, lines and places are those of the rocket squads."""
 
 import copy
 import json

@@ -1,4 +1,4 @@
-"""Men on foot (docs/battle-contracts.md section 12): where a squad goes, how its men
+"""Men on foot (docs/battle-infantry-contracts.md section 12): where a squad goes, how its men
 get there, and what they hide behind.
 
 ``think`` runs ten times a second. A squad's leader decides twice a second; each man

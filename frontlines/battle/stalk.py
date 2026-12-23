@@ -1,4 +1,4 @@
-"""Men with rockets or AT rifles go for a machine that can drive (docs/battle-contracts.md section 12.11).
+"""Men with rockets or AT rifles go for a machine that can drive (docs/battle-infantry-contracts.md section 12.11).
 
 ``foot`` asks ``hunt`` twice a second for a squad that attacks one. The squad looks for the
 best place to fire from and the way to it that the enemy sees least of. A way that shows it for

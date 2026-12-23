@@ -127,6 +127,7 @@ They do not know infantry yet.
 | [docs/contracts.md](docs/contracts.md) | The war: file formats, the rules of turn resolution, and the Python interfaces |
 | [docs/battle-plan.md](docs/battle-plan.md), [cars](docs/battle-cars-plan.md), [infantry](docs/battle-infantry-plan.md) | Battle mode: plans and findings |
 | [docs/battle-contracts.md](docs/battle-contracts.md) | Battle mode: file formats, rules and interfaces |
+| [docs/battle-infantry-contracts.md](docs/battle-infantry-contracts.md) | Battle mode: the rules of infantry |
 | [docs/coordinator.md](docs/coordinator.md) | How the build is coordinated and delegated |
 | [CLAUDE.md](CLAUDE.md) | Standing instructions for Claude sessions working in this repository |
 

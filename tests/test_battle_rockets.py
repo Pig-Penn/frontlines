@@ -1,4 +1,4 @@
-"""Rocket squads: the weapon, its teams, and where they go (docs/battle-contracts.md 12.11)."""
+"""Rocket squads: the weapon, its teams, and where they go (docs/battle-infantry-contracts.md 12.11)."""
 
 import copy
 import json

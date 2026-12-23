@@ -1,4 +1,4 @@
-"""What crews do about infantry with rockets (docs/battle-contracts.md 12.11, "What machines do about
+"""What crews do about infantry with rockets (docs/battle-infantry-contracts.md 12.11, "What machines do about
 them"). The squads here hold their fire: these are the crews' decisions, not the rockets."""
 
 import json

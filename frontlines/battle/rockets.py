@@ -1,4 +1,4 @@
-"""Heavy weapons of men: rocket launchers and AT rifles (docs/battle-contracts.md sections 12.11 and 12.12).
+"""Heavy weapons of men: rocket launchers and AT rifles (docs/battle-infantry-contracts.md sections 12.11 and 12.12).
 
 ``think`` runs ten times a second, after the men have moved. Twice a second a squad picks
 the one machine its launchers are for; each gunner then kneels, aims, and fires a real shell

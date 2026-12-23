@@ -1,4 +1,4 @@
-"""Rifles, machine guns, and what a shell does to men (docs/battle-contracts.md 12.5).
+"""Rifles, machine guns, and what a shell does to men (docs/battle-infantry-contracts.md 12.5).
 
 ``volley`` runs once a second and works out by dice what all the small arms fire of
 that second does: first everybody chooses and aims, then everything strikes, so that

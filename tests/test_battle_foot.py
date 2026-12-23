@@ -1,4 +1,4 @@
-"""Infantry in battle mode (docs/battle-contracts.md section 12)."""
+"""Infantry in battle mode (docs/battle-infantry-contracts.md section 12)."""
 
 import copy
 import hashlib
