@@ -467,6 +467,25 @@ and against rifle squads, and does *using* them win battles.
 - **Added the same day, before anything was tuned or played:** the owner's teams of two at each launcher. The test did not change.
 - If the test is run again after a further change, the later one uses seeds 34001 to 34080 and both are reported.
 
+### Found and mended before the test: `attack` on a standing tank
+
+Rocket squads sent at a standing tank almost never fired. The ground was not the reason (a covered way to a firing place existed in 119 of
+120 tries): squads thought they were seen from much too far off and stayed put, and watched the empty place when the tank had moved
+away. Rockets and what tanks see were not changed. 72 tries of 210 s a row, tuning seeds:
+
+| Standing tank | Got a shot off, before | After | Tank out, after | Squad gone, after |
+|---|---|---|---|---|
+| Cover within 80 m of it, watches their way | 8% | 36% | 7 | 10 |
+| Cover within 80 m of it, looks elsewhere | 19% | 53% | 15 | 9 |
+| No cover within 120 m, watches their way | 0% | 8% | 1 | 7 |
+| No cover within 120 m, looks elsewhere | 0% | 4% | 0 | 7 |
+| Busy with another tank, watches their way | 38% | 78% | 41 | 5 |
+| Busy with another tank, looks elsewhere | 32% | 86% | 44 | 6 |
+
+**Known limit, for stage 3's briefing:** an attack on a standing tank without cover near it costs far more squads than tanks (14 against
+1 in 144 tries). A commander should order it only where there is cover within about 80 m of the tank, best while another machine keeps
+the tank busy. Attacks on moving tanks were not measured.
+
 ## 12. The small test of the AT rifle squad, fixed before any code (2026-12-22)
 
 It decides whether the squad stays in the catalog, not whether stage 2 has passed. The question: does it do something to cars that rifles do not?
