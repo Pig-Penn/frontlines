@@ -54,6 +54,7 @@ export class Field {
       cam.left = cam.bottom = -reach; cam.right = cam.top = reach; cam.near = 10; cam.far = 1800;
       cam.updateProjectionMatrix();
       this.sun.shadow.normalBias = reach * 0.0012;
+      this.sun.shadow.bias = -Math.min(0.0004, reach * 1.2e-6);      // 6 cm close by, or shadows would start beside the boots
     }
     // Whole steps of the shadow picture, or its edges would crawl as the camera moves.
     const step = this.reach / 64, snap = (v) => Math.round(v / step) * step;

@@ -6,7 +6,7 @@
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft, pixels, smooth } from './shapes.js';
-import { crewGeometry } from './crew.js';
+import { crewGeometry, dressOf } from './crew.js';
 import { gunBarrel, mount, toMountPlate } from './guns.js';
 import { DARK, LINK, NOSE, PLATE, RUBBER, STEEL, WOOD, mantlet, openTurret, rollTracks, seatOf, tankHull, tankTracks, tankTurret, toTankPlate, turretCoax } from './tanks.js';
 import { noise, wheelLift } from './replay.js';
@@ -323,7 +323,7 @@ export class Machine3D {
   _crew() {
     for (const seat of Object.keys(this.spec.turret.inside)) {
       if (seat === 'breech' || seat === 'ring') continue;
-      const m = new THREE.Mesh(crewGeometry(this.side, this._poseOf(seat, false, false, 99), this.spec.gun.calibre), this.material);
+      const m = new THREE.Mesh(crewGeometry(this.side, this._poseOf(seat, false, false, 99), dressOf(seat, this.spec.hull.fixed), this.spec.gun.calibre), this.material);
       m.castShadow = true;
       this.turret.add(m); this.crew.set(seat, m);
     }
@@ -465,7 +465,7 @@ export class Machine3D {
     const lost = state.crew[seat] === 'lost', hurt = state.crew[seat] === 'hurt';
     m.visible = !flown && (lost || state.status === 'fighting');     // nobody is left when the mount goes up
     if (!m.visible) return;
-    const geometry = crewGeometry(this.side, this._poseOf(seat, lost, ducking, sinceShot), this.spec.gun.calibre);
+    const geometry = crewGeometry(this.side, this._poseOf(seat, lost, ducking, sinceShot), dressOf(seat, this.spec.hull.fixed), this.spec.gun.calibre);
     if (m.geometry !== geometry) m.geometry = geometry;
     const [TL, TW, TH] = this.turretHalf, [sx, sy] = this.spec.turret.inside[seat];
     const kick = seat === 'gunner' && !lost && sinceShot < 0.5 ? 1 - sinceShot / 0.5 : 0;       // thrown back from the sight

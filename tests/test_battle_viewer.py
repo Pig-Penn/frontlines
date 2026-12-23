@@ -105,6 +105,15 @@ def test_squads_are_drawn_and_told_from_the_files(tmp_path):
     assert done.stdout.startswith("ok")
 
 
+@pytest.mark.skipif(NODE is None, reason="needs Node")
+def test_men_stand_on_the_ground_in_every_pose_and_dress(tmp_path):
+    shutil.copytree(VIEWER, tmp_path / "viewer")
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    done = subprocess.run([NODE, str(ROOT / "tests" / "battle_men_check.mjs"), str(tmp_path / "viewer")],
+                          capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr[-3000:]
+
+
 def test_nothing_from_elsewhere_would_be_noticed():
     for bad in ("fetch('https://a.b/c')", "{ src: '//a.b/c' }", 'href="http://a.b"', "url(//a.b)", "`https://${host}`"):
         assert ELSEWHERE.search(bad), bad

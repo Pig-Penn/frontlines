@@ -118,6 +118,7 @@ export class Replay {
       id: q.id, side, spec, design: table(spec.design), designName: q.design, name: String(spec.name || q.design || 'squad'), guns, n: guns.length,
       cost: Number(spec.cost) || Number(kind.cost) || 0, squad: true, count: 0,
       start: [Number(q.x) || 0, Number(q.y) || 0, heading], mx: new Float32Array(0), my: new Float32Array(0), mp: new Uint8Array(0),
+      mg: new Float32Array(0),               // strides since the start, for his gait
       teams,                                 // [gunner, assistant], places in the squad from 0
       hist: guns.map(() => []),              // per man: [{t, state}] from `man` events
       gunHist: guns.map(() => []),           // per man: [{t, gun}] from `takes` events
@@ -447,8 +448,8 @@ export class Replay {
     if (!n) return;
     const need = (before + rows.length) * n;
     if (q.mx.length < need) {
-      const size = Math.max(need, q.mx.length * 2), mx = new Float32Array(size), my = new Float32Array(size), mp = new Uint8Array(size);
-      mx.set(q.mx); my.set(q.my); mp.set(q.mp); q.mx = mx; q.my = my; q.mp = mp;
+      const size = Math.max(need, q.mx.length * 2), mx = new Float32Array(size), my = new Float32Array(size), mp = new Uint8Array(size), mg = new Float32Array(size);
+      mx.set(q.mx); my.set(q.my); mp.set(q.mp); q.mx = mx; q.my = my; q.mp = mp; mg.set(q.mg); q.mg = mg;
     }
     while (q.hist.length < n) { q.hist.push([]); q.gunHist.push([]); }
     for (let f = 0; f < rows.length; f++) {
@@ -462,6 +463,12 @@ export class Replay {
         const x = row[k * 3], y = row[k * 3 + 1], p = Math.round(row[k * 3 + 2]);
         if (Number.isFinite(x) && Number.isFinite(y)) { q.mx[o + m] = x; q.my[o + m] = y; }
         if (p >= 0 && p < POSES.length) q.mp[o + m] = p;
+      }
+      // Counted along the way he goes, so that his feet keep to the ground: a stride is longer the faster he is.
+      const span = before + f > 0 ? this.mtimes[before + f] - this.mtimes[before + f - 1] : 0;
+      for (let m = 0; m < n; m++) {
+        const k = o - n + m, d = span > 0 && span <= MEN_GAP ? Math.hypot(q.mx[o + m] - q.mx[k], q.my[o + m] - q.my[k]) : 0;
+        q.mg[o + m] = (before + f > 0 ? q.mg[k] : 0) + (d ? d / (0.6 + 0.5 * d / span) : 0);
       }
     }
     q.count = before + rows.length;
@@ -509,7 +516,7 @@ export class Replay {
     out.n = n;
     if (!out.x || out.x.length < n) {
       const size = Math.max(n, 8);
-      Object.assign(out, { x: new Float32Array(size), y: new Float32Array(size), face: new Float32Array(size), speed: new Float32Array(size), blend: new Float32Array(size),
+      Object.assign(out, { x: new Float32Array(size), y: new Float32Array(size), face: new Float32Array(size), speed: new Float32Array(size), gait: new Float32Array(size), blend: new Float32Array(size),
         pose: new Uint8Array(size), prev: new Uint8Array(size), state: new Uint8Array(size), fell: new Float32Array(size) });
     }
     if (!n) return out;
@@ -517,10 +524,11 @@ export class Replay {
     const i = last < 0 ? -1 : Math.min(last, Math.max(0, this._mframe(t))), j = i < 0 ? -1 : Math.min(last, i + 1);
     const span = i >= 0 && j > i ? mt[j] - mt[i] : 0, ok = span > 0 && span <= MEN_GAP, s = ok ? Math.min(1, Math.max(0, (t - mt[i]) / span)) : 0;
     for (let m = 0; m < n; m++) {
+      out.gait[m] = 0;
       let x, y, vx = 0, vy = 0, pose = 0, prev = 0, blend = 1, tFace = t;
       if (i < 0) { [x, y] = this._place(q, m); } else {
         const a = i * n + m, b = (ok ? j : i) * n + m;
-        x = q.mx[a] + (q.mx[b] - q.mx[a]) * s; y = q.my[a] + (q.my[b] - q.my[a]) * s;
+        x = q.mx[a] + (q.mx[b] - q.mx[a]) * s; y = q.my[a] + (q.my[b] - q.my[a]) * s; out.gait[m] = q.mg[a] + (q.mg[b] - q.mg[a]) * s;
         if (ok) { vx = (q.mx[b] - q.mx[a]) / span; vy = (q.my[b] - q.my[a]) / span; }       // at the last frame, or past a round without men, they stand
         pose = q.mp[a]; prev = pose;
         for (let k = i - 1; k >= Math.max(0, i - 3); k--) {       // what he was a moment ago, and how long since he changed

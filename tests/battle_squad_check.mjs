@@ -158,6 +158,12 @@ function ids8(ids, id) { return ids.indexOf(`${id}.1`); }
   const pic = (t) => { const o = replay.menAt('a9', t, {}); return JSON.stringify([...o.x, ...o.y, ...o.face, ...o.pose, ...o.state].map((v) => Math.round(v * 1e4))); };
   const times = [200, 5.3, 99.9, 0, 61.7, 33.3], first2 = times.map(pic);
   assert.deepEqual([...times].reverse().map(pic), [...first2].reverse(), 'scrubbing changes the picture');
+  // His stride follows the way he has gone: it never jumps, and nobody treads on the spot.
+  for (let m = 0; m < 8; m++) for (let t = 1; t < replay.end - 1; t += 0.1) {
+    const a = replay.menAt('a9', t, {}), x = a.x[m], y = a.y[m], was = a.gait[m], b = replay.menAt('a9', t + 0.05, {});
+    const on = b.gait[m] - was, far = Math.hypot(b.x[m] - x, b.y[m] - y);
+    assert.ok(on >= 0 && on <= far / 0.6 + 1e-3 && on >= far / 5 - 1e-3, `a9.${m + 1} at ${t.toFixed(1)}: ${on} strides in ${far} m`);
+  }
   // a man runs the way he goes, and looks where the squad shot when he stands
   const run = replay.menAt('a9', 10.1, {});
   for (let m = 0; m < 8; m++) {
@@ -263,8 +269,8 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
 {
   const ground = new Ground(made.arena), scene = new THREE.Scene(), colors = { a: '#b5483a', b: '#3a6ea5' };
   const draw = new Squads3D(scene, replay, ground, colors);
-  assert.equal(scene.children.filter((c) => c.isInstancedMesh).length, 22);
-  const PARTS = ['body', 'head', 'thigh', 'shin', 'upper', 'fore', 'rifle', 'mg', 'tube', 'atr', 'pouch'];
+  assert.equal(scene.children.filter((c) => c.isInstancedMesh).length, 28);
+  const PARTS = ['body', 'head', 'thigh', 'shin', 'upper', 'fore', 'rifle', 'mg', 'tube', 'atr', 'pack', 'light', 'pouch', 'rounds'];
   for (const [view, t, count] of [['both', 100, 32], ['a', 100, 16], ['a', 120, 24], ['b', 100, 24], ['both', replay.end, 32]]) {
     draw.update(t, view, 300);
     const total = draw.sides.a.body.count + draw.sides.b.body.count;
@@ -272,8 +278,9 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
     for (const k of ['thigh', 'shin', 'upper', 'fore']) assert.equal(draw.sides.a[k].count, draw.sides.a.body.count * 2);
     assert.equal(draw.sides.a.head.count, draw.sides.a.body.count);
     assert.equal(draw.sides.a.rifle.count + draw.sides.a.mg.count, draw.sides.a.body.count);
-    assert.equal(draw.sides.a.tube.count + draw.sides.a.atr.count + draw.sides.a.pouch.count, 0, 'no launchers, no teams');
-    for (const side of ['a', 'b']) assert.ok(PARTS.filter((k) => draw.sides[side][k].visible).length <= 8, 'eight draws a side of riflemen');
+    assert.equal(draw.sides.a.tube.count + draw.sides.a.atr.count + draw.sides.a.pouch.count + draw.sides.a.rounds.count, 0, 'no launchers, no teams');
+    assert.equal(draw.sides.a.pack.count + draw.sides.a.light.count, draw.sides.a.body.count, 'each has a pack of one kind');
+    for (const side of ['a', 'b']) assert.ok(PARTS.filter((k) => draw.sides[side][k].visible).length <= 10, 'ten draws a side of riflemen');
     for (const side of ['a', 'b']) for (const k of PARTS) {
       const mesh = draw.sides[side][k], p = new THREE.Vector3(), m = new THREE.Matrix4();
       for (let i = 0; i < mesh.count; i++) {
@@ -304,6 +311,22 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
   draw.update(130, 'both', 100);
   const lyingAt = Math.min(...[...Array(8).keys()].map((m) => height('a', m)));
   assert.ok(lyingAt < 0.8, `a man who lies is ${lyingAt} m high`);
+
+  // The right hand is on the grip and the left on the weapon, whether he kneels, lies or stands.
+  for (const t of [50, 90, 160]) {
+    draw.update(t, 'both', 100);
+    const { rifle, fore, men, owners } = draw.sides.a, m = new THREE.Matrix4(), hand = new THREE.Vector3(), at = new THREE.Vector3();
+    let n = 0;
+    for (let i = 0; i < owners.length; i++) {
+      if (men[i] === 0) continue;                       // the machine gunner
+      rifle.getMatrixAt(n++, m);
+      const now = replay.menAt(owners[i], t, {});
+      if (now.state[men[i]] === 2 || now.speed[men[i]] > 0.08) continue;       // one who crawls has a hand free
+      const grip = at.set(0, 0, 0).applyMatrix4(m).clone(), stock = at.set(0.3, 0, 0).applyMatrix4(m).clone();
+      const off = [grip, stock].map((to, right) => { fore.getMatrixAt(i * 2 + 1 - right, m); return hand.set(0, 0, -0.3).applyMatrix4(m).distanceTo(to); });
+      assert.ok(off[0] < 0.1 && off[1] < 0.1, `${owners[i]}.${men[i] + 1} at ${t} has his hands ${off.map((v) => v.toFixed(2))} m off his rifle`);
+    }
+  }
 
   // The tracers and the dust of a burst, from a machine's view and not from one that is not seen.
   const machines = new Map([...replay.units.values()].map((u) => [u.id, new Machine3D(u, colors[u.side], { ground, suspension: replay.parts.suspension })]));
@@ -410,10 +433,10 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
   for (const word of [/A rocket from a1 went through the armour of b1/, /b1 blew up under a1’s rocket/, /a1: man 2 takes over the rocket launcher/]) assert.ok(told.some((x) => word.test(x)), `${word} is not in ${told.join(' | ')}`);
   // Drawn: two tubes a rocket squad, the rifle long and apart, a pouch on each assistant who still has his rifle.
   const ground = new Ground(arena), colors = { a: '#b5483a', b: '#3a6ea5' }, draw = new Squads3D(new THREE.Scene(), r, ground, colors);
-  const counts = (t) => { draw.update(t, 'both', 100); return ['tube', 'rifle', 'pouch'].map((k) => draw.sides.a[k].count).concat(draw.sides.b.atr.count); };
-  assert.deepEqual(counts(2), [2, 4, 2, 1]);
-  assert.deepEqual(counts(16), [2, 4, 1, 1], 'the fallen man no longer has it');
-  assert.deepEqual(counts(2), [2, 4, 2, 1], 'and scrubbing back gives it to him again');
+  const counts = (t) => { draw.update(t, 'both', 100); return ['tube', 'rifle', 'pouch'].map((k) => draw.sides.a[k].count).concat(draw.sides.b.atr.count, draw.sides.b.rounds.count); };
+  assert.deepEqual(counts(2), [2, 4, 2, 1, 1]);
+  assert.deepEqual(counts(16), [2, 4, 1, 1, 1], 'the fallen man no longer has it');
+  assert.deepEqual(counts(2), [2, 4, 2, 1, 1], 'and scrubbing back gives it to him again');
   const pic = (t) => { draw.update(t, 'both', 100); return JSON.stringify(Object.values(draw.sides).map((side) => ['body', 'fore', 'tube', 'atr'].map((k) => [...side[k].instanceMatrix.array.slice(0, side[k].count * 16)]))); };
   const first = [3.2, 4.5, 12.3, 15.5].map(pic);
   assert.deepEqual([15.5, 12.3, 4.5, 3.2].map(pic), [...first].reverse(), 'scrubbing changes the figures');

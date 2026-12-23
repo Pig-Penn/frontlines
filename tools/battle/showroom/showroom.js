@@ -4,11 +4,11 @@
 import * as THREE from './viewer/vendor/three.module.min.js';
 import { Machine3D } from './viewer/battle/machines.js';
 import { CREW_POSES, crewGeometry } from './viewer/battle/crew.js';
-import { P_AT, manGeometry, posture } from './viewer/battle/squads.js';
+import { DRESSES } from './viewer/battle/men.js';
+import { P_AT, loadOf, manGeometry, posture, settle } from './viewer/battle/squads.js';
 
 const asked = new URLSearchParams(location.search);
 const SIDE = asked.get('side') === 'b' ? '#3a6ea5' : '#b5483a';
-const W = 360, H = 240;
 const flat = { height: () => 0 };
 
 // yaw: where the camera is, from the front; pitch: how high.
@@ -20,7 +20,6 @@ const MACHINE = { far: { front: 15, back: 15, side: 18, above: 17, usual: 34 }, 
 const MAN = { far: { front: 4.6, back: 4.6, side: 4.6, above: 4.6, usual: 24 }, at: 0.7 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-renderer.setSize(W, H, false);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -39,20 +38,23 @@ sun.shadow.normalBias = 0.03;
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: '#8a8460', roughness: 1 }));
 ground.receiveShadow = true;
 scene.add(sun, ground);
-const camera = new THREE.PerspectiveCamera(30, W / H, 0.3, 500);
+const camera = new THREE.PerspectiveCamera(30, 1.5, 0.3, 500);
 camera.up.set(0, 0, 1);
 
 function shoot(view, how) {
-  const { yaw, pitch } = VIEWS[view], d = how.far[view];
+  const { yaw, pitch } = { ...VIEWS[view], ...how.turn?.[view] }, d = how.far[view];
   camera.position.set(d * Math.cos(pitch) * Math.cos(yaw), d * Math.cos(pitch) * Math.sin(yaw), how.at + d * Math.sin(pitch));
   camera.lookAt(0, 0, how.at);
   renderer.render(scene, camera);
   return renderer.domElement;
 }
 
-/** A sheet: a row for each of `rows`, a column for each of `columns`; `draw(row, column)` gives the picture. */
-async function sheet(name, title, columns, rows, draw) {
+/** A sheet: a row for each of `rows`, a column for each of `columns`; `draw(row)` sets the row up and gives its `picture(column)`. */
+async function sheet(name, title, columns, rows, draw, W = 360, H = 240) {
   if (!rows.length || !name.includes(asked.get('only') || '')) return 0;
+  renderer.setSize(W, H, false);
+  camera.aspect = W / H;
+  camera.updateProjectionMatrix();
   const canvas = document.createElement('canvas');
   canvas.width = W * columns.length;
   canvas.height = 22 + H * rows.length;
@@ -128,13 +130,42 @@ const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.
 // A man of a squad: the row of `posture` for each way he is seen. `shoulder` is a launcher up.
 const MAN_POSES = [
   ['stand', 0], ['run', 1], ['kneel', 2], ['lie', 3], ['crawl', 3, { crawl: 1 }], ['aim standing', 0, { aim: 1 }],
-  ['shoulder up', 2, { shoulder: true, only: 'rocket' }], ['down on face', 4, { way: 0 }], ['down on back', 4, { way: 1 }], ['down on side', 4, { way: 2 }],
+  ['shoulder up', 2, { shoulder: true, only: 'rocket' }], ['stand to kneel', 2, { from: 0 }], ['kneel to lie', 3, { from: 2 }], ['run to lie', 3, { from: 1 }], ['stand to down', 4, { from: 0, way: 0 }], ['down on face', 4, { way: 0 }], ['down on back', 4, { way: 1 }], ['down on side', 4, { way: 2 }],
 ];
 
-function soldier({ gun, pouch, pose, extra }) {
+/** The row of numbers of a man of a squad; with `from`, he is halfway between that pose and this one. */
+function manRow({ gun, pose, extra }) {
   const P = new Float32Array(P_AT.SIZE);
   posture(P, pose, gun, extra.aim || 0, extra.crawl || 0, !!extra.shoulder, { a: 0, b: 0.2, way: extra.way || 0, sw: 0, stroke: 0.6 });
-  return figure(manGeometry(SIDE, P, gun, pouch));
+  if (extra.from !== undefined) manRow({ gun, pose: extra.from, extra: {} }).forEach((v, i) => { P[i] = (P[i] + v) / 2; });
+  return settle(P);
+}
+
+function soldier(row) {
+  return figure(manGeometry(SIDE, manRow(row), { gun: row.gun, load: loadOf(row.gun, row.serves, row.extra.light) }));
+}
+
+/** Infantry in full and in light order, then every kind of crewman, all standing at ease. */
+function lineup({ color }) {
+  const P = manRow({ gun: 'rifle', pose: 0, extra: {} }), group = new THREE.Group();
+  const men = DRESSES.flatMap((dress) => (dress === 'infantry' ? [{ gun: 'rifle', load: 'pack' }, { gun: 'rifle', load: 'light' }] : [{ dress }]));
+  men.forEach((what, i) => {
+    const mesh = new THREE.Mesh(manGeometry(color, P, what), cloth);
+    mesh.castShadow = true;
+    mesh.position.set(0, (men.length / 2 - 0.5 - i) * 0.8, 0);
+    group.add(mesh);
+  });
+  scene.add(group);
+  return { picture: (view) => shoot(view, { far: { front: 5.4, back: 5.4 }, at: 0.88, turn: { front: { yaw: 0.25, pitch: 0.12 }, back: { yaw: Math.PI - 0.25, pitch: 0.2 } } }), clear: () => scene.remove(group) };
+}
+
+/** A man of a dress, close enough to see his face and hands. */
+function portrait({ color, what }) {
+  const mesh = new THREE.Mesh(manGeometry(color, manRow({ gun: what.gun || 'rifle', pose: 0, extra: {} }), what), cloth);
+  mesh.castShadow = true;
+  scene.add(mesh);
+  const near = { yaw: 0.55, pitch: 0.08 };
+  return { picture: (view) => shoot(view, { far: { front: 1.9, back: 2.4, side: 2 }, at: 1.3, turn: { front: near, back: { yaw: Math.PI - 0.6, pitch: 0.2 } } }), clear: () => scene.remove(mesh) };
 }
 
 async function main() {
@@ -168,11 +199,14 @@ async function main() {
       clear: () => cell?.clear(),
     };
   });
-  sheets += await sheet('crew', 'Gun and turret crews, and those who run', views, CREW_POSES.map((label) => ({ label })),
-    (row) => figure(crewGeometry(SIDE, row.label)));
+  sheets += await sheet('crew', 'Gun and turret crews, and those who run', views, Object.entries(CREW_POSES).flatMap(([dress, poses]) => poses.map((pose) => ({ label: `${dress}, ${pose}`, dress, pose }))),
+    (row) => figure(crewGeometry(SIDE, row.pose, row.dress)));
+  sheets += await sheet('lineup', 'Riflemen beside the men of tanks and guns', ['front', 'back'], [{ label: 'red', color: '#b5483a' }, { label: 'blue', color: '#3a6ea5' }], lineup, 1100, 480);
+  sheets += await sheet('portraits', 'Close up', ['front', 'side', 'back'], DRESSES.map((dress, i) => ({ label: dress, color: i % 2 ? '#3a6ea5' : '#b5483a',
+    what: dress === 'infantry' ? { gun: 'rifle', load: 'pack' } : { dress } })), portrait, 640, 560);
   for (const squad of list.squads) {
     const rows = squad.men.flatMap((man) => MAN_POSES.filter(([, , extra]) => !extra?.only || extra.only === man.gun)
-      .map(([name, pose, extra]) => ({ ...man, pose, extra: extra || {}, label: `${man.gun}${man.pouch ? ' + pouch' : ''}, ${name}` })));
+      .map(([name, pose, extra]) => ({ ...man, pose, extra: extra || {}, label: `${man.gun}${man.serves ? `, serves ${man.serves}` : ''}, ${name}` })));
     sheets += await sheet(`squad-${squad.weapon}`, squad.name, views, rows, soldier);
   }
   const told = document.getElementById('told');

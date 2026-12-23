@@ -1,10 +1,11 @@
 // The men who serve a gun, in an open turret or behind a shield, and those who
-// run from a machine they have left. They are the infantry's man (squads.js),
-// each pose baked into one solid and kept, so a man costs one draw whatever he does.
+// run from a machine they have left. They have the infantry's skeleton (squads.js)
+// and clothes of their own (men.js), each pose baked into one solid and kept, so a
+// man costs one draw whatever he does.
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at } from './shapes.js';
-import { P_AT, manGeometry, posture } from './squads.js';
+import { P_AT, manGeometry, posture, settle } from './squads.js';
 
 const { HZ, LX, LY, LZ, RX, RY, RZ, SIZE, TWIST, HEAD } = P_AT;
 const BRASS = '#b08a3c', STEEL = '#2b2a26';
@@ -25,10 +26,15 @@ const POSES = {
   duck: [[0.27, 1.22, -1.75, -1.45, 2.55, 2.45, 0, 0, 0.22, 0, 0.1], [0.56, 0.14, 0.62], [0.56, -0.14, 0.62]],
   // lost in an open turret: sat against the wall
   slump: [[0.2, -0.3, -1.45, -1.25, 0.9, 0.5, 0.12, 0, 0.2, 0, 0.75], [0.2, 0.28, 0.12], [0.3, -0.24, 0.14]],
-  // getting away from a machine: the two halves of a stride
-  run0: [[0.77, 0.36, -0.85, 0.6, 0.45, 1.25, 0, 0, 0.04, 0, -0.1], [0.02, 0.29, 0.95], [0.5, -0.26, 1.05]],
-  run1: [[0.77, 0.36, 0.6, -0.85, 1.25, 0.45, 0, 0, 0.04, 0, -0.1], [0.5, 0.26, 1.05], [0.02, -0.29, 0.95]],
 };
+
+/** Getting away from a machine: a whole stride, one pose after the other. */
+export const RUN = Array.from({ length: 10 }, (_, i) => `run${i}`);
+RUN.forEach((name, i) => {
+  const a = i / RUN.length * Math.PI * 2, s = Math.sin(a), c = Math.cos(a), arm = (side, k) => [0.26 + 0.24 * k, side * 0.27, 1 + 0.05 * k];
+  // The leg that comes forward bends, and each arm swings against its leg.
+  POSES[name] = [[0.77, 0.36, -0.12 + 0.74 * s, -0.12 - 0.74 * s, 0.4 + 1.1 * Math.max(0, -c), 0.4 + 1.1 * Math.max(0, c), 0, 0, 0.04, 0, -0.1], arm(1, s), arm(-1, -s)];
+});
 
 /** A round of a calibre in millimetres: case and shot, lying along x with its middle at the origin. */
 export function round(kit, calibre, place) {
@@ -41,19 +47,28 @@ export function round(kit, calibre, place) {
   return long;
 }
 
-/** Every pose `crewGeometry` knows. */
-export const CREW_POSES = [...Object.keys(POSES), 'fallen', 'fallen_back'];
+/** Who takes which pose: every figure `crewGeometry` is asked for. */
+export const CREW_POSES = {
+  tanker: ['lay', 'duck', 'slump', ...RUN, 'fallen'], 'tank commander': ['look', 'duck', 'slump'],
+  gunner: ['sight', 'duck', 'fallen', ...RUN], loader: ['hold', 'reach', 'ram', 'flinch', 'duck', 'fallen_back'], 'gun commander': ['peer', 'duck', 'fallen'],
+};
+
+/** How the man in a seat is dressed: at a gun on its mount, or in a tank or car. */
+export function dressOf(seat, fixed) {
+  if (!fixed) return seat === 'commander' ? 'tank commander' : 'tanker';
+  return seat === 'commander' ? 'gun commander' : seat === 'loader' ? 'loader' : 'gunner';
+}
 
 const cache = new Map(), row = new Float32Array(SIZE);
 
-/** One man in `pose` with his side's colour, as a solid with its feet at the origin, facing +x. */
-export function crewGeometry(color, pose, calibre = 75) {
-  const holds = POSES[pose] && POSES[pose][3], key = `${color}|${pose}|${holds ? calibre : ''}`;
+/** One man in `pose` and `dress` with his side's colours, as a solid with its feet at the origin, facing +x. */
+export function crewGeometry(color, pose, dress, calibre = 75) {
+  const holds = POSES[pose] && POSES[pose][3], key = `${color}|${pose}|${dress}|${holds ? calibre : ''}`;
   let out = cache.get(key);
   if (out) return out;
   if (pose === 'fallen' || pose === 'fallen_back') {
     posture(row, 4, 'rifle', 0, 0, false, { a: 0.15, b: 0.2, way: pose === 'fallen' ? 0 : 1 });
-    out = manGeometry(color, row);
+    out = manGeometry(color, row, { dress });
   } else {
     const [body, left, right] = POSES[pose];
     row.fill(0);
@@ -61,7 +76,9 @@ export function crewGeometry(color, pose, calibre = 75) {
     row.set(body.slice(0, 9), HZ);
     row[TWIST] = body[9]; row[HEAD] = body[10];
     row[LX] = left[0]; row[LY] = left[1]; row[LZ] = left[2]; row[RX] = right[0]; row[RY] = right[1]; row[RZ] = right[2];
-    out = manGeometry(color, row);
+    if (pose.startsWith('run')) settle(row, 0.03);
+    else if (!dress.startsWith('tank')) settle(row);       // he is on the ground, not on a turret's floor
+    out = manGeometry(color, row, { dress });
     if (holds) out = withThing(out, holds, calibre);
   }
   cache.set(key, out);

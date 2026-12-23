@@ -6,7 +6,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, pixels, smooth } from './shapes.js';
 import { HEAVY, lastAt, noise, shotDelay } from './replay.js';
-import { crewGeometry } from './crew.js';
+import { RUN, crewGeometry, dressOf } from './crew.js';
 import { coaxAt } from './machines.js';
 
 const G = 9.81, WIND = [1.3, 0.5];
@@ -137,11 +137,11 @@ export class Effects {
     this.scarList = [];                  // {t, who, m}
     this.runners = {};
     for (const m of this.machines.values()) {
-      const side = m.unit.side;
-      if (this.runners[side]) continue;
+      const kind = this._kind(m.unit), dress = dressOf('gunner', m.spec.hull.fixed);
+      if (this.runners[kind]) continue;
       const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
-      this.runners[side] = ['run0', 'run1', 'fallen'].map((pose) => {       // the two halves of a stride, and down
-        const runner = mesh(crewGeometry(m.side, pose), cloth, 40);
+      this.runners[kind] = [...RUN, 'fallen'].map((pose) => {       // a whole stride, and down
+        const runner = mesh(crewGeometry(m.side, pose, dress), cloth, 40);
         runner.castShadow = true;
         return runner;
       });
@@ -463,7 +463,7 @@ export class Effects {
     for (let i = 0; i < crew; i++) {
       const [x, y] = this.replay.toWorld(unit.id, e.t, [-unit.spec.hull.length * 0.35, (i % 2 ? -1 : 1) * unit.spec.hull.width * 0.9, 0]);
       const home = (unit.side === 'a' ? Math.PI : 0) + (noise(seed, i) - 0.5) * 1.5;
-      this.men.push({ unit: unit.id, side: unit.side, t: e.t + 0.5 + i * RUN_S[0], x, y, way: home, far: 18 + noise(seed, i + 5) * 16, turn: noise(seed, i + 9) - 0.5 });
+      this.men.push({ unit: unit.id, kind: this._kind(unit), t: e.t + 0.5 + i * RUN_S[0], x, y, way: home, far: 18 + noise(seed, i + 5) * 16, turn: noise(seed, i + 9) - 0.5 });
     }
   }
 
@@ -676,6 +676,9 @@ export class Effects {
     }
   }
 
+  /** Which men run from a machine: a side's tank men, or its gunners. */
+  _kind(unit) { return `${unit.side}${unit.spec.hull.fixed ? ' gun' : ''}`; }
+
   scale(long, wide) { this.size ||= new THREE.Vector3(); return this.size.set(long, wide, wide); }
 
   _men(t) {
@@ -686,9 +689,9 @@ export class Effects {
       const age = t - man.t;
       if (age < 0 || !this.sees([man.unit], t)) continue;
       const gone = Math.min(man.far, age * RUN_S[1]), way = man.way + man.turn * gone / man.far, x = man.x + Math.cos(way) * gone, y = man.y + Math.sin(way) * gone;
-      const down = Math.min(1, Math.max(0, (age - man.far / RUN_S[1]) / 0.5)), stride = Math.abs(Math.sin(age * 9)) * 0.08 * (1 - down);
+      const down = Math.min(1, Math.max(0, (age - man.far / RUN_S[1]) / 0.5)), step = age * 1.45, stride = Math.abs(Math.sin(step * Math.PI * 2)) * 0.05 * (1 - down);
       // He pitches forward as he stops, and then lies.
-      const mesh = this.runners[man.side][down >= 0.6 ? 2 : Math.sin(age * 9) > 0 ? 0 : 1];
+      const mesh = this.runners[man.kind][down >= 0.6 ? RUN.length : Math.floor((step % 1) * RUN.length)];
       if (mesh.count >= 40) continue;
       p.set(x, y, this.ground.height(x, y) + stride);
       mesh.setMatrixAt(mesh.count, m.compose(p, q.setFromEuler(e.set(0, down < 0.6 ? down * 1.6 : 0, way)), one));

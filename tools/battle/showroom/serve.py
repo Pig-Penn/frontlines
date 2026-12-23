@@ -74,10 +74,10 @@ def listing(catalog: dict) -> dict:
                                      "tracks": tracks_id, "spec": data})
     squads = []
     for weapon_id, kind in catalog.get("squads", {}).get("weapons", {}).items():
-        assistants = {pair[1] for pair in kind.get("teams", [])}
-        men = sorted({(gun, i in assistants) for i, gun in enumerate(kind["men"])})
+        serves = {pair[1]: kind["men"][pair[0]] for pair in kind.get("teams", [])}      # an assistant: his gunner's weapon
+        men = sorted({(gun, serves.get(i, "")) for i, gun in enumerate(kind["men"])})
         squads.append({"weapon": weapon_id, "name": kind["name"],
-                       "men": [{"gun": gun, "pouch": pouch} for gun, pouch in men]})
+                       "men": [{"gun": gun, "serves": served} for gun, served in men]})
     return {"machines": machines, "refused": refused, "squads": squads, "suspension": catalog["suspension"]}
 
 

@@ -590,9 +590,11 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
 - A turret that fires a machine gun has it drawn beside the main gun, and its
   tracers start at that muzzle, not at the event's `pos`, each from where the
   machine is when that shot is fired.
-- Guns and open turrets show their crew, made of the parts of the infantry's
-  men (`squads.js`), in poses that follow the seat, the shots and the crew's
-  condition.
+- Guns and open turrets show their crew in poses that follow the seat, the shots
+  and the crew's condition. They have the skeleton of the infantry's men
+  (`squads.js`) and clothes of their own (`men.js`): overalls and a padded helmet
+  in tanks and cars, helmets and shirtsleeves at field guns, with the commander
+  dressed a little differently.
 
 ### 9.3 Fog, and what the commanders said
 

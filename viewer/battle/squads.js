@@ -1,9 +1,9 @@
 // Infantry (contracts 12.10): every man of a side is drawn in one go, as a few
 // instanced meshes (body, head, thighs, shins, arms and what he carries), so a
-// side is at most a dozen draws however many squads it has. Where each man is,
-// how he stands and which way he looks come from `replay.menAt`; everything else
-// is worked out here from the time shown and the man's own number, so scrubbing
-// gives the same picture.
+// side is about a dozen draws however many squads it has. What the parts look
+// like is in men.js. Where each man is, how he stands and which way he looks come
+// from `replay.menAt`; everything else is worked out here from the time shown and
+// the man's own number, so scrubbing gives the same picture.
 //
 // A man is built in his own frame: feet at the origin, x the way he looks, y to
 // his left, z up. A pose is a row of numbers (`P` below): the hips, the chest,
@@ -11,11 +11,12 @@
 // way from one row to another.
 
 import * as THREE from '../vendor/three.module.min.js';
-import { Kit, at } from './shapes.js';
+import { LIMB, THIGH, partsOf } from './men.js';
+import { Kit } from './shapes.js';
 import { HEAVY, lastAt, noise, shotDelay } from './replay.js';
 
 const CAP = 128;                  // men a side can show
-const THIGH = 0.4, LIMB = 0.3, HIP = 0.1, SHOULDER = 0.22, CHEST = 0.5, NECK = 0.58;
+const HIP = 0.1, SHOULDER = 0.22, CHEST = 0.5, NECK = 0.58;
 
 // The row of numbers. `P` names its places, for those who pose a man of their own.
 const HZ = 0, LEAN = 1, THA = 2, THB = 3, KNA = 4, KNB = 5, ROLL = 6, LYING = 7, SPLAY = 8, TWIST = 9,
@@ -63,7 +64,8 @@ export function posture(P, pose, gun, aim, crawl, shoulder, v) {
     const h = SPRAWL[v.way];
     left(P, h[0] + v.b * 0.3, h[1] + v.a * 0.2, h[2]); right(P, h[3] + v.a * 0.3, h[4] - v.b * 0.2, h[5]);
     // What he carried lies beside him.
-    weapon(P, -0.1 + v.a * 0.7, (v.b < 0 ? -1 : 1) * (0.55 + Math.abs(v.a) * 0.25), 0.05, 0, v.b * 3.6, gun === 'mg' || gun === 'at_rifle' ? 1.35 : 1.57);
+    const legs = gun === 'mg' || gun === 'at_rifle';          // it lies on one leg of its bipod
+    weapon(P, -0.1 + v.a * 0.7, (v.b < 0 ? -1 : 1) * (0.55 + Math.abs(v.a) * 0.25), gun === 'rocket' ? 0.09 : legs ? 0.13 : 0.05, 0, v.b * 3.6, legs ? 1.35 : 1.57);
     return P;
   }
   if (pose === 3) {
@@ -91,7 +93,7 @@ export function posture(P, pose, gun, aim, crawl, shoulder, v) {
       right(P, P[GX] + 0.14, P[GY], P[GZ] - 0.13); left(P, P[GX] + 0.42, P[GY] + 0.06, P[GZ] - 0.11);
     } else {                // slung across the back, the arms free
       const c = Math.cos(P[LEAN]), s = Math.sin(P[LEAN]);
-      weapon(P, -0.21 * c + 0.33 * s, 0, hz + 0.21 * s + 0.33 * c, -0.92, Math.PI / 2);
+      weapon(P, -0.3 * c + 0.33 * s, 0, hz + 0.3 * s + 0.33 * c, -0.92, Math.PI / 2);
       left(P, 0.06 - 0.28 * v.sw, 0.3, hz + 0.02 + 0.08 * Math.abs(v.sw)); right(P, 0.06 + 0.28 * v.sw, -0.3, hz + 0.02 + 0.08 * Math.abs(v.sw));
     }
   } else if (gun === 'at_rifle' && pose !== 2) {        // over the right shoulder, the barrel behind him
@@ -112,59 +114,29 @@ export function posture(P, pose, gun, aim, crawl, shoulder, v) {
   return P;
 }
 
-/** One soldier's parts, each with its origin at the joint it turns about, and the weapons with theirs at the grip. */
-function parts(side, cloth) {
-  const col = new THREE.Color(side), khaki = new THREE.Color('#6b6345');
-  const tunic = col.clone().multiplyScalar(0.55).lerp(khaki, 0.35), trousers = col.clone().multiplyScalar(0.28).lerp(khaki, 0.45);
-  const helmet = col.clone().multiplyScalar(0.85), skin = '#c89b78', leather = '#3a3324', steel = '#2b2a26', wood = '#6a4a2e', canvas = '#575038';
-  const torso = new Kit();
-  torso.box(0.2, 0.27, 0.16, trousers, at(0, 0, 0.03));                                     // hips
-  torso.box(0.23, 0.29, 0.2, tunic, at(0, 0, 0.19));                                        // waist
-  torso.box(0.27, 0.4, 0.27, tunic, at(0.005, 0, 0.415));                                   // chest
-  torso.box(0.25, 0.31, 0.06, leather, at(0, 0, 0.1));                                      // belt
-  for (const s of [1, -1]) {
-    torso.box(0.08, 0.09, 0.11, canvas, at(0.14, s * 0.09, 0.14));                          // pouches
-    torso.box(0.03, 0.05, 0.36, leather, at(0.135, s * 0.09, 0.37));                        // straps
-    torso.box(0.16, 0.13, 0.08, helmet, at(0, s * 0.2, 0.55));                              // shoulders, in the side's colour
+const TOE = Math.atan2(0.17, 0.426), FOOT = Math.hypot(0.17, 0.426), SOFT = 0.04;      // knee to toe; how far a boot sinks in
+
+/** Keep a man's legs out of the ground, as halfway between two poses: a knee that is too low lifts him, with what he
+ * holds, and a boot that is too low bends the knee, so that he goes down on his knees to lie. One who is on his feet is
+ * lowered if both boots are more than `most` above the ground, as at full stride. */
+export function settle(P, most = Infinity) {
+  const lift = (by) => { P[HZ] += by; P[GZ] += by; P[LZ] += by; P[RZ] += by; };
+  const knee = (leg) => P[HZ] - THIGH * Math.cos(P[leg ? THB : THA]);
+  const deep = 0.06 - SOFT - Math.min(knee(0), knee(1));
+  if (deep > 0) lift(deep);
+  let low = Infinity;
+  for (let leg = 0; leg < 2; leg++) {
+    const a = P[leg ? THB : THA], bend = leg ? KNB : KNA, k = knee(leg), toe = () => k - FOOT * Math.cos(a + P[bend] - TOE);
+    const under = -SOFT - toe();
+    if (under > 0) P[bend] += (TOE + Math.acos(Math.min(1, (k + SOFT) / FOOT)) - a - P[bend]) * Math.min(1, under / 0.08);
+    low = Math.min(low, k - 0.06, toe(), k - 0.426 * Math.cos(a + P[bend]) + 0.066 * Math.sin(a + P[bend]));
   }
-  torso.box(0.13, 0.28, 0.27, canvas, at(-0.2, 0, 0.36));                                   // pack
-  torso.box(0.09, 0.32, 0.09, leather, at(-0.19, 0, 0.53));                                 // roll on top of it
-  const head = new Kit();
-  head.box(0.09, 0.09, 0.08, skin, at(0, 0, 0.02));
-  head.add(new THREE.IcosahedronGeometry(0.115, 0), skin, at(0.01, 0, 0.11));
-  head.add(new THREE.SphereGeometry(0.152, 9, 4, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2), helmet, at(0, 0, 0.135));
-  head.post(0.182, 0.155, 0.035, helmet, at(-0.01, 0, 0.13), 9);                            // the helmet's rim
-  const thigh = new Kit().post(0.075, 0.1, THIGH + 0.04, trousers, at(0, 0, -THIGH / 2), 5);
-  const shin = new Kit().post(0.062, 0.078, THIGH, trousers, at(0, 0, -THIGH / 2), 5);
-  shin.box(0.16, 0.14, 0.14, leather, at(0.01, 0, -THIGH + 0.08)).box(0.27, 0.13, 0.09, '#2a2620', at(0.07, 0, -THIGH + 0.02));
-  const upper = new Kit().post(0.052, 0.07, LIMB + 0.03, tunic, at(0, 0, -LIMB / 2), 5);
-  const fore = new Kit().post(0.042, 0.056, LIMB, tunic, at(0, 0, -LIMB / 2), 5);
-  fore.box(0.08, 0.08, 0.09, skin, at(0, 0, -LIMB - 0.01));                                 // the hand
-  const rifle = new Kit();
-  rifle.box(0.3, 0.055, 0.11, wood, at(-0.13, 0, -0.03)).box(0.42, 0.06, 0.08, wood, at(0.22, 0, 0.005));
-  rifle.box(0.3, 0.035, 0.035, steel, at(0.56, 0, 0.02)).box(0.09, 0.04, 0.09, steel, at(0.1, 0, -0.06));
-  const mg = new Kit();
-  mg.box(0.3, 0.06, 0.13, wood, at(-0.17, 0, -0.03)).box(0.48, 0.09, 0.12, steel, at(0.2, 0, 0.01)).box(0.42, 0.05, 0.05, steel, at(0.65, 0, 0.02));
-  mg.box(0.12, 0.08, 0.18, steel, at(0.22, 0, 0.14));                                       // magazine on top
-  for (const s of [1, -1]) mg.box(0.035, 0.035, 0.28, steel, at(0.66, s * 0.09, -0.1, s * 0.55));    // bipod
-  const tube = new Kit();
-  tube.rod(0.078, 0.078, 1.0, '#4d5436', at(0.02, 0, 0)).rod(0.14, 0.078, 0.18, '#3c4230', at(-0.55, 0, 0)).rod(0.09, 0.09, 0.08, '#2f3426', at(0.5, 0, 0));
-  tube.box(0.06, 0.05, 0.14, steel, at(0.15, 0, -0.12)).box(0.06, 0.05, 0.12, steel, at(0.4, 0, -0.11)).box(0.14, 0.05, 0.08, steel, at(0.22, 0.09, 0.08));
-  const atr = new Kit();
-  atr.box(0.34, 0.07, 0.14, wood, at(-0.22, 0, -0.03)).box(0.5, 0.09, 0.11, steel, at(0.2, 0, 0.01)).rod(0.033, 0.028, 1.0, steel, at(0.92, 0, 0.02), 6);
-  atr.box(0.14, 0.11, 0.09, steel, at(1.45, 0, 0.02)).box(0.05, 0.04, 0.12, wood, at(0.05, 0, -0.08));
-  for (const s of [1, -1]) atr.box(0.04, 0.04, 0.3, steel, at(0.8, s * 0.1, -0.11, s * 0.55));
-  const pouch = new Kit();                                                                   // what an assistant carries for his gunner
-  pouch.box(0.14, 0.34, 0.24, '#7a6a3e', at(-0.31, 0, 0.3));
-  for (const s of [1, -1]) {
-    pouch.post(0.045, 0.045, 0.36, '#4d5436', at(-0.31, s * 0.09, 0.5), 6);
-    pouch.post(0.075, 0.0, 0.14, '#b08a3c', at(-0.31, s * 0.09, 0.73), 6);
-  }
-  return Object.fromEntries(Object.entries({ body: torso, head, thigh, shin, upper, fore, rifle, mg, tube, atr, pouch }).map(([k, kit]) => [k, kit.geometry()]));
+  if (low < -SOFT) lift(-SOFT - low); else if (low > most) lift(most - low);
+  return P;
 }
 
-const MESHES = ['body', 'head', 'thigh', 'shin', 'upper', 'fore', 'rifle', 'mg', 'tube', 'atr', 'pouch'];
-const TWICE = ['thigh', 'shin', 'upper', 'fore'], SHADOWS = ['body', 'thigh', 'shin'];
+const MESHES = ['body', 'head', 'thigh', 'shin', 'upper', 'fore', 'rifle', 'mg', 'tube', 'atr', 'pack', 'light', 'pouch', 'rounds'];
+const TWICE = ['thigh', 'shin', 'upper', 'fore'], CLOTHED = ['body', 'head', ...TWICE], SHADOWS = ['body', 'head', 'thigh', 'shin', 'upper'];
 const MESH_OF = { rifle: 'rifle', mg: 'mg', rocket: 'tube', at_rifle: 'atr' };
 
 /** The joints of one man: puts his parts where a row of numbers says. */
@@ -242,21 +214,21 @@ class Rig {
   }
 }
 
-const kits = new Map();      // side colour -> a man's parts
+/** What is on a man's back: his gunner's ammunition (`serves` is the gunner's weapon), a full pack, or light order. */
+export function loadOf(gun, serves, light) { return serves ? (serves === 'at_rifle' ? 'rounds' : 'pouch') : light || gun === 'rocket' ? 'light' : 'pack'; }
+
 let rig = null;
 
 /** One man as a single solid, posed by the row `P`, feet at the origin and facing +x: for those who do not move as
- * squads do, such as the crew of a gun. He is made of the same parts as the infantry. `gun` is what he carries, if
- * anything, and `pouch` that he carries his gunner's ammunition. */
-export function manGeometry(color, P, gun = null, pouch = false) {
-  if (!kits.has(color)) kits.set(color, parts(color));
+ * squads do, such as the crew of a gun. `dress` is one of men.js; `gun` and `load` are what an infantryman carries. */
+export function manGeometry(color, P, { dress = 'infantry', gun = null, load = null } = {}) {
   rig ||= new Rig();
-  const kit = new Kit(), shapes = kits.get(color), out = {};
+  const kit = new Kit(), shapes = partsOf(color, dress), out = {};
   for (const name of Object.keys(shapes)) out[name] = { count: 0, setMatrixAt: (i, m) => kit.merge(shapes[name], m) };
   rig.P.set(P);
   rig.root.identity();
   rig._body(out, gun && (MESH_OF[gun] || 'rifle'), clamp01(P[LYING]), 0);
-  if (pouch) rig._put(out.pouch, rig.chest);
+  if (load) rig._put(out[load], rig.chest);
   return kit.geometry();
 }
 
@@ -269,7 +241,7 @@ export class Squads3D extends Rig {
     this.buffer = {};
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     for (const side of ['a', 'b']) {
-      const geo = parts(colors[side]), out = { owners: [], men: [] };
+      const geo = partsOf(colors[side]), out = { owners: [], men: [] };
       for (const name of MESHES) {
         const m = new THREE.InstancedMesh(geo[name], material, TWICE.includes(name) ? CAP * 2 : CAP);
         m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = SHADOWS.includes(name);
@@ -279,7 +251,7 @@ export class Squads3D extends Rig {
       }
       this.sides[side] = out;
     }
-    this.color = new THREE.Color();
+    this.color = new THREE.Color(); this.tint = new THREE.Color();
     this.from = new Float32Array(SIZE); this.to = new Float32Array(SIZE); this.run = new Float32Array(SIZE);
     this.own = { a: 0, b: 0, way: 0, sw: 0, stroke: 0 };
   }
@@ -311,7 +283,7 @@ export class Squads3D extends Rig {
     }
     for (const s of Object.values(this.sides)) {
       for (const k of MESHES) { s[k].instanceMatrix.needsUpdate = true; s[k].visible = s[k].count > 0; }
-      if (s.body.instanceColor) s.body.instanceColor.needsUpdate = true;
+      for (const k of CLOTHED) if (s[k].instanceColor) s[k].instanceColor.needsUpdate = true;
     }
   }
 
@@ -348,7 +320,7 @@ export class Squads3D extends Rig {
     // The gait: how far along his stride he is, and how long it is.
     const crawl = crawling > 0;
     const amp = down ? 0 : crawl ? crawling * 0.4 : pose === 3 ? 0 : clamp01((speed - 0.4) / 3.6) * (state === 1 ? 0.7 : 1);
-    const freq = crawl ? 1.1 : 1.7 + Math.min(1, speed / 5) * 1.3, ph = (t * freq + own.b * 3) * Math.PI * 2;
+    const ph = (men.gait[m] + own.b * 3) * Math.PI * 2;
     const sn = Math.sin(ph), cs = Math.cos(ph);
     own.sw = sn * amp; own.stroke = crawl ? sn : 0;
     let fired = -1000, shoulder = false;
@@ -383,7 +355,7 @@ export class Squads3D extends Rig {
       }
     }
     P[THA] += swing * sn * limpA; P[THB] -= swing * sn * limpB;
-    P[KNA] += bend * Math.max(0, cs) * limpA; P[KNB] += bend * Math.max(0, -cs) * limpB;
+    P[KNA] += bend * Math.max(0, -cs) * limpA; P[KNB] += bend * Math.max(0, cs) * limpB;         // the leg that comes forward bends
     if (!down) {
       // Each man holds himself a little his own way, and looks about when nothing happens.
       P[LEAN] += own.a * 0.08; P[TWIST] += own.b * 0.16;
@@ -395,6 +367,9 @@ export class Squads3D extends Rig {
       }
     }
 
+    const upright = down ? 0 : (pose < 2 ? blend : 0) + (prev < 2 ? 1 - blend : 0);
+    settle(P, upright > 0 ? 0.05 + 0.4 * (1 - upright) : Infinity);
+
     // The root stands on the ground, turned the way he looks; a man lying follows the slope.
     const lying = clamp01(P[LYING]);
     this.yaw.setFromAxisAngle(this.up, men.face[m] + P[TWIST]);
@@ -405,13 +380,17 @@ export class Squads3D extends Rig {
     } else quat.copy(this.yaw);
     const z = ground.height(x, y) + bob;
     if (team && !down && team.assistant === m) this._load(q, team, men, m, t);
-    root.compose(p.set(x, y, z), quat, s.setScalar(big));
+    root.compose(p.set(x, y, z), quat, s.setScalar(big * (0.965 + 0.07 * noise(m + 3, seed + 4))));       // some are taller
 
-    this.color.setRGB(down ? 0.6 : 1, down ? 0.6 : state === 1 ? 0.84 : 1, down ? 0.58 : state === 1 ? 0.7 : 1);
-    out.body.setColorAt(out.body.count, this.color);
+    // No two uniforms have faded alike; one who is hurt is paler, one who is down darker.
+    const worn = 0.88 + 0.24 * noise(m + 5, seed + 6), warm = 0.06 * (noise(m + 9, seed + 8) - 0.5);
+    this.tint.setRGB(down ? 0.6 : 1, down ? 0.6 : state === 1 ? 0.84 : 1, down ? 0.58 : state === 1 ? 0.7 : 1);
+    this.color.setRGB(worn + warm, worn, worn - warm).multiply(this.tint);
+    for (const k of CLOTHED) for (let i = TWICE.includes(k) ? 1 : 0; i >= 0; i--) out[k].setColorAt(out[k].count + i, this.color);
     out.owners[out.body.count] = q.id; out.men[out.body.count] = m;
     this._body(out, MESH_OF[gun] || 'rifle', lying, down ? 0 : own.b * 0.25 * (1 - aim) * Math.sin(t * 0.6 + m));
-    if (team && !team.took && team.assistant === m) this._put(out.pouch, this.chest);
+    const serves = team && !team.took && team.assistant === m ? replay.gunAt(q, team.gunner, t) : null;
+    this._put(out[loadOf(gun, serves, noise(m + 2, seed + 3) < 0.45)], this.chest);
   }
 
   /** A man who stands and moves is at a jog: on the way to running as he goes faster. */
