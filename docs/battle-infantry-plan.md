@@ -529,3 +529,55 @@ It decides whether the squad stays in the catalog, not whether stage 2 has passe
 - **Reported:** wins against `combined`; cars and tanks put out, by whom; shots, hits, what was hit; the same arms against `hunter`, where
   it should do little.
 - **May be tuned:** its price (57 to 65 points), `small_arms.at_rifle`, how its gunners choose. Not the plans of the commanders.
+
+## 13. Stage 2: the result of the test (2026-12-22)
+
+### The test: failed on one of its two conditions
+
+Section 11's test, played once, on the frozen rules of commit `9b9eb83`: 150 battles an arm, seeds 33001 to 33025, `hunter`, `steady` and `raider`
+together.
+
+1. **`combined` wins more often than each other arm: met.** Each range lies above 0.
+2. **Rockets put out at least 0.5 machines a battle, the lower end of the range counting: not met.** 0.54 ± 0.12, so the lower end is 0.42.
+
+| Arm | Wins | `combined` minus this arm (95% range) | Own tanks lost | Median | Ended by time |
+|---|---|---|---|---|---|
+| `combined` | 82.7% | - | 1.13 | 164 s | 6.0% |
+| `machines_now` | 70.7% | +12.0 ± 9.8 | 2.00 | 120 s | 0% |
+| `machines` | 64.3% | +18.3 ± 9.7 | 2.23 | 146 s | 0.7% |
+| `rifles_only` | 54.7% | +28.0 ± 10.5 | 1.79 | 181 s | 4.7% |
+| `rifles` | 53.3% | +29.3 ± 9.6 | 1.77 | 172 s | 1.3% |
+| `still` | 51.3% | +31.3 ± 9.5 | 1.85 | 180 s | 6.0% |
+
+With all battles on one seed taken as one observation the ranges are 7.6 to 10.6 points, and ± 0.15 for the rockets; no result changes.
+
+**How to read it.** Using rocket squads wins battles: with rifles in the same hands and the same orders `combined` wins 29 points less, and with the rocket squads told
+to sit still 31 less. How many tanks they put out themselves is about what was asked for, but not shown to be: tuning seeds gave
+0.74 ± 0.12 for the same rules, the test 0.54 ± 0.12. The best of several settings picked on one set of seeds looks better there than it is.
+Both conditions were planned for 480 battles an arm. With 150, a true value of about 0.62 is needed to have an even chance on the second.
+
+| Enemy (50 battles) | `combined` wins | Minus `machines_now` | Put out by rockets |
+|---|---|---|---|
+| `hunter` | 86% | +32 ± 17 | 0.66 ± 0.21 |
+| `steady` | 84% | +12 ± 16 | 0.52 ± 0.22 |
+| `raider` | 78% | -8 ± 17 | 0.44 ± 0.18 |
+| `ambusher` (decides nothing) | 96% | -2 ± 7 | 0.26 ± 0.12 |
+
+In a battle the two squads fired 4.9 rockets, 2.6 hit and 1.45 got through. 0.55 rocket squads were lost, 96% of them to turret machine guns. In 88 of 150
+battles rockets put out nothing, in 46 one machine, in 16 two or three.
+
+### The other checks of section 6
+
+| Check | Limit | Measured |
+|---|---|---|
+| Best commander against all others (300 battles, seeds 20851 to 20865) | 60 to 65% | **`combined` 91 ± 5: far over.** raider 47, ambusher 44, steady 37, hunter 32 |
+| Squads alone (80 battles) | usually lose | won 9%: 20% against `steady`, 10% `ambusher`, 5% `hunter`, 0% `raider` |
+| Median battle | 180 s | 164 s |
+| Ended by time | 5% | 6.0% in the test, 1.3% to 6.0% on tuning seeds, 1.3% over all pairs of commanders |
+| Engine time a minute of battle, four squads | 2 s | 1.33 s |
+| Drawing a picture, `runs/battle-rockets-against-tanks`, 1500 x 850 | 16.7 ms | whole field 3.9 ms, close to a squad 2.9 ms; the slowest hundredth 4.6 and 3.9 |
+| Files a minute of battle | twice as much | 1.2 times those of `machines` |
+| Without squads the same as `c3d6b57` | 108 of 108 | 108 of 108 |
+
+**`combined` is too good.** It beats every other commander at least four times in five. It is the only one with infantry, and its tanks are the ones that
+won 71% without it.
