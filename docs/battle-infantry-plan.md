@@ -189,7 +189,8 @@ A squad that is hit and has nobody to shoot at falls back, as a tank does.
      those are written to the files. Turret machine guns and squads get tables of their own;
   2. the state, the frames and the events gain keys only when there is a squad;
   3. infantry draws from its own random streams (`battle:foot`, `battle:fire`);
-  4. the scripted `hunter`, `ambusher`, `steady` and `raider` keep their forces and orders;
+  4. the scripted `hunter`, `ambusher`, `steady` and `raider` keep their forces and orders (**changed by the owner on
+     2026-12-22:** after stage 2 they get squads of their own, as a step by itself; see "For the step after stage 2" in section 13);
   5. an old catalog without the new tables means no infantry, so old battles load and go on.
 
   As with cars, only the saved parts list (`parts.json`) of a new battle differs.
@@ -584,3 +585,23 @@ battles rockets put out nothing, in 46 one machine, in 16 two or three.
 
 **`combined` is too good.** It beats every other commander at least four times in five. It is the only one with infantry, and its tanks are the ones that
 won 71% without it.
+
+### What was decided on it
+
+The owner decided on 2026-12-22: the rockets stay as they are in `9b9eb83`, with the missed condition accepted; and against the lead of `combined`
+the other four scripted commanders get infantry too, in a step of its own.
+
+### For the step after stage 2: squads for the other four commanders
+
+- **`fixed.py` plays exactly those four** (and random builds) without squads against files of `c3d6b57`. Their present forces and orders have to be kept for it, for
+  example as an option of `ScriptedCommander` that `fixed.py` sets, before anything else is changed. The same holds for the first fingerprint
+  in `tests/test_battle_runner.py` (`hunter` against `steady`), and for old runs: a run's manifest names only the strategy.
+- **The tests of stages 1 and 2 were played against those forces.** `arms.py` needs the old ones as opponents to repeat them.
+- **Points:** a squad costs 55 to 65 of 1,000, and a force has at most 8 units. Look first at what each leaves unspent; a tank less for squads is
+  a new commander.
+- **Where each would gain most:** `ambusher` lost all 30 of its battles against `combined`: rifle squads near its guns, to stop those who come for them.
+  `steady` and `hunter` bunch up on the hill, where rockets from its sides reach them: a rifle squad ahead finds rocket squads first. `raider` is the
+  closest already (20%).
+- **What helps the squads of `combined`:** starting 130 m ahead, lying in ambush on both sides of the hill, going only for tanks that stand; see `_rockets` and `_ambushes` in
+  `commanders.py`. Its tanks matter as much: the same tanks without any squads win 71%.
+- **Measure** with `arms.py balance`: 300 battles gave +-5 to 9 points. The limit is 60 to 65% for the best.
