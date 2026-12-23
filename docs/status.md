@@ -5,14 +5,13 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 
 ## Now
 
-- **Battle mode, infantry, stage 3 of 3:** AI commanders build and order squads. Stage 2 is done
-  ([battle-infantry-plan.md](battle-infantry-plan.md), sections 13 and 14).
+- **Battle mode:** squads for the other four scripted commanders (the owner's decision, 2026-12-22), on a branch, not in `main` yet.
+  Infantry's three stages are done; the last, AI commanders, is in [battle-infantry-ai-plan.md](battle-infantry-ai-plan.md).
 
 ## Next
 
-1. Squads for the other four scripted commanders (the owner's decision, 2026-12-22; notes in section 13 of the infantry plan).
-2. **A second faction**, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md).
-3. Later: planes and larger battles. Not planned yet.
+1. **A second faction**, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md).
+2. Later: planes and larger battles. Not planned yet.
 
 ## What works
 
@@ -23,7 +22,7 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 | **Battle engine** | Tanks, fixed guns and cars; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
 | **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars, field guns, crews and infantry. |
 | **Drawn, not in the game** | Two trucks, prime mover, utility car, light tank destroyer, assault gun, two tankettes, infantry gun, mortar and machine gun teams ([battle-factions.md](battle-factions.md)). |
-| **AI battle commanders** | Local models and Claude build and order tanks, guns and cars. They do not know infantry yet. |
+| **AI battle commanders** | Local models and Claude build and order tanks, guns, cars and squads. Rifle squads go for guns. |
 | **Claude without an API key** | `claude-code:` plays on the owner's Claude plan, in wars (with `--no-memory`) and battles. |
 
 ## Known flaws
@@ -36,6 +35,7 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 - Crews are still a little too timid towards rockets; 6% of the rocket test's battles ended by time (the aim is 5%).
 - AT rifles break about one track a battle on heavy tanks, more than was meant.
 - AI commanders nearly always plan "attack the hill" and seldom flank. Cars did not make them win more.
+- Infantry did not make AI commanders win more either: 27 against 37 of 96 without it. The loss is that of the smallest local model, which buys squads instead of tanks.
 - Some weak bursts pass a fixed gun's shield. Mending it would change every old battle, so it was left.
 
 **War game**

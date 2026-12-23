@@ -228,7 +228,7 @@ def _ready_infantry(cat: dict) -> None:
 
 
 def without_squads(catalog: dict) -> dict:
-    """The catalog as a model is given it: no infantry (contracts 12.1). A new
+    """The catalog without infantry, as before there was any (contracts 12.1). A new
     table of the same parts; ``small_arms`` stays."""
     return {key: value for key, value in catalog.items() if key != "squads"}
 

@@ -104,3 +104,54 @@ other two: 96 battles an arm. Infantry on offer now means all three kinds.
   criterion had been worked out: the text ships whatever comes out, so they could not change a decision. Criterion 3 is reported with the number of forces it rests on and its margin,
   and as "not decided" if those are too few. For the other criteria a limit is missed only by more than the margin of error (`docs/coordinator.md`, "The lighter process").
 - **This is the last round.** Whatever it shows, the text ships, with its flaws written down.
+
+## 6. The last measurement (2026-12-23): models use infantry, and it did not help them win
+
+192 battles on commit `577ba2d`, as fixed in section 5, against `hunter`, `ambusher` and `steady` as they were then, without squads of their own.
+
+| Criterion | Needed | Found | |
+|---|---|---|---|
+| 1. Forces legal in the end; orders refused | 95%; at most 3% | 95 of 96; 0 of 2132 | met |
+| 2. Forces with squads; forces with rifle squads that sent one at a gun, against `ambusher` | a third; half | 82 of 96; 18 of 20 | met |
+| 3. Guns silenced a battle by those 20 forces | 0.5 | 1.0 +-0.6 (20 guns in 20 battles) | **not decided** |
+| 4. Wins with infantry on offer, against without | at most 10 points fewer | 27 against 37 of 96: 10.4 +-13.5 points fewer | **at the limit** |
+
+- **Criterion 3** rests on 20 forces, fewer than the 25 the process asks for, and its margin reaches just below 0.5. 18 of the 20 guns were silenced by `gemma4:e4b`; the other two models silenced 2 in 10 battles.
+- **Criterion 4 is over its limit by 0.4 points.** Section 2 fixed "by the plain difference", and read that way it failed. Under the rule that came in while these battles ran, that a limit is missed only by more than the
+  margin, it did not. Neither reading shows that infantry does no harm.
+- **Both measurements together say it costs these models some wins:** 58 against 75 of 192, -8.9 +-8.8 points by pair (-8.0 +-8.5 by seed). The text differed a little between the two, and putting them together was decided
+  afterwards.
+
+| Model | Wins with / without | Difference, both measurements | Forces with squads (won) | Bought: rifles, rockets, AT rifles | Points spent with / without |
+|---|---|---|---|---|---|
+| `gemma4:e4b`, 48 an arm | 10 / 20 | -16.7 +-11.5 | 34 (7) | 48, 26, 39 | 818 / 872 |
+| `gemma4:12b`, 24 an arm | 8 / 9 | +2.1 +-19.8 | 24 (8) | 17, 59, 0 | 911 / 909 |
+| `nemotron-3.5-bolt:e4b`, 24 an arm | 9 / 8 | -4.2 +-17.5 | 24 (9) | 29, 44, 1 | 876 / 888 |
+
+- **The loss is `gemma4:e4b`'s.** For the other two nothing can be told apart from chance. `gemma4:e4b` buys squads instead of tanks: 19 of its 48 forces had one tank or none (3 won), against 0 of 48 without
+  infantry on offer, although the text asks for at least two. Its forces with both cars and squads won 1 of 21, and 1 of 12 in the first measurement. It also leaves 180 points unspent.
+- By enemy, with against without, of 32: `hunter` 11 and 12, `ambusher` 12 and 13, `steady` 4 and 12.
+- **The second text did what it was for:** squads in 82 forces instead of 55, rifle squads sent at a gun by 18 of 20 forces instead of 6 of 9, and 1.0 guns silenced instead of 0.33. That did not turn into wins.
+- Squads put out 0.15 to 0.17 machines a battle and are lost nearly only to machine guns. `nemotron-3.5-bolt:e4b` still holds with 59% of its orders to rocket squads.
+- The one illegal build ordered `AT rifle squad` without designing it, three times, although each refusal listed the designs there were.
+- **Cars go with losing, in both arms and both measurements:** forces with cars won 40 of 185, forces without 93 of 199. The models chose, so this does not prove that cars lose battles.
+
+**Haiku and Sonnet** played three battles each on the owner's plan (`hunter` 5904, `ambusher` 5905, `steady` 5906, side a, the same commit). Haiku won 2, Sonnet 3. Every build was legal at once, no order was refused and no
+answer missed; the median answer took 5.6 and 4.0 seconds. Both always bought the force of the example, 3 medium tanks, 2 rifle and 2 rocket squads. That is too few battles for more than "it works".
+
+**Battles to watch** (in `runs/`, not in git):
+
+- **`battle-ai-five-rifle-squads`**, the best one (`gemma4:e4b` against `ambusher`, seed 5105): two heavy tanks and five rifle squads. One tank is lost at 0:50, the other puts out both enemy tanks, and from 3:58 to 5:48
+  two rifle squads take the crews of all four guns, the last one ending the battle.
+- `battle-ai-rifles-take-the-guns` (Haiku against `ambusher`): from 4:39 to 4:52 one rifle squad takes the crews of three guns. Haiku wins on points.
+- `battle-ai-rockets-stop-the-clock` (Haiku against `hunter`): its tanks are gone, and from 4:20 a rocket squad on the hill keeps stopping the enemy's clock. It loses on points.
+
+**Known flaws, shipped with the text:** infantry on offer costs the smallest model wins; it buys too few tanks; rocket squads wait more than they hunt; models copy the example force.
+
+## 7. Handoff
+
+- Stage 3 is done and there is no further round. Rules and interfaces: [battle-contracts.md](battle-contracts.md), section 11, and [battle-infantry-contracts.md](battle-infantry-contracts.md).
+- **These numbers are for commit `577ba2d`.** Branch `claude/infantry-commanders-e46b48` gives the other scripted commanders squads, ends a battle sooner when nobody can drive, and changes two lines of the text. Battles
+  played after it is merged cannot be compared with these.
+- To play such a comparison again: `tools/battle/play.py`, with and without `--no-infantry`, on the same seeds, then `report.py --table`. Seeds used so far: 3001 to 3008, 3999, 4001 to 4004, 5001 to 5008, 5101 to 5108, 5901 to 5906, 5911.
+- If the text is ever taken up again, begin with the build: at least two tanks before any squad, held to by the check of a build and not only asked for. The orders are the smaller problem.
