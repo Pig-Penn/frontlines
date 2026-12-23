@@ -21,6 +21,7 @@ import { hauler } from './hauler.js';
 import { openTankette, turretTankette } from './tankettes.js';
 import { assaultGun } from './assault.js';
 import { infantryGun } from './infantrygun.js';
+import { landship } from './landship.js';
 
 const NEW = { dirt: 0, wear: 0, powder: 0 };
 
@@ -39,6 +40,8 @@ const NEW = { dirt: 0, wear: 0, powder: 0 };
  *   Tracks with a `scale` are a tank's made that much smaller.
  * gun: where it turns and tips, how far each way (degrees), and the gun, as in the catalog; `out` is how far ahead of the
  *   point it turns about it tips. `over`: its turret or shield is its highest part. `onFoot`: its crew stand about it.
+ * second: a second turret with a gun, told as `gun` is; it turns and tips by `turret2` and `gun2` of a pose. faction: 2 for
+ *   the second faction; all others are of the first.
  * team: a weapon men carry in pieces; teams.js has its pieces and its men, and the sizes are of the weapon standing. */
 export const SIZES = {
   truck: {
@@ -117,6 +120,17 @@ export const SIZES = {
     gun: { at: [0.04, 0, 0.72], traverse: 8, elevation: [-6, 45], calibre: 75, length: 0.72, pen: 40, reload: 4, shell: 45 },
     armour: { front: 5 }, hook: [-1.72, 0.32],
   },
+  // Of the second faction; numbers of armour and guns are a suggestion.
+  landship: {
+    name: 'Heavy tank of the second faction (two turrets)', versions: ['standard'], faction: 2,
+    length: 8.61, width: 4.75, height: 3.41, up: 1.2, over: true,
+    tracks: { length: 8.6, width: 0.8, gauge: 2.7 },
+    seats: [{ who: 'driver', x: 1.7, y: 0.66, z: 0.65, inside: true }, { who: 'machine gunner', x: 2.2, y: -0.66, z: 0.65, inside: true }, { who: 'gunner', x: 0.3, y: 0.5, z: 1.1, inside: true },
+      { who: 'commander', x: -0.8, y: -0.6, z: 1.83, pose: 'look', dress: 'tank commander', on: 'turret' }, { who: 'loader', x: -0.6, y: 0.6, z: 1.81, pose: 'watch', dress: 'tanker', on: 'turret' }],
+    gun: { at: [-0.3, 0, 2.5], out: 1.28, traverse: 180, elevation: [-5, 18], calibre: 105, length: 2.9, pen: 95, reload: 11 },
+    second: { at: [2.35, -0.66, 1.86], out: 0.51, traverse: 75, elevation: [-1, 12], calibre: 8, length: 0.55, pen: 8, reload: 0.1 },
+    armour: { front: 70, side: 60, rear: 45, turret: 70 }, hook: [-3.62, 0.78],
+  },
   mortar: {
     name: 'Light mortar (3 men)', versions: ['set up', 'changing', 'carried'], team: true, crew: 3,
     length: 1.5, width: 1.4, height: 0.9, gun: { calibre: 60, length: 0.68, elevation: [45, 80], traverse: 8, reload: 3 },
@@ -126,7 +140,7 @@ export const SIZES = {
     length: 1.6, width: 1.1, height: 0.66, gun: { at: [0, 0, 0.55], calibre: 8, length: 0.66, elevation: [-10, 20], traverse: 40, reload: 0.1 },
   },
 };
-const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun };
+const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun, landship };
 
 let glass = null;
 /** The one glass of all windscreens. */
@@ -185,6 +199,11 @@ export class Vehicle3D extends Drawn3D {
     Object.assign(this, { kind, size, version, land });
     const kit = new Kit(), panes = new Kit();
     if (size.gun) this._gunAt(size.gun);
+    if (size.second) {
+      this.turret2 = new THREE.Group(); this.gun2 = new THREE.Group();
+      this.turret2.position.set(...size.second.at); this.gun2.position.x = size.second.out || 0;
+      this.turret2.add(this.gun2); this.frame.add(this.turret2);
+    }
     BODIES[kind](this, kit, panes);
     if (kit.pos.length) this.body = this._mesh(kit, this.frame, HULL);
     if (panes.pos.length) { const pane = new THREE.Mesh(panes.geometry(), glassMaterial()); pane.name = 'glass'; this.frame.add(pane); }
@@ -219,11 +238,9 @@ export class Vehicle3D extends Drawn3D {
   update(pose, use = NEW) {
     this.root.position.set(...pose.pos);
     this.root.quaternion.set(pose.rot[1], pose.rot[2], pose.rot[3], pose.rot[0]);
-    if (this.size.gun) {
-      const { traverse, elevation: [low, high] } = this.size.gun, rad = Math.PI / 180, most = traverse * rad;
-      this.turret.rotation.z = traverse < 180 ? Math.min(most, Math.max(-most, pose.turret)) : pose.turret;
-      this.gun.rotation.y = -Math.min(high * rad, Math.max(low * rad, pose.gun)) - (this.level || 0);
-    }
+    if (this.size.gun) this.gun.rotation.y = this._aim(this.size.gun, this.turret, pose.turret, pose.gun) - (this.level || 0);
+    if (this.size.second) this.gun2.rotation.y = this._aim(this.size.second, this.turret2, pose.turret2 || 0, pose.gun2 || 0);
+    this.roll?.(pose.left, pose.right);
     if (this.belts) {
       const runs = [pose.left, pose.right].map((run) => run / (this.size.tracks.scale || 1));
       runs.forEach((run, i) => { this.belts[i].material.map.offset.y = (run / LINK) % 1; });
@@ -241,6 +258,13 @@ export class Vehicle3D extends Drawn3D {
     for (const { man, steps } of this.walkers) man.geometry = steps[((Math.floor((pose.left + pose.right) / 2 / 1.3 * STRIDE) % STRIDE) + STRIDE) % STRIDE];
     this._use(use);
     if (this.towed) this._pull(pose, use);
+  }
+
+  /** Turn a turret as far as it goes, and say how its gun is tipped. */
+  _aim({ traverse, elevation: [low, high] }, group, turn, rise) {
+    const rad = Math.PI / 180, most = traverse * rad;
+    group.rotation.z = traverse < 180 ? Math.min(most, Math.max(-most, turn)) : turn;
+    return -Math.min(high * rad, Math.max(low * rad, rise));
   }
 
   /** Hang a gun (TowedGun3D) on the hook; `turn` is how far it swings out behind. */

@@ -78,6 +78,19 @@ So that additions fit, and a second faction can differ on purpose:
 - Its character is **not defined in advance**. It is to grow out of the vehicles the owner asks for; nobody writes a theme for it first.
 - The owner chooses which vehicles are drawn, and when.
 
+### Drawn, not in the game
+
+| Vehicle | Size | Men | Guns suggested |
+|---|---|---|---|
+| Heavy tank, two turrets | 8.6 m long, 4.75 m wide, 3.1 m high to the cupola: bigger than the first faction's, which is 7.6 by 4.0 by 2.9 m as drawn | 5: driver, machine gunner, gunner, commander, loader | 105 mm, short, in the main turret, all round; a machine gun in a small turret on the right of the bow, 75 degrees each way |
+
+`landship.js` draws it, `SIZES.landship` has its numbers, and the showroom's sheets are `faction2-*`. Its looks so far, for whatever comes next: riveted plates
+laid over plates, tracks of deep links all round tall frames, round bow, drum turrets, heavy collars round the guns, plain muzzles. These pieces are in `riveted.js`
+for other vehicles to use. Its men wear the first faction's uniform until one is decided.
+
+What the engine lacks for it: a second turret, with its own gun, gunner, arc and target; a machine gun on a vehicle at all (only squads have them); a turret as a drum and
+a hull that is not one box with sloped sides, for hits; and tall tracks that cover the sides, so that a hit there meets track and side plate, not hull.
+
 ### Taken as given, unless the owner says otherwise
 
 - Each side's faction is chosen when a battle is set up. Without a choice both are the first faction, so battles go on as they are.
@@ -87,7 +100,7 @@ So that additions fit, and a second faction can differ on purpose:
 
 ### Open
 
-Which vehicles come first, what it turns out to be good and bad at, and names for both.
+Which vehicles come after the heavy tank, what it turns out to be good and bad at, and names for both.
 
 ### What it means for the code
 

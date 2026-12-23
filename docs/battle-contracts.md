@@ -618,7 +618,8 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
 - **Vehicles and weapons that are not in the game.** `vehicles.js` draws a utility and a
   heavy truck, a prime mover, a utility car, a light tank destroyer, an assault gun, two
   tankettes and a light infantry gun; `towed.js` a field gun on the road; and `teams.js` a
-  light mortar and a machine gun on a tripod with three men each, for the showroom only:
+  light mortar and a machine gun on a tripod with three men each, for the showroom only,
+  as is `landship`, the second faction's heavy tank, whose small turret moves by `turret2` and `gun2` of its pose:
   no battle loads them, and the parts catalog and the engine do not know them. `SIZES` in
   `vehicles.js` has their measurements, from which a catalog entry can be written. They have no wrecks and take no hit marks yet.
   `Team3D.update(pose, use, up)` shows a team anywhere between carrying its weapon (`up` 0)
