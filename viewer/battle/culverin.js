@@ -1,27 +1,40 @@
-// The gun carrier for tanks of the second faction (vehicles.js), on the light tank's running gear made one
-// wheel longer: its ribbed nose, the engine in the middle, and behind that three men and a very long gun in a
+// The gun carrier for tanks of the second faction (vehicles.js): five big wheels a side with the track
+// lying on them, a long ribbed nose, the engine in the middle, and behind that three men and a very long gun in a
 // pen of plates with a front like a plough, open above.
 
 import * as THREE from '../vendor/three.module.min.js';
-import { Kit, at } from './shapes.js';
+import { Kit, at, loft } from './shapes.js';
 import { DARK, STEEL, hook } from './tanks.js';
 import { RUST, SOOTY, band, pipe, prism, slab } from './coachwork.js';
-import { chute, laid, loopTracks, rivets, roundDoor } from './riveted.js';
+import { chute, laid, loopTracks, rivets, roundDoor, roundLamp, slit } from './riveted.js';
 import { round } from './crew.js';
-import { sloopNose } from './sloop.js';
 import { GUN, TURRET } from './weather.js';
 
 const FRONT = [2.46, 0.68, 0.27], REAR = [-2.5, 0.64, 0.27], WHEELS = [-1.76, -0.88, 0, 0.88, 1.76], ROUND = [[-1.76, 0.46, 0.4], [1.76, 0.46, 0.4], FRONT, REAR];       // circles the track lies round, [x, z, r]
 const HULL = { low: 0.36, roof: 1.3, brow: 1.14, tip: [2.74, 0.62], tail: -2.56, wide: 0.98 }, PEN = { front: -0.42, prow: -0.06, slit: 0.32, high: 2.16, rear: 1.56, fall: [-0.72, -1.5] };       // `fall`: where its sides come down
 
+/** The front of its hull from the brow to the tip: ribs, rivets, the driver's hood at y0, a lamp and hooks. */
+function ribbedNose(kit, c, line, { roof, brow, tip }, W, y0) {
+  const dx = tip[0] - brow, dz = roof - tip[1], long = Math.hypot(dx, dz), lean = Math.atan2(dz, dx), out = [Math.sin(lean), 0, Math.cos(lean)];
+  const spot = (u, y, up = 0) => [brow + dx * u + out[0] * up, y, roof - dz * u + out[2] * up], on = (u, y, up) => at(...spot(u, y, up), 0, lean);
+  for (const y of [-0.54, -0.36, -0.18, 0, 0.18, 0.36, 0.54]) { const from = y > 0 ? 0.42 : 0.06; kit.box(long * (0.95 - from), 0.075, 0.012, c(0.8), on((from + 0.95) / 2, y, 0.004)).box(long * (0.93 - from), 0.03, 0.045, c(1.14), on((from + 0.95) / 2, y, 0.022)); }
+  for (const s of [1, -1]) rivets(kit, [spot(0.03, s * (W - 0.05)), spot(0.97, s * (W - 0.05))], out, line, 0.12, 0.024);
+  rivets(kit, [spot(0.975, -W + 0.08), spot(0.975, W - 0.08)], out, line, 0.12, 0.024);
+  const box = (x0, x1, hw, z) => [[brow + x0, y0 - hw, z], [brow + x1, y0 - hw, z], [brow + x1, y0 + hw, z], [brow + x0, y0 + hw, z]];
+  kit.add(loft([box(-0.12, 0.58, 0.27, 1.05), box(-0.12, 0.45, 0.24, 1.37)]), c(1.05)).add(loft([box(-0.13, 0.5, 0.265, 1.37), box(-0.11, 0.48, 0.25, 1.395)]), c(1.18));
+  slit(kit, at(brow + 0.485, y0, 1.255, 0, -0.35), c(1.0), SOOTY, 0.32);
+  roundLamp(kit, brow + 0.96, -0.6, 1.0, 0.09, c(0.95), c(0.75)); kit.box(0.09, 0.05, 0.16, DARK, at(brow + 0.93, -0.6, 0.93));
+  for (const s of [1, -1]) hook(kit, tip[0] - 0.06, s * 0.42, 0.54, 1, c(0.8));
+}
+
 export function culverin(m, kit) {
   const { size } = m, { gun, seats } = size, c = (k) => m._shade(k), W = size.tracks.gauge / 2, mid = W + size.tracks.width / 2 + 0.02, line = c(1.3), floor = seats[1].z;
   loopTracks(m, ROUND, { out: mid, width: size.tracks.width, drive: 3, pitch: 0.165, deep: 0.6, rollers: WHEELS.map((x) => [x, 0.46, 0.37]).concat([[FRONT[0], FRONT[1], 0.24]]) });
 
-  // The hull: the light tank's wedge, a short roof over the engine, and behind it a trough for the men.
+  // The hull: a long wedge, a short roof over the engine, and behind it a trough for the men.
   const { low, roof, brow, tip, tail, wide: O } = HULL, { front, prow, slit: S, high, rear, fall } = PEN, w = W - 0.004;
   kit.add(prism([[front, low], [tip[0] - 0.8, low], [tip[0] - 0.1, 0.48], tip, [brow, roof], [front, roof]], -w, w), c(0.98)).add(prism([[tail, low], [front + 0.01, low], [front + 0.01, floor], [tail, floor]], 0.02 - w, w - 0.02), c(0.9));
-  sloopNose(kit, c, line, HULL, W, seats[0].y);
+  ribbedNose(kit, c, line, HULL, W, seats[0].y);
   for (const s of [1, -1]) {
     const y0 = Math.min(s * (W - 0.01), s * O), y1 = Math.max(s * (W - 0.01), s * O);
     kit.add(prism([[front, 1.03], [brow + 0.5, 1.03], [brow, roof - 0.01], [front, roof - 0.01]], y0, y1), c(0.94));

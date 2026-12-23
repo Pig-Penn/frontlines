@@ -155,11 +155,11 @@ export const SIZES = {
     armour: { front: 20, side: 14, rear: 8, turret: 16 }, hook: [-1.72, 0.27],
   },
   sloop: {
-    name: 'Light tank of the second faction (four big wheels)', versions: ['standard'], faction: 2,
-    length: 4.83, width: 2.27, height: 2.05, up: 0.75, over: true,
-    tracks: { length: 4.7, width: 0.34, gauge: 1.5 },
-    seats: [{ who: 'driver', x: 0.7, y: 0.36, z: 0.38, inside: true }, { who: 'gunner', x: 0.0, y: 0.34, z: 0.44, inside: true }, { who: 'commander', x: -0.52, y: -0.08, z: 0.6, pose: 'look', dress: 'tank commander', on: 'turret' }],
-    gun: { at: [-0.32, 0, 1.6], out: 0.7, beside: [0.5, -0.106], traverse: 180, elevation: [-7, 20], calibre: 37, length: 1.62, pen: 55, reload: 3 },
+    name: 'Light tank of the second faction (round turret, driver in a post)', versions: ['standard'], faction: 2,
+    length: 4.74, width: 2.4, height: 2.23, up: 0.75, over: true,
+    tracks: { length: 4.75, width: 0.38, gauge: 1.56 },
+    seats: [{ who: 'driver', x: 1.2, y: 0.36, z: 0.42, inside: true }, { who: 'gunner', x: 0.3, y: 0.38, z: 0.5, inside: true }, { who: 'commander', x: -0.02, y: 0, z: 0.8, pose: 'look', dress: 'tank commander', on: 'turret' }],
+    gun: { at: [0.1, 0, 1.66], out: 0.8, beside: [0.42, -0.28], traverse: 180, elevation: [-8, 20], calibre: 37, length: 1.2, pen: 55, reload: 3 },
     armour: { front: 28, side: 16, rear: 12, turret: 28 }, hook: [-2.2, 0.46],
   },
   frigate: {
