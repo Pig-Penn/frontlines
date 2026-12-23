@@ -100,4 +100,7 @@ other two: 96 battles an arm. Infantry on offer now means all three kinds.
 - **More battles for criterion 3,** which rested on 9 forces: afterwards `gemma4:e4b` and `nemotron-3.5-bolt:e4b` play `ambusher` with infantry on offer, from both sides, on seeds 5109, 5110 and so on, a whole
   seed at a time, until at least 25 forces with rifle squads have met `ambusher` in all, or seed 5120 is played. Only the number of such forces decides when to stop, never what they
   did. These battles count for the second half of criterion 2 and for criterion 3, and for nothing else.
+  **Dropped on 2026-12-23,** at the coordinator's request and with the owner's agreement, while the 192 battles were still being played and before any extra battle was played or any
+  criterion had been worked out: the text ships whatever comes out, so they could not change a decision. Criterion 3 is reported with the number of forces it rests on and its margin,
+  and as "not decided" if those are too few. For the other criteria a limit is missed only by more than the margin of error (`docs/coordinator.md`, "The lighter process").
 - **This is the last round.** Whatever it shows, the text ships, with its flaws written down.
