@@ -25,6 +25,7 @@ import { landship } from './landship.js';
 import { cutter } from './cutter.js';
 import { barge } from './barge.js';
 import { skiff } from './skiff.js';
+import { monitor } from './monitor.js';
 
 const NEW = { dirt: 0, wear: 0, powder: 0 };
 
@@ -42,7 +43,7 @@ const NEW = { dirt: 0, wear: 0, powder: 0 };
  *   to turn, it must rise first: at 0 to 40 degrees left it would hit the men in front.
  *   Tracks with a `scale` are a tank's made that much smaller.
  * gun: where it turns and tips, how far each way (degrees), and the gun, as in the catalog; `out` is how far ahead of the
- *   point it turns about it tips. `over`: its turret or shield is its highest part. `onFoot`: its crew stand about it.
+ *   point it turns about it tips, `side` how far to the left. `over`: its turret or shield is its highest part. `onFoot`: its crew stand about it.
  * second: a second turret with a gun, told as `gun` is; it turns and tips by `turret2` and `gun2` of a pose. faction: 2 for
  *   the second faction; all others are of the first.
  * as: what is different in a version, by its name; `sizeOf` puts it in.
@@ -163,6 +164,15 @@ export const SIZES = {
       gun: { at: [-0.92, 0, 2.11], traverse: 180, elevation: [-5, 35], calibre: 8, length: 0.89, pen: 8, reload: 0.1 },
     } },
   },
+  monitor: {
+    name: 'Armoured car of the second faction (4 wheels, drum turret)', versions: ['standard'], faction: 2,
+    length: 5.52, width: 2.4, height: 2.98, up: 1.05, over: true,
+    wheels: { r: 0.5, w: 0.26, out: 1.0, axles: [1.72, -1.62], steer: 1, travel: 0.08, dual: [false, false] },
+    seats: [{ who: 'driver', x: 0.38, y: 0.42, z: 0.6, pose: 'drive', dress: 'tanker' }, { who: 'gunner', x: -0.62, y: 0.38, z: 0.82, inside: true },
+      { who: 'commander', x: -1.12, y: 0, z: 1.72, pose: 'look', dress: 'tank commander', on: 'turret' }],
+    gun: { at: [-0.75, 0, 2.31], out: 0.72, side: -0.2, traverse: 180, elevation: [-10, 25], calibre: 47, length: 1.2, pen: 30, reload: 4 },
+    armour: { front: 18, side: 14, rear: 10, turret: 18 }, hook: [-2.66, 0.6],
+  },
   mortar: {
     name: 'Light mortar (3 men)', versions: ['set up', 'changing', 'carried'], team: true, crew: 3,
     length: 1.5, width: 1.4, height: 0.9, gun: { calibre: 60, length: 0.68, elevation: [45, 80], traverse: 8, reload: 3 },
@@ -174,7 +184,7 @@ export const SIZES = {
 };
 /** The sizes of one version. */
 export const sizeOf = (kind, version) => ({ ...SIZES[kind], ...SIZES[kind].as?.[version] });
-const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun, landship, cutter, barge, skiff };
+const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun, landship, cutter, barge, skiff, monitor };
 
 let glass = null;
 /** The one glass of all windscreens. */
@@ -263,9 +273,9 @@ export class Vehicle3D extends Drawn3D {
   }
 
   /** The gun turns about an upright through `at`, and tips about the same point. */
-  _gunAt({ at: [x, y, z], length, out = 0 }) {
+  _gunAt({ at: [x, y, z], length, out = 0, side = 0 }) {
     this.turret.position.set(x, y, z); this.frame.add(this.turret);
-    this.grime.uTurret.value.set(x, y, z); this.grime.uMuzzle.value = x + out + length; this.gun.position.x = out; this.grime.uGun.value.set(out, 0, 0);
+    this.grime.uTurret.value.set(x, y, z); this.grime.uMuzzle.value = x + out + length; this.gun.position.set(out, side, 0); this.grime.uGun.value.set(out, side, 0);
   }
 
   /** Show it: `pose` as for a machine (Replay.pose), `use` how dirty and worn it is. */

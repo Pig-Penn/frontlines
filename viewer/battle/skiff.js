@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at } from './shapes.js';
 import { DARK, STEEL, hook } from './tanks.js';
-import { CANVAS, GLASS, LEATHER, RUST, SOOTY, along, band, chest, cloth, pipe, prism, seat, slab, steering } from './coachwork.js';
-import { dishWheel, laid, rivets, roundDoor, roundLamp } from './riveted.js';
+import { CANVAS, GLASS, LEATHER, RUST, SOOTY, along, chest, cloth, pipe, prism, seat, slab, steering } from './coachwork.js';
+import { dishWheel, mudguard, plateDoor, ribs, rivets, roundDoor, roundLamp, slotPlate } from './riveted.js';
 import { machineGun } from './tankettes.js';
 import { GUN, TURRET } from './weather.js';
 
@@ -19,17 +19,14 @@ const TUB = -1.64, DECK = 0.69, RIM = [[0.45, WALL], [-0.62, WALL], [-1.02, 1.42
 const SLOT = [1.6, 1.71], ARCH = 0.55;
 const between = ([a, b], [c, d], x) => b + (d - b) * (x - a) / (c - a);
 const wide = (x) => { const i = Math.max(1, PLAN.findIndex(([end]) => x <= end)); return between(PLAN[i - 1], PLAN[i], x); };
-const top = (x) => between(HOOD.rear, HOOD.fore, x), screen = (z) => { const [[x0, z0], [x1, z1]] = [SCREEN.low, SCREEN.high]; return x0 + (x1 - x0) * (z - z0) / (z1 - z0); };
+const top = (x) => between(HOOD.rear, HOOD.fore, x);
 
 /** The hood, the round nose under it, its ribs, the lamp, and the bar in front. */
 function hood(kit, c, line) {
   const cut = (w, z0, z1, r = 0.05) => [[-w, z0], [w, z0], [w, z1 - r], [w - r, z1], [r - w, z1], [-w, z1 - r]];
   const at_ = [[0.72, cut(wide(0.72), LOW, top(0.72))], [1.08, cut(wide(1.08), LOW, top(1.08))], [1.9, cut(0.503, 0.5, 0.98)], [1.99, cut(0.495, 0.53, 0.92)], [2.04, cut(0.48, 0.62, 0.81)]];
   for (let i = 0; i + 1 < at_.length; i++) kit.add(along(at_[i][0], at_[i][1], at_[i + 1][0], at_[i + 1][1]), c(i > 1 ? 0.92 : 1.0));
-  for (const f of [-0.68, -0.34, 0, 0.34, 0.68]) for (const [x0, x1] of [[0.82, 1.08], [1.08, 1.82]]) for (const [half, thick, k] of [[0.04, 0.008, 0.62], [0.019, 0.042, 1.16]]) {
-    const p = (x, e) => [x, f * wide(x) + e * half, top(x) - 0.002];
-    slab(kit, [p(x0, -1), p(x1, -1), p(x1, 1), p(x0, 1)], thick, c(k), [0, 0, 1]);
-  }
+  ribs(kit, c, [-0.68, -0.34, 0, 0.34, 0.68], [0.82, 1.08, 1.82], wide, top);
   for (const x of [0.785, 1.865]) rivets(kit, [[x, -wide(x) + 0.08, top(x)], [x, wide(x) - 0.08, top(x)]], [0.35, 0, 1], line, 0.11, 0.022);
   kit.box(0.05, 0.98, 0.03, c(1.14), at(1.915, 0, 0.985, 0, 0.36));
   for (const s of [1, -1]) {
@@ -45,20 +42,6 @@ function hood(kit, c, line) {
   kit.rod(0.032, 0.032, 1.5, c(1.12), at(2.245, 0, 0.51, 0, 0, Math.PI / 2), 8);
   for (const s of [1, -1]) kit.rod(0.042, 0.042, 0.05, DARK, at(2.245, s * 0.75, 0.51, 0, 0, Math.PI / 2), 8);
   roundLamp(kit, 1.86, 0.36, 1.1, 0.1, c(0.95), c(0.75)); kit.box(0.08, 0.06, 0.12, DARK, at(1.83, 0.36, 0.98));
-}
-
-/** The front plate with its slot, open right through, and a brow over it. */
-function front(kit, c, line) {
-  const [x0, z0] = SCREEN.low, [, z1] = SCREEN.high, out = [z1 - z0, 0, x0 - SCREEN.high[0]], w = (z) => wide(screen(z)), p = (y, z) => [screen(z), y, z], [a, b] = SLOT, S = 0.55;
-  slab(kit, [p(-w(z0), z0), p(w(z0), z0), p(w(a), a), p(-w(a), a)], 0.035, c(1.0), out); slab(kit, [p(-w(b), b), p(w(b), b), p(w(z1), z1), p(-w(z1), z1)], 0.035, c(1.0), out);
-  for (const s of [1, -1]) {
-    slab(kit, [p(s * S, a), p(s * w(a), a), p(s * w(b), b), p(s * S, b)], 0.035, c(1.0), out);
-    rivets(kit, [[screen(z0) + 0.036, s * (w(z0) - 0.05), z0 + 0.06], [screen(z1) + 0.036, s * (w(z1) - 0.05), z1 - 0.03]], out, line, 0.1, 0.022);
-  }
-  const lean = Math.atan2(x0 - SCREEN.high[0], z1 - z0);
-  kit.box(0.03, 2 * S + 0.14, 0.03, c(1.14), at(screen(a - 0.02) + 0.04, 0, a - 0.02, 0, -lean)).box(0.1, 2 * S + 0.14, 0.022, c(1.14), at(screen(b) + 0.075, 0, b + 0.035, 0, 0.12));
-  for (const y of [-0.5, 0, 0.5]) kit.box(0.09, 0.03, 0.05, c(0.8), at(screen(b) + 0.06, y, b + 0.055));
-  kit.box(0.05, 0.03, b - a + 0.04, c(0.9), at(screen((a + b) / 2) + 0.012, 0, (a + b) / 2, 0, -lean));
 }
 
 /** The roof: padded canvas over a low arch, drawn in under three straps. */
@@ -118,7 +101,7 @@ function openTub(kit, m, c) {
 export function skiff(m, kit) {
   const armed = m.version === 'gun', back = armed ? TUB : REAR, { size } = m, { wheels } = size, c = (k) => m._shade(k), line = c(1.3), Y = PLAN[0][1], [fore, aft] = wheels.axles;
   m.wheelShape = dishWheel(wheels.r, wheels.w, c);
-  hood(kit, c, line); front(kit, c, line);
+  hood(kit, c, line); slotPlate(kit, c, { low: SCREEN.low, high: SCREEN.high, slot: SLOT, wide, half: 0.55 });
 
   // Frame, springs and floor.
   for (const s of [1, -1]) {
@@ -135,14 +118,7 @@ export function skiff(m, kit) {
     kit.add(new THREE.ExtrudeGeometry(shape, { depth: 0.03, bevelEnabled: false }).translate(0, 0, -0.015).rotateX(Math.PI / 2), m.paint, at(0, s * (Y - 0.015), 0));
     const fold = PLAN[2];
     slab(kit, [[0.45, s * Y, LOW], [fold[0], s * fold[1], LOW], [fold[0], s * fold[1], SCREEN.low[1]], [0.5, s * wide(0.5), WALL], [0.45, s * Y, WALL]].map(([x, y, z]) => [x, y - s * 0.03, z]), 0.03, c(0.97), [0.3, s, 0]);
-    const y = s * (Y + 0.004), seam = (x, z, long, high) => kit.box(long, 0.012, high, DARK, at(x, y, z));
-    // The door is a plate of its own, laid on, in two parts with the slot between them.
-    for (const [z0, z1] of [[0.68, s0 - 0.03], [s1 + 0.03, 1.84]]) laid(kit, [[d0, s * Y, z0], [d1, s * Y, z0], [d1, s * Y, z1], [d0, s * Y, z1]], 0.022, c(1.05), [0, s, 0], 0.16, 0.024);
-    for (const x of [-0.39, 0.33]) kit.box(0.12, 0.022, s1 - s0 + 0.07, c(1.05), at(x, s * (Y + 0.011), (s0 + s1) / 2));
-    seam(d0 - 0.012, 1.26, 0.016, 1.2); seam(d1 + 0.012, 1.26, 0.016, 1.2);
-    kit.box(0.66, 0.05, 0.018, c(1.16), at(-0.03, s * (Y + 0.045), s1 + 0.035, s * -0.2));
-    for (const z of [0.86, 1.72]) kit.box(0.09, 0.05, 0.06, c(0.72), at(d1 + 0.02, s * (Y + 0.02), z)).post(0.016, 0.016, 0.1, STEEL, at(d1 + 0.012, s * (Y + 0.045), z), 6);
-    pipe(kit, [[-0.36, s * (Y + 0.02), 1.42], [-0.36, s * (Y + 0.07), 1.42], [-0.36, s * (Y + 0.07), 1.22], [-0.36, s * (Y + 0.02), 1.22]], 0.013, STEEL, 6);
+    plateDoor(kit, c, s, { x0: d0, x1: d1, y: Y, z0: 0.68, z1: 1.84, slot: [s0, s1] });
     rivets(kit, [[-0.56, s * Y, 1.02], [-0.56, s * Y, 1.86]], [0, s, 0], line, 0.12, 0.022);
     rivets(kit, (armed ? [[TUB + 0.05, 1.37], [-1.04, 1.37], [-0.64, 1.85]] : [[-1.15, 1.86], [-0.6, 1.86]]).map(([x, z]) => [x, s * Y, z]), [0, s, 0], line, 0.12, 0.022);
     roundDoor(kit, [-0.86, s * Y, 1.3], s, 0.15, c(1.12), c(0.72));
@@ -165,16 +141,9 @@ export function skiff(m, kit) {
   steering(kit, 0.3, 0.36, 1.28, 0.18, 0.24);
 
   // Mudguards, round and standing clear; behind, a plate covers the upper half of the wheel, as on the truck.
-  for (const x of [fore, aft]) {
-    const arc = Array.from({ length: 11 }, (_, i) => { const a = i * Math.PI / 10; return [x + ARCH * Math.cos(a), wheels.r + ARCH * Math.sin(a)]; });
-    for (const s of [1, -1]) {
-      const [in_, out_] = [x === fore ? 0.7 : Y - 0.01, 1.072];
-      kit.handled(() => band(kit, arc, s * (in_ + out_) / 2, out_ - in_, c(0.94), 0.026)); pipe(kit, arc.map(([px, z]) => [px, s * out_, z]), 0.016, c(1.12), 6);
-      if (x === fore) { for (const a of [0.3, 0.72]) { const px = x + ARCH * Math.cos(a * Math.PI), z = wheels.r + ARCH * Math.sin(a * Math.PI) - 0.01; pipe(kit, [[px, s * 0.42, z], [px, s * 0.86, z]], 0.02, DARK, 6); } continue; }
-      const y = s * out_, plate = prism([...arc, [x - ARCH, wheels.r - 0.02], [x + ARCH, wheels.r - 0.02]], y - 0.012, y + 0.012);
-      kit.add(plate, c(1.02)).box(2 * ARCH + 0.03, 0.045, 0.03, c(1.14), at(x, y, wheels.r - 0.01));
-      rivets(kit, arc.map(([px, z]) => [x + (px - x) * 0.9, y + s * 0.012, wheels.r + (z - wheels.r) * 0.9]), [0, s, 0], line, 0.13, 0.022);
-    }
+  for (const s of [1, -1]) {
+    mudguard(kit, c, s, { x: fore, z: wheels.r, r: ARCH, from: 0.7, to: 1.072 }); mudguard(kit, c, s, { x: aft, z: wheels.r, r: ARCH, from: Y - 0.01, to: 1.072, covered: true });
+    for (const a of [0.3, 0.72]) { const px = fore + ARCH * Math.cos(a * Math.PI), z = wheels.r + ARCH * Math.sin(a * Math.PI) - 0.01; pipe(kit, [[px, s * 0.42, z], [px, s * 0.86, z]], 0.02, DARK, 6); }
   }
 
   // One exhaust, low: a silencer under the floor, over the axle and out under the rear beam.

@@ -100,10 +100,10 @@ function floorUnder(man, body) {
 const turned = (now, before) => { const [a, q] = [before, now].map((m) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(m))); q.premultiply(a.invert()); return 2 * Math.atan2(q.y, q.w); };
 const instances = (mesh) => Array.from({ length: mesh.count }, (_, i) => { const m = new THREE.Matrix4(); mesh.getMatrixAt(i, m); return m; });
 
-const told = [], closed = new Set(['turret_tankette', 'assault_gun', 'landship', 'cutter']);         // men who stand in the hatch of a closed hull, whose inside is not drawn
+const told = [], closed = new Set(['turret_tankette', 'assault_gun', 'landship', 'cutter', 'monitor']);         // men who stand in the hatch of a closed hull, whose inside is not drawn
 for (const [kind, size] of Object.entries(SIZES)) {
   if (size.team) continue;
-  const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4, heavy_truck: size.height, tankette: 1.7, turret_tankette: 2.6, assault_gun: 2.75, infantry_gun: 1.9, landship: 4.0, cutter: 2.6, barge: 2.5, skiff: 1.95 };
+  const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4, heavy_truck: size.height, tankette: 1.7, turret_tankette: 2.6, assault_gun: 2.75, infantry_gun: 1.9, landship: 4.0, cutter: 2.6, barge: 2.5, skiff: 1.95, monitor: 3.6 };
   for (const version of size.versions) {
     const size = sizeOf(kind, version);
     if (size.as?.[version]?.gun) covered[kind] = 2.6;
@@ -131,7 +131,7 @@ for (const [kind, size] of Object.entries(SIZES)) {
       const single = v.body ? loose(v.body.geometry) : [], scale = size.tracks?.scale || 1;
       assert.equal(single.length, 0, `${what}: ${single.length} parts touch nothing, the first ${JSON.stringify(single[0])}`);
       if (!size.onFoot && !closed.has(kind)) for (const [who, man] of v.crew) near(floorUnder(man, v.body), 0, 0.045, `${what}: the floor under its ${who}`);
-      if (size.gun && !v.level) near(v.gun.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(...size.gun.at).add(new THREE.Vector3(size.gun.out || 0, 0, 0))), 0, 1e-6, `${what}: its gun is not where it should be`);
+      if (size.gun && !v.level) near(v.gun.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(...size.gun.at).add(new THREE.Vector3(size.gun.out || 0, size.gun.side || 0, 0))), 0, 1e-6, `${what}: its gun is not where it should be`);
       if (v.body) assert.ok(volume(v.body.geometry) > 0.1, `${what}: its plates face inwards`);
       for (const spot of v.frame.children.filter((o) => o.name === 'glass')) for (const [who, man] of v.crew) assert.equal(crossings(man, spot).length, 0, `${what}: its ${who} reaches through the glass`);
       for (const key of ['uMud', 'uWear', 'uPowder']) assert.equal(v.grime[key].value, 1);

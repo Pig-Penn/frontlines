@@ -1,11 +1,12 @@
 // What the vehicles of the second faction are made of: rows of rivets, plates laid
 // over plates, tracks that run all the way round a tall frame, drum turrets, heavy
-// collars round a gun, round hatches, round lamps and dished wheels. Any vehicle may use them.
+// collars round a gun, round hatches, round lamps, dished wheels,
+// hoods with ribs, front plates with a slot, doors and mudguards. Any vehicle may use them.
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft } from './shapes.js';
 import { DARK, STEEL, wheelShape } from './tanks.js';
-import { GLASS, RUST, SOOTY, pipe, roadWheel, slab } from './coachwork.js';
+import { GLASS, RUST, SOOTY, band, pipe, prism, roadWheel, slab } from './coachwork.js';
 import { WHEEL } from './weather.js';
 
 const LINKS = '#3a3a35', LAMP = '#d8d3b4', Z = new THREE.Vector3(0, 0, 1), ONE = new THREE.Vector3(1, 1, 1);
@@ -208,6 +209,48 @@ export function dishWheel(r, w, c) {
   disc(r * 0.53, w * 0.6, c(1.0)); disc(r * 0.36, w * 0.68, c(0.82)); disc(r * 0.2, w * 0.98, c(1.05), 12); disc(r * 0.09, w * 1.1, STEEL, 6);
   for (const s of [1, -1]) for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5; rivet(kit, [r * 0.445 * Math.cos(a), s * w * 0.3, r * 0.445 * Math.sin(a)], [0, s, 0], STEEL, 0.028); }
   return kit.geometry(WHEEL);
+}
+
+/** Ribs that run back over a hood through the stations `xs`, each at a share of its half width `wide(x)`; `top(x)` is its height. */
+export function ribs(kit, c, shares, xs, wide, top) {
+  for (const f of shares) for (let i = 0; i + 1 < xs.length; i++) for (const [half, thick, k] of [[0.04, 0.008, 0.62], [0.019, 0.042, 1.16]]) {
+    const p = (x, e) => [x, f * wide(x) + e * half, top(x) - 0.002];
+    slab(kit, [p(xs[i], -1), p(xs[i + 1], -1), p(xs[i + 1], 1), p(xs[i], 1)], thick, c(k), [0, 0, 1]);
+  }
+}
+
+/** A front plate that leans back from `low` to `high`, [x, z], with a slot open right through it, `half` to each side, and a brow over that. */
+export function slotPlate(kit, c, { low: [x0, z0], high: [x1, z1], slot: [a, b], wide, half: S }) {
+  const screen = (z) => x0 + (x1 - x0) * (z - z0) / (z1 - z0), out = [z1 - z0, 0, x0 - x1], w = (z) => wide(screen(z)), p = (y, z) => [screen(z), y, z];
+  slab(kit, [p(-w(z0), z0), p(w(z0), z0), p(w(a), a), p(-w(a), a)], 0.035, c(1.0), out); slab(kit, [p(-w(b), b), p(w(b), b), p(w(z1), z1), p(-w(z1), z1)], 0.035, c(1.0), out);
+  for (const s of [1, -1]) {
+    slab(kit, [p(s * S, a), p(s * w(a), a), p(s * w(b), b), p(s * S, b)], 0.035, c(1.0), out);
+    rivets(kit, [[screen(z0) + 0.036, s * (w(z0) - 0.05), z0 + 0.06], [screen(z1) + 0.036, s * (w(z1) - 0.05), z1 - 0.03]], out, c(1.3), 0.1, 0.022);
+  }
+  const lean = Math.atan2(x0 - x1, z1 - z0);
+  kit.box(0.03, 2 * S + 0.14, 0.03, c(1.14), at(screen(a - 0.02) + 0.04, 0, a - 0.02, 0, -lean)).box(0.1, 2 * S + 0.14, 0.022, c(1.14), at(screen(b) + 0.075, 0, b + 0.035, 0, 0.12));
+  for (const y of [0.05 - S, 0, S - 0.05]) kit.box(0.09, 0.03, 0.05, c(0.8), at(screen(b) + 0.06, y, b + 0.055));
+  kit.box(0.05, 0.03, b - a + 0.04, c(0.9), at(screen((a + b) / 2) + 0.012, 0, (a + b) / 2, 0, -lean));
+}
+
+/** A door laid on the side `s` at `y`, from x0 to x1 and z0 to z1, in two plates with a slot between them under a lip; hinges ahead, a handle behind. */
+export function plateDoor(kit, c, s, { x0, x1, y: Y, z0, z1, slot: [s0, s1] }) {
+  const mid = (z0 + z1) / 2, seam = (x) => kit.box(0.016, 0.012, z1 - z0 + 0.04, DARK, at(x, s * (Y + 0.004), mid));
+  for (const [a, b] of [[z0, s0 - 0.03], [s1 + 0.03, z1]]) laid(kit, [[x0, s * Y, a], [x1, s * Y, a], [x1, s * Y, b], [x0, s * Y, b]], 0.022, c(1.05), [0, s, 0], 0.16, 0.024);
+  for (const x of [x0 + 0.07, x1 - 0.07]) kit.box(0.12, 0.022, s1 - s0 + 0.07, c(1.05), at(x, s * (Y + 0.011), (s0 + s1) / 2));
+  seam(x0 - 0.012); seam(x1 + 0.012);
+  kit.box(x1 - x0 - 0.2, 0.05, 0.018, c(1.16), at((x0 + x1) / 2, s * (Y + 0.045), s1 + 0.035, s * -0.2));
+  for (const z of [z0 + 0.18, z1 - 0.12]) kit.box(0.09, 0.05, 0.06, c(0.72), at(x1 + 0.02, s * (Y + 0.02), z)).post(0.016, 0.016, 0.1, STEEL, at(x1 + 0.012, s * (Y + 0.045), z), 6);
+  pipe(kit, [[x0 + 0.1, s * (Y + 0.02), mid + 0.16], [x0 + 0.1, s * (Y + 0.07), mid + 0.16], [x0 + 0.1, s * (Y + 0.07), mid - 0.04], [x0 + 0.1, s * (Y + 0.02), mid - 0.04]], 0.013, STEEL, 6);
+}
+
+/** A round mudguard over a wheel whose hub is at x and z, from y `from` to `to`; `covered` by a riveted plate over the upper half of the wheel. */
+export function mudguard(kit, c, s, { x, z, r, from, to, covered = false }) {
+  const arc = Array.from({ length: 11 }, (_, i) => { const a = i * Math.PI / 10; return [x + r * Math.cos(a), z + r * Math.sin(a)]; }), y = s * to;
+  kit.handled(() => band(kit, arc, s * (from + to) / 2, to - from, c(0.94), 0.026)); pipe(kit, arc.map(([px, pz]) => [px, y, pz]), 0.016, c(1.12), 6);
+  if (!covered) return;
+  kit.add(prism([...arc, [x - r, z - 0.02], [x + r, z - 0.02]], y - 0.012, y + 0.012), c(1.02)).box(2 * r + 0.03, 0.045, 0.03, c(1.14), at(x, y, z - 0.01));
+  rivets(kit, arc.map(([px, pz]) => [x + (px - x) * 0.9, y + s * 0.012, z + (pz - z) * 0.9]), [0, s, 0], c(1.3), 0.13, 0.022);
 }
 
 /** A slit to look through, in a raised block; `place` has x out of the face. */
