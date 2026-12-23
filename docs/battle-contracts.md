@@ -615,6 +615,11 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
   first, then low on the hull and at the tail; wear on edges and hatches; bare metal
   round the first eight marks. The `id` only says where dirt and chips sit. Soot starts at the engine, the hatches and the ring, spreads
   with the seconds it has burned, and stays when a fire is put out.
+- **Vehicles that are not in the game.** `vehicles.js` draws a utility truck, a prime
+  mover, a light tank destroyer and a utility car, and `towed.js` a field gun on the
+  road, for the showroom only: no battle loads them, and the parts catalog and the
+  engine do not know them. `SIZES` in `vehicles.js` has their measurements, from which a
+  catalog entry can be written. They have no wrecks and take no hit marks yet.
 
 ### 9.3 Fog, and what the commanders said
 

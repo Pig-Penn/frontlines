@@ -144,6 +144,25 @@ def test_three_js_is_the_file_from_the_npm_package():
     assert "MIT" in (VIEWER / "vendor" / "three.LICENSE.txt").read_text(encoding="utf-8")
 
 
+@pytest.mark.skipif(NODE is None, reason="needs Node")
+def test_the_vehicles_that_are_not_in_the_game_yet(tmp_path):
+    shutil.copytree(VIEWER, tmp_path / "viewer")
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    shapes = every_shape()
+    (tmp_path / "guns.json").write_text(json.dumps({gun: shapes[f"mount{gun}"] for gun in ("50", "75l", "88")}), encoding="utf-8")
+    done = subprocess.run([NODE, str(ROOT / "tests" / "battle_vehicle_check.mjs"), str(tmp_path / "viewer"), str(tmp_path / "guns.json")],
+                          capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert done.stdout.startswith("ok")
+
+
+def test_no_battle_loads_the_vehicles_that_are_not_in_the_game_yet():
+    theirs = {"vehicles.js", "coachwork.js", "trucks.js", "tractor.js", "destroyer.js", "towed.js"}
+    for path in (VIEWER / "battle").glob("*.js"):
+        if path.name not in theirs:
+            assert not theirs & set(re.findall(r"from '\./([^']+)'", path.read_text(encoding="utf-8"))), path
+
+
 def test_the_viewer_loads_nothing_from_elsewhere_and_writes_no_html():
     files = [p for p in VIEWER.rglob("*") if p.suffix in (".js", ".html", ".css") and "vendor" not in p.parts]
     assert any(p.parent.name == "battle" for p in files)
