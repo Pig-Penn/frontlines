@@ -58,7 +58,7 @@ empty (a session older than that file), write the path out instead.
 & $env:FRONTLINES_PY -m frontlines run --seed 42 --a ollama:qwen3.5:9b --b ollama:qwen3.5:9b --turns 15
 
 # A free battle between scripted commanders (hunter, ambusher, steady, raider, who
-# brings cars, and combined, who brings rifle and rocket squads; --round-seconds 5 to 60, default 30, is the time between orders; --rounds N ends it early)
+# also brings cars, and combined; all five bring squads; --round-seconds 5 to 60, default 30, is the time between orders; --rounds N ends it early)
 & $env:FRONTLINES_PY -m frontlines battle --seed 42 --a scripted:hunter --b scripted:ambusher
 
 # A free battle between local models, a few minutes long (Ollama must be running;
@@ -131,7 +131,8 @@ viewer/                browser viewer: plain ES modules, no build step, no packa
                        effects.js, camera.js, panels.js, main.js;
                        drawn but not in the game yet: vehicles.js (the list, and their sizes in SIZES), coachwork.js (shared parts),
                        trucks.js (utility truck and car), hauler.js (heavy truck), tractor.js (prime mover), destroyer.js, assault.js,
-                       tankettes.js, infantrygun.js, teams.js (mortar and machine gun teams), towed.js (a field gun on tow)
+                       tankettes.js, infantrygun.js, teams.js (mortar and machine gun teams), towed.js (a field gun on tow);
+                       of the second faction: riveted.js (its shared parts), landship.js (its heavy tank)
   vendor/              three.js 0.170.0, unmodified, with its licence
 tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py;
                        battle_*_check.mjs are run by test_battle_viewer.py, which skips them without Node
@@ -145,7 +146,8 @@ tools/battle/          play.py OUT_DIR --models M,M --seeds N-M [--no-cars] [--n
                        scripted commanders; report.py RUN_DIR [--texts] | --table RUNS_DIR: what AI
                        commanders built, said and did, and the numbers over many battles;
                        arms.py play|balance|table OUT.jsonl: whether infantry does its job, scripted commanders only;
-                       fixed.py: 108 battles without squads against fixed_c3d6b57.json, byte for byte (about 70 s);
+                       fixed.py: 108 battles, 72 of them with squads, against fixed.json, byte for byte (about 3 minutes);
+                       --record after a change that is meant;
                        showroom/serve.py OUT_DIR [--shoot] [--only NAME]: every machine, crew and soldier drawn by the
                        viewer's own modules, as PNG sheets in OUT_DIR, outside the repository
 tools/models/          report.py RUN_DIR [--turns] [--texts]: a read-only digest of a model game

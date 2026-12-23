@@ -82,7 +82,7 @@ function volume(g) {
 }
 /** The solids of a mesh that do not hang together with the largest group; boxes nearer than `by` count as touching. */
 function loose(g, by = 0.06) {
-  const boxes = solids.get(g).map((b) => b.clone().expandByScalar(by / 2)), group = boxes.map((_, i) => i), of = (i) => { while (group[i] !== i) i = group[i]; return i; }, count = new Map();
+  const boxes = solids.get(g).map((b) => b.clone().expandByScalar(by / 2)), group = boxes.map((_, i) => i), of = (i) => { while (group[i] !== i) i = group[i] = group[group[i]]; return i; }, count = new Map();
   boxes.forEach((b, i) => { for (let k = 0; k < i; k++) if (of(i) !== of(k) && b.intersectsBox(boxes[k])) group[of(i)] = of(k); });
   boxes.forEach((_, i) => count.set(of(i), (count.get(of(i)) || 0) + 1));
   const most = [...count].sort((a, b) => b[1] - a[1])[0][0];
@@ -100,10 +100,10 @@ function floorUnder(man, body) {
 const turned = (now, before) => { const [a, q] = [before, now].map((m) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(m))); q.premultiply(a.invert()); return 2 * Math.atan2(q.y, q.w); };
 const instances = (mesh) => Array.from({ length: mesh.count }, (_, i) => { const m = new THREE.Matrix4(); mesh.getMatrixAt(i, m); return m; });
 
-const told = [], closed = new Set(['turret_tankette', 'assault_gun']);         // men who stand in the hatch of a closed hull, whose inside is not drawn
+const told = [], closed = new Set(['turret_tankette', 'assault_gun', 'landship']);         // men who stand in the hatch of a closed hull, whose inside is not drawn
 for (const [kind, size] of Object.entries(SIZES)) {
   if (size.team) continue;
-  const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4, heavy_truck: size.height, tankette: 1.7, turret_tankette: 2.6, assault_gun: 2.75, infantry_gun: 1.9 };
+  const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4, heavy_truck: size.height, tankette: 1.7, turret_tankette: 2.6, assault_gun: 2.75, infantry_gun: 1.9, landship: 4.0 };
   for (const version of size.versions) {
     for (const color of ['#b5483a', '#3a6ea5']) {
       const v = new Vehicle3D(kind, color, { version, id: color === '#b5483a' ? 'a1' : 'b2' }), what = `${kind}, ${version}`;
@@ -144,6 +144,15 @@ for (const [kind, size] of Object.entries(SIZES)) {
         if (size.wheels.steer) assert.ok(l.pivot.rotation.z > r.pivot.rotation.z && r.pivot.rotation.z > 0.3 && last.wheels[0].pivot.rotation.z === 0, `${what}: the front wheels steer, the inner one more`);
         near(l.mesh.rotation.y * size.wheels.r, 0.9, 1e-9, `${what}: a wheel rolls as far as it goes`);
         near(r.mesh.rotation.y * size.wheels.r, 0.7, 1e-9, `${what}: a wheel on the right`);
+      } else if (v.loops) {
+        // The links on the ground go to the rear by each side's own way, and the toothed wheel turns with them.
+        v.loops.forEach(({ mesh }, k) => {
+          const xs = (list) => list.filter((m) => m.elements[14] < 0.11 && Math.abs(m.elements[12]) < 1).map((m) => m.elements[12]), run = [0.05, 0.03][k];
+          v.update(pose(size.up)); const [a] = xs(instances(mesh)), tooth = instances(v.toothed.mesh)[k];
+          v.update(pose(size.up, { left: 0.05, right: 0.03 }));
+          near(Math.min(...xs(instances(mesh)).map((x) => Math.abs(x - (a - run)))), 0, 1e-3, `${what}: how its links move`);
+          near(turned(instances(v.toothed.mesh)[k], tooth), run / v.toothed.r, 1e-3, `${what}: how its toothed wheel turns`);
+        });
       } else {
         // The left track by its own way and the right by its own, forwards, and the wheels with them.
         v.belts.forEach((belt, i) => near(belt.material.map.offset.y, ([0.9, 0.7][i] / LINK / scale) % 1, 1e-9, `${what}: how far a track runs`));
@@ -163,6 +172,16 @@ for (const [kind, size] of Object.entries(SIZES)) {
     v.root.updateMatrixWorld(true);
     near(l.mesh.getWorldPosition(at).z - size.wheels.r, 0.05, 0.005, `${kind}: its left wheel is on the bank`);
     near(r.mesh.getWorldPosition(at).z - size.wheels.r, 0, 0.005, `${kind}: its right wheel is on the ground`);
+  }
+  if (size.second) {
+    // The second turret goes its own way, as far as it can, and stands ahead if a pose does not name it.
+    const v = new Vehicle3D(kind, '#b5483a'), most = size.second.traverse * Math.PI / 180;
+    v.update(pose(size.up, { turret: 0.5, gun: 0.1 }));
+    near(Math.abs(v.turret2.rotation.z) + Math.abs(v.gun2.rotation.y), 0, 1e-9, `${kind}: its second turret follows the first`);
+    v.update(pose(size.up, { turret2: -3, gun2: 2 }));
+    near(v.turret2.rotation.z, -most, 1e-9, `${kind}: how far its second turret turns`);
+    near(-v.gun2.rotation.y, size.second.elevation[1] * Math.PI / 180, 1e-9, `${kind}: how far its second gun rises`);
+    near(v.turret.rotation.z, 0, 1e-9, `${kind}: its first turret follows the second`);
   }
   if (size.gun) {
     const v = new Vehicle3D(kind, '#b5483a'), most = size.gun.traverse * Math.PI / 180;

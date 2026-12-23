@@ -204,7 +204,7 @@ function portrait({ color, what }) {
 // ---- vehicles that are not in the game: viewer/battle/vehicles.js has the list ------
 
 const HERE = (up, x = 0, y = 0, turn = 0) => ({ pos: [x, y, up], rot: [Math.cos(turn / 2), 0, 0, Math.sin(turn / 2)], turret: 0, gun: 0, left: 0, right: 0, steer: 0 });
-const FIRST = ['truck', 'prime_mover', 'light_destroyer', 'utility_car'], SECOND = Object.keys(SIZES).filter((kind) => !FIRST.includes(kind));
+const FIRST = ['truck', 'prime_mover', 'light_destroyer', 'utility_car'], SECOND = Object.keys(SIZES).filter((kind) => !FIRST.includes(kind) && !SIZES[kind].faction), FACTION2 = Object.keys(SIZES).filter((kind) => SIZES[kind].faction === 2);
 const NOT_YET = Object.entries(SIZES).flatMap(([kind, size]) => size.versions.map((version) => ({ kind, version, label: `${size.name}${size.versions.length > 1 ? `, ${version}` : ''} - not in the game` })));
 
 function vehicle({ kind, version }, { color = SIDE, id = 'a1', use, place = [0, 0, 0] } = {}) {
@@ -256,6 +256,17 @@ function secondLineup({ color, machines, suspension }) {
   return together(things, (view) => shoot(view, { far: { front: 21, back: 21 }, at: 0.9, turn: { front: { yaw: 0.16, pitch: 0.3 }, back: { yaw: Math.PI - 0.16, pitch: 0.36 } } }), 21);
 }
 
+/** What the second faction has, beside the first one's heavy tank and a rifleman. */
+function faction2Lineup({ color, machines, suspension }) {
+  const letter = color === COLORS[0] ? 'a' : 'b', gap = 5.6, across = (i) => (FACTION2.length / 2 - i) * gap;
+  const m = machine(machines[0], suspension, {}, false, { id: `${letter}1`, color });
+  m.root.position.y = across(0);
+  const things = [m, ...FACTION2.map((kind, i) => vehicle({ kind, version: SIZES[kind].versions[0] }, { color, id: `${letter}${i + 2}`, place: [0, across(i + 1), 0] }))];
+  const man = new THREE.Mesh(manGeometry(color, manRow({ gun: 'rifle', pose: 0, extra: {} }), { gun: 'rifle', load: 'pack' }), cloth), root = new THREE.Group();
+  man.castShadow = true; man.position.set(4.4, across(FACTION2.length) + gap / 2, 0); root.add(man); things.push({ root, turret: new THREE.Group() });
+  return together(things, (view) => shoot(view, { far: { front: 18, back: 18 }, at: 1.2, turn: { front: { yaw: 0, pitch: 0.2 }, back: { yaw: Math.PI, pitch: 0.3 } } }), 14);
+}
+
 /** The prime mover with a gun behind it; `turning` swings the gun out. */
 function towing({ spec, color }) {
   const tractor = vehicle({ kind: 'prime_mover', version: 'standard' }, { color, id: color === COLORS[0] ? 'a1' : 'b1', place: [4.4, 0, 0] });
@@ -289,6 +300,13 @@ async function notInTheGame(list) {
     let cell = null;
     return { picture(how) { cell?.clear(); const [dirt, wear, powder] = USED[how]; cell = together([vehicle(row, { ...row, use: { dirt, wear, powder } })]); return shoot('front', { far: { front: 11 * (closer[row.kind]?.[0] || 1) }, at: closer[row.kind]?.[1] || 1 }); }, clear: () => cell?.clear() };
   }, 640, 420);
+  sheets += await sheet('faction2-lineup', 'The second faction, not in the game, beside the heavy tank of the first and a rifleman', ['front', 'back'], COLORS.map((color) => ({ label: '', color, suspension: list.suspension, machines: [middling('heavy', 'large', '88')] })), faction2Lineup, 1200, 520);
+  sheets += await sheet('faction2-close', 'The second faction, not in the game', ['front', 'back', 'side', 'above', 'low'], closeUps(FACTION2), (row) => together([vehicle(row, row)], (view) => shoot(view === 'low' ? 'front' : view, {
+    far: { front: 12.8, back: 12.8, side: 14.5, above: 16.5 }, at: view === 'low' ? 1.5 : 1.3, turn: view === 'low' ? { front: { yaw: 0.72, pitch: 0.02 } } : {} })), 800, 560);
+  sheets += await sheet('faction2-used', 'The second faction, not in the game, new and used', Object.keys(USED), NOT_YET.filter(({ kind }) => FACTION2.includes(kind)).map((row, i) => ({ ...row, color: COLORS[i % 2], id: `${'ab'[i % 2]}${i + 1}` })), (row) => {
+    let cell = null;
+    return { picture(how) { cell?.clear(); const [dirt, wear, powder] = USED[how]; cell = together([vehicle(row, { ...row, use: { dirt, wear, powder } })]); return shoot('front', { far: { front: 12.5 }, at: 1.3 }); }, clear: () => cell?.clear() };
+  }, 800, 560);
   return sheets;
 }
 
