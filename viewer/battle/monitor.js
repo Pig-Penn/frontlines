@@ -6,7 +6,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft } from './shapes.js';
 import { DARK, STEEL, hook } from './tanks.js';
 import { GLASS, LEATHER, RUST, SOOTY, along, pipe, prism, seat, slab, steering } from './coachwork.js';
-import { bent, collar, dishWheel, drum, laid, mudguard, plateDoor, ribs, rivetRing, rivets, roundBow, roundDoor, roundLamp, slit, slotPlate } from './riveted.js';
+import { bent, coax, collar, dishWheel, drum, laid, mudguard, plateDoor, ribs, rivetRing, rivets, roundBow, roundDoor, roundLamp, slit, slotPlate } from './riveted.js';
 import { GUN, HULL, TURRET } from './weather.js';
 
 const LOW = 0.58, FLOOR = 0.6, ROOF = 1.92, BACK = -0.42, COPPER = '#8a5a3a';
@@ -115,8 +115,9 @@ function turret(m, c, line) {
   m._mesh(t, m.turret, TURRET);
 
   const g = new Kit(), r = gun.calibre / 2000, n = gun.length;
-  g.add(new THREE.SphereGeometry(0.15, 14, 10), c(0.8), at(0.2)).rod(0.115, 0.095, 0.5, c(0.88), at(0.42), 14).rod(0.108, 0.108, 0.05, c(0.7), at(0.66), 14);
-  g.rod(r * 2.9, r * 2.4, n - 0.62, c(0.84), at((n + 0.62) / 2), 12).rod(r * 3.1, r * 3.1, 0.09, c(0.7), at(n - 0.045), 12).rod(r, r, 0.012, SOOTY, at(n + 0.002), 10);
+  g.add(new THREE.SphereGeometry(0.15, 14, 10), c(0.8), at(-0.03)).rod(0.1, 0.09, 0.45, c(0.88), at(0.16), 14).rod(0.099, 0.099, 0.05, c(0.7), at(0.37), 14);
+  g.rod(r * 2.9, r * 2.4, n - 0.34, c(0.84), at((n + 0.34) / 2), 12).rod(r * 3.1, r * 3.1, 0.09, c(0.7), at(n - 0.045), 12).rod(r, r, 0.012, SOOTY, at(n + 0.002), 10);
+  coax(g, gun.beside, 0.018);
   m._mesh(g, m.gun, GUN);
 }
 

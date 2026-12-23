@@ -6,7 +6,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft } from './shapes.js';
 import { DARK, STEEL, hook } from './tanks.js';
 import { RUST, SOOTY, band, pipe, prism, slab } from './coachwork.js';
-import { chute, collar, laid, loopTracks, rivetRing, rivets, roundLamp, slit } from './riveted.js';
+import { chute, coax, collar, laid, loopTracks, rivetRing, rivets, roundLamp, slit } from './riveted.js';
 import { GUN, TURRET } from './weather.js';
 
 const FRONT = [2.02, 0.68, 0.27], REAR = [-2.05, 0.64, 0.27], ROUND = [[-1.32, 0.46, 0.4], [1.32, 0.46, 0.4], FRONT, REAR];       // circles the track lies round, [x, z, r]
@@ -74,8 +74,9 @@ export function sloop(m, kit) {
   m._mesh(t, m.turret, TURRET);
 
   const g = new Kit(), n = gun.length, q = gun.calibre / 2000;
-  g.add(new THREE.SphereGeometry(0.135, 12, 8), c(0.8)).rod(0.075, 0.06, 0.5, c(0.88), at(0.35), 12).rod(0.07, 0.07, 0.045, c(0.7), at(0.58), 12);
-  g.rod(q * 2.3, q * 1.75, n - 0.5, DARK, at((n + 0.5) / 2), 10).rod(q * 2.5, q * 2.5, 0.07, STEEL, at(n - 0.035), 10).rod(q, q, 0.012, SOOTY, at(n + 0.002), 8);
+  g.add(new THREE.SphereGeometry(0.135, 12, 8), c(0.8)).rod(0.075, 0.06, 0.46, c(0.88), at(0.25), 12).rod(0.07, 0.07, 0.045, c(0.7), at(0.46), 12);
+  g.rod(q * 2.3, q * 1.75, n - 0.4, DARK, at((n + 0.4) / 2), 10).rod(q * 2.5, q * 2.5, 0.07, STEEL, at(n - 0.035), 10).rod(q, q, 0.012, SOOTY, at(n + 0.002), 8);
+  coax(g, gun.beside, 0.017);
   m._mesh(g, m.gun, GUN);
 
   m._number(m.frame, 0.2, at(0.3, O + 0.04, 1.155), at(0.3, -O - 0.04, 1.155));

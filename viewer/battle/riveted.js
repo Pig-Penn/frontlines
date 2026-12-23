@@ -97,6 +97,11 @@ export function collar(kit, x0, x1, r, color) {
   for (let i = 0; i < 12; i++) { const a = (i + 0.5) * Math.PI / 6; rivet(kit, [x1 - 0.015, r * 0.94 * Math.cos(a), r * 0.94 * Math.sin(a)], [1, 0, 0], bright, 0.03); }
 }
 
+/** The machine gun beside a gun, in the same collar: `beside` as in SIZES, its muzzle ahead of the point the gun tips about and how far to the left of the gun. */
+export function coax(kit, [muzzle, y], r = 0.02) {
+  kit.rod(r, r, muzzle, DARK, at(muzzle / 2, y, 0), 8).rod(r * 1.35, r * 1.35, 0.1, STEEL, at(muzzle - 0.13, y, 0), 8).rod(r * 0.5, r * 0.5, 0.01, SOOTY, at(muzzle + 0.002, y, 0), 6);
+}
+
 /** A hull's front, round like a ship's, struck from [x, 0] with radius `r`, from z0 to z1; `k` is how much its edges are taken off. */
 export function roundBow(kit, x, r, z0, z1, color, k = 1) {
   kit.add(loft([half(x, r - 0.3 * k, z0 + 0.01), half(x, r, z0 + 0.27 * k), half(x, r, z1 - 0.12 * k), half(x, r - 0.12 * k, z1)]), color);

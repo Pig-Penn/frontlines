@@ -6,7 +6,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft } from './shapes.js';
 import { DARK, STEEL, WOOD, hook } from './tanks.js';
 import { RUST, SOOTY, pipe, prism } from './coachwork.js';
-import { chute, collar, drum, laid, loopTracks, rivet, rivetRing, rivets, roundDoor, roundLamp, slit } from './riveted.js';
+import { chute, coax, collar, drum, laid, loopTracks, rivet, rivetRing, rivets, roundDoor, roundLamp, slit } from './riveted.js';
 import { GUN, TURRET } from './weather.js';
 
 const HORN = [2.95, 0.9, 0.34], TAIL = [-2.92, 0.78, 0.34], ROUND = [[-2.2, 0.42, 0.34], [1.95, 0.62, 0.54], HORN, TAIL];         // circles the track lies round, [x, z, r]
@@ -108,8 +108,9 @@ export function frigate(m, kit) {
 
   // The gun: a ball in the collar, a jacket, a long tube with a heavy ring at its end.
   const g = new Kit(), n = gun.length, r = gun.calibre / 2000;
-  g.add(new THREE.SphereGeometry(0.24, 14, 9), c(0.8)).rod(0.15, 0.125, 0.8, c(0.9), at(0.54), 14).rod(0.14, 0.14, 0.06, c(0.7), at(0.93), 14);
-  g.rod(r * 2.4, r * 1.8, n - 0.9, c(0.84), at((n + 0.9) / 2), 12).rod(r * 2.4, r * 2.4, 0.16, c(0.7), at(n - 0.08), 12).rod(r, r, 0.012, SOOTY, at(n + 0.002), 10);
+  g.add(new THREE.SphereGeometry(0.24, 14, 9), c(0.8)).rod(0.15, 0.125, 0.8, c(0.9), at(0.44), 14).rod(0.14, 0.14, 0.06, c(0.7), at(0.83), 14);
+  g.rod(r * 2.4, r * 1.8, n - 0.8, c(0.84), at((n + 0.8) / 2), 12).rod(r * 2.4, r * 2.4, 0.16, c(0.7), at(n - 0.08), 12).rod(r, r, 0.012, SOOTY, at(n + 0.002), 10);
+  coax(g, gun.beside, 0.024);
   m._mesh(g, m.gun, GUN);
 
   m._number(m.frame, 0.42, at(-0.63, out + 0.06, 0.76), at(-0.63, -out - 0.06, 0.76));

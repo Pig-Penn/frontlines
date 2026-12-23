@@ -45,7 +45,8 @@ const NEW = { dirt: 0, wear: 0, powder: 0 };
  *   to turn, it must rise first: at 0 to 40 degrees left it would hit the men in front.
  *   Tracks with a `scale` are a tank's made that much smaller.
  * gun: where it turns and tips, how far each way (degrees), and the gun, as in the catalog; `out` is how far ahead of the
- *   point it turns about it tips, `side` how far to the left. `over`: its turret or shield is its highest part. `onFoot`: its crew stand about it.
+ *   point it turns about it tips, `side` how far to the left; `beside`: of the machine gun
+ *   that tips with it, how far its muzzle is ahead of that point and how far left of the gun. `over`: its turret or shield is its highest part. `onFoot`: its crew stand about it.
  * second: a second turret with a gun, told as `gun` is; it turns and tips by `turret2` and `gun2` of a pose. faction: 2 for
  *   the second faction; all others are of the first.
  * as: what is different in a version, by its name; `sizeOf` puts it in.
@@ -151,7 +152,7 @@ export const SIZES = {
     length: 4.83, width: 2.27, height: 2.05, up: 0.75, over: true,
     tracks: { length: 4.7, width: 0.34, gauge: 1.5 },
     seats: [{ who: 'driver', x: 0.7, y: 0.36, z: 0.38, inside: true }, { who: 'gunner', x: 0.0, y: 0.34, z: 0.44, inside: true }, { who: 'commander', x: -0.52, y: -0.08, z: 0.6, pose: 'look', dress: 'tank commander', on: 'turret' }],
-    gun: { at: [-0.32, 0, 1.6], out: 0.56, traverse: 180, elevation: [-7, 20], calibre: 37, length: 1.75, pen: 55, reload: 3 },
+    gun: { at: [-0.32, 0, 1.6], out: 0.7, beside: [0.5, -0.106], traverse: 180, elevation: [-7, 20], calibre: 37, length: 1.62, pen: 55, reload: 3 },
     armour: { front: 28, side: 16, rear: 12, turret: 28 }, hook: [-2.2, 0.46],
   },
   frigate: {
@@ -160,7 +161,7 @@ export const SIZES = {
     tracks: { length: 6.65, width: 0.56, gauge: 2.1 },
     seats: [{ who: 'driver', x: 1.45, y: 0.42, z: 0.52, inside: true }, { who: 'gunner', x: 0.55, y: 0.45, z: 0.8, inside: true }, { who: 'loader', x: 0.2, y: -0.45, z: 0.8, inside: true },
       { who: 'commander', x: -0.17, y: 0.36, z: 1.38, pose: 'look', dress: 'tank commander', on: 'turret' }],
-    gun: { at: [0.35, 0, 2.1], out: 0.88, traverse: 180, elevation: [-5, 18], calibre: 75, length: 2.6, pen: 100, reload: 6 },
+    gun: { at: [0.35, 0, 2.1], out: 1.0, beside: [0.66, -0.2], traverse: 180, elevation: [-5, 18], calibre: 75, length: 2.5, pen: 100, reload: 6 },
     armour: { front: 50, side: 35, rear: 25, turret: 50 }, hook: [-3.1, 0.62],
   },
   barge: {
@@ -189,7 +190,7 @@ export const SIZES = {
     wheels: { r: 0.5, w: 0.26, out: 1.0, axles: [1.72, -1.62], steer: 1, travel: 0.08, dual: [false, false] },
     seats: [{ who: 'driver', x: 0.38, y: 0.42, z: 0.6, pose: 'drive', dress: 'tanker' }, { who: 'gunner', x: -0.62, y: 0.38, z: 0.82, inside: true },
       { who: 'commander', x: -1.12, y: 0, z: 1.72, pose: 'look', dress: 'tank commander', on: 'turret' }],
-    gun: { at: [-0.75, 0, 2.31], out: 0.72, side: -0.2, traverse: 180, elevation: [-10, 25], calibre: 47, length: 1.2, pen: 30, reload: 4 },
+    gun: { at: [-0.75, 0, 2.31], out: 0.98, side: -0.2, beside: [0.47, -0.12], traverse: 180, elevation: [-10, 25], calibre: 47, length: 0.97, pen: 30, reload: 4 },
     armour: { front: 18, side: 14, rear: 10, turret: 18 }, hook: [-2.66, 0.6],
   },
   mortar: {
