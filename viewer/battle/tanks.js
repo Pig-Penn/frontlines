@@ -121,8 +121,9 @@ export function wheelShape(kind, paint, bare = false) {
   return g;
 }
 
-export function tankTracks(m) {
-  const { hull, tracks } = m.spec, [L, W, H] = m.half, w = tracks.width, style = STYLES[styleOf(m.spec)];
+/** `style`: the running gear, as one of STYLES. */
+export function tankTracks(m, style = STYLES[styleOf(m.spec)]) {
+  const { hull, tracks } = m.spec, [L, W, H] = m.half, w = tracks.width;
   const z = hull.hull_up - H - hull.clearance + TRACK_HEIGHT / 2, geometry = trackGeometry(2 * L, w, style);
   m.belts = [1, -1].map((s) => {
     const mat = new THREE.MeshStandardMaterial({ map: treadTexture(), roughness: 0.7, metalness: 0.35, side: THREE.DoubleSide });
@@ -202,7 +203,7 @@ function hullShape(m) {
 }
 
 /** A shackle to tow by, at x on the nose or tail. */
-function hook(kit, x, y, z, way, color) {
+export function hook(kit, x, y, z, way, color) {
   kit.box(0.09, 0.13, 0.13, color, at(x + way * 0.02, y, z));
   kit.add(new THREE.TorusGeometry(0.075, 0.022, 5, 10), LINKS, at(x + way * 0.1, y, z, Math.PI / 2));
 }

@@ -12,7 +12,7 @@ import { DARK, PLATE, RUBBER, STEEL, WOOD, wheelShape } from './tanks.js';
 
 const BRIGHT = '#6e706a', SOOTY = '#0c0b0a', BRASS = '#b08a3c';
 const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? Math.max(lo, hi) : x);
-const heavyGun = (gun) => gun.calibre >= 80 || gun.length >= 4.5;
+export const heavyGun = (gun) => gun.calibre >= 80 || gun.length >= 4.5;
 
 /** The barrel (which runs back when it fires) with its breech, where that can be seen. */
 export function gunBarrel(m) {
@@ -120,7 +120,7 @@ function platform(m, kit) {
 }
 
 /** A square beam from a to b. */
-function beam(kit, a, b, wide, high, color) {
+export function beam(kit, a, b, wide, high, color) {
   const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], flat = Math.hypot(dx, dy);
   kit.box(Math.hypot(flat, dz), wide, high, color, at((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, 0, -Math.atan2(dz, flat), 0)
     .premultiply(around((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.atan2(dy, dx))));
@@ -155,7 +155,7 @@ function ammunition(m, kit) {
 }
 
 /** Behind the shield: the saddle that turns, the wheels that lay the gun, the sight and the shield itself. */
-function works(m, heavy) {
+export function works(m, heavy) {
   const t = m.spec.turret, [TL, TW, TH] = m.turretHalf, top = new Kit(), lean = t.slope.front;
   const thick = Math.max(0.02, m.spec.armour.turret.front * PLATE), tall = 2 * TH / Math.cos(lean);
   const face = (z) => TL - (z + TH) * Math.tan(lean);
@@ -215,7 +215,7 @@ function works(m, heavy) {
 }
 
 /** What rises with the barrel but does not run back with it: the cradle and the recoil gear. */
-function cradle(m, heavy) {
+export function cradle(m, heavy) {
   const c = m.spec.gun.calibre / 1000, r = Math.max(0.035, c * 0.95), kit = new Kit();
   const deep = r * 1.5 + 0.03;
   kit.box(1.15, r * 2.4 + 0.06, 0.06, m._shade(0.8), at(-0.42, 0, -deep - 0.01));
