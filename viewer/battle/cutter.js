@@ -1,47 +1,73 @@
-// The tankette of the second faction (vehicles.js), the heavy tank's little sibling: the
-// same round bow between frames that reach ahead of it, a house on it with a round front, a
-// drum of a turret for one man, and behind, in the open, an aircraft's round engine in a cage.
+// The tankette of the second faction (vehicles.js), the heavy tank's little sibling: a nose
+// plate with ribs between frames that reach ahead of it, a house on it with a round front, a
+// drum of a turret for one man, and behind, a cowl with two cylinders across the tail.
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft } from './shapes.js';
 import { DARK, STEEL, hook } from './tanks.js';
-import { RUST, SOOTY, pipe, prism } from './coachwork.js';
-import { axleEnd, bowBand, chute, collar, drum, half, laid, loopTracks, rivetRing, rivets, roundBow, roundDoor, roundLamp, sideFrame, slit, stack } from './riveted.js';
+import { SOOTY, pipe, prism } from './coachwork.js';
+import { axleEnd, chute, collar, drum, half, laid, loopTracks, rivetRing, rivets, roundDoor, roundLamp, sideFrame, slit } from './riveted.js';
 import { GUN, TURRET } from './weather.js';
 
 const FRAME = { wide: 0.42, foot: [[-1.1, 0.46, 0.4], [0.95, 0.56, 0.5]], horn: [1.47, 0.64, 0.335], tail: [-1.5, 0.5, 0.32] };   // circles the track lies round, [x, z, r]
-const HULL = { low: 0.3, fore: 0.92, bow: 0.95, round: 0.58, tail: -1.02 };
+const HULL = { low: 0.3, fore: 0.92, bow: 0.95, tail: -1.02 };
 const HOUSE = { x: 0.3, r: 0.74, rear: -1.0, low: 1.05, roof: 1.4 };        // `x`: where its round front is struck from
 const DRUM = { r: 0.58, foot: 0.66, low: 1.46, high: 1.86 };
-const ENGINE = { z: 0.93, x: -1.5, r: 0.44, cowl: 0.5 };
-const ROUND = [...FRAME.foot, FRAME.horn, FRAME.tail], IRON = '#62635d', FIN = '#2f302d', COPPER = '#8a5a3a';
+const ROUND = [...FRAME.foot, FRAME.horn, FRAME.tail], COPPER = '#8a5a3a';
 
-/** A round engine about a line along x, the shaft's end to the rear: nine cylinders with fins, and the ring that takes their smoke. */
-function engine(kit) {
-  const { x, z, r } = ENGINE, out = (a, d, dx = 0) => at(x + dx, d * Math.sin(a), z + d * Math.cos(a), -a);
-  kit.rod(0.19, 0.19, 0.42, IRON, at(x + 0.06, 0, z), 18).rod(0.08, 0.17, 0.12, '#74756e', at(x - 0.21, 0, z), 18).rod(0.045, 0.045, 0.08, STEEL, at(x - 0.29, 0, z), 10);
-  for (let i = 0; i < 9; i++) {
-    const a = i * Math.PI * 2 / 9;
-    kit.post(0.062, 0.062, r - 0.17, IRON, out(a, (r + 0.17) / 2 - 0.02), 10);
-    for (let k = 0; k < 5; k++) kit.post(0.088, 0.088, 0.016, FIN, out(a, 0.21 + k * 0.038), 10);
-    kit.box(0.17, 0.12, 0.05, '#74756e', out(a, r - 0.035)).box(0.05, 0.04, 0.03, DARK, out(a, r - 0.005, -0.05));
-    kit.post(0.011, 0.011, 0.24, STEEL, out(a, 0.29, -0.115), 5);                                   // the rod that lifts the valve
-    kit.rod(0.026, 0.026, 0.16, COPPER, out(a, r - 0.07, 0.12), 7);
+/** A sloped nose with ribs, a bar on two arms before the tracks, the lamp beside the driver's view. */
+function ribbedNose(kit, c, W, line) {
+  const foot = [1.55, 0.56], head = [1.0, 1.02], dx = foot[0] - head[0], dz = head[1] - foot[1], long = Math.hypot(dx, dz), lean = Math.atan2(dz, dx);
+  const on = (u, y, up) => at(head[0] + dx * u + Math.sin(lean) * up, y, head[1] - dz * u + Math.cos(lean) * up, 0, lean), out = [Math.sin(lean), 0, Math.cos(lean)];
+  kit.add(prism([[0.5, 0.31], [1.28, 0.31], [1.5, 0.42], foot, head, [0.5, 1.02]], -W + 0.004, W - 0.004), c(1.0));
+  for (const y of [-0.4, -0.2, 0, 0.2, 0.4]) kit.box(long * 0.8, 0.035, 0.05, c(1.14), on(0.52, y, 0.02)).box(long * 0.84, 0.075, 0.012, c(0.9), on(0.52, y, 0.004));
+  const row = (u) => [-1, 1].map((s) => new THREE.Vector3().setFromMatrixPosition(on(u, s * (W - 0.05), 0)).toArray());
+  for (const u of [0.05, 0.96]) rivets(kit, row(u), out, line, 0.1, 0.024);
+  for (const s of [1, -1]) {
+    const [a, b] = [0.12, 0.92].map((u) => new THREE.Vector3().setFromMatrixPosition(on(u, s * (W - 0.05), 0)).toArray());
+    rivets(kit, [a, b], out, line, 0.12, 0.024);
+    kit.add(prism([[1.44, 0.4], [1.9, 0.4], [1.98, 0.45], [1.98, 0.5], [1.52, 0.56]], s * 0.42 - 0.022, s * 0.42 + 0.022), c(1.08));
+    hook(kit, 1.5, s * 0.2, 0.42, 1, c(0.8));
   }
-  kit.add(new THREE.TorusGeometry(r - 0.07, 0.036, 7, 27).rotateY(Math.PI / 2), COPPER, at(x + 0.19, 0, z));
+  kit.rod(0.028, 0.028, 1.96, c(1.12), at(1.96, 0, 0.475, 0, 0, Math.PI / 2), 8);
+  roundLamp(kit, 1.13, -0.38, 1.03, 0.095, c(0.95), c(0.75)); kit.box(0.1, 0.05, 0.16, DARK, at(1.1, -0.38, 0.9));
+}
+
+/** A cylinder lying across the tail, with domed ends and bands. */
+function lying(kit, x, z, r, long, color, dull) {
+  kit.rod(r, r, long, color, at(x, 0, z, 0, 0, Math.PI / 2), 16);
+  for (const s of [1, -1]) {
+    kit.rod(r, r * 0.55, r * 0.45, color, at(x, s * (long / 2 + r * 0.22), z, 0, 0, s * Math.PI / 2), 16).rod(r * 0.24, r * 0.24, 0.05, STEEL, at(x, s * (long / 2 + r * 0.55), z, 0, 0, Math.PI / 2), 8);
+    kit.rod(r * 1.07, r * 1.07, 0.035, dull, at(x, s * long * 0.44, z, 0, 0, Math.PI / 2), 16).rod(r * 1.07, r * 1.07, 0.035, dull, at(x, s * long * 0.2, z, 0, 0, Math.PI / 2), 16);
+  }
+}
+
+/** A rounded cowl over the engine, thick bent pipes down its sides and thin ones over it, into the two cylinders. */
+function closedTail(kit, c, W, line) {
+  const z = 0.9, rear = HOUSE.rear;
+  kit.add(prism([[-1.6, 0.35], [HULL.tail + 0.02, HULL.low], [HULL.tail + 0.02, 0.6], [-1.66, 0.6]], -0.46, 0.46), c(0.85)).box(0.03, 2 * W - 0.1, 0.52, c(0.9), at(rear - 0.01, 0, 1.11));
+  kit.rod(0.37, 0.43, 0.56, c(1.0), at(-1.28, 0, z, 0, 0, Math.PI), 22).rod(0.4, 0.42, 0.13, c(1.35), at(-1.3, 0, z, 0, 0, Math.PI), 22);
+  kit.rod(0.3, 0.3, 0.014, SOOTY, at(-1.562, 0, z), 20);
+  for (let i = 0; i < 5; i++) kit.box(0.02, 0.03, 0.5, c(1.1), at(-1.57, (i - 2) * 0.1, z));
+  for (let i = 0; i < 11; i++) { const a = i * Math.PI / 10, y = Math.cos(a), up = Math.sin(a); rivets(kit, [[-1.08, 0.418 * y, z + 0.418 * up], [-1.08, 0.42 * y, z + 0.42 * up]], [0, y, up], line, 0.2, 0.026); }
+  for (const h of [1.0, 0.71]) lying(kit, -1.77, h, 0.13, 0.96, c(0.8), DARK);
+  for (const s of [1, -1]) {
+    kit.box(0.26, 0.04, 0.62, c(0.85), at(-1.68, s * 0.3, 0.74));
+    pipe(kit, [[rear, s * 0.46, 1.26], [-1.08, s * 0.47, 1.27], [-1.16, s * 0.49, 1.23], [-1.52, s * 0.52, 0.8], [-1.6, s * 0.52, 0.73], [-1.77, s * 0.5, 0.71]], 0.048, COPPER, 9);
+    for (const u of [0.15, 0.85]) kit.rod(0.06, 0.06, 0.035, DARK, at(-1.16 - 0.36 * u, s * (0.49 + 0.03 * u), 1.23 - 0.43 * u, 0, -Math.atan2(0.43, 0.36)), 10);
+  }
+  for (const y of [-0.07, 0, 0.07]) pipe(kit, [[rear, y, 1.365], [-1.66, y, 1.35], [-1.82, y, 1.31], [-1.92, y, 1.2], [-1.94, y, 0.8], [-1.88, y, 0.71]], 0.02, STEEL, 7);
+  kit.box(0.2, 0.24, 0.07, c(1.08), at(-1.12, 0, 1.355)).box(0.04, 0.2, 0.03, DARK, at(-1.55, 0, 1.35));
 }
 
 export function cutter(m, kit) {
   const { size } = m, { gun } = size, c = (k) => m._shade(k), W = size.tracks.gauge / 2, out = W + FRAME.wide, line = c(1.3);
   loopTracks(m, ROUND, { out: W + size.tracks.width / 2 + 0.02, width: size.tracks.width, drive: 3, pitch: 0.165, deep: 0.6 });
 
-  // The hull between the frames, and its bow.
-  const { low, fore, bow: B, round: Q, tail } = HULL;
+  // The hull between the frames, and its nose.
+  const { low, fore, bow: B, tail } = HULL;
   kit.add(prism([[tail, low], [B, low], [B, fore], [tail, fore]], -W, W), c(0.92));
-  roundBow(kit, B, Q, low, fore, m.paint, 0.5);
-  bowBand(kit, m, B, Q, 0.62, 0.15, [-0.04, 0.04], 14);
-  kit.rod(0.05, 0.05, 0.1, c(0.75), at(B + Q, 0, 0.62), 8); roundLamp(kit, B + Q + 0.1, 0, 0.62, 0.115, c(0.95), c(0.75));
-  for (const s of [1, -1]) hook(kit, B + Q - 0.1, s * 0.3, low + 0.11, 1, c(0.8));
+  ribbedNose(kit, c, W, line);
 
   // The house: round in front as the bow is, standing out over the tracks.
   const { x: X, r: R, rear, low: foot, roof } = HOUSE, plan = (r, z, back = rear) => [[back, -r, z], ...half(X, r, z), [back, r, z]];
@@ -78,20 +104,8 @@ export function cutter(m, kit) {
     for (let i = 0; i < 7; i++) axleEnd(kit, -1.02 + i * 0.32, y, 0.2, s, 0.055, c(1.0));
   }
 
-  // Behind: the engine on a shelf, a cowl round its front, an exhaust up each side, and a cage of bars.
-  const { z: ez, cowl } = ENGINE;
-  kit.add(prism([[-1.66, 0.35], [tail + 0.02, low], [tail + 0.02, 0.46], [-1.74, 0.46]], -0.46, 0.46), c(0.85));
-  kit.box(0.5, 0.3, 0.16, c(0.7), at(-1.4, 0, 0.53)).box(0.03, 2 * W - 0.1, roof - fore + 0.04, c(0.9), at(rear - 0.01, 0, (roof + fore) / 2 - 0.05));
-  engine(kit);
-  kit.rod(cowl - 0.04, cowl, 0.24, c(1.02), at(-1.12, 0, ez), 24).rod(cowl + 0.015, cowl + 0.015, 0.035, c(1.3), at(-1.235, 0, ez), 24).rod(cowl - 0.05, cowl - 0.05, 0.012, SOOTY, at(-1.256, 0, ez), 24);
-  for (let i = 0; i < 16; i++) { const a = (i + 0.5) * Math.PI / 8; rivets(kit, [[-1.15, (cowl - 0.01) * Math.cos(a), ez + (cowl - 0.01) * Math.sin(a)], [-1.15, cowl * Math.cos(a), ez + cowl * Math.sin(a)]], [0, Math.cos(a), Math.sin(a)], line, 0.2, 0.026); }
-  for (const s of [1, -1]) {
-    stack(kit, [[-1.31, s * 0.36, 0.98], [-1.31, s * 0.54, 1.03], [-1.3, s * 0.72, 1.05], [-1.25, s * 0.82, 1.08], [-1.17, s * 0.85, 1.14], [-1.14, s * 0.85, 1.2], [-1.14, s * 0.85, 1.42]], 1.28, 0.075, 0.22, c(0.62));
-    kit.box(0.2, 0.04, 0.04, DARK, at(-1.06, s * 0.73, 1.27)).box(0.04, 0.12, 0.04, DARK, at(-1.14, s * 0.77, 1.27));
-    pipe(kit, [[rear, s * 0.3, 1.37], [-1.62, s * 0.3, 1.36], [-1.76, s * 0.3, 1.27], [-1.84, s * 0.3, 1.1], [-1.86, s * 0.3, 0.55], [-1.7, s * 0.3, 0.42]], 0.021, c(1.12), 7);
-  }
-  for (const z of [0.6, 1.1]) kit.rod(0.021, 0.021, z < 1 ? 1.0 : 0.64, c(1.12), at(z < 1 ? -1.86 : -1.84, 0, z, 0, 0, Math.PI / 2), 7);
-  hook(kit, size.hook[0] + 0.1, 0, size.hook[1], -1, c(0.7));
+  closedTail(kit, c, W, line);
+  kit.box(0.08, 0.1, 0.22, c(0.7), at(-1.59, 0, 0.36)); hook(kit, size.hook[0] + 0.1, 0, size.hook[1], -1, c(0.7));
 
   // The turret: a drum with a flat roof, a collar in front, a box behind and a lid thrown back.
   const t = new Kit(), z0 = DRUM.low - tz, high = DRUM.high - tz, D = DRUM.r;

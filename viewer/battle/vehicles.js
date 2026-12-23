@@ -134,12 +134,12 @@ export const SIZES = {
     armour: { front: 70, side: 60, rear: 45, turret: 70 }, hook: [-3.62, 0.78],
   },
   cutter: {
-    name: 'Tankette of the second faction (open engine behind)', versions: ['standard'], faction: 2,
-    length: 3.78, width: 2.2, height: 2.26, up: 0.65, over: true,
+    name: 'Tankette of the second faction (cylinders across the tail)', versions: ['standard'], faction: 2,
+    length: 3.95, width: 2.2, height: 2.26, up: 0.65, over: true,
     tracks: { length: 3.75, width: 0.36, gauge: 1.2 },
     seats: [{ who: 'driver', x: 0.55, y: 0.2, z: 0.36, inside: true }, { who: 'commander', x: -0.36, y: 0.08, z: 0.6, pose: 'look', dress: 'tank commander', on: 'turret' }],
     gun: { at: [-0.2, 0, 1.66], out: 0.46, traverse: 180, elevation: [-6, 20], calibre: 20, length: 1.25, pen: 38, reload: 1 },
-    armour: { front: 20, side: 14, rear: 8, turret: 16 }, hook: [-1.82, 0.4],
+    armour: { front: 20, side: 14, rear: 8, turret: 16 }, hook: [-1.72, 0.27],
   },
   barge: {
     name: 'Truck of the second faction (4 wheels, cab over the engine)', versions: ['covered', 'open'], faction: 2,
