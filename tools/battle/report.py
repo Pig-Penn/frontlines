@@ -4,6 +4,10 @@
     python tools/battle/report.py RUN_DIR --texts    and what it was told, word for word
     python tools/battle/report.py --table RUNS_DIR   the numbers over every battle in a folder
 
+The table has a row for each AI commander, opponent and kind of offer, one over all
+opponents, and, where a folder holds the same battles with and without infantry on
+offer, what infantry made of the wins.
+
 Reads only.
 """
 
@@ -20,10 +24,11 @@ if str(ROOT) not in sys.path:
 
 from frontlines.battle import briefing, parts  # noqa: E402
 from frontlines.battle.ai import again  # noqa: E402
-from frontlines.battle.model import SIDES  # noqa: E402
+from frontlines.battle.model import FIGHTING, SIDES  # noqa: E402
 from frontlines.battle.runner import load_world, round_path  # noqa: E402
 from frontlines.battle.sim import view_of  # noqa: E402
 from frontlines.storage import read_json  # noqa: E402
+from tools.battle import arms  # noqa: E402
 
 
 def name_of(spec: dict) -> str:
@@ -49,6 +54,9 @@ def show(run: Path, texts: bool) -> None:
                               for box in ("hull", "turret"))
             print(f"   {count} x {name}: {design['hull']} {design['engine']} {design['turret']} {design['gun']} "
                   f"{plates}, cost {force['specs'][name]['cost']}")
+        for name, spec in force.get("squad_specs", {}).items():
+            count = sum(q["design"] == name for q in force.get("squads", []))
+            print(f"   {count} x {name}: {spec['weapon']}, cost {spec['cost']}")
         for attempt in force.get("model", {}).get("attempts", []):
             print("   try:", attempt["missed"] or [f"{r['path']}: {r['reason'][:90]}" for r in attempt["rejections"]])
     for number in range(1, manifest["latest_turn"] + 1):
@@ -70,8 +78,8 @@ def show(run: Path, texts: bool) -> None:
 
 
 def manner(catalog: dict, arena, forces: dict, rounds: list[dict], side: str) -> dict:
-    """How a side fought: the cars it bought, its orders by kind (one for each
-    machine it named), how many sent a machine to the hill, how many of its shells
+    """How a side's machines fought: the cars it bought, its orders by kind (one for
+    each machine it named), how many sent a machine to the hill, how many of its shells
     on the plates of enemy tanks and cars struck the side or the rear, and how many
     of those went through."""
     hulls = {m["id"]: catalog["hulls"][force["designs"][m["design"]]["hull"]]
@@ -80,7 +88,9 @@ def manner(catalog: dict, arena, forces: dict, rounds: list[dict], side: str) ->
     out = {"machines": len(own), "cars": sum(bool(hulls[uid].get("axles")) for uid in own), "actions": {}, "hill": 0, "hits": 0, "flank": 0,
            "through": 0}
     for data in rounds:
-        for order in data["orders"][side]["accepted"].values():
+        for uid, order in data["orders"][side]["accepted"].items():
+            if uid not in hulls:                                        # a squad: see ``footing``
+                continue
             out["actions"][order["action"]] = out["actions"].get(order["action"], 0) + 1
             to = order.get("to")
             out["hill"] += to is not None and order["action"] in ("attack", "move") and \
@@ -120,8 +130,164 @@ def fought(ways: list[dict], foes: list[dict]) -> list[str]:
             f"the enemy's {part(foes, 'flank', 'hits')}"]
 
 
+def tally(into: dict, key: str, more: int = 1) -> None:
+    into[key] = into.get(key, 0) + more
+
+
+def guns_of(catalog: dict, force: dict) -> set[str]:
+    """The ids of a saved force's fixed guns."""
+    return {m["id"] for m in force["machines"] if catalog["hulls"][force["designs"][m["design"]]["hull"]]["fixed"]}
+
+
+def squad_orders(catalog: dict, forces: dict, rounds: list[dict], side: str) -> tuple[dict, dict]:
+    """``(weapon -> action -> orders, weapon -> what was attacked -> orders)``, one
+    order for each squad named."""
+    own, enemy = forces[side], forces["b" if side == "a" else "a"]
+    weapons = {q["id"]: own["squad_specs"][q["design"]]["weapon"] for q in own.get("squads", [])}
+    guns, foot = guns_of(catalog, enemy), {q["id"] for q in enemy.get("squads", [])}
+    actions: dict[str, dict] = {}
+    at: dict[str, dict] = {}
+    for data in rounds:
+        for uid, order in data["orders"][side]["accepted"].items():
+            if uid not in weapons:
+                continue
+            tally(actions.setdefault(weapons[uid], {}), order["action"])
+            if order["action"] == "attack":
+                target = order.get("target")
+                what = "a place" if target is None else "a fixed gun" if target in guns \
+                    else "a squad" if target in foot else "another machine"
+                tally(at.setdefault(weapons[uid], {}), what)
+    return actions, at
+
+
+def machines_by_squads(catalog: dict, forces: dict, rounds: list[dict], side: str) -> int:
+    """Enemy machines, fixed guns not counted, that the side's squads put out.
+    (``arms.count`` counts enemy squads in with them.)"""
+    enemy = forces["b" if side == "a" else "a"]
+    wanted = {m["id"] for m in enemy["machines"]} - guns_of(catalog, enemy)
+    mine = {q["id"] for q in forces[side].get("squads", [])}
+    first: dict[str, str] = {}                  # who put each out; what is left and then burns is lost once
+    for data in rounds:
+        for e in data["events"]:
+            if e["type"] == "status" and e["status"] != FIGHTING and e["unit"] in wanted:
+                first.setdefault(e["unit"], e.get("by"))
+    return sum(by in mine for by in first.values())
+
+
+def footing(catalog: dict, run: Path, manifest: dict, forces: dict, rounds: list[dict], side: str) -> dict:
+    """What a side bought in squads, what it ordered them, and what came of it."""
+    own, enemy = forces[side], forces["b" if side == "a" else "a"]
+    bought: dict[str, int] = {}
+    for squad in own.get("squads", []):
+        tally(bought, own["squad_specs"][squad["design"]]["weapon"])
+    actions, at = squad_orders(catalog, forces, rounds, side)
+    numbers = arms.count(run, manifest, side)
+    return {**{k: numbers[k] for k in ("guns_by_squads", "guns_out", "guns_ducked", "squads_lost", "squads_lost_to",
+                                       "lost_tanks", "lost_to_guns")},
+            "squads": len(own.get("squads", [])), "units": len(own.get("squads", [])) + len(own["machines"]),
+            "bought": bought, "actions": actions, "at": at, "others_by_squads": machines_by_squads(catalog, forces, rounds, side),
+            "foe_guns": len(guns_of(catalog, enemy)), "won": manifest["outcome"]["winner"] == side}
+
+
+def listed(counts: dict, share: bool = False) -> str:
+    """Counts by name, the most first."""
+    total = sum(counts.values())
+    return ", ".join(f"{k} {n}" + (f" ({100 * n / total:.0f}%)" if share else "")
+                     for k, n in sorted(counts.items(), key=lambda i: (-i[1], i[0])))
+
+
+def added(ways: list[dict], key: str) -> dict:
+    """The sum of a table of counts over many battles."""
+    total: dict = {}
+    for way in ways:
+        for name, count in way[key].items():
+            tally(total, name, count)
+    return total
+
+
+def on_foot(ways: list[dict]) -> list[str]:
+    """What ``footing`` found over many battles, in words. The figures about fixed
+    guns are over the battles in which the enemy had one."""
+    def wins(of: list[dict]) -> str:
+        return f"{len(of)}" + (f" (won {sum(w['won'] for w in of)})" if of else "")
+
+    def mean(of: list[dict], key: str) -> str:
+        return f"{sum(w[key] for w in of) / len(of):.2f}"
+    squads, units = sum(w["squads"] for w in ways), sum(w["units"] for w in ways)
+    bought = added(ways, "bought")
+    lines = [f"forces with squads {wins([w for w in ways if w['squads']])}, "
+             f"without {wins([w for w in ways if not w['squads']])}; squads among units {squads} of {units}"
+             + (f" ({100 * squads / units:.0f}%); bought: {listed(bought)}" if squads else "")]
+    for weapon in sorted(bought):
+        actions = added([{"n": w["actions"].get(weapon, {})} for w in ways], "n")
+        at = added([{"n": w["at"].get(weapon, {})} for w in ways], "n")
+        lines.append(f"squads with {weapon}, orders: {listed(actions, True) or 'none'}"
+                     + (f"; attacks at {listed(at)}" if at else ""))
+    lost = added(ways, "squads_lost_to")
+    lines.append(f"per battle: machines (not guns) put out by squads {mean(ways, 'others_by_squads')}; own squads lost "
+                 f"{mean(ways, 'squads_lost')}" + (f" (in all to {listed(lost)})" if lost else "")
+                 + f"; own machines lost {mean(ways, 'lost_tanks')}, to guns {mean(ways, 'lost_to_guns')}")
+    guns = [w for w in ways if w["foe_guns"]]
+    if guns:
+        lines.append(f"per battle against guns ({len(guns)}): guns put out {mean(guns, 'guns_out')}, by squads "
+                     f"{mean(guns, 'guns_by_squads')}; kept ducking 10 s or more by squads {mean(guns, 'guns_ducked')}")
+    return lines
+
+
+def offered(catalog: dict) -> str:
+    """What was on offer besides tanks and fixed guns."""
+    cars = any(h.get("axles") for h in catalog["hulls"].values())
+    if "squads" in catalog:
+        return "cars and infantry on offer" if cars else "infantry on offer, no cars"
+    return "cars on offer" if cars else "no cars on offer"
+
+
+def merged(rows: list[dict]) -> dict:
+    """Several rows of the table as one."""
+    return {key: sum((r[key] for r in rows), type(value)()) for key, value in rows[0].items()}
+
+
+def show_row(who: str, foe: str, offer: str, round_s: int, r: dict) -> None:
+    n, seconds = r["battles"], sorted(r["answer_s"])
+    print(f"{who} against {foe}, {offer}, {round_s} s: {n} forces, won {r['won']}, drawn {r['drawn']} | builds legal at once "
+          f"{r['first']}, in the end {r['legal']}, {r['calls'] / n:.1f} calls, {r['build_s'] / n:.0f} s, "
+          f"spent {r['spent'] / n:.0f} | {r['answers']} answers, {r['missed']} missed, median "
+          f"{seconds[len(seconds) // 2]:.1f} s, slowest {seconds[-1]:.1f} s | {r['orders']} orders, "
+          f"{r['refused']} refused")
+    for line in fought(r["ways"], r["foes"]) + (on_foot(r["feet"]) if r["feet"] else []):
+        print("    " + line)
+
+
+def compared(gains: dict) -> str:
+    """Points won more with infantry on offer. ``gains`` is one number a pair, its
+    key beginning with the seed."""
+    def wide(values: list[float]) -> str:
+        return f"{arms.spread(values)[1]:.1f}" if len(values) > 1 else "none from one"
+    values = list(gains.values())
+    return (f"{arms.spread(values)[0]:+.1f} points, 95% range +- {wide(values)} by pair, "
+            f"+- {wide(arms.by_seed(gains))} by seed")
+
+
+def paired(battles: dict) -> list[str]:
+    """The same battle with and without infantry on offer. ``battles`` is
+    ``(seed, model, foe, side, cars on offer, round_s) -> {infantry on offer: win}``,
+    a win 1, a draw 0.5."""
+    both = {key: held for key, held in battles.items() if len(held) == 2}
+    out = []
+    models = sorted({key[1] for key in both})
+    for model in models + (["all models"] if len(models) > 1 else []):
+        these = {key: held for key, held in both.items() if model in (key[1], "all models")}
+        won = [sum(held[arm] for held in these.values()) for arm in (True, False)]
+        gains = {key: 100 * (held[True] - held[False]) for key, held in these.items()}
+        out.append(f"{model}: {len(these)} pairs, wins with infantry on offer {won[0]:g}, without {won[1]:g}; "
+                   f"{compared(gains)}")
+    return out
+
+
 def table(folder: Path) -> None:
-    """One line for each AI commander and kind of opponent, then the battles."""
+    """A line for each battle, a row for each AI commander and kind of opponent,
+    one over all opponents, and the pairs with and without infantry."""
+    battles: dict[tuple, dict] = {}
     rows: dict[tuple, dict] = {}
     for path in sorted(folder.glob("*/run.json")):
         manifest = read_json(path)
@@ -137,15 +303,19 @@ def table(folder: Path) -> None:
                 continue
             other = "b" if side == "a" else "a"
             foe = who[other]
-            row = rows.setdefault((name_of(who[side]), "itself" if foe == who[side] else name_of(foe),
-                                   "cars on offer" if any(h.get("axles") for h in catalog["hulls"].values())
-                                   else "no cars on offer", manifest["settings"]["round_s"]), {
+            model, round_s = name_of(who[side]), manifest["settings"]["round_s"]
+            against = "itself" if foe == who[side] else name_of(foe)
+            key = (manifest["seed"], model, against, side, any(h.get("axles") for h in catalog["hulls"].values()), round_s)
+            battles.setdefault(key, {})["squads" in catalog] = 0.5 if out["winner"] is None else float(out["winner"] == side)
+            row = rows.setdefault((model, against, offered(catalog), round_s), {
                 "battles": 0, "won": 0, "drawn": 0, "first": 0, "legal": 0, "calls": 0, "spent": 0,
                 "build_s": 0.0, "answers": 0, "missed": 0, "answer_s": [], "orders": 0, "refused": 0,
-                "ways": [], "foes": []})
+                "ways": [], "foes": [], "feet": []})
             way = manner(catalog, arena, forces, rounds, side)
             row["ways"].append({**way, "won": out["winner"] == side, "t": out["t"]})
             row["foes"].append(manner(catalog, arena, forces, rounds, other))
+            if "squads" in catalog:
+                row["feet"].append(footing(catalog, run, manifest, forces, rounds, side))
             built, checked = forces[side]["model"], []
             for attempt in built.get("attempts", []):
                 force = parts.check_force(catalog, arena, side, attempt["raw"])
@@ -157,7 +327,9 @@ def table(folder: Path) -> None:
             row["legal"] += any(checked)
             row["calls"] += built["calls"]
             row["build_s"] += built["latency_s"]
-            row["spent"] += sum(forces[side]["specs"][m["design"]]["cost"] for m in forces[side]["machines"])
+            force = forces[side]
+            row["spent"] += sum(force["specs"][m["design"]]["cost"] for m in force["machines"])
+            row["spent"] += sum(force["squad_specs"][q["design"]]["cost"] for q in force.get("squads", []))
             for data in rounds:
                 given = data["orders"][side]
                 row["answers"] += 1
@@ -170,14 +342,21 @@ def table(folder: Path) -> None:
                                        if not r["path"].endswith(".face")})
     print("\nA build is legal here when every machine had a usable design; machines past the budget or the limit are "
           "dropped and do not count against it.")
-    for (who_, foe, offer, round_s), r in sorted(rows.items()):
-        n, seconds = r["battles"], sorted(r["answer_s"])
-        print(f"{who_} against {foe}, {offer}, {round_s} s: {n} forces, won {r['won']}, drawn {r['drawn']} | builds legal at once "
-              f"{r['first']}, in the end {r['legal']}, {r['calls'] / n:.1f} calls, {r['build_s'] / n:.0f} s, "
-              f"spent {r['spent'] / n:.0f} | {r['answers']} answers, {r['missed']} missed, median "
-              f"{seconds[len(seconds) // 2]:.1f} s, slowest {seconds[-1]:.1f} s | {r['orders']} orders, "
-              f"{r['refused']} refused")
-        for line in fought(r["ways"], r["foes"]):
+    for key, r in sorted(rows.items()):
+        show_row(*key, r)
+    overall: dict[tuple, list] = {}
+    for (model, foe, offer, round_s), r in sorted(rows.items()):
+        if foe != "itself":
+            overall.setdefault((model, offer, round_s), []).append(r)
+    if any(len(of) > 1 for of in overall.values()):
+        print("\nOver all opponents:")
+        for (model, offer, round_s), of in overall.items():
+            if len(of) > 1:
+                show_row(model, "all of them", offer, round_s, merged(of))
+    pairs = paired(battles)
+    if pairs:
+        print("\nThe same battles with and without infantry on offer (model, opponent, side and seed; a draw is half a win):")
+        for line in pairs:
             print("    " + line)
 
 

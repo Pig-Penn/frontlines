@@ -16,7 +16,7 @@ from frontlines.battle.commanders import ScriptedCommander
 from frontlines.battle.model import FIGHTING, SIDES
 from frontlines.battle.parts import DATA, check_force, load_catalog, without_squads
 from frontlines.leaders.base import LeaderResult
-from frontlines.storage import read_json
+from frontlines.storage import atomic_write_json, read_json
 
 CATALOG = load_catalog()
 ARENA = generate_arena(3)
@@ -643,7 +643,20 @@ def test_the_report_reads_any_battle(tmp_path, monkeypatch, capsys):
     report.table(tmp_path)
     report.show(tmp_path / "x", True)
     out = capsys.readouterr().out
-    assert "against itself, cars on offer, 30 s: 2 forces" in out and "YOUR MACHINES" in out and "MISSED timeout" in out
+    assert "against itself, cars and infantry on offer, 30 s: 2 forces" in out and "YOUR MACHINES" in out
+    assert "MISSED timeout" in out and "forces with squads 0, without 2" in out
+
+
+def test_the_report_reads_a_battle_from_before_infantry(tmp_path, monkeypatch, capsys):
+    from frontlines.battle import parts
+    from tools.battle import play, report
+    atomic_write_json(tmp_path / "battle.json", play.without_infantry(read_json(DATA)))
+    monkeypatch.setattr(parts, "DATA", tmp_path / "battle.json")
+    install(monkeypatch, a=FakeLeader(FULL, advance("a")), b=FakeLeader(FULL, advance("b")))
+    runner.run_battle(tmp_path, "x", 3, {"a": SPEC, "b": SPEC}, rounds=1)
+    report.table(tmp_path)
+    out = capsys.readouterr().out
+    assert "against itself, cars on offer, 30 s: 2 forces" in out and "squads" not in out and "pairs" not in out
 
 
 def test_an_interrupted_battle_goes_on_with_its_cost_and_news(tmp_path, monkeypatch):
@@ -692,7 +705,7 @@ def test_without_cars_among_the_parts_none_is_mentioned():
 
 
 def test_a_batch_of_battles(tmp_path, monkeypatch, capsys):
-    """Without cars on offer, played once each, and none kept in which the server failed."""
+    """Without cars or infantry on offer, played once each, and none kept in which the server failed."""
     from frontlines.battle import parts
     from tools.battle import play, report
     monkeypatch.setattr(parts, "DATA", parts.DATA)              # the tool changes it: put it back afterwards
@@ -705,7 +718,7 @@ def test_a_batch_of_battles(tmp_path, monkeypatch, capsys):
         leader = asked.pop() if asked else FakeLeader(FULL, advance(side))
         return {**real({"a": hunter, "b": hunter}), side: ai.ModelCommander(SPEC, side, 9, leader)}
     monkeypatch.setattr(play.runner, "make_commanders", commanders)
-    argv = ["play.py", str(tmp_path), "--models", "fake", "--foes", "hunter", "--seeds", "3", "--no-cars"]
+    argv = ["play.py", str(tmp_path), "--models", "fake", "--foes", "hunter", "--seeds", "3", "--no-cars", "--no-infantry"]
     monkeypatch.setattr(sys, "argv", argv)
     asked.append(FakeLeader(FULL, RuntimeError("down")))
     with pytest.raises(SystemExit, match="not kept"):
@@ -725,7 +738,7 @@ def test_a_batch_of_battles(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit, match="raider"):
         play.main()
     monkeypatch.setattr(sys, "argv", [*argv[:5], "hunter,combined", *argv[6:]])
-    with pytest.raises(SystemExit, match="not told about infantry"):
+    with pytest.raises(SystemExit, match="brings infantry"):
         play.main()
 
 
@@ -739,7 +752,8 @@ def test_the_report_tells_how_a_side_fought():
     def hit(by, unit, face, result="through"):
         return {"type": "hit", "by": by, "unit": unit, "face": face, "result": result}
     hill = [ARENA.hill["x"], ARENA.hill["y"]]
-    rounds = [{"orders": {"a": {"accepted": {"a1": {"action": "attack", "to": hill}, "a2": {"action": "scout", "to": hill}}}},
+    rounds = [{"orders": {"a": {"accepted": {"a1": {"action": "attack", "to": hill}, "a2": {"action": "scout", "to": hill},
+                                             "a3": {"action": "move", "to": hill}}}},
                "events": [hit("a1", "b1", "left"), hit("a1", "b1", "front"), hit("a2", "b1", "rear", "stopped"),
                           hit("a1", "b2", "left"), hit("a1", "a2", "rear"), hit("b1", "a1", "rear"),
                           hit("a1", "b1", "left", "track")]}]
@@ -748,3 +762,69 @@ def test_the_report_tells_how_a_side_fought():
                    "through": 1}
     lines = report.fought([{**way, "won": True, "t": 60.0}], [way])
     assert "with cars 1 (won 1), without 0" in lines[0] and "scout 1 (50%)" in lines[1] and "2 of 3 (67%)" in lines[2]
+
+
+def test_a_batch_without_infantry_takes_it_off_the_parts():
+    from frontlines.battle import parts
+    from tools.battle import play
+    raw = play.without_infantry(read_json(DATA))
+    assert not {"squads", "small_arms"} & set(parts.ready(copy.deepcopy(raw)))
+    both = parts.ready(play.without_cars(play.without_infantry(read_json(DATA))))
+    assert "squads" not in both and not any(hull.get("axles") for hull in both["hulls"].values())
+    names = [play.kind_of(cars, foot) for cars in (False, True) for foot in (True, False)]
+    assert names == ["cars", "cars-foot", "tanks", "tanks-foot"]
+
+
+RIFLES = {"name": "Rifles", "hull": "squad", "weapon": "rifles"}
+MIXED = {"plan": "Go.", "designs": [TANK, RIFLES], "force": [{"design": "Tank", "count": 2, "at": "start"},
+                                                             {"design": "Rifles", "count": 3, "at": "start"}]}
+
+
+def test_the_report_counts_squads(tmp_path, monkeypatch, capsys):
+    """Only one side buys squads, so the other row is of a side that only meets them."""
+    from tools.battle import report
+    orders = {"plan": "Go.", "orders": [{"units": "all", "action": "attack", "to": ARENA.hill["name"]}]}
+    install(monkeypatch, a=FakeLeader(MIXED, orders), b=FakeLeader(FULL, advance("b")))
+    runner.run_battle(tmp_path, "x", 3, {"a": SPEC, "b": {**SPEC, "model": "other"}}, rounds=1)
+    report.table(tmp_path)
+    report.show(tmp_path / "x", False)
+    out = capsys.readouterr().out
+    assert "3 x Rifles: rifles, cost " in out and "forces with squads 1" in out and "forces with squads 0, without 1" in out
+    assert "squads among units 3 of 5 (60%); bought: rifles 3" in out
+    assert "squads with rifles, orders: attack 3 (100%); attacks at a place 3" in out
+    tank, squad = (report.read_json(tmp_path / "x" / "forces.json")["a"][key] for key in ("specs", "squad_specs"))
+    assert f"spent {2 * tank['Tank']['cost'] + 3 * squad['Rifles']['cost']} |" in out
+
+
+def test_the_report_tells_what_squads_did():
+    from tools.battle import report
+    gun = {"name": "Gun", "hull": "mount", "turret": "shield", "gun": "75l"}
+    forces = {"a": {"machines": [], "squads": [{"id": "a1", "design": "R"}], "squad_specs": {"R": {"weapon": "rifles"}},
+                    "designs": {}},
+              "b": {"designs": {"Tank": TANK, "Gun": gun}, "squads": [{"id": "b3", "design": "R"}],
+                    "machines": [{"id": "b1", "design": "Tank"}, {"id": "b2", "design": "Gun"}]}}
+
+    def out(unit, by):
+        return {"type": "status", "unit": unit, "status": "destroyed", "by": by}
+    attacks = [{"action": "attack", "target": uid} for uid in ("b1", "b2", "b3")]
+    rounds = [{"orders": {"a": {"accepted": {"a1": order}}}, "events": []} for order in attacks]
+    rounds[0]["events"] = [out("b1", "a1"), out("b1", "a1"), out("b2", "a1"), out("b3", "a1")]
+    actions, at = report.squad_orders(CATALOG, forces, rounds, "a")
+    assert actions == {"rifles": {"attack": 3}}
+    assert at == {"rifles": {"another machine": 1, "a fixed gun": 1, "a squad": 1}}
+    assert report.machines_by_squads(CATALOG, forces, rounds, "a") == 1
+
+
+def test_the_report_pairs_battles_with_and_without_infantry():
+    from tools.battle import report
+
+    def key(seed, side, model="m"):
+        return (seed, model, "hunter", side, True, 30)
+    battles = {key(1, "a"): {True: 1.0, False: 0.0}, key(1, "b"): {True: 0.5, False: 0.5},
+               key(2, "a"): {True: 1.0, False: 0.5}, key(2, "b"): {True: 0.0}}
+    lines = report.paired(battles)
+    assert len(lines) == 1 and lines[0].startswith("m: 3 pairs, wins with infantry on offer 2.5, without 1; +50.0 points")
+    assert "by pair" in lines[0] and "+- 0.0 by seed" in lines[0]        # both seeds gained 50 on average
+    more = report.paired({**battles, key(1, "a", "n"): {True: 0.0, False: 1.0}})
+    assert [line.split(":")[0] for line in more] == ["m", "n", "all models"]
+    assert "none from one by pair" in more[1] and report.paired({key(2, "b"): {True: 0.0}}) == []

@@ -1,14 +1,18 @@
 """Many battles of AI commanders against scripted ones, one after the other.
 
     python tools/battle/play.py OUT_DIR --models qwen3.5:9b,gemma4:e4b --foes hunter,ambusher,steady
-        --seeds 2001-2004 [--no-cars] [--infantry]
+        --seeds 2001-2004 [--no-cars] [--no-infantry]
 
 Every model meets every scripted commander on every seed, once from each side.
 ``--no-cars`` takes the hulls on wheels and their tyres out of the parts on offer
-(not the ``scout`` order), by giving the engine a shorter parts file: the battles'
-own ``parts.json`` then says so too. ``combined`` is refused as a foe without
-``--infantry``: he brings rifle squads, and models are not told about those yet.
-Local models only, so nothing is spent.
+(not the ``scout`` order), and ``--no-infantry`` takes the squads and their weapons
+out, by giving the engine a shorter parts file: the battles' own ``parts.json`` then
+says so too. ``raider`` is refused as a foe with ``--no-cars``, and ``combined`` with
+``--no-infantry``: each brings what is not on offer. Local models only, so nothing is
+spent.
+
+A run's name is MODEL-KIND-FOE-SIDE-SEED, where KIND is ``cars`` or ``tanks`` without
+infantry and ``cars-foot`` or ``tanks-foot`` with it, so one folder can hold both.
 
 Battles that are there already are not played again, and one that was
 interrupted is taken up, so a batch can be stopped and started. A battle in which
@@ -44,6 +48,16 @@ def without_cars(raw: dict) -> dict:
             "tracks": {k: v for k, v in raw["tracks"].items() if not v.get("tyre")}}
 
 
+def without_infantry(raw: dict) -> dict:
+    """A parts file with no squads in it: the catalog has both tables or neither."""
+    return {k: v for k, v in raw.items() if k not in ("squads", "small_arms")}
+
+
+def kind_of(no_cars: bool, no_infantry: bool) -> str:
+    """The word in a run's name for what was on offer."""
+    return ("tanks" if no_cars else "cars") + ("" if no_infantry else "-foot")
+
+
 def seeds_of(text: str) -> list[int]:
     first, _, last = text.partition("-")
     return list(range(int(first), int(last or first) + 1))
@@ -74,29 +88,33 @@ def main() -> None:
     parser.add_argument("--foes", default="hunter,ambusher,steady", help="scripted commanders, with commas between")
     parser.add_argument("--seeds", required=True, help="one seed, or FIRST-LAST")
     parser.add_argument("--no-cars", action="store_true")
-    parser.add_argument("--infantry", action="store_true", help="allow the foe combined, who brings infantry")
+    parser.add_argument("--no-infantry", action="store_true")
     args = parser.parse_args()
     if args.no_cars and "raider" in args.foes.split(","):
         sys.exit("the raider brings cars, so it cannot play with --no-cars")
-    if "combined" in args.foes.split(",") and not args.infantry:
-        sys.exit("combined brings rifle squads, and models are not told about infantry yet; "
-                 "add --infantry to play against him all the same")
+    if args.no_infantry and "combined" in args.foes.split(","):
+        sys.exit("combined brings infantry, so it cannot play with --no-infantry")
     try:
         urllib.request.urlopen(f"{SERVER}/api/version", timeout=10).close()
     except OSError as exc:
         sys.exit(f"Ollama does not answer at {SERVER}: {exc}")
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as folder:
-        if args.no_cars:
+        cuts = [cut for wanted, cut in ((args.no_cars, without_cars), (args.no_infantry, without_infantry)) if wanted]
+        if cuts:
+            raw = read_json(parts.DATA)
+            for cut in cuts:
+                raw = cut(raw)
             short = Path(folder) / "battle.json"
-            atomic_write_json(short, without_cars(read_json(parts.DATA)))
+            atomic_write_json(short, raw)
             parts.DATA = short
+        kind = kind_of(args.no_cars, args.no_infantry)
         for model in args.models.split(","):        # one model at a time: they do not fit in memory together
             for seed in seeds_of(args.seeds):
                 for foe in args.foes.split(","):
                     for side in ("a", "b"):
                         name = model.replace(":", "-").replace("@", "-").replace("/", "-")
-                        run_id = f"{name}-{'tanks' if args.no_cars else 'cars'}-{foe}-{side}-{seed}"
+                        run_id = f"{name}-{kind}-{foe}-{side}-{seed}"
                         specs = {side: parse_leader_spec(f"ollama:{model}"),
                                  "b" if side == "a" else "a": parse_leader_spec(f"scripted:{foe}")}
                         begun = time.monotonic()
