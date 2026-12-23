@@ -11,7 +11,8 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 ## Next
 
 1. Squads for the other four scripted commanders (the owner's decision, 2026-12-22; notes in section 13 of the infantry plan).
-2. After infantry, later: planes and larger battles. Not planned yet.
+2. **A second faction**, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md).
+3. Later: planes and larger battles. Not planned yet.
 
 ## What works
 
@@ -21,6 +22,7 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 | **War viewer (2D)** | Map, truth against belief, documents, staff. |
 | **Battle engine** | Tanks, fixed guns and cars; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
 | **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars, field guns, crews and infantry. |
+| **Drawn, not in the game** | Two trucks, prime mover, utility car, light tank destroyer, assault gun, two tankettes, infantry gun, mortar and machine gun teams ([battle-factions.md](battle-factions.md)). |
 | **AI battle commanders** | Local models and Claude build and order tanks, guns and cars. They do not know infantry yet. |
 | **Claude without an API key** | `claude-code:` plays on the owner's Claude plan, in wars (with `--no-memory`) and battles. |
 

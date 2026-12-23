@@ -1,0 +1,97 @@
+# Battle mode: factions
+
+What each faction has, in the game and as drawings, and what is decided about a second one. Begun 2026-12-23.
+Formats and rules are in [battle-contracts.md](battle-contracts.md); numbers of what is in the game are in
+`frontlines/data/battle.json`, sizes of what is only drawn in `SIZES` in `viewer/battle/vehicles.js`. If this page and those
+differ, those are right.
+
+## 1. The first faction
+
+Everything battle mode has today. It has no name yet, and the code knows no factions: both sides build from the same parts
+and differ only in colour, red and blue.
+
+### In the game
+
+Commanders do not buy finished vehicles. They design them from parts, for 1,000 points a side, so these are families:
+
+| Family | Parts | Role |
+|---|---|---|
+| Light tank | light hull, 4.6 m; small or open turret; up to 50 mm | cheap, quick, flanks |
+| Medium tank | medium hull, 5.8 m; up to the medium turret; up to 75 mm long | the mainstay |
+| Heavy tank | heavy hull, 7.0 m; up to the large turret; up to 88 mm | thick front, slow |
+| Scout car, 4 wheels | small or open turret; plates up to 20 mm | sees for the others |
+| Armoured car, 6 wheels | small or open turret, up to 50 mm; plates up to 30 mm | fast, goes round |
+| Field gun | fixed mount with a shield, 20 to 88 mm | lies in wait; cannot move |
+
+- **Turrets:** small (1 man), open (2 men), medium (3), large (3), gun shield (3).
+- **Guns:** 20 mm autocannon, 37 mm, 50 mm long, 75 mm short, 75 mm long, 88 mm.
+- **Engines:** 100, 200 and 500 kW petrol, 300 kW diesel. **Running gear:** narrow, standard and wide tracks; air-filled and run-flat tyres.
+- **Infantry:** rifle squad (8 men, a light machine gun), rocket squad (6 men, two launchers), AT rifle squad (8 men, two AT rifles).
+
+### Drawn, not in the game
+
+Finished as models in both colours, with crews, moving parts, dirt and wear. No commander can buy them. They have no rules, wrecks or hit marks. Guns and
+armour in `SIZES` are suggestions that nobody has balanced.
+
+| Vehicle or weapon | Length | Men | Shown as | Gun suggested |
+|---|---|---|---|---|
+| Utility truck, 6 wheels | 6.5 m | 2 | covered, open | - |
+| Heavy truck, 6 wheels, long hood | 8.9 m | 2 | empty, loaded | - |
+| Prime mover, tracked | 5.8 m | 8 | alone, towing a field gun | - |
+| Utility car, 4 seats | 3.5 m | 4, or 3 with the gun | plain, with a machine gun on a post | machine gun |
+| Light tank destroyer, open | 4.9 m | 3 | - | 75 mm long, 12 degrees each way |
+| Assault gun, closed | 6.1 m | 4 | - | 105 mm short, 10 degrees each way |
+| Tankette, open | 3.1 m | 2 | - | machine gun in the front |
+| Tankette, one-man turret | 3.3 m | 2 | - | 20 mm |
+| Light infantry support gun | 2.2 m | 4 | firing, pushed by hand | 75 mm short |
+| Light mortar | - | 3 | set up, changing, carried | 60 mm |
+| Machine gun on a tripod | - | 3 | set up, changing, carried | machine gun |
+
+### How it looks
+
+So that additions fit, and a second faction can differ on purpose:
+
+- The 1940s in feeling, of our own design: no copy of one real vehicle, no real markings.
+- Flat welded plates with clear slopes at the front (35 to 45 degrees on tanks), angular turrets, a muzzle brake on the big guns.
+- Trucks and cars with a hood in front, an upright grille, separate fenders and canvas.
+- Army paint with the side's colour in it, a white number, a thin aerial.
+- Men in round, brimmed steel helmets and braces; tank crews in padded caps with goggles.
+- Vehicles start clean. Dirt, wear, soot and rust come from use.
+
+### What it would take to bring a drawing into the game
+
+- **Self-propelled guns without a turret** (tank destroyer, assault gun, open tankette): the engine has turrets on hulls that move and shields on mounts that do not, but no gun with
+  a small arc on a hull that drives. The crew must turn the whole vehicle to aim.
+- **Trucks, prime mover, utility car:** they carry or tow, and nothing in a battle can be carried, towed or supplied yet. Without that they have no job.
+- **Mortar:** fire over hills at what others see. No weapon does that yet.
+- **Tripod machine gun, infantry gun:** men who set up a weapon and pack it again; `Team3D` can show both.
+- Each needs a job in the fight and a number that shows it does it, wrecks and hit marks, and a full review of its model.
+
+## 2. A second faction
+
+### Decided by the owner (2026-12-23)
+
+- There is to be a second faction, with vehicles of its own.
+- It is optional: both sides of a battle can still be the same faction.
+
+### Taken as given, unless the owner says otherwise
+
+- Each side's faction is chosen when a battle is set up. Without a choice both are the first faction, so battles go on as they are.
+- Red and blue go on telling the sides apart, not the factions: a battle between two armies of one faction must be readable, and so must one between two factions.
+- Same budget and same limits for both.
+- 1940s in feeling and of our own design, as the first.
+- Drawings first, for the owner to look at, before any rule.
+
+### Open
+
+What it is like, whether it also fights differently, which vehicles come first, and names for both.
+
+### What it means for the code
+
+- **Parts.** A faction is a list of parts it may build from, so the catalog must say who may use which. Shared parts are possible.
+- **Looks.** The viewer picks a shape by the hull and turret a design has. New hulls and turrets with their own ids can bring their own shapes; if a faction only looks different,
+  the viewer needs to be told the faction instead.
+- **Commanders.** The scripted ones have fixed designs, so each needs a force for the second faction, or commanders of its own. The AI commanders' briefing lists the parts on offer, so
+  it follows the faction.
+- **Balance.** Every pairing of factions has to be measured, and that is what costs time: two factions have three pairings where there was one.
+- **Files.** A battle's files must say which faction each side has. Older battles have none and count as the first.
