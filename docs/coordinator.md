@@ -103,14 +103,32 @@ starting the next phase.
 - The interpreter, the test command, the viewer and the pinned-seed tests are
   covered in `CLAUDE.md` at the project root, which every session and
   subagent loads.
-- Ollama runs at `http://127.0.0.1:11434` with `qwen3.5:9b`, `gemma4:e4b`,
-  `gemma4:12b` and `qwen3.8:27b` installed. The GPU is a GTX 1070 with 8 GB,
+- Ollama runs at `http://127.0.0.1:11434` with `gemma4:e4b`, `gemma4:12b`,
+  `nemotron-3.5-bolt:e4b`, `qwen3.5:9b`, `qwen3.8:27b` and `qwen4:35b-a3b` installed. The GPU is a GTX 1070 with 8 GB,
   and the owner's machine is often busy with other work, so judge local-model
   speed with that in mind. `qwen3.5:9b` with thinking off and `gemma4:e4b`
   with thinking on both work as leaders.
 - The owner cleared the local models for use on 2026-12-05 except one they
   called too powerful, taken to be `qwen3.8:27b` (17.7 GB, larger than the
-  GPU). Use `qwen3.5:9b`, `gemma4:e4b` and `gemma4:12b`.
+  GPU). `qwen4:35b-a3b` (36 GB) is the owner's too; leave both alone. Use the other four.
+- **Which local model commands battles best** (2026-12-22): 24 battles each with cars on
+  offer, against `hunter`, `ambusher` and `steady`, on seeds 4001 to 4004 and both sides, thinking off, no infantry.
+  A rate is good to about 20 points, so close ones are not ranked. No answer was missed and every force
+  was legal in the end.
+
+  | Model | Won | Median time an answer | |
+  |---|---|---|---|
+  | `gemma4:12b` | 13 | 10 to 14 s | kept |
+  | `gemma4:e4b` | 12 | 4 to 5 s | kept; the first choice for batches |
+  | `nemotron-3.5-bolt:e4b` | 9 | 6 s | new, kept |
+  | `gemma4:26b` | 7 | 8 to 10 s | removed: 18 GB and no better |
+  | `bonsai-2:27b` | 6 | 34 to 38 s | removed: slow |
+  | `mimo-v2.6:9b` | 5 | 9 s | removed |
+  | `qwen3.5:9b` | 5 | 8 s | kept: the war games were tested with it |
+  | `bonsai-2:9b` | 4 | 6 to 7 s | removed |
+  | `ornith-1.5:9b` | 2 | 8 to 9 s | removed |
+
+  `inkling-2-mini:26b-a5b` was removed before the test: about 39 s an answer.
 - Ollama ignores `tools` when `format` is also sent (checked 2026-12-05), so
   a tool loop sends no `format` and checks tool arguments in code.
 - The folder is not synced by OneDrive despite its path.

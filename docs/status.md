@@ -9,7 +9,6 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
   Rocket squads, their teams of two, how crews treat them and the finished look are built. Being
   finished: rocket squads that wait for ever, and the `combined` commander's plan. Then a battle for the owner to watch,
   the rocket test, and the AT rifle squad with its small test.
-- **A test of local models** as battle commanders, to choose which ones stay installed.
 
 ## Next
 
