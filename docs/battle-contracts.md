@@ -835,8 +835,9 @@ The six of section 7.1, for squads as follows. `speed: careful` is a walk.
   and does not drive into the wood. If it has stood and fired for `chase.tires_s`
   and they still lie there, a crest is in the way, or it does not see them where they were last known, it goes
   closer, at most three times and to no less than 25 m; only then does it go in among the trees. Scouts treat squads that notice them like other enemies.
-- **Scripted commanders.** `combined` brings three tanks and four rifle squads: the squads go for the guns, the
-  tanks wait behind the hill until those are busy, or 90 s. The other four send tanks at squads on the hill or
+- **Scripted commanders.** `combined` brings three tanks, two rifle squads and two rocket squads: the rifles go for the guns, the
+  rockets lie in ambush on both sides of the hill and go only for machines that stand near by, and the
+  tanks wait close behind the hill until the guns are busy or somebody is on it, or 90 s. The other four send tanks at squads on the hill or
   near their guns, at most half of them while they know of machines, and one to search when an unseen squad
   stops their clock.
 
@@ -978,6 +979,10 @@ in `squads.stalk`):
   point out of sight.
 - After `look_s` seconds without a shot it looks again. If the target is not where it was last seen, it searches `further`
   metres on along the way it went, up to `attack.tries` times.
+- A squad that waits for a moment to cross grows bolder: once it has waited `look_s`, it accepts `bolder` metres more in sight for every further
+  second, `stands` times as many if the target stands, up to `dares` metres more. This begins anew when it sets out for a place to fire from
+  or has the target before it, and it outlasts a change of target, but not another kind of order. The same order again does not
+  begin its hunt anew.
 - Under fire it runs on if it is out of sight again within `through` metres; otherwise it falls back and then tries another place.
 - No way of a rocket squad is a very long one round: at most `detour` times the straight distance plus `spare` metres. A place to fire or wait
   that can only be had by a longer way is not to be had, also if its way becomes that long later because somebody new looks at it:

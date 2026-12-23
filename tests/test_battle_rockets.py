@@ -975,7 +975,7 @@ def test_a_way_is_in_sight_where_sight_makes_men_out(ground, pose):
 @pytest.mark.parametrize("sneak", [16.0, 60.0])     # nobody could ever cross that, and they might if it looked away
 def test_who_cannot_cross_waits_in_the_last_cover(sneak):
     world, squad, _ = hunts(FRONT)
-    world.catalog["squads"]["stalk"]["sneak"] = sneak
+    world.catalog["squads"]["stalk"].update(sneak=sneak, dares=0.0)
     events = run(world, 60)
     far = math.dist(squad.at(), (640, 500))
     assert 150 < far < 205 and ("dash" in squad.mind["hunt"]) == (sneak == 60)      # as near as they are not seen
@@ -984,6 +984,66 @@ def test_who_cannot_cross_waits_in_the_last_cover(sneak):
     assert squad.mind["post"]["hide"] == (sneak == 60) and "done" not in squad.mind and "told" in squad.mind
     run(world, 60)                                                          # it looks again and stays where it is
     assert [man.mind["to"] for man in squad.men] == places and squad.mind["hunt"]["t"] > 60
+
+
+def test_who_has_waited_for_long_goes_all_the_same():
+    began = {}
+    for stands in (1.0, 2.0):
+        world, squad, _ = hunts(FRONT)
+        world.catalog["squads"]["stalk"].update(stands=stands, dares=500.0)
+        run(world, 1)
+        assert "still" in squad.mind
+        while "still" in squad.mind and world.t < 300:
+            run(world, 1)
+        began[stands] = world.t
+        assert squad.mind["go"]["why"] == "hunt" and math.dist(squad.mind["go"]["goal"], (640, 500)) < ROCKET["far"]
+    assert SQUADS["stalk"]["look_s"] < began[2.0] < began[1.0] - 10
+
+
+def test_men_dare_more_the_longer_they_wait():
+    world = scene(120.0, FRONT, HUNTER)
+    world.tick = 12000                                              # 200 seconds
+    boss, rule = leader(world), SQUADS["stalk"]
+    first = stalk.longest(boss, "b1", 0.0)
+    boss.mind["still"] = 200.0 - rule["look_s"]
+    assert stalk.longest(boss, "b1", 0.0) == first
+    boss.mind["still"] -= 5.0
+    assert abs(stalk.longest(boss, "b1", 0.0) - first - 5 * rule["bolder"] * rule["stands"]) < 1e-9
+    boss.mind["still"] = 0.0
+    assert stalk.longest(boss, "b1", 0.0) == first + rule["dares"]
+    boss.mind["still"] = 195.0 - rule["look_s"]
+    boss.known["b1"]["vel"] = [6.0, 0.0, 0.0]                       # sooner if it stands
+    assert abs(stalk.longest(boss, "b1", 0.0) - first - 5 * rule["bolder"]) < 1e-9
+
+
+@pytest.mark.parametrize("hits", [False, True])
+def test_patience_begins_anew_with_a_dash_or_a_target_before_them(hits):
+    world = make_world([(ROCKETS, 480, 540, 0.0)], [(HUNTER, 640, 540, SIDE)], catalog=catalog(1))
+    boss = leader(world)
+    boss.mind.update(still=0.0, post={"t": 0.0, "x": 480.0, "y": 540.0, "hide": False},
+                     hunt={"at": "b1", "x": 640.0, "y": 540.0, "bad": [], "t": 0.0, "line": 0.0, "lost": 0,
+                           "way": [0.0, 0.0]})
+    boss.mind.pop("go", None)
+    if hits:
+        boss.mind["tank"] = {"at": "b1", "odds": 0.9}
+        world.squads["a1"].men[0].mind["line"] = True
+    else:
+        boss.mind["hunt"]["dash"] = {"to": [560.0, 540.0], "m": 1.0, "since": 0.0}
+    stalk.hunt(boss, "b1")
+    assert "still" not in boss.mind and ("go" in boss.mind) != hits
+
+
+def test_the_same_order_again_does_not_begin_the_hunt_anew():
+    world, squad, _ = hunts(FRONT)
+    run(world, 40)
+    assert "go" not in squad.mind and "still" in squad.mind         # it waits
+    note, still = copy.deepcopy(squad.mind["hunt"]), squad.mind["still"]
+    foot.new_order(squad, copy.deepcopy(squad.order))
+    assert squad.mind["hunt"] == note and squad.mind["still"] == still
+    foot.new_order(squad, {**squad.order, "target": "b9"})
+    assert "hunt" not in squad.mind and squad.mind["still"] == still       # another target, the same patience
+    foot.new_order(squad, {"action": "move", "to": [400.0, 500.0]})
+    assert "still" not in squad.mind
 
 
 def test_who_cannot_cross_and_lies_in_the_open_goes_to_cover():

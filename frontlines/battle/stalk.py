@@ -198,6 +198,7 @@ def hunt(boss, uid: str) -> None:
         return
     if could_hit(boss, uid):
         note["line"] = t
+        mind.pop("still", None)
         return
     waited = t - max(note["line"], mind["post"]["t"] + 3)
     there = length2(x - boss.mid[0], y - boss.mid[1]) < boss.gun["reach"]
@@ -223,6 +224,7 @@ def set_out(boss, uid: str, note: dict, goal) -> None:
     if too_long(boss, boss.way(goal, "hunt")):
         close_in(boss, uid, note)
     else:
+        boss.mind.pop("still", None)
         boss.march(goal, "hunt")
 
 
@@ -274,9 +276,14 @@ def may_run(boss, uid: str, dash: dict) -> bool:
 
 
 def longest(boss, uid: str, off: float) -> float:
-    """How many metres in sight men can run while the turret comes round by ``off``."""
+    """How many metres in sight men dare to run: what they can while the turret comes round by
+    ``off``, and up to ``dares`` more if they have waited for long, sooner so if the target stands."""
     turret, react = boss.world.unit_spec(uid).turret, boss.world.catalog["small_arms"]["turret_mg"]["react_s"]
-    return boss.rule["stalk"]["sneak"] + (off / turret["traverse"] + react) * boss.rule["move"]["run"]
+    rule, vel = boss.rule["stalk"], boss.known[uid]["vel"]
+    waited = max(0.0, boss.t - boss.mind.get("still", boss.t) - rule["look_s"])
+    bolder = rule["bolder"] * (1.0 if length2(vel[0], vel[1]) > rule["drives"] else rule["stands"])
+    return rule["sneak"] + (off / turret["traverse"] + react) * boss.rule["move"]["run"] \
+        + min(bolder * waited, rule["dares"])
 
 
 def close_in(boss, uid: str, note: dict) -> None:
@@ -303,7 +310,12 @@ def close_in(boss, uid: str, note: dict) -> None:
                 if at_once:                                 # and if this is no cover, to some
                     if any(looks(boss.world, eye, *boss.mid, True) for eye in watch):
                         goal = boss.hideaway(*boss.mid, [list(eye[:3]) for eye in watch])
-    if length2(goal[0] - boss.mid[0], goal[1] - boss.mid[1]) >= 12:
+    away = length2(goal[0] - boss.mid[0], goal[1] - boss.mid[1]) >= 12
+    if away and fires and why == "hunt":
+        mind.pop("still", None)
+    else:                                                   # since when it waits
+        mind.setdefault("still", t)
+    if away:
         boss.march(goal, why)
         return
     mind.pop("go", None)

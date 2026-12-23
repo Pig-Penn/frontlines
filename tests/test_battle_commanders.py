@@ -11,6 +11,7 @@ from frontlines.battle.commanders import DESIGNS, STYLES, ScriptedCommander
 from frontlines.battle.maths import length2
 from frontlines.battle.model import ABANDONED, SIDES
 from frontlines.battle.parts import check_force, load_catalog
+from frontlines.battle.sight import clear_line
 
 CATALOG = load_catalog()
 
@@ -116,21 +117,22 @@ def test_battles_get_somewhere():
         assert any(m.status != "fighting" for m in world.machines.values())
 
 
-# -- tanks and rifle squads ------------------------------------------------------------
+# -- tanks and squads together ---------------------------------------------------------
 
-def test_combined_brings_three_tanks_and_four_squads_well_ahead():
+def test_combined_brings_three_tanks_and_two_squads_of_each_kind_well_ahead():
     for seed in range(1, 25):
         arena = generate_arena(seed)
         for side in SIDES:
             force = check_force(CATALOG, arena, side, ScriptedCommander("combined").build(CATALOG, arena, side))
             assert not force.rejections and len(force.machines) == 3 and len(force.squads) == 4
-            assert 3 * force.specs["Hunter"].cost + 4 * force.squad_specs["Rifles"].cost == 946
+            assert sorted(s["design"] for s in force.squads) == ["Rifles", "Rifles", "Rockets", "Rockets"]
+            assert 3 * force.specs["Hunter"].cost + 2 * sum(k.cost for k in force.squad_specs.values()) == 966
             low, high = arena.zones[side]
             ahead = [s["x"] - high if side == "a" else low - s["x"] for s in force.squads]
             assert all(0 < far <= CATALOG["squads"]["ahead"] for far in ahead)
-            assert all(length2(s["x"] - o["x"], s["y"] - o["y"]) > 25 for s in force.squads for o in force.squads if s is not o)
+            assert all(length2(s["x"] - o["x"], s["y"] - o["y"]) > 20 for s in force.squads for o in force.squads if s is not o)
             north = [s for s in force.squads if s["y"] > arena.hill["y"]]
-            assert len(north) == 2                          # half of them on either side of the hill
+            assert sorted(s["design"] for s in north) == ["Rifles", "Rockets"]        # one of each on either side of the hill
 
 
 def know(world, side, uid, at, seen=True, status="fighting"):
@@ -138,29 +140,45 @@ def know(world, side, uid, at, seen=True, status="fighting"):
                               "status": status, "by": [], **({"men": 8} if uid in world.squads else {})}
 
 
+def kinds(world):
+    """The squads of a with rifles, and those with rockets."""
+    return [[u for u, s in world.squads.items() if s.spec == spec] for spec in ("a:Rifles", "a:Rockets")]
+
+
 def test_the_rifles_go_for_guns_and_watch_them_while_tanks_are_about():
     world = start(2, "combined", "ambusher")
     first = command(world, "a", "combined")
     assert {first[u]["action"] for u in ("a1", "a2", "a3")} == {"cover"}
     low, high = world.arena.zones["b"]
-    for uid in ("a4", "a5", "a6", "a7"):                    # nothing is known: to where guns may stand
+    rifles, rockets = kinds(world)
+    for uid in rifles:                                      # nothing is known: to where guns may stand
         assert first[uid]["action"] == "attack" and low <= first[uid]["to"][0] <= high
     world.round, world.tick = 2, 2 * 1800
     gun, tank = world.machines["b1"].pos[:2], [world.arena.hill["x"] + 150, world.arena.hill["y"]]
     know(world, "a", "b1", gun, seen=False)
     said = command(world, "a", "combined")
-    assert [said[u].get("target") for u in ("a4", "a5", "a6", "a7")] == ["b1"] * 4
+    assert [said[u].get("target") for u in rifles] == ["b1"] * 2
     know(world, "a", "b5", [gun[0] - 60, gun[1]])
     said = command(world, "a", "combined")
-    assert {said[u]["action"] for u in ("a4", "a5", "a6", "a7")} == {"scout"}
+    assert {said[u]["action"] for u in rifles} == {"scout"}
     assert {said[u]["action"] for u in ("a1", "a2", "a3")} == {"cover"}       # beyond the hill are the guns
     know(world, "a", "b5", tank)
     world.round, world.tick = 3, 3 * 1800 + 1800            # time: everybody at once
     said = command(world, "a", "combined")
-    assert {said[u]["action"] for u in ("a4", "a5", "a6", "a7")} == {"attack"}
+    assert {said[u]["action"] for u in rifles} == {"attack"}
     hill = world.arena.hill
     assert all(said[u]["action"] == "move" and length2(said[u]["to"][0] - hill["x"], said[u]["to"][1] - hill["y"]) < hill["r"]
                for u in ("a1", "a2", "a3"))
+
+
+def test_a_gun_is_for_the_rifles_alone():
+    world = start(2, "combined", "ambusher")
+    world.round, world.tick, (rifles, rockets) = 3, 3 * 1800, kinds(world)
+    x, y = world.squads[rockets[0]].at()
+    know(world, "a", "b1", [x + 100, y])
+    said = ScriptedCommander("combined").command(sim.view_of(world, "a"))["orders"]
+    assert sorted(u for o in said for u in o["units"]) == sorted([*world.squads, "a1", "a2", "a3"])       # one order each
+    assert {u for o in said if o.get("target") == "b1" for u in o["units"]} & set(world.squads) == set(rifles)
 
 
 def test_the_tanks_come_at_once_when_every_known_gun_is_under_fire_or_they_are_told_not_to_wait():
@@ -168,14 +186,14 @@ def test_the_tanks_come_at_once_when_every_known_gun_is_under_fire_or_they_are_t
     world.round, world.tick = 2, 2 * 1800
     know(world, "a", "b1", world.machines["b1"].pos[:2])
     assert command(world, "a", "combined")["a1"]["action"] == "cover"
-    squad = world.squads["a4"]
+    squad = world.squads[kinds(world)[0][0]]
     squad.mind["aim"], squad.fired_at = {"at": "b1", "seen": world.t}, world.t - 1
     assert command(world, "a", "combined")["a1"]["action"] == "move"
     squad.mind.pop("aim")
     eager = ScriptedCommander("combined")
     eager.waits = False
     orders_ = {u: o for o in eager.command(sim.view_of(world, "a"))["orders"] for u in o["units"]}
-    assert orders_["a1"]["action"] == "move" and orders_["a4"]["target"] == "b1"
+    assert orders_["a1"]["action"] == "move" and orders_[squad.id]["target"] == "b1"
 
 
 def test_the_rifles_lie_on_the_hill_against_a_force_of_tanks():
@@ -183,13 +201,80 @@ def test_the_rifles_lie_on_the_hill_against_a_force_of_tanks():
     world.round, world.tick, hill = 1, 1800, world.arena.hill
     for uid in ("b1", "b2", "b3"):
         know(world, "a", uid, [hill["x"] + 200, hill["y"] + 20 * int(uid[1])])
-    said = command(world, "a", "combined")
-    spots = [tuple(said[u]["to"]) for u in ("a4", "a5", "a6", "a7")]
-    assert len(set(spots)) == 4 and {said[u]["action"] for u in ("a4", "a5", "a6", "a7")} == {"cover"}
-    for uid in ("a4", "a5", "a6", "a7"):
+    rifles, said = kinds(world)[0], command(world, "a", "combined")
+    assert len({tuple(said[u]["to"]) for u in rifles}) == 2 and {said[u]["action"] for u in rifles} == {"cover"}
+    for uid in rifles:
         world.squads[uid].order = said[uid]
-    world.squads["a4"].men, world.squads["a7"].men = world.squads["a7"].men, world.squads["a4"].men
-    assert command(world, "a", "combined") == said          # nobody changes places
+    one, other = (world.squads[u] for u in rifles)
+    one.men, other.men = other.men, one.men
+    now = command(world, "a", "combined")
+    assert [now[u] for u in rifles] == [said[u] for u in rifles]              # nobody changes places
+
+
+def test_the_rockets_lie_in_ambush_on_both_sides_of_the_hill():
+    for seed, side in ((1, "a"), (2, "b"), (3, "a")):
+        world = start(seed, *(("combined", "steady") if side == "a" else ("steady", "combined")))
+        hill, rockets = world.arena.hill, [u for u, s in world.squads.items() if s.spec == f"{side}:Rockets"]
+        said = command(world, side, "combined")
+        spots = [said[u]["to"] for u in rockets]
+        assert {said[u]["action"] for u in rockets} == {"move"}
+        assert sorted(y > hill["y"] for _, y in spots) == [False, True]
+        assert all(40 < length2(x - hill["x"], y - hill["y"]) < 140 for x, y in spots)
+        ahead = 1 if side == "a" else -1
+        for x, y in spots:                                  # whoever comes does not see it from afar
+            low = [x, y, world.arena.height(x, y) + 0.6]
+            seen = [clear_line(world, low, [mx, my, world.arena.height(mx, my) + 2.0]) for mx, my in (
+                (hill["x"] + ahead * u, hill["y"] + v) for u in (150, 200) for v in (-60, 0, 60))]
+            assert sum(seen) <= 1
+
+
+def test_the_rockets_go_only_for_what_stands_near_by_until_the_tanks_are_lost():
+    world = start(2, "combined", "steady")
+    world.round, world.tick = 2, 2 * 1800
+    _, (one, other) = kinds(world)
+    x, y = world.squads[one].at()
+    know(world, "a", "b1", [x + 120, y])
+    assert command(world, "a", "combined")[one] == {**command(world, "a", "combined")[one], "action": "attack", "target": "b1"}
+    world.known["a"]["b1"]["vel"] = [6.0, 0.0, 0.0]         # it drives
+    assert command(world, "a", "combined")[one]["action"] == "move"
+    know(world, "a", "b1", [x + 220, y])                    # it stands far away
+    assert command(world, "a", "combined")[one]["action"] == "move"
+    for uid in ("a1", "a2", "a3"):
+        world.machines[uid].status = ABANDONED
+    assert command(world, "a", "combined")[one]["target"] == "b1"
+    know(world, "a", "b2", [x + 260, y])
+    after = set()
+    for beat in (6, 9):                                     # another one after a while
+        world.round, world.tick = beat, beat * 1800
+        after.add(command(world, "a", "combined")[one]["target"])
+    assert after == {"b1", "b2"}
+    world.squads[one].rockets, world.squads[one].mind["flash"] = 0, 1.0
+    said = command(world, "a", "combined")
+    assert said[one]["action"] == "cover" and said[other]["action"] == "attack"       # it can still stop a clock
+    world.squads[other].status = ABANDONED                  # and now nothing is left that could stop a tank
+    assert {o["action"] for o in command(world, "a", "combined").values()} == {"retreat"}
+    world.squads[one].mind.pop("flash")                     # men who never had a rocket get the orders of those who have
+    assert command(world, "a", "combined")[one]["action"] == "attack"
+
+
+def test_without_rockets_the_plan_is_the_one_for_rifles():
+    """The tanks wait further back, chase whoever comes behind the hill, and the squads never give up."""
+    world, hill = start(2, "combined", "steady"), generate_arena(2).hill
+    world.round, world.tick = 1, 1800
+    assert command(world, "a", "combined")["a2"]["to"] == [round(hill["x"] - 90, 1), hill["y"]]
+    know(world, "a", "b1", [hill["x"] - 60, hill["y"] + 260])
+    assert command(world, "a", "combined")["a2"]["action"] == "cover"         # a car that goes round far away
+    know(world, "a", "b1", [hill["x"] - 60, hill["y"] + 100])
+    assert command(world, "a", "combined")["a2"]["target"] == "b1"
+    for uid in kinds(world)[1]:
+        del world.squads[uid]
+    know(world, "a", "b1", [hill["x"] - 60, hill["y"] + 260])
+    assert command(world, "a", "combined")["a2"]["target"] == "b1"
+    world.known["a"].clear()
+    assert command(world, "a", "combined")["a2"]["to"] == [round(hill["x"] - 150, 1), hill["y"]]
+    for uid in ("a1", "a2", "a3"):
+        world.machines[uid].status = ABANDONED
+    assert "retreat" not in {o["action"] for o in command(world, "a", "combined").values()}
 
 
 @pytest.mark.parametrize("foe, seed", [("ambusher", 3), ("steady", 4), ("combined", 5)])

@@ -74,11 +74,14 @@ def place(world: World, sid: str, side: str, key: str, x: float, y: float, headi
 def new_order(squad: Squad, order: dict) -> None:
     """The squad takes a new order. The same one again leaves it at what it is doing,
     unless it had given up. It stays where it is until it knows where to go."""
-    if squad.order == order and ("go" in squad.mind or "done" in squad.mind) and "stuck" not in squad.mind:
+    stalks = "lost" in squad.mind.get("hunt", {})           # with rockets, and so far it waits
+    if squad.order == order and ("go" in squad.mind or "done" in squad.mind or stalks) and "stuck" not in squad.mind:
         return
     squad.order = order
     for note in ("go", "done", "stuck", "told", "hunt", "away", "scout"):
         squad.mind.pop(note, None)
+    if order["action"] != "attack":
+        squad.mind.pop("still", None)
 
 
 def think(world: World, rng) -> list[dict]:

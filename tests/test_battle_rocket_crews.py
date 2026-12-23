@@ -11,12 +11,20 @@ from frontlines.battle import crew, foot, rockets, route, sight, sim
 from frontlines.battle.model import FIGHTING, Shell
 from test_battle_foot import CATALOG, GUN, MEN, TANK, field, make_world
 from test_battle_foot import know as remember
-from test_battle_smallarms import CAR, catalog, of, order, tell
+from test_battle_smallarms import CAR, of, order, tell
+from test_battle_smallarms import catalog as quick
 
-CHASE = CATALOG["small_arms"]["chase"]
+# The scenes are laid out for these distances. battle.json has others: those are for tuning, these are for the rules.
+CHASE = {**CATALOG["small_arms"]["chase"], "rockets": 135.0, "fear": 120.0, "dread": 5.0, "forget_s": 120.0}
 FEAR = CHASE["fear"]
 ROCKETS = {"name": "Rockets", "hull": "squad", "weapon": "rockets"}
 AFAR = (GUN, 1000, 20, math.pi)                 # an enemy that keeps the battle going
+
+
+def catalog(*args):
+    cat = quick(*args)
+    cat["small_arms"]["chase"] = dict(CHASE)
+    return cat
 
 
 def know(world, side, uid):

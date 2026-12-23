@@ -217,7 +217,7 @@
     "stalk": {"watched": 20.0, "passing": 2.0, "sneak": 16.0, "guess": 60, "blind_s": 10.0, "look_s": 25.0, "through": 24.0,
       "moved": 25.0, "further": 35.0, "out": 5.0, "about": 300.0, "most": 4000.0, "bad": 500.0, "walk": 60.0, "drives": 1.5,
       "bare": 100.0, "front": 500.0, "close": 3.0, "trees": 15.0, "mates": 80.0,
-      "detour": 2.5, "spare": 100.0}
+      "detour": 2.5, "spare": 100.0, "bolder": 1.0, "stands": 2.0, "dares": 20.0}
   },
   "small_arms": {
     "rifle": {"good": 150, "reach": 300, "weight": 1.0},
@@ -235,7 +235,7 @@
     "burst": {"reach": 2.0, "lying": 0.4, "odds": 0.5, "down": 0.2, "trees": 0.5, "shakes": 4.0, "fright": 0.9},
     "he": {"blast": 3.0, "cover": 0.3, "keep": 0.4, "keep_fixed": 0.1, "nearest": 25.0, "off": 2.0, "care": 0.4, "swap_s": 10.0},
     "chase": {"stop": 180.0, "near": 45.0, "wood": 12.0, "worth_shell": 0.05, "pause_s": 8.0, "again_s": 45.0, "tires_s": 15.0,
-      "rockets": 135.0, "sides": 3, "fear": 120.0, "dread": 5.0, "search_s": 30.0, "forget_s": 120.0}
+      "rockets": 115.0, "sides": 3, "fear": 85.0, "dread": 3.0, "search_s": 30.0, "forget_s": 60.0}
   },
   "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "quiet_s": 60, "draw_share": 0.05},
   "default_force": {
