@@ -42,17 +42,31 @@ polish.
   `docs/status.md`; the next session starts from those, not from the old
   conversation. `docs/status.md` stays one page.
 
-## The lighter process (owner, 2026-12-22)
+## The lighter process (owner, 2026-12-22, revised 2026-12-23)
 
 Testing had grown past what a sandbox needs: 480 battles for each of six forces, and
 AI commanders and the owner saw a new unit last. Since then:
 
 - **A look before the numbers.** As soon as a new unit works, before it is tuned, make one good run for the owner to
   watch, and let AI models try it in a handful of battles. The owner's impression counts as much as the numbers.
-- **100 to 150 battles an arm**, on seeds not used for tuning, with the arms and the pass rule fixed first. That is good
+- **100 to 150 battles an arm**, with the arms and the pass rule fixed first. That is good
   to about 10 points: it finds what is broken, not small differences in balance.
-- **At most two rounds of tuning.** Then it ships with its known flaws written down, or the owner is asked.
-- **What stays:** a fresh review of every stage, determinism, and the check that old battles are unchanged.
+- **A limit is missed only by more than the margin of error.** 67% +- 9 does not fail a limit of 65%. Write the margin beside
+  the result; a near miss is a known flaw to note, not a reason to stop.
+- **Tune on the same battlefields, one change at a time.** Every version plays the same seeds, so that versions can be
+  compared battle by battle, and each change is played before the next is added. Fresh seeds are for the final test only.
+- **At most two rounds of tuning**; a round is a handful of such single changes. Then it ships with its known flaws written
+  down, or the owner is asked.
+- **A long test must be able to change a decision.** Before one of more than about half an hour, write down what is done
+  differently if it fails, and check that each criterion rests on enough battles (25 at the least). If nothing would be
+  done differently, play a handful to look at instead.
+- **Old behaviour is kept only while it is useful.** Fixed points such as `tools/battle/fixed.py` guard against changes nobody meant. When
+  behaviour is changed on purpose, record them anew in the same change; do not keep old forces or rules in the code for their sake.
+  Runs are throwaway: an old one need not go on under new rules, but it must still open in the viewer.
+- **Drawings that are not in the game** get a quick look at pictures and the light test. The full review comes when they join the game.
+- **Drawings, docs and tests go into `main` without asking the owner**, once the suite passes and the coordinator has looked at
+  them. What changes how a battle or a war plays still goes to the owner first.
+- **What stays:** a fresh review of every stage that changes the rules or the engine, and determinism.
 - **Tell the owner results, problems and decisions**, not every step.
 
 ## Copies for subagents that write code
