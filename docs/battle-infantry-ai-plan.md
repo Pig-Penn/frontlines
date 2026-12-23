@@ -1,0 +1,34 @@
+# Battle mode: infantry for AI commanders
+
+Stage 3 of [battle-infantry-plan.md](battle-infantry-plan.md): models build and order squads. The rules are in
+[battle-contracts.md](battle-contracts.md), section 11. The process is the lighter one of [coordinator.md](coordinator.md).
+
+## 1. What was built
+
+- **The briefing** lists the kinds of squad from the catalog, with prices, one example force, where they may start, and advice made of
+  measured numbers. In the orders text each squad has its men, its shots, whether it is pinned and what is near; standing enemies are told with the
+  cover near them, because an attack on a standing tank without cover within 80 m wastes a rocket squad.
+- **The reply form:** a squad is a name and a weapon. A squad with only rifles left is offered only squads and fixed guns as targets.
+- **The tools:** `play.py --no-infantry`; squads in `report.py`, a row over all opponents, and pairs with and without infantry.
+- **A third kind of squad** shows up by itself once it is in `squads.weapons`. Only the lines of advice name `rockets`.
+- Without squads in the catalog every text and form is what it was (a fingerprint in `tests/test_battle_ai.py`), and `fixed.py` stays at 108 of 108.
+
+## 2. The measurement, fixed before it is played (2026-12-23)
+
+The questions: do models use squads sensibly, do the squads do something, and does it cost or win battles?
+
+- **Arms,** on the same battlefields: `foot`, squads on offer, and `none`, the same without (`--no-infantry`). Cars are on offer in both.
+- **Enemies:** `hunter`, `ambusher` and `steady`, from both sides.
+- **Models and seeds:** `gemma4:e4b` on 5001 to 5008 (48 battles an arm), `gemma4:12b` and `nemotron-3.5-bolt:e4b` on 5001 to 5004 (24 each): 96 an
+  arm, 192 in all. Played from a clone at one commit. Seeds from 5901 on are for looking and for changes to the text; nothing is read
+  from 5001 to 5008 before the text is committed.
+- **What counts as success:**
+  1. *Handled:* at least 95% of the forces with infantry on offer are legal in the end, and at most 3% of the orders are refused.
+  2. *Used:* squads are in at least a third of the forces, and against `ambusher` at least half of the forces with rifle squads send one at a gun.
+  3. *Useful:* against `ambusher`, forces with rifle squads silence at least 0.5 guns a battle with them (put out, or kept ducking for 10 s or more).
+  4. *No harm:* wins with infantry on offer are at most 10 points below those without, by the plain difference.
+- **An advantage in wins** is claimed only if the 95% range of the paired difference lies above 0. With 96 pairs it is about 12 points wide on
+  either side, so only a large one would show.
+- **Reported, deciding nothing:** each model and enemy by itself, what rocket squads put out, what squads are lost to, how they are ordered.
+- If one of the four fails, the text may be changed, at most twice, and is then measured again on new seeds (5101 on). Then it ships with its flaws
+  written down.
