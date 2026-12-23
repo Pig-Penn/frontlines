@@ -27,6 +27,8 @@ for (const [name, spec] of Object.entries(specs)) {
   // What is drawn solid: not the men, the numbers, the handle or the marks.
   const solid = [];
   m.root.traverse((o) => { if (o.isMesh && o.castShadow && ![...m.crew.values()].includes(o)) solid.push(o); });
+  const turretParts = new Set();
+  m.turret.traverse((o) => turretParts.add(o));
   for (const box of ['hull', 'turret']) {
     const part = spec[box], half = [part.length / 2, part.width / 2, part.height / 2];
     const middle = box === 'hull' ? [0, 0, hull.hull_up] : m.turretAt;
@@ -42,9 +44,16 @@ for (const [name, spec] of Object.entries(specs)) {
         mesh.updateWorldMatrix(true, false);
         const at = mesh.getWorldPosition(new THREE.Vector3()), out = new THREE.Vector3(0, 0, 1).applyQuaternion(mesh.quaternion);
         const ray = new THREE.Raycaster(at.clone().addScaledVector(out, 0.35), out.clone().negate(), 0, 0.6);
-        const hit = ray.intersectObjects(solid, false)[0], what = `${name}: ${box} ${face} ${u} ${v}`;
+        const hits = ray.intersectObjects(solid, false), hit = hits[0], what = `${name}: ${box} ${face} ${u} ${v}`;
         assert.ok(hit, `${what}: nothing drawn behind the mark`);
         assert.ok(hit.distance < 0.5, `${what}: the mark hangs ${(hit.distance - 0.35).toFixed(2)} m off the body`);
+        // Something may be drawn over the plate, as a tool box, but the plate itself is at the mark: one sunk into the body has none.
+        const off = Math.min(...hits.map((h) => Math.abs(h.distance - 0.35)));
+        assert.ok(off < 0.12, `${what}: the mark is ${off.toFixed(2)} m from any surface`);
+        if (box === 'turret' && face === 'rear' && turret.ring > 1 && !turret.open) {          // nor does the bin on its back hide one
+          const over = hits.find((h) => turretParts.has(h.object));
+          assert.ok(!over || over.distance > 0.3, `${what}: the mark is ${(0.35 - over?.distance).toFixed(2)} m inside the turret`);
+        }
         marks += 1;
       }
     }
@@ -52,6 +61,21 @@ for (const [name, spec] of Object.entries(specs)) {
   if (!fixed) {
     const [ahead, aside] = coaxAt(spec);
     assert.ok(ahead > turret.length / 2 && Math.abs(aside) < turret.width / 2, `${name}: the machine gun is on the turret's front`);
+    // The muzzle where the tracers start is that of the barrel as drawn, on that side of the main gun and no other.
+    const reach = (y) => {
+      let most = -Infinity;
+      const p = new THREE.Vector3();
+      m.turret.traverse((o) => {
+        const at = o.isMesh && o.geometry.attributes.position;
+        for (let i = 0; at && i < at.count; i++) {
+          m.turret.worldToLocal(o.localToWorld(p.fromBufferAttribute(at, i)));
+          if (Math.abs(p.y - y) < 0.05 && Math.abs(p.z) < 0.12) most = Math.max(most, p.x);
+        }
+      });
+      return most;
+    };
+    assert.ok(Math.abs(reach(aside) - ahead) < 0.05, `${name}: the drawn muzzle is ${reach(aside).toFixed(2)} ahead, the tracers start at ${ahead.toFixed(2)}`);
+    assert.ok(reach(-aside) < ahead - 0.1, `${name}: there is no barrel on the other side`);
   }
   // A turret thrown off takes its marks with it, and its men are gone.
   const world = new THREE.Group();
@@ -67,6 +91,21 @@ for (const [name, spec] of Object.entries(specs)) {
       m.update(3, pose, { ...state, crew: { [seat]: crew } }, since, null, ducking);
       assert.ok(man.visible && man.geometry.attributes.position.count > 100, `${name}: ${seat} ${crew}`);
     }
+    // One who is lost is no longer at work, whatever happens around him.
+    const tall = (crew, since, ducking) => {
+      m.update(3, pose, { ...state, crew: { [seat]: crew } }, since, null, ducking);
+      man.geometry.computeBoundingBox();
+      return man.geometry.boundingBox.max.z;
+    };
+    for (const since of [0.1, 2, spec.gun.reload * 0.7, 99]) for (const ducking of [false, true]) {
+      assert.ok(tall('lost', since, ducking) < tall('ok', since, false) * 0.8, `${name}: ${seat} is lost, and works on`);
+    }
   }
+}
+// A file that does not say where the men sit still draws.
+for (const [name, spec] of Object.entries(specs)) {
+  const bare = structuredClone(spec);
+  for (const seat of ['driver', 'gunner', 'commander']) { delete bare.hull.inside[seat]; delete bare.turret.inside[seat]; }
+  assert.ok(new Machine3D({ id: 'a1', side: 'a', spec: bare }, '#b5483a').root.children.length, `${name}: drawn without seats`);
 }
 console.log(`ok ${marks} marks`);

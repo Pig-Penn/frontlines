@@ -622,19 +622,28 @@ export class Effects {
       }
     }
     if (!out.length) {          // a turret's machine gun, or a squad whose men the files do not give
-      const from = [e.pos[0], e.pos[1], Number.isFinite(e.pos[2]) ? e.pos[2] : ground.height(e.pos[0], e.pos[1]) + 1.1];
-      const unit = mg && replay.units.get(e.unit);
-      if (unit) {       // the event has the turret's middle: the tracers start at the muzzle drawn beside the gun, on the way to the men
-        const [ahead, aside] = coaxAt(unit.spec), far = Math.hypot(goal[0] - from[0], goal[1] - from[1]) || 1;
-        const dx = (goal[0] - from[0]) / far, dy = (goal[1] - from[1]) / far;
-        from[0] += dx * ahead - dy * aside; from[1] += dy * ahead + dx * aside;
-        from[2] += (goal[2] - from[2]) * ahead / far;
+      const unit = mg && replay.units.get(e.unit), count = mg ? TURRET_SHOTS : 6;
+      for (let k = 0; k < count; k++) {
+        const begin = (k + noise(e.index, k) * 0.5) / count * 0.9;
+        const from = [e.pos[0], e.pos[1], Number.isFinite(e.pos[2]) ? e.pos[2] : ground.height(e.pos[0], e.pos[1]) + 1.1];
+        if (unit) this._atMuzzle(unit, e, begin, from, goal);
+        shot(begin, from, 7, mg);
       }
-      const count = mg ? TURRET_SHOTS : 6;
-      for (let k = 0; k < count; k++) shot((k + noise(e.index, k) * 0.5) / count * 0.9, from, 7, mg);
     }
-    this.rounds.set(e, out);
+    if (replay.end >= e.t + 1) this.rounds.set(e, out);       // in a battle that is being played, where a machine goes next may not be known yet
     return out;
+  }
+
+  /** Move `from`, the middle of a turret as the event of a burst has it, to the muzzle drawn beside the gun, on the way
+   * to the men, and with the machine to where it is `begin` seconds later. */
+  _atMuzzle(unit, e, begin, from, goal) {
+    const { hull, turret } = unit.spec, middle = [turret.x, 0, hull.hull_up + (hull.height + turret.height) / 2];
+    const then = this.replay.toWorld(unit.id, e.t, middle), now = this.replay.toWorld(unit.id, e.t + begin, middle);
+    for (let i = 0; i < 3; i++) from[i] += now[i] - then[i];
+    const [ahead, aside] = coaxAt(unit.spec), far = Math.hypot(goal[0] - from[0], goal[1] - from[1]) || 1;
+    const dx = (goal[0] - from[0]) / far, dy = (goal[1] - from[1]) / far;
+    from[0] += dx * ahead - dy * aside; from[1] += dy * ahead + dx * aside;
+    from[2] += (goal[2] - from[2]) * ahead / far;
   }
 
   /** A burst of rifles or a machine gun: a flash at each muzzle, short tracers that cross the range in a fraction of a

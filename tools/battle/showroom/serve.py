@@ -117,8 +117,15 @@ class Showroom(SimpleHTTPRequestHandler):
             return
         name = query.get("name", [""])[0]
         if url.path == "/save" and re.fullmatch(r"[\w-]+\.png", name):
+            try:
+                picture = base64.b64decode(data.partition(b",")[2], validate=True)
+            except ValueError:
+                picture = b""
+            if not picture:
+                self.send_error(HTTPStatus.BAD_REQUEST, "not a data URL")
+                return
             self.out.mkdir(parents=True, exist_ok=True)
-            (self.out / name).write_bytes(base64.b64decode(data.split(b",", 1)[1]))
+            (self.out / name).write_bytes(picture)
             print(self.out / name, flush=True)
         elif url.path == "/done":
             error = query.get("error", [""])[0]
@@ -152,8 +159,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--port", type=int, default=8795)
     ap.add_argument("--shoot", action="store_true", help="open a browser, photograph everything, then stop")
     ap.add_argument("--only", default="", help="with --shoot, only the sheets whose name contains this")
+    ap.add_argument("--limit", type=float, default=300, help="with --shoot, give up after this many seconds")
     args = ap.parse_args(argv)
-    Showroom.out = args.out.resolve()
+    Showroom.out, Showroom.status = args.out.resolve(), 0
     if Showroom.out.is_relative_to(ROOT):
         ap.error("OUT_DIR must be outside the repository")
     try:
@@ -163,13 +171,22 @@ def main(argv: list[str] | None = None) -> int:
     server.quit_when_done = args.shoot
     address = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"showroom at {address}  (add ?save=1 to photograph into {Showroom.out})", flush=True)
+    def give_up() -> None:
+        print(f"the page was not done in {args.limit:g} seconds", file=sys.stderr)
+        Showroom.status = 1
+        server.shutdown()
+
+    timer = threading.Timer(args.limit, give_up)
+    timer.daemon = True
     if args.shoot:
+        timer.start()
         webbrowser.open(f"{address}?save=1" + (f"&only={args.only}" if args.only else ""))
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        timer.cancel()
         server.server_close()
     return Showroom.status
 

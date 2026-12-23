@@ -181,8 +181,4 @@ async function main() {
   if (asked.get('save')) await post('/done', '');
 }
 
-main().catch(async (error) => {
-  document.getElementById('told').textContent = `Failed: ${error.message}`;
-  console.error(error);
-  if (asked.get('save')) await post(`/done?error=${encodeURIComponent(error.message)}`, '');
-});
+await main();            // index.html reports what goes wrong here or above

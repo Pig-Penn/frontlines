@@ -205,6 +205,10 @@ function hook(kit, x, y, z, way, color) {
   kit.add(new THREE.TorusGeometry(0.075, 0.022, 5, 10), LINKS, at(x + way * 0.1, y, z, Math.PI / 2));
 }
 
+/** Where a man sits, [ahead, to the left] as shares of the half length and width, also when the files do not say. */
+const SEATS = { driver: [0.6, 0.45], gunner: [0.1, 0.5], commander: [-0.4, -0.45] };
+export const seatOf = (part, name) => part.inside?.[name] || SEATS[name];
+
 export function tankHull(m) {
   const { hull, tracks, armour, engine, turret } = m.spec, k = m.shape = hullShape(m), kit = new Kit();
   const { L, W, low, nose, top, rise, lift, xf, xr, yTop, frontX, rearX, wide, front, rear, ts, tf } = k;
@@ -217,7 +221,7 @@ export function tankHull(m) {
   const slab = rise / Math.cos(front), glacis = at((L + xf) / 2, 0, lift + (nose + top) / 2, 0, -front);
   m._plate(kit, slab * 0.94, W * 1.86, armour.hull.front, glacis);
   const on = (out, across, up) => glacis.clone().multiply(at(armour.hull.front * PLATE + out, across, up));
-  const [, seat] = hull.inside.driver, narrow = wide(nose + rise * 0.7) - 0.3;
+  const [, seat] = seatOf(hull, 'driver'), narrow = wide(nose + rise * 0.7) - 0.3;
   const dy = Math.min(seat * W, narrow);                        // the driver's visor
   kit.box(0.08, 0.44, 0.18, m._shade(0.95), on(0.02, dy, slab * 0.14));
   kit.box(0.02, 0.3, 0.038, SOOTY, on(0.064, dy, slab * 0.13));
@@ -418,6 +422,12 @@ function exhausts(m, kit, style) {
 // ---- turrets -------------------------------------------------------------------------
 
 /** The turret's outline at a height from its middle: front, rear, half width. */
+/** The bin on the back of a closed turret that is not small: its size and its middle. */
+function binOf(m) {
+  const [L, W, H] = m.turretHalf, middling = m.spec.turret.ring === 2, long = middling ? 0.34 : 0.55;
+  return { long, across: W * (middling ? 1.1 : 1.35), high: H * 0.82, x: -L - long / 2 + 0.06, z: -0.02 };
+}
+
 function turretShape(m) {
   const { turret, armour } = m.spec, [L, W, H] = m.turretHalf, t = turret.slope, a = armour.turret;
   const thick = (mm) => Math.max(0.02, mm * PLATE);
@@ -470,7 +480,7 @@ export function tankTurret(m) {
     kit.box((2 * L - cut * 2.6) * 0.95, thick, 2 * H * 0.8, m._shade(1.06), at(cut * 0.25, s * (W - sy / 2 + thick / 2), 0, s * t.side));
   }
 
-  const size = turret.ring, [sx, sideways] = turret.inside.commander, cx = sx * L, cy = sideways * W;
+  const size = turret.ring, [sx, sideways] = seatOf(turret, 'commander'), cx = sx * L, cy = sideways * W;
   const tall = [0.11, 0.21, 0.28][size - 1] ?? 0.2, wide = [0.29, 0.33, 0.37][size - 1] ?? 0.3;
   kit.post(wide, wide * 0.88, tall, m._shade(0.95), at(cx, cy, H + tall / 2 - 0.02), 14);                 // cupola
   const blocks = size === 3 ? 8 : size === 2 ? 6 : 3;
@@ -503,10 +513,10 @@ export function tankTurret(m) {
     kit.rod(0.02, 0.02, W * 0.94, DARK, at(-L - 0.19, 0, 0, 0, 0, Math.PI / 2), 6);
     kit.rod(0.09, 0.09, W * 0.8, CANVAS, at(-L - 0.1, 0, -H * 0.2, 0, 0, Math.PI / 2), 8);
   } else {                                 // a bin on the back
-    const long = size === 2 ? 0.34 : 0.55, across = W * (size === 2 ? 1.1 : 1.35), x = -L - long / 2 + 0.06;
-    kit.box(long, across, H * 0.82, m._shade(0.88), at(x, 0, -0.02));
+    const { long, across, high, x, z } = binOf(m);
+    kit.box(long, across, high, m._shade(0.88), at(x, 0, z));
     kit.box(long + 0.03, across + 0.03, 0.035, m._shade(1.1), at(x, 0, H * 0.4));
-    for (const y of [-0.3, 0.3]) kit.box(long + 0.045, 0.05, H * 0.84, DARK, at(x, y * across, -0.02));
+    for (const y of [-0.3, 0.3]) kit.box(long + 0.045, 0.05, high + H * 0.02, DARK, at(x, y * across, z));
   }
   kit.post(0.035, 0.035, 0.06, DARK, at(-L * 0.72, -W * 0.55, H + 0.02), 6);
   kit.post(0.012, 0.008, 2.2, DARK, at(-L * 0.72, -W * 0.55, H + 1.1), 4);                                        // aerial
@@ -560,7 +570,7 @@ export function openTurret(m) {
   kit.box(0.18, 0.34, 0.2, m._shade(0.6), at(wall + 0.02, -W * 0.52, floor + 0.2));
   for (const y of [-0.06, 0.06]) kit.rod(0.028, 0.028, 0.02, '#c9c2a0', at(wall + 0.12, -W * 0.52 + y, floor + 0.22), 8);
   for (const seat of ['gunner', 'commander']) {
-    const [x, y] = turret.inside[seat];
+    const [x, y] = seatOf(turret, seat);
     kit.post(0.14, 0.14, 0.05, '#4a3f2c', at(x * L - 0.08, y * W, floor + 0.06), 10);
   }
   kit.add(new THREE.TorusGeometry(0.11, 0.018, 4, 10), DARK, at(front(0) - 0.24, half(0) - 0.14, -0.02, 0, Math.PI / 2 - 0.5, 0));
@@ -607,6 +617,10 @@ function toTurretPlate(m, face, [x, y, z]) {
   }
   if (face === 'rear') {
     const wide = open ? half(h) - 0.08 : half(h) - cut * 1.2 - 0.05;
+    if (!open && m.spec.turret.ring > 1) {            // on the bin, if it is in front of the plate there
+      const b = binOf(m), up = b.high / 2, side = b.across / 2, y0 = clamp(y, -wide, wide);
+      if (Math.abs(y0) < side + 0.08 && Math.abs(h - b.z) < up + 0.08) return [b.x - b.long / 2 - 0.023, clamp(y0, 0.1 - side, side - 0.1), clamp(h, b.z - up + 0.1, b.z + up - 0.1), 0, 0];
+    }
     return [back(h), clamp(y, -wide, wide), h, k.t.rear, 0];
   }
   if (s) {

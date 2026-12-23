@@ -588,7 +588,8 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
   drawn sloped. Hit marks are moved on to the drawn plate. A hit on a field
   gun's turret box is shown on its shield.
 - A turret that fires a machine gun has it drawn beside the main gun, and its
-  tracers start at that muzzle, not at the event's `pos`.
+  tracers start at that muzzle, not at the event's `pos`, each from where the
+  machine is when that shot is fired.
 - Guns and open turrets show their crew, made of the parts of the infantry's
   men (`squads.js`), in poses that follow the seat, the shots and the crew's
   condition.

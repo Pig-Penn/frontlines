@@ -8,7 +8,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft, pixels, smooth } from './shapes.js';
 import { crewGeometry } from './crew.js';
 import { gunBarrel, mount, toMountPlate } from './guns.js';
-import { DARK, LINK, NOSE, PLATE, RUBBER, STEEL, WOOD, mantlet, openTurret, rollTracks, tankHull, tankTracks, tankTurret, toTankPlate, turretCoax } from './tanks.js';
+import { DARK, LINK, NOSE, PLATE, RUBBER, STEEL, WOOD, mantlet, openTurret, rollTracks, seatOf, tankHull, tankTracks, tankTurret, toTankPlate, turretCoax } from './tanks.js';
 import { noise, wheelLift } from './replay.js';
 
 const LOCK = 0.7;              // radians: the most a front wheel is drawn turned (as in replay.js)
@@ -183,7 +183,7 @@ export class Machine3D {
     kit.box(0.09, 2 * tub * nose + 0.06, 0.05, this._shade(0.75), at(frontX(line) - 0.02, 0, line));             // the weld along the nose
 
     // The driver's visors, on the upper nose plate.
-    const vz = line + rise * 0.52, glacis = at(frontX(vz), 0, vz, 0, -front), seat = turret ? hull.inside.driver[1] * W : 0;
+    const vz = line + rise * 0.52, glacis = at(frontX(vz), 0, vz, 0, -front), seat = turret ? seatOf(hull, 'driver')[1] * W : 0;
     const y = Math.min(seat, (wide(vz) - ts) * nose - 0.14);
     for (const [at_, size] of small ? [[y, 1]] : [[y, 1], [-y, 0.7]]) {
       const on = (x, z) => glacis.clone().multiply(at(x, at_, z));

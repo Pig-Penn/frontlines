@@ -117,7 +117,7 @@ const THREE = await load('vendor', 'three.module.min.js');
 const { Replay, Ground, lastAt } = await load('battle', 'replay.js');
 const { story } = await load('battle', 'panels.js');
 const { Squads3D } = await load('battle', 'squads.js');
-const { Machine3D } = await load('battle', 'machines.js');
+const { Machine3D, coaxAt } = await load('battle', 'machines.js');
 const { Effects } = await load('battle', 'effects.js');
 const near = (a, b, by, what) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a} is not ${b}`);
 const plain = readRun(runDir), made = addSquads(plain);
@@ -331,6 +331,24 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
   const mg = all.find((v) => v.with === 'mg');
   alone(mg); assert.ok(busiest(mg, lines) >= 1);
   assert.equal(fx._rounds(mg).length, 9, 'a turret\'s machine gun fires a stream of tracers');
+  // Each tracer of a turret starts at the muzzle as drawn, where the machine is when that shot is fired.
+  let moved = 0;
+  for (const u of replay.units.values()) {
+    if (u.spec.hull.fixed) continue;
+    const { hull, turret } = u.spec, middle = [turret.x, 0, hull.hull_up + (hull.height + turret.height) / 2], [ahead, aside] = coaxAt(u.spec);
+    for (let t = 5; t < 60; t += 5) {
+      const pos = replay.toWorld(u.id, t, middle), to = [pos[0] + 120, pos[1] - 90, pos[2]];
+      const list = fx._rounds({ type: 'burst', t, unit: u.id, with: 'mg', index: 9000 + t, pos, to });
+      assert.equal(list.length, 9);
+      for (const s of list) {
+        const [x, y] = replay.toWorld(u.id, t + s.begin, middle), way = Math.atan2(to[1] - y, to[0] - x), dx = s.from[0] - x, dy = s.from[1] - y;
+        near(Math.cos(way) * dx + Math.sin(way) * dy, ahead, 0.02, `${u.id} at ${t}: how far ahead its tracer starts`);
+        near(-Math.sin(way) * dx + Math.cos(way) * dy, aside, 0.02, `${u.id} at ${t}: how far to the left its tracer starts`);
+        moved = Math.max(moved, Math.hypot(x - pos[0], y - pos[1]));
+      }
+    }
+  }
+  assert.ok(moved > 1, `a machine went only ${moved.toFixed(1)} m in a burst`);
   fx.volleys = all;
   fx.update(e.t + 0.6, camera, 100);
   assert.ok(fx.smoke.count === 0 || fx.smoke.count > 0);

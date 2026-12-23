@@ -12,6 +12,19 @@
 <body>
 <p id="told">Drawing…</p>
 <div id="sheets"></div>
+<script>
+  // Tell the server of any failure, also of a module that does not load or a page without WebGL.
+  let failed = false;
+  function fail(error) {
+    if (failed) return;
+    failed = true;
+    const why = String(error && error.message || error);
+    document.getElementById('told').textContent = `Failed: ${why}`;
+    if (new URLSearchParams(location.search).get('save')) fetch(`/done?error=${encodeURIComponent(why)}`, { method: 'POST', body: '' }).catch(() => {});
+  }
+  addEventListener('error', (e) => fail(e.error || e.message || `${e.target.src || 'a file'} did not load`), true);
+  addEventListener('unhandledrejection', (e) => fail(e.reason));
+</script>
 <script type="module" src="showroom.js"></script>
 </body>
 </html>
