@@ -626,6 +626,7 @@ export class Effects {
       for (let k = 0; k < count; k++) {
         const begin = (k + noise(e.index, k) * 0.5) / count * 0.9;
         const from = [e.pos[0], e.pos[1], Number.isFinite(e.pos[2]) ? e.pos[2] : ground.height(e.pos[0], e.pos[1]) + 1.1];
+        if (unit && replay.condition(unit.id, e.t + begin).status !== 'fighting') break;        // lost during the burst
         if (unit) this._atMuzzle(unit, e, begin, from, goal);
         shot(begin, from, 7, mg);
       }

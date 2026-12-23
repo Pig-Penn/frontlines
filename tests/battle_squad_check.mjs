@@ -119,6 +119,7 @@ const { story } = await load('battle', 'panels.js');
 const { Squads3D } = await load('battle', 'squads.js');
 const { Machine3D, coaxAt } = await load('battle', 'machines.js');
 const { Effects } = await load('battle', 'effects.js');
+const { crewGeometry } = await load('battle', 'crew.js');
 const near = (a, b, by, what) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a} is not ${b}`);
 const plain = readRun(runDir), made = addSquads(plain);
 const build = (files, to = Infinity) => { const r = new Replay(files.manifest, files.forces, files.parts); for (const round of files.rounds.slice(0, to)) r.addRound(round); return r; };
@@ -164,6 +165,14 @@ function ids8(ids, id) { return ids.indexOf(`${id}.1`); }
     const on = b.gait[m] - was, far = Math.hypot(b.x[m] - x, b.y[m] - y);
     assert.ok(on >= 0 && on <= far / 0.6 + 1e-3 && on >= far / 5 - 1e-3, `a9.${m + 1} at ${t.toFixed(1)}: ${on} strides in ${far} m`);
   }
+  // Nor is a stride counted over a time that has no frames.
+  const holed = structuredClone(made.rounds.slice(0, 3));
+  delete holed[1].frames.men; delete holed[1].men;
+  const gap = build({ ...made, rounds: holed }), k = gap.mtimes.findIndex((t, i) => i && t - gap.mtimes[i - 1] > 1), q9 = gap.squads.get('a9');
+  assert.ok(k > 0, 'a round without men leaves a gap');
+  let far9 = 0;
+  for (let m = 0; m < 8; m++) { near(q9.mg[k * 8 + m], q9.mg[(k - 1) * 8 + m], 0, 'a stride over a gap'); far9 = Math.max(far9, Math.hypot(q9.mx[k * 8 + m] - q9.mx[(k - 1) * 8 + m], q9.my[k * 8 + m] - q9.my[(k - 1) * 8 + m])); }
+  assert.ok(far9 > 5, 'he went on meanwhile');
   // a man runs the way he goes, and looks where the squad shot when he stands
   const run = replay.menAt('a9', 10.1, {});
   for (let m = 0; m < 8; m++) {
@@ -312,6 +321,38 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
   const lyingAt = Math.min(...[...Array(8).keys()].map((m) => height('a', m)));
   assert.ok(lyingAt < 0.8, `a man who lies is ${lyingAt} m high`);
 
+  // The boots of men on their feet, as drawn all through the battle, and again with all of them hurt, who limp: not in the ground, nor far over it.
+  {
+    const m = new THREE.Matrix4(), p = new THREE.Vector3();
+    const sole = (mesh, i) => { mesh.getMatrixAt(i, m); const at = mesh.geometry.attributes.position; let low = Infinity; for (let k = 0; k < at.count; k++) low = Math.min(low, p.fromBufferAttribute(at, k).applyMatrix4(m).z); return low; };
+    let limping = 0;
+    const real = replay.menAt, hurt = (id, t, out) => { real.call(replay, id, t, out); for (let i = 0; i < out.n; i++) if (out.state[i] !== 2) out.state[i] = 1; return out; };
+    for (const see of [real, hurt]) for (let t = 0.3; t < replay.end; t += 0.37) {
+      replay.menAt = see; draw.update(t, 'both', 100);
+      for (const { owners, men, shin } of Object.values(draw.sides)) for (let i = 0; i < owners.length; i++) {
+        const now = replay.menAt(owners[i], t, {}), k = men[i];
+        if (now.state[k] === 2 || now.pose[k] > 1 || now.blend[k] < 1) continue;
+        const low = Math.min(sole(shin, i * 2), sole(shin, i * 2 + 1)) - ground.height(now.x[k], now.y[k]);
+        assert.ok(low > -0.07 && low < 0.14, `${owners[i]}.${k + 1} at ${t.toFixed(2)} has his boot ${low.toFixed(3)} m over the ground`);
+        if (now.state[k] === 1 && now.speed[k] > 1) limping += 1;
+      }
+    }
+    replay.menAt = real;
+    assert.ok(limping > 100, `${limping} pictures of men who limp`);
+  }
+  // His legs go by the ground he has covered, not by the clock, and in half a stride they change places.
+  {
+    const real = replay.menAt, legs = (t, more) => {
+      replay.menAt = (id, at, out) => { real.call(replay, id, 10.1, out); for (let m = 0; m < out.n; m++) out.gait[m] = 3.2 + more; return out; };
+      draw.update(t, 'both', 100); replay.menAt = real;
+      return [...draw.sides.a.thigh.instanceMatrix.array.slice(0, 32)];
+    };
+    const a = legs(10, 0), b = legs(10.21, 0), half = legs(10, 0.5);
+    a.forEach((v, i) => near(b[i], v, 1e-4, 'his legs move while he does not'));
+    const swung = [0, 16].map((o) => [half[o + 8] - a[o + 8], half[o + 9] - a[o + 9]]);
+    assert.ok(swung.every((d) => Math.hypot(...d) > 0.2) && swung[0][0] * swung[1][0] + swung[0][1] * swung[1][1] < 0, 'half a stride on, one leg has gone forward and the other back');
+  }
+
   // The right hand is on the grip and the left on the weapon, whether he kneels, lies or stands.
   for (const t of [50, 90, 160]) {
     draw.update(t, 'both', 100);
@@ -332,6 +373,10 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
   const machines = new Map([...replay.units.values()].map((u) => [u.id, new Machine3D(u, colors[u.side], { ground, suspension: replay.parts.suspension })]));
   const scene2 = new THREE.Scene(); scene2.fog = new THREE.FogExp2('#aaaaaa', 0.0004);
   const fx = new Effects(scene2, replay, ground, machines), camera = new THREE.PerspectiveCamera(42, 1.5, 0.5, 4000); camera.position.set(400, 400, 80); camera.up.set(0, 0, 1); camera.lookAt(500, 550, 5);
+  for (const m of machines.values()) {
+    if (m.spec.hull.fixed) continue;
+    assert.equal(fx.runners[fx._kind(m.unit)][0].geometry, crewGeometry(colors[m.unit.side], 'run0', 'tanker'), 'those who leave a tank run in their overalls');
+  }
   fx.sync(); fx.shells = [];                                      // the real battle's shells would be counted too
   assert.ok(fx.volleys.length >= 100);
   const e = fx.volleys.find((v) => v.unit === 'a9' && v.with === 'rifles');
@@ -437,7 +482,15 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
   assert.deepEqual(counts(2), [2, 4, 2, 1, 1]);
   assert.deepEqual(counts(16), [2, 4, 1, 1, 1], 'the fallen man no longer has it');
   assert.deepEqual(counts(2), [2, 4, 2, 1, 1], 'and scrubbing back gives it to him again');
-  const pic = (t) => { draw.update(t, 'both', 100); return JSON.stringify(Object.values(draw.sides).map((side) => ['body', 'fore', 'tube', 'atr'].map((k) => [...side[k].instanceMatrix.array.slice(0, side[k].count * 16)]))); };
+  // Nobody changes his pack because another man has the weapon now, but for the one who slings the launcher.
+  const loads = (t) => { draw.update(t, 'both', 100); return ['pack', 'light', 'pouch', 'rounds'].map((k) => draw.sides.a[k].count); }, was = loads(14.9), then = loads(16);
+  assert.deepEqual(then, [was[0], was[1] + 1, was[2] - 1, was[3]], 'only the assistant leaves his pouch');
+  const gunAt = r.gunAt, before = loads(2);
+  r.gunAt = (squad, i, t) => (gunAt.call(r, squad, i, t) === 'rocket' ? 'rifle' : gunAt.call(r, squad, i, t));
+  const without = loads(2); r.gunAt = gunAt;
+  assert.deepEqual(without, before, 'a gunner who has lost his launcher keeps his pack');
+  const pic = (t) => { draw.update(t, 'both', 100); return JSON.stringify(Object.values(draw.sides).map((side) => Object.values(side).filter((mesh) => mesh.isInstancedMesh)
+    .map((mesh) => [...mesh.instanceMatrix.array.slice(0, mesh.count * 16), ...(mesh.instanceColor ? mesh.instanceColor.array.slice(0, mesh.count * 3) : [])]))); };
   const first = [3.2, 4.5, 12.3, 15.5].map(pic);
   assert.deepEqual([15.5, 12.3, 4.5, 3.2].map(pic), [...first].reverse(), 'scrubbing changes the figures');
   assert.ok(first[1] !== pic(2), 'the assistant loads after a shot');

@@ -353,7 +353,8 @@ export class Squads3D extends Rig {
       if (pose < 2 && amp > 0.02) {
         if (lame > 0) limpA = 0.25; else limpB = 0.25;
         const dip = Math.max(0, sn * lame);
-        bob -= dip * 0.09; P[ROLL] += lame * dip * 0.14; P[lame > 0 ? KNA : KNB] += 0.22;
+        for (const k of [HZ, GZ, LZ, RZ]) P[k] -= dip * 0.09;          // he sinks on to the bad leg, which bends
+        P[ROLL] += lame * dip * 0.14; P[lame > 0 ? KNA : KNB] += 0.22;
       }
     }
     P[THA] += swing * sn * limpA; P[THB] -= swing * sn * limpB;
@@ -391,8 +392,9 @@ export class Squads3D extends Rig {
     for (const k of CLOTHED) for (let i = TWICE.includes(k) ? 1 : 0; i >= 0; i--) out[k].setColorAt(out[k].count + i, this.color);
     out.owners[out.body.count] = q.id; out.men[out.body.count] = m;
     this._body(out, MESH_OF[gun] || 'rifle', lying, down ? 0 : own.b * 0.25 * (1 - aim) * Math.sin(t * 0.6 + m));
-    const serves = team && !team.took && team.assistant === m ? replay.gunAt(q, team.gunner, t) : null;
-    this._put(out[loadOf(gun, serves, noise(m + 2, seed + 3) < 0.45)], this.chest);
+    // What he set out with stays on his back, whoever has the weapon now; only a launcher slung there leaves no room for more.
+    const pair = gun === 'rocket' ? null : q.teams.find((k) => k[1] === m);
+    this._put(out[loadOf(gun === 'rocket' ? gun : q.guns[m], pair ? q.guns[pair[0]] : null, noise(m + 2, seed + 3) < 0.45)], this.chest);
   }
 
   /** A man who stands and moves is at a jog: on the way to running as he goes faster. */

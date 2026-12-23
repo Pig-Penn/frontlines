@@ -129,7 +129,7 @@ const CHEST = [[0.08, 0.11, 0.15, 0], [0.2, 0.12, 0.162, 0], [0.34, 0.136, 0.18,
 function trunk(kit, cloth, trousers, skirt, full = 1) {
   const r = (z, rx, ry, x = 0) => ring(z, rx * full, ry * full, x, 0, 10, 0.12);
   kit.add(shell([r(-0.075, 0.085, 0.13), r(-0.02, 0.11, 0.16, -0.006), r(0.1, 0.108, 0.148)]), trousers);
-  if (skirt) kit.add(shell([r(-skirt, 0.142, 0.192, -0.004), r(0.1, 0.112, 0.152)]), cloth);
+  if (skirt) kit.add(shell([r(-skirt, 0.15, 0.206, -0.004), r(0.035, 0.138, 0.196, -0.002), r(0.1, 0.112, 0.152)]), cloth);
   kit.add(shell(CHEST.map((c) => r(...c))), cloth);
 }
 
@@ -219,7 +219,7 @@ function gunnerBody(dye, leader) {
 // ---- limbs ----------------------------------------------------------------------
 
 function thigh(cloth) {
-  return new Kit().add(shell([ring(-THIGH - 0.03, 0.045, 0.045, 0.004), ring(-THIGH, 0.064, 0.062, 0.004), ring(-0.2, 0.079, 0.078), ring(-0.02, 0.092, 0.088, -0.004), ring(0.05, 0.07, 0.07, -0.006)]), cloth);
+  return new Kit().add(shell([ring(-THIGH - 0.03, 0.045, 0.045, 0.004), ring(-THIGH, 0.064, 0.062, 0.004), ring(-0.2, 0.079, 0.078), ring(-0.02, 0.09, 0.084, -0.004), ring(0.05, 0.062, 0.058, -0.006)]), cloth);
 }
 
 /** Shin and boot. `high` is where the boot or its gaiter ends, `cover` what that is made of. */

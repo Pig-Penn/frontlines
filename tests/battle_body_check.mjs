@@ -14,6 +14,7 @@ const brush = new Proxy({}, { get: () => () => ({}), set: () => true });
 globalThis.document = { createElement: () => ({ getContext: () => brush }) };
 const THREE = await load('vendor', 'three.module.min.js');
 const { Machine3D, coaxAt } = await load('battle', 'machines.js');
+const { crewGeometry } = await load('battle', 'crew.js');
 const specs = JSON.parse(readFileSync(file, 'utf8'));
 
 const state = { parts: {}, crew: {}, status: 'fighting', fire: null, since: 0 };
@@ -85,6 +86,11 @@ for (const [name, spec] of Object.entries(specs)) {
   assert.ok([...m.crew.values()].every((man) => !man.visible), `${name}: nobody is left on it`);
   m.update(1, pose, state, 99, null);
   assert.equal(m.turret.parent, m.root);
+  // Tank and car crews wear theirs, gunners theirs, and a commander his.
+  for (const [seat, man] of m.crew) {
+    const dress = fixed ? { loader: 'loader', commander: 'gun commander' }[seat] || 'gunner' : seat === 'commander' ? 'tank commander' : 'tanker';
+    assert.equal(man.geometry, crewGeometry(m.side, m._poseOf(seat, false, false, 99), dress, spec.gun.calibre), `${name}: the dress of the ${seat}`);
+  }
   // Every man has a figure in every condition.
   for (const [seat, man] of m.crew) {
     for (const [crew, since, ducking] of [['ok', 0.1, false], ['ok', 2, false], ['ok', spec.gun.reload * 0.7, false], ['hurt', 99, true], ['lost', 99, false]]) {
