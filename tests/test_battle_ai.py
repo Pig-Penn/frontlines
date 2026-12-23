@@ -456,6 +456,35 @@ def test_squads_count_in_what_is_spent_and_left():
     assert len(full.squads) == 8 and not ai.again(CATALOG, full)            # no room for another, however much is left
 
 
+def test_squads_that_did_not_fit_are_asked_about_again():
+    """Small models write the tanks first, spend too much, and lose the squads at the end of the list."""
+    count = CATALOG["budget"] // cost_of(TANK)
+    greedy = {"plan": "", "designs": [TANK, RIFLES], "force": [
+        {"design": "Tank", "count": count, "at": "start"}, {"design": "Rifles", "count": 2, "at": "start"}]}
+    good = {**greedy, "force": [greedy["force"][1], {"design": "Tank", "count": count - 1, "at": "start"}]}
+    who, leader = commander(greedy, good)
+    assert who.build(CATALOG, ARENA, "a") == good and who.log["calls"] == 2         # although it costs less
+    told = leader.asked[1].situation_text()
+    assert f"You asked for {count} x Tank, 2 x Rifles: {count * cost_of(TANK) + 110} points" in told
+    assert f"This would fit, for {(count - 1) * cost_of(TANK) + 110} points: {count - 1} x Tank, 2 x Rifles." in told
+    assert "raise the counts" not in told and "squads FIRST in the list" in leader.asked[0].static_text()
+    many = check_force(CATALOG, ARENA, "a", {**greedy, "force": [{"design": "Tank", "count": 2}, {"design": "Rifles", "count": 9}]})
+    assert "This would fit, for" in briefing.squads_cut(CATALOG, many)[1] and "2 x Tank, 6 x Rifles" in briefing.squads_cut(CATALOG, many)[1]
+    for odd in ([{"design": "Rifles", "count": "x"}] * 9, ["Rifles"] * 9, [{"design": "Rifles", "count": 1e30}], [None, 3]):
+        ai.again(CATALOG, check_force(CATALOG, ARENA, "a", {**greedy, "force": odd}))
+    assert briefing.squads_cut(CATALOG, check_force(CATALOG, ARENA, "a", FULL)) is None
+
+
+def test_a_squad_is_pointed_to_the_hill_when_the_enemy_holds_it():
+    *_, (world, last) = played(CATALOG, "combined", "steady", 2)
+    world.hill = {"side": "b", "clock": 20.0}
+    assert "A squad on the hill STOPS that clock: a" in briefing.orders_text(sim.view_of(world, "a", last))
+    assert "STOPS that clock" not in briefing.orders_text(sim.view_of(world, "b", last))
+    for squad in world.squads.values():
+        squad.pinned = True
+    assert "STOPS that clock" not in briefing.orders_text(sim.view_of(world, "a", last))
+
+
 def test_what_a_side_is_told_of_squads():
     seen = ""
     for world, last in played(CATALOG, "combined", "hunter", 5):
