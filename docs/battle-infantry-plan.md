@@ -482,6 +482,9 @@ Tuning seeds 20701 to 20754, both sides, the three enemies: 324 battles an arm, 
 | `hunter` wins | 19% | 29% | -9.7 +- 10.2 points |
 | Ended by time | 6.8% | 1.5% | +5.2 +- 3.1 points |
 
+**Corrected:** this table first (commit `fc26254`) had a row "put out by rockets", 0.53 against 1.35 a battle. Both were too high: the script behind it counted a tank
+twice when its crew left it and it burnt out later. The row is gone. `arms.py`, which plays the tests, counts a tank once; so do all other figures here.
+
 An earlier run of 40 battles had `hunter` at 16% against 40%; most of that was chance. The battles that end by time are real, and over the limit of 5%.
 
 **What was changed, in two rounds of tuning:** (1) rocket squads that wait for a moment to cross accept more risk after a while; crews keep 85 m
