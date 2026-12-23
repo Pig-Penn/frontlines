@@ -6,13 +6,13 @@ autonomously without stopping or asking me to make determinations"), so the
 coordinator settled them with the recommended default in every row.
 
 **Stage A (collapse and peace) is built** (2026-12-12, contracts section 18,
-findings and decisions in `Project Brainstormings.md`): the wide set
+findings and decisions in `docs/findings.md`): the wide set
 reproduces section 0's numbers in every game, with 0 rejected orders, and the
 review found no high or medium defect. Its fixed point is
 `tools/endings/phase6_baseline.json` (`--no-collapse --no-peace`).
 
 **Stage B (designs) is built** (2026-12-12, contracts section 19, findings
-and decisions in `Project Brainstormings.md`): the plan's set gives the
+and decisions in `docs/findings.md`): the plan's set gives the
 pinning's estimate exactly, the wide set has 0 rejected orders and no fog
 leak, and the review found no high defect. Its fixed point is
 `tools/endings/stagea_baseline.json` (`--no-designs`). **Phase 7 is built.**
@@ -365,7 +365,7 @@ runs the suite and plays a real scripted game end to end, and keeps
 ## 7. Open items for the owner's PC
 
 **Played on 2026-12-15**, all but the Claude item: the findings are under "First
-model games on every rule" in `Project Brainstormings.md`. In short: the model
+model games on every rule" in `docs/findings.md`. In short: the model
 accepts a peace offer even when it is winning, makes one only when reminded, never
 surrendered, and makes no designs; the text fits. The list as it stood:
 

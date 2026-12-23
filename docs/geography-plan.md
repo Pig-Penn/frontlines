@@ -20,7 +20,7 @@ changed, and section 9 of `docs/contracts.md` has them:
 
 **Demo results.** `runs/geography-demo`: 15 turns, a draw, no missed turns,
 about 95 seconds a turn, 11 rejected orders. Findings are in
-`Project Brainstormings.md` under "Geography findings". The
+`docs/findings.md` under "Geography findings". The
 step sits between phases 3 and 4 in the build order of
 `Project Brainstormings.md` ("Geography step"). The contracts
 in section 2 are copied into a new section 9 of `docs/contracts.md`, which becomes

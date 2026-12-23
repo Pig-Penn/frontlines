@@ -6,20 +6,29 @@ A turn-based war simulation where every strategic decision is made by an AI
 leader running each nation. A deterministic engine resolves the turns, and a
 browser viewer replays the war from the files the engine writes.
 
-It is built one phase at a time. The current phase and what works today are
-in the Status section of [Project Brainstormings.md](Project%20Brainstormings.md).
+There are two games in it:
+
+- **The war:** two nations on a map of regions, led turn by turn through an
+  economy, research, supply, generals and peace offers.
+- **Battle mode:** one battlefield in 3D. Two commanders build tanks, guns,
+  cars and squads of infantry from parts, then give orders while physics decides
+  what moves, hits and breaks. See [Battle mode](#battle-mode).
+
+What works today, what is being built and the known flaws are in
+[docs/status.md](docs/status.md).
 
 ## Running it
 
 Requires Python 3.11 or later. The engine uses only the standard library, so
 a plain `python` can play scripted and local-model games. The tests need
-`pytest`, and Claude leaders need the `anthropic` SDK:
+`pytest` and `pytest-xdist`, and Claude leaders with an API key need the
+`anthropic` SDK:
 
 ```powershell
-python -m pip install pytest anthropic
+python -m pip install pytest pytest-xdist anthropic
 ```
 
-Run everything from the repository root. Play a game between two scripted
+Run everything from the repository root. Play a war between two scripted
 leaders (free, a few seconds):
 
 ```powershell
@@ -32,10 +41,10 @@ Watch it, and any other run, at <http://127.0.0.1:8765>:
 python -m frontlines view
 ```
 
-Run the tests:
+Run the tests, on every core:
 
 ```powershell
-python -m pytest -q
+python -m pytest -q -n auto
 ```
 
 ## Who can lead a nation
@@ -45,6 +54,7 @@ python -m pytest -q
 | Scripted: `aggressor`, `balanced`, `turtle` | `scripted:balanced` | free |
 | A local model through [Ollama](https://ollama.com) | `ollama:qwen3.5:9b`, or `ollama:gemma4:e4b@on` to turn thinking on | free |
 | A Claude model | `claude:claude-haiku-5-5`, or `claude:claude-haiku-5-5@high` to set effort | billed per token; cap a run with `--max-cost` |
+| Claude through an installed Claude Code | `claude-code:claude-haiku-5-5` (wars need `--no-memory`) | counts against your Claude plan |
 
 `--a` leads the map's first nation and `--b` the second.
 `python -m frontlines run --help` lists every option.
@@ -79,12 +89,44 @@ or lets it lapse. An offer of peace cannot be made before turn 10 (`--no-peace` 
 offers off). The end-of-game summary and the viewer say which way the war
 ended.
 
+## Battle mode
+
+Play a battle between two scripted commanders (free, a few seconds), then open
+it in the same viewer:
+
+```powershell
+python -m frontlines battle --seed 42 --a scripted:hunter --b scripted:ambusher
+```
+
+A side wins by destroying the other or by holding the hill in the middle. A
+battle lasts at most 8 minutes, with new orders every 30 seconds
+(`--round-seconds`).
+
+In the viewer, drag to turn, right-drag to move and use the wheel to zoom. Click a
+machine or a squad to look closer. Space plays and pauses, F follows, V switches between what each
+side sees, and H shows the whole field.
+
+| Commander | How it fights |
+|---|---|
+| `scripted:hunter` | Goes round the hill with its tanks together, and hunts |
+| `scripted:ambusher` | Waits under cover with fixed guns |
+| `scripted:steady` | Takes the hill and holds it |
+| `scripted:raider` | Scouts with cars and strikes what they find |
+| `scripted:combined` | Tanks and squads of infantry together |
+
+Local models and Claude can command too, with the specs in the table above.
+They do not know infantry yet.
+
 ## Documents
 
 | File | What it holds |
 |---|---|
-| [Project Brainstormings.md](Project%20Brainstormings.md) | The design: decisions, each phase's rules, findings from playtests, status and build order |
-| [docs/contracts.md](docs/contracts.md) | File formats, the rules of turn resolution, and the Python interfaces |
+| [docs/status.md](docs/status.md) | What works, what is being built, what is next, known flaws |
+| [Project Brainstormings.md](Project%20Brainstormings.md) | The design: decisions, each phase's rules and the build order |
+| [docs/findings.md](docs/findings.md) | What the war game's playtests showed, and what was decided on them |
+| [docs/contracts.md](docs/contracts.md) | The war: file formats, the rules of turn resolution, and the Python interfaces |
+| [docs/battle-plan.md](docs/battle-plan.md), [cars](docs/battle-cars-plan.md), [infantry](docs/battle-infantry-plan.md) | Battle mode: plans and findings |
+| [docs/battle-contracts.md](docs/battle-contracts.md) | Battle mode: file formats, rules and interfaces |
 | [docs/coordinator.md](docs/coordinator.md) | How the build is coordinated and delegated |
 | [CLAUDE.md](CLAUDE.md) | Standing instructions for Claude sessions working in this repository |
 
@@ -92,8 +134,8 @@ ended.
 
 | Folder | What it holds |
 |---|---|
-| `frontlines/` | The engine, the leaders, the command line and the viewer's local server |
-| `viewer/` | The browser viewer (plain JavaScript modules, no build step) |
+| `frontlines/` | The engines of both games, the leaders and commanders, the command line and the viewer's local server |
+| `viewer/` | The browser viewer (plain JavaScript modules, no build step; battles use a bundled three.js) |
 | `tests/` | The test suite and a hand-written sample run |
 | `docs/` | Contracts, coordination notes and phase plans |
 | `runs/` | Games you have played, one folder each (not tracked by git) |

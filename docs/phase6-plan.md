@@ -6,7 +6,7 @@ autonomously without stopping or asking me to make determinations"), so the
 coordinator settled them with the recommended default in every row. Section 2
 becomes section 17 of `docs/contracts.md`, which holds where the two differ.
 Stage A and stage B are built, reviewed and playtested (2026-12-12; contracts
-section 17, findings in `Project Brainstormings.md`); step A9 was added after
+section 17, findings in `docs/findings.md`); step A9 was added after
 stage A's playtest. **Phase 6 is built**; the local-model checks of section 7
 were played on 2026-12-15. The fixed points are `tools/command/naval_baseline.json`
 (`--no-command`, recorded at 6915321) and `tools/command/stagea_baseline.json`
@@ -333,7 +333,7 @@ scripted game end to end. It also keeps `CLAUDE.md`'s layout current.
 ## 7. Open items for the owner's PC
 
 **Played on 2026-12-15**, all but the Claude item: the findings are under "First
-model games on every rule" in `Project Brainstormings.md`. In short: nobody
+model games on every rule" in `docs/findings.md`. In short: nobody
 appointed a general, so the full load of model leaders with model generals is
 still untested; advisers are asked and answer usefully; model generals work;
 480 seconds is enough. The list as it stood:

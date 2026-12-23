@@ -9,14 +9,17 @@ that runs and is fun to watch matters more than polish.
 
 | Question | Source of truth |
 |---|---|
-| Design intent, each phase's rules, findings, current status, build order | `Project Brainstormings.md` |
+| What works, what is in progress, what is next, known flaws | `docs/status.md` |
+| Design intent, each phase's rules, build order | `Project Brainstormings.md` |
+| What the war game's playtests showed, and the decisions on them | `docs/findings.md` |
 | File formats, turn resolution, pinned Python interfaces | `docs/contracts.md` |
 | How work is run: delegation, model and effort per kind of work, owner checkpoints, notes on this machine | `docs/coordinator.md` |
-| The phase in progress | `docs/phase<N>-plan.md` |
-| Battle mode: plan and findings; formats, rules and interfaces | `docs/battle-plan.md`; `docs/battle-contracts.md` |
+| The war game's finished phases | `docs/phase<N>-plan.md`, `docs/geography-plan.md`, `docs/naval-plan.md` |
+| Battle mode: formats, rules and interfaces | `docs/battle-contracts.md` |
+| Battle mode: plans and findings | `docs/battle-plan.md`, `docs/battle-cars-plan.md`, `docs/battle-infantry-plan.md` (in progress) |
 
-This file does not restate them. For the current phase, read the Status
-section of `Project Brainstormings.md`. When you delegate, take the model and
+This file does not restate them. Start with `docs/status.md`. A finished stage
+changes a few lines there and keeps its details in its own plan. When you delegate, take the model and
 effort from the table in `docs/coordinator.md`.
 
 Whoever integrates a change (the coordinator, or a session working alone)
@@ -137,7 +140,7 @@ tools/battle/          play.py OUT_DIR --models M,M --seeds N-M [--no-cars]: man
                        arms.py play|balance|table OUT.jsonl: whether infantry does its job, scripted commanders only;
                        fixed.py: 108 battles without squads against fixed_c3d6b57.json, byte for byte (about 70 s)
 tools/models/          report.py RUN_DIR [--turns] [--texts]: a read-only digest of a model game
-docs/                  contracts, coordination notes, phase plans
+docs/                  status, contracts, findings, coordination notes, phase plans
 runs/                  game output, one directory per run (git-ignored)
 ```
 

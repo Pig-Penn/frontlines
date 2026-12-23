@@ -4285,7 +4285,7 @@ byte-identical turn files under two `PYTHONHASHSEED` values; there were no fog
 leaks; `--no-navy` and `--flat` match the pre-B code byte for byte; and stage
 A runs resumed on the new code finish as on the old code.
 
-**B7, playtest.** The findings are in `Project Brainstormings.md` ("Naval
+**B7, playtest.** The findings are in `docs/findings.md` ("Naval
 stage B findings"). `tools/naval` gained an arm that switches off each rule
 (`noisl`, `noinc`, `nobomb`, `nonaval`, and `stagea` for all four, which
 reproduces stage A's navy numbers exactly), the stage B metrics, an exact
@@ -6336,7 +6336,7 @@ ten seeds only; with free scripted advisers 994 of 109,526 nation-turns
 pass it (0.9%, largest 16,968), with every question and paper at full
 length 3,036 (2.8%, largest 17,252), all at turn 32 or later with 79 units
 or more. The ruling stands on these numbers (Phase 6 decisions in
-`Project Brainstormings.md`).
+`docs/findings.md`).
 
 ### 17.32 Decisions made while building stage B
 

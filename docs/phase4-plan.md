@@ -4,7 +4,7 @@ Status: **approved by the owner on 2026-12-05**, with every default except
 choice 4: the unit cap goes when economy is on (see choice 4). **Done**
 (2026-12-05): stages A, B and C are built; their contracts are sections 10,
 11 and 12 of `docs/contracts.md`, which hold where they and this plan
-differ, and the findings and end-of-phase decisions are in the design doc.
+differ, and the findings and end-of-phase decisions are in `docs/findings.md`.
 
 Phase 4 adds the economy from the design doc ("Economy" under Design
 Decisions): manpower, infrastructure, strategic resources and supply lines

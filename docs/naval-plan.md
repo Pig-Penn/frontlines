@@ -154,7 +154,7 @@ before calling a part done.
 
 ## 4. Handoff to stage B
 
-Stage A is done (2026-12-08; findings and decisions in `Project Brainstormings.md`, formats in
+Stage A is done (2026-12-08; findings and decisions in `docs/findings.md`, formats in
 contracts section 15). Navy is on by default; `--no-navy` gives exactly phase 5. Stage B is part of
 the owner's approval of all twelve defaults, so it needs no new go-ahead to start. Its end does:
 a demo game and the owner's go-ahead close the naval step.
@@ -200,8 +200,8 @@ the end-of-step report and the owner's go-ahead.
 ## 5. Stage B status
 
 Stage B is built, reviewed, playtested and approved (2026-12-09; formats in contracts section 16, decisions
-made while building in 16.10, findings and the owner's open decisions in `Project
-Brainstormings.md`). Commits 19d8c8c (contracts), f34539b (B1 map), f3820a5 (B2 engine), b1e8161
+made while building in 16.10, findings and the owner's open decisions in
+`docs/findings.md`). Commits 19d8c8c (contracts), f34539b (B1 map), f3820a5 (B2 engine), b1e8161
 (B3 briefing), 9b5de72 (B5 viewer), 018e1e9 (B4 scripted leaders), 0c8db45 (B6 review fixes),
 0af11d5 (B7 tooling). The demo game is `runs/naval-b-demo`; `runs/naval-b-scripted` shows every
 stage B rule in the viewer.

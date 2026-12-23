@@ -31,7 +31,7 @@ context on every turn, not 8,192. These details changed:
 
 **Demo results.** `runs/phase3-demo`: 15 turns, a draw, no missed turns,
 about 90 seconds a turn, 15 rejected orders. Findings are in
-`Project Brainstormings.md` under "Phase 3 findings".
+`docs/findings.md` under "Phase 3 findings".
 
 Phase 3 gives each nation a set of documents that it keeps across turns, and
 a tool loop to read and write them during its turn. The engine, the rules of

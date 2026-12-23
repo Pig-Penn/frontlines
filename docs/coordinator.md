@@ -38,8 +38,9 @@ polish.
 
 - Run each stage in its own session (owner, 2026-12-09), for cost and
   quality: a long session carries everything before it. A stage ends with its
-  findings in the design doc and a handoff in its plan; the next session
-  starts from those, not from the old conversation.
+  findings and a handoff in its plan, and a few changed lines in
+  `docs/status.md`; the next session starts from those, not from the old
+  conversation. `docs/status.md` stays one page.
 
 ## The lighter process (owner, 2026-12-22)
 

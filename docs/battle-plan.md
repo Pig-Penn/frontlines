@@ -309,6 +309,10 @@ Opus for now, and will set up the sign-in first): for both sides, a battle of 5 
 Haiku 5.5, $0.30 with Sonnet 5.5, $0.55 with Opus 5.5 and $1.10 with Fable 5.2.
 A battle of all 16 rounds would be two to three times that. `--max-cost` limits it.
 
+**Played since without a key:** three battles each of Haiku and Sonnet through `claude-code:` on the
+owner's plan (2026-12-22; [battle-cars-plan.md](battle-cars-plan.md), section 8). What follows is about battles with
+an API key, which nobody has played.
+
 **Still to do: the first Claude battles** (allowed by the owner on 2026-12-21; they
 wait until the owner has signed in and says so).
 
