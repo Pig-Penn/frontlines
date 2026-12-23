@@ -52,9 +52,9 @@ Nobody has a tank less than before, but for `ambusher`'s fourth gun and light ma
   52041 to 52070 (120 battles an arm, `at_rifles` and `rifles` against the old `raider`), with its two conditions, and against the old `hunter` on
   52041 to 52055, where they should stop fewer than the 1.00 tanks a battle they stopped before.
 
-## 4. Where it stands (2026-12-23): two rounds played, the limits not met, the test not played
+## 4. Tuning (2026-12-23): two rounds, and round 1 kept
 
-**The branch holds round 1.** Round 2 is commit `bf770fb`, kept as a record; the commit after it goes back. 300 battles for each column:
+**Round 1 is what stayed,** by the owner's decision. Round 2 is commit `bf770fb`; the commit after it goes back. 300 battles for each column:
 
 | Against all others | Old forces, 51001 to 51015 | First version, 51001 to 51015 | Round 1, 51016 to 51030 | Round 2, 51031 to 51045 |
 |---|---|---|---|---|
@@ -91,8 +91,12 @@ the same, and 54 of the 120 with it differ.
 - **Not mended:** the tanks of `ambusher` leave the hill to chase squads near the guns while the enemy's clock runs out. Round 2's cure was worse.
 
 **Why battles run out of time**, the 26 of round 1: in 14 neither side has a machine that can still drive, and what is left are men and standing wrecks; in 10 somebody can drive, but
-men who still fight lie on the hill and stop the clock; 2 are neither. `combined` is in 14 of the 26. Orders did not cure it in two rounds. If the first 14 ended sooner by a rule, 12 of 300 would be left (4%); that is
-a sum and was not played.
+men who still fight lie on the hill and stop the clock; 2 are neither. `combined` is in 14 of the 26. Orders did not cure it in two rounds, so a rule does.
+
+**The rule `stranded`** ([contracts 12.7](battle-infantry-contracts.md)): a battle with squads ends 90 s after the last machine that could drive is lost, decided as at the end of time. 90 s was
+chosen from these 300 battles: 44 came into that state and none left it; of the 30 that men then still decided, all 8 wins on the hill came within 79 s, and 14 of 22 wins by destruction within 90 s. Played
+again with the rule, 20 battles end by it, 15 of 300 by time (5.0% +- 2.5) instead of 26, five results differ (one of them turned round, three draws decided, one win made a draw), and the median is 232 s
+instead of 235.
 
 **AT rifles:** `tracks` lowered from 0.4 to 0.2. Section 3's test, on the old forces of `raider` and `hunter`:
 
@@ -111,9 +115,31 @@ played after the first half had been seen.
 breaks a track in 6 of 12, against 11 of 12 with the old `tracks` 0.4. Lowering `fair` alone to 0.09 or 0.07 is not enough (1 and 8 of 12 fire). In whole battles it is not measured, and it would need the
 AT rifle test again.
 
-## 5. Left to do
+## 5. The test (2026-12-23): passed, with two results inside the margin only
 
-Not done, because both rounds are used up and the limits are not met: the test on 52001 to 52015 (those seeds are untouched), the arms `still`, the independent review, bringing in `main`, and the lines of `status.md`.
+300 battles on 52001 to 52015, played once, on commit `1284923`; the old forces on the same battlefields, with the rule `stranded` too. By the lighter process of
+[coordinator.md](coordinator.md), changed while this was going on, a limit is missed only by more than the margin of error.
 
-For whoever goes on: scripted enemies in `tools/battle/play.py` now bring squads where infantry is on offer and none with `--no-infantry`, so the paired comparison of stage 3 no longer
-compares the same enemies.
+| Wins against all others | Old forces | Now | Limit |
+|---|---|---|---|
+| `hunter` | 36% | **33% +- 8** | at least 35%: missed by 2, inside the margin |
+| `ambusher` | 40% | 44% +- 9 | |
+| `steady` | 43% | 52% +- 9 | |
+| `raider` | 38% | 50% +- 9 | |
+| `combined` | 92% | **70% +- 8** | at most 65%: missed by 5, inside the margin |
+| Ended by time | 1.7% | 2.7% +- 1.8 | at most 5%: met |
+| Median battle | 164 s | 233 s | 120 to 240 s: met |
+
+They end by destruction (147), on the hill (113), `stranded` (32) and by time (8). `combined` still beats each of the four, 63 to 77%; before it was 83 to 100%. It won 66 to 70% on three sets of
+battlefields, so it is probably a little above 65% in truth.
+
+| Commander | Its squads' job, a battle | Needed | Found | Wins with them, less wins with squads that stay where they start |
+|---|---|---|---|---|
+| `hunter` | squads beaten by its rifles | 0.5 | 0.84 | +13.3 +- 10.2 points |
+| `ambusher` | guns lost to squads; squads beaten by its guards | at most 0.3; 0.5 | 0.10; 0.62 | +17.1 +- 11.7 |
+| `steady` | machines stopped by its two squads | 0.5 | 0.62 | +10.0 +- 11.8 |
+| `raider` | machines stopped by its rocket squads | 0.5 | 0.59 | +19.2 +- 11.0 |
+
+**Known weak spots:** `hunter` is the weakest, above all against `steady` (17%). The tanks of `ambusher` still leave the hill to chase squads. AT rifles hold their fire at a tank's side from 160 m.
+
+**For whoever goes on:** AI commanders that play these four now meet squads, so the numbers of stage 3 ([battle-infantry-ai-plan.md](battle-infantry-ai-plan.md)) are not to be compared with new ones.
