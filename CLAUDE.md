@@ -16,7 +16,7 @@ that runs and is fun to watch matters more than polish.
 | How work is run: delegation, model and effort per kind of work, owner checkpoints, notes on this machine | `docs/coordinator.md` |
 | The war game's finished phases | `docs/phase<N>-plan.md`, `docs/geography-plan.md`, `docs/naval-plan.md` |
 | Battle mode: formats, rules and interfaces | `docs/battle-contracts.md`; its section 12, infantry, is `docs/battle-infantry-contracts.md` |
-| Battle mode: plans and findings | `docs/battle-plan.md`, `docs/battle-cars-plan.md`, `docs/battle-infantry-plan.md` (in progress) |
+| Battle mode: plans and findings | `docs/battle-plan.md`, `docs/battle-cars-plan.md`, `docs/battle-infantry-plan.md`, `docs/battle-infantry-ai-plan.md` |
 
 This file does not restate them. Start with `docs/status.md`. A finished stage
 changes a few lines there and keeps its details in its own plan. When you delegate, take the model and
@@ -127,7 +127,9 @@ viewer/                browser viewer: plain ES modules, no build step, no packa
                        shapes.js, machines.js (cars, and every machine as shown), tanks.js, guns.js (field guns), squads.js
                        (soldiers and their poses), men.js (dress, bodies, kit and weapons of all men), crew.js,
                        weather.js (dirt, wear, soot and rust), wrecks.js (what a lost machine looks like), field.js,
-                       effects.js, camera.js, panels.js, main.js
+                       effects.js, camera.js, panels.js, main.js;
+                       drawn but not in the game yet: vehicles.js (the list, and their sizes in SIZES), coachwork.js (shared parts),
+                       trucks.js (utility truck and car), tractor.js (prime mover), destroyer.js, towed.js (a field gun on tow)
   vendor/              three.js 0.170.0, unmodified, with its licence
 tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py;
                        battle_*_check.mjs are run by test_battle_viewer.py, which skips them without Node
@@ -137,7 +139,7 @@ tools/command/         phase 6 playtest tooling (batch, play, metrics, table, de
 tools/endings/         phase 7 playtest tooling (traj, ends, fuzz_designs, fuzz_fog) and the fixed points
                        phase6_baseline_c20.json (--no-collapse --no-peace) and stagea_baseline_c20.json
                        (files without _c20 are the first recordings, with older briefing text)
-tools/battle/          play.py OUT_DIR --models M,M --seeds N-M [--no-cars]: many battles of local models against
+tools/battle/          play.py OUT_DIR --models M,M --seeds N-M [--no-cars] [--no-infantry]: many battles of local models against
                        scripted commanders; report.py RUN_DIR [--texts] | --table RUNS_DIR: what AI
                        commanders built, said and did, and the numbers over many battles;
                        arms.py play|balance|table OUT.jsonl: whether infantry does its job, scripted commanders only;

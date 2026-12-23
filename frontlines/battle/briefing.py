@@ -22,6 +22,7 @@ from .parts import (HEAVY, fitting_engines, fitting_guns, fitting_tracks, fittin
 
 NEWS_MAX = 24               # lines about the last round
 UNSPENT = 150               # points left over that are worth asking again for
+IDLE_M = 150.0         # a squad that holds farther than this from the hill's edge is told that it does nothing there
 COVER_M = 80.0              # cover this near a standing tank decides whether rockets get a shot at it, as measured
 COMPASS = ("east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east")
 KINDS = {"hill": "the hill", "wood": "a wood", "house": "a house", "ridge": "high ground",
@@ -156,8 +157,8 @@ def _ends(catalog: dict, arena: Arena) -> list[str]:
         f"- your {_movers(catalog)} have been on {arena.hill['name']}, the hill in the middle, for {end['hill_s']} seconds "
         "without a break and without an enemy one on it. Fixed guns do not count"
         + (", nor do squads, but a squad on the hill stops the enemy's clock while it is not pinned down;" if foot else ";"),
-        f"- time runs out ({_clock(end['rounds'] * end['round_s'])}), or nothing on the field can drive any more and "
-        f"nobody has fired for {end['quiet_s']} seconds, and your machines{' and squads' if foot else ''} still fighting cost over "
+        f"- time runs out ({_clock(end['rounds'] * end['round_s'])}), or nothing on the field can {'drive or walk' if foot else 'drive'} any more "
+        f"and nobody has fired for {end['quiet_s']} seconds, and your machines{' and squads' if foot else ''} still fighting cost over "
         f"{end['draw_share'] * catalog['budget']:.0f} points more than the enemy's. Less is a draw."]
 
 
@@ -294,11 +295,13 @@ def _squads_offered(catalog: dict) -> list[str]:
         heavy = _heavy(catalog, kind)
         if heavy is None:
             use = f"against the crews of fixed guns and against squads, best within {arms['rifle']['good']:g} m. It does nothing " \
-                  "to a tank"
+                  "to a tank with a closed turret"
         else:
             what = "the side or rear of any tank, not a good front" if heavy["pen"] >= 80 else \
                 f"{'cars, and ' if _cars(catalog) else ''}thin sides and rears of tanks"
-            use = f"against machines within {heavy['reach']:g} m. {heavy['carries']:g} shots, each goes through {heavy['pen']:g} mm: {what}"
+            through = f"each goes through {heavy['pen']:g} mm" if "flash" in heavy else \
+                f"each goes through up to {heavy['pen']:g} mm close by and less from far away"
+            use = f"against machines within {heavy['reach']:g} m. {heavy['carries']:g} shots, {through}: {what}"
         lines.append(f"- {wid} (cost {kind['cost']}): {kind['name']}, {use}.")
     lines.append(f"A squad counts as one of your {catalog['max_machines']}. It walks at about "
                  f"{_kmh(catalog['squads']['move']['jog'])} km/h and is hard to see, above all in a wood. In the open the machine gun "
@@ -329,10 +332,15 @@ def _mixing_squads(catalog: dict) -> list[str]:
     """What squads are good for, as measured (docs/battle-infantry-plan.md, sections 10 and 13)."""
     if not {"rifles", "rockets"} <= set(_infantry(catalog)):
         return []
-    return ["In test battles 3 medium tanks with 2 rifle and 2 rocket squads won 5 in 6 against "
+    lines = ["In test battles 3 medium tanks with 2 rifle and 2 rocket squads won 5 in 6 against "
             f"{'tanks and cars' if _cars(catalog) else 'tanks'}, and 4 such tanks "
             "without squads 7 in 10. Against fixed guns 4 rifle squads cut the tanks lost to guns to a third. Squads without tanks "
-            "won 1 in 10."]
+             "won 1 in 10: bring at least 2 tanks, better 3."]
+    if "at_rifles" in _infantry(catalog):
+        lines.append("With squads with AT rifles in the place of the two with rockets the same force won only half of its battles against tanks"
+                     + (", and 6 in 10 against a side with cars, where rockets won 8" if _cars(catalog) else "")
+                     + ". So take rifles and rockets first: rifles are what stops fixed guns, rockets what stops tanks.")
+    return lines
 
 
 def _mixing(catalog: dict) -> list[str]:
@@ -417,7 +425,7 @@ def _verdict(catalog: dict, tried: Force) -> list[str]:
                  f"{catalog['budget']} points. The other {left} would be lost.")
     cut = squads_cut(catalog, tried)
     if cut is not None:
-        return lines + cut
+        return lines + cut[1]
     if fits and room > 0:
         lines.append("They would still buy " + ", or ".join(f"{count} more {name}" for count, name in fits) + ".")
     lines.append(("Correct what is wrong and send" if wrong else "Send") + " the whole build again. Keep the designs "
@@ -425,9 +433,35 @@ def _verdict(catalog: dict, tried: Force) -> list[str]:
     return lines
 
 
-def squads_cut(catalog: dict, tried: Force) -> list[str] | None:
-    """When squads a side asked for were dropped because the whole list was too dear or too
-    long: what it came to, and counts that would fit. None when no squad was."""
+def _best_fit(specs: dict, wanted: dict[str, int], budget: int, most: int) -> tuple[int, dict[str, int]] | None:
+    """The dearest force with no more of any design than was wanted, and at least one of each: its
+    cost and its counts. Of two that cost the same, the one with more of the designs named first."""
+    keys, best = list(wanted), None
+
+    def rest(i: int) -> int:
+        cost = 0
+        for key in keys[i:]:
+            cost += specs[key].cost
+        return cost
+
+    def pick(i: int, cost: int, units: int, counts: dict[str, int]) -> None:
+        nonlocal best
+        if i == len(keys):
+            if best is None or cost > best[0]:
+                best = (cost, counts)
+            return
+        for count in range(min(wanted[keys[i]], most), 0, -1):
+            more = cost + count * specs[keys[i]].cost
+            if more + rest(i + 1) <= budget and units + count + len(keys) - i - 1 <= most:
+                pick(i + 1, more, units + count, {**counts, keys[i]: count})
+    pick(0, 0, 0, {})
+    return best
+
+
+def squads_cut(catalog: dict, tried: Force) -> tuple[int, list[str]] | None:
+    """When a side asked for squads and got none, because the whole list was too dear or too long:
+    the cost of a force that would fit, 0 if there is none, and what to tell the side. None otherwise:
+    a side that got some of its squads has them, and its points are spent."""
     specs = {name.lower(): spec for name, spec in {**tried.specs, **tried.squad_specs}.items()}
     raw = tried.raw.get("force") if isinstance(tried.raw, dict) else None
     wanted: dict[str, int] = {}
@@ -437,34 +471,28 @@ def squads_cut(catalog: dict, tried: Force) -> list[str] | None:
         if key in specs:
             good = isinstance(count, (int, float)) and not isinstance(count, bool) and count >= 1
             wanted[key] = wanted.get(key, 0) + (int(min(count, 99)) if good else 1)
-    asked = 0
-    for key, count in wanted.items():
-        asked += count if isinstance(specs[key], SquadSpec) else 0
-    if asked <= len(tried.squads) or is_standard(tried):
+    if tried.squads or is_standard(tried) or not any(isinstance(specs[key], SquadSpec) for key in wanted):
         return None
-
-    def size(counts: dict[str, int]) -> tuple[int, int]:
-        """What it costs, and how many units it is."""
-        cost = units = 0
-        for key, count in counts.items():
-            cost, units = cost + count * specs[key].cost, units + count
-        return cost, units
+    budget, most, whole, number = int(catalog["budget"]), int(catalog["max_machines"]), 0, 0
+    for key, count in wanted.items():
+        whole, number = whole + count * specs[key].cost, number + count
 
     def told(counts: dict[str, int]) -> str:
         return ", ".join(f"{count} x {specs[key].name}" for key, count in counts.items())
-    fit, budget, most = dict(wanted), int(catalog["budget"]), int(catalog["max_machines"])
-    cost, units = whole, number = size(wanted)
-    while cost > budget or units > most:                    # fewer of the dearest, or of the cheapest if there are too many
-        more = [key for key in fit if fit[key] > 1]
-        if not more:
-            break
-        fit[(max if cost > budget else min)(more, key=lambda key: specs[key].cost)] -= 1
-        cost, units = size(fit)
+    fit = _best_fit(specs, wanted, budget, most)
+    if fit is None:                                         # not even one of each: without one of the machines
+        for out in wanted:
+            less = {key: count for key, count in wanted.items() if key != out}
+            alone = isinstance(specs[out], SquadSpec) or all(isinstance(specs[key], SquadSpec) for key in less)
+            other = None if alone else _best_fit(specs, less, budget, most)
+            if other is not None and (fit is None or other[0] > fit[0]):
+                fit = other
     lines = [f"You asked for {told(wanted)}: {whole} points and {number} units, but you have "
-             f"{budget} points and may bring {most}. So squads you asked for were dropped."]
-    if cost <= budget and units <= most:
-        lines.append(f"This would fit, for {cost} points: {told(fit)}.")
-    return lines + ["Send the whole build again with counts that fit, and the squads first in the list."]
+             f"{budget} points and may bring {most}. So the squads you asked for were dropped."]
+    if fit is not None:
+        lines.append(f"This would fit, for {fit[0]} points: {told(fit[1])}.")
+    lines.append("Send the whole build again with counts that fit, and the squads first in the list.")
+    return (fit[0] if fit is not None else 0), lines
 
 
 def is_standard(force: Force) -> bool:
@@ -546,12 +574,17 @@ def _leading_squads(catalog: dict) -> list[str]:
     lines = ["", f"INFANTRY SQUADS take the same orders, on foot at about {_kmh(catalog['squads']['move']['jog'])} km/h. They find "
              "cover and a place to fire from by themselves."]
     if light:
-        lines.append(f"- Squads with {' or '.join(light)}: attack fixed guns and enemy squads. A gun's crew under their fire works at half "
-                     "speed, so send the tanks at that gun then. They cannot hurt a tank.")
+        lines.append(f"- Squads with {' or '.join(light)}: send them forward from the first round, with the tanks or ahead of them. Attack fixed "
+                     "guns and enemy squads, by name and several squads at the same one. A gun's crew under their fire works at half "
+                     "speed, so send the tanks at that gun then. They cannot hurt a tank with a closed turret.")
     if "rockets" in heavy:
         lines.append(f"- Squads with rockets: move to a wood or house beside the hill or on the enemy's way, and wait there. They fire by "
                      f"themselves at tanks that come within {heavy['rockets']['reach']:g} m. Attack a standing tank only if it has cover within "
                      f"{COVER_M:.0f} m of it, best while a tank of yours keeps it busy: without cover that cost 14 squads for 1 tank in tests.")
+    if "at_rifles" in heavy:
+        lines.append(f"- Squads with AT rifles: move to a wood or house with a wide view of the enemy's way, and wait there. They fire by themselves, from "
+                     f"up to {heavy['at_rifles']['reach']:g} m, at {'cars, ' if _cars(catalog) else ''}thin sides and rears, and tracks. They do "
+                     "nothing to a thick front.")
     lines.append(f"- A squad in the open within {arms['turret_mg']['good']:g} m of an enemy tank is lost in half a minute. Pinned down it "
                  "cannot move. Keep squads in woods, and send them ahead of the tanks, not alone against tanks.")
     if "rockets" in heavy:
@@ -659,12 +692,32 @@ def _own_squad(view: View, squad: Squad, foes: dict) -> str:
     elif squad.order["action"] == "scout" and mind.get("scout", {}).get("mode") == "hide":
         order += " (hiding, looks again by itself)"
     elif view.t - mind.get("away", -1000.0) < view.catalog["squads"]["away"]["hide_s"]:
-        order += " (fell back out of fire, goes on by itself)"
+        order += " (fell back out of fire)" if squad.order["action"] == "hold" or mind.get("rest") else \
+            " (fell back out of fire, goes on by itself)"
     return f"- {'; '.join(parts)}. Order: {order}."
 
 
-def _nearest_to_hill(view: View, squads: list[Squad]) -> str | None:
-    """The squad that is soonest on the hill, and when."""
+def _squads_to_move(view: View, squads: list[Squad], foes: dict) -> list[str]:
+    """The two things that squads of AI commanders were seen to miss: a gun that is known, and that they hold far from the fight."""
+    guns = [uid for uid in foes if foes[uid]["hull"] == "mount"]
+    rifles = [s.id for s in squads if view.squad_specs[s.spec[2:]].weapon == "rifles" and not s.pinned]
+    hill, idle, lines = view.arena.hill, [], []
+    for squad in squads:
+        x, y = squad.at()
+        if squad.order["action"] == "hold" and length2(x - hill["x"], y - hill["y"]) - hill["r"] > IDLE_M \
+                and not any(_far([x, y], foes[uid]["pos"]) < IDLE_M for uid in foes):
+            idle.append(squad.id)
+    if guns and rifles:
+        lines.append(f"Fixed gun{'s' if len(guns) > 1 else ''} known: {', '.join(guns)}. Attack one by name with {', '.join(rifles)}"
+                     f"{' together' if len(rifles) > 1 else ''}, and with a tank while its crew ducks.")
+    if idle:
+        lines.append(f"Doing nothing: {', '.join(idle)}, on hold far from the hill and from any enemy you know of. Send them to a wood or house near the hill.")
+    return lines
+
+
+def _nearest_to_hill(view: View, squads: list[Squad], left: float) -> str | None:
+    """The squad that is soonest on the hill, and when. None if none can be there in ``left`` seconds: they need about
+    0.7 of the time told, because they run where it is open."""
     free = [s for s in squads if not s.pinned]
     if not free:
         return None
@@ -674,11 +727,22 @@ def _nearest_to_hill(view: View, squads: list[Squad]) -> str | None:
         x, y = squad.at()
         return max(0.0, length2(x - hill["x"], y - hill["y"]) - hill["r"])
     squad = min(free, key=lambda s: (way(s), s.id))
+    if 0.7 * way(squad) / jog > left:
+        return None
     return f"{squad.id} is nearest, {way(squad):.0f} m from its edge, about {way(squad) / jog:.0f} s on foot"
 
 
 def _foe_word(view: View, entry: dict) -> str:
     return _squad_word(view.catalog, entry.get("weapon")) if entry["hull"] == "squad" else _machine_word(entry["hull"])
+
+
+def _stalkers(view: View) -> bool:
+    """Whether the side has a squad with rockets left, for which the cover near a tank matters."""
+    for squad in view.squads:
+        spec = view.squad_specs[squad.spec[2:]]
+        if squad.status == FIGHTING and spec.weapon == "rockets" and bites(view.catalog, squad, spec):
+            return True
+    return False
 
 
 def _cover(arena: Arena, x: float, y: float) -> float:
@@ -712,10 +776,10 @@ def _enemy(view: View, uid: str, entry: dict) -> str:
     going = "moving" if entry["hull"] == "squad" and _infantry(view.catalog) else "driving"
     text += f", {going} {_compass(entry['vel'][0], entry['vel'][1])} at {_kmh(speed)} km/h" if speed > 0.5 \
         else ", standing"
-    if speed <= 0.5 and entry["hull"] != "squad" and any(s.status == FIGHTING for s in view.squads):
+    if speed <= 0.5 and not is_soft(entry["hull"]) and _stalkers(view):
         far = _cover(view.arena, *entry["pos"][:2])
         text += "; it is in a wood" if view.arena.in_wood(*entry["pos"][:2]) else \
-            f"; cover for squads {far:.0f} m from it" if far <= COVER_M else "; NO cover for squads near it"
+            f"; a wood or house {far:.0f} m from it" if far <= COVER_M else f"; NO wood or house within {COVER_M:.0f} m of it"
     return f"{text}; seen by {', '.join(entry['by'])}." if entry["by"] else f"{text}."
 
 
@@ -841,7 +905,7 @@ def orders_text(view: View) -> str:
                      if hill["side"] == side else
                      f"THE ENEMY holds the hill alone, for {hill['clock']:.0f} s. In {left:.0f} s you lose, unless one of "
                      f"your {_movers(view.catalog)} gets on to it or its machines there are put out.")
-        near = _nearest_to_hill(view, squads)
+        near = _nearest_to_hill(view, squads, left)
         if hill["side"] != side and "stopped" not in hill and near is not None:
             lines.append(f"A squad on the hill STOPS that clock: {near}. Move it there.")
         if "stopped" in hill:
@@ -863,6 +927,7 @@ def orders_text(view: View) -> str:
         lines.append(f"Out of the fight: {', '.join(m.id for m in gone)}.")
     if view.squads:
         lines += ["", "YOUR SQUADS", *([_own_squad(view, s, foes) for s in squads] or ["- None left."])]
+        lines += _squads_to_move(view, squads, foes)
         beaten_squads = [s.id for s in view.squads if s.status != FIGHTING]
         if beaten_squads:
             lines.append(f"Out of the fight: {', '.join(beaten_squads)}.")
