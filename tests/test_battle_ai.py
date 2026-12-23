@@ -844,6 +844,36 @@ def test_the_report_tells_what_squads_did():
     assert report.machines_by_squads(CATALOG, forces, rounds, "a") == 1
 
 
+def test_the_report_counts_a_silenced_gun_once():
+    """Put out and ducking is one gun; ducking counts from 10 s in all, and only under squads."""
+    from tools.battle import report
+    gun = {"name": "Gun", "hull": "mount", "turret": "shield", "gun": "75l"}
+    forces = {"a": {"designs": {"Tank": TANK}, "machines": [{"id": "a1", "design": "Tank"}], "squads": [{"id": "a2", "design": "R"}]},
+              "b": {"designs": {"Gun": gun}, "machines": [{"id": f"b{n}", "design": "Gun"} for n in range(1, 6)]}}
+
+    def duck(t, unit, state, by=None):
+        return {"type": "duck", "t": t, "unit": unit, "state": state, "by": by}
+    events = [duck(1, "b1", "on", "a2"), duck(1, "b2", "on", "a2"), duck(1, "b3", "on", "a1"), duck(4, "b2", "off"),
+              {"type": "status", "t": 20, "unit": "b1", "status": "destroyed", "by": "a2"},
+              {"type": "status", "t": 20, "unit": "b4", "status": "destroyed", "by": "a1"},
+              duck(40, "b2", "on", "a2"), duck(52, "b5", "on", "a2")]
+    manifest = {"outcome": {"t": 60.0}}
+    assert report.silenced(CATALOG, manifest, forces, [{"events": events}], "a") == {"b1", "b2"}
+    ways = [{"bought": {"rifles": 1}, "at": {"rifles": {"a fixed gun": 2}}, "silenced": 2, "won": True},
+            {"bought": {"rifles": 1}, "at": {}, "silenced": 0, "won": False}, {"bought": {}, "at": {}, "silenced": 0, "won": True}]
+    rest = {"squads": 1, "units": 2, "actions": {}, "squads_lost_to": {}, "others_by_squads": 0, "squads_lost": 0, "lost_tanks": 0,
+            "lost_to_guns": 0, "foe_guns": 1, "guns_out": 0, "guns_by_squads": 0, "guns_ducked": 0}
+    line = report.on_foot([{**rest, **way} for way in ways])[-1]
+    assert "against guns 2 (won 1): sent one at a gun 1 (won 1)" in line and "each once, 1.00 a battle" in line
+
+
+def test_the_report_calls_a_build_legal_that_is_only_too_dear():
+    from tools.battle import report
+    dear = {**MIXED, "force": [{"design": "Tank", "count": 9}, {"design": "Rifles", "count": 3}]}
+    wrong = {**MIXED, "force": [{"design": "Tank", "count": 2}, {"design": "Nothing", "count": 1}]}
+    assert [report.usable(check_force(CATALOG, ARENA, "a", raw)) for raw in (MIXED, dear, wrong, {})] == [True, True, False, False]
+
+
 def test_the_report_pairs_battles_with_and_without_infantry():
     from tools.battle import report
 

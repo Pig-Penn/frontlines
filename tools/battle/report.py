@@ -6,7 +6,8 @@
 
 The table has a row for each AI commander, opponent and kind of offer, one over all
 opponents, and, where a folder holds the same battles with and without infantry on
-offer, what infantry made of the wins.
+offer, what infantry made of the wins. "Infantry on offer" is read from ``parts.json``:
+battles from before models were offered squads say it too, so keep them in other folders.
 
 Reads only.
 """
@@ -23,7 +24,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from frontlines.battle import briefing, parts  # noqa: E402
-from frontlines.battle.ai import again  # noqa: E402
 from frontlines.battle.model import FIGHTING, SIDES  # noqa: E402
 from frontlines.battle.runner import load_world, round_path  # noqa: E402
 from frontlines.battle.sim import view_of  # noqa: E402
@@ -79,7 +79,7 @@ def show(run: Path, texts: bool) -> None:
 
 def manner(catalog: dict, arena, forces: dict, rounds: list[dict], side: str) -> dict:
     """How a side's machines fought: the cars it bought, its orders by kind (one for
-    each machine it named), how many sent a machine to the hill, how many of its shells
+    each machine it named), how many sent a machine to the hill, how many of its machines' shells
     on the plates of enemy tanks and cars struck the side or the rear, and how many
     of those went through."""
     hulls = {m["id"]: catalog["hulls"][force["designs"][m["design"]]["hull"]]
@@ -96,7 +96,7 @@ def manner(catalog: dict, arena, forces: dict, rounds: list[dict], side: str) ->
             out["hill"] += to is not None and order["action"] in ("attack", "move") and \
                 (to[0] - arena.hill["x"]) ** 2 + (to[1] - arena.hill["y"]) ** 2 <= arena.hill["r"] ** 2
         for e in data["events"]:
-            if e["type"] != "hit" or not str(e["by"]).startswith(side) or e["unit"].startswith(side) \
+            if e["type"] != "hit" or e["by"] not in own or e["unit"].startswith(side) \
                     or hulls[e["unit"]]["fixed"] or e["result"] not in ("through", "stopped", "ricochet"):
                 continue
             out["hits"] += 1
@@ -174,6 +174,32 @@ def machines_by_squads(catalog: dict, forces: dict, rounds: list[dict], side: st
     return sum(by in mine for by in first.values())
 
 
+def silenced(catalog: dict, manifest: dict, forces: dict, rounds: list[dict], side: str) -> set[str]:
+    """The enemy's fixed guns that the side's squads put out or kept ducking for 10 s
+    or more in all, each once."""
+    guns, mine = guns_of(catalog, forces["b" if side == "a" else "a"]), {q["id"] for q in forces[side].get("squads", [])}
+    quiet, since, ducked, over = set(), {}, {}, set()
+
+    def up(unit: str, t: float) -> None:
+        if unit in since:
+            ducked[unit] = ducked.get(unit, 0.0) + t - since.pop(unit)
+    for e in (e for data in rounds for e in data["events"] if e.get("unit") in guns):
+        unit = e["unit"]
+        if e["type"] == "status" and e["status"] != FIGHTING and unit not in over:
+            over.add(unit)
+            up(unit, e["t"])
+            if e.get("by") in mine:
+                quiet.add(unit)
+        elif e["type"] == "duck" and unit not in over:
+            if e["state"] == "off":
+                up(unit, e["t"])
+            elif e.get("by") in mine:
+                since.setdefault(unit, e["t"])
+    for unit in sorted(since):
+        up(unit, manifest["outcome"]["t"])
+    return quiet | {unit for unit, seconds in ducked.items() if seconds >= 10}
+
+
 def footing(catalog: dict, run: Path, manifest: dict, forces: dict, rounds: list[dict], side: str) -> dict:
     """What a side bought in squads, what it ordered them, and what came of it."""
     own, enemy = forces[side], forces["b" if side == "a" else "a"]
@@ -186,7 +212,7 @@ def footing(catalog: dict, run: Path, manifest: dict, forces: dict, rounds: list
                                        "lost_tanks", "lost_to_guns")},
             "squads": len(own.get("squads", [])), "units": len(own.get("squads", [])) + len(own["machines"]),
             "bought": bought, "actions": actions, "at": at, "others_by_squads": machines_by_squads(catalog, forces, rounds, side),
-            "foe_guns": len(guns_of(catalog, enemy)), "won": manifest["outcome"]["winner"] == side}
+            "foe_guns": len(guns_of(catalog, enemy)), "silenced": len(silenced(catalog, manifest, forces, rounds, side)), "won": manifest["outcome"]["winner"] == side}
 
 
 def listed(counts: dict, share: bool = False) -> str:
@@ -231,7 +257,18 @@ def on_foot(ways: list[dict]) -> list[str]:
     if guns:
         lines.append(f"per battle against guns ({len(guns)}): guns put out {mean(guns, 'guns_out')}, by squads "
                      f"{mean(guns, 'guns_by_squads')}; kept ducking 10 s or more by squads {mean(guns, 'guns_ducked')}")
+    rifles = [w for w in guns if w["bought"].get("rifles")]
+    if rifles:
+        sent = [w for w in rifles if w["at"].get("rifles", {}).get("a fixed gun")]
+        lines.append(f"forces with rifle squads against guns {wins(rifles)}: sent one at a gun {wins(sent)}; guns silenced by squads, "
+                     f"put out or kept ducking 10 s or more, each once, {mean(rifles, 'silenced')} a battle")
     return lines
+
+
+def usable(force) -> bool:
+    """Whether every machine and squad of a checked build had a design that can be used."""
+    return not briefing.is_standard(force) and not any(
+        r["path"].startswith("force") and r["path"].endswith(".design") for r in force.rejections)
 
 
 def offered(catalog: dict) -> str:
@@ -318,8 +355,7 @@ def table(folder: Path) -> None:
                 row["feet"].append(footing(catalog, run, manifest, forces, rounds, side))
             built, checked = forces[side]["model"], []
             for attempt in built.get("attempts", []):
-                force = parts.check_force(catalog, arena, side, attempt["raw"])
-                checked.append(not again({**catalog, "max_machines": 0}, force))
+                checked.append(usable(parts.check_force(catalog, arena, side, attempt["raw"])))
             row["battles"] += 1
             row["won"] += out["winner"] == side
             row["drawn"] += out["winner"] is None
@@ -340,8 +376,8 @@ def table(folder: Path) -> None:
                 row["orders"] += len(orders) if isinstance(orders, list) else 0
                 row["refused"] += len({r["path"].split(".")[0] for r in given["rejections"]
                                        if not r["path"].endswith(".face")})
-    print("\nA build is legal here when every machine had a usable design; machines past the budget or the limit are "
-          "dropped and do not count against it.")
+    print("\nA build is legal here when every machine and squad had a usable design; those past the budget or the limit "
+          "are dropped and do not count against it.")
     for key, r in sorted(rows.items()):
         show_row(*key, r)
     overall: dict[tuple, list] = {}

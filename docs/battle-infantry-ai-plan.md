@@ -30,6 +30,9 @@ The questions: do models use squads sensibly, do the squads do something, and do
 - **An advantage in wins** is claimed only if the 95% range of the paired difference lies above 0. With 96 pairs it is about 12 points wide on
   either side, so only a large one would show.
 - **Reported, deciding nothing:** each model and enemy by itself, what rocket squads put out, what squads are lost to, how they are ordered.
+- **Corrected while it was being played, before any of its builds, orders or guns were read** (only win or loss lines had been seen; a fresh review
+  found it): `report.py` called a build illegal when squads were over the budget. It now does what its note always said: legal is a build in which every
+  unit had a usable design. It also prints criteria 2 and 3 as they are written: forces, not orders, and each silenced gun once.
 - If one of the four fails, the text may be changed, at most twice, and is then measured again on new seeds (5101 on). Then it ships with its flaws
   written down.
 
