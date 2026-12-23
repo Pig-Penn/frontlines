@@ -429,7 +429,7 @@ def think(world, rng) -> list[dict]: ...            # 10 times a second; sets co
 def check_orders(world, side: str, raw: object) -> tuple[dict, list[dict]]: ...  # unit id -> order, rejections
 BUILD_SCHEMA: dict;  ORDERS_SCHEMA: dict            # the general ones
 def build_schema(catalog, arena, fitted=False) -> dict: ...       # and those of one battle, with its names
-def orders_schema(units, targets, arena, fitted=False, fixed=None) -> dict: ...
+def orders_schema(units, targets, arena, fitted=False, fixed=None, light=None, soft=None) -> dict: ...
 
 # route.py: the A* grid the drivers use (a cache in World.physics)
 
@@ -658,6 +658,15 @@ is particular to a side or a round is in the second text.
   places.
 - With no hull on wheels among the parts, neither text mentions cars. `scout` stays, as
   any machine may be given it.
+- **Infantry** is on offer to a model as to any side, if the catalog has `squads`. The build rules then list every kind in
+  `squads.weapons` with its price, its men and what its weapon does, all read from the catalog, so that a new kind needs no
+  new text; an example force with squads; and how such forces did in test battles. The orders rules say how squads take the
+  orders and what pays, as measured. The build text says how far forward squads may start and which places lie there. A catalog without
+  `squads` gives the texts and schemas of commit `f575a51` word for word; a test holds their fingerprint.
+- **Squads in the orders text** have lines of their own: men left and wounded, shots left against machines, pinned or not, on
+  the move or in place, the nearest known enemy and, for a squad that can only hurt men and gun crews, the nearest of those. Known enemy squads
+  have their kind and how many men were last seen. With own squads in the fight, a standing enemy machine is told with the way from
+  it to the nearest wood or house if that is within 80 m, and that there is no cover if not. When a squad stops the hill's clock the text says so.
 - **Orders text**, from the `View` alone: time and rounds played and left; the
   hill; own machines with place, condition, ammunition, standing order and
   distance to the nearest enemy; known enemies, in sight or last seen; what
@@ -672,7 +681,9 @@ is particular to a side or a round is in the second text.
   each hull and turret that go together and only the engines and guns that fit, and
   the `fitted` orders schema, with one form for each kind of order: a `move` or `scout`
   must have a `to` and cannot have a `target`, and a fixed gun is only offered `hold` and
-  `attack` with a target.
+  `attack` with a target. A squad's design is a form of its own in both build schemas: `name`, `hull` and `weapon`, nothing else. Squads take every kind of
+  order, but one that has only rifles left to fire (`light`) is only offered squads and fixed guns as targets (`soft`): it can do nothing to a
+  closed machine. The check lets such an order pass, since some turrets are open.
   `claude` gets the plain ones without the length and number limits, which its API
   refuses. The checks of sections 3 and 7 apply to all.
 - **Build:** at most three calls. It is asked again when machines had no usable

@@ -114,12 +114,15 @@ class ModelCommander:
     def command(self, view: View) -> dict | None:
         self._start()
         try:
-            units = [m.id for m in view.machines if m.status == FIGHTING]
+            squads = [s for s in view.squads if s.status == FIGHTING]
+            units = [u.id for u in [*view.machines, *squads] if u.status == FIGHTING]
             targets = [uid for uid, e in view.known.items() if e["status"] == FIGHTING]
             fixed = [m.id for m in view.machines if view.specs[m.spec[2:]].fixed]
+            light = [s.id for s in squads if not briefing.bites(view.catalog, s, view.squad_specs[s.spec[2:]])]
+            soft = [uid for uid in targets if briefing.is_soft(view.known[uid]["hull"])]
             # Claude's server works a new schema out first, so it gets one for all rounds
             schema = orders_schema(None, None, view.arena) if self.kind == "claude" \
-                else orders_schema(units, targets, view.arena, fitted=True, fixed=fixed)
+                else orders_schema(units, targets, view.arena, fitted=True, fixed=fixed, light=light, soft=soft)
             raw, missed = self._ask(briefing.orders_rules(view.catalog, view.arena), briefing.orders_text(view),
                                     schema)
         except Exception as exc:
@@ -136,5 +139,5 @@ def again(catalog: dict, force: Force) -> bool:
     if any(r["path"].startswith("force") and r["path"].endswith(".design") for r in force.rejections) \
             or briefing.is_standard(force):
         return True
-    return len(force.machines) < catalog["max_machines"] \
+    return len(force.machines) + len(force.squads) < catalog["max_machines"] \
         and catalog["budget"] - briefing.spent(force) > briefing.UNSPENT

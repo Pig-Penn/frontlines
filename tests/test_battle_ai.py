@@ -2,6 +2,7 @@
 asked, and that nothing a model does stops a battle. No model is called."""
 
 import copy
+import hashlib
 import json
 import re
 import sys
@@ -13,7 +14,7 @@ from frontlines.battle import ai, briefing, orders, runner, sim
 from frontlines.battle.arena import generate_arena
 from frontlines.battle.commanders import ScriptedCommander
 from frontlines.battle.model import FIGHTING, SIDES
-from frontlines.battle.parts import DATA, check_force, load_catalog
+from frontlines.battle.parts import DATA, check_force, load_catalog, without_squads
 from frontlines.leaders.base import LeaderResult
 from frontlines.storage import read_json
 
@@ -306,6 +307,10 @@ def test_fitted_designs_have_only_parts_that_go_together():
     pairs = set()
     for one in form:
         props = one["properties"]
+        if props["hull"]["enum"] == ["squad"]:
+            assert list(props) == ["name", "hull", "weapon"] == one["required"]
+            assert props["weapon"]["enum"] == list(CATALOG["squads"]["weapons"])
+            continue
         (hull,), (turret,) = props["hull"]["enum"], props["turret"]["enum"]
         pairs.add((hull, turret))
         faces = {"front": 20, "side": 10, "rear": 10}
@@ -361,6 +366,179 @@ def test_the_local_leader_sends_the_prompt_as_it_is(monkeypatch):
     assert sent[0]["format"] == {"type": "object", "title": "mine"} and "tools" not in sent[0]
     assert [m["content"] for m in sent[0]["messages"]] == ["RULES", "NOW"]
     assert sent[0]["options"]["num_predict"] == ai.LOCAL_TOKENS
+
+
+# -- infantry ------------------------------------------------------------------------
+
+BARE = without_squads(CATALOG)
+RIFLES, ROCKETS = ({"name": name, "hull": "squad", "weapon": name.lower()} for name in ("Rifles", "Rockets"))
+
+
+def played(catalog, a, b, rounds, seed=3):
+    """Two scripted commanders: the world and the last round's file before every round."""
+    arena, made = generate_arena(seed), {"a": ScriptedCommander(a), "b": ScriptedCommander(b)}
+    forces = {s: check_force(catalog, arena, s, made[s].build(catalog, arena, s)) for s in SIDES}
+    world, last = sim.new_world(catalog, arena, forces, seed), None
+    while world.outcome is None and world.round < rounds:
+        yield world, last
+        given = {s: orders.check_orders(world, s, made[s].command(sim.view_of(world, s, last))) for s in SIDES}
+        result = sim.play_round(world, {s: given[s][0] for s in SIDES})
+        last = {"round": result.round, "events": result.events, "orders": {
+            s: {"accepted": given[s][0], "rejections": given[s][1], "plan": "Go on."} for s in SIDES}}
+
+
+def ask(view):
+    """The schema a local model gets for its orders."""
+    who, leader = commander({"plan": "x", "orders": []})
+    who.command(view)
+    return leader.asked[0].schema
+
+
+def test_without_infantry_every_word_is_what_it_was():
+    """The fingerprint of texts and forms as they were before models knew of squads (commit f575a51). It
+    changes with every change to the briefing or the parts: then put the new one here."""
+    words = []
+    for seed in (3, 11):
+        arena = generate_arena(seed)
+        words += [briefing.build_rules(BARE, arena), briefing.orders_rules(BARE, arena)]
+        words += [json.dumps(orders.build_schema(BARE, arena, fitted)) for fitted in (False, True)]
+        for side in SIDES:
+            tried = check_force(BARE, arena, side, {**build_of(2), "force": [{"design": "Tank"}, {"design": "no"}]})
+            words += [briefing.build_text(BARE, arena, side), briefing.build_text(BARE, arena, side, tried, "said")]
+    for world, last in played(BARE, "ambusher", "raider", 4):
+        for side in SIDES:
+            view = sim.view_of(world, side, last)
+            words += [briefing.orders_text(view), json.dumps(ask(view))]
+    assert not any("squad" in text or "infantry" in text.lower() for text in words)
+    assert hashlib.sha256("\0".join(words).encode()).hexdigest() == "bcb3d742d04625631fec3531170ec108f4eda78b5ea2c2049ccca6aa6c851c5a"
+
+
+def test_the_rules_tell_of_every_kind_of_squad():
+    catalog = copy.deepcopy(CATALOG)            # and of one that is new, with a weapon it has a table for
+    catalog["squads"]["weapons"]["lances"] = {"name": "AT lance squad (2 men)", "cost": 41, "men": ["rocket", "rifle"]}
+    text = briefing.build_rules(catalog, ARENA)
+    for wid, kind in catalog["squads"]["weapons"].items():
+        assert f"- {wid} (cost {kind['cost']}): {kind['name']}, against" in text
+    assert briefing._squad_word(catalog, "lances") == "AT lance squad" and briefing._squad_word(catalog, "rifles") == "rifle squad"
+    assert briefing._squad_word(catalog, "?") == "infantry squad"
+    assert "INFANTRY SQUADS take the same orders" in briefing.orders_rules(catalog, ARENA)
+
+
+def test_the_example_with_squads_costs_what_it_says():
+    (line,) = briefing._with_squads(CATALOG)
+    _, hull, engine, tracks, turret, gun, body, top = briefing.EXAMPLES[1]
+    faces = ("front", "side", "rear")
+    tank = {"name": "Tank", "hull": hull, "engine": engine, "tracks": tracks, "turret": turret, "gun": gun,
+            "armour": {"hull": dict(zip(faces, body)), "turret": dict(zip(faces, top))}}
+    force = check_force(CATALOG, ARENA, "a", {"plan": "", "designs": [tank, RIFLES, ROCKETS], "force": [
+        {"design": "Tank", "count": 3}, {"design": "Rifles", "count": 2}, {"design": "Rockets", "count": 2}]})
+    assert not force.rejections and f": {briefing.spent(force)} points" in line
+
+
+def test_the_forward_start_is_told_as_it_is_checked():
+    for side in SIDES:
+        text = briefing.build_text(CATALOG, ARENA, side)
+        low, high = map(float, re.search(r"further forward, x from (\d+) to (\d+)", text).groups())
+        for x in (low + 1, high - 1):
+            force = check_force(CATALOG, ARENA, side, {"plan": "", "designs": [RIFLES], "force": [
+                {"design": "Rifles", "at": [x, 500]}]})
+            assert not [r for r in force.rejections if "outside your zone" in r["reason"]]
+
+
+def test_squads_count_in_what_is_spent_and_left():
+    mixed = {"plan": "", "designs": [TANK, RIFLES], "force": [{"design": "Tank"}, {"design": "Rifles", "count": 2}]}
+    force = check_force(CATALOG, ARENA, "a", mixed)
+    assert briefing.spent(force) == cost_of(TANK) + 2 * CATALOG["squads"]["weapons"]["rifles"]["cost"]
+    text = briefing.build_text(CATALOG, ARENA, "a", force, "said")
+    assert "3 units would take the field" in text and "design Rifles is good: costs 55" in text and "more Rifles" in text
+    assert ai.again(CATALOG, force)
+    full = check_force(CATALOG, ARENA, "a", {**mixed, "force": [{"design": "Rifles", "count": 8}]})
+    assert len(full.squads) == 8 and not ai.again(CATALOG, full)            # no room for another, however much is left
+
+
+def test_what_a_side_is_told_of_squads():
+    seen = ""
+    for world, last in played(CATALOG, "combined", "hunter", 5):
+        for side in SIDES:
+            view = sim.view_of(world, side, last)
+            text = briefing.orders_text(view)
+            for squad in world.squads.values():
+                if squad.side != side:
+                    assert f'"{squad.spec[2:]}"' not in text            # the enemy's name for it
+                    assert (squad.id in text) <= (squad.id in world.known[side])
+                elif squad.status == FIGHTING:
+                    assert f"{len(squad.up())} of {len(squad.men)} men left" in text
+            assert "YOUR SQUADS" in text if side == "a" else "YOUR SQUADS" not in text
+            asked = text.rpartition("Give your orders for: ")[2]
+            assert re.findall(r"[ab]\d+", asked) == [u.id for u in [*world.fighting(side), *world.squads_of(side)]]
+            seen += text
+    assert "shots left against machines" in seen and "rocket squad, 6 men when last seen" in seen
+    assert "stops that clock" in seen and "STANDS STILL" in seen and "nearest it can hurt" not in seen
+
+
+def test_the_news_of_squads():
+    def event(kind, unit, **more):
+        return {"type": kind, "t": 5.0, "unit": unit, **more}
+    news = "\n".join(briefing._news([
+        event("man", "a4", man=2, state="hurt", by="b1"), event("man", "a4", man=2, state="down", by="b1"),
+        event("man", "a4", man=3, state="hurt", by=None), event("pinned", "a4", state="on"), event("pinned", "a4", state="off"),
+        event("burst", "a4", at="b2", **{"with": "rifles"}), event("burst", "a4", at="b2", **{"with": "rifles"}),
+        event("duck", "a1", state="on", by="b5"), event("shot", "a1"),
+        {"type": "hill", "t": 6.0, "side": "a", "clock": 3.0, "stopped": None}], "a", True))
+    assert "a4 lost 1 man and had 1 wounded by an unseen enemy, b1" in news and "a4 was pinned down by fire" in news
+    assert "a4 fired at b2 with rifles for 2 s" in news and "a1 was under rifle fire from b5" in news
+    assert "a1 fired 1 shot and hit no machine" in news and "you were alone on the hill, but an unseen squad there" in news
+
+
+def test_squads_are_only_offered_targets_they_can_hurt():
+    *_, (world, last) = played(CATALOG, "combined", "ambusher", 5)
+    view = sim.view_of(world, "a", last)
+    hulls = {uid: e["hull"] for uid, e in view.known.items() if e["status"] == FIGHTING}
+    assert "mount" in hulls.values() and {"medium"} & set(hulls.values())
+
+    def offered(schema):
+        out = {}
+        for form in schema["properties"]["orders"]["items"]["anyOf"]:
+            if "target" in form["required"]:
+                for uid in form["properties"]["units"]["items"]["enum"]:
+                    out[uid] = set(form["properties"]["target"]["enum"])
+        return out
+    given = offered(ask(view))
+    assert set(given) == {u.id for u in [*world.fighting("a"), *world.squads_of("a")]}
+    for squad in view.squads:
+        rifles = view.squad_specs[squad.spec[2:]].weapon == "rifles"
+        if squad.status == FIGHTING:
+            assert given[squad.id] == ({u for u in hulls if hulls[u] == "mount"} if rifles or not squad.rockets else set(hulls))
+        squad.rockets = 0                                   # and with nothing left to fire they are rifles too
+    after = offered(ask(view))
+    assert all(after[s.id] == {u for u in hulls if hulls[u] == "mount"} for s in view.squads if s.status == FIGHTING)
+    for entry in view.known.values():
+        entry["hull"] = "medium"
+    assert not {s.id for s in view.squads} & set(offered(ask(view)))
+
+
+def test_a_side_with_only_squads_left_can_still_be_ordered():
+    *_, (world, last) = played(CATALOG, "combined", "steady", 2)
+    for machine in world.fighting("a"):
+        machine.status = "abandoned"
+    view = sim.view_of(world, "a", last)
+    text, form = briefing.orders_text(view), json.dumps(ask(view))
+    assert "YOUR MACHINES\n- None left." in text and '"a1"' not in form and '"a4"' in form
+
+
+def test_a_battle_between_models_with_squads(tmp_path, monkeypatch):
+    mixed = {"plan": "Rifles first.", "designs": [TANK, RIFLES, ROCKETS], "force": [
+        {"design": "Tank", "count": 4, "at": "start"}, {"design": "Rifles", "count": 2, "at": "start"},
+        {"design": "Rockets", "count": 1, "at": "start"}]}
+    attack = {"plan": "On.", "orders": [{"units": ["a5", "a6", "a7"], "action": "move", "to": ARENA.hill["name"]}]}
+    asked = FakeLeader(mixed, attack)
+    install(monkeypatch, a=asked, b=FakeLeader(FULL, advance("b")))
+    runner.run_battle(tmp_path, "x", 3, {"a": SPEC, "b": SPEC}, rounds=2)
+    saved = read_json(tmp_path / "x" / "forces.json")["a"]
+    assert [s["id"] for s in saved["squads"]] == ["a5", "a6", "a7"] and saved["model"]["calls"] == 1
+    orders_ = read_json(runner.round_path(tmp_path / "x", 1))["orders"]["a"]
+    assert set(orders_["accepted"]) == {"a5", "a6", "a7"} and not orders_["rejections"]
+    assert "on the move" in asked.asked[2].situation_text()
 
 
 # -- whole battles --------------------------------------------------------------------

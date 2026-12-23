@@ -195,14 +195,24 @@ def _fitted(catalog: dict, faces: dict) -> dict:
                 form["tracks"] = {"type": "string", "enum": fitting_tracks(catalog, hull)}
                 form["armour"] = _object({"hull": plates, "turret": plates}, ["hull", "turret"])
             forms.append(_object(form, list(form)))
-    return {"anyOf": forms}
+    return {"anyOf": forms + _squad_forms(catalog)}
+
+
+def _squad_forms(catalog: dict) -> list[dict]:
+    """The one form of a squad's design: a name and a weapon. None without infantry."""
+    if "squads" not in catalog:
+        return []
+    form = {"name": {"type": "string", "minLength": 1, "maxLength": 24}, "hull": {"type": "string", "enum": ["squad"]},
+            "weapon": {"type": "string", "enum": list(catalog["squads"]["weapons"])}}
+    return [_object(form, list(form))]
 
 
 def build_schema(catalog: dict, arena: Arena | None = None, fitted: bool = False) -> dict:
     """What a build must look like. Engine, tracks and hull armour are asked of
     every design, also of a fixed gun, for which they are ignored: a model
     leaves them out of its tanks otherwise. ``fitted`` allows only parts that go
-    together, a form for each hull and turret; what is too heavy is still possible."""
+    together, a form for each hull and turret; what is too heavy is still possible.
+    A squad has a form of its own in both."""
     low, high = int(catalog["armour"]["min"]), int(catalog["armour"]["max"])
     faces = {face: {"type": "integer", "minimum": low, "maximum": high} for face in ("front", "side", "rear")}
     plates = _object(faces, list(faces))
@@ -211,24 +221,29 @@ def build_schema(catalog: dict, arena: Arena | None = None, fitted: bool = False
         table = catalog[key if key == "tracks" else f"{key}s"]
         design[key] = {"type": "string", "enum": list(table)}
     design["armour"] = _object({"hull": plates, "turret": plates}, ["hull", "turret"])
+    squads = _squad_forms(catalog)
+    general = {"anyOf": [_object(design, list(design)), *squads]} if squads else _object(design, list(design))
     machine = {"design": {"type": "string", "maxLength": 24},
                "count": {"type": "integer", "minimum": 1, "maximum": int(catalog["max_machines"])},
                "at": _place_or_point(["start"] + [p["name"] for p in arena.places] if arena else None)}
     return _object({
         "plan": {"type": "string", "maxLength": PLAN_MAX},      # first, so that a model plans, then builds
         "designs": {"type": "array", "minItems": 1, "maxItems": int(catalog["max_designs"]),
-                    "items": _fitted(catalog, faces) if fitted else _object(design, list(design))},
+                    "items": _fitted(catalog, faces) if fitted else general},
         "force": {"type": "array", "minItems": 1, "maxItems": int(catalog["max_machines"]),
                   "items": _object(machine, ["design", "count", "at"])},
     }, ["plan", "designs", "force"])
 
 
 def orders_schema(units: list[str] | None = None, targets: list[str] | None = None,
-                  arena: Arena | None = None, fitted: bool = False, fixed: list[str] | None = None) -> dict:
+                  arena: Arena | None = None, fitted: bool = False, fixed: list[str] | None = None,
+                  light: list[str] | None = None, soft: list[str] | None = None) -> dict:
     """What orders must look like; with lists, only these names are allowed.
     ``fitted`` has a form for each kind of order, with what it needs and nothing it
     cannot use: a move or a scout always says where to, and names no target.
-    ``fixed`` are the units that are fixed guns, which only hold or attack a target."""
+    ``fixed`` are the units that are fixed guns, which only hold or attack a target.
+    ``light`` are the squads with nothing but rifles, which are only offered the targets
+    in ``soft``: men, and the crews of fixed guns."""
     unit = {"type": "string", "maxLength": 4} if units is None else {"type": "string", "enum": units}
     where = _place_or_point([p["name"] for p in arena.places] if arena else None)
     order = {"units": {"type": "array", "items": unit, "minItems": 1, "maxItems": 8},
@@ -242,15 +257,24 @@ def orders_schema(units: list[str] | None = None, targets: list[str] | None = No
     if fitted:
         drives = None if units is None else [uid for uid in units if uid not in (fixed or [])]
 
-        def form(actions: list[str], needs: list[str], may: list[str], moving: bool = True) -> dict:
-            fields = {**order, "action": {"type": "string", "enum": actions}}
+        def form(actions: list[str], needs: list[str], may: list[str], moving: bool = True, **other) -> dict:
+            fields = {**order, "action": {"type": "string", "enum": actions}, **other}
             if moving and drives is not None:
                 fields["units"] = {**order["units"], "items": {"type": "string", "enum": drives}}
             keys = ["units", "action", *needs]
             return _object({key: fields[key] for key in keys + may}, keys)
         extra = ["face", "fire", "speed"]
+        at = [form(["attack"], ["target"], extra, False)] if "target" in order else []
+        if at and light and units is not None:
+            strong = [uid for uid in units if uid not in light]
+
+            def aimed(who: list[str], at_whom: dict) -> dict:
+                return form(["attack"], ["target"], extra, False, target=at_whom,
+                            units={**order["units"], "items": {"type": "string", "enum": who}})
+            at = ([aimed(strong, order["target"])] if strong else []) \
+                + ([aimed(light, {"type": "string", "enum": soft})] if soft else [])
         item: dict = {"anyOf": [
-            *([form(["attack"], ["target"], extra, False)] if "target" in order else []),
+            *at,
             *([] if drives == [] else [form(["attack", "move", "scout"], ["to"], extra),
                                        form(["cover", "retreat"], [], ["to", *extra])]),
             form(["hold"], [], extra, False)]}

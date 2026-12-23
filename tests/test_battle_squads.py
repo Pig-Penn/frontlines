@@ -367,10 +367,10 @@ def test_orders_survive_junk_with_squads_about():
         assert isinstance(given, dict) and isinstance(rejs, list)
 
 
-def test_the_schemas_never_offer_squads():
-    assert "squad" not in json.dumps(orders.BUILD_SCHEMA) and "squad" not in json.dumps(orders.ORDERS_SCHEMA)
+def test_the_schemas_offer_squads_only_with_infantry_in_the_catalog():
+    assert "squad" not in json.dumps(orders.ORDERS_SCHEMA)
     for fitted in (False, True):
-        assert "squad" not in json.dumps(orders.build_schema(CATALOG, ARENA, fitted))
+        assert '"squad"' in json.dumps(orders.build_schema(CATALOG, ARENA, fitted))
         assert "squad" not in json.dumps(orders.build_schema(without_squads(CATALOG), ARENA, fitted))
 
 
@@ -412,7 +412,10 @@ def test_orders_text_copes_with_enemy_squads_among_the_known():
     assert "squad" not in briefing.build_rules(without_squads(CATALOG), ARENA).lower()
 
 
-def test_a_model_that_asks_for_a_squad_is_told_the_hulls_and_gets_the_standard_force(tmp_path):
+def test_a_model_without_infantry_on_offer_is_told_the_hulls_and_gets_the_standard_force(tmp_path, monkeypatch):
+    raw = read_json(parts.DATA)
+    (tmp_path / "parts.json").write_text(json.dumps({k: v for k, v in raw.items() if k not in ("squads", "small_arms")}))
+    monkeypatch.setattr(parts, "DATA", tmp_path / "parts.json")
     leader = FakeLeader(build(*[{"design": "Riflemen", "count": 2}], designs=(SQUAD,)))
     model = ai.ModelCommander({"kind": "ollama", "model": "fake"}, "a", 50, leader)
     commanders = {"a": model, "b": ScriptedCommander("steady")}
@@ -425,7 +428,6 @@ def test_a_model_that_asks_for_a_squad_is_told_the_hulls_and_gets_the_standard_f
     assert any("plays the standard force" in reason for reason in reasons)
     for prompt in leader.asked:
         assert "squad" not in json.dumps(prompt.schema).lower() and "squad" not in prompt.rules.lower()
-    # and the commander was given the catalog without the table
     assert saved["b"]["machines"]
 
 

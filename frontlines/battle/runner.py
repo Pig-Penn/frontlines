@@ -179,9 +179,8 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
     forces, logs, cost = {}, {}, 0.0
     try:
         for side in SIDES:
-            given = parts.without_squads(catalog) if _by_model(specs[side].get("kind")) else catalog   # 12.1
-            raw, logs[side] = _ask(commanders[side], "build", cost, max_cost_usd, given, arena, side)
-            forces[side] = parts.check_force(given, arena, side, raw)
+            raw, logs[side] = _ask(commanders[side], "build", cost, max_cost_usd, catalog, arena, side)
+            forces[side] = parts.check_force(catalog, arena, side, raw)
             cost += _cost(logs[side])
     except BaseException:
         (run_dir / "rounds").rmdir()
