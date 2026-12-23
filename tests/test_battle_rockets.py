@@ -92,7 +92,8 @@ def test_the_tables_are_checked_only_with_a_heavy_weapon():
             load(change)
 
     def stage_1(d):
-        del d["squads"]["weapons"]["rockets"], d["small_arms"]["rocket"], d["squads"]["team"], d["squads"]["stalk"]
+        del d["squads"]["weapons"]["rockets"], d["squads"]["weapons"]["at_rifles"], d["small_arms"]["rocket"], \
+            d["squads"]["team"], d["squads"]["stalk"]
     old = load(stage_1)
     world = make_world([(MEN, 300, 500, 0.0)], [(GUN, 380, 500, math.pi / 2)], catalog=old)
     order(world, "a1", "attack", target="b1")

@@ -1,4 +1,4 @@
-"""Men with rockets go for a machine that can drive (docs/battle-contracts.md section 12.11).
+"""Men with rockets or AT rifles go for a machine that can drive (docs/battle-contracts.md section 12.11).
 
 ``foot`` asks ``hunt`` twice a second for a squad that attacks one. The squad looks for the
 best place to fire from and the way to it that the enemy sees least of. A way that shows it for
@@ -410,7 +410,7 @@ def lair(boss, uid: str, bad: list, to: list, watch: list[tuple], last=None) -> 
                     continue
                 cost += 5 * max(0.0, wood_between(arena, at, to) - rule["trees"])  # all of them have to see it
                 if entry["seen"]:                           # how it stands is there to see
-                    cost += rule["front"] * (1 - min(1.0, rockets.odds(world, at, foe) / (2 * gun["fair"])))
+                    cost += rule["front"] * (1 - min(1.0, rockets.odds(world, at, foe, boss.arm) / (2 * gun["fair"])))
             cost += rule["bare"] * max(0.0, 1 - 2 * foot.cover(world, x, y, to))
             if best is None or cost < best[0]:
                 best = (cost, x, y)

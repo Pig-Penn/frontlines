@@ -146,10 +146,10 @@ _ARMS_NUMBERS = {
 }
 
 
-HEAVY = ("rocket",)      # weapons of men with a munition table of their own in ``small_arms``
+HEAVY = ("rocket", "at_rifle")      # weapons of men with a munition table of their own in ``small_arms``
 _HEAVY_NUMBERS = ("calibre", "shell", "velocity", "drag", "pen", "length", "spread", "aim_s", "reload", "reach", "near",
                   "far", "wait_s", "range_error", "lead_error", "carries", "good", "fair")
-_HEAVY_MORE = {"rocket": ("flash", "flash_s")}
+_HEAVY_MORE = {"rocket": ("flash", "flash_s"), "at_rifle": ("behind", "tracks")}
 _TEAM_NUMBERS = {
     "team": ("apart", "near", "alone", "takes_s"),
     "stalk": ("watched", "passing", "sneak", "guess", "blind_s", "look_s", "through", "moved", "further", "out", "about",

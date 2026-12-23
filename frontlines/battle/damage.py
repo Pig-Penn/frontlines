@@ -139,15 +139,15 @@ def chance(world: World, shooter: Machine, target: Machine, ammo: str) -> float:
     return chance_from(world, shooter.pos, world.spec(shooter).gun, target, ammo)
 
 
-def chance_from(world: World, at, gun: dict, target: Machine, ammo: str) -> float:
+def chance_from(world: World, at, gun: dict, target: Machine, ammo: str, only: tuple = ("hull", "turret")) -> float:
     """The same for a shell of ``gun`` that comes from ``at``: the upright plates shown to
-    whoever is there, each by the area it shows."""
+    whoever is there, each by the area it shows, of the hull and the turret or ``only`` one of them."""
     spec = world.spec(target)
     path = sub(target.pos, at)
     distance = norm(path)
     path = unit(path)
     total = seen = 0.0
-    for box in ("hull", "turret"):
+    for box in only:
         if (box == "turret" and target.turret_off) or (box == "hull" and spec.fixed):
             continue        # of a gun behind a shield, the shield is what counts
         frame, _, half = _box(spec, target, box)
@@ -355,7 +355,7 @@ def _strike(blow: _Blow, m: Machine, impact: Impact) -> None:
     if _runs(box):
         side = "left" if box.startswith(("track_l", "wheel_l")) else "right"
         report("wheel" if spec.wheels else "track", c=-dot(path, to_world(axes(m.rot), _normal(FLAT, face))))
-        odds = spec.tracks["break"] * (catalog["hits"]["track_he"] if he or charge else 1.0)
+        odds = break_odds(catalog, spec, gun, he or charge)
         if m.parts[box] != "out" and rng.random() < odds:
             blow.set(m, box, 2)
         if he or face != side:
@@ -386,7 +386,15 @@ def _strike(blow: _Blow, m: Machine, impact: Impact) -> None:
         spare = 1.0 if he else min(1.0, pen / thick - 1)
         count = spall["count"] + (spall["most"] - spall["count"]) * spare
         count = int(count * gun["calibre"] / spall["calibre"] + 0.5)
-    _inside(blow, m, box, at, path, count, he)
+    _inside(blow, m, box, at, path, count, he, gun.get("behind"))
+
+
+def break_odds(catalog: dict, spec: Spec, gun: dict, bursts: bool) -> float:
+    """How likely a hit is to break a track or a wheel. A bullet goes through a tyre like a
+    shell, but it seldom breaks a track (``tracks``)."""
+    if bursts:
+        return spec.tracks["break"] * catalog["hits"]["track_he"]
+    return spec.tracks["break"] * (1.0 if spec.wheels else gun.get("tracks", 1.0))
 
 
 def _behind_track(spec: Spec, m: Machine, side: str, at, path) -> tuple[list, str] | None:
@@ -427,9 +435,10 @@ def _bounce(world: World, m: Machine, impact: Impact, frame, face: str, normal) 
     return shell
 
 
-def _inside(blow: _Blow, m: Machine, box: str, at, path, count: int, he: bool) -> None:
+def _inside(blow: _Blow, m: Machine, box: str, at, path, count: int, he: bool, behind: float | None = None) -> None:
     """The shell and its fragments fly on inside. Each crosses the box it came
-    in by, and the other one if it leaves through the turret ring."""
+    in by, and the other one if it leaves through the turret ring. A bullet of an AT rifle
+    is spent: it harms what it meets only ``behind`` times as often as a gun's shell."""
     spec, rng = blow.world.spec(m), blow.rng
     side = unit(cross(path, [0.0, 0.0, 1.0] if abs(path[2]) < 0.9 else [1.0, 0.0, 0.0]))
     over = cross(side, path)
@@ -464,6 +473,8 @@ def _inside(blow: _Blow, m: Machine, box: str, at, path, count: int, he: bool) -
         if he and i == 0:
             met = met[:1]                               # HE bursts at the first thing it meets
         for _, part in met:
+            if i == 0 and behind is not None and rng.random() >= behind:
+                continue
             blow.harm(m, part, i == 0, part not in crossed)
             crossed.append(part)
             if m.status == DESTROYED:

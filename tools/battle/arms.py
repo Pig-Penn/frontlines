@@ -17,9 +17,10 @@ battle, for each enemy and for all but ``ambusher`` together. The arms of stage 
 - ``machines_now``: the same four tanks, which wait for nobody;
 - ``still``: as ``combined``, but the rocket squads hold where they start;
 - ``squads``: nothing but squads, half of them with rockets, all told to attack;
-- ``machines_late``: as ``machines``, but they wait twice as long, which suits them best against guns.
+- ``machines_late``: as ``machines``, but they wait twice as long, which suits them best against guns;
+- ``at_rifles``: the same as ``combined`` with AT rifles in the rocket squads' hands, who go where those would go.
 
-The last two are only told, they decide nothing. The arms of stage 1 are those of commit 2d25a31.
+The last three are only told, they decide nothing. The arms of stage 1 are those of commit 2d25a31.
 
 Seeds 20001 to 20999 are for tuning. 30001 to 30240, 32001 to 32080, 33001 to 33025 and 35001 to 35060 belong to tests.
 """
@@ -46,7 +47,9 @@ from frontlines.battle.model import FIGHTING  # noqa: E402
 from frontlines.storage import read_json  # noqa: E402
 
 ARMS = ("combined", "rifles", "rifles_only", "machines", "machines_now", "still")
-EXTRA = ("squads", "machines_late")
+EXTRA = ("squads", "machines_late", "at_rifles")
+CARS = ("scout_car", "armoured_car")
+STOPS = ("track", "wheel", "engine", "barrel", "breech", "ring")    # broken, a machine drives or fires no more or less well
 ROCKETS, RIFLES = "Rockets", "Rifles"    # the designs of ``combined``; its orders go by these names
 MORE = 1.96                 # standard errors in a 95% range
 
@@ -70,8 +73,8 @@ class Arm:
         elif self.arm == "squads":
             raw = {"designs": [d for d in raw["designs"] if d["name"] in squads], "plan": "",
                    "force": [{"design": name, "count": 4, "at": "start"} for name in squads]}
-        elif self.arm == "rifles":
-            raw["designs"] = [{**d, "weapon": "rifles"} if d["name"] == ROCKETS else d for d in raw["designs"]]
+        elif self.arm in ("rifles", "at_rifles"):
+            raw["designs"] = [{**d, "weapon": self.arm} if d["name"] == ROCKETS else d for d in raw["designs"]]
         elif self.arm == "rifles_only":
             raw["designs"] = [d for d in raw["designs"] if d["name"] != ROCKETS]
             tanks = [entry for entry in raw["force"] if entry["design"] not in squads]
@@ -119,12 +122,17 @@ def play(job: dict) -> dict:
 def count(run: Path, manifest: dict, side: str) -> dict:
     """The numbers of a saved battle, seen from ``side``."""
     forces, out = read_json(run / "forces.json"), manifest["outcome"]
-    guns, squads, tanks, rockets = set(), set(), set(), set()
+    guns, squads, tanks, rockets, cars, pair = set(), set(), set(), set(), set(), set()
     for s in ("a", "b"):
         for m in forces[s]["machines"]:
-            (guns if forces[s]["designs"][m["design"]]["hull"] == "mount" else tanks).add(m["id"])
+            hull = forces[s]["designs"][m["design"]]["hull"]
+            (guns if hull == "mount" else tanks).add(m["id"])
+            if hull in CARS:
+                cars.add(m["id"])
         for q in forces[s].get("squads", []):
             squads.add(q["id"])
+            if s == side and q["design"] == ROCKETS:        # whatever they carry in this arm
+                pair.add(q["id"])
             if forces[s]["squad_specs"][q["design"]]["weapon"] == "rockets":
                 rockets.add(q["id"])
     events = [e for path in sorted((run / "rounds").glob("*.json")) for e in read_json(path)["events"]]
@@ -133,7 +141,9 @@ def count(run: Path, manifest: dict, side: str) -> dict:
            "clock_stopped": 0, "squads_lost": 0, "squads_lost_to": {}, "men_down": 0, "men_by": {}, "foe_men_down": 0,
            "stuck": 0, "falls_back": 0, "kills_by_squads": 0, "duck_s": 0.0, "pinned": 0,
            "foe_out": 0, "rockets": 0, "rocket_hits": 0, "rocket_through": 0, "rocket_tracks": 0, "by_rockets": 0,
-           "rocket_squads_lost": 0, "rocket_squads_lost_to": {}}
+           "rocket_squads_lost": 0, "rocket_squads_lost_to": {},
+           "pair_shots": 0, "pair_hits": 0, "pair_through": 0, "pair_hit": {}, "pair_lost": 0}
+    ended, broken = set(), set()                            # by the pair: put out; put out, or a part of it broken
     met = set()                                             # (machine, squad): struck by its rocket
     ducking, ducked, stopped, mg, out_already = {}, {}, None, {}, set()
     for e in events:
@@ -141,6 +151,21 @@ def count(run: Path, manifest: dict, side: str) -> dict:
         mine = isinstance(unit, str) and unit[0] == side
         how = "guns" if by in guns else "rockets" if by in rockets else "rifles" if by in squads else "unknown" if by is None else \
             "mg" if mg.get(by) == e["t"] else "he"
+        if kind == "shot":
+            row["pair_shots"] += unit in pair
+        elif kind == "hit" and by in pair:
+            row["pair_hits"] += 1
+            row["pair_through"] += e["result"] == "through"
+            what = ("car " if unit in cars else "gun " if unit in guns else "tank ") + (
+                e["result"] if e["result"] in ("track", "wheel", "barrel") else f"{e['face']} {e['result']}")
+            row["pair_hit"][what] = row["pair_hit"].get(what, 0) + 1
+        elif kind == "part" and by in pair and not mine and unit not in out_already \
+                and e["state"] == "out" and e["part"].startswith(STOPS):
+            broken.add(unit)
+        elif kind == "status" and e["status"] != FIGHTING and unit not in out_already:
+            row["pair_lost"] += unit in pair
+            if by in pair and not mine and unit not in squads:
+                ended.add(unit)
         if kind == "burst" and unit in tanks:
             mg[unit] = e["t"]
         elif kind == "shot" and unit in rockets:
@@ -201,6 +226,8 @@ def count(run: Path, manifest: dict, side: str) -> dict:
         row["duck_s"] += seconds
         row["guns_ducked"] += seconds >= 10
     row["duck_s"] = round(row["duck_s"], 1)
+    row.update(pair_out=len(ended), pair_stopped=len(ended | broken), pair_cars=len((ended | broken) & cars),
+               pair_tanks=len((ended | broken) & tanks - cars), pair_guns=len((ended | broken) & guns))
     return row
 
 
@@ -261,7 +288,39 @@ def compare(rows: list[dict], foes: list[str]) -> list[str]:
             for how, n in one.items():
                 total[how] = total.get(how, 0) + n
     out.append(f"combined's squads were lost to {lost}, those with rockets to {own}")
-    return out
+    return out + the_two(arms)
+
+
+def the_two(arms: dict) -> list[str]:
+    """What the two squads in the rocket squads' places did, whatever they carry: the enemy machines
+    they put out or stopped, and the test of the AT rifles (section 12 of the plan)."""
+    told = {arm: [r for r in held.values() if "pair_shots" in r] for arm, held in arms.items()}
+    out = [f"{'the two squads':14}{'n':>5}{'stopped':>16}{'cars':>6}{'tanks':>6}{'guns':>6}{'put out':>8}{'shots':>7}{'hits':>6}"
+           f"{'thru':>6}{'lost':>6}  what was hit, a battle"]
+    for arm in ("combined", "at_rifles", "rifles"):
+        these = told[arm]
+        if not these:
+            continue
+        mean = {key: sum(r[f"pair_{key}"] for r in these) / len(these)
+                for key in ("cars", "tanks", "guns", "out", "shots", "hits", "through", "lost")}
+        much, wide = spread([r["pair_stopped"] for r in these])
+        what: dict[str, int] = {}
+        for r in these:
+            for key, n in r["pair_hit"].items():
+                what[key] = what.get(key, 0) + n
+        out.append(f"{arm:14}{len(these):>5}{much:>8.2f} +- {wide:.2f}{mean['cars']:>6.2f}{mean['tanks']:>6.2f}{mean['guns']:>6.2f}"
+                   f"{mean['out']:>8.2f}{mean['shots']:>7.1f}{mean['hits']:>6.2f}{mean['through']:>6.2f}{mean['lost']:>6.2f}  "
+                   + ", ".join(f"{key} {n / len(these):.2f}" for key, n in sorted(what.items(), key=lambda kv: (-kv[1], kv[0]))))
+    one, other = arms["at_rifles"], arms["rifles"]
+    both = [key for key in one if key in other and "pair_shots" in one[key] and "pair_shots" in other[key]]
+    if both:
+        parts = []
+        for name, key, much in (("stopped", "pair_stopped", 1), ("cars", "pair_cars", 1), ("put out", "pair_out", 1),
+                                ("wins", "win", 100)):
+            mean, wide = spread([much * (one[k][key] - other[k][key]) for k in both])
+            parts.append(f"{name} {mean:+.2f} +- {wide:.2f}" if much == 1 else f"{name} {mean:+.1f} +- {wide:.1f} points")
+        out.append(f"at_rifles - rifles: {', '.join(parts)} ({len(both)} pairs)")
+    return out if len(out) > 1 else []
 
 
 def table(rows: list[dict]) -> str:

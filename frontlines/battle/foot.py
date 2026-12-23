@@ -108,7 +108,7 @@ def soft(world: World, uid: str) -> bool:
 
 
 def harms(world: World, squad: Squad, uid: str) -> bool:
-    """Whether this squad can do the unit any harm: with rockets, machines of every kind."""
+    """Whether this squad can do the unit any harm: with rockets or AT rifles, machines of every kind."""
     return soft(world, uid) or rockets.carries(world, squad)
 
 
@@ -339,7 +339,8 @@ class _Leader:
         self.rule, self.mind, self.arena = world.catalog["squads"], squad.mind, world.arena
         self.known, self.t = world.known[squad.side], world.t
         self.mid = squad.at()
-        self.gun = rockets.table(world, squad) if rockets.carries(world, squad) else None
+        self.arm = rockets.heavy(world, squad) if rockets.carries(world, squad) else None
+        self.gun = rockets.table(world, squad) if self.arm is not None else None
         self.shoots = False                                 # whether there is a shot worth stopping for
 
     def tell(self, type_: str, **keys) -> None:

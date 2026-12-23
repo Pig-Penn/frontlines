@@ -163,7 +163,7 @@ class Man:
     """One soldier. He stands on the ground: his height comes from the arena."""
     x: float
     y: float
-    gun: str                     # "rifle" | "mg" | "rocket": his entry in the catalog's ``small_arms``
+    gun: str                     # "rifle" | "mg" | "rocket" | "at_rifle": his entry in the catalog's ``small_arms``
     vx: float = 0.0
     vy: float = 0.0
     pose: str = "stand"          # one of POSES
@@ -211,7 +211,7 @@ class Squad:
 class Shell:
     id: int
     by: str                      # machine or squad id
-    ammo: str                    # "ap" | "he" | "rocket"
+    ammo: str                    # "ap" | "he" | "rocket" | "at_rifle"
     gun: str                     # gun id in the catalog, or as ``ammo`` for a weapon of men
     pos: list[float]
     vel: list[float]

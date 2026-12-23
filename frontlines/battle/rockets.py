@@ -1,17 +1,19 @@
-"""Heavy weapons of men: rocket launchers (docs/battle-contracts.md section 12.11).
+"""Heavy weapons of men: rocket launchers and AT rifles (docs/battle-contracts.md sections 12.11 and 12.12).
 
 ``think`` runs ten times a second, after the men have moved. Twice a second a squad picks
 the one machine its launchers are for; each gunner then kneels, aims, and fires a real shell
 into the physics. Which weapon a squad has follows from its men, and what the weapon does
-from its table in the catalog's ``small_arms``: nothing here is about rockets alone but
-``spots``.
+from its table in the catalog's ``small_arms``: a rocket gets through by its charge, an AT
+rifle by its speed (``damage.charged``). Only ``spots`` is about rockets alone, and only
+``aims`` about AT rifles, whose gunners choose what part of a machine to hit.
 
 A weapon belongs to a team of two men with the same ``Man.team``: the gunner is the one who
 has it in ``Man.gun``. ``foot`` keeps the other beside him. Notes, all plain JSON:
 
 - ``Squad.mind["tank"]``: the target: ``at``, ``since`` when it has been within reach, ``odds``
   that a round fired now hits it and gets through, ``on`` whether that is worth a shot from
-  where a gunner is now (``foot`` then has the squad stop and lie down);
+  where a gunner is now (``foot`` then has the squad stop and lie down); of AT rifles also ``part``,
+  the box to hit;
 - ``Squad.mind["shots"]``: whom each round in the air is meant for;
 - ``Squad.mind["flash"]``: when it last fired one;
 - ``Man.mind["reload"]``: seconds of work left until his weapon is loaded, gone when it is;
@@ -100,8 +102,26 @@ def loads(world: World, squad: Squad, man: Man) -> bool:
 
 
 def odds(world: World, at, target: Machine, kind: str = "rocket") -> float:
-    """Rough odds that a rocket from ``at`` that hits a machine gets through."""
-    return damage.chance_from(world, at, world.catalog["small_arms"][kind], target, kind)
+    """Rough odds that a round from ``at`` that hits a machine gets through; of an AT rifle, that
+    one does harm to the part it is best aimed at."""
+    gun = world.catalog["small_arms"][kind]
+    if damage.charged(gun, kind):
+        return damage.chance_from(world, at, gun, target, kind)
+    return max((much for _, _, much in aims(world, at, target, kind)), default=0.0)
+
+
+def aims(world: World, at, target: Machine, kind: str) -> list[tuple[str, bool, float]]:
+    """What a bullet from ``at`` may be aimed at: the box, whether it is a track or wheel, and
+    the odds that a hit there gets through or breaks it. Of the running gear only what is
+    nearest, and only while the machine can drive."""
+    gun, spec = world.catalog["small_arms"][kind], world.spec(target)
+    out = [(box, False, damage.chance_from(world, at, gun, target, kind, (box,))) for box in ("hull", "turret")
+           if not (box == "hull" and spec.fixed or box == "turret" and target.turret_off)]
+    if damage.can_move(target):
+        gear = [(length2(centre[0] - at[0], centre[1] - at[1]), name) for name, centre, _, _
+                in physics.boxes(world, target) if target.parts.get(name) != "out" and name.startswith(("track_", "wheel_"))]
+        out.append((min(gear)[1], True, damage.break_odds(world.catalog, spec, gun, False)))
+    return out
 
 
 def shoots(world: World, squad: Squad) -> bool:
@@ -266,17 +286,19 @@ class _Gunners:
             if m.status != FIGHTING or min(length2(m.pos[0] - man.x, m.pos[1] - man.y) for man in gunners) > gun["reach"]:
                 continue
             at = [x, y, world.arena.height(x, y) + 1.0]
-            worth = odds(world, at, m, self.kind) * self.hits(gunners[0], m, far)
-            ranked = worth * (1.5 if old is not None and old["at"] == uid else 1.0)
-            found.append((worth < gun["fair"], uid != wanted, world.spec(m).fixed, -ranked, uid, worth, far))
+            for worth, last, share, part in self.ways(gunners[0], m, at, far):
+                ranked = worth * share * (1.5 if old is not None and old["at"] == uid else 1.0)
+                found.append((worth < gun["fair"], uid != wanted, last, -ranked, uid, worth, far, part))
         found.sort()
         best = None
-        for bare, _, _, _, uid, worth, far in found[:3]:
+        for bare, _, _, _, uid, worth, far, part in found[:3 if damage.charged(gun, self.kind) else 9]:
             m = world.machines[uid]
-            lines = [t >= man.mind.get("shut", NEVER) and self.sees(man, m) for man in gunners]
+            lines = [t >= man.mind.get("shut", NEVER) and self.sees(man, m, part) for man in gunners]
             since = old["since"] if old is not None and old["at"] == uid else t
             if best is None or any(lines):
                 best = {"at": uid, "since": since, "odds": worth, "on": False}, lines
+                if part is not None:
+                    best[0]["part"] = part
             if any(lines):
                 best[0]["on"] = not bare and not squad.pinned and worth >= self.enough(m, far, since)
                 break
@@ -287,6 +309,16 @@ class _Gunners:
         for man, line in zip(gunners, best[1]):
             man.mind["line"] = line
 
+    def ways(self, man: Man, m: Machine, at: list, far: float) -> list[tuple[float, int, float, str | None]]:
+        """How a machine may be fired at: the odds that a round does harm, how late this comes in the
+        order of targets, what the harm is worth, and for an AT rifle the box to aim at. Those put
+        cars first, then plates that they get through, guns, and the tracks of other tanks."""
+        spec = self.world.spec(m)
+        if damage.charged(self.gun, self.kind):
+            return [(odds(self.world, at, m, self.kind) * self.hits(man, m, far), int(spec.fixed), 1.0, None)]
+        return [(much * self.hits(man, m, far, part), 0 if spec.wheels else 2 if spec.fixed else 3 if gear else 1,
+                 0.5 if gear else 1.0, part) for part, gear, much in aims(self.world, at, m, self.kind)]
+
     def enough(self, m: Machine, far: float, since: float) -> float:
         """The odds for which a shot is worth being seen: good ones, or fair ones when it gets no
         better: the target drives away, just stands there, or has found them."""
@@ -295,8 +327,8 @@ class _Gunners:
         found = self.t - squad.hit_at < self.world.catalog["crew"]["return_s"] or far < foot.shown(self.world, squad)
         return self.gun["fair" if found or away > 0.5 or self.t - since > self.gun["wait_s"] else "good"]
 
-    def hits(self, man: Man, m: Machine, far: float) -> float:
-        """Roughly how likely a round is to hit, as the gunner knows it."""
+    def hits(self, man: Man, m: Machine, far: float, part: str | None = None) -> float:
+        """Roughly how likely a round is to hit, as the gunner knows it: the machine, or one box of it."""
         gun, spec = self.gun, self.world.spec(m)
         dx, dy = (m.pos[0] - man.x) / max(far, 0.1), (m.pos[1] - man.y) / max(far, 0.1)
         f = axes(m.rot)[0]
@@ -305,6 +337,10 @@ class _Gunners:
         wide, tall = width * along + length * sqrt(1 - along * along), height + spec.turret_half[2]
         if spec.fixed:
             wide, tall = spec.turret_half[1], spec.turret_half[2]
+        if part is not None:
+            _, _, frame, half = next(box for box in physics.boxes(self.world, m) if box[0] == part)
+            wide, tall = abs(frame[0][0] * dy - frame[0][1] * dx) * half[0] + abs(frame[1][0] * dy - frame[1][1] * dx) * half[1], \
+                half[2]
         time = far / gun["velocity"]
         sure = 1.0
         for _ in range(min(6, man.mind.get("errors", {}).get(m.id, {}).get("misses", 0))):
@@ -320,8 +356,11 @@ class _Gunners:
         eyes = self.world.catalog["squads"]["sight"]["eyes"]
         return [man.x, man.y, self.world.arena.height(man.x, man.y) + eyes["kneel"]]
 
-    def marks(self, m: Machine) -> list[list[float]]:
-        """What to aim at: the middle of what shows, or its turret when only that does."""
+    def marks(self, m: Machine, part: str | None = None) -> list[list[float]]:
+        """What to aim at: the middle of what shows, or its turret when only that does. An AT
+        rifle has its point of aim."""
+        if part is not None:
+            return [centre for name, centre, _, _ in physics.boxes(self.world, m) if name == part]
         spec, frame = self.world.spec(m), axes(m.rot)
         top = add(m.pos, to_world(frame, spec.turret_at))
         if spec.fixed:
@@ -329,11 +368,11 @@ class _Gunners:
         hull = add(m.pos, scale(frame[2], spec.hull["hull_up"]))
         return [hull] if m.turret_off else [scale(add(hull, top), 0.5), top]
 
-    def sees(self, man: Man, m: Machine) -> bool:
+    def sees(self, man: Man, m: Machine, part: str | None = None) -> bool:
         """Whether he has a free line to it from here, if he kneels, and it is within reach."""
         eye = self.eye(man)
         return length2(m.pos[0] - man.x, m.pos[1] - man.y) <= self.gun["reach"] \
-            and any(sight.clear_line(self.world, eye, mark, (m.id,)) for mark in self.marks(m))
+            and any(sight.clear_line(self.world, eye, mark, (m.id,)) for mark in self.marks(m, part))
 
     # -- aiming and firing
 
@@ -351,22 +390,23 @@ class _Gunners:
         if lays["s"] < self.gun["aim_s"] - 1e-9 or "reload" in man.mind or self.squad.rockets <= 0:
             return
         m = self.world.machines[note["at"]]
-        shot = self.free(man, m)
+        shot = self.free(man, m, note.get("part"))
         if shot is None:
             man.mind.update(line=False, shut=self.t + self.world.catalog["crew"]["blocked_s"])
             man.mind.pop("lays")
             return
         self.fire(i, man, m, shot)
 
-    def free(self, man: Man, m: Machine) -> list | None:
+    def free(self, man: Man, m: Machine, part: str | None = None) -> list | None:
         """The part of a target that a round reaches which flies as it should, a little low even:
-        past the ground, houses, wrecks and the own side. None if there is none."""
+        past the ground, houses, wrecks and the own side. None if there is none. Another enemy in
+        the way of a rocket will do as well, but not of a bullet with its own point of aim."""
         world, gun, start = self.world, self.gun, self.eye(man)
         reach = gun["he"]["blast"] * world.catalog["small_arms"]["burst"]["reach"] if "he" in gun else 0.0
-        if not self.sees(man, m) or any(length2(own.x - m.pos[0], own.y - m.pos[1]) < reach
-                                        for squad in world.squads_of(self.squad.side) for own in squad.up()):
+        if not self.sees(man, m, part) or any(length2(own.x - m.pos[0], own.y - m.pos[1]) < reach
+                                              for squad in world.squads_of(self.squad.side) for own in squad.up()):
             return None
-        for mark in self.marks(m):
+        for mark in self.marks(m, part):
             if not sight.clear_line(world, start, mark, (m.id,)):
                 continue
             mouth, _, time, _ = solve(world, self.kind, start, mark, m.vel)
@@ -386,6 +426,8 @@ class _Gunners:
                     break
                 before = here
             foe = world.machines.get(met[2]) if met is not None and met[1] == "machine" else None
+            if met is not None and part is not None:        # not the plate he has chosen
+                continue
             if met is None or (foe is not None and foe.side != self.squad.side and foe.status == FIGHTING):
                 return mark
         return None

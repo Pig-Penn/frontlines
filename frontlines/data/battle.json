@@ -197,7 +197,9 @@
       "rifles": {"name": "Rifle squad (8 men, one light machine gun)", "cost": 55,
         "men": ["rifle", "mg", "rifle", "rifle", "rifle", "rifle", "rifle", "rifle"]},
       "rockets": {"name": "Rocket squad (6 men, two rocket launchers)", "cost": 65,
-        "men": ["rifle", "rocket", "rifle", "rocket", "rifle", "rifle"], "teams": [[1, 2], [3, 4]]}
+        "men": ["rifle", "rocket", "rifle", "rocket", "rifle", "rifle"], "teams": [[1, 2], [3, 4]]},
+      "at_rifles": {"name": "AT rifle squad (8 men, two anti-tank rifles)", "cost": 60,
+        "men": ["rifle", "at_rifle", "rifle", "at_rifle", "rifle", "rifle", "rifle", "rifle"], "teams": [[1, 2], [3, 4]]}
     },
     "move": {"walk": 1.5, "jog": 2.5, "run": 4.2, "crawl": 0.6, "hurt": 0.6, "apart": 4.0,
       "route": {"steep": 0.8, "slope": 1.5, "lean": 0.5, "wood": 1.0, "open": 1.7,
@@ -227,6 +229,9 @@
       "aim_s": 2.5, "reload": 8.0, "reach": 110.0, "near": 55.0, "far": 90.0, "wait_s": 8.0,
       "range_error": 0.08, "lead_error": 0.45, "carries": 8,
       "good": 0.35, "fair": 0.12, "flash": 3.0, "flash_s": 3.0, "he": {"pen": 8, "blast": 3.0, "velocity": 100}},
+    "at_rifle": {"calibre": 14.5, "shell": 0.064, "velocity": 1000, "drag": 0.0008, "pen": 34, "length": 1.5, "spread": 0.003,
+      "aim_s": 2.0, "reload": 5.0, "reach": 300.0, "near": 100.0, "far": 200.0, "wait_s": 4.0,
+      "range_error": 0.1, "lead_error": 0.4, "carries": 40, "good": 0.3, "fair": 0.12, "behind": 0.3, "tracks": 0.4},
     "harm": {"each": 0.0085, "down": 0.5, "close": 0.4, "hurt": 0.5, "pinned": 0.35, "crew": 0.65, "walls": 0.3,
       "pose": {"stand": 1.0, "run": 1.0, "kneel": 0.5, "lie": 0.33}, "fright": 0.04, "least": 0.3, "past": 0.25, "loss": 0.15},
     "worth": {"gun": 3.0, "open": 1.5, "squad": 1.5, "front": 0.8},

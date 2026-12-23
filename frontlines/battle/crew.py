@@ -782,17 +782,24 @@ class _Crew:
         self.drive(goal)
 
     def battered(self) -> bool:
-        """Whether it has been hit again and again lately and has nobody to shoot at."""
+        """Whether it has been hit again and again lately and has nobody to shoot at. A closed tank
+        does not count what AT rifles do to it."""
         m, rule = self.m, self.rule
         if self.t - m.hit_at > rule["bear_s"]:
             m.mind.pop("struck", None)
             return False
         struck = m.mind.setdefault("struck", [])
-        if not struck or struck[-1] != m.hit_at:
+        if (not struck or struck[-1] != m.hit_at) and not self.only_bullets():
             struck.append(m.hit_at)
-        while self.t - struck[0] > rule["bear_s"]:
+        while struck and self.t - struck[0] > rule["bear_s"]:
             struck.pop(0)
         return len(struck) >= rule["bear"] and m.mind.get("aim") is None and m.hit_from is not None
+
+    def only_bullets(self) -> bool:
+        """Whether it is a tank with a roof, and an AT rifle squad hit it last."""
+        by = self.world.squads.get(self.m.hit_by)
+        return by is not None and not self.car and not self.spec.turret["open"] \
+            and "at_rifle" in self.world.squad_specs[by.spec].kind["men"]
 
     def shelter(self) -> list[float]:
         """The nearest spot out of sight from where the last shell came, else straight
