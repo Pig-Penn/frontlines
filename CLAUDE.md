@@ -129,7 +129,8 @@ viewer/                browser viewer: plain ES modules, no build step, no packa
                        weather.js (dirt, wear, soot and rust), wrecks.js (what a lost machine looks like), field.js,
                        effects.js, camera.js, panels.js, main.js;
                        drawn but not in the game yet: vehicles.js (the list, and their sizes in SIZES), coachwork.js (shared parts),
-                       trucks.js (utility truck and car), tractor.js (prime mover), destroyer.js, towed.js (a field gun on tow)
+                       trucks.js (utility truck and car), hauler.js (heavy truck), tractor.js (prime mover), destroyer.js, assault.js,
+                       tankettes.js, infantrygun.js, teams.js (mortar and machine gun teams), towed.js (a field gun on tow)
   vendor/              three.js 0.170.0, unmodified, with its licence
 tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py;
                        battle_*_check.mjs are run by test_battle_viewer.py, which skips them without Node
