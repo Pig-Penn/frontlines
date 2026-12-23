@@ -115,7 +115,7 @@ side sees, and H shows the whole field.
 | `scripted:combined` | Tanks and squads of infantry together |
 
 Local models and Claude can command too, with the specs in the table above.
-They do not know infantry yet.
+They build and order infantry too.
 
 ## Documents
 

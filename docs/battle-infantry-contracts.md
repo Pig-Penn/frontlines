@@ -184,7 +184,7 @@ Only in battles with a squad:
 
 ```python
 # parts.py
-def without_squads(catalog) -> dict: ...            # the catalog as a model is given it (12.1)
+def without_squads(catalog) -> dict: ...            # the same parts and no infantry (12.1)
 def make_squad(catalog, design) -> tuple[SquadSpec | None, list[dict]]: ...
 
 # foot.py: deciding and moving
