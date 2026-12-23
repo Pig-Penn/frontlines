@@ -3,6 +3,8 @@ name: tests
 on:
   push:
     branches: [main]
+    # No test reads the docs, so a push that changes nothing else needs no run.
+    paths-ignore: ['**.md']
   pull_request:
   workflow_dispatch:
 
@@ -28,11 +30,12 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      # The engine has no dependencies. The tests need pytest, and the Claude
+      # The engine has no dependencies. The tests need pytest (xdist runs them
+      # on every core), and the Claude
       # leader's tests need the anthropic SDK (they run against a fake server,
       # so no API key is used).
       - name: Install test dependencies
-        run: python -m pip install "pytest>=8" "anthropic>=2"
+        run: python -m pip install "pytest>=8" "pytest-xdist>=3.6" "anthropic>=2"
 
       - name: Run the tests
-        run: python -m pytest -q
+        run: python -m pytest -q -n auto

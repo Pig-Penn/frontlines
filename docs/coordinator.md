@@ -41,6 +41,28 @@ polish.
   findings in the design doc and a handoff in its plan; the next session
   starts from those, not from the old conversation.
 
+## The lighter process (owner, 2026-12-22)
+
+Testing had grown past what a sandbox needs: 480 battles for each of six forces, and
+AI commanders and the owner saw a new unit last. Since then:
+
+- **A look before the numbers.** As soon as a new unit works, before it is tuned, make one good run for the owner to
+  watch, and let AI models try it in a handful of battles. The owner's impression counts as much as the numbers.
+- **100 to 150 battles an arm**, on seeds not used for tuning, with the arms and the pass rule fixed first. That is good
+  to about 10 points: it finds what is broken, not small differences in balance.
+- **At most two rounds of tuning.** Then it ships with its known flaws written down, or the owner is asked.
+- **What stays:** a fresh review of every stage, determinism, and the check that old battles are unchanged.
+- **Tell the owner results, problems and decisions**, not every step.
+
+## Copies for subagents that write code
+
+- Pass `isolation: "worktree"` on the Agent tool. The copy lies in `.claude/worktrees/` (git-ignored).
+- It starts from the remote's `main` and holds tracked files only. Commit and push what the subagent needs first.
+- The subagent commits on its own branch in the copy and never pushes. The session that sent it reads the diff, takes it
+  over into `main` and runs the tests there. A copy with changes in it stays until it is cleaned up.
+- Two subagents still never work on the same files at the same time: copies hide that clash until the end.
+- Subagents that only read, review or play battles need no copy, if nobody is changing the files they use.
+
 ## Model and effort for subagents
 
 Set both on every delegation. After a failed attempt, step up one tier, then

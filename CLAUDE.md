@@ -32,7 +32,8 @@ repository at `C:\Users\pigpe\.venvs\frontlines\Scripts\python.exe`.
 empty (a session older than that file), write the path out instead.
 
 ```powershell
-& $env:FRONTLINES_PY -m pytest -q                        # whole suite, about a minute
+& $env:FRONTLINES_PY -m pytest -q -n 6                   # whole suite on six cores, about 4 minutes
+& $env:FRONTLINES_PY -m pytest -q -n 6 -k battle         # battle mode only
 & $env:FRONTLINES_PY -m pytest -q tests/test_combat.py   # one file
 
 # A free, deterministic game between scripted leaders
@@ -78,6 +79,8 @@ empty (a session older than that file), write the path out instead.
   with no `cd` in front. A command naming a `claude:` leader is set to prompt
   the owner. That prompt is a backstop: the cost rule below applies whether
   or not it appears.
+- `-n` comes from `pytest-xdist`. Leave it out for a single file. While working, run the
+  tests of what you change; run the whole suite before a commit that touches code.
 - The live Ollama test runs only when `FRONTLINES_OLLAMA_LIVE=1` is set.
 - `.claude/launch.json` defines the viewer as the `viewer` preview server.
 - Runs are written to `runs/`, which git ignores. For a throwaway run, pass
@@ -192,6 +195,9 @@ runs/                  game output, one directory per run (git-ignored)
   coordinator and its subagents. Change only the files your task owns, stage
   files by explicit path (never `git add -A` or `git add .`), and leave
   uncommitted files outside your task alone.
+- **A subagent that writes code gets its own copy** (`isolation: "worktree"` on the Agent
+  tool), so tests never run on files somebody else is changing. How that works is in
+  `docs/coordinator.md`.
 - **Commit without asking.** The owner does not want any session to wait for
   permission to commit. When a piece of work is finished and the tests pass,
   commit it on `main` yourself; never end a turn by asking whether to commit.
@@ -204,7 +210,7 @@ runs/                  game output, one directory per run (git-ignored)
   force-push, and never push any other ref.
 - CI (`.github/workflows/tests.yml`) runs the suite on Windows and Linux with
   Python 3.11 and 3.15. Check it with `gh run list --limit 3`. A red run is a
-  failing test: report it and fix it.
+  failing test: report it and fix it. A push that changes only `.md` files starts no run.
 - The repository is public. Never commit a secret, an API key or the owner's
   email address. Commits use the GitHub no-reply address in this repository's
   git config; do not change it.
