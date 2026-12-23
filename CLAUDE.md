@@ -57,7 +57,7 @@ empty (a session older than that file), write the path out instead.
 & $env:FRONTLINES_PY -m frontlines run --seed 42 --a ollama:qwen3.5:9b --b ollama:qwen3.5:9b --turns 15
 
 # A free battle between scripted commanders (hunter, ambusher, steady, raider, who
-# brings cars, and combined, who brings rifle squads; --round-seconds 5 to 60, default 30, is the time between orders; --rounds N ends it early)
+# brings cars, and combined, who brings rifle and rocket squads; --round-seconds 5 to 60, default 30, is the time between orders; --rounds N ends it early)
 & $env:FRONTLINES_PY -m frontlines battle --seed 42 --a scripted:hunter --b scripted:ambusher
 
 # A free battle between local models, a few minutes long (Ollama must be running;
@@ -112,7 +112,7 @@ frontlines/            Python package, run as `python -m frontlines`
   battle/              battle mode, a separate game (docs/battle-contracts.md): maths.py (exact arithmetic),
                        model.py, parts.py (designs), arena.py, physics.py (tracks and wheels), damage.py, sight.py, route.py,
                        foot.py (squads: moving, cover, nerves), smallarms.py (rifles, machine guns, bursts on men),
-                       rockets.py (rocket launchers and the two men at each), stalk.py (how such a squad goes for a tank),
+                       rockets.py (rocket launchers, AT rifles and the two men at each), stalk.py (how such a squad goes for a tank),
                        crew.py (drivers and gunners), orders.py, sim.py (rounds, and what a side knows),
                        commanders.py (scripted), briefing.py (what a model is told), ai.py (asks it), runner.py
   runner.py            creates a run and plays it turn by turn

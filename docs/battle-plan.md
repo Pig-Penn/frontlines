@@ -4,9 +4,9 @@ Status: **approved** by the owner on 2026-12-21, with all ten defaults. Stages
 A, B and C are built and reviewed. Cars and wheels (the owner's choice) are
 built, reviewed and measured in both stages (2026-12-22): the engine, the finished look and
 the AI commanders' part ([battle-cars-plan.md](battle-cars-plan.md), findings in sections 6
-and 8). Infantry is being added, by the owner's choice: stage 1 of 3, rifle
-squads in the engine, is built, reviewed and passed its test (2026-12-22;
-[battle-infantry-plan.md](battle-infantry-plan.md), section 10); rockets and the finished look are next. The
+and 8). Infantry is being added, by the owner's choice: stages 1 and 2 of 3, rifle,
+rocket and AT rifle squads with their finished look, are built (2026-12-23;
+[battle-infantry-plan.md](battle-infantry-plan.md), sections 10, 13 and 14); AI commanders come next. The
 owner's wish: commanders build individual modelled
 machines, order them around, and the machines fight and take realistic damage,
 with good physics.

@@ -1,18 +1,16 @@
 # Where Frontlines stands
 
-Last updated 2026-12-22. Keep this to one page. A finished stage changes a few lines here;
+Last updated 2026-12-23. Keep this to one page. A finished stage changes a few lines here;
 its details stay in its own plan. Older history: [findings.md](findings.md).
 
 ## Now
 
-- **Battle mode, infantry, stage 2 of 3** ([battle-infantry-plan.md](battle-infantry-plan.md), sections 11 and 12).
-  Rocket squads, their teams of two, how crews treat them and the finished look are built. Being
-  finished: rocket squads that wait for ever, and the `combined` commander's plan. Then a battle for the owner to watch,
-  the rocket test, and the AT rifle squad with its small test.
+- **Battle mode, infantry, stage 3 of 3:** AI commanders build and order squads. Stage 2 is done
+  ([battle-infantry-plan.md](battle-infantry-plan.md), sections 13 and 14).
 
 ## Next
 
-1. Stage 3 of infantry: AI commanders build and order squads.
+1. Squads for the other four scripted commanders (the owner's decision, 2026-12-22; notes in section 13 of the infantry plan).
 2. After infantry, later: planes and larger battles. Not planned yet.
 
 ## What works
@@ -21,7 +19,7 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 |---|---|
 | **War game** | All seven phases, geography and the navy are built (2026-12-15). Scripted, local and Claude leaders. |
 | **War viewer (2D)** | Map, truth against belief, documents, staff. |
-| **Battle engine** | Tanks, fixed guns and cars; rifle squads (stage 1 passed its test, 2026-12-22). |
+| **Battle engine** | Tanks, fixed guns and cars; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
 | **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars and men. |
 | **AI battle commanders** | Local models and Claude build and order tanks, guns and cars. They do not know infantry yet. |
 | **Claude without an API key** | `claude-code:` plays on the owner's Claude plan, in wars (with `--no-memory`) and battles. |
@@ -30,10 +28,11 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 
 **Battle mode**
 
-- `ambusher` wins only 5% against `combined`: nothing guards its guns against squads.
+- `combined`, the only scripted commander with infantry, wins 91% against the other four (the aim is at most 65%). They get squads next.
 - A squad caught in the open within 200 m of a turret machine gun is lost in about half a minute.
 - Attacking a standing tank without cover near it costs far more rocket squads than tanks.
-- Too many battles with rocket squads end by the time limit (6.8% on 2026-12-22; the aim is 5%). Being fixed.
+- Crews are still a little too timid towards rockets; 6% of the rocket test's battles ended by time (the aim is 5%).
+- AT rifles break about one track a battle on heavy tanks, more than was meant.
 - AI commanders nearly always plan "attack the hill" and seldom flank. Cars did not make them win more.
 - Some weak bursts pass a fixed gun's shield. Mending it would change every old battle, so it was left.
 

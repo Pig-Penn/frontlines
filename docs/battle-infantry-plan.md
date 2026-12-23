@@ -2,7 +2,8 @@
 
 Status: **approved** (owner, 2026-12-22), with all ten defaults of section 1; the owner left
 the details to the coordinator. **Stage 1 (rifle squads in the engine) is built and passed its test**
-(2026-12-22; findings and the handoff to stage 2 in section 10). Stage 2 is under way (its test: section 11).
+(2026-12-22; findings and the handoff to stage 2 in section 10). **Stage 2 (rockets, AT rifles, the finished look) is built** (2026-12-23): the rocket test met one
+of its two conditions and the owner accepted that (section 13); the AT rifles passed theirs (section 14, with the handoff).
 
 The next addition after cars ([battle-cars-plan.md](battle-cars-plan.md)), chosen by the
 owner. Formats and rules go into [battle-contracts.md](battle-contracts.md) before any
@@ -605,3 +606,61 @@ the other four scripted commanders get infantry too, in a step of its own.
 - **What helps the squads of `combined`:** starting 130 m ahead, lying in ambush on both sides of the hill, going only for tanks that stand; see `_rockets` and `_ambushes` in
   `commanders.py`. Its tanks matter as much: the same tanks without any squads win 71%.
 - **Measure** with `arms.py balance`: 300 battles gave +-5 to 9 points. The limit is 60 to 65% for the best.
+
+## 14. The AT rifle squad, and the end of stage 2 (2026-12-23)
+
+### Its small test: passed
+
+Section 12's test, played once, on frozen rules (the commit "the AT rifle squad, frozen for its small test"), after two rounds of tuning: 120 battles an arm against `raider`, seeds 35001
+to 35060. "Stopped" counts a machine that the two squads put out, or whose track, wheel, engine, ring or gun they broke.
+
+1. **The two squads stop more machines than rifles would: met.** +2.05 ± 0.19 a battle; put out for good +1.22 ± 0.18.
+2. **`at_rifles` does not win less often than `rifles`: met.** +6.7 ± 12.9 points: not worse is shown, better is not.
+
+| Against `raider` | Wins | Stopped a battle | Cars / tanks | Put out | Squads lost, of the two |
+|---|---|---|---|---|---|
+| `at_rifles` | 58.3% | 2.15 ± 0.18 | 1.53 / 0.62 | 1.32 | 0.80 |
+| `combined` (rockets) | 80.0% | 0.94 ± 0.18 | 0.32 / 0.62 | 0.57 | 0.64 |
+| `rifles` | 51.7% | 0.10 ± 0.05 | 0.10 / 0 | 0.10 | 1.07 |
+
+| Against `hunter` (decides nothing) | Wins | Stopped a battle | Put out |
+|---|---|---|---|
+| `at_rifles` | 52.5% | 1.00 ± 0.15 | 0.43 |
+| `combined` (rockets) | 80.0% | 0.90 ± 0.15 | 0.46 |
+| `rifles` | 45.0% | 0 | 0 |
+
+So the squad stays, at 60 points. It is the best there is against cars, but rockets win more battles in the same places, by 21.7 ± 11.6 points against `raider` too:
+`combined` keeps two rifle and two rocket squads. Tuning seeds had promised 73% wins; as with the rockets, the test gave less.
+
+**More than was meant:** against `hunter`, where it should do little, it still stops one tank a battle, nearly always by a broken track. `small_arms.at_rifle.tracks` is the number to lower.
+
+### What differs from the plan
+
+- The rocket test was played with 150 battles an arm, not 480, and the AT rifles' with 120, not 240 (the owner's lighter process).
+- Rocket squads wait in ambush and go only for tanks that stand; the plan had them go to the woods beside the hill.
+- A squad has teams of two at each heavy weapon, and a third kind of squad exists (the owner's wishes).
+- Crews keep 85 m from known rockets, less than a rocket reaches (110 m): crews that kept 120 m let the time run out.
+- The tanks of `combined` wait 90 m behind the hill, not 150.
+
+### Known weak spots
+
+- **`combined` wins 91% against the other four** (section 13). They get squads in a step of their own.
+- Crews are probably still a little too timid towards rockets, and 6% of the rocket test's battles ended by time (1.3% over all pairs of commanders).
+- An attack of rockets on a standing tank without cover near it costs far more squads than tanks. Attacks on driving tanks were not measured.
+- A rocket squad may stay pinned for minutes under occasional fire.
+- A gunner with an AT rifle looks at cars first, even far ones, and may let a better shot at a near tank wait for up to 4 s.
+- A crew firing at a place where a beaten squad lies goes quiet in the viewer: such fire makes no `burst` event.
+- In the viewer, the symbols of squads that stand together overlap, and woods hide men at middle distance. The loader's pose while a rocket is loaded was not looked at.
+- The AT rifle code was read by the coordinator of the stage, but had no fresh reviewer as the rockets had.
+
+### Handoff
+
+- **Stage 3** (AI commanders) has begun; its plan is a file of its own. What its briefing can use: rockets are good from 55 to 90 m at a side, reach 110 m and
+  stop at thick fronts; waiting beside the way to the hill works, chasing does not; `attack` only on a tank with cover near it, best while another machine
+  keeps it busy; AT rifles are for cars, from up to 300 m; turret machine guns are what kills squads (95% and more).
+- **Squads for the other four commanders:** see the end of section 13.
+- To repeat a test: `arms.py play OUT.jsonl --seeds 33001-33025` for the rockets, and `--seeds 35001-35060 --foe raider --arms combined,at_rifles,rifles`.
+  All these seeds are used up. 34001 to 34080 are free.
+
+**To watch** (runs are not in git): `runs/battle-rockets-against-tanks` (seed 20806, `combined` against `steady`, played on commit `ddd6e5d`; later rules play it differently): from 3:28 to the end at 4:21 one rocket squad
+puts out the last two tanks. `runs/battle-at-rifles-against-cars` (seed 20062, arm `at_rifles` against `raider`, 3:12): from 0:22 to 0:35 squad a6 blows up one car and empties another.
