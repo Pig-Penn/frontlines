@@ -78,3 +78,26 @@ The paired difference is -7.3 points, 95% range +-11.3 by pair. Taken by seed it
 - Rifle squads are sent at a place more often than at a gun.
 - **Cars go with losing, in both arms:** forces with cars won 21 of 103, forces without 48 of 89. This is not about infantry and the models chose here too, but it is the largest difference in
   the whole measurement.
+
+## 5. The second and last change to the text, and its measurement, fixed before it is played (2026-12-23)
+
+AT rifle squads joined the catalog between the two measurements (commit `bd6acbc`), so models are offered three kinds now.
+
+**What changed in the text,** from section 4, from a fresh review, and from two looks on old seeds (5901 to 5903, 48 battles, deciding nothing):
+
+- Squads on hold more than 150 m from the hill's edge and from every known enemy are named, and sent to the hill. More than half of all holding squads in the measurement did that.
+- Known fixed guns are named, with the rifle squads that should attack one of them together. The rules say to send rifles forward from the first round.
+- Over the budget with no squad left: the dearest force that fits is told, and following that advice always counts for more than the first try. It is no longer asked
+  when some of the squads got through; the old advice could cost a tank for one squad.
+- Lines for AT rifles, and that rifles and rockets come first. In the first look the small models bought AT rifles nearly every time and hardly any rifles or rockets, although the
+  tests show that rockets win more (80% against 52% and 58%, section 14 of the infantry plan).
+- Corrected to what the engine does: no squad is sent to a hill it cannot reach in time; cover near a tank is told to a side with rockets only; when a battle ends as a stalemate.
+- A tank and a rifle squad may share an order at a gun.
+
+**The measurement:** as in section 2, with the same four criteria and numbers, both arms on this commit, played from a clone, on **seeds 5101 to 5108** for `gemma4:e4b` and 5101 to 5104 for the
+other two: 96 battles an arm. Infantry on offer now means all three kinds.
+
+- **More battles for criterion 3,** which rested on 9 forces: afterwards `gemma4:e4b` and `nemotron-3.5-bolt:e4b` play `ambusher` with infantry on offer, from both sides, on seeds 5109, 5110 and so on, a whole
+  seed at a time, until at least 25 forces with rifle squads have met `ambusher` in all, or seed 5120 is played. Only the number of such forces decides when to stop, never what they
+  did. These battles count for the second half of criterion 2 and for criterion 3, and for nothing else.
+- **This is the last round.** Whatever it shows, the text ships, with its flaws written down.

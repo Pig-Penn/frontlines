@@ -694,9 +694,10 @@ is particular to a side or a round is in the second text.
   `squads` gives the texts and schemas of commit `f575a51` word for word; a test holds their fingerprint.
 - **Squads in the orders text** have lines of their own: men left and wounded, shots left against machines, pinned or not, on
   the move or in place, the nearest known enemy and, for a squad that can only hurt men and gun crews, the nearest of those. Known enemy squads
-  have their kind and how many men were last seen. With own squads in the fight, a standing enemy machine is told with the way from
-  it to the nearest wood or house if that is within 80 m, and that there is no cover if not. When a squad stops the hill's clock the text says so; when the enemy's
-  clock runs, it names the own squad that is soonest on the hill.
+  have their kind and how many men were last seen. A side with rockets left is told of each standing enemy tank or car how far it is from there to the nearest wood
+  or house, or that there is none within 80 m. When a squad stops the hill's clock the text says so; when the enemy's
+  clock runs, it names the own squad that is soonest on the hill, if it can be there in time. Below the squads two lines may stand: the fixed guns that are
+  known, with the rifle squads that should attack one, and the squads that hold far (`IDLE_M`) from the hill and from every known enemy.
 - **Orders text**, from the `View` alone: time and rounds played and left; the
   hill; own machines with place, condition, ammunition, standing order and
   distance to the nearest enemy; known enemies, in sight or last seen; what
@@ -713,16 +714,16 @@ is particular to a side or a round is in the second text.
   must have a `to` and cannot have a `target`, and a fixed gun is only offered `hold` and
   `attack` with a target. A squad's design is a form of its own in both build schemas: `name`, `hull` and `weapon`, nothing else. Squads take every kind of
   order, but one that has only rifles left to fire (`light`) is only offered squads and fixed guns as targets (`soft`): it can do nothing to a
-  closed machine. The check lets such an order pass, since some turrets are open.
+  closed machine. Tanks and such squads may share an order at a soft target. The check lets such an order pass, since some turrets are open.
   `claude` gets the plain ones without the length and number limits, which its API
   refuses. The checks of sections 3 and 7 apply to all.
 - **Build:** at most three calls. It is asked again when machines had no usable
   design (a moved start place, a design listed twice or a last machine there was no
   money left for is not worth a call), when the reply
   was broken, or when more than `UNSPENT` of the budget is left and there is room
-  for another machine. It is also asked again when squads it asked for were dropped because the list was too dear or too long; it is then told what
-  the list came to and counts that would fit. The try that puts the most cost on the field counts, the
-  later one if equal; one that lost squads so counts 300 points less. With none, the default force plays.
+  for another machine. It is also asked again when it asked for squads and got none, because the list was too dear or too long; it is then told what
+  the list came to and the dearest force that would fit, with no more of any design than it wanted and at least one of each (if that cannot be, without one of the tanks). The try that puts the most cost on the field counts, the
+  later one if equal; one that lost all its squads so counts less than the force it was offered instead. With none, the default force plays.
 - **Orders:** one call a round. What was rejected is told in the next briefing, with the
   reason; a bad `face` does not cost the order. The same order again changes
   nothing (`crew.new_order`), so a machine that stopped short is told it needs another.

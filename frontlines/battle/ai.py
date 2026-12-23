@@ -21,7 +21,6 @@ from .parts import check_force
 log = logging.getLogger(__name__)
 
 BUILD_CALLS = 3             # the first and two corrections
-LOST = 300                  # points less that a try is worth when squads it asked for did not fit
 LOCAL_DEADLINE_S, DEADLINE_S = 300.0, 120.0
 LOCAL_TOKENS, LOCAL_TOKENS_THINKING = 2500, 6000        # what a local model may write in one answer
 _LIMITS = ("minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems")
@@ -103,8 +102,9 @@ class ModelCommander:
             tried, said = check_force(catalog, arena, side, raw), json.dumps(raw, ensure_ascii=False)
             attempts.append({"raw": raw, "missed": None, "rejections": tried.rejections})
             worth = 0 if briefing.is_standard(tried) else briefing.spent(tried)
-            if worth and briefing.squads_cut(catalog, tried) is not None:
-                worth = max(1, worth - LOST)
+            cut = briefing.squads_cut(catalog, tried) if worth else None
+            if cut is not None:                 # it asked for squads and got none: the force it is offered instead counts for more
+                worth = max(1, min(worth, cut[0] - 1))
             if worth >= most:
                 best, most = raw, worth
             if not again(catalog, tried):
@@ -137,7 +137,7 @@ class ModelCommander:
 
 def again(catalog: dict, force: Force) -> bool:
     """Whether a build is worth another call: machines had no usable design, or
-    much of the budget lies unused, or squads it asked for did not fit. One design too many, a start place that was
+    much of the budget lies unused, or it asked for squads and none did fit. One design too many, a start place that was
     moved, or a last machine there was no money left for is not worth it."""
     if any(r["path"].startswith("force") and r["path"].endswith(".design") for r in force.rejections) \
             or briefing.is_standard(force) or briefing.squads_cut(catalog, force) is not None:

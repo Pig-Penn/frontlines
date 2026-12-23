@@ -272,7 +272,7 @@ def orders_schema(units: list[str] | None = None, targets: list[str] | None = No
                 return form(["attack"], ["target"], extra, False, target=at_whom,
                             units={**order["units"], "items": {"type": "string", "enum": who}})
             at = ([aimed(strong, order["target"])] if strong else []) \
-                + ([aimed(light, {"type": "string", "enum": soft})] if soft else [])
+                + ([aimed(units, {"type": "string", "enum": soft})] if soft else [])
         item: dict = {"anyOf": [
             *at,
             *([] if drives == [] else [form(["attack", "move", "scout"], ["to"], extra),

@@ -387,6 +387,9 @@ def played(catalog, a, b, rounds, seed=3):
             s: {"accepted": given[s][0], "rejections": given[s][1], "plan": "Go on."} for s in SIDES}}
 
 
+ARENA_3 = generate_arena(3)
+
+
 def ask(view):
     """The schema a local model gets for its orders."""
     who, leader = commander({"plan": "x", "orders": []})
@@ -459,30 +462,132 @@ def test_squads_count_in_what_is_spent_and_left():
 def test_squads_that_did_not_fit_are_asked_about_again():
     """Small models write the tanks first, spend too much, and lose the squads at the end of the list."""
     count = CATALOG["budget"] // cost_of(TANK)
+    catalog = {**CATALOG, "budget": count * cost_of(TANK) + 10}
     greedy = {"plan": "", "designs": [TANK, RIFLES], "force": [
         {"design": "Tank", "count": count, "at": "start"}, {"design": "Rifles", "count": 2, "at": "start"}]}
     good = {**greedy, "force": [greedy["force"][1], {"design": "Tank", "count": count - 1, "at": "start"}]}
     who, leader = commander(greedy, good)
-    assert who.build(CATALOG, ARENA, "a") == good and who.log["calls"] == 2         # although it costs less
+    assert who.build(catalog, ARENA, "a") == good and who.log["calls"] == 2         # although it costs less
     told = leader.asked[1].situation_text()
     assert f"You asked for {count} x Tank, 2 x Rifles: {count * cost_of(TANK) + 110} points" in told
     assert f"This would fit, for {(count - 1) * cost_of(TANK) + 110} points: {count - 1} x Tank, 2 x Rifles." in told
     assert "raise the counts" not in told and "squads FIRST in the list" in leader.asked[0].static_text()
-    many = check_force(CATALOG, ARENA, "a", {**greedy, "force": [{"design": "Tank", "count": 2}, {"design": "Rifles", "count": 9}]})
-    assert "This would fit, for" in briefing.squads_cut(CATALOG, many)[1] and "2 x Tank, 6 x Rifles" in briefing.squads_cut(CATALOG, many)[1]
+
+
+def cut(catalog, tried):
+    return briefing.squads_cut(catalog, check_force(catalog, ARENA, "a", tried))
+
+
+def test_a_force_that_got_some_of_its_squads_is_left_alone():
+    some = {"plan": "", "designs": [TANK, RIFLES], "force": [{"design": "Tank", "count": 2}, {"design": "Rifles", "count": 9}]}
+    assert check_force(CATALOG, ARENA, "a", some).squads and cut(CATALOG, some) is None
+    assert cut(CATALOG, FULL) is None
     for odd in ([{"design": "Rifles", "count": "x"}] * 9, ["Rifles"] * 9, [{"design": "Rifles", "count": 1e30}], [None, 3]):
-        ai.again(CATALOG, check_force(CATALOG, ARENA, "a", {**greedy, "force": odd}))
-    assert briefing.squads_cut(CATALOG, check_force(CATALOG, ARENA, "a", FULL)) is None
+        ai.again(CATALOG, check_force(CATALOG, ARENA, "a", {**some, "force": odd}))
+
+
+def test_the_force_a_side_is_offered_instead_fits_and_is_the_dearest():
+    heavy = {**TANK, "name": "Heavy", "hull": "heavy", "engine": "e500", "tracks": "wide"}
+    big, small, squad = cost_of(heavy), cost_of(TANK), CATALOG["squads"]["weapons"]["rifles"]["cost"]
+    raw = {"plan": "", "designs": [heavy, TANK, RIFLES], "force": [
+        {"design": "Heavy", "count": 2}, {"design": "Tank", "count": 3}, {"design": "Rifles", "count": 4}]}
+    catalog = {**CATALOG, "budget": 2 * big + 3 * small - 5}
+    cost, lines = cut(catalog, raw)
+    fits = [h * big + n * small + q * squad for h in (1, 2) for n in (1, 2, 3) for q in (1, 2, 3, 4)
+            if h * big + n * small + q * squad <= catalog["budget"] and h + n + q <= catalog["max_machines"]]
+    assert cost == max(fits) and f"This would fit, for {cost} points: " in lines[1]
+    tight = {**CATALOG, "budget": big + small}              # one of each is already too dear: it does without one of the tanks
+    ones = {**raw, "force": [{"design": name} for name in ("Heavy", "Tank", "Rifles")]}
+    cost, lines = cut(tight, ones)
+    assert cost == max(big, small) + squad and " x Rifles" in lines[1]
+    assert cut({**CATALOG, "budget": small}, {**raw, "force": [{"design": "Tank"}, {"design": "Rifles"}]})[0] == 0
+    who, _ = commander(ones, {**ones, "force": [{"design": "Rifles"}, {"design": "Heavy"}]})
+    assert who.build(tight, ARENA, "a")["force"][0] == {"design": "Rifles"}
 
 
 def test_a_squad_is_pointed_to_the_hill_when_the_enemy_holds_it():
     *_, (world, last) = played(CATALOG, "combined", "steady", 2)
-    world.hill = {"side": "b", "clock": 20.0}
-    assert "A squad on the hill STOPS that clock: a" in briefing.orders_text(sim.view_of(world, "a", last))
+    world.hill = {"side": "b", "clock": 0.0}
+    squads = world.squads_of("a")
+    for n, squad in enumerate(squads):                      # the last is the nearest, 50 m from the edge
+        for man in squad.men:
+            man.x, man.y = ARENA_3.hill["x"] - ARENA_3.hill["r"] - 50 * (len(squads) - n), ARENA_3.hill["y"]
+    assert f"A squad on the hill STOPS that clock: {squads[-1].id} is nearest, 50 m from its edge" in \
+        briefing.orders_text(sim.view_of(world, "a", last))
     assert "STOPS that clock" not in briefing.orders_text(sim.view_of(world, "b", last))
+    world.hill = {"side": "b", "clock": CATALOG["end"]["hill_s"] - 5.0}
+    assert "STOPS that clock" not in briefing.orders_text(sim.view_of(world, "a", last))        # none can be there in 5 s
+    world.hill = {"side": "b", "clock": 0.0}
     for squad in world.squads.values():
         squad.pinned = True
-    assert "STOPS that clock" not in briefing.orders_text(sim.view_of(world, "a", last))
+    text = briefing.orders_text(sim.view_of(world, "a", last))
+    assert "STOPS that clock" not in text and text.count("PINNED DOWN by fire") == len(squads)
+    world.hill["stopped"] = squads[0].id
+    assert f"Your squad {squads[0].id} on the hill stops that clock" in briefing.orders_text(sim.view_of(world, "a", last))
+    world.hill = {"side": "a", "clock": 0.0, "stopped": None}
+    assert "STANDS STILL: an enemy squad you have not seen" in briefing.orders_text(sim.view_of(world, "a", last))
+
+
+def test_what_a_squad_can_still_do_is_told():
+    *_, (world, last) = played(CATALOG, "combined", "hunter", 2)
+    view = sim.view_of(world, "a", last)
+    squad = next(s for s in world.squads_of("a") if view.squad_specs[s.spec[2:]].weapon == "rockets")
+    spec = view.squad_specs[squad.spec[2:]]
+    for man in squad.men:
+        man.state = "ok" if man.gun == "rifle" else "down"
+    assert briefing.bites(CATALOG, squad, spec)             # the assistants take the launchers over
+    for man in squad.men:
+        man.state = "down" if man.team else "hurt"
+    assert not briefing.bites(CATALOG, squad, spec)
+    foes = {"b1": {"hull": "medium", "pos": [*squad.at(), 0.0]}, "b2": {"hull": "mount", "pos": [0.0, 0.0, 0.0]}}
+    line = briefing._own_squad(view, squad, foes)
+    assert f"{len(squad.up())} of them wounded" in line and "nothing left against machines, only rifles" in line
+    assert "nearest known enemy b1" in line and "nearest it can hurt b2" in line
+    squad.mind["away"] = view.t
+    for order, on in (({"action": "hold"}, False), ({"action": "move", "to": [500, 500]}, True)):
+        squad.order = {**order, "fire": "free"}
+        assert ("goes on by itself" in briefing._own_squad(view, squad, foes)) == on
+        assert "fell back out of fire" in briefing._own_squad(view, squad, foes)
+
+
+def test_squads_that_do_nothing_are_named_and_guns_are_pointed_to():
+    *_, (world, last) = played(CATALOG, "combined", "ambusher", 5)
+    view = sim.view_of(world, "a", last)
+    squads, hill = [s for s in view.squads if s.status == FIGHTING], ARENA_3.hill
+    rifles = [s for s in squads if view.squad_specs[s.spec[2:]].weapon == "rifles"]
+    gun = {"b1": {"hull": "mount", "pos": [hill["x"], hill["y"], 0.0]}}
+    for squad in squads:
+        squad.order, squad.pinned = {"action": "hold", "fire": "free"}, False
+        for man in squad.men:
+            man.x, man.y = hill["x"] + hill["r"] + briefing.IDLE_M + 20, hill["y"]
+    guns, idle = briefing._squads_to_move(view, squads, gun)
+    assert rifles and guns.startswith(f"Fixed gun known: b1. Attack one by name with {', '.join(s.id for s in rifles)}")
+    assert idle.startswith(f"Doing nothing: {', '.join(s.id for s in squads)}, on hold")
+    squads[0].order["action"] = "move"
+    for man in squads[1].men:
+        man.x = hill["x"]
+    left = [s.id for s in squads[2:]]
+    lines = briefing._squads_to_move(view, squads, {})
+    assert lines == ([f"Doing nothing: {', '.join(left)}, on hold far from the hill and from any enemy you know of. "
+                      "Send them to a wood or house near the hill."] if left else [])
+    close = {"b2": {"hull": "medium", "pos": [*squads[-1].at(), 0.0]}}
+    assert briefing._squads_to_move(view, squads, close) == []
+
+
+def test_the_cover_near_a_standing_tank_is_told_to_a_side_with_rockets():
+    *_, (world, last) = played(CATALOG, "combined", "hunter", 5)
+    view, house, wood = sim.view_of(world, "a", last), ARENA_3.houses[0], ARENA_3.woods[0]
+    assert briefing._cover(ARENA_3, house["x"], house["y"]) == 0 == briefing._cover(ARENA_3, wood["x"], wood["y"])
+    entry = {"hull": "medium", "pos": [500.0, 500.0, 0.0], "vel": [0.0, 0.0, 0.0], "seen": True, "by": [], "status": FIGHTING, "t": view.t}
+    spots = [[x * 10.0, y * 10.0, 0.0] for x in range(100) for y in range(100)]
+    near = next(p for p in spots if 5 < briefing._cover(ARENA_3, *p[:2]) < briefing.COVER_M)
+    bare = next(p for p in spots if briefing._cover(ARENA_3, *p[:2]) > briefing.COVER_M)
+    assert re.search(r"; a wood or house \d+ m from it", briefing._enemy(view, "b1", {**entry, "pos": near}))
+    assert "; NO wood or house within 80 m of it" in briefing._enemy(view, "b1", {**entry, "pos": bare})
+    assert "house" not in briefing._enemy(view, "b1", {**entry, "pos": bare, "hull": "mount"})
+    for squad in view.squads:
+        squad.rockets = 0
+    assert "house" not in briefing._enemy(view, "b1", {**entry, "pos": bare})
 
 
 def test_what_a_side_is_told_of_squads():
@@ -529,8 +634,8 @@ def test_squads_are_only_offered_targets_they_can_hurt():
         out = {}
         for form in schema["properties"]["orders"]["items"]["anyOf"]:
             if "target" in form["required"]:
-                for uid in form["properties"]["units"]["items"]["enum"]:
-                    out[uid] = set(form["properties"]["target"]["enum"])
+                for uid in form["properties"]["units"]["items"]["enum"]:        # tanks and squads may share an order at a gun
+                    out[uid] = out.get(uid, set()) | set(form["properties"]["target"]["enum"])
         return out
     given = offered(ask(view))
     assert set(given) == {u.id for u in [*world.fighting("a"), *world.squads_of("a")]}
