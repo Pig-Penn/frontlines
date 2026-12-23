@@ -50,12 +50,20 @@ function across(kit, r, long, color, x, y, z, sides = 8) { return kit.rod(r, r, 
 
 // ---- colours --------------------------------------------------------------------
 
-/** A side's cloth. The side is told by dull cloth of its hue, and by a small clear band on helmet and sleeve. */
+/** A side's cloth. The side is told by dull cloth of its hue, and by a small clear band on helmet and sleeve. Earth colours
+ * turn a cold hue to grey, in warm sunlight above all: a cold side is dyed deeper, with less and colder grey in it. */
 function dyes(side) {
   const mix = (other, k, light = 1) => new THREE.Color(side).lerp(new THREE.Color(other), k).multiplyScalar(light);
+  const { r, b } = new THREE.Color(side);
+  if (b > r) {
+    return {
+      band: mix('#3f8fe8', 0.5, 1), jacket: mix('#46546a', 0.42, 0.82), dark: mix('#2c3848', 0.5, 0.55), trousers: mix('#434c5a', 0.72, 0.66),
+      helmet: mix('#3f4f66', 0.35, 0.8), overall: mix('#3f4c60', 0.42, 0.72), shirt: mix('#8fa6c0', 0.62, 0.8), padding: mix('#262b33', 0.75, 0.8),
+    };
+  }
   return {
     band: mix('#ffffff', 0.04), jacket: mix('#6b6856', 0.6, 0.76), dark: mix('#57543f', 0.55, 0.5), trousers: mix('#8d8260', 0.86, 0.8),
-    helmet: mix('#555a48', 0.5, 0.76), overall: mix('#5a5c58', 0.68, 0.7), shirt: mix('#ada083', 0.86, 0.8), padding: mix('#2f2b26', 0.82, 0.8),
+    helmet: mix('#555a48', 0.5, 0.76), overall: mix('#5a5c58', 0.68, 0.7), shirt: mix('#ada083', 0.74, 0.8), padding: mix('#2f2b26', 0.82, 0.8),
   };
 }
 

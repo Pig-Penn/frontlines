@@ -11,6 +11,7 @@ export const CREW = ['driver', 'commander', 'gunner', 'loader'];
 export const POSES = ['stand', 'run', 'kneel', 'lie', 'down'];     // a man's pose is its index (contracts 12.8); a lying man who moves crawls
 const MEN_GAP = 0.45;      // seconds: frames of men further apart than this are not drawn between
 const BLEND_S = 0.35;      // seconds a man takes to change his pose
+const LIE_S = 0.55;        // and to lie down or get up from it
 export const GUNS = ['rifle', 'mg', 'rocket', 'at_rifle'];       // what a man may carry
 export const HEAVY = ['rocket', 'at_rifle'];                      // weapons that send shells, each worked by a team
 const gunKind = (g) => (GUNS.includes(g) ? g : 'rifle');
@@ -533,7 +534,7 @@ export class Replay {
         pose = q.mp[a]; prev = pose;
         for (let k = i - 1; k >= Math.max(0, i - 3); k--) {       // what he was a moment ago, and how long since he changed
           const was = q.mp[k * n + m];
-          if (was !== pose) { prev = was; blend = Math.min(1, Math.max(0, (t - mt[k + 1]) / BLEND_S)); break; }
+          if (was !== pose) { prev = was; blend = Math.min(1, Math.max(0, (t - mt[k + 1]) / (was === 3 || pose === 3 ? LIE_S : BLEND_S))); break; }
         }
       }
       let state = this.manState(q, m, t);

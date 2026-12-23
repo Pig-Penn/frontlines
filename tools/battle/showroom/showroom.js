@@ -130,7 +130,7 @@ const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.
 // A man of a squad: the row of `posture` for each way he is seen. `shoulder` is a launcher up.
 const MAN_POSES = [
   ['stand', 0], ['run', 1], ['kneel', 2], ['lie', 3], ['crawl', 3, { crawl: 1 }], ['aim standing', 0, { aim: 1 }],
-  ['shoulder up', 2, { shoulder: true, only: 'rocket' }], ['stand to kneel', 2, { from: 0 }], ['kneel to lie', 3, { from: 2 }], ['run to lie', 3, { from: 1 }], ['stand to down', 4, { from: 0, way: 0 }], ['down on face', 4, { way: 0 }], ['down on back', 4, { way: 1 }], ['down on side', 4, { way: 2 }],
+  ['shoulder up', 2, { shoulder: true, only: 'rocket' }], ['stand to kneel', 2, { from: 0 }], ['kneel to lie', 3, { from: 2 }], ['run to lie', 3, { from: 1 }], ['stand to down', 4, { from: 0, way: 0 }], ['down on face', 4, { way: 0 }], ['down on back', 4, { way: 3 }], ['down on side', 4, { way: 2 }],
 ];
 
 /** The row of numbers of a man of a squad; with `from`, he is halfway between that pose and this one. */

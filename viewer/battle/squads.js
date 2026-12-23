@@ -28,13 +28,14 @@ const RUN = [0.77, 0.36, -0.05, 0.05, 0.35, 0.35, 0, 0, 0.04, 0, 0.1];
 const KNEEL = [0.5, 0.17, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.13, 0, 0.08];
 const PRONE = [0.16, 1.34, 1.52, 1.56, 0.06, 0.1, 0, 1, 0.24, 0, 0.15];
 const CRAWL = [0.17, 1.43, 1.36, 1.58, 0.55, 0.1, 0, 1, 0.3, 0, 0.3];
-const FALLEN = [        // on his face, on his back, on his side
+const FALLEN = [        // on his face, on his back, on his side, on his back over his pack
   [0.14, 1.55, 1.55, 1.5, 0.05, 0.55, 0.12, 1, 0.42, 0.5, 1.5],
   [0.14, -1.52, -1.54, -2.1, 0.04, 1.4, -0.1, 1, 0.28, -0.6, -1.45],
   [0.2, 1.28, 1.0, 1.55, 1.25, 0.6, 1.35, 1, 0.05, 0.8, 1.1],
+  [0.14, -1.24, -1.54, -2.1, 0.04, 1.4, -0.1, 1, 0.28, -0.35, -1.75],
 ];
 // Where the hands of the fallen lie, for each way of falling: left x, y, z, right x, y, z.
-const SPRAWL = [[0.85, 0.36, 0.05, 0.2, -0.45, 0.05], [-0.25, 0.6, 0.05, -0.55, -0.5, 0.05], [0.45, -0.05, 0.08, 0.3, -0.4, 0.05]];
+const SPRAWL = [[0.85, 0.36, 0.05, 0.2, -0.45, 0.05], [-0.25, 0.6, 0.05, -0.55, -0.5, 0.05], [0.45, -0.05, 0.08, 0.3, -0.4, 0.05], [-0.1, 0.55, 0.05, -0.35, -0.5, 0.05]];
 
 export const P_AT = { HZ, LEAN, THA, THB, KNA, KNB, ROLL, LYING, SPLAY, TWIST, GX, GY, GZ, GP, GYAW, GROLL, LX, LY, LZ, RX, RY, RZ, HEAD, SIZE };
 
@@ -330,6 +331,7 @@ export class Squads3D extends Rig {
       const was = pose === 4 ? prev : pose;
       own.way = Math.floor(noise(m + 7, seed + 2) * 3) % 3;
       if (was === 3 && own.way === 1) own.way = 0;           // a man who lies does not fall on his back
+      if (own.way === 1) own.way = 3;                         // and the pack holds up one who does
       const k = clamp01((t - men.fell[m]) / 0.7), fall = k * k;
       posture(to, 4, gun, 0, 0, false, own);
       if (fall < 1) { posture(from, was === 4 ? 0 : was, gun, aim, 0, false, own); for (let i = 0; i < SIZE; i++) P[i] = from[i] + (to[i] - from[i]) * fall; } else P.set(to);
