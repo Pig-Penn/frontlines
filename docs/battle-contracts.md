@@ -716,8 +716,8 @@ call in order; `raw` beside `model` is the one that counted (null if none).
 
 ## 12. Infantry
 
-Stages 1 and 2 of [battle-infantry-plan.md](battle-infantry-plan.md): rifle squads and rocket
-squads (12.11). A **squad** is ordered like a machine; its men move one by one. Squads live
+Stages 1 and 2 of [battle-infantry-plan.md](battle-infantry-plan.md): rifle squads, rocket
+squads (12.11) and AT rifle squads (12.12). A **squad** is ordered like a machine; its men move one by one. Squads live
 beside the machines, in `World.squads`, never among them.
 
 ### 12.1 Battles without squads do not change
@@ -739,11 +739,7 @@ them are in the test suite. Five rules keep it so:
 5. A catalog without `squads` means no infantry: old battles load and go on, and a design
    with `"hull": "squad"` is refused.
 
-**Model commanders are not offered squads before stage 3.** `runner.create_battle` gives a
-model side the catalog without its `squads` table (`parts.without_squads`), both for its
-briefing and to check its build. So neither the texts nor the schemas name them, and
-a model that asks for a squad anyway is told "must be one of" the hulls. `build_schema` never lists
-squads. A model may meet squads of a scripted enemy; its briefing then calls them "infantry squad".
+Models are offered squads as any side is: section 11.
 
 ### 12.2 Building
 
@@ -1029,18 +1025,23 @@ in `squads.stalk`):
 
 ### 12.12 AT rifle squads
 
-Rules written before the code. A third entry of `squads.weapons`, `at_rifles`: eight men, two AT rifles each with a team of two
+A third entry of `squads.weapons`, `at_rifles`: eight men, two AT rifles each with a team of two
 (12.11), and four riflemen; no machine gun. A little dearer than a rifle squad. Everything of 12.11 about teams, gunners, lines and orders
 holds, with the table `small_arms.at_rifle`, but for this:
 
 - **The shot** is a `Shell` with `ammo` and `gun` `"at_rifle"`: fast and flat, solid, so it glances off and loses strength with distance like any
   AP round. About 30 mm at 100 m; useful to about 300 m. It has no burst.
 - **Behind the plate it does little.** Its few fragments follow from its calibre; what the round itself meets is harmed `behind` times
-  as often as by a gun's.
-- **What he shoots at.** Only what he can hurt: cars first, then sides and rears that he gets through, guns through their shields, and
-  the running gear of what he cannot get through. Each target has a point of aim, the hull or a track or wheel. Where the odds of doing any harm
-  are below `fair` he does not fire: never at a thick front.
+  as often as by a gun's; its fragments harm as any. A tyre gives way to a bullet as to any shell; a track breaks only `tracks` times as often.
+- **What he shoots at.** Only what he can hurt. The points of aim are the hull, the turret, and the nearest unbroken track or wheel, the last only
+  while the machine can drive; each is a choice of its own, and if one is hidden the gunner looks at the next. The order: a target he was
+  ordered to attack, cars, plates he gets through, guns, tracks of other tanks. Within a group the best odds decide; running gear counts half,
+  the old target one and a half times. Where the odds of doing any harm are below `fair` he does not fire: never at a thick front. Nor
+  when anything else, another enemy too, stands in the line to his point of aim. `Squad.mind["tank"]["part"]` is the box aimed at; only AT rifle
+  squads have it.
 - **No ambush at rocket range.** He opens fire from as far as the odds are `good`. The shot shows no more than rifle fire does (no `flash`).
 - **`attack`** on a machine goes to where he has such a shot, `near` to `far` metres away, as `stalk` does for rockets.
 - **Crews** do not fear it as they do rockets: `known[...]["weapon"]` is `"at_rifles"`, and they treat the squad as they treat rifles. A closed tank
-  whose sides it can get through is not kept away by it.
+  whose sides it can get through is not kept away by it, and a tank with a roof does not count its hits among those that make it fall back; cars and
+  open machines do.
+- **Random numbers:** the gunners draw from the rockets' stream, `battle:rockets`; `behind` draws from `battle:damage`, for weapons that have it only.
