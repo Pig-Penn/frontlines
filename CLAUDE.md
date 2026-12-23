@@ -126,13 +126,14 @@ viewer/                browser viewer: plain ES modules, no build step, no packa
   battle/              the 3D battle viewer (docs/battle-contracts.md, section 9): replay.js (what a battle
                        looks like at any moment; imports nothing), data.js (loads and polls the files),
                        shapes.js, machines.js (cars, and every machine as shown), tanks.js, guns.js (field guns), squads.js
-                       (soldiers and their poses), men.js (dress, bodies, kit and weapons of all men), crew.js,
+                       (soldiers and their poses), bodies.js (bodies, faces, limbs and cloth of all men),
+                       men.js (dress, kit and weapons of the first faction's men), crew.js,
                        weather.js (dirt, wear, soot and rust), wrecks.js (what a lost machine looks like), field.js,
                        effects.js, camera.js, panels.js, main.js;
                        drawn but not in the game yet: vehicles.js (the list, and their sizes in SIZES), coachwork.js (shared parts),
                        trucks.js (utility truck and car), hauler.js (heavy truck), tractor.js (prime mover), destroyer.js, assault.js,
                        tankettes.js, infantrygun.js, teams.js (mortar and machine gun teams), towed.js (a field gun on tow);
-                       of the second faction: riveted.js (its shared parts), landship.js (its heavy tank), cutter.js (its tankette),
+                       of the second faction: men2.js (its men, as men.js), riveted.js (its shared parts), landship.js (its heavy tank), cutter.js (its tankette),
                        barge.js (its truck), skiff.js (its light car, closed or with a machine gun), monitor.js (its armoured car)
   vendor/              three.js 0.170.0, unmodified, with its licence
 tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py;
