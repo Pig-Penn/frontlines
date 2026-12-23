@@ -260,8 +260,9 @@ export class Vehicle3D extends Drawn3D {
     this.grime.uLong.value = size.length / 2;
     this.crew = new Map();
     this.walkers = [];
-    for (const { who, x, y, z, pose, dress, only, inside, on, turn = 0, walks } of empty ? [] : size.seats) {
+    for (const { who, x, y, z, pose, dress: job, only, inside, on, turn = 0, walks } of empty ? [] : size.seats) {
       if (inside || (only && only !== version)) continue;
+      const dress = size.faction === 2 ? `${job} 2` : job;
       const steps = walks === undefined ? null : Array.from({ length: STRIDE }, (_, i) => crewGeometry(color, `${pose}${(i + walks) % STRIDE}`, dress));
       const man = new THREE.Mesh(steps ? steps[0] : crewGeometry(color, pose, dress, size.gun?.shell), this.material);
       man.rotation.z = turn; man.castShadow = true; man.name = 'man';

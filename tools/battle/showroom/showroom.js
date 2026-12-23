@@ -4,7 +4,7 @@
 import * as THREE from './viewer/vendor/three.module.min.js';
 import { Machine3D } from './viewer/battle/machines.js';
 import { CREW_POSES, crewGeometry } from './viewer/battle/crew.js';
-import { DRESSES } from './viewer/battle/men.js';
+import { DRESSES, DRESSES2 } from './viewer/battle/men.js';
 import { TowedGun3D } from './viewer/battle/towed.js';
 import { SIZES, Vehicle3D } from './viewer/battle/vehicles.js';
 import { Team3D } from './viewer/battle/teams.js';
@@ -174,14 +174,19 @@ function manRow({ gun, pose, extra }) {
   return settle(P);
 }
 
+/** Every man of a squad in every pose. */
+const posesOf = (squad) => squad.men.flatMap((man) => MAN_POSES.filter(([, , extra]) => !extra?.only || extra.only === man.gun)
+  .map(([name, pose, extra]) => ({ ...man, pose, extra: extra || {}, label: `${man.gun}${man.serves ? `, serves ${man.serves}` : ''}, ${name}` })));
+
 function soldier(row) {
-  return figure(manGeometry(SIDE, manRow(row), { gun: row.gun, load: loadOf(row.gun, row.serves, row.extra.light) }));
+  return figure(manGeometry(SIDE, manRow(row), { dress: row.dress, gun: row.gun, load: loadOf(row.gun, row.serves, row.extra.light) }));
 }
 
-/** Infantry in full and in light order, then every kind of crewman, all standing at ease. */
-function lineup({ color }) {
+/** Infantry in full and in light order, then every kind of crewman, all standing at ease; `faction` 2 for the second one's, 0 for riflemen and crews of both in turn. */
+function lineup({ color, faction = 1 }) {
   const P = manRow({ gun: 'rifle', pose: 0, extra: {} }), group = new THREE.Group();
-  const men = DRESSES.flatMap((dress) => (dress === 'infantry' ? [{ gun: 'rifle', load: 'pack' }, { gun: 'rifle', load: 'light' }] : [{ dress }]));
+  const wearing = (dresses) => dresses.flatMap((dress) => (dress.startsWith('infantry') ? [{ dress, gun: 'rifle', load: 'pack' }, { dress, gun: 'rifle', load: 'light' }] : [{ dress }]));
+  const [first, second] = [wearing(DRESSES), wearing(DRESSES2)], men = faction === 1 ? first : faction === 2 ? second : [0, 1, 2, 4].flatMap((i) => [first[i], second[i]]);
   men.forEach((what, i) => {
     const mesh = new THREE.Mesh(manGeometry(color, P, what), cloth);
     mesh.castShadow = true;
@@ -190,6 +195,21 @@ function lineup({ color }) {
   });
   scene.add(group);
   return { picture: (view) => shoot(view, { far: { front: 5.4, back: 5.4 }, at: 0.88, turn: { front: { yaw: 0.25, pitch: 0.12 }, back: { yaw: Math.PI - 0.25, pitch: 0.2 } } }), clear: () => scene.remove(group) };
+}
+
+// A squad with every weapon at work: what each man has, how he is posed, and where he stands.
+const AT_WORK = [
+  [{ gun: 'rifle', pose: 0, extra: {} }, 0, 2.9], [{ gun: 'rifle', pose: 1, extra: {} }, 0.2, 2.0], [{ gun: 'rifle', pose: 2, extra: { aim: 1, light: true } }, 0.4, 1.1], [{ gun: 'mg', pose: 3, extra: {} }, 1.3, 0.1],
+  [{ gun: 'rocket', pose: 2, extra: { shoulder: true } }, 0.4, -0.9], [{ gun: 'rifle', serves: 'rocket', pose: 2, extra: {} }, -0.4, -1.7], [{ gun: 'at_rifle', pose: 0, extra: {} }, 0, -2.6], [{ gun: 'rifle', serves: 'at_rifle', pose: 0, extra: {} }, 0, -3.4],
+];
+function atWork({ color, dress }) {
+  const group = new THREE.Group();
+  for (const [row, x, y] of AT_WORK) {
+    const mesh = new THREE.Mesh(manGeometry(color, manRow(row), { dress, gun: row.gun, load: loadOf(row.gun, row.serves, row.extra.light) }), cloth);
+    mesh.castShadow = true; mesh.position.set(x, y, 0); group.add(mesh);
+  }
+  scene.add(group);
+  return { picture: (view) => shoot(view, { far: { front: 6.2, back: 6.2 }, at: 0.75, turn: { front: { yaw: 0.3, pitch: 0.2 }, back: { yaw: Math.PI - 0.3, pitch: 0.28 } } }), clear: () => scene.remove(group) };
 }
 
 /** A man of a dress, close enough to see his face and hands. */
@@ -369,11 +389,15 @@ async function main() {
   sheets += await sheet('lineup', 'Riflemen beside the men of tanks and guns', ['front', 'back'], [{ label: 'red', color: '#b5483a' }, { label: 'blue', color: '#3a6ea5' }], lineup, 1100, 480);
   sheets += await sheet('portraits', 'Close up', ['front', 'side', 'back'], DRESSES.map((dress, i) => ({ label: dress, color: i % 2 ? '#3a6ea5' : '#b5483a',
     what: dress === 'infantry' ? { gun: 'rifle', load: 'pack' } : { dress } })), portrait, 640, 560);
-  for (const squad of list.squads) {
-    const rows = squad.men.flatMap((man) => MAN_POSES.filter(([, , extra]) => !extra?.only || extra.only === man.gun)
-      .map(([name, pose, extra]) => ({ ...man, pose, extra: extra || {}, label: `${man.gun}${man.serves ? `, serves ${man.serves}` : ''}, ${name}` })));
-    sheets += await sheet(`squad-${squad.weapon}`, squad.name, views, rows, soldier);
-  }
+  for (const squad of list.squads) sheets += await sheet(`squad-${squad.weapon}`, squad.name, views, posesOf(squad), soldier);
+  // The second faction's men: beside the first's, close up, and in every pose.
+  const both = COLORS.map((color, i) => ({ label: ['red', 'blue'][i], color }));
+  sheets += await sheet('faction2-men', 'The second faction: riflemen, and the men of machines and guns', ['front', 'back'], both.map((row) => ({ ...row, faction: 2 })), lineup, 1100, 480);
+  sheets += await sheet('faction2-beside', 'Each of the first faction with his like of the second on his right', ['front', 'back'], both.map((row) => ({ ...row, faction: 0 })), lineup, 1100, 480);
+  sheets += await sheet('faction2-squads', 'A squad of the second faction with every weapon, and the same of the first', ['front', 'back'], ['infantry 2', 'infantry'].flatMap((dress) => both.map((row) => ({ ...row, label: `${dress}, ${row.label}`, dress }))), atWork, 1100, 480);
+  sheets += await sheet('faction2-portraits', 'The second faction, close up', ['front', 'side', 'back'], DRESSES2.map((dress, i) => ({ label: dress, color: COLORS[(i + 1) % 2], what: i ? { dress } : { dress, gun: 'rifle', load: 'pack' } })), portrait, 640, 560);
+  sheets += await sheet('faction2-crew', 'The second faction: crews, and those who run', views, Object.entries(CREW_POSES).flatMap(([dress, poses]) => poses.map((pose) => ({ label: `${dress}, ${pose}`, dress: `${dress} 2`, pose }))), (row) => figure(crewGeometry(SIDE, row.pose, row.dress)));
+  for (const squad of list.squads) sheets += await sheet(`faction2-squad-${squad.weapon}`, `The second faction: ${squad.name}`, views, posesOf(squad).map((row) => ({ ...row, dress: 'infantry 2' })), soldier);
   sheets += await notInTheGame(list);
   const told = document.getElementById('told');
   told.textContent = `${list.machines.length} machines, ${list.squads.length} kinds of squad, ${sheets} sheets${asked.get('save') ? ' saved' : ''}.`

@@ -94,7 +94,16 @@ the rear, drum turrets, heavy collars round the guns, plain muzzles. These piece
 the rivets, the round locker doors and the heavy tank's pair of upright exhausts, which is not a mark of the faction: the owner does not want
 it on every vehicle (2026-12-23). Its cab is flat-nosed with two lamps, because a round one with round windows looked like a boat to the owner.
 The light car has the tankette's ribbed nose, single lamp and bar in front, and the truck's covered rear wheels; its exhaust is one low pipe.
-The armoured car is the light car's big relative: the same hood, slot, doors, bar and mudguards, with the heavy tank's drum and collar, the tankette's cylinder across the tail, and one low pipe. The men wear the first faction's uniform until one is decided.
+The armoured car is the light car's big relative: the same hood, slot, doors, bar and mudguards, with the heavy tank's drum and collar, the tankette's cylinder across the tail, and one low pipe.
+
+**Its men** (`men2.js`) have the first faction's skeleton, poses, kinds of squad and places for hands and muzzles, so they can stand in for them, and a dress of their own, a suggestion:
+
+- **Infantry:** a long coat, split so that it goes with the legs; a round helmet without a rim and a cloth over the neck; high boots; a pale blanket roll across the body, with a hide pack and an upright spade, or a mess tin and a bag.
+- **Assistants:** two tall round rocket cases, or one flat case of long rounds.
+- **Weapons:** a rifle in wood to the muzzle, a machine gun with a thick jacket and a flat drum, a slim launcher with a square shield, an anti-tank rifle with a ribbed barrel. They are drawn differently, not made to do anything different.
+- **Crews:** short jackets, breeches and no steel helmet: leather and a padded hood in tanks and armoured cars, shirt and folded cap in trucks and at guns, a beret for whoever commands. All vehicles above have them.
+
+No battle chooses this dress yet: `Squads3D` takes what each side's infantry wears, and `SIZES` has `faction: 2` for vehicles.
 
 What the engine lacks for the heavy tank: a second turret, with its own gun, gunner, arc and target; a machine gun on a vehicle at all (only squads have them); a turret as a drum and
 a hull that is not one box with sloped sides, for hits; and tall tracks that cover the sides, so that a hit there meets track and side plate, not hull. The drum, the hull and the tracks hold

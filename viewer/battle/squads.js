@@ -11,7 +11,8 @@
 // way from one row to another.
 
 import * as THREE from '../vendor/three.module.min.js';
-import { LIMB, THIGH, partsOf } from './men.js';
+import { LIMB, THIGH } from './bodies.js';
+import { partsOf } from './men.js';
 import { Kit } from './shapes.js';
 import { HEAVY, lastAt, noise, shotDelay } from './replay.js';
 
@@ -234,7 +235,8 @@ export function manGeometry(color, P, { dress = 'infantry', gun = null, load = n
 }
 
 export class Squads3D extends Rig {
-  constructor(scene, replay, ground, colors) {
+  /** `dresses` is what the infantry of each side wears, by the names of men.js. */
+  constructor(scene, replay, ground, colors, dresses = {}) {
     super();
     Object.assign(this, { scene, replay, ground, colors });
     this.sides = {};
@@ -242,7 +244,7 @@ export class Squads3D extends Rig {
     this.buffer = {};
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     for (const side of ['a', 'b']) {
-      const geo = partsOf(colors[side]), out = { owners: [], men: [] };
+      const geo = partsOf(colors[side], dresses[side]), out = { owners: [], men: [] };
       for (const name of MESHES) {
         const m = new THREE.InstancedMesh(geo[name], material, TWICE.includes(name) ? CAP * 2 : CAP);
         m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = SHADOWS.includes(name);
