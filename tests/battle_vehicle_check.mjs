@@ -151,8 +151,8 @@ for (const [kind, size] of Object.entries(SIZES)) {
       if (v.loops) {
         // The links on the ground go to the rear by each side's own way, and the toothed wheel turns with them.
         v.loops.forEach(({ mesh }, k) => {
-          const xs = (list) => list.filter((m) => m.elements[14] < 0.11 && Math.abs(m.elements[12]) < 1).map((m) => m.elements[12]), run = [0.05, 0.03][k];
-          v.update(pose(size.up)); const [a] = xs(instances(mesh)).sort((p, q) => Math.abs(p) - Math.abs(q)), tooth = instances(v.toothed.mesh)[k];
+          const middle = size.wheels?.about ?? 0, xs = (list) => list.filter((m) => m.elements[14] < 0.11 && Math.abs(m.elements[12] - middle) < 1).map((m) => m.elements[12]), run = [0.05, 0.03][k];
+          v.update(pose(size.up)); const [a] = xs(instances(mesh)).sort((p, q) => Math.abs(p - middle) - Math.abs(q - middle)), tooth = instances(v.toothed.mesh)[k];
           v.update(pose(size.up, { left: 0.05, right: 0.03 }));
           near(Math.min(...xs(instances(mesh)).map((x) => Math.abs(x - (a - run)))), 0, 1e-3, `${what}: how its links move`);
           near(turned(instances(v.toothed.mesh)[k], tooth), run / v.toothed.r, 1e-3, `${what}: how its toothed wheel turns`);

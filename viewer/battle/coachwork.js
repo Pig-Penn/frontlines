@@ -14,9 +14,9 @@ export function prism(points, y0, y1) {
   return loft([-y1, -y0].map((h) => points.map(([x, z]) => [x, z, h]))).rotateX(Math.PI / 2);
 }
 
-/** A flat plate between four or more corners in turn, `thick` outwards; `out` is roughly the way it faces. */
+/** A flat plate between three or more corners in turn, `thick` outwards; `out` is roughly the way it faces. */
 export function slab(kit, corners, thick, color, out) {
-  const v = corners.map((c) => new THREE.Vector3(...c)), n = new THREE.Vector3().subVectors(v[1], v[0]).cross(new THREE.Vector3().subVectors(v[3], v[0])).normalize();
+  const v = corners.map((c) => new THREE.Vector3(...c)), n = new THREE.Vector3().subVectors(v[1], v[0]).cross(new THREE.Vector3().subVectors(v[3] || v[2], v[0])).normalize();
   if (n.dot(new THREE.Vector3(...out)) < 0) { n.negate(); v.reverse(); }
   return kit.add(loft([v, v.map((p) => p.clone().addScaledVector(n, thick))].map((ring) => ring.map((p) => p.toArray()))), color);
 }
