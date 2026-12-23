@@ -23,6 +23,8 @@ import { assaultGun } from './assault.js';
 import { infantryGun } from './infantrygun.js';
 import { landship } from './landship.js';
 import { cutter } from './cutter.js';
+import { sloop } from './sloop.js';
+import { frigate } from './frigate.js';
 import { barge } from './barge.js';
 import { skiff } from './skiff.js';
 import { monitor } from './monitor.js';
@@ -144,6 +146,23 @@ export const SIZES = {
     gun: { at: [-0.2, 0, 1.66], out: 0.46, traverse: 180, elevation: [-6, 20], calibre: 20, length: 1.25, pen: 38, reload: 1 },
     armour: { front: 20, side: 14, rear: 8, turret: 16 }, hook: [-1.72, 0.27],
   },
+  sloop: {
+    name: 'Light tank of the second faction (four big wheels)', versions: ['standard'], faction: 2,
+    length: 4.83, width: 2.27, height: 2.05, up: 0.75, over: true,
+    tracks: { length: 4.7, width: 0.34, gauge: 1.5 },
+    seats: [{ who: 'driver', x: 0.7, y: 0.36, z: 0.38, inside: true }, { who: 'gunner', x: 0.0, y: 0.34, z: 0.44, inside: true }, { who: 'commander', x: -0.52, y: -0.08, z: 0.6, pose: 'look', dress: 'tank commander', on: 'turret' }],
+    gun: { at: [-0.32, 0, 1.6], out: 0.56, traverse: 180, elevation: [-7, 20], calibre: 37, length: 1.75, pen: 55, reload: 3 },
+    armour: { front: 28, side: 16, rear: 12, turret: 28 }, hook: [-2.2, 0.46],
+  },
+  frigate: {
+    name: 'Medium tank of the second faction (round cowl along the deck)', versions: ['standard'], faction: 2,
+    length: 6.7, width: 3.56, height: 3.06, up: 1.0, over: true,
+    tracks: { length: 6.65, width: 0.56, gauge: 2.1 },
+    seats: [{ who: 'driver', x: 1.45, y: 0.42, z: 0.52, inside: true }, { who: 'gunner', x: 0.55, y: 0.45, z: 0.8, inside: true }, { who: 'loader', x: 0.2, y: -0.45, z: 0.8, inside: true },
+      { who: 'commander', x: -0.17, y: 0.36, z: 1.38, pose: 'look', dress: 'tank commander', on: 'turret' }],
+    gun: { at: [0.35, 0, 2.1], out: 0.88, traverse: 180, elevation: [-5, 18], calibre: 75, length: 2.6, pen: 100, reload: 6 },
+    armour: { front: 50, side: 35, rear: 25, turret: 50 }, hook: [-3.1, 0.62],
+  },
   barge: {
     name: 'Truck of the second faction (4 wheels, cab over the engine)', versions: ['covered', 'open'], faction: 2,
     length: 7.44, width: 2.51, height: 3.03, up: 1.15,
@@ -184,7 +203,7 @@ export const SIZES = {
 };
 /** The sizes of one version. */
 export const sizeOf = (kind, version) => ({ ...SIZES[kind], ...SIZES[kind].as?.[version] });
-const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun, landship, cutter, barge, skiff, monitor };
+const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun, landship, cutter, sloop, frigate, barge, skiff, monitor };
 
 let glass = null;
 /** The one glass of all windscreens. */

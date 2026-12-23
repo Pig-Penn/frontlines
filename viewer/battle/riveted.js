@@ -143,6 +143,14 @@ export function around(circles, less = 0, bend = 0.12) {
   return out;
 }
 
+/** A pressed wheel for a track to run over, 1 in radius and 1 wide, its axle along y: a rim, a dish with five holes and a cap. */
+function rollerShape(c) {
+  const kit = new Kit(), disc = (r, wide, color, n) => kit.add(new THREE.CylinderGeometry(r, r, wide, n), color);
+  disc(1, 0.92, '#33322d', 22); disc(0.84, 0.96, c(1.12), 20); disc(0.74, 0.98, c(0.78), 20); disc(0.3, 1.08, c(1.05), 12); disc(0.13, 1.14, STEEL, 6);
+  for (let i = 0; i < 5; i++) { const a = i * Math.PI * 0.4; kit.add(new THREE.CylinderGeometry(0.14, 0.14, 1.0, 8), SOOTY, at(0.52 * Math.cos(a), 0, 0.52 * Math.sin(a))); }
+  return kit.geometry(WHEEL);
+}
+
 let link = null;
 /** One link: a plate with a deep bar across it. x along the track, z away from the frame; 1 wide. */
 function linkShape(pitch) {
@@ -155,15 +163,17 @@ function linkShape(pitch) {
 export const LINK_DEEP = 0.1, PITCH = 0.25;        // from the line of the track to the ground; how long a link is
 
 /** Tracks of deep links round circles (see `around`), one on each side at `out`, and a toothed wheel in the circle `drive`.
- * A small vehicle has shorter and thinner links: `pitch`, and `deep` as a share of LINK_DEEP.
+ * A small vehicle has shorter and thinner links: `pitch`, and `deep` as a share of LINK_DEEP. `rollers`, [x, z, r], are
+ * the wheels inside it, for one that shows them.
  * `m.roll(left, right)` moves them: forwards the links on the ground go to the rear. */
-export function loopTracks(m, circles, { out, width, drive, pitch = PITCH, deep = 1 }) {
+export function loopTracks(m, circles, { out, width, drive, pitch = PITCH, deep = 1, rollers = [] }) {
   const line = around(circles), run = [0];
   for (let i = 1; i <= line.length; i++) { const a = line[i - 1], b = line[i % line.length]; run.push(run[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
   const total = run[line.length], count = Math.round(total / pitch), step = total / count;
   const make = (shape, n) => { const mesh = new THREE.InstancedMesh(shape, m.material, n); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; m.frame.add(mesh); return mesh; };
   m.loops = [1, -1].map((side) => ({ side, mesh: make(linkShape(PITCH), count) }));
   const [dx, dz, dr] = circles[drive], teeth = make(wheelShape('sprocket', m._shade(1.2)), 2);
+  const rolling = rollers.length ? make(rollerShape((k) => m._shade(k)), rollers.length * 2) : null;
   const mat = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), axle = new THREE.Vector3(0, 1, 0);
   m.toothed = { mesh: teeth, r: dr };
   const spot = (d) => {
@@ -185,7 +195,9 @@ export function loopTracks(m, circles, { out, width, drive, pitch = PITCH, deep 
       }
       mesh.instanceMatrix.needsUpdate = true;
       teeth.setMatrixAt(k, mat.compose(p.set(dx, side * out, dz), q.setFromAxisAngle(axle, gone / dr), s.set(dr * 0.86, width * 1.12, dr * 0.86)));
+      rollers.forEach(([x, z, r], i) => rolling.setMatrixAt(k * rollers.length + i, mat.compose(p.set(x, side * out, z), q.setFromAxisAngle(axle, gone / r), s.set(r, width * 0.9, r))));
     });
+    if (rolling) rolling.instanceMatrix.needsUpdate = true;
     teeth.instanceMatrix.needsUpdate = true;
   };
 }
