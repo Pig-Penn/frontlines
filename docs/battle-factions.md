@@ -73,24 +73,27 @@ So that additions fit, and a second faction can differ on purpose:
 
 - There is to be a second faction, with vehicles of its own.
 - It is optional: both sides of a battle can still be the same faction.
+- It **fights differently**: hulls, turrets and guns of its own, with real strengths and weaknesses, not the first faction's numbers in another shape.
+- Red and blue go on telling the **sides** apart, not the factions. Factions differ by shape and uniform.
+- Its character is **not defined in advance**. It is to grow out of the vehicles the owner asks for; nobody writes a theme for it first.
+- The owner chooses which vehicles are drawn, and when.
 
 ### Taken as given, unless the owner says otherwise
 
 - Each side's faction is chosen when a battle is set up. Without a choice both are the first faction, so battles go on as they are.
-- Red and blue go on telling the sides apart, not the factions: a battle between two armies of one faction must be readable, and so must one between two factions.
 - Same budget and same limits for both.
 - 1940s in feeling and of our own design, as the first.
 - Drawings first, for the owner to look at, before any rule.
 
 ### Open
 
-What it is like, whether it also fights differently, which vehicles come first, and names for both.
+Which vehicles come first, what it turns out to be good and bad at, and names for both.
 
 ### What it means for the code
 
 - **Parts.** A faction is a list of parts it may build from, so the catalog must say who may use which. Shared parts are possible.
-- **Looks.** The viewer picks a shape by the hull and turret a design has. New hulls and turrets with their own ids can bring their own shapes; if a faction only looks different,
-  the viewer needs to be told the faction instead.
+- **Looks.** The viewer picks a shape by the hull and turret a design has. New hulls and turrets with their own ids can bring their own shapes. Soldiers and shared
+  parts have no such id, so for those the viewer needs to be told the faction.
 - **Commanders.** The scripted ones have fixed designs, so each needs a force for the second faction, or commanders of its own. The AI commanders' briefing lists the parts on offer, so
   it follows the faction.
 - **Balance.** Every pairing of factions has to be measured, and that is what costs time: two factions have three pairings where there was one.
