@@ -6,7 +6,7 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 ## Now
 
 - **Battle mode:** infantry is done, for scripted commanders and for AI commanders ([battle-infantry-ai-plan.md](battle-infantry-ai-plan.md)).
-  A handful of battles between local models is to show whether a force needs a rule of at least two tanks before any squad.
+  A rule of at least two tanks before any squad was looked at and not built (section 8 there). Nothing is in progress.
 
 ## Next
 

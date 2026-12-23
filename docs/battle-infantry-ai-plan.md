@@ -155,3 +155,13 @@ answer missed; the median answer took 5.6 and 4.0 seconds. Both always bought th
   played after it is merged cannot be compared with these.
 - To play such a comparison again: `tools/battle/play.py`, with and without `--no-infantry`, on the same seeds, then `report.py --table`. Seeds used so far: 3001 to 3008, 3999, 4001 to 4004, 5001 to 5008, 5101 to 5108, 5901 to 5906, 5911.
 - If the text is ever taken up again, begin with the build: at least two tanks before any squad, held to by the check of a build and not only asked for. The orders are the smaller problem.
+
+## 8. A rule of two tanks before any squad: looked at, not built (2026-12-23)
+
+18 battles on commit `1232264`, where the scripted enemies have squads too: `gemma4:e4b` on seeds 6001 and 6002, `gemma4:12b` on 6001, against `hunter`, `ambusher` and `steady`, both sides.
+Fixed beforehand: the rule is worth building if a quarter or more of `gemma4:e4b`'s forces have fewer than two tanks.
+
+- **It was 2 of 12, so there is no rule.** One of the two won. In section 6 it was 19 of 48, so this may partly be chance; but there, too, two tanks helped little: 3 of 19 won with fewer, 7 of 29 with two or more.
+- `gemma4:e4b` won 2 of 12 and `gemma4:12b` 1 of 6. Too few battles to say how much harder the new enemies are.
+- **Cars go with losing here as well:** `gemma4:e4b` won 0 of 7 with cars and 2 of 5 without. Still no proof that cars are the cause.
+- Squads put out 2 machines and silenced no gun in the 18 battles.
