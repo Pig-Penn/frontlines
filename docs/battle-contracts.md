@@ -585,7 +585,35 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
   starts with the event's `turret` velocity, and is pushed clear of its own
   hull), and the crew that runs from an abandoned machine.
 - Drawn plates lie inside the hit boxes of section 6, since a sloped plate is
-  drawn sloped. Hit marks are moved on to the drawn plate.
+  drawn sloped. Hit marks are moved on to the drawn plate. A hit on a field
+  gun's turret box is shown on its shield.
+- A turret that fires a machine gun has it drawn beside the main gun, and its
+  tracers start at that muzzle, not at the event's `pos`, each from where the
+  machine is when that shot is fired.
+- Guns and open turrets show their crew in poses that follow the seat, the shots
+  and the crew's condition. They have the skeleton of the infantry's men
+  (`squads.js`) and clothes of their own (`men.js`): overalls and a padded helmet
+  in tanks and cars, helmets and shirtsleeves at field guns, with the commander
+  dressed a little differently.
+- **A lost machine shows what happened to it** (`wrecks.js`), as its state at the
+  time shown says. One whose `status` is `destroyed`, or whose turret is off, has
+  *blown up*: the ring open and black, plates torn. One that is `abandoned` is
+  *burnt out* once its fires have lasted about 30 seconds in all; else *knocked out*
+  if a machine part is `out` or the whole crew is lost: dull paint, dark stains round
+  the hatches, the gun down on the hull, heeled over about 3 degrees (looks only), flat tyres, a
+  field gun with a bent shield and a wheel off; else only *left*: whole, with its
+  hatches open. A burnt car comes down on to its rims (up to 0.3 m, looks only).
+  A look moves, drops or adds parts of the same meshes. Marks and
+  numbers go with the part they are on; only those over a thrown turret's ring go.
+- **A new machine is clean, and use shows.** Every machine starts a battle with fresh
+  paint. `Replay.use(id, t)` counts from the files, as numbers from 0 to 1, its `dirt`
+  (the way driven, from the frames), its `wear` (hits, bullets fired at it, near blasts,
+  and a little for its own shots) and the `powder` at its muzzle (its shots). A field gun
+  never drives, so it gets no dirt. `Machine3D.update` draws the numbers it is given,
+  however they were counted. The shader (`weather.js`) puts dirt on the running gear
+  first, then low on the hull and at the tail; wear on edges and hatches; bare metal
+  round the first eight marks. The `id` only says where dirt and chips sit. Soot starts at the engine, the hatches and the ring, spreads
+  with the seconds it has burned, and stays when a fire is put out.
 
 ### 9.3 Fog, and what the commanders said
 

@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shutil
 import subprocess
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
 
-from frontlines.battle import runner
+from frontlines.battle import parts, runner
 
 ROOT = Path(__file__).resolve().parent.parent
 VIEWER = ROOT / "viewer"
@@ -60,6 +62,53 @@ def test_marks_lie_on_a_car_and_its_wheels_on_the_ground(tmp_path):
     assert done.stdout.startswith("ok")
 
 
+def every_shape() -> dict:
+    """Every hull, each turret and guns from the smallest to the largest, as the designs make them."""
+    cat = parts.load_catalog()
+    designs = [("light", "e100", "narrow", "small", "37", 20), ("light", "e200", "wide", "open", "20", 30),
+               ("medium", "e200", "standard", "medium", "50", 50), ("medium", "e300", "wide", "medium", "75l", 95),
+               ("medium", "e200", "standard", "open", "50", 40), ("heavy", "e500", "wide", "large", "88", 110),
+               ("heavy", "e300", "standard", "medium", "75s", 20), ("scout_car", "e100", "tyres", "open", "20", 15),
+               ("armoured_car", "e200", "runflat", "small", "37", 30)]
+    wanted = [{"name": f"tank{i}", "hull": hull, "engine": engine, "tracks": tracks, "turret": turret, "gun": gun,
+               "armour": {part: {"front": mm, "side": min(mm, 40), "rear": 10} for part in ("hull", "turret")}}
+              for i, (hull, engine, tracks, turret, gun, mm) in enumerate(designs)]
+    wanted += [{"name": f"mount{gun}", "hull": "mount", "gun": gun, "armour": {"turret": {"front": 20}}}
+               for gun in ("20", "37", "50", "75s", "75l", "88")]
+    specs = {}
+    for design in wanted:
+        spec, rejected = parts.make_spec(cat, design)
+        assert spec, rejected
+        specs[spec.name] = {key: value for key, value in asdict(spec).items() if key != "design"}
+    return specs
+
+
+@pytest.mark.skipif(NODE is None, reason="needs Node")
+def test_marks_lie_on_tanks_and_field_guns(tmp_path):
+    shutil.copytree(VIEWER, tmp_path / "viewer")
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    specs = every_shape()
+    (tmp_path / "specs.json").write_text(json.dumps(specs), encoding="utf-8")
+    done = subprocess.run([NODE, str(ROOT / "tests" / "battle_body_check.mjs"), str(tmp_path / "viewer"),
+                           str(tmp_path / "specs.json")],
+                          capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert done.stdout.startswith("ok")
+
+
+@pytest.mark.skipif(NODE is None, reason="needs Node")
+def test_a_wreck_shows_what_happened_whichever_way_one_comes_to_it(tmp_path):
+    shutil.copytree(VIEWER, tmp_path / "viewer")
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    (tmp_path / "specs.json").write_text(json.dumps(every_shape()), encoding="utf-8")
+    runner.run_battle(tmp_path / "runs", "fight", 53, SPECS, round_s=30)
+    done = subprocess.run([NODE, str(ROOT / "tests" / "battle_wreck_check.mjs"), str(tmp_path / "viewer"),
+                           str(tmp_path / "specs.json"), str(tmp_path / "runs" / "fight")],
+                          capture_output=True, text=True, encoding="utf-8", timeout=240)
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert done.stdout.startswith("ok")
+
+
 @pytest.mark.skipif(NODE is None, reason="needs Node")
 def test_squads_are_drawn_and_told_from_the_files(tmp_path):
     """Infantry (contracts 12.8, 12.10): the check gives a real battle made-up squads, as the contract's files have them."""
@@ -72,6 +121,15 @@ def test_squads_are_drawn_and_told_from_the_files(tmp_path):
                           capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert done.returncode == 0, done.stderr[-3000:]
     assert done.stdout.startswith("ok")
+
+
+@pytest.mark.skipif(NODE is None, reason="needs Node")
+def test_men_stand_on_the_ground_in_every_pose_and_dress(tmp_path):
+    shutil.copytree(VIEWER, tmp_path / "viewer")
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    done = subprocess.run([NODE, str(ROOT / "tests" / "battle_men_check.mjs"), str(tmp_path / "viewer")],
+                          capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr[-3000:]
 
 
 def test_nothing_from_elsewhere_would_be_noticed():

@@ -7,10 +7,14 @@ const FIELDS = 9;            // x, y, z, quaternion w x y z, turret, gun
 const GRAVITY = 9.81;
 const SHELL_LIFE = 6;
 const STAND = 0.8, MAX_STEER = 0.7;    // m/s below which a car's wheels are left as they were; about 40 degrees
+const DIRTY = 280, SOOTY = 8;          // metres driven, and shots fired, that bring a machine two thirds of the way to the dirtiest
+// How much one of each wears a machine's paint; the wear goes to 1 as the sum of them grows.
+const WEAR = { through: 0.2, stopped: 0.16, ricochet: 0.14, track: 0.1, wheel: 0.1, barrel: 0.1, blast: 0.14, rifles: 0.01, mg: 0.02, shot: 0.01 };
 export const CREW = ['driver', 'commander', 'gunner', 'loader'];
 export const POSES = ['stand', 'run', 'kneel', 'lie', 'down'];     // a man's pose is its index (contracts 12.8); a lying man who moves crawls
 const MEN_GAP = 0.45;      // seconds: frames of men further apart than this are not drawn between
 const BLEND_S = 0.35;      // seconds a man takes to change his pose
+const LIE_S = 0.55;        // and to lie down or get up from it
 export const GUNS = ['rifle', 'mg', 'rocket', 'at_rifle'];       // what a man may carry
 export const HEAVY = ['rocket', 'at_rifle'];                      // weapons that send shells, each worked by a team
 const gunKind = (g) => (GUNS.includes(g) ? g : 'rifle');
@@ -100,11 +104,12 @@ export class Replay {
     this.units.set(m.id, {
       id: m.id, side, spec, design: design || {}, designName: m.design,
       start: [m.x, m.y, 0, Math.cos(h), 0, 0, Math.sin(h), 0, 0],
-      frames: new Float32Array(0), roll: new Float32Array(0), steer: new Float32Array(0), count: 0,
+      frames: new Float32Array(0), roll: new Float32Array(0), steer: new Float32Array(0), run: new Float32Array(0), count: 0,
       axles: spec.tracks ? axles : [],
       gauge: spec.tracks ? spec.hull.width + spec.tracks.width : 0,
       states: [{ t: -1, parts, crew, status: 'fighting', reason: '', by: null, since: 0, fire: null, turretOff: false }],
       hits: [], shots: [], fires: [], kills: [], blasts: [], orders: [], falls: [], arrivals: [], bursts: [], ducks: [],
+      knocks: [],          // what has worn its paint: {t, sum}, the sum of it so far
     });
     this.sides[side].units.push(m.id);
   }
@@ -118,6 +123,7 @@ export class Replay {
       id: q.id, side, spec, design: table(spec.design), designName: q.design, name: String(spec.name || q.design || 'squad'), guns, n: guns.length,
       cost: Number(spec.cost) || Number(kind.cost) || 0, squad: true, count: 0,
       start: [Number(q.x) || 0, Number(q.y) || 0, heading], mx: new Float32Array(0), my: new Float32Array(0), mp: new Uint8Array(0),
+      mg: new Float32Array(0),               // strides since the start, for his gait
       teams,                                 // [gunner, assistant], places in the squad from 0
       hist: guns.map(() => []),              // per man: [{t, state}] from `man` events
       gunHist: guns.map(() => []),           // per man: [{t, gun}] from `takes` events
@@ -203,6 +209,8 @@ export class Replay {
       rolls.set(u.roll); u.roll = rolls;
       const steers = new Float32Array(wider.length / FIELDS);
       steers.set(u.steer); u.steer = steers;
+      const runs = new Float32Array(wider.length / FIELDS);
+      runs.set(u.run); u.run = runs;
     }
     const f = u.frames;
     for (let i = 0; i < poses.length; i++) {
@@ -220,6 +228,7 @@ export class Replay {
       const turn = Math.atan2(cx * ay - cy * ax, cx * ax + cy * ay) * u.gauge / 2;
       u.roll[n * 2] = u.roll[n * 2 - 2] + along - turn;
       u.roll[n * 2 + 1] = u.roll[n * 2 - 1] + along + turn;
+      u.run[n] = u.run[n - 1] + Math.abs(along);          // the way driven, for the dirt on it
       if (u.axles.length > 1) {       // the front wheels' angle from the curve driven: tan = curvature x wheelbase, held when it stands
         const dt = this.times[n] - this.times[n - 1], yaw = turn * 2 / u.gauge, was = u.steer[n - 1];
         const base = u.axles[0] - u.axles.slice(1).reduce((a, b) => a + b, 0) / (u.axles.length - 1);
@@ -249,16 +258,18 @@ export class Replay {
       const gun = u ? table(u.spec.gun) : table(table(this.parts.small_arms)[kind]);
       this.shells.set(e.shell, { id: e.shell, by: e.unit, ammo: e.ammo, kind, man: Number(e.man) || 0, calibre: gun.calibre || (kind ? 20 : 50), drag: gun.drag || 0.0002, t, pos: e.pos, vel: e.vel, end: null, last: null });
       if (any) any.shots.push(e);
+      if (u) this._knock(u, t, WEAR.shot);
     } else if (e.type === 'hit' && isPoint(e.pos)) {
       const shell = this.shells.get(e.shell);
       if (shell) this._stop(shell, e);
       if (e.result === 'ricochet' && isPoint(e.vel)) {
         this.shells.set(e.next, { ...(shell || { ammo: 'ap', calibre: 50, drag: 0.0002 }), id: e.next, by: e.by, t, pos: e.pos, vel: e.vel, end: null, last: null, bounced: true });
       }
-      if (u) u.hits.push(e);
+      if (u) { u.hits.push(e); this._knock(u, t, WEAR[e.result] ?? WEAR.stopped); }
     } else if (e.type === 'impact' && isPoint(e.pos)) {
       const shell = this.shells.get(e.shell);
       if (shell) this._stop(shell, e);
+      if (shell && shell.ammo === 'he') this._blast(e.pos, t, 10, WEAR.blast * Math.min(1.5, shell.calibre / 75), null);
     } else if (e.type === 'part' && u) {
       this._change(u, t, (s) => { (CREW.includes(e.part) ? s.crew : s.parts)[e.part] = e.state; });
     } else if (e.type === 'fire' && u) {
@@ -267,6 +278,7 @@ export class Replay {
       this._change(u, t, (s) => { s.fire = e.state === 'started' ? t : null; });
     } else if (e.type === 'explode' && u) {
       u.blasts.push(e);
+      this._blast(this.pose(u.id, t).pos, t, 15, WEAR.blast, u.id);
       this._change(u, t, (s) => {
         s.turretOff = true;
         for (const seat of Object.keys(s.crew)) s.crew[seat] = 'lost';
@@ -280,7 +292,11 @@ export class Replay {
     } else if (e.type === 'spotted' || e.type === 'lost_sight') this._note(e.side, e.unit, t, e.type === 'spotted' ? 'seen' : 'lost', e.pos);
     else if ((e.type === 'falls_back' || e.type === 'backs_off') && any) any.falls.push(e);
     else if (e.type === 'arrived' && any) any.arrivals.push(e);
-    else if (e.type === 'burst' && any && isSpot(e.pos) && isSpot(e.to)) any.bursts.push(e);
+    else if (e.type === 'burst' && any && isSpot(e.pos) && isSpot(e.to)) {
+      any.bursts.push(e);
+      const target = this.units.get(e.at);
+      if (target) this._knock(target, t, WEAR[e.with] ?? WEAR.rifles);
+    }
     else if (e.type === 'man' && any && any.squad) {
       const m = any.hist[Number(e.man) - 1];
       if (m && ['hurt', 'down', 'ok'].includes(e.state)) m.push({ t, state: e.state });
@@ -447,8 +463,8 @@ export class Replay {
     if (!n) return;
     const need = (before + rows.length) * n;
     if (q.mx.length < need) {
-      const size = Math.max(need, q.mx.length * 2), mx = new Float32Array(size), my = new Float32Array(size), mp = new Uint8Array(size);
-      mx.set(q.mx); my.set(q.my); mp.set(q.mp); q.mx = mx; q.my = my; q.mp = mp;
+      const size = Math.max(need, q.mx.length * 2), mx = new Float32Array(size), my = new Float32Array(size), mp = new Uint8Array(size), mg = new Float32Array(size);
+      mx.set(q.mx); my.set(q.my); mp.set(q.mp); q.mx = mx; q.my = my; q.mp = mp; mg.set(q.mg); q.mg = mg;
     }
     while (q.hist.length < n) { q.hist.push([]); q.gunHist.push([]); }
     for (let f = 0; f < rows.length; f++) {
@@ -462,6 +478,12 @@ export class Replay {
         const x = row[k * 3], y = row[k * 3 + 1], p = Math.round(row[k * 3 + 2]);
         if (Number.isFinite(x) && Number.isFinite(y)) { q.mx[o + m] = x; q.my[o + m] = y; }
         if (p >= 0 && p < POSES.length) q.mp[o + m] = p;
+      }
+      // Counted along the way he goes, so that his feet keep to the ground: a stride is longer the faster he is.
+      const span = before + f > 0 ? this.mtimes[before + f] - this.mtimes[before + f - 1] : 0;
+      for (let m = 0; m < n; m++) {
+        const k = o - n + m, d = span > 0 && span <= MEN_GAP ? Math.hypot(q.mx[o + m] - q.mx[k], q.my[o + m] - q.my[k]) : 0;
+        q.mg[o + m] = (before + f > 0 ? q.mg[k] : 0) + (d ? d / (0.6 + 0.5 * d / span) : 0);
       }
     }
     q.count = before + rows.length;
@@ -509,7 +531,7 @@ export class Replay {
     out.n = n;
     if (!out.x || out.x.length < n) {
       const size = Math.max(n, 8);
-      Object.assign(out, { x: new Float32Array(size), y: new Float32Array(size), face: new Float32Array(size), speed: new Float32Array(size), blend: new Float32Array(size),
+      Object.assign(out, { x: new Float32Array(size), y: new Float32Array(size), face: new Float32Array(size), speed: new Float32Array(size), gait: new Float32Array(size), blend: new Float32Array(size),
         pose: new Uint8Array(size), prev: new Uint8Array(size), state: new Uint8Array(size), fell: new Float32Array(size) });
     }
     if (!n) return out;
@@ -517,15 +539,16 @@ export class Replay {
     const i = last < 0 ? -1 : Math.min(last, Math.max(0, this._mframe(t))), j = i < 0 ? -1 : Math.min(last, i + 1);
     const span = i >= 0 && j > i ? mt[j] - mt[i] : 0, ok = span > 0 && span <= MEN_GAP, s = ok ? Math.min(1, Math.max(0, (t - mt[i]) / span)) : 0;
     for (let m = 0; m < n; m++) {
+      out.gait[m] = 0;
       let x, y, vx = 0, vy = 0, pose = 0, prev = 0, blend = 1, tFace = t;
       if (i < 0) { [x, y] = this._place(q, m); } else {
         const a = i * n + m, b = (ok ? j : i) * n + m;
-        x = q.mx[a] + (q.mx[b] - q.mx[a]) * s; y = q.my[a] + (q.my[b] - q.my[a]) * s;
+        x = q.mx[a] + (q.mx[b] - q.mx[a]) * s; y = q.my[a] + (q.my[b] - q.my[a]) * s; out.gait[m] = q.mg[a] + (q.mg[b] - q.mg[a]) * s;
         if (ok) { vx = (q.mx[b] - q.mx[a]) / span; vy = (q.my[b] - q.my[a]) / span; }       // at the last frame, or past a round without men, they stand
         pose = q.mp[a]; prev = pose;
         for (let k = i - 1; k >= Math.max(0, i - 3); k--) {       // what he was a moment ago, and how long since he changed
           const was = q.mp[k * n + m];
-          if (was !== pose) { prev = was; blend = Math.min(1, Math.max(0, (t - mt[k + 1]) / BLEND_S)); break; }
+          if (was !== pose) { prev = was; blend = Math.min(1, Math.max(0, (t - mt[k + 1]) / (was === 3 || pose === 3 ? LIE_S : BLEND_S))); break; }
         }
       }
       let state = this.manState(q, m, t);
@@ -628,6 +651,37 @@ export class Replay {
     const dx = f[J] - f[I], dy = f[J + 1] - f[I + 1], dz = f[J + 2] - f[I + 2];
     out.speed = span > 0 ? Math.sqrt(dx * dx + dy * dy + dz * dz) / span : 0;
     return out;
+  }
+
+  /** What this battle has done to a machine by t: {dirt, wear, powder}, each from 0, as new, to 1.
+   * Dirt comes with the way driven, wear with hits, bullets, near blasts and firing, powder with shots of its gun. */
+  use(id, t, out = {}) {
+    const u = this.units.get(id), last = u.count - 1;
+    let run = 0;
+    if (last >= 0) {
+      const i = Math.min(this.frameAt(t), last), j = Math.min(i + 1, last), span = this.times[j] - this.times[i];
+      run = u.run[i] + (u.run[j] - u.run[i]) * (span > 0 ? Math.min(1, Math.max(0, (t - this.times[i]) / span)) : 0);
+    }
+    const i = lastAt(u.knocks, t);
+    out.dirt = 1 - Math.exp(-run / DIRTY);
+    out.wear = i < 0 ? 0 : 1 - Math.exp(-u.knocks[i].sum);
+    out.powder = 1 - Math.exp(-(lastAt(u.shots, t) + 1) / SOOTY);
+    return out;
+  }
+
+  /** Something that wears a machine's paint. */
+  _knock(u, t, much) {
+    const last = u.knocks[u.knocks.length - 1];
+    u.knocks.push({ t, sum: (last ? last.sum : 0) + much });
+  }
+
+  /** A blast scuffs every machine within `reach` metres, the more the nearer. */
+  _blast(pos, t, reach, much, except) {
+    for (const u of this.units.values()) {
+      if (u.id === except) continue;
+      const at = this.pose(u.id, t).pos, far = Math.hypot(at[0] - pos[0], at[1] - pos[1]);
+      if (far < reach) this._knock(u, t, much * (1 - far / reach));
+    }
   }
 
   condition(id, t) {

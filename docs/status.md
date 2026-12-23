@@ -20,7 +20,7 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 | **War game** | All seven phases, geography and the navy are built (2026-12-15). Scripted, local and Claude leaders. |
 | **War viewer (2D)** | Map, truth against belief, documents, staff. |
 | **Battle engine** | Tanks, fixed guns and cars; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
-| **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars and men. |
+| **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars, field guns, crews and infantry. |
 | **AI battle commanders** | Local models and Claude build and order tanks, guns and cars. They do not know infantry yet. |
 | **Claude without an API key** | `claude-code:` plays on the owner's Claude plan, in wars (with `--no-memory`) and battles. |
 

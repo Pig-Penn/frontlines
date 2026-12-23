@@ -52,3 +52,29 @@ A measurement of that text would have measured nothing, so the first of the two 
 
 **What this does to the comparison:** the help with adding up is given only when squads were dropped, so the arm `none` has today's text and no such help. Points
 spent are reported for both arms.
+
+## 4. The measurement (2026-12-23): three of four criteria met
+
+192 battles on commit `19c3d06`, as fixed in section 2. **Criterion 3 failed, and infantry on offer did not win more battles; if anything it won fewer.**
+
+| Criterion | Needed | Found | |
+|---|---|---|---|
+| 1. Forces legal in the end; orders refused | 95%; at most 3% | 96 of 96; 0 of 2136 | met |
+| 2. Forces with squads; forces with rifle squads that sent one at a gun, against `ambusher` | a third; half | 55 of 96; 6 of 9 | met |
+| 3. Guns silenced a battle by those 9 forces | 0.5 | 0.33 (3 guns in 9 battles) | **failed** |
+| 4. Wins with infantry on offer, against without | at most 10 points fewer | 31 against 38 of 96: 7.3 points fewer | met |
+
+The paired difference is -7.3 points, 95% range +-11.3 by pair. Taken by seed it is -6.3 +-4.8, which lies below 0, but there are only 8 seeds, and 4 of them have only one model.
+
+| Model | Wins with / without | Forces with squads (won) | Bought | Points spent with / without |
+|---|---|---|---|---|
+| `gemma4:e4b`, 48 an arm | 13 / 19 | 20 (6) | 40 rifles, 19 rockets | 865 / 885 |
+| `gemma4:12b`, 24 an arm | 11 / 9 | 24 (11) | 9 rifles, 69 rockets | 933 / 899 |
+| `nemotron-3.5-bolt:e4b`, 24 an arm | 7 / 10 | 11 (3) | 13 rifles, 20 rockets | 890 / 864 |
+
+- By enemy, with against without, of 32: `hunter` 9 and 14, `ambusher` 14 and 16, `steady` 8 and 8.
+- Forces that bought squads won 20 of 55, those that were offered them and bought none 11 of 41. The models chose, so this proves nothing about squads.
+- **Rocket squads mostly wait and seldom meet a tank.** About half of their orders are `hold`. Squads put out 0.02 to 0.12 machines a battle. Squads are lost nearly only to machine guns.
+- Rifle squads are sent at a place more often than at a gun.
+- **Cars go with losing, in both arms:** forces with cars won 21 of 103, forces without 48 of 89. This is not about infantry and the models chose here too, but it is the largest difference in
+  the whole measurement.

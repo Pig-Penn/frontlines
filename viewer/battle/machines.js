@@ -1,19 +1,26 @@
 // One machine in 3D, built from its own design: the sizes of its hull, turret,
 // gun and tracks, the slopes of its plates and how thick they are.
 // Hull axes: x forward, y left, z up, the origin at the centre of mass.
+// Cars are built here; tanks in tanks.js, field guns and every barrel in
+// guns.js, and the men that are seen in crew.js.
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft, pixels, smooth } from './shapes.js';
+import { crewGeometry, dressOf } from './crew.js';
+import { gunBarrel, mount, toMountPlate } from './guns.js';
+import { DARK, LINK, NOSE, PLATE, RUBBER, STEEL, WOOD, mantlet, openTurret, rollTracks, seatOf, tankHull, tankTracks, tankTurret, toTankPlate, turretCoax } from './tanks.js';
 import { noise, wheelLift } from './replay.js';
+import { HULL, SCARS, TURRET, WHEEL, grime, numberColor, trackColor, weatheredMaterial } from './weather.js';
+import { BURNT, burnAt, fallOf, flatTyres, heelOf, holeOf, lookAt, partUnder, wreckOf } from './wrecks.js';
 
-const TRACK_HEIGHT = 0.8, LINK = 0.17;
-const NOSE = 0.35;             // how far up the hull the sloped plates begin
-const PLATE = 1.4 / 1000;      // metres drawn for a millimetre of armour
 const LOCK = 0.7;              // radians: the most a front wheel is drawn turned (as in replay.js)
 const TRAVEL = 0.17;           // metres a wheel is drawn to move, at most, either way from where it rests
 const LOWER = 0.8, LOWER_REAR = 0.5;   // a car's lower nose and tail: metres in for each metre down
-const STEEL = '#3b3c38', DARK = '#22231f', RUBBER = '#2b2a28', WOOD = '#6d5636';
-const SOOT = new THREE.Color('#15120f');
+const OPEN_S = 0.45, DROOP_S = 1.2;      // seconds: until the hatches of a lost machine are open, and until its gun has sunk
+const NEW = { dirt: 0, wear: 0, powder: 0 }, ORIGIN = [0, 0, 0];
+const FLAT = 0.16;                       // how much lower a wheel is on a flat tyre, as a share of its radius
+const lying = new THREE.Quaternion();
+const tilt = new THREE.Euler(), turned = new THREE.Quaternion(), lyingAt = new THREE.Vector3(), UP = new THREE.Vector3(0, 0, 1);
 
 /** Army paint with the side's colour in it. */
 export function paintOf(color) {
@@ -22,84 +29,24 @@ export function paintOf(color) {
   return new THREE.Color().setHSL(hsl.h, Math.min(0.5, hsl.s), 0.27).lerp(new THREE.Color('#5a5a3c'), 0.45);
 }
 
-let treads = null;
-function treadTexture() {
-  treads ||= pixels(32, (x, y) => {
-    const v = (y < 3 ? 18 : y > 13 && y < 21 ? 128 : x < 3 || x > 28 ? 60 : 82) + smooth(x / 3, y / 3, 5) * 22;
-    return [v, v * 0.97, v * 0.9];
-  }, { repeat: true });
-  const t = treads.clone();       // each track runs at its own speed
-  t.needsUpdate = true;
-  return t;
-}
-
-/** The closed line of a track in (x, z), from the middle of the bottom run forward. */
-function trackLine(length) {
-  const half = length / 2, r = 0.27, tall = TRACK_HEIGHT / 2, run = half - 0.85, out = [[0, -tall], [run, -tall]];
-  const arc = (cx, cz, from, to) => {
-    for (let i = 0; i <= 7; i++) { const a = from + (to - from) * i / 7; out.push([cx + r * Math.cos(a), cz + r * Math.sin(a)]); }
-  };
-  arc(half - r, tall - r - 0.06, -Math.PI * 0.32, Math.PI / 2);
-  for (const k of [0.6, 0.2, -0.2, -0.6]) out.push([half * k, tall - 0.08 - 0.03 * Math.cos(k * 7)]);
-  arc(-half + r, tall - r - 0.06, Math.PI / 2, Math.PI * 1.32);
-  out.push([-run, -tall]);
-  return out;
-}
-
-function trackGeometry(length, width) {
-  const line = trackLine(length), n = line.length, pos = [], uv = [], index = [], thick = 0.07;
-  const lengths = [0];
-  for (let i = 1; i <= n; i++) lengths.push(lengths[i - 1] + Math.hypot(line[i % n][0] - line[i - 1][0], line[i % n][1] - line[i - 1][1]));
-  const links = Math.round(lengths[n] / LINK) / lengths[n];
-  for (let i = 0; i <= n; i++) {
-    const p = line[i % n], q = line[(i + n - 1) % n], r = line[(i + 1) % n];
-    const dx = r[0] - q[0], dz = r[1] - q[1], s = thick / (Math.hypot(dx, dz) || 1);
-    const inner = [p[0] - dz * s, p[1] + dx * s];
-    for (const [point, y, u] of [[p, width / 2, 0.02], [p, -width / 2, 0.98], [inner, width / 2, 0.05], [inner, -width / 2, 0.95]]) {
-      pos.push(point[0], y, point[1]); uv.push(u, lengths[i] * links);
-    }
-    if (i === n) break;
-    const a = i * 4, b = a + 4;
-    for (const [c, d] of [[0, 1], [3, 2], [2, 0], [1, 3]]) index.push(a + c, a + d, b + c, a + d, b + d, b + c);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(index);
-  const flat = g.toNonIndexed();
-  flat.computeVertexNormals();
-  return flat;
-}
-
-let wheel = null;
-export function wheelGeometry() {     // radius 1, width 1, turning about y
-  if (wheel) return wheel;
-  const kit = new Kit(), disc = (r, w, color, n = 14) => kit.add(new THREE.CylinderGeometry(r, r, w, n), color);
-  disc(1, 0.86, RUBBER); disc(0.78, 0.94, '#8a8a80'); disc(0.3, 1, '#5b5c55', 8);
-  for (let i = 0; i < 6; i++) {
-    const a = i * Math.PI / 3;
-    kit.add(new THREE.CylinderGeometry(0.1, 0.1, 0.97, 6), DARK, at(0.55 * Math.cos(a), 0, 0.55 * Math.sin(a)));
-  }
-  wheel = kit.geometry();
-  return wheel;
-}
-
 const tyreKinds = new Map();
-/** A car's wheel: radius 1, width 1, turning about y. A run-flat has a heavier wall and a smaller rim. */
-function tyreGeometry(runflat, paint) {
-  const key = `${runflat}${paint.getHexString()}`;
+/** A car's wheel: radius 1, width 1, turning about y. A run-flat has a heavier wall and a smaller rim.
+ * `bare`: the rubber has burned away, down to the rim and the wires that were in it. */
+function tyreGeometry(runflat, paint, bare = false) {
+  const key = `${runflat}${paint.getHexString()}${bare}`;
   if (tyreKinds.has(key)) return tyreKinds.get(key);
   const kit = new Kit(), rim = runflat ? 0.5 : 0.6, dull = paint.clone().multiplyScalar(0.9);
   const disc = (r, w, color, n = 16) => kit.add(new THREE.CylinderGeometry(r, r, w, n), color);
   const wall = [[rim, -0.4], [rim + 0.08, -0.5], [0.84, -0.5], [0.93, -0.42], [0.93, 0.42], [0.84, 0.5], [rim + 0.08, 0.5], [rim, 0.4]];
-  kit.add(new THREE.LatheGeometry(wall.map(([r, y]) => new THREE.Vector2(r, y)), 20), RUBBER);
-  for (let i = 0; i < 18; i++) {                                        // tread blocks, two staggered rows
+  if (bare) for (const [r, y, turn] of [[rim + 0.05, 0.3, 0.1], [rim + 0.09, 0, -0.12], [rim + 0.05, -0.3, 0.05]]) kit.add(new THREE.TorusGeometry(r, 0.025, 4, 18).rotateX(Math.PI / 2 + turn), '#5a4334', at(0, y, 0));
+  else kit.add(new THREE.LatheGeometry(wall.map(([r, y]) => new THREE.Vector2(r, y)), 20), RUBBER);
+  for (let i = 0; i < 18 && !bare; i++) {                                        // tread blocks, two staggered rows
     for (const row of [1, -1]) {
       const a = (i + (row > 0 ? 0.5 : 0)) * Math.PI / 9;
       kit.box(0.08, 0.4, 0.2, '#201f1d', at(0.955 * Math.cos(a), row * 0.22, 0.955 * Math.sin(a), 0, -a, 0));
     }
   }
-  if (runflat) for (const y of [0.49, -0.49]) kit.add(new THREE.TorusGeometry(0.76, 0.055, 5, 20).rotateX(Math.PI / 2), '#1b1a19', at(0, y, 0));
+  if (runflat && !bare) for (const y of [0.49, -0.49]) kit.add(new THREE.TorusGeometry(0.76, 0.055, 5, 20).rotateX(Math.PI / 2), '#1b1a19', at(0, y, 0));
   disc(rim + 0.01, 0.62, '#3c3d37');
   for (const y of [0.34, -0.34]) kit.add(new THREE.TorusGeometry(rim - 0.05, 0.06, 5, 20).rotateX(Math.PI / 2), dull, at(0, y, 0));
   disc(rim * 0.62, 0.72, dull); disc(0.2, 0.96, paint, 10); disc(0.09, 1.08, STEEL, 6);
@@ -107,7 +54,7 @@ function tyreGeometry(runflat, paint) {
     const a = i * Math.PI / 3, r = rim * 0.46;
     kit.add(new THREE.CylinderGeometry(0.05, 0.05, 0.8, 5), DARK, at(r * Math.cos(a), 0, r * Math.sin(a)));
   }
-  const g = kit.geometry();
+  const g = kit.geometry(WHEEL);
   tyreKinds.set(key, g);
   return g;
 }
@@ -139,17 +86,11 @@ function holeTexture() {
   return hole;
 }
 
-/** One soldier, standing, facing +x, feet at the origin. */
-export function soldierGeometry(cloth) {
-  const kit = new Kit();
-  for (const s of [1, -1]) {
-    kit.box(0.2, 0.15, 0.75, '#4a4433', at(0, s * 0.1, 0.38));
-    kit.box(0.5, 0.12, 0.13, cloth, at(0.2, s * 0.24, 1.15, 0, 0.35));
-  }
-  kit.box(0.26, 0.46, 0.6, cloth, at(0, 0, 1.05));
-  kit.add(new THREE.IcosahedronGeometry(0.13, 0), '#c89b78', at(0, 0, 1.48));
-  kit.add(new THREE.SphereGeometry(0.17, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2), '#4d5238', at(0, 0, 1.52));
-  return kit.geometry();
+/** Where a turret's machine gun ends and which way it lies from the middle of the turret: [ahead, to the left].
+ * The effects start its tracers there. A mount has none. */
+export function coaxAt(spec) {
+  const coax = turretCoax(spec);
+  return [spec.turret.length / 2 + coax.muzzle, coax.y];
 }
 
 /** A hull on axles runs on wheels (and then `tracks` is its tyre). */
@@ -159,11 +100,13 @@ export class Machine3D {
   /** `land` is {ground, suspension}: what a car's wheels need to follow the ground. */
   constructor(unit, color, land = null) {
     Object.assign(this, { unit, spec: unit.spec, side: color, paint: paintOf(color), land });
-    this.cloth = this.paint.clone().multiplyScalar(0.8).lerp(new THREE.Color('#6b6345'), 0.5);
     this.root = new THREE.Group();
     this.turret = new THREE.Group(); this.gun = new THREE.Group(); this.barrel = new THREE.Group();
-    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.18 });
-    this.tinted = [this.material];         // everything soot darkens
+    this.grime = grime();                  // mud, wear and soot, as numbers the paint reads (weather.js)
+    this.material = weatheredMaterial(this.grime);
+    this.numbers = []; this.links = [];    // the materials with pictures of their own: numbers and tracks
+    this.looks = new Map(); this.look = 'whole'; this.wreck = null;      // see wrecks.js
+    this.riders = [];                      // marks and numbers on a part that a wreck may have elsewhere
     this.marks = [];                       // one per hit, shown from its time on
     this.crew = new Map();                 // seat -> figure, on an open mount
     const { hull, turret } = this.spec;
@@ -171,8 +114,14 @@ export class Machine3D {
     this.turretHalf = [turret.length / 2, turret.width / 2, turret.height / 2];
     this.turretAt = [turret.x, 0, hull.hull_up + hull.height / 2 + turret.height / 2];
     this.car = !!onWheels(this.spec);
-    if (hull.fixed) this._mount(); else { if (this.car) { this._carHull(); this._wheels(); } else { this._hull(); this._tracks(); } if (turret.open) this._openTurret(); else this._turret(); }
-    this._gun();
+    if (hull.fixed) mount(this);
+    else {
+      if (this.car) { this._carHull(); this._wheels(); } else { tankHull(this); tankTracks(this); }
+      if (turret.open) openTurret(this); else tankTurret(this);
+      mantlet(this);
+    }
+    gunBarrel(this);
+    if (turret.open) this._crew();
     this.turret.position.set(...this.turretAt);
     this.gun.position.set(this.turretHalf[0], 0, 0);
     this.gun.add(this.barrel); this.turret.add(this.gun); this.root.add(this.turret);
@@ -182,11 +131,28 @@ export class Machine3D {
     this.handle.position.set(0, 0, 0.6);
     this.handle.userData.unit = unit.id;
     this.root.add(this.handle);
-    this.soot = -1;
+    wreckOf(this, 'whole');
+    this._weather();
   }
 
-  _mesh(kit, parent) {
-    const m = new THREE.Mesh(kit.geometry(), this.material);
+  /** What stays the same about the dirt on this machine: where its ground and its openings are, and what sets it apart from its like. */
+  _weather() {
+    const u = this.grime, { hull } = this.spec, id = String(this.unit.id), n = (id.charCodeAt(0) || 0) * 53 + (parseInt(id.slice(1), 10) || 0);
+    u.uSeed.value = noise(n, 1) * 50;
+    // The muzzle, in the axes the shader counts in: the barrel's own, moved out to the gun and the turret.
+    const ends = this.barrel.children.map(({ geometry }) => { geometry.computeBoundingBox(); return geometry.boundingBox.max.x; });
+    u.uMuzzle.value = Math.max(...ends) + this.turretHalf[0] + this.turretAt[0];
+    u.uFloor.value = this.car ? this.shape.floor : hull.fixed ? -this.half[2] : hull.hull_up - this.half[2] - hull.clearance;
+    u.uLong.value = this.half[0];
+    u.uTurret.value.set(...this.turretAt); u.uGun.value.set(this.turretHalf[0], 0, 0);
+    const open = u.uOpen.value, [x, y, z, size] = this.vent;
+    this.vents.forEach((v, i) => open[i].set(...v));
+    u.uLid.value.set(x + this.turretAt[0], y, z + this.turretAt[2], size);
+    this.ringOpen = open[open.length - 1].set(this.spec.turret.x, 0, this.turretAt[2] - this.turretHalf[2], 0);        // shut until the turret is off
+  }
+
+  _mesh(kit, parent, group = parent === this.root ? HULL : TURRET) {
+    const m = new THREE.Mesh(kit.geometry(group, group === HULL ? 1 : 0.7), this.material);
     m.castShadow = m.receiveShadow = true;
     parent.add(m);
     return m;
@@ -198,41 +164,6 @@ export class Machine3D {
   _plate(kit, length, width, mm, place) {
     const thick = Math.max(0.015, mm * PLATE);
     kit.box(thick, width, length, this._shade(1.14), place.clone().multiply(at(thick / 2)));
-  }
-
-  _hull() {
-    const { hull, tracks, armour, engine, turret } = this.spec, [L, W, H] = this.half, kit = new Kit();
-    const { front, side, rear } = hull.slope, low = hull.hull_up - H, nose = low + 2 * H * NOSE, top = hull.hull_up + H, rise = top - nose;
-    const xf = L - rise * Math.tan(front), xr = -L + rise * Math.tan(rear), y = W - rise * Math.tan(side);
-    const ring = (a, b, w, z) => [[b, -w, z], [a, -w, z], [a, w, z], [b, w, z]];
-    kit.add(loft([ring(L - (nose - low) * 0.8, -L + 0.3, W * 0.94, low), ring(L, -L, W, nose), ring(xf, xr, y, top)]), this.paint);
-
-    const slab = rise / Math.cos(front), glacis = at((L + xf) / 2, 0, (nose + top) / 2, 0, -front);
-    this._plate(kit, slab * 0.94, W * 1.86, armour.hull.front, glacis);
-    const on = (up, across) => glacis.clone().multiply(at(armour.hull.front * PLATE + 0.02, across, up));
-    kit.box(0.06, 0.55, 0.2, DARK, on(slab * 0.18, W * 0.42));                    // the driver's slit
-    kit.add(new THREE.SphereGeometry(0.17, 8, 6), STEEL, on(slab * 0.1, -W * 0.42));
-
-    const trackTop = low - hull.clearance + TRACK_HEIGHT, w = tracks.width;
-    for (const s of [1, -1]) {
-      const thick = Math.max(0.02, armour.hull.side * PLATE), from = Math.max(nose, trackTop + 0.06), mid = (from + top) / 2;
-      const yy = W - (mid - nose) * Math.tan(side);
-      if (top - from > 0.15) kit.box((xf - xr) * 0.9, thick, (top - from) * 0.92, this._shade(1.06), at((xf + xr) / 2, s * (yy + thick / 2), mid, s * side));
-      kit.box(L * 1.97, w + 0.1, 0.035, this._shade(0.86), at(0, s * (W + w / 2), trackTop + 0.05));            // fender
-      kit.box(0.04, w + 0.06, 0.22, this._shade(0.8), at(L * 0.985, s * (W + w / 2), trackTop - 0.05));
-      kit.box(L * 0.5, w * 0.7, 0.24, this._shade(0.92), at(-L * 0.45, s * (W + w * 0.5), trackTop + 0.18));     // stowage
-      kit.rod(0.05, 0.05, L * 0.55, WOOD, at(L * 0.3, s * (W + w * 0.5), trackTop + 0.12), 6);
-      kit.rod(0.09, 0.09, 0.12, '#cfc9ab', at(L * 0.88, s * (W + w * 0.45), trackTop + 0.16), 8);                // lamp
-      kit.rod(0.08, 0.1, 0.55, '#40332a', at(-L - 0.1, s * W * 0.55, nose + rise * 0.45), 8);                    // exhaust
-    }
-    const power = engine ? engine.size / 4 : 0.3, deck = -L * 0.62, tall = 0.05 + power * 0.14;
-    kit.box(L * 0.55, y * 1.5, tall, this._shade(0.8), at(deck, 0, top + tall / 2));                             // engine deck
-    for (let i = 0; i < 5; i++) kit.box(0.05, y * 1.25, 0.04, DARK, at(deck + (i - 2) * L * 0.1, 0, top + tall + 0.01));
-    const hatch = Math.min(xf - 0.28, turret.x + this.turretHalf[0] + 0.3);
-    kit.post(0.25, 0.25, 0.05, this._shade(0.9), at(hatch, W * 0.42, top + 0.02));
-    this.enginePlace = [deck, 0, top + 0.1];
-    this._mesh(kit, this.root);
-    this._number(this.root, 0.5, at(-L * 0.45, W + w * 0.85, trackTop + 0.18), at(-L * 0.45, -W - w * 0.85, trackTop + 0.18));
   }
 
   /** The lines a car's body is drawn on, from its hit box, slopes and wheels. */
@@ -267,7 +198,8 @@ export class Machine3D {
     const lower = [ring(low), ring(line, tub)];
     if (sill > line + 0.01) lower.push(ring(sill, tub));
     kit.add(loft(lower), this._shade(0.9));
-    kit.add(loft([ring(sill, W), ring(top)]), this.paint);
+    kit.part('body').add(loft([ring(sill, W), ring(top)]), this.paint).part();
+    this.roof = { outline: ring(top).map(([x, y]) => [x, y]), z: top, floor: low + 0.12, edge: wide(top), from: rearX(top) + back, to: frontX(top) - cut };
 
     // Welded plates, their outer faces on the lines the armour is drawn to.
     const face = (x, z, angle, t, length, width, color) => kit.box(t, width, length, color, at(x, 0, z, 0, -angle).multiply(at(-t / 2)));
@@ -280,7 +212,7 @@ export class Machine3D {
     kit.box(0.09, 2 * tub * nose + 0.06, 0.05, this._shade(0.75), at(frontX(line) - 0.02, 0, line));             // the weld along the nose
 
     // The driver's visors, on the upper nose plate.
-    const vz = line + rise * 0.52, glacis = at(frontX(vz), 0, vz, 0, -front), seat = turret ? hull.inside.driver[1] * W : 0;
+    const vz = line + rise * 0.52, glacis = at(frontX(vz), 0, vz, 0, -front), seat = turret ? seatOf(hull, 'driver')[1] * W : 0;
     const y = Math.min(seat, (wide(vz) - ts) * nose - 0.14);
     for (const [at_, size] of small ? [[y, 1]] : [[y, 1], [-y, 0.7]]) {
       const on = (x, z) => glacis.clone().multiply(at(x, at_, z));
@@ -294,20 +226,24 @@ export class Machine3D {
     const flat = r * 0.75, end = r + 0.2;
     for (const s of [1, -1]) {
       hubs.forEach((x, i) => {
+        kit.part('guard', { x, y: s * tub, z: fz, half: 0, side: s, end: 0 });
         const before = i > 0 && x - hubs[i - 1] < 2 * end + 0.1, after = i + 1 < hubs.length && hubs[i + 1] - x < 2 * end + 0.1;
-        strip(kit, x - flat, fz, x + flat, fz, s * fy, fw, this._shade(0.84));
+        kit.handled(() => strip(kit, x - flat, fz, x + flat, fz, s * fy, fw, this._shade(0.84)));
         if (before) strip(kit, hubs[i - 1] + flat, fz, x - flat, fz, s * fy, fw, this._shade(0.84));
         else strip(kit, x - end, fz - 0.2, x - flat, fz, s * fy, fw, this._shade(0.8));
         if (!after) strip(kit, x + flat, fz, x + end, fz - 0.2, s * fy, fw, this._shade(0.8));
       });
       const lx = frontX(sill) - cut * 0.3;
+      kit.part('lamp');
       kit.box(0.05, 0.05, 0.1, DARK, at(lx - 0.04, s * W * 0.87, sill + 0.04));
       kit.rod(0.07, 0.095, 0.13, this._shade(0.8), at(lx, s * W * 0.87, sill + 0.1), 10);
       kit.rod(0.075, 0.075, 0.015, '#d8d3b4', at(lx + 0.07, s * W * 0.87, sill + 0.1), 10);
+      kit.part();
       kit.box(0.16, 0.05, 0.09, STEEL, at(frontX(low + 0.1) + 0.02, s * tub * nose * 0.75, low + 0.1));      // towing hooks
       kit.box(0.14, 0.05, 0.09, STEEL, at(rearX(low + 0.12) - 0.02, s * tub * 0.6, low + 0.12));
     }
     const hind = hubs[0];
+    kit.part('cloth');
     for (let i = 0; i < 2; i++) {                                                     // petrol cans
       kit.box(0.17, 0.14, 0.3, i ? this._shade(0.75) : this._shade(0.9), at(hind - 0.1 + i * 0.21, -(W + 0.09), sill + 0.15));
       kit.box(0.09, 0.05, 0.04, DARK, at(hind - 0.1 + i * 0.21, -(W + 0.09), sill + 0.32));
@@ -315,6 +251,7 @@ export class Machine3D {
     if (small) kit.rod(0.035, 0.035, r * 1.9, WOOD, at(hind, W + 0.1, sill + 0.04), 6);                     // a pick
     else kit.rod(0.11, 0.11, r * 1.8, '#77704f', at(hind, W + 0.11, sill + 0.11), 8);                        // a rolled sheet
 
+    kit.part();
     // Between the first two axles: a locker on each side.
     this.lockers = [];
     let spare = null;
@@ -334,12 +271,16 @@ export class Machine3D {
     }
 
     // The roof: the turret's ring, the driver's hatch, the engine deck and its grille.
-    kit.post(TW * 0.88, TW * 0.84, 0.05, this._shade(0.82), at(turret.x, 0, top + 0.012), 18);
+    kit.part('ring').post(TW * 0.88, TW * 0.84, 0.05, this._shade(0.82), at(turret.x, 0, top + 0.012), 18).part();
+    this.vents = [];
     const room = frontX(top) - (turret.x + TL);
     if (room > 0.3) {
-      const hx = turret.x + TL + room * 0.48, size = Math.min(0.23, room * 0.4);
-      kit.post(size, size * 0.92, 0.045, this._shade(1.1), at(hx, wide(top) * 0.33, top + 0.022), 12);
-      kit.box(0.05, size * 1.2, 0.04, DARK, at(hx - size, wide(top) * 0.33, top + 0.035));
+      const hx = turret.x + TL + room * 0.48, size = Math.min(0.23, room * 0.4), hy = wide(top) * 0.33;
+      this.vents.push([hx, hy, top, 0.3]);
+      kit.part('lid', { hinge: [hx - size, hy, top + 0.03], hole: [hx, hy, top + 0.007, size * 0.9] });
+      kit.handled(() => kit.post(size, size * 0.92, 0.045, this._shade(1.1), at(hx, hy, top + 0.022), 12));
+      kit.box(0.13, size * 1.2, 0.04, DARK, at(hx - size + 0.03, hy, top + 0.035));
+      kit.part();
       kit.box(0.14, 0.09, 0.07, this._shade(0.9), at(hx + size * 0.2, -wide(top) * 0.3, top + 0.035));          // a periscope
       kit.box(0.02, 0.07, 0.035, '#8fa3a3', at(hx + size * 0.2 + 0.075, -wide(top) * 0.3, top + 0.045));
     }
@@ -347,9 +288,12 @@ export class Machine3D {
     const high = 0.05 + power * 0.14, across = wide(top) * 1.45;
     kit.add(loft([[[d0, -across / 2, top], [d1, -across / 2, top], [d1, across / 2, top], [d0, across / 2, top]],
       [[d0 + 0.07, -across * 0.42, top + high], [d1 - 0.07, -across * 0.42, top + high], [d1 - 0.07, across * 0.42, top + high], [d0 + 0.07, across * 0.42, top + high]]]), this._shade(0.82));
+    this.vents.push([deck, 0, top + high, across * 0.5]);
+    kit.part('gear');
     const slats = Math.max(3, Math.floor((d1 - d0 - 0.2) / 0.14));
     for (let i = 0; i < slats; i++) kit.box(0.055, across * 0.66, 0.02, DARK, at(d0 + 0.13 + (d1 - d0 - 0.26) * i / (slats - 1), 0, top + high + 0.006));
     kit.box(d1 - d0 - 0.16, 0.035, 0.03, this._shade(1.1), at(deck, 0, top + high + 0.018));
+    kit.part();
     this.enginePlace = [deck, 0, top + 0.1];
 
     if (small) {       // two pipes under the tail, and the spare wheel on the plate above them
@@ -364,9 +308,9 @@ export class Machine3D {
       kit.rod(0.05, 0.05, 0.22, '#40332a', at(x - 0.1, -tub * 0.55, z), 8);
       spare = [rearX(line) - w / 2 - 0.02, 0, line + 0.1, r * 0.92, Math.PI / 2];
     }
-    this._mesh(kit, this.root);
+    this.body = this._mesh(kit, this.root);
     if (spare) {
-      const [x, y2, z, size, turn] = spare, m = new THREE.Mesh(tyreGeometry(this._runflat(), this.paint), this.material);
+      const [x, y2, z, size, turn] = spare, m = this.spare = new THREE.Mesh(tyreGeometry(this._runflat(), this.paint), this.material);
       m.position.set(x, y2, z); m.rotation.z = turn; m.scale.set(size, w, size);
       m.castShadow = m.receiveShadow = true;
       this.root.add(m);
@@ -380,36 +324,13 @@ export class Machine3D {
   /** The machine's number, on the left and then the right of a group. */
   _number(parent, size, ...places) {
     const mat = new THREE.MeshStandardMaterial({ map: numberTexture(this.unit.id.toUpperCase(), this.side), transparent: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2 });
-    this.tinted.push(mat);
-    places.forEach((place, i) => {
+    this.numbers.push(mat);
+    return places.map((place, i) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size / 2), mat);
       m.applyMatrix4(place.clone().multiply(i ? at(0, -0.03, 0, Math.PI / 2) : at(0, 0.03, 0, -Math.PI / 2, 0, Math.PI)));
       parent.add(m);
-    });
-  }
-
-  _tracks() {
-    const { hull, tracks } = this.spec, [L, W, H] = this.half, w = tracks.width;
-    const z = hull.hull_up - H - hull.clearance + TRACK_HEIGHT / 2, geometry = trackGeometry(2 * L, w);
-    this.belts = [1, -1].map((s) => {
-      const mat = new THREE.MeshStandardMaterial({ map: treadTexture(), roughness: 0.7, metalness: 0.35, side: THREE.DoubleSide });
-      const m = new THREE.Mesh(geometry, mat);
-      m.position.set(0, s * (W + w / 2), z); m.castShadow = m.receiveShadow = true;
-      this.tinted.push(mat); this.root.add(m);
       return m;
     });
-    const span = 2 * L - 1.75, count = Math.max(4, Math.round(span / 0.72) + 1), r = 0.3;
-    this.wheels = [];
-    for (const s of [1, -1]) {
-      for (let i = 0; i < count; i++) this.wheels.push([-span / 2 + span * i / (count - 1), s, z - TRACK_HEIGHT / 2 + 0.07 + r, r]);
-      for (const e of [1, -1]) this.wheels.push([e * (L - 0.27), s, z + TRACK_HEIGHT / 2 - 0.33, 0.2]);
-    }
-    this.wheelMesh = new THREE.InstancedMesh(wheelGeometry(), this.material, this.wheels.length);
-    this.wheelMesh.castShadow = this.wheelMesh.receiveShadow = true;
-    this.wheelMesh.frustumCulled = false;
-    this.wheelSize = [w * 0.86, W + w / 2];
-    this.root.add(this.wheelMesh);
-    this._roll(0, 0);
   }
 
   /** One round wheel a side on every axle: a pivot (spring and steering) holding the tyre (rolling),
@@ -426,7 +347,8 @@ export class Machine3D {
     kit.add(new THREE.CylinderGeometry(0.035, 0.035, Math.hypot(0.24, span * 0.45), 6), '#55564e', at(0, span * 0.5, 0.12, lean));
     kit.add(new THREE.CylinderGeometry(r * 0.24, r * 0.24, w * 0.55, 10), '#4a4b44', at(0, span, 0));     // the drum
     kit.add(new THREE.CylinderGeometry(r * 0.09, r * 0.09, w * 0.9, 6), STEEL, at(0, span, 0));
-    const arm = kit.geometry(), tyre = tyreGeometry(this._runflat(), this.paint);
+    const arm = kit.geometry(WHEEL), tyre = tyreGeometry(this._runflat(), this.paint);
+    this.rims = [tyre, tyreGeometry(this._runflat(), this.paint, true)];
     axles.forEach((x, k) => {
       for (const side of [1, -1]) {
         const pivot = new THREE.Group(), mesh = new THREE.Mesh(tyre, this.material), link = new THREE.Mesh(arm, this.material);
@@ -440,133 +362,32 @@ export class Machine3D {
     });
   }
 
-  /** The hull's turret without a roof: four plates, and two men to the chest in it. */
-  _openTurret() {
-    const { turret, armour, gun } = this.spec, [L, W, H] = this.turretHalf, kit = new Kit(), t = turret.slope, a = armour.turret;
-    const fx = 2 * H * Math.tan(t.front), sy = 2 * H * Math.tan(t.side), rx = 2 * H * Math.tan(t.rear);
-    const thick = (mm) => Math.max(0.03, mm * PLATE), c = gun.calibre / 1000;
-    kit.post(W * 0.8, W * 0.8, 0.1, STEEL, at(0, 0, -H), 18);
-    kit.box(thick(a.front), 2 * W, 2 * H / Math.cos(t.front), this.paint, at(L - fx / 2, 0, 0, 0, -t.front));
-    kit.box(thick(a.rear), 2 * W, 2 * H / Math.cos(t.rear), this._shade(0.95), at(-L + rx / 2, 0, 0, 0, t.rear));
-    for (const s of [1, -1]) kit.box(2 * L, thick(a.side), 2 * H / Math.cos(t.side), this._shade(1.06), at(0, s * (W - sy / 2), 0, s * t.side));
-    kit.box(0.34 + c, Math.min(W * 1.1, 0.5 + c * 6), Math.min(H * 1.6, 0.34 + c * 3), this._shade(0.95), at(L - 0.02 - fx / 2));      // mantlet
-    this._mesh(kit, this.turret);
-    this._crew();
-    const out = a.side * PLATE - sy / 2 + 0.01;
-    this._number(this.turret, Math.min(0.8, L * 0.7), at(-L * 0.1, W + out, 0, t.side), at(-L * 0.1, -W - out, 0, -t.side));
-  }
-
-  /** The turret's men, standing so that the rim is at their chest. */
+  /** The men who are seen: those of an open turret, waist deep in it, or those behind a gun's shield. */
   _crew() {
-    const [, , H] = this.turretHalf;
     for (const seat of Object.keys(this.spec.turret.inside)) {
       if (seat === 'breech' || seat === 'ring') continue;
-      const m = new THREE.Mesh(soldierGeometry(this.cloth), this.material);
-      m.castShadow = true; m.position.z = H - 1.1;
+      const m = new THREE.Mesh(crewGeometry(this.side, this._poseOf(seat, false, false, 99), dressOf(seat, this.spec.hull.fixed), this.spec.gun.calibre), this.material);
+      m.castShadow = true;
       this.turret.add(m); this.crew.set(seat, m);
     }
   }
 
-  _roll(left, right) {
-    const q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), m = new THREE.Matrix4(), axle = new THREE.Vector3(0, 1, 0);
-    const [wide, out] = this.wheelSize;
-    this.wheels.forEach(([x, side, z, r], i) => {
-      q.setFromAxisAngle(axle, (side > 0 ? left : right) / r);
-      this.wheelMesh.setMatrixAt(i, m.compose(p.set(x, side * out, z), q, s.set(r, wide, r)));
-    });
-    this.wheelMesh.instanceMatrix.needsUpdate = true;
-    this.rolled = [left, right];
-  }
-
-  _turret() {
-    const { turret, armour, gun } = this.spec, [L, W, H] = this.turretHalf, kit = new Kit(), t = turret.slope;
-    const fx = 2 * H * Math.tan(t.front), sy = 2 * H * Math.tan(t.side), rx = 2 * H * Math.tan(t.rear), cut = Math.min(L, W) * 0.3;
-    const ring = (a, b, w, z, c) => [[b + c * 1.5, -w, z], [a - c, -w, z], [a, -w + c, z], [a, w - c, z],
-      [a - c, w, z], [b + c * 1.5, w, z], [b, w - c * 1.2, z], [b, -w + c * 1.2, z]];
-    kit.post(W * 0.8, W * 0.8, 0.1, STEEL, at(0, 0, -H), 18);
-    kit.add(loft([ring(L, -L, W, -H + 0.03, cut), ring(L - fx, -L + rx, W - sy, H, cut * 0.9)]), this.paint);
-    this._plate(kit, 2 * H * 0.86, (W - cut) * 1.96, armour.turret.front, at(L - fx / 2, 0, 0, 0, -t.front));
-    for (const s of [1, -1]) {
-      const thick = Math.max(0.015, armour.turret.side * PLATE);
-      kit.box((2 * L - cut * 2.6) * 0.95, thick, 2 * H * 0.8, this._shade(1.06), at(cut * 0.25, s * (W - sy / 2 + thick / 2), 0, s * t.side));
-    }
-    const c = gun.calibre / 1000, [sx, sideways] = turret.inside.commander, cx = sx * L, cy = sideways * W;
-    kit.box(0.34 + c, Math.min(W * 1.1, 0.5 + c * 6), Math.min(H * 1.6, 0.34 + c * 3), this._shade(0.95), at(L - 0.02 - fx / 2));   // mantlet
-    kit.post(0.33, 0.29, 0.2, this._shade(0.95), at(cx, cy, H + 0.08), 12);                                                         // cupola
-    for (let i = 0; i < 6; i++) {
-      const a = i * Math.PI / 3 + 0.3;
-      kit.box(0.05, 0.13, 0.07, '#8fa3a3', at(cx + 0.31 * Math.cos(a), cy + 0.31 * Math.sin(a), H + 0.09, 0, 0, a));
-    }
-    kit.box(0.4, W * 1.1, H * 0.8, this._shade(0.88), at(-L - 0.12));                                                               // bin
-    kit.post(0.012, 0.008, 2.2, DARK, at(-L * 0.7, -W * 0.55, H + 1.1), 4);                                                         // aerial
-    this._mesh(kit, this.turret);
-    this.hatch = this._mesh(new Kit().post(0.27, 0.27, 0.05, this._shade(1.05), at(0.27), 12), this.turret);
-    this.hatch.position.set(cx - 0.27, cy, H + 0.2);
-    const out = armour.turret.side * PLATE - sy / 2 + 0.01;
-    this._number(this.turret, Math.min(1, L * 0.85), at(-L * 0.1, W + out, 0, t.side), at(-L * 0.1, -W - out, 0, -t.side));
-  }
-
-  /** A gun on a fixed mount: a carriage on the ground and a shield its crew works behind. */
-  _mount() {
-    const [L, W, H] = this.half, kit = new Kit(), t = this.spec.turret, [TL, TW, TH] = this.turretHalf;
-    for (const s of [1, -1]) {
-      kit.box(2.3, 0.16, 0.16, this._shade(0.9), at(-L * 0.75, s * 0.75, -H + 0.12, 0, 0, s * -0.35));
-      kit.box(0.12, 0.5, 0.4, STEEL, at(-L * 1.55, s * 1.15, -H + 0.12));
-      kit.add(new THREE.CylinderGeometry(0.42, 0.42, 0.16, 14), RUBBER, at(0.1, s * (W + 0.1), -H + 0.42));
-      kit.add(new THREE.CylinderGeometry(0.26, 0.26, 0.2, 10), this._shade(0.95), at(0.1, s * (W + 0.1), -H + 0.42));
-    }
-    kit.box(0.7, 1.7, 0.3, this._shade(0.8), at(0, 0, -H + 0.35));
-    kit.box(0.6, 0.45, 0.3, WOOD, at(-L * 0.75, W * 0.62, -H + 0.16));                // ammunition
-    const bag = new THREE.Matrix4().makeScale(0.55, 1, 0.42);
-    for (let i = 0; i < 18; i++) {                                                    // sandbags, two rows
-      const k = i % 2, a = ((i >> 1) / 8 - 0.5) * 2.1 + k * 0.1;
-      kit.add(new THREE.SphereGeometry(0.34, 7, 5), k ? '#a08c62' : '#8f7c55', at(2.05 * Math.cos(a), 2.05 * Math.sin(a), -H + 0.14 + k * 0.22, 0, 0, a).multiply(bag));
-    }
-    this._mesh(kit, this.root);
-    const top = new Kit(), lean = t.slope.front, thick = Math.max(0.02, this.spec.armour.turret.front * PLATE), tall = 2 * TH / Math.cos(lean);
-    const face = (z) => TL - (z + TH) * Math.tan(lean);
-    for (const s of [1, -1]) {
-      top.box(thick, TW * 0.72, tall, this.paint, at(face(0), s * TW * 0.53, 0, 0, -lean));
-      top.box(thick, TW * 0.4, tall * 0.85, this._shade(0.93), at(face(0) - 0.12, s * TW * 1.03, -0.03, 0, -lean, s * 0.7));
-    }
-    top.box(thick, TW * 0.4, tall * 0.3, this.paint, at(face(TH * 0.72), 0, TH * 0.72, 0, -lean));
-    top.box(0.9, 0.3, 0.3, STEEL, at(0.35, 0, -0.18));
-    top.box(0.4, 0.5, 0.45, this._shade(0.85), at(0.1, 0, -0.45));
-    this._mesh(top, this.turret);
-    this.enginePlace = [-0.6, 0.4, 0.3];
-    for (const seat of Object.keys(t.inside)) {
-      if (seat === 'breech' || seat === 'ring') continue;
-      const m = new THREE.Mesh(soldierGeometry(this.cloth), this.material);
-      m.castShadow = true; m.scale.setScalar(0.82); m.position.z = -this.turretAt[2] - H;
-      this.turret.add(m); this.crew.set(seat, m);
-    }
-    this._number(this.turret, 0.7, at(face(0.1) + thick, -TW * 0.55, 0.1, 0, -lean, -Math.PI / 2));
-  }
-
-  _gun() {
-    const { gun, turret } = this.spec, c = gun.calibre / 1000, kit = new Kit(), n = gun.length;
-    const r = Math.max(0.035, c * 0.95), inside = turret.open ? 0.9 : 0.25, paint = this._shade(0.85);
-    kit.rod(r * 1.7, r * 1.45, n * 0.32 + inside, paint, at(n * 0.16 - inside / 2), 12);
-    kit.rod(r * 1.25, r * 0.95, n * 0.7, paint, at(n * 0.65), 12);
-    kit.rod(c * 0.5, c * 0.5, 0.02, '#050505', at(n + 0.005), 8);
-    if (gun.pen >= 90) for (const x of [0.06, 0.24]) kit.rod(r * 1.6, r * 1.6, 0.11, this._shade(0.7), at(n - x - c), 12);   // a muzzle brake
-    if (turret.open) kit.box(0.3, 0.22, 0.26, STEEL, at(-0.95));
-    this._mesh(kit, this.barrel);
-    if (!turret.open) this._mesh(new Kit().rod(r * 3.2, r * 2.1, 0.34, this._shade(0.98), at(0.1), 14), this.gun);
+  /** What a man does: by his seat, by how he is, and by how long ago the gun fired. */
+  _poseOf(seat, lost, ducking, sinceShot) {
+    const fixed = this.spec.hull.fixed;
+    if (lost) return !fixed ? 'slump' : seat === 'loader' ? 'fallen_back' : 'fallen';
+    if (ducking) return 'duck';
+    if (seat === 'gunner') return fixed ? 'sight' : 'lay';
+    if (seat !== 'loader') return fixed ? 'peer' : 'look';
+    const { reload } = this.spec.gun;            // the loader: looks away, takes a round, puts it in, holds the next
+    return sinceShot < 0.7 ? 'flinch' : sinceShot < reload * 0.5 ? 'reach' : sinceShot < reload * 0.82 ? 'ram' : 'hold';
   }
 
   /** Move a point on a hit box in on to the plate as drawn. `p` is in that box's own frame. */
-  _toPlate(box, face, [x, y, z]) {
-    const part = this.spec[box], [L, W, H] = box === 'hull' ? this.half : this.turretHalf, s = part.slope, mm = this.spec.armour[box];
-    if (box === 'hull' && this.car) return this._toCarPlate(face, [x, y, z]);
-    if (this.spec.hull.fixed) return box === 'turret' && face === 'front' ? [L - (z + H) * Math.tan(s.front) + 0.03, y, z] : [x, y, z];
-    const from = box === 'hull' ? -H + 2 * H * NOSE : -H, up = Math.max(0, z - from);
-    const thick = (plate, slope) => Math.max(0.02, plate * PLATE) / Math.cos(slope);    // level, through a sloped plate
-    if (face === 'front') return [z < from ? L - (from - z) * 0.8 : L - up * Math.tan(s.front) + thick(mm.front, s.front), y, z];
-    if (face === 'rear') return [-L + up * Math.tan(s.rear), y, z];
-    if (face === 'left') return [x, W - up * Math.tan(s.side) + thick(mm.side, s.side), z];
-    if (face === 'right') return [x, -W + up * Math.tan(s.side) - thick(mm.side, s.side), z];
-    return [x, y, z];
+  _toPlate(box, face, p) {
+    if (this.spec.hull.fixed) return toMountPlate(this, box, face, p);
+    if (box === 'hull' && this.car) return this._toCarPlate(face, p);
+    return toTankPlate(this, box, face, p);
   }
 
   /** The same for a car's body: [x, y, z, how far the face there leans back, how far it is turned]. */
@@ -609,10 +430,10 @@ export class Machine3D {
     if (onTurret) { const c = Math.cos(angle), s = Math.sin(angle); q = [c * q[0] + s * q[1], -s * q[0] + c * q[1], q[2]]; }
     q = this._toPlate(hit.box, hit.face, q);
     const slope = this.spec[hit.box].slope;
-    const flat = { front: [1, 0, slope.front], rear: [-1, 0, slope.rear], left: [0, 1, slope.side], right: [0, -1, slope.side], top: [0, 0, Math.PI / 2], bottom: [0, 0, -Math.PI / 2] }[hit.face];
-    if (!flat) return;
-    const [, , , tilt = flat[2], yaw = 0] = q;       // a car's body says how its plate lies there
-    const normal = new THREE.Vector3(flat[0] * Math.cos(tilt), flat[1] * Math.cos(tilt), Math.sin(tilt));
+    const faces = { front: [1, 0, slope.front], rear: [-1, 0, slope.rear], left: [0, 1, slope.side], right: [0, -1, slope.side], top: [0, 0, Math.PI / 2], bottom: [0, 0, -Math.PI / 2] };
+    if (!faces[hit.face]) return;
+    const [, , , tilt, yaw = 0, way] = q, flat = faces[way || hit.face];       // the drawn body says how its plate lies there
+    const lean = tilt ?? flat[2], normal = new THREE.Vector3(flat[0] * Math.cos(lean), flat[1] * Math.cos(lean), Math.sin(lean));
     normal.applyAxisAngle(new THREE.Vector3(0, 0, 1), yaw);
     const through = hit.result === 'through', size = through ? 0.36 : 0.27;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({
@@ -622,7 +443,15 @@ export class Machine3D {
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
     m.visible = false;
     (onTurret ? this.turret : this.root).add(m);
-    this.marks.push({ t: hit.t, mesh: m });
+    this.marks.push({ t: hit.t, mesh: m, size: size * (onTurret ? -1 : 1) });
+    // What it is on, if a wreck may have that part elsewhere, or a hole there.
+    let part = null;
+    if (this.spec.hull.fixed) part = !onTurret ? 'block' : Math.abs(q[1]) > this.turretHalf[1] * 0.16 ? `shield${q[1] > 0 ? 1 : -1}` : null;
+    else if (!onTurret && hit.face === 'top' && Math.hypot(q[0] - this.spec.turret.x, q[1]) < holeOf(this) + size * 0.4) part = 'hole';
+    else part = partUnder(this, m.position, normal, onTurret);
+    if (!part) return;
+    this.riders.push({ part, mesh: m });
+    if (this.wreck) this._ride(this.riders[this.riders.length - 1], this.wreck);
   }
 
   /** A machine the view does not draw is not in the scene at all (its turret may have been thrown out of it). */
@@ -631,19 +460,59 @@ export class Machine3D {
     this.root.visible = on; this.turret.visible = on;
   }
 
-  /** Show the machine at a time. `flown` places a turret that has been thrown off; `ducking` is a crew under small arms fire. */
-  update(t, pose, state, sinceShot, flown, ducking = false) {
+  /** Put a mark or a number where its part of the machine is now, or hide it with the part. */
+  _ride(rider, wreck) {
+    const { part, mesh } = rider;
+    rider.home ||= { at: mesh.position.clone(), turn: mesh.quaternion.clone() };
+    rider.lost = wreck.hidden.has(part);
+    mesh.position.copy(rider.home.at); mesh.quaternion.copy(rider.home.turn);
+    const move = wreck.moves[part];
+    if (move) { mesh.position.applyMatrix4(move); mesh.quaternion.premultiply(lying.setFromRotationMatrix(move)); }
+    mesh.visible = !rider.lost;
+  }
+
+  /** The machine as this look has it (wrecks.js): other shapes for the same meshes, and none more. */
+  _become(look) {
+    const wreck = this.wreck = wreckOf(this, look), bare = look === 'burnt' || look === 'blown' ? 1 : 0;
+    this.look = look;
+    this.body.geometry = wreck.body; this.top.geometry = wreck.top;
+    for (const rider of this.riders) this._ride(rider, wreck);
+    if (this.wheels) for (const w of this.wheels) w.mesh.geometry = bare ? w.bare : w.sound;
+    if (this.tyres) for (const tyre of this.tyres) tyre.mesh.geometry = this.rims[bare];
+    if (this.spare) this.spare.geometry = this.rims[bare];
+    if (this.hatch) this.hatch.visible = look !== 'blown';
+    this.ringOpen.w = look === 'blown' ? this.turretHalf[1] * 1.3 : 0;
+  }
+
+  /** Show the machine at a time. `flown` places a turret that has been thrown off; `ducking` is a crew under small arms fire;
+   * `use` is how dirty and worn it is, and how sooty its muzzle, each from 0 to 1 (Replay.use).
+   * All of it follows from these alone, so a moment looks the same whichever way one comes to it. */
+  update(t, pose, state, sinceShot, flown, ducking = false, use = NEW) {
+    const burn = burnAt(this.unit, state, t), gone = state.status === 'fighting' ? 0 : t - state.since;      // seconds it has been out of the fight
+    let look = lookAt(state, burn);
+    if (look !== 'blown' && gone < OPEN_S) look = 'whole';
+    if (look !== this.look) this._become(look);
     this.root.position.set(...pose.pos);
     this.root.quaternion.set(pose.rot[1], pose.rot[2], pose.rot[3], pose.rot[0]);
+    const fall = Math.min(1, Math.max(0, gone - OPEN_S) / DROOP_S) ** 2, heels = fall > 0 && !this.spec.hull.fixed && lookAt(state, 0) === 'knocked';
+    if (heels) {          // it heels over on a broken track or a flat tyre, and what is on it goes along
+      const [roll, pitch, low] = heelOf(this, state.parts);
+      this.root.quaternion.multiply(lying.setFromEuler(tilt.set(roll * fall, pitch * fall, 0)));
+      this.root.translateZ(-low * fall);
+    }
     if (flown) {
       if (this.turret.parent !== this.root.parent) this.root.parent.add(this.turret);
       this.turret.position.copy(flown.pos); this.turret.quaternion.copy(flown.rot);
     } else {
-      if (this.turret.parent !== this.root) { this.root.add(this.turret); this.turret.position.set(...this.turretAt); }
-      this.turret.rotation.set(0, 0, pose.turret);
+      if (this.turret.parent !== this.root) this.root.add(this.turret);
+      this.turret.position.set(...this.turretAt); this.turret.rotation.set(0, 0, pose.turret);
+      const lean = this.wreck && this.wreck.moves.lean;
+      if (lean) { this.turret.position.applyMatrix4(lean); this.turret.quaternion.premultiply(lying.setFromRotationMatrix(lean)); }
     }
+    // The gun of a machine that is out of the fight sinks on its mount; if it was knocked out, until it rests on the hull.
     const dead = state.parts.breech === 'out' || state.status !== 'fighting';
-    this.gun.rotation.y = dead ? Math.max(-pose.gun, 0.06) : -pose.gun;
+    const held = dead ? Math.max(-pose.gun, 0.06) : -pose.gun, sunk = look === 'knocked' || look === 'burnt' ? fallOf(this, pose.turret) : 0.06;
+    this.gun.rotation.y = held + Math.max(0, sunk - held) * fall;
     const back = sinceShot < 0.06 ? sinceShot / 0.06 : Math.max(0, 1 - (sinceShot - 0.06) / 0.7);
     this.barrel.position.x = -back * back * Math.min(0.45, 0.12 + this.spec.gun.calibre / 220);
     const bent = state.parts.barrel === 'out' ? 0.05 : 0;
@@ -653,44 +522,80 @@ export class Machine3D {
         this.belts[i].visible = state.parts[part] !== 'out';
         this.belts[i].material.map.offset.y = (run / LINK) % 1;
       });
-      if (Math.abs(pose.left - this.rolled[0]) + Math.abs(pose.right - this.rolled[1]) > 0.002) this._roll(pose.left, pose.right);
+      if (pose.left !== this.rolled[0] || pose.right !== this.rolled[1]) rollTracks(this, pose.left, pose.right);
     }
-    if (this.tyres) {
-      // Both front wheels point about one centre: the inner one turns more (curvature k = tan(steer) / wheelbase).
-      const k = Math.tan(pose.steer || 0) / this.wheelbase;
-      for (const tyre of this.tyres) {
-        const on = state.parts[tyre.part] !== 'out', { down, up, floor, hub } = this.shape;
-        // Each wheel goes down or up on its spring to the ground under it; a bare arm hangs.
-        const lift = !on ? -down : this.land ? wheelLift(this.land.ground, pose.pos, pose.rot, tyre.x, tyre.y, floor, down, up) : 0;
-        tyre.pivot.visible = on;
-        tyre.pivot.position.z = hub + lift;
-        tyre.link.rotation.x = tyre.side * Math.atan2(lift, tyre.span);
-        tyre.pivot.rotation.z = tyre.front ? Math.atan(k * this.wheelbase / (1 - k * tyre.y)) : 0;
-        tyre.mesh.rotation.y = (tyre.side > 0 ? pose.left : pose.right) / tyre.r;
-      }
-    }
-    if (this.hatch) this.hatch.rotation.y = state.status === 'abandoned' ? -1.9 : 0;
-    for (const [seat, m] of this.crew) {
-      const lost = state.crew[seat] === 'lost', box = this.spec.turret.inside[seat], [TL, TW] = this.turretHalf;
-      m.visible = !flown && (lost || state.status === 'fighting');   // nobody is left when the mount goes up
-      const base = (m.userData.base ||= m.scale.x), low = ducking && !lost ? 0.6 : 1;        // a crew that ducks crouches behind the shield or the wall
-      m.scale.set(base, base, base * low);
-      if (!this.spec.hull.fixed) {      // in an open turret: a lost man slumps down against the wall
-        m.position.set(box[0] * TL - (lost ? 0.15 : 0), box[1] * TW, this.turretHalf[2] - (lost ? 1.45 : 1.1));
-        m.rotation.set(0, lost ? -0.5 : state.crew[seat] === 'hurt' ? 0.3 : 0.05, 0);
-        continue;
-      }
-      m.position.x = box[0] * TL - (lost ? 0.75 : 0.1); m.position.y = box[1] * TW * (lost ? 1.35 : 1);
-      m.rotation.set(0, lost ? -1.45 : state.crew[seat] === 'hurt' ? 0.35 : 0.12, lost ? noise(seat.length, this.unit.id.charCodeAt(1)) * 2 - 1 : 0);
-    }
+    // With the rubber burnt away a car comes down on to its rims.
+    if (this.tyres) this._stand(pose, state.parts, look === 'blown' ? Math.min(1, gone / 0.6) : look === 'burnt' ? Math.min(1, (burn - BURNT) / 0.12) : 0);
+    if (this.hatch) this.hatch.rotation.y = state.status === 'fighting' ? 0 : -1.9 * Math.min(1, gone / OPEN_S);
+    for (const [seat, m] of this.crew) this._man(m, seat, state, sinceShot, flown, ducking, pose.turret);
     for (const mark of this.marks) mark.mesh.visible = t >= mark.t;
-    // Soot: a blown-up wreck goes black in a few seconds, a fire blackens slowly.
-    let soot = state.fire === null ? 0 : Math.min(0.5, (t - state.fire) / 40);
-    if (state.status === 'abandoned') soot = Math.max(soot, 0.18);
-    if (state.status === 'destroyed') soot = 0.5 + 0.38 * Math.min(1, (t - state.since) / 4);
-    if (Math.abs(soot - this.soot) > 0.01 || (soot === 0 && this.soot !== 0)) {
-      this.soot = soot;
-      for (const m of this.tinted) m.color.set(1, 1, 1).lerp(SOOT, soot);
+    for (const rider of this.riders) if (rider.lost) rider.mesh.visible = false;
+    this._scars();
+    // Dirt and wear as they are given, soot and rust with the fire.
+    const u = this.grime, mud = use.dirt;
+    u.uMud.value = mud; u.uWear.value = use.wear; u.uPowder.value = use.powder; u.uBurn.value = burn;
+    u.uDull.value = look === 'whole' ? 0 : look === 'left' ? 0.25 : look === 'knocked' ? (this.spec.hull.fixed ? 0.5 : 1) : 0.75;
+    for (const m of this.links) trackColor(m.color, mud, burn);
+    for (const m of this.numbers) numberColor(m.color, mud, burn);
+  }
+
+  /** The paint is chipped round the marks that show, wherever a wreck has them. */
+  _scars() {
+    const scars = this.grime.uScar.value;
+    let n = 0;
+    for (const { mesh, size } of this.marks) {
+      if (!mesh.visible || n === SCARS) continue;
+      const { x, y, z } = mesh.position, [ax, ay, az] = size < 0 ? this.turretAt : ORIGIN;
+      scars[n++].set(x + ax, y + ay, z + az, size);
+    }
+    for (; n < SCARS; n++) scars[n].set(0, 0, 0, 0);
+  }
+
+  /** The wheels of a car, on the ground under each; `settled` is how far a burnt one has come down on to its rims, from 0 to 1. */
+  _stand(pose, parts, settled) {
+    // Both front wheels point about one centre: the inner one turns more (curvature k = tan(steer) / wheelbase).
+    const k = Math.tan(pose.steer || 0) / this.wheelbase, { down, up, floor, hub } = this.shape, rim = this._runflat() ? 0.6 : 0.7;
+    const bare = this.look === 'burnt' || this.look === 'blown';
+    if (this.look === 'knocked' && this.flatIn !== parts) { this.flatIn = parts; this.flat = flatTyres(this, parts); }
+    const { x, y, z, w } = this.root.quaternion, stood = { pos: this.root.position.toArray(), rot: [w, x, y, z] };       // as it heels over
+    const less = bare ? this.tyres[0].r * (1 - rim) : 0, sunk = settled * less;
+    this.root.translateZ(-sunk);
+    this.tyres.forEach((tyre, i) => {
+      const on = parts[tyre.part] !== 'out', soft = on && this.look === 'knocked' && this.flat[i];
+      // Each wheel goes down or up on its spring to the ground under it; a bare arm hangs. On its rim, or on a flat, a wheel hangs lower.
+      const lift = (!on ? -down : this.land ? wheelLift(this.land.ground, stood.pos, stood.rot, tyre.x, tyre.y, floor, down, up) : 0)
+        - (on && bare ? less - sunk : soft ? tyre.r * FLAT : 0);
+      tyre.pivot.visible = on;
+      tyre.pivot.position.z = hub + lift;
+      tyre.link.rotation.x = tyre.side * Math.atan2(lift, tyre.span);
+      tyre.pivot.rotation.z = tyre.front ? Math.atan(k * this.wheelbase / (1 - k * tyre.y)) : 0;
+      tyre.pivot.scale.set(1, soft ? 1.12 : 1, soft ? 1 - FLAT : 1);
+      tyre.mesh.rotation.y = (tyre.side > 0 ? pose.left : pose.right) / tyre.r;
+    });
+  }
+
+  /** One man of the crew as he is at this moment. */
+  _man(m, seat, state, sinceShot, flown, ducking, yaw) {
+    const lost = state.crew[seat] === 'lost', hurt = state.crew[seat] === 'hurt';
+    m.visible = !flown && (lost || state.status === 'fighting');     // nobody is left when the mount goes up
+    if (!m.visible) return;
+    const geometry = crewGeometry(this.side, this._poseOf(seat, lost, ducking, sinceShot), dressOf(seat, this.spec.hull.fixed), this.spec.gun.calibre);
+    if (m.geometry !== geometry) m.geometry = geometry;
+    const [TL, TW, TH] = this.turretHalf, [sx, sy] = this.spec.turret.inside[seat];
+    const kick = seat === 'gunner' && !lost && sinceShot < 0.5 ? 1 - sinceShot / 0.5 : 0;       // thrown back from the sight
+    const lean = (hurt ? 0.22 : 0) - kick * 0.18;
+    if (!this.spec.hull.fixed) {      // in an open turret, the rim at a standing man's chest
+      m.position.set(sx * TL - (lost ? 0.12 : 0) - kick * 0.05, sy * TW, lost ? -TH : TH - 1.12);
+      m.rotation.set(0, lean, 0);
+      return;
+    }
+    m.scale.setScalar(0.94);
+    m.position.set(sx * TL - (lost ? 0.8 : 0.1) - kick * 0.06, sy * TW * (lost ? 1.35 : 1), -this.turretAt[2] - this.half[2]);
+    m.rotation.set(0, lost ? 0 : lean, lost ? noise(seat.length, this.unit.id.charCodeAt(1)) * 2 - 1 : 0);
+    if (lost && this.wreck && this.wreck.moves.lean) {        // the gun has tipped over, but he lies on the ground
+      const { position, quaternion } = this.turret;
+      m.position.applyAxisAngle(UP, yaw).add(lyingAt.set(...this.turretAt)).sub(position).applyQuaternion(lying.copy(quaternion).invert());
+      m.quaternion.premultiply(turned.setFromAxisAngle(UP, yaw)).premultiply(lying);
     }
   }
 }

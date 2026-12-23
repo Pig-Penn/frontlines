@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Showroom - Frontlines battle</title>
+<style>
+  body { margin: 0; padding: 12px; background: #1f2120; color: #ddd; font: 14px sans-serif; }
+  h2 { margin: 18px 0 6px; font-size: 16px; }
+  canvas { max-width: 100%; display: block; }
+</style>
+</head>
+<body>
+<p id="told">Drawing…</p>
+<div id="sheets"></div>
+<script>
+  // Tell the server of any failure, also of a module that does not load or a page without WebGL.
+  let failed = false;
+  function fail(error) {
+    if (failed) return;
+    failed = true;
+    const why = String(error && error.message || error);
+    document.getElementById('told').textContent = `Failed: ${why}`;
+    if (new URLSearchParams(location.search).get('save')) fetch(`/done?error=${encodeURIComponent(why)}`, { method: 'POST', body: '' }).catch(() => {});
+  }
+  addEventListener('error', (e) => fail(e.error || e.message || `${e.target.src || 'a file'} did not load`), true);
+  addEventListener('unhandledrejection', (e) => fail(e.reason));
+</script>
+<script type="module" src="showroom.js"></script>
+</body>
+</html>

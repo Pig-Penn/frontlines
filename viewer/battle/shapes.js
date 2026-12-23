@@ -10,17 +10,56 @@ export function at(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
   return new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z);
 }
 
+const FAR = 8;                          // metres: farther from an edge than any wear reaches
+
+/** How far each corner of a solid's triangles is from the four edges of its own face, so that wear can follow them. */
+function edgesOf(kind, size, g) {
+  if (g.attributes.edges) return (i) => { const e = g.attributes.edges; return [e.getX(i), e.getY(i), e.getZ(i), e.getW(i)]; };
+  const uv = g.attributes.uv;
+  if (kind === 'BoxGeometry' && Math.max(size.width, size.height, size.depth) > 0.1) {
+    const { width: x, height: y, depth: z } = size, sides = [[z, y], [x, z], [x, y]];
+    return (i) => { const [a, b] = sides[Math.floor(i / 12)], u = uv.getX(i), v = uv.getY(i); return [u * a, (1 - u) * a, v * b, (1 - v) * b]; };
+  }
+  if (kind === 'CylinderGeometry' && Math.max(size.radiusTop, size.radiusBottom) > 0.06) {
+    const high = size.height, r = Math.min(size.radiusTop, size.radiusBottom), side = size.radialSegments * 6;
+    return (i) => (i < side ? [FAR, FAR, uv.getY(i) * high, (1 - uv.getY(i)) * high] : [FAR, FAR, FAR, r * (1 - 2 * Math.hypot(uv.getX(i) - 0.5, uv.getY(i) - 0.5))]);
+  }
+  return () => [FAR, FAR, FAR, FAR];
+}
+
 export class Kit {
-  constructor() { this.pos = []; this.nor = []; this.col = []; }
+  constructor() { this.pos = []; this.nor = []; this.col = []; this.edge = []; this.paint = []; this.parts = []; this.rubbed = 0; }
+
+  /** What is added from here on, up to the next call, is this part of the whole: a wreck may move or lose it. */
+  part(name = '', info = null) { this.parts.push({ name, info, from: this.pos.length / 3 }); return this; }
+
+  /** What `make` adds is trodden on or handled: its paint is worn in the middle too. */
+  handled(make) { this.rubbed = 0.43; make(); this.rubbed = 0; return this; }
+
+  /** What `make` adds is of cloth: fire only darkens it. */
+  cloth(make) { this.rubbed = 0.7; make(); this.rubbed = 0; return this; }
 
   add(geometry, color, place = null) {
     const g = geometry.index ? geometry.toNonIndexed() : geometry;
     const c = new THREE.Color(color), p = g.attributes.position, n = g.attributes.normal;
+    const edges = edgesOf(geometry.type, geometry.parameters, g), paint = color instanceof THREE.Color ? 1 : 0;       // steel, rubber and wood are given by name
     if (place) { m4.copy(place); n3.getNormalMatrix(m4); }
     for (let i = 0; i < p.count; i++) {
       v3.fromBufferAttribute(p, i); if (place) v3.applyMatrix4(m4); this.pos.push(v3.x, v3.y, v3.z);
       v3.fromBufferAttribute(n, i); if (place) v3.applyMatrix3(n3).normalize(); this.nor.push(v3.x, v3.y, v3.z);
-      this.col.push(c.r, c.g, c.b);
+      this.col.push(c.r, c.g, c.b); this.edge.push(...edges(i)); this.paint.push(paint, this.rubbed);
+    }
+    return this;
+  }
+
+  /** A solid made before, with the colours it has, put where `place` says. */
+  merge(geometry, place) {
+    const p = geometry.attributes.position, n = geometry.attributes.normal, c = geometry.attributes.color, w = geometry.attributes.grime;
+    n3.getNormalMatrix(place);
+    for (let i = 0; i < p.count; i++) {
+      v3.fromBufferAttribute(p, i).applyMatrix4(place); this.pos.push(v3.x, v3.y, v3.z);
+      v3.fromBufferAttribute(n, i).applyMatrix3(n3).normalize(); this.nor.push(v3.x, v3.y, v3.z);
+      this.col.push(c.getX(i), c.getY(i), c.getZ(i)); this.edge.push(FAR, FAR, FAR, FAR); this.paint.push(w ? w.getX(i) : 0, 0);
     }
     return this;
   }
@@ -37,8 +76,17 @@ export class Kit {
     return this.add(new THREE.CylinderGeometry(r1, r0, height, sides).rotateX(Math.PI / 2), color, place);
   }
 
-  geometry() {
-    const g = new THREE.BufferGeometry();
+  /** The one mesh. Given the axes it is in (`group`, see weather.js), it can also get dirty: `low` is how much, 0 to 1. */
+  geometry(group = null, low = 1) {
+    const g = new THREE.BufferGeometry(), n = this.pos.length / 3;
+    if (group !== null) {
+      const edges = new Uint16Array(n * 4), grime = new Uint8Array(n * 4);
+      for (let i = 0; i < n * 4; i++) edges[i] = Math.round(65535 * Math.min(1, Math.max(0, this.edge[i] / FAR)));
+      for (let i = 0; i < n; i++) grime.set([255 * this.paint[i * 2], 85 * group, 255 * low, 255 * this.paint[i * 2 + 1]], i * 4);
+      g.setAttribute('edges', new THREE.BufferAttribute(edges, 4, true));
+      g.setAttribute('grime', new THREE.BufferAttribute(grime, 4, true));
+    }
+    g.userData.parts = this.parts.map((p, i) => ({ ...p, to: this.parts[i + 1]?.from ?? n }));
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
@@ -48,25 +96,29 @@ export class Kit {
 
 /** A solid through rings of points, lowest first, each ring anticlockwise from above. */
 export function loft(rings) {
-  const pos = [], nor = [], a = new THREE.Vector3(), b = new THREE.Vector3();
-  const tri = (p, q, r) => {
+  const pos = [], nor = [], edge = [], a = new THREE.Vector3(), b = new THREE.Vector3(), none = [FAR, FAR, FAR, FAR];
+  const tri = (p, q, r, e = [none, none, none]) => {
     a.set(q[0] - p[0], q[1] - p[1], q[2] - p[2]); b.set(r[0] - p[0], r[1] - p[1], r[2] - p[2]);
     a.cross(b);
     if (a.lengthSq() < 1e-12) return;
     a.normalize();
     for (const v of [p, q, r]) { pos.push(...v); nor.push(a.x, a.y, a.z); }
+    edge.push(...e[0], ...e[1], ...e[2]);
   };
   const n = rings[0].length, top = rings[rings.length - 1], low = rings[0];
   for (let k = 0; k + 1 < rings.length; k++) {
     for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      tri(rings[k][i], rings[k][j], rings[k + 1][j]); tri(rings[k][i], rings[k + 1][j], rings[k + 1][i]);
+      const j = (i + 1) % n, p = rings[k][i], q = rings[k][j], r = rings[k + 1][j], s = rings[k + 1][i];
+      const far = (u, v) => Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2]), w = (far(p, q) + far(s, r)) / 2, h = (far(p, s) + far(q, r)) / 2;
+      const [ep, eq, er, es] = [[0, w, 0, h], [w, 0, 0, h], [w, 0, h, 0], [0, w, h, 0]];
+      tri(p, q, r, [ep, eq, er]); tri(p, r, s, [ep, er, es]);
     }
   }
   for (let i = 1; i + 1 < n; i++) { tri(top[0], top[i], top[i + 1]); tri(low[0], low[i + 1], low[i]); }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('edges', new THREE.Float32BufferAttribute(edge, 4));
   return g;
 }
 
