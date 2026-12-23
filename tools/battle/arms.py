@@ -1,7 +1,7 @@
 """Whether infantry does its job (docs/battle-infantry-plan.md, sections 6, 9 and 11).
 
     python tools/battle/arms.py play OUT.jsonl --seeds 20001-20060 [--arms combined,still] [--foe hunter,steady,raider]
-    python tools/battle/arms.py balance OUT.jsonl --seeds 21001-21010
+    python tools/battle/arms.py balance OUT.jsonl --seeds 21001-21010 [--forces old] [--still hunter,raider]
     python tools/battle/arms.py table OUT.jsonl
 
 ``play`` plays every arm against scripted commanders on every seed, once from
@@ -21,6 +21,12 @@ battle, for each enemy and for all but ``ambusher`` together. The arms of stage 
 - ``at_rifles``: the same as ``combined`` with AT rifles in the rocket squads' hands, who go where those would go.
 
 The last three are only told, they decide nothing. The arms of stage 1 are those of commit 2d25a31.
+
+``hunter``, ``ambusher``, ``steady`` and ``raider`` have infantry since 2026-12-23 (docs/battle-commanders-plan.md).
+``--forces old`` gives them those they had before, ``new`` those of today. ``play`` takes the old ones if nothing is said, because
+the tests above were played against them, and ``balance`` the new ones. ``--still`` plays, instead of all pairs, these
+commanders against the other four with their squads told to stay where they start; the table compares that with
+the pairs on the same battlefields.
 
 Seeds 20001 to 20999 are for tuning. 30001 to 30240, 32001 to 32080, 33001 to 33025 and 35001 to 35060 belong to tests.
 """
@@ -100,13 +106,23 @@ class Arm:
         return raw
 
 
+class Still(ScriptedCommander):
+    """Its squads hold where they start; everything else is as usual."""
+
+    def command(self, view) -> dict:
+        raw, foot = super().command(view), {s.id for s in view.squads}
+        orders = [{**order, "units": [u for u in order["units"] if u not in foot]} for order in raw["orders"]]
+        return {**raw, "orders": [order for order in orders if order["units"]]}
+
+
 def play(job: dict) -> dict:
     """One battle, as a line of numbers. The side that is looked at is ``side``."""
     side, foe = job["side"], "b" if job["side"] == "a" else "a"
     specs = {side: {"kind": "scripted", "strategy": "combined" if job["arm"] in (*ARMS, *EXTRA) else job["arm"]},
              foe: {"kind": "scripted", "strategy": job["foe"]}}
     with tempfile.TemporaryDirectory() as folder:
-        commanders = runner.make_commanders(specs)
+        commanders = {s: (Still if s == side and job.get("still") else ScriptedCommander)(
+            spec["strategy"], infantry=job.get("forces") == "new") for s, spec in specs.items()}
         if job["arm"] in (*ARMS, *EXTRA) and not job.get("balance"):
             commanders[side] = Arm(job["arm"])
         began = time.perf_counter()
@@ -116,7 +132,59 @@ def play(job: dict) -> dict:
         size = 0
         for path in run.rglob("*.json"):
             size += path.stat().st_size
-        return {**job, **count(run, manifest, side), "engine_s": round(took, 2), "bytes": size}
+        more = {"work": {s: work(run, s) for s in (side, foe)}} if job.get("balance") else {}
+        return {**job, **count(run, manifest, side), **more, "engine_s": round(took, 2), "bytes": size}
+
+
+def work(run: Path, side: str) -> dict:
+    """What each kind of squad of a side did, by its weapon, and what the side lost to the other's squads."""
+    forces = read_json(run / "forces.json")
+    kinds = {q["id"]: forces[s]["squad_specs"][q["design"]]["weapon"] for s in ("a", "b") for q in forces[s].get("squads", [])}
+    hulls = {m["id"]: forces[s]["designs"][m["design"]]["hull"] for s in ("a", "b") for m in forces[s]["machines"]}
+    out = {kind: {"squads": 0, "lost": 0, "stopped": 0, "cars": 0, "tracks": 0, "out": 0, "guns": 0, "beaten": 0, "men": 0, "found": 0,
+                  "clock_s": 0.0} for uid, kind in sorted(kinds.items()) if uid[0] == side}
+    mine = {uid: kind for uid, kind in kinds.items() if uid[0] == side}
+    for kind in mine.values():
+        out[kind]["squads"] += 1
+    lost = {"guns_to_squads": 0, "tanks_to_squads": 0, "tanks_to_rockets": 0}
+    hurt, gone, stopper, t = {kind: set() for kind in out}, set(), None, 0.0
+    laming = {kind: set() for kind in out}
+    for path in sorted((run / "rounds").glob("*.json")):
+        for e in read_json(path)["events"]:
+            kind, uid, by = e["type"], e.get("unit"), e.get("by")
+            t = e["t"]
+            if kind == "part" and by in mine and uid in hulls and uid[0] != side and uid not in gone \
+                    and e["state"] == "out" and e["part"].startswith(STOPS):
+                hurt[mine[by]].add(uid)
+                if e["part"].startswith("track") and hulls[uid] not in CARS:
+                    laming[mine[by]].add(uid)
+            elif kind == "status" and e["status"] != FIGHTING and uid not in gone:
+                gone.add(uid)
+                if uid in mine:
+                    out[mine[uid]]["lost"] += 1
+                elif uid[0] == side:
+                    lost["guns_to_squads"] += hulls[uid] == "mount" and by in kinds
+                    lost["tanks_to_squads"] += hulls[uid] != "mount" and by in kinds
+                    lost["tanks_to_rockets"] += hulls[uid] != "mount" and kinds.get(by) == "rockets"
+                elif by in mine and uid in kinds:
+                    out[mine[by]]["beaten"] += 1
+                elif by in mine:
+                    hurt[mine[by]].add(uid)
+                    out[mine[by]]["guns" if hulls[uid] == "mount" else "out"] += 1
+            elif kind == "man" and e["state"] == "down" and by in mine and uid[0] != side:
+                out[mine[by]]["men"] += 1
+            elif kind == "spotted" and e.get("squad") in mine:
+                out[mine[e["squad"]]]["found"] += 1
+            elif kind == "hill":
+                if stopper:
+                    out[mine[stopper[0]]]["clock_s"] += e["t"] - stopper[1]
+                stopper = (e["stopped"], e["t"]) if e.get("stopped") in mine else None
+    if stopper:
+        out[mine[stopper[0]]]["clock_s"] += t - stopper[1]
+    for kind, row in out.items():
+        row.update(stopped=len(hurt[kind]), cars=len([u for u in hurt[kind] if hulls[u] in CARS]), tracks=len(laming[kind]),
+                   clock_s=round(row["clock_s"], 1))
+    return {"by": out, "lost": lost}
 
 
 def count(run: Path, manifest: dict, side: str) -> dict:
@@ -331,34 +399,86 @@ def table(rows: list[dict]) -> str:
     together = [foe for foe in foes if foe != "ambusher"]
     if len(together) > 1:
         out += compare(mine, together)
-    duels = [r for r in rows if r.get("balance")]
-    if duels:
-        out += ["\nbalance: wins of the row against the column (both sides), and against all the others",
-                f"{'':10}" + "".join(f"{s:>10}" for s in STYLES) + f"{'all':>10}"]
-        for style in STYLES:
-            cells, every = [], []
-            for other in STYLES:
-                wins = [r["win"] for r in duels if r["arm"] == style and r["foe"] == other] \
-                    + [1 - r["win"] for r in duels if r["arm"] == other and r["foe"] == style]
-                every += wins if other != style else []
-                cells.append(f"{100 * sum(wins) / len(wins):>9.0f}%" if wins and other != style else f"{'-':>10}")
-            mean, wide = spread(every)
-            out.append(f"{style:10}" + "".join(cells) + f"{100 * mean:>6.0f}+-{100 * wide:.0f}")
-        times = sorted(r["t"] for r in duels)
-        ends: dict[str, int] = {}
-        for r in duels:
-            ends[r["end"]] = ends.get(r["end"], 0) + 1
-        out.append(f"{len(duels)} battles, median {times[len(times) // 2]:.0f} s, ends {ends}")
+    for forces in ("old", "new"):
+        duels = [r for r in rows if r.get("balance") and not r.get("still") and r.get("forces", "old") == forces]
+        if duels:
+            out += balance(duels, forces)
+            out += squads_work(duels, [r for r in rows if r.get("still") and r.get("forces", "old") == forces])
     return "\n".join(out)
+
+
+def balance(duels: list[dict], forces: str) -> list[str]:
+    out = [f"\nbalance, {forces} forces: wins of the row against the column (both sides), and against all the others",
+           f"{'':10}" + "".join(f"{s:>10}" for s in STYLES) + f"{'all':>10}{'as a':>7}{'as b':>7}"]
+    for style in STYLES:
+        cells, every, first, second = [], [], [], []
+        for other in STYLES:
+            if other == style:
+                cells.append(f"{'-':>10}")
+                continue
+            ahead = [r["win"] for r in duels if r["arm"] == style and r["foe"] == other]
+            back = [1 - r["win"] for r in duels if r["arm"] == other and r["foe"] == style]
+            first, second, wins = first + ahead, second + back, ahead + back
+            every += wins
+            cells.append(f"{100 * sum(wins) / len(wins):>9.0f}%" if wins else f"{'-':>10}")
+        mean, wide = spread(every)
+        out.append(f"{style:10}" + "".join(cells) + f"{100 * mean:>6.0f}+-{100 * wide:.0f}" + "".join(
+            f"{100 * sum(half) / max(1, len(half)):>6.0f}%" for half in (first, second)))
+    times = sorted(r["t"] for r in duels)
+    ends: dict[str, int] = {}
+    for r in duels:
+        ends[r["end"]] = ends.get(r["end"], 0) + 1
+    out.append(f"{len(duels)} battles, median {times[len(times) // 2]:.0f} s, ends {ends}, "
+               f"{60 * sum(r['engine_s'] for r in duels) / sum(times):.2f} s a minute of battle")
+    return out
+
+
+def squads_work(duels: list[dict], still: list[dict]) -> list[str]:
+    """What the squads of each commander did a battle, and the same with squads that stay where they start."""
+    out = []
+
+    def sides(rows: list[dict], style: str) -> dict:
+        """(seed, side, foe) -> (won, what its squads did, what it lost to squads)"""
+        held = {}
+        for r in rows:
+            for side, name, foe in ((r["side"], r["arm"], r["foe"]), ("b" if r["side"] == "a" else "a", r["foe"], r["arm"])):
+                if name == style and "work" in r and (side == r["side"] or not r.get("still")):
+                    done = r["work"][side]
+                    held[r["seed"], side, foe] = (r["win"] if side == r["side"] else 1 - r["win"], done["by"], done["lost"])
+        return held
+    for style in STYLES:
+        usual, stay = sides(duels, style), sides(still, style)
+        for name, held in ((style, usual), (style + " still", stay)):
+            if not held or not any(by for _, by, _ in held.values()):
+                continue
+            n, lost = len(held), {}
+            for _, _, those in held.values():
+                for key, much in those.items():
+                    lost[key] = lost.get(key, 0) + much
+            out.append(f"{name}: {n} battles, won {100 * sum(w for w, _, _ in held.values()) / n:.0f}%; lost a battle: "
+                       + ", ".join(f"{key} {much / n:.2f}" for key, much in lost.items()))
+            for kind in ("rifles", "rockets", "at_rifles"):
+                rows = [by[kind] for _, by, _ in held.values() if kind in by]
+                if rows:
+                    out.append(f"    {kind}: " + ", ".join(f"{key} {sum(r[key] for r in rows) / n:.2f}" for key in rows[0]))
+        both = [key for key in usual if key in stay]
+        if both:
+            mean, wide = spread([100 * (usual[k][0] - stay[k][0]) for k in both])
+            out.append(f"{style} - still: wins {mean:+.1f} +- {wide:.1f} points ({len(both)} pairs)")
+    return ["\nwhat the squads did a battle"] + out if out else []
 
 
 def jobs(args) -> list[dict]:
     first, _, last = args.seeds.partition("-")
     seeds = range(int(first), int(last or first) + 1)
+    forces = {"forces": args.forces or ("new" if args.what == "balance" else "old")}
+    if args.still:
+        return [{"arm": a, "foe": b, "seed": seed, "side": side, "balance": True, "still": True, **forces}
+                for seed in seeds for a in args.still.split(",") for b in STYLES if a != b for side in ("a", "b")]
     if args.what == "balance":
-        return [{"arm": a, "foe": b, "seed": seed, "side": "a", "balance": True}
+        return [{"arm": a, "foe": b, "seed": seed, "side": "a", "balance": True, **forces}
                 for seed in seeds for a in STYLES for b in STYLES if a != b]
-    return [{"arm": arm, "foe": foe, "seed": seed, "side": side}
+    return [{"arm": arm, "foe": foe, "seed": seed, "side": side, **forces}
             for seed in seeds for foe in args.foe.split(",") for side in ("a", "b") for arm in args.arms.split(",")]
 
 
@@ -369,12 +489,16 @@ def main() -> None:
     parser.add_argument("--seeds")
     parser.add_argument("--arms", default=",".join(ARMS))
     parser.add_argument("--foe", default="hunter,steady,raider")
+    parser.add_argument("--forces", choices=("old", "new"), help="old: the four without their infantry")
+    parser.add_argument("--still", help="with balance: these commanders, with squads that stay where they start")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) * 2 // 3))
     args = parser.parse_args()
     rows = [json.loads(line) for line in args.out.read_text(encoding="utf-8").splitlines()] if args.out.exists() else []
     if args.what != "table":
-        done = {(r["arm"], r["foe"], r["seed"], r["side"], r.get("balance", False)) for r in rows}
-        todo = [j for j in jobs(args) if (j["arm"], j["foe"], j["seed"], j["side"], j.get("balance", False)) not in done]
+        def key(r: dict) -> tuple:
+            return (r["arm"], r["foe"], r["seed"], r["side"], r.get("balance", False), r.get("still", False), r.get("forces", "old"))
+        done = {key(r) for r in rows}
+        todo = [job for job in jobs(args) if key(job) not in done]
         with ProcessPoolExecutor(args.workers) as pool, args.out.open("a", encoding="utf-8", newline="\n") as handle:
             for future in as_completed([pool.submit(play, job) for job in todo]):
                 rows.append(future.result())

@@ -4,7 +4,7 @@
     python tools/battle/fixed.py --some 12           only every ninth battle, to be quick
     python tools/battle/fixed.py --record FILE       write the fingerprints of this code
 
-72 battles between the four scripted commanders of that time and 36 with random
+72 battles between the four scripted commanders of that time, with the forces they had then, and 36 with random
 builds; in half of those the orders are random too. A fingerprint covers every
 file of a run but ``parts.json``, and ``run.json`` without its clock time.
 Infantry must not change any of them (docs/battle-infantry-contracts.md section 12.1).
@@ -101,7 +101,8 @@ def play(battle: dict, root: Path) -> str:
     """Play one of the battles in ``root`` and return its fingerprint."""
     specs = {side: {"kind": "scripted", "strategy": style or "hunter"}
              for side, style in zip(("a", "b"), battle["styles"])}
-    commanders = runner.make_commanders(specs) if not battle["random"] else {
+    commanders = {side: ScriptedCommander(style, infantry=False) for side, style in zip(("a", "b"), battle["styles"])} \
+        if not battle["random"] else {
         side: RandomCommander(battle["seed"], side, style) for side, style in zip(("a", "b"), battle["styles"])}
     run = runner.create_battle(root, battle["name"], battle["seed"], specs, commanders)
     runner.play_battle(run, commanders)
