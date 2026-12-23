@@ -7,6 +7,7 @@ import { CREW_POSES, crewGeometry } from './viewer/battle/crew.js';
 import { DRESSES } from './viewer/battle/men.js';
 import { TowedGun3D } from './viewer/battle/towed.js';
 import { SIZES, Vehicle3D } from './viewer/battle/vehicles.js';
+import { Team3D } from './viewer/battle/teams.js';
 import { P_AT, loadOf, manGeometry, posture, settle } from './viewer/battle/squads.js';
 
 const asked = new URLSearchParams(location.search);
@@ -203,11 +204,12 @@ function portrait({ color, what }) {
 // ---- vehicles that are not in the game: viewer/battle/vehicles.js has the list ------
 
 const HERE = (up, x = 0, y = 0, turn = 0) => ({ pos: [x, y, up], rot: [Math.cos(turn / 2), 0, 0, Math.sin(turn / 2)], turret: 0, gun: 0, left: 0, right: 0, steer: 0 });
+const FIRST = ['truck', 'prime_mover', 'light_destroyer', 'utility_car'], SECOND = Object.keys(SIZES).filter((kind) => !FIRST.includes(kind));
 const NOT_YET = Object.entries(SIZES).flatMap(([kind, size]) => size.versions.map((version) => ({ kind, version, label: `${size.name}${size.versions.length > 1 ? `, ${version}` : ''} - not in the game` })));
 
 function vehicle({ kind, version }, { color = SIDE, id = 'a1', use, place = [0, 0, 0] } = {}) {
-  const v = new Vehicle3D(kind, color, { id, version, land: { ground: flat } });
-  v.update(HERE(v.up, ...place), use);
+  const v = SIZES[kind].team ? new Team3D(kind, color, { id, version }) : new Vehicle3D(kind, color, { id, version, land: { ground: flat } });
+  v.update({ ...HERE(v.up, ...place), left: 0.3, right: 0.3, gun: kind === 'infantry_gun' && version === 'firing' ? 0.18 : 0 }, use);
   return v;
 }
 
@@ -221,7 +223,7 @@ function together(things, picture, reach = 9) {
 
 /** All four side by side with a medium tank, an armoured car and a rifleman, for their size. */
 function besideOthers({ color, machines, suspension }) {
-  const gap = 3.9, all = [...machines.map((spec, i) => ({ spec, id: `a${i + 1}` })), ...Object.keys(SIZES).map((kind, i) => ({ kind, version: SIZES[kind].versions[0], id: `a${i + 3}` }))];
+  const gap = 3.9, all = [...machines.map((spec, i) => ({ spec, id: `a${i + 1}` })), ...FIRST.map((kind, i) => ({ kind, version: SIZES[kind].versions[0], id: `a${i + 3}` }))];
   const row = [all[0], all[3], all[2], null, all[5], all[4], all[1]];             // the rifleman stands in the middle
   const things = row.map((what, i) => {
     const y = ((row.length - 1) / 2 - i) * gap;
@@ -238,6 +240,22 @@ function besideOthers({ color, machines, suspension }) {
   return together(things, (view) => shoot(view, { far: { front: 21, back: 21 }, at: 0.9, turn: { front: { yaw: 0.28, pitch: 0.24 }, back: { yaw: Math.PI - 0.28, pitch: 0.3 } } }), 19);
 }
 
+/** The second set, small things in front, with a rifleman, a light and a medium tank and the utility truck. */
+function secondLineup({ color, machines, suspension }) {
+  const letter = color === COLORS[0] ? 'a' : 'b', things = [];
+  const row = [[machines[0], 0, 11.6], ['assault_gun', 0, 7.4], ['heavy_truck', 0, 3.6], ['truck', 0, 0.2], [machines[1], 0, -3.4], ['turret_tankette', 0, -6.7], ['tankette', 0, -9.3],
+    ['infantry_gun', 5.4, 3.0], ['mortar', 5.4, 0.2], ['tripod_gun', 5.4, -2.8]];
+  row.forEach(([what, x, across], i) => {
+    const id = `${letter}${i + 1}`, y = across - 2;
+    if (typeof what === 'string') { things.push(vehicle({ kind: what, version: SIZES[what].versions[0] }, { color, id, place: [x, y, 0] })); return; }
+    const m = machine(what, suspension, {}, false, { id, color });
+    m.root.position.x = x; m.root.position.y = y; things.push(m);
+  });
+  const man = new THREE.Mesh(manGeometry(color, manRow({ gun: 'rifle', pose: 0, extra: {} }), { gun: 'rifle', load: 'pack' }), cloth), root = new THREE.Group();
+  man.castShadow = true; man.position.set(5.4, -7.4, 0); root.add(man); things.push({ root, turret: new THREE.Group() });
+  return together(things, (view) => shoot(view, { far: { front: 21, back: 21 }, at: 0.9, turn: { front: { yaw: 0.16, pitch: 0.3 }, back: { yaw: Math.PI - 0.16, pitch: 0.36 } } }), 21);
+}
+
 /** The prime mover with a gun behind it; `turning` swings the gun out. */
 function towing({ spec, color }) {
   const tractor = vehicle({ kind: 'prime_mover', version: 'standard' }, { color, id: color === COLORS[0] ? 'a1' : 'b1', place: [4.4, 0, 0] });
@@ -250,14 +268,26 @@ function towing({ spec, color }) {
 
 async function notInTheGame(list) {
   const middling = (hull, turret, gun) => list.machines.find((m) => m.hull === hull && m.turret === turret && m.gun === gun).spec, near = { front: 10.5, back: 10.5, side: 13, above: 13.5 };
+  const closer = { utility_car: [0.62, 0.8], heavy_truck: [1.2, 1.2], tankette: [0.5, 0.6], turret_tankette: [0.58, 0.8], infantry_gun: [0.46, 0.6], mortar: [0.42, 0.55], tripod_gun: [0.44, 0.5] };
+  const closeUps = (kinds) => NOT_YET.filter((row) => kinds.includes(row.kind)).flatMap((row) => COLORS.map((color, k) => ({ ...row, color, id: `${'ab'[k]}${k + 1}` })));
+  const closeUp = (row) => {
+    const team = SIZES[row.kind].team, [near_, up] = closer[row.kind] || [1, 1.1], k = row.version === 'carried' ? 0.58 : near_, thing = vehicle(row, { ...row, place: [row.version === 'carried' ? 0.7 : row.kind === 'infantry_gun' || team ? 0.5 : 0, 0, 0] });
+    return together([thing], (view) => shoot(view, { far: Object.fromEntries(Object.entries(near).map(([v, d]) => [v, d * k])), at: up }));
+  };
   let sheets = await sheet('vehicles-lineup', 'Vehicles not in the game, beside a medium tank, an armoured car and a rifleman', ['front', 'back'], [{ label: '', color: COLORS[0] }, { label: '', color: COLORS[1] }].map((r) => ({ ...r, suspension: list.suspension,
     machines: [middling('medium', 'medium', '75l'), middling('armoured_car', 'small', '50')] })), besideOthers, 1500, 420);
-  sheets += await sheet('vehicles-close', 'Vehicles not in the game, close up', ['front', 'back', 'side', 'above'], NOT_YET.flatMap((row) => COLORS.map((color, k) => ({ ...row, color, id: `${'ab'[k]}${k + 1}` }))),
-    (row) => together([vehicle(row, row)], (view) => shoot(view, { far: Object.fromEntries(Object.entries(near).map(([k, d]) => [k, d * (row.kind === 'utility_car' ? 0.62 : 1)])), at: row.kind === 'utility_car' ? 0.8 : 1.1 })), 720, 480);
+  sheets += await sheet('vehicles-close', 'Vehicles not in the game, close up', ['front', 'back', 'side', 'above'], closeUps(FIRST), closeUp, 720, 480);
+  sheets += await sheet('more-lineup', 'More that is not in the game, with a medium and a light tank, the utility truck and a rifleman', ['front', 'back'], COLORS.map((color) => ({ label: '', color, suspension: list.suspension,
+    machines: [middling('medium', 'medium', '75l'), middling('light', 'small', '37')] })), secondLineup, 1600, 520);
+  sheets += await sheet('more-close', 'More that is not in the game, close up', ['front', 'back', 'side', 'above'], closeUps(SECOND), closeUp, 720, 480);
   sheets += await sheet('vehicles-towing', 'The prime mover with field guns behind it, not in the game', ['front', 'back', 'side', 'turning'], ['88', '75l'].flatMap((gun) => COLORS.map((color) => ({ label: `Prime mover with the ${gun.replace('l', '')} mm field gun - not in the game`, color, spec: middling('mount', 'shield', gun) }))), towing, 720, 400);
-  sheets += await sheet('vehicles-used', 'Vehicles not in the game, new and used', Object.keys(USED), NOT_YET.map((row, i) => ({ ...row, color: COLORS[i % 2], id: `${'ab'[i % 2]}${i + 1}` })), (row) => {
+  sheets += await sheet('vehicles-used', 'Vehicles not in the game, new and used', Object.keys(USED), NOT_YET.filter((row) => FIRST.includes(row.kind)).map((row, i) => ({ ...row, color: COLORS[i % 2], id: `${'ab'[i % 2]}${i + 1}` })), (row) => {
     let cell = null;
     return { picture(how) { cell?.clear(); const [dirt, wear, powder] = USED[how]; cell = together([vehicle(row, { ...row, use: { dirt, wear, powder } })]); return shoot('front', { far: { front: 12 }, at: 0.9 }); }, clear: () => cell?.clear() };
+  }, 640, 420);
+  sheets += await sheet('more-used', 'More that is not in the game, new and used', Object.keys(USED), NOT_YET.filter(({ kind, version }) => SECOND.includes(kind) && version === SIZES[kind].versions[0]).map((row, i) => ({ ...row, color: COLORS[i % 2], id: `${'ab'[i % 2]}${i + 1}` })), (row) => {
+    let cell = null;
+    return { picture(how) { cell?.clear(); const [dirt, wear, powder] = USED[how]; cell = together([vehicle(row, { ...row, use: { dirt, wear, powder } })]); return shoot('front', { far: { front: 11 * (closer[row.kind]?.[0] || 1) }, at: closer[row.kind]?.[1] || 1 }); }, clear: () => cell?.clear() };
   }, 640, 420);
   return sheets;
 }
