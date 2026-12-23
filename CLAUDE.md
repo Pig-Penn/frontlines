@@ -133,7 +133,8 @@ viewer/                browser viewer: plain ES modules, no build step, no packa
                        drawn but not in the game yet: vehicles.js (the list, and their sizes in SIZES), coachwork.js (shared parts),
                        trucks.js (utility truck and car), hauler.js (heavy truck), tractor.js (prime mover), destroyer.js, assault.js,
                        tankettes.js, infantrygun.js, teams.js (mortar and machine gun teams), towed.js (a field gun on tow);
-                       of the second faction: men2.js (its men, as men.js), riveted.js (its shared parts), landship.js (its heavy tank), cutter.js (its tankette),
+                       of the second faction: men2.js (its men, as men.js), riveted.js (its shared parts),
+                       landship.js (its heavy tank), frigate.js (its medium tank), sloop.js (its light tank), cutter.js (its tankette),
                        barge.js (its truck), skiff.js (its light car, closed or with a machine gun), monitor.js (its armoured car)
   vendor/              three.js 0.170.0, unmodified, with its licence
 tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py;
