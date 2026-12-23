@@ -84,10 +84,12 @@ So that additions fit, and a second faction can differ on purpose:
 |---|---|---|---|
 | Heavy tank, two turrets | 8.6 m long, 4.75 m wide, 3.1 m high to the cupola: bigger than the first faction's, which is 7.6 by 4.0 by 2.9 m as drawn | 5: driver, machine gunner, gunner, commander, loader | 105 mm, short, in the main turret, all round; a machine gun in a small turret on the right of the bow, 75 degrees each way |
 | Tankette, engine in the open behind | 3.8 m long, 2.2 m wide, 1.9 m high to the turret's roof: a little bigger than the first faction's with a turret, which is 3.3 by 1.7 by 1.7 m | 2: driver, and a commander who also loads and fires, alone in the turret | 20 mm autocannon, all round |
+| Truck, four wheels, cab over the engine | 7.4 m long, 2.5 m wide with its mirrors, 3.0 m high with its canvas: between the first faction's two, which are 6.5 and 8.9 m and have six wheels and a hood | 2: driver and mate | none; covered, or open with a load |
 
-`landship.js` draws the heavy tank and `cutter.js` the tankette, `SIZES.landship` and `SIZES.cutter` have their numbers, and the showroom's sheets are `faction2-*`. Their looks so
+`landship.js` draws the heavy tank, `cutter.js` the tankette and `barge.js` the truck, `SIZES.landship`, `SIZES.cutter` and `SIZES.barge` have their numbers, and the showroom's sheets are `faction2-*`. Their looks so
 far, for whatever comes next: riveted plates laid over plates, tracks of deep links all round tall frames that reach ahead of a round bow with one lamp, a toothed wheel left open at
-the rear, drum turrets, heavy collars round the guns, plain muzzles, upright exhausts in pairs. These pieces are in `riveted.js` for other vehicles to use. The men wear the first faction's uniform until one is decided.
+the rear, drum turrets, heavy collars round the guns, plain muzzles, upright exhausts in pairs. These pieces are in `riveted.js` for other vehicles to use. The truck has the round front,
+the one lamp, the rivets, the round doors and the exhausts too, and round windows. The men wear the first faction's uniform until one is decided.
 
 What the engine lacks for the heavy tank: a second turret, with its own gun, gunner, arc and target; a machine gun on a vehicle at all (only squads have them); a turret as a drum and
 a hull that is not one box with sloped sides, for hits; and tall tracks that cover the sides, so that a hit there meets track and side plate, not hull. The drum, the hull and the tracks hold
@@ -102,7 +104,7 @@ for the tankette too, and besides: an engine with no plate round it, which any r
 
 ### Open
 
-Which vehicles come after these two, what they turn out to be good and bad at, and names for both.
+Which vehicles come after these, what they turn out to be good and bad at, and names for both factions.
 
 ### What it means for the code
 

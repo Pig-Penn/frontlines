@@ -23,6 +23,7 @@ import { assaultGun } from './assault.js';
 import { infantryGun } from './infantrygun.js';
 import { landship } from './landship.js';
 import { cutter } from './cutter.js';
+import { barge } from './barge.js';
 
 const NEW = { dirt: 0, wear: 0, powder: 0 };
 
@@ -140,6 +141,13 @@ export const SIZES = {
     gun: { at: [-0.2, 0, 1.66], out: 0.46, traverse: 180, elevation: [-6, 20], calibre: 20, length: 1.25, pen: 38, reload: 1 },
     armour: { front: 20, side: 14, rear: 8, turret: 16 }, hook: [-1.82, 0.4],
   },
+  barge: {
+    name: 'Truck of the second faction (4 wheels, cab over the engine)', versions: ['covered', 'open'], faction: 2,
+    length: 7.44, width: 2.51, height: 3.03, up: 1.15,
+    wheels: { r: 0.52, w: 0.28, out: 1.02, axles: [2.35, -1.95], steer: 1, travel: 0.09, dual: [false, false] },
+    seats: [{ who: 'driver', x: 1.95, y: 0.42, z: 0.98, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 1.95, y: -0.42, z: 0.98, pose: 'ride', dress: 'loader' }],
+    bed: { from: -3.46, to: 0.96, wide: 2.3, floor: 1.36, high: 0.5 }, hook: [-3.6, 0.82],
+  },
   mortar: {
     name: 'Light mortar (3 men)', versions: ['set up', 'changing', 'carried'], team: true, crew: 3,
     length: 1.5, width: 1.4, height: 0.9, gun: { calibre: 60, length: 0.68, elevation: [45, 80], traverse: 8, reload: 3 },
@@ -149,7 +157,7 @@ export const SIZES = {
     length: 1.6, width: 1.1, height: 0.66, gun: { at: [0, 0, 0.55], calibre: 8, length: 0.66, elevation: [-10, 20], traverse: 40, reload: 0.1 },
   },
 };
-const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun, landship, cutter };
+const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun, landship, cutter, barge };
 
 let glass = null;
 /** The one glass of all windscreens. */
