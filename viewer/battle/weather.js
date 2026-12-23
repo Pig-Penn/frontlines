@@ -100,8 +100,10 @@ else {
   c = mix(c, uMudColor * (0.75 + 0.5 * fine), clamp(mud, 0.0, 0.88));
   grit = max(mud, dust);
   // A machine nobody is in any more: dull.
-  c = mix(c, mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.6) * 0.52, uDull);
-  if (uBurn > 0.0) {
+  c = mix(c, mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.7) * 0.56, uDull);
+  // Smoke has stained the plate round the hatches of one that was knocked out.
+  float stained = smoothstep(0.5, 1.0, uDull) * (1.0 - wheel);
+  if (max(uBurn, stained) > 0.0) {
     float hot = 0.0;
     if (turret > 0.5) hot = gNear(uLid, vPlace);
     else if (wheel < 0.5) for (int i = 0; i < ${OPENINGS}; i++) hot = max(hot, gNear(uOpen[i], vPlace));
@@ -113,7 +115,7 @@ else {
     vec3 plate = mix(uRust * (0.6 + 0.8 * fine), uAsh * (0.55 + 0.5 * middle), smoothstep(0.4, 0.62, gNoise(vPlace * 2.6 + 80.0) + torn));
     plate = mix(plate, uSoot, clamp(0.26 + 0.6 * ragged + hot * 0.7, 0.0, 0.95));
     c = mix(c, mix(plate, mix(c, uSoot, 0.22), left), burnt);
-    c = mix(c, uSoot, hot * smoothstep(0.1, 0.6, uBurn) * (0.62 + 0.4 * middle));
+    c = mix(c, uSoot, hot * max(smoothstep(0.1, 0.6, uBurn), 0.65 * stained) * (0.62 + 0.4 * middle));
     grit = max(grit, burnt);
   }
   diffuseColor.rgb = c;

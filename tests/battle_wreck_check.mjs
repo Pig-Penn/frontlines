@@ -21,7 +21,8 @@ const specs = JSON.parse(readFileSync(file, 'utf8'));
 
 const fighting = { parts: {}, crew: { gunner: 'ok', driver: 'ok' }, status: 'fighting', reason: '', fire: null, since: 0, turretOff: false };
 const pose = { pos: [3, 2, 1], rot: [1, 0, 0, 0], turret: 0, gun: 0.02, left: 0, right: 0, steer: 0 };
-const flat = { ground: { height: () => 0 }, suspension: { sag: 0.4, travel: 0.4 } };
+let level = 0;
+const flat = { ground: { height: () => level }, suspension: { sag: 0.4, travel: 0.4 } };
 const LOST = {
   whole: {}, left: { status: 'abandoned', reason: 'one crew member left' }, knocked: { status: 'abandoned', parts: { breech: 'out' } },
   burnt: { status: 'abandoned', reason: 'fire', fire: 0 }, blown: { status: 'destroyed', turretOff: true },
@@ -76,6 +77,7 @@ const size = (g) => { g.computeBoundingBox(); return g.boundingBox; };
 let marks = 0;
 for (const [name, spec] of Object.entries(specs)) {
   const { hull, turret } = spec, fixed = hull.fixed, m = make(spec), field = new THREE.Group();
+  level = pose.pos[2] - (hull.height / 2 - hull.hull_up + (hull.clearance ?? 0));          // it stands on its wheels
   field.add(m.root);
   const seen = new Map(), up = new THREE.Vector3(0, 0, 1);
   // The marks of half of the hits are there before it is lost, the others come after.
@@ -143,15 +145,41 @@ for (const [name, spec] of Object.entries(specs)) {
       const foot = m.tyres.map((w) => new THREE.Box3().setFromObject(w.pivot, true).min.z), stand = seen.foot ||= foot, settled = pose.pos[2] - m.root.position.z;
       foot.forEach((z, i) => assert.ok(Math.abs(z - stand[i]) < 0.05, `${what}: wheel ${i} stands ${(z - stand[i]).toFixed(2)} m over where it stood`));
       const burnt = look === 'burnt' || look === 'blown';
-      assert.ok(burnt ? settled > 0.1 && settled < 0.3 : settled === 0, `${what}: ${settled} m lower`);
+      assert.ok(burnt ? settled > 0.1 && settled < 0.3 : look === 'knocked' ? settled > 0.03 && settled < 0.08 : settled === 0, `${what}: ${settled} m lower`);
     }
     if (m.tyres && look === 'knocked') assert.ok(m.tyres.some((w) => w.pivot.scale.z < 1), `${what}: no flat tyre`);
   }
   assert.equal(new Set([...seen.values()]).size, LOOKS.length, `${name}: two causes look the same`);
   // The gun sinks when it is knocked out, no lower than it can be laid.
   const gun = (look) => { m.update(100, pose, { ...fighting, ...LOST[look] }, 99, null); return m.gun.rotation.y; };
-  assert.ok(gun('knocked') > gun('whole') + 0.05 && gun('knocked') <= Math.max(0.06, -(turret.elevation?.[0] ?? -0.1)) + 1e-9, `${name}: how the gun hangs`);
-  if (-(turret.elevation?.[0] ?? -0.1) > 0.1) assert.ok(gun('knocked') > gun('left') + 0.03, `${name}: a gun that was knocked out hangs lower than one that was left`);
+  assert.ok(gun('knocked') > gun('whole') + 0.05 && gun('knocked') <= 0.3, `${name}: how the gun hangs`);
+  if (!fixed) {           // however the turret stands, the barrel lies on the roof and not in it
+    const corners = m.roof.outline, over = (x, y) => { const s = corners.map(([x0, y0], i) => { const [x1, y1] = corners[(i + 1) % corners.length]; return (x1 - x0) * (y - y0) - (y1 - y0) * (x - x0); }); return s.every((v) => v >= 0) || s.every((v) => v <= 0); };
+    for (let yaw = 0; yaw < 6.28; yaw += 0.35) {
+      m.update(100, { ...pose, turret: yaw }, { ...fighting, ...LOST.knocked }, 99, null);
+      const p = new THREE.Vector3(), into = new THREE.Matrix4();
+      m.root.updateMatrixWorld(true); into.copy(m.root.matrixWorld).invert().multiply(m.gun.matrixWorld);
+      for (let x = 0.2; x < m.grime.uMuzzle.value - m.turretHalf[0]; x += 0.1) { p.set(x, 0, 0).applyMatrix4(into); if (over(p.x, p.y)) assert.ok(p.z > m.roof.z, `${name}: its gun goes into the hull at ${yaw.toFixed(2)}`); }
+    }
+  }
+  // The open lid is joined to the cupola, and the shut one lies on it.
+  if (m.hatch) {
+    const cup = m.looks.get('whole').top.userData.parts.find((p) => p.name === 'cupola'), z = m.looks.get('whole').top.attributes.position;
+    let rim = -9; for (let i = cup.from; i < cup.to; i++) rim = Math.max(rim, z.getZ(i));
+    for (const look of ['whole', 'left', 'knocked', 'burnt']) {
+      m.update(100, pose, { ...fighting, ...LOST[look] }, 99, null); m.hatch.updateMatrix();
+      const box = new THREE.Box3().setFromBufferAttribute(m.hatch.geometry.clone().applyMatrix4(m.hatch.matrix).attributes.position), [x, y, , r] = cup.info.hole;
+      assert.ok(box.min.z < rim && box.max.z > rim, `${name}, ${look}: the lid is ${(box.min.z - rim).toFixed(3)} m over the cupola`);
+      assert.ok(box.max.x > x - r * 1.4 && box.min.x < x && Math.abs((box.min.y + box.max.y) / 2 - y) < 0.01, `${name}, ${look}: the lid is beside the cupola`);
+    }
+  }
+  if (!fixed) assert.ok(gun('knocked') > gun('left') + 0.03, `${name}: a gun that was knocked out hangs lower than one that was left`);
+  // One knocked out heels over to its lost track or wheel; one that was left does not.
+  if (!fixed) {
+    const part = (s) => (spec.hull.axles && m.tyres ? `wheel_${s}1` : `track_${s}`), roll = (state) => { m.update(100, pose, { ...fighting, ...state }, 99, null); return new THREE.Vector3(0, 1, 0).applyQuaternion(m.root.quaternion).z; };
+    assert.equal(roll(LOST.left), 0); assert.equal(roll(LOST.blown), 0);
+    assert.ok(roll({ status: 'abandoned', parts: { [part('l')]: 'out' } }) < -0.03 && roll({ status: 'abandoned', parts: { [part('r')]: 'out' } }) > 0.03, `${name} heels over the wrong way`);
+  }
 
   // ---- the same moment is the same picture, whichever way one comes to it ----
   const unit = { id: 'b3', side: 'b', spec, fires: [{ t: 10, end: 14 }, { t: 20, end: null }] };
@@ -204,7 +232,7 @@ for (const [name, spec] of Object.entries(specs)) {
   const uniforms = grime(), { vertexShader, fragmentShader } = THREE.ShaderLib.physical, shader = { uniforms: {}, vertexShader, fragmentShader };
   weatheredMaterial(uniforms).onBeforeCompile(shader);
   for (const word of ['vEdge = edges', 'ofTurret']) assert.ok(shader.vertexShader.includes(word), word);
-  for (const word of ['float gNoise', 'uBurn > 0.0', 'roughnessFactor = mix', 'metalnessFactor *=']) assert.ok(shader.fragmentShader.includes(word), word);
+  for (const word of ['float gNoise', 'max(uBurn, stained) > 0.0', 'roughnessFactor = mix', 'metalnessFactor *=']) assert.ok(shader.fragmentShader.includes(word), word);
   const read = new Set((shader.vertexShader + shader.fragmentShader).match(/\bu[A-Z]\w+/g));
   for (const u of read) assert.ok(u in shader.uniforms, `${u} is read and never set`);
   for (const text of [shader.vertexShader, shader.fragmentShader]) {

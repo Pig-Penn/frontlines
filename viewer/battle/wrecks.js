@@ -241,6 +241,21 @@ export function wreckOf(m, look) {
   return out;
 }
 
+/** How far down the gun of a knocked-out machine falls, its turret turned by `yaw`: until the barrel lies on the edge of the roof. */
+export function fallOf(m, yaw) {
+  if (m.spec.hull.fixed) return Math.min(0.16, -(m.spec.turret.elevation?.[0] ?? -0.1));
+  const { outline, z } = m.roof, high = m.turretAt[2] + m.gun.position.z - z - 0.13 - (Math.cos(yaw) < 0 ? 0.16 : 0);       // behind it is the raised engine deck
+  const edge = reach(outline, m.spec.turret.x, yaw) - m.gun.position.x;
+  return Math.min(0.3, Math.max(0.06, edge > 0.05 ? Math.atan(high / edge) : 0.3));
+}
+
+/** How a knocked-out tank or car heels over: [roll, pitch, how much lower it stands]. To the side of a lost track or wheel, else of its own number. */
+export function heelOf(m, parts) {
+  const { seed, side } = lot(m), lost = Object.keys(parts).find((p) => parts[p] === 'out' && /^(track|wheel)_/.test(p));
+  const to = lost ? (/^(track|wheel)_l/.test(lost) ? 1 : -1) : side;
+  return [-0.055 * to, (noise(seed, 5) - 0.5) * 0.05, 0.05];
+}
+
 /** Which tyres of a knocked-out car are flat: all beside a lost wheel, else one or two. */
 export function flatTyres(m, parts) {
   const { seed } = lot(m), first = Math.floor(noise(seed, 2) * m.tyres.length);

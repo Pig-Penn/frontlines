@@ -275,7 +275,7 @@ export function tankHull(m) {
       const y = s * Math.min(seat * W, yTop - 0.3);
       kit.part('lid', { hinge: [hx - 0.21, y, deckTop + 0.03], hole: [hx, y, deckTop + 0.007, 0.21] });
       kit.handled(() => kit.post(0.23, 0.21, 0.045, m._shade(1.12), at(hx, y, deckTop + 0.022), 12));
-      kit.box(0.05, 0.24, 0.04, DARK, at(hx - 0.21, y, deckTop + 0.035));
+      kit.box(0.13, 0.26, 0.04, DARK, at(hx - 0.18, y, deckTop + 0.035));
       kit.part();
       kit.box(0.12, 0.09, 0.06, m._shade(0.9), at(Math.min(xf - 0.08, hx + 0.2), y, deckTop + 0.03));          // a periscope
       kit.box(0.02, 0.07, 0.03, GLASS, at(Math.min(xf - 0.08, hx + 0.2) + 0.065, y, deckTop + 0.037));
@@ -505,6 +505,7 @@ export function tankTurret(m) {
   const tall = [0.11, 0.21, 0.28][size - 1] ?? 0.2, wide = [0.29, 0.33, 0.37][size - 1] ?? 0.3;
   kit.part('cupola', { hole: [cx, cy, H + tall - 0.016, wide * 0.74] });
   kit.handled(() => kit.post(wide, wide * 0.88, tall, m._shade(0.95), at(cx, cy, H + tall / 2 - 0.02), 14));
+  kit.box(0.09, wide * 0.95, 0.09, m._shade(0.8), at(cx - wide * 0.9, cy, H + tall - 0.045));       // the lid's hinge
   const blocks = size === 3 ? 8 : size === 2 ? 6 : 3;
   for (let i = 0; i < blocks; i++) {
     const a = i * Math.PI * 2 / blocks + 0.3;
@@ -552,10 +553,12 @@ export function tankTurret(m) {
   m.vent = [cx, cy, H + tall, 0.42];
   m.top = m._mesh(kit, m.turret);
   // The commander's hatch, which stands open on a tank that has been left.
-  const lid = wide * 0.82;
-  m.hatch = m._mesh(new Kit().post(lid, lid * 0.92, 0.05, m._shade(1.08), at(lid), 12)
-    .box(0.09, 0.14, 0.035, DARK, at(lid * 0.95, 0, 0.038)), m.turret);
-  m.hatch.position.set(cx - lid, cy, H + tall + 0.004);
+  // It turns about the cupola's rim, on a broad hinge that joins the two at any angle.
+  const lid = wide * 0.88, rim = wide * 0.86;
+  m.hatch = m._mesh(new Kit().post(lid, lid * 0.92, 0.05, m._shade(1.08), at(rim, 0, 0.025), 12)
+    .box(0.09, 0.14, 0.035, DARK, at(rim * 0.95, 0, 0.06))
+    .box(0.2, wide * 1.25, 0.045, m._shade(1), at(0.07, 0, 0.022)), m.turret);
+  m.hatch.position.set(cx - rim, cy, H + tall - 0.02);
   const out = armour.turret.side * PLATE - sy / 2 + 0.012;
   m._number(m.turret, Math.min(1, L * 0.85), at(-L * 0.08, W + out, 0, t.side), at(-L * 0.08, -W - out, 0, -t.side));
 }

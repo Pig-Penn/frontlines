@@ -599,7 +599,8 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
   time shown says. One whose `status` is `destroyed`, or whose turret is off, has
   *blown up*: the ring open and black, plates torn. One that is `abandoned` is
   *burnt out* once its fires have lasted about 30 seconds in all; else *knocked out*
-  if a machine part is `out` or the whole crew is lost: a sunken gun, flat tyres, a
+  if a machine part is `out` or the whole crew is lost: dull paint, dark stains round
+  the hatches, the gun down on the hull, heeled over about 3 degrees (looks only), flat tyres, a
   field gun with a bent shield and a wheel off; else only *left*: whole, with its
   hatches open. A burnt car comes down on to its rims (up to 0.3 m, looks only).
   A look moves, drops or adds parts of the same meshes. Marks and

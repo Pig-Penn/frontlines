@@ -11,7 +11,7 @@ import { gunBarrel, mount, toMountPlate } from './guns.js';
 import { DARK, LINK, NOSE, PLATE, RUBBER, STEEL, WOOD, mantlet, openTurret, rollTracks, seatOf, tankHull, tankTracks, tankTurret, toTankPlate, turretCoax } from './tanks.js';
 import { noise, wheelLift } from './replay.js';
 import { HULL, SCARS, TURRET, WHEEL, grime, numberColor, trackColor, weatheredMaterial } from './weather.js';
-import { BURNT, burnAt, flatTyres, holeOf, lookAt, wreckOf } from './wrecks.js';
+import { BURNT, burnAt, fallOf, flatTyres, heelOf, holeOf, lookAt, wreckOf } from './wrecks.js';
 
 const LOCK = 0.7;              // radians: the most a front wheel is drawn turned (as in replay.js)
 const TRAVEL = 0.17;           // metres a wheel is drawn to move, at most, either way from where it rests
@@ -20,6 +20,7 @@ const OPEN_S = 0.45, DROOP_S = 1.2;      // seconds: until the hatches of a lost
 const NEW = { dirt: 0, wear: 0, powder: 0 }, ORIGIN = [0, 0, 0];
 const FLAT = 0.16;                       // how much lower a wheel is on a flat tyre, as a share of its radius
 const lying = new THREE.Quaternion();
+const tilt = new THREE.Euler();
 
 /** Army paint with the side's colour in it. */
 export function paintOf(color) {
@@ -276,7 +277,7 @@ export class Machine3D {
       this.vents.push([hx, hy, top, 0.3]);
       kit.part('lid', { hinge: [hx - size, hy, top + 0.03], hole: [hx, hy, top + 0.007, size * 0.9] });
       kit.handled(() => kit.post(size, size * 0.92, 0.045, this._shade(1.1), at(hx, hy, top + 0.022), 12));
-      kit.box(0.05, size * 1.2, 0.04, DARK, at(hx - size, hy, top + 0.035));
+      kit.box(0.13, size * 1.2, 0.04, DARK, at(hx - size + 0.03, hy, top + 0.035));
       kit.part();
       kit.box(0.14, 0.09, 0.07, this._shade(0.9), at(hx + size * 0.2, -wide(top) * 0.3, top + 0.035));          // a periscope
       kit.box(0.02, 0.07, 0.035, '#8fa3a3', at(hx + size * 0.2 + 0.075, -wide(top) * 0.3, top + 0.045));
@@ -490,6 +491,12 @@ export class Machine3D {
     if (look !== this.look) this._become(look);
     this.root.position.set(...pose.pos);
     this.root.quaternion.set(pose.rot[1], pose.rot[2], pose.rot[3], pose.rot[0]);
+    const fall = Math.min(1, Math.max(0, gone - OPEN_S) / DROOP_S) ** 2, heels = fall > 0 && !this.spec.hull.fixed && lookAt(state, 0) === 'knocked';
+    if (heels) {          // it heels over on a broken track or a flat tyre, and what is on it goes along
+      const [roll, pitch, low] = heelOf(this, state.parts);
+      this.root.quaternion.multiply(lying.setFromEuler(tilt.set(roll * fall, pitch * fall, 0)));
+      this.root.translateZ(-low * fall);
+    }
     if (flown) {
       if (this.turret.parent !== this.root.parent) this.root.parent.add(this.turret);
       this.turret.position.copy(flown.pos); this.turret.quaternion.copy(flown.rot);
@@ -499,11 +506,10 @@ export class Machine3D {
       const lean = this.wreck && this.wreck.moves.lean;
       if (lean) { this.turret.position.applyMatrix4(lean); this.turret.quaternion.premultiply(lying.setFromRotationMatrix(lean)); }
     }
-    // The gun of a machine that is out of the fight sinks on its mount, as low as it goes if it was knocked out.
-    const dead = state.parts.breech === 'out' || state.status !== 'fighting', low = -(this.spec.turret.elevation?.[0] ?? -0.1);
-    const held = dead ? Math.max(-pose.gun, 0.06) : -pose.gun, sunk = look === 'knocked' || look === 'burnt' ? Math.min(0.16, low) : 0.06;
-    const fall = Math.min(1, Math.max(0, gone - OPEN_S) / DROOP_S);
-    this.gun.rotation.y = held + Math.max(0, sunk - held) * fall * fall;
+    // The gun of a machine that is out of the fight sinks on its mount; if it was knocked out, until it rests on the hull.
+    const dead = state.parts.breech === 'out' || state.status !== 'fighting';
+    const held = dead ? Math.max(-pose.gun, 0.06) : -pose.gun, sunk = look === 'knocked' || look === 'burnt' ? fallOf(this, pose.turret) : 0.06;
+    this.gun.rotation.y = held + Math.max(0, sunk - held) * fall;
     const back = sinceShot < 0.06 ? sinceShot / 0.06 : Math.max(0, 1 - (sinceShot - 0.06) / 0.7);
     this.barrel.position.x = -back * back * Math.min(0.45, 0.12 + this.spec.gun.calibre / 220);
     const bent = state.parts.barrel === 'out' ? 0.05 : 0;
@@ -525,7 +531,7 @@ export class Machine3D {
     // Dirt and wear as they are given, soot and rust with the fire.
     const u = this.grime, mud = use.dirt;
     u.uMud.value = mud; u.uWear.value = use.wear; u.uPowder.value = use.powder; u.uBurn.value = burn;
-    u.uDull.value = look === 'whole' ? 0 : look === 'left' ? 0.25 : 0.75;
+    u.uDull.value = look === 'whole' ? 0 : look === 'left' ? 0.25 : look === 'knocked' ? (this.spec.hull.fixed ? 0.5 : 1) : 0.75;
     for (const m of this.links) trackColor(m.color, mud, burn);
     for (const m of this.numbers) numberColor(m.color, mud, burn);
   }
@@ -548,12 +554,13 @@ export class Machine3D {
     const k = Math.tan(pose.steer || 0) / this.wheelbase, { down, up, floor, hub } = this.shape, rim = this._runflat() ? 0.6 : 0.7;
     const bare = this.look === 'burnt' || this.look === 'blown';
     if (this.look === 'knocked' && this.flatIn !== parts) { this.flatIn = parts; this.flat = flatTyres(this, parts); }
+    const { x, y, z, w } = this.root.quaternion, stood = { pos: this.root.position.toArray(), rot: [w, x, y, z] };       // as it heels over
     const less = bare ? this.tyres[0].r * (1 - rim) : 0, sunk = settled * less;
     this.root.translateZ(-sunk);
     this.tyres.forEach((tyre, i) => {
       const on = parts[tyre.part] !== 'out', soft = on && this.look === 'knocked' && this.flat[i];
       // Each wheel goes down or up on its spring to the ground under it; a bare arm hangs. On its rim, or on a flat, a wheel hangs lower.
-      const lift = (!on ? -down : this.land ? wheelLift(this.land.ground, pose.pos, pose.rot, tyre.x, tyre.y, floor, down, up) : 0)
+      const lift = (!on ? -down : this.land ? wheelLift(this.land.ground, stood.pos, stood.rot, tyre.x, tyre.y, floor, down, up) : 0)
         - (on && bare ? less - sunk : soft ? tyre.r * FLAT : 0);
       tyre.pivot.visible = on;
       tyre.pivot.position.z = hub + lift;
