@@ -5,8 +5,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { at, loft } from './shapes.js';
 import { DARK, STEEL, WOOD, hook } from './tanks.js';
-import { CANVAS, GLASS, LEATHER, PLANK, SOOTY, along, band, chest, cloth, pipe, prism, seat, slab, steering } from './coachwork.js';
-import { dishWheel, rivet, rivets, roundDoor, roundLamp, stack } from './riveted.js';
+import { CANVAS, GLASS, LEATHER, PLANK, band, chest, cloth, pipe, prism, seat, slab, steering } from './coachwork.js';
+import { archedGrille, dishWheel, rivet, rivets, roundDoor, roundLamp, stack } from './riveted.js';
 import { crate } from './trucks.js';
 
 const CAB = { nose: 3.3, wide: 1.1, round: 0.3, rear: 1.42, foot: 0.72, belt: 1.68, head: 2.3, roof: 2.42, lean: 0.15 };       // `round`: of its corners; the windscreen leans back
@@ -56,12 +56,8 @@ export function barge(m, kit, panes) {
 
   // The nose: flat, with round corners; the grille stands out from it in a housing with a round top.
   skin(kit, foot, belt, m.paint); skin(kit, belt - 0.05, belt + 0.015, c(1.12), true, 0.02, 0.033); skin(kit, foot, foot + 0.07, c(0.85), true, 0.02, 0.033);
-  const arch = (w, z0, z1) => [[-w, z0], [w, z0], ...Array.from({ length: 9 }, (_, i) => { const a = i * Math.PI / 8; return [w * Math.cos(a), z1 + w * 0.55 * Math.sin(a)]; })];
-  kit.add(along(nose, arch(0.47, 0.72, 1.24), nose + 0.17, arch(0.45, 0.72, 1.23)), c(1.0)).add(along(nose + 0.16, arch(0.45, 0.72, 1.23), nose + 0.21, arch(0.41, 0.75, 1.21)), c(1.14));
-  kit.add(along(nose + 0.2, arch(0.36, 0.8, 1.19), nose + 0.216, arch(0.36, 0.8, 1.19)), SOOTY);
-  for (let i = -5; i <= 5; i++) { const y = i * 0.062, up = 1.19 + 0.36 * 0.55 * Math.sqrt(1 - (y / 0.36) ** 2); kit.box(0.03, 0.026, up - 0.8, c(1.16), at(nose + 0.225, y, (up + 0.8) / 2)); }
+  archedGrille(kit, c, line, nose, { w: 0.47, low: 0.72, spring: 1.24 });
   for (const s of [1, -1]) {
-    rivets(kit, [[nose + 0.08, s * 0.462, 0.8], [nose + 0.08, s * 0.462, 1.2]], [0, s, 0], line, 0.13, 0.024);
     kit.rod(0.05, 0.05, 0.16, DARK, at(nose + 0.06, s * 0.74, 1.12), 8); roundLamp(kit, nose + 0.15, s * 0.74, 1.12, 0.125, c(0.95), c(0.75));
   }
 

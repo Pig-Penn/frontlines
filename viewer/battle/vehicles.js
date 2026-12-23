@@ -25,6 +25,9 @@ import { landship } from './landship.js';
 import { cutter } from './cutter.js';
 import { sloop } from './sloop.js';
 import { frigate } from './frigate.js';
+import { launch } from './launch.js';
+import { gunboat } from './gunboat.js';
+import { tug } from './tug.js';
 import { barge } from './barge.js';
 import { skiff } from './skiff.js';
 import { monitor } from './monitor.js';
@@ -37,7 +40,8 @@ const NEW = { dirt: 0, wear: 0, powder: 0 };
  * up: how high the centre of mass is, which is the origin of `root` as on a machine.
  * wheels: r and w of a tyre, `out` the middle of a single wheel from the middle of the vehicle (a pair sits 0.4 w further
  *   in, so that its outer tyre is about in line), axles from front to rear, how
- *   many of them steer, how far a wheel moves up and down, and which axles have two tyres a side.
+ *   many of them steer, how far a wheel moves up and down, and which axles have two tyres a side; `about`: the x it
+ *   turns about if no axle is fixed, as on a half-track the middle of its tracks.
  * tracks: length and width of a track, `gauge` between their inner edges.
  * seats: x and y of a man's hips and the z of the floor under his boots; `only` for one version. A seat `inside` has a man
  *   who is not seen, one `on` the turret turns with it, and one who walks moves with the wheels; on foot, x and y are
@@ -193,6 +197,32 @@ export const SIZES = {
     gun: { at: [-0.75, 0, 2.31], out: 0.98, side: -0.2, beside: [0.47, -0.12], traverse: 180, elevation: [-10, 25], calibre: 47, length: 0.97, pen: 30, reload: 4 },
     armour: { front: 18, side: 14, rear: 10, turret: 18 }, hook: [-2.66, 0.6],
   },
+  launch: {
+    name: 'Troop carrier of the second faction (half-track)', versions: ['empty', 'loaded'], faction: 2,
+    length: 6.14, width: 2.24, height: 2.21, up: 0.95,
+    wheels: { r: 0.46, w: 0.24, out: 0.94, axles: [2.0], steer: 1, travel: 0.08, dual: [false], about: -1.36 }, tracks: { length: 3.3, width: 0.32, gauge: 1.36 },
+    seats: [{ who: 'driver', x: 0.38, y: 0.42, z: 0.72, pose: 'drive', dress: 'gunner' }, { who: 'commander', x: 0.38, y: -0.42, z: 0.72, pose: 'ride', dress: 'gun commander' }, { who: 'machine gunner', x: -0.515, y: 0, z: 0.9, pose: 'swing', dress: 'gunner', on: 'turret' },
+      ...[1, -1].flatMap((s) => [-1.17, -1.68, -2.19, -2.7].map((x, i) => ({ who: `${s > 0 ? 'left' : 'right'} ${i + 1}`, x, y: s * 0.76, z: 0.72, turn: -s * Math.PI / 2, pose: 'ride', dress: 'infantry', only: 'loaded' })))],
+    gun: { at: [-0.05, 0, 2.32], traverse: 50, elevation: [-5, 35], calibre: 8, length: 0.89, pen: 8, reload: 0.1 },
+    armour: { front: 12, side: 9, rear: 8 }, hook: [-3.1, 0.66],
+  },
+  gunboat: {
+    name: 'Gun carrier of the second faction (half-track)', versions: ['standard'], faction: 2,
+    length: 6.14, width: 2.24, height: 2.62, up: 1.0, over: true,
+    wheels: { r: 0.46, w: 0.24, out: 0.94, axles: [2.0], steer: 1, travel: 0.08, dual: [false], about: -1.36 }, tracks: { length: 3.3, width: 0.32, gauge: 1.36 },
+    seats: [{ who: 'driver', x: 0.38, y: 0.42, z: 0.72, pose: 'drive', dress: 'gunner' }, { who: 'commander', x: 0.38, y: -0.42, z: 0.72, pose: 'ride', dress: 'gun commander' },
+      { who: 'gunner', x: -2.1, y: 0.46, z: 1.08, pose: 'lay', dress: 'gunner', on: 'turret' }, { who: 'loader', x: -2.16, y: -0.47, z: 1.08, pose: 'hold', dress: 'loader', on: 'turret' }],
+    gun: { at: [-1.65, 0, 2.2], traverse: 180, elevation: [-3, 70], calibre: 37, length: 2.0, pen: 50, reload: 0.6, shell: 37 },
+    armour: { front: 12, side: 9, turret: 10 }, hook: [-3.1, 0.66],
+  },
+  tug: {
+    name: 'Gun tractor of the second faction (half-track)', versions: ['standard'], faction: 2,
+    length: 6.14, width: 2.24, height: 2.44, up: 1.0,
+    wheels: { r: 0.46, w: 0.24, out: 0.94, axles: [2.0], steer: 1, travel: 0.08, dual: [false], about: -1.36 }, tracks: { length: 3.3, width: 0.32, gauge: 1.36 },
+    seats: [{ who: 'driver', x: 0.38, y: 0.42, z: 0.72, pose: 'drive', dress: 'gunner' }, { who: 'commander', x: 0.38, y: -0.42, z: 0.72, pose: 'ride', dress: 'gun commander' },
+      ...[0.46, 0, -0.46].map((y, i) => ({ who: `gunner ${i + 1}`, x: i === 1 ? -0.54 : -0.66, y, z: 0.72, pose: 'ride', dress: i === 1 ? 'loader' : 'gunner' }))],
+    hook: [-3.1, 0.66],
+  },
   mortar: {
     name: 'Light mortar (3 men)', versions: ['set up', 'changing', 'carried'], team: true, crew: 3,
     length: 1.5, width: 1.4, height: 0.9, gun: { calibre: 60, length: 0.68, elevation: [45, 80], traverse: 8, reload: 3 },
@@ -204,7 +234,7 @@ export const SIZES = {
 };
 /** The sizes of one version. */
 export const sizeOf = (kind, version) => ({ ...SIZES[kind], ...SIZES[kind].as?.[version] });
-const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun, landship, cutter, sloop, frigate, barge, skiff, monitor };
+const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun, landship, cutter, sloop, frigate, barge, skiff, monitor, launch, gunboat, tug };
 
 let glass = null;
 /** The one glass of all windscreens. */
@@ -275,7 +305,7 @@ export class Vehicle3D extends Drawn3D {
       const { r, w, out, axles, steer, travel, dual } = size.wheels;
       axles.forEach((x, i) => this._axle(this.frame, x, r, dual[i] ? w * 2.05 : w, out - (dual[i] ? w * 0.4 : 0), { dual: dual[i], steers: i < steer, travel, shape: this.wheelShape }));
       const fixed = axles.slice(steer);
-      this.pivotAt = fixed.reduce((a, b) => a + b, 0) / fixed.length; this.wheelbase = axles[0] - this.pivotAt || 1;
+      this.pivotAt = size.wheels.about ?? fixed.reduce((a, b) => a + b, 0) / fixed.length; this.wheelbase = axles[0] - this.pivotAt || 1;
     }
     this.grime.uLong.value = size.length / 2;
     this.crew = new Map();

@@ -6,7 +6,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft } from './shapes.js';
 import { DARK, STEEL, wheelShape } from './tanks.js';
-import { GLASS, RUST, SOOTY, band, pipe, prism, roadWheel, slab } from './coachwork.js';
+import { GLASS, RUST, SOOTY, along, band, pipe, prism, roadWheel, slab } from './coachwork.js';
 import { WHEEL } from './weather.js';
 
 const LINKS = '#3a3a35', LAMP = '#d8d3b4', Z = new THREE.Vector3(0, 0, 1), ONE = new THREE.Vector3(1, 1, 1);
@@ -248,6 +248,15 @@ export function slotPlate(kit, c, { low: [x0, z0], high: [x1, z1], slot: [a, b],
   kit.box(0.03, 2 * S + 0.14, 0.03, c(1.14), at(screen(a - 0.02) + 0.04, 0, a - 0.02, 0, -lean)).box(0.1, 2 * S + 0.14, 0.022, c(1.14), at(screen(b) + 0.075, 0, b + 0.035, 0, 0.12));
   for (const y of [0.05 - S, 0, S - 0.05]) kit.box(0.09, 0.03, 0.05, c(0.8), at(screen(b) + 0.06, y, b + 0.055));
   kit.box(0.05, 0.03, b - a + 0.04, c(0.9), at(screen((a + b) / 2) + 0.012, 0, (a + b) / 2, 0, -lean));
+}
+
+/** A radiator's housing with a round top that stands out at x: `w` half its width, from `low` up to `spring`, where the arch begins. */
+export function archedGrille(kit, c, line, x, { w, low, spring }) {
+  const arch = (r, z0, z1) => [[-r, z0], [r, z0], ...Array.from({ length: 9 }, (_, i) => { const a = i * Math.PI / 8; return [r * Math.cos(a), z1 + r * 0.55 * Math.sin(a)]; })], open = w - 0.11, foot = low + 0.08;
+  kit.add(along(x, arch(w, low, spring), x + 0.17, arch(w - 0.02, low, spring - 0.01)), c(1.0)).add(along(x + 0.16, arch(w - 0.02, low, spring - 0.01), x + 0.21, arch(w - 0.06, low + 0.03, spring - 0.03)), c(1.14));
+  kit.add(along(x + 0.2, arch(open, foot, spring - 0.05), x + 0.216, arch(open, foot, spring - 0.05)), SOOTY);
+  for (let n = Math.floor((open - 0.02) / 0.062), i = -n; i <= n; i++) { const y = i * 0.062, up = spring - 0.05 + open * 0.55 * Math.sqrt(1 - (y / open) ** 2); kit.box(0.03, 0.026, up - foot, c(1.16), at(x + 0.225, y, (up + foot) / 2)); }
+  for (const s of [1, -1]) rivets(kit, [[x + 0.08, s * (w - 0.008), low + 0.08], [x + 0.08, s * (w - 0.008), spring - 0.04]], [0, s, 0], line, 0.13, 0.024);
 }
 
 /** A door laid on the side `s` at `y`, from x0 to x1 and z0 to z1, in two plates with a slot between them under a lip; hinges ahead, a handle behind. */

@@ -103,7 +103,7 @@ const instances = (mesh) => Array.from({ length: mesh.count }, (_, i) => { const
 const told = [], closed = new Set(['turret_tankette', 'assault_gun', 'landship', 'cutter', 'sloop', 'frigate', 'monitor']);         // men who stand in the hatch of a closed hull, whose inside is not drawn
 for (const [kind, size] of Object.entries(SIZES)) {
   if (size.team) continue;
-  const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4, heavy_truck: size.height, tankette: 1.7, turret_tankette: 2.6, assault_gun: 2.75, infantry_gun: 1.9, landship: 4.0, cutter: 2.6, sloop: 2.6, frigate: 3.4, barge: 2.5, skiff: 1.95, monitor: 3.6 };
+  const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4, heavy_truck: size.height, tankette: 1.7, turret_tankette: 2.6, assault_gun: 2.75, infantry_gun: 1.9, landship: 4.0, cutter: 2.6, sloop: 2.6, frigate: 3.4, barge: 2.5, skiff: 1.95, monitor: 3.6, launch: 2.8, gunboat: 2.95, tug: 2.3 };
   for (const version of size.versions) {
     const size = sizeOf(kind, version);
     if (size.as?.[version]?.gun) covered[kind] = 2.6;
@@ -143,10 +143,12 @@ for (const [kind, size] of Object.entries(SIZES)) {
       assert.notEqual(seen(), before, `${what}: nothing rolls`);
       if (size.wheels) {
         const [first] = v.axles, last = v.axles[v.axles.length - 1], [l, r] = first.wheels;
-        if (size.wheels.steer) assert.ok(l.pivot.rotation.z > r.pivot.rotation.z && r.pivot.rotation.z > 0.3 && last.wheels[0].pivot.rotation.z === 0, `${what}: the front wheels steer, the inner one more`);
+        if (size.wheels.steer && last === first) assert.ok(l.pivot.rotation.z > r.pivot.rotation.z && r.pivot.rotation.z > 0.3, `${what}: the front wheels steer, the inner one more`);
+        else if (size.wheels.steer) assert.ok(l.pivot.rotation.z > r.pivot.rotation.z && r.pivot.rotation.z > 0.3 && last.wheels[0].pivot.rotation.z === 0, `${what}: the front wheels steer, the inner one more`);
         near(l.mesh.rotation.y * size.wheels.r, 0.9, 1e-9, `${what}: a wheel rolls as far as it goes`);
         near(r.mesh.rotation.y * size.wheels.r, 0.7, 1e-9, `${what}: a wheel on the right`);
-      } else if (v.loops) {
+      }
+      if (v.loops) {
         // The links on the ground go to the rear by each side's own way, and the toothed wheel turns with them.
         v.loops.forEach(({ mesh }, k) => {
           const xs = (list) => list.filter((m) => m.elements[14] < 0.11 && Math.abs(m.elements[12]) < 1).map((m) => m.elements[12]), run = [0.05, 0.03][k];
@@ -155,7 +157,7 @@ for (const [kind, size] of Object.entries(SIZES)) {
           near(Math.min(...xs(instances(mesh)).map((x) => Math.abs(x - (a - run)))), 0, 1e-3, `${what}: how its links move`);
           near(turned(instances(v.toothed.mesh)[k], tooth), run / v.toothed.r, 1e-3, `${what}: how its toothed wheel turns`);
         });
-      } else {
+      } else if (!size.wheels) {
         // The left track by its own way and the right by its own, forwards, and the wheels with them.
         v.belts.forEach((belt, i) => near(belt.material.map.offset.y, ([0.9, 0.7][i] / LINK / scale) % 1, 1e-9, `${what}: how far a track runs`));
         v.wheels.forEach(({ mesh, list }, k) => instances(mesh).forEach((m, i) => {
@@ -202,7 +204,7 @@ for (const [kind, size] of Object.entries(SIZES)) {
         assert.ok(!cut.length, `${kind}: its gun, at ${turret}, ${gun}, goes through its ${who} in ${cut.length} places`);
       }
     }
-    v.update(pose(size.up, { turret: 2, gun: 1 }));
+    v.update(pose(size.up, { turret: 2, gun: 2 }));
     near(-v.gun.rotation.y - (v.level || 0), size.gun.elevation[1] * Math.PI / 180, 1e-9, `${kind}: how far its gun rises`);
   }
 }
