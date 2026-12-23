@@ -23,7 +23,7 @@ for (const [name, old] of [['add', add], ['merge', merge]]) {
   };
 }
 Kit.prototype.geometry = function (...args) { const g = geometry.apply(this, args); solids.set(g, this.solids || []); return g; };
-const { SIZES, Vehicle3D } = await load('battle', 'vehicles.js');
+const { SIZES, Vehicle3D, sizeOf } = await load('battle', 'vehicles.js');
 const { LINK } = await load('battle', 'tanks.js');
 const { Team3D } = await load('battle', 'teams.js');
 const { TowedGun3D } = await load('battle', 'towed.js');
@@ -105,6 +105,8 @@ for (const [kind, size] of Object.entries(SIZES)) {
   if (size.team) continue;
   const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4, heavy_truck: size.height, tankette: 1.7, turret_tankette: 2.6, assault_gun: 2.75, infantry_gun: 1.9, landship: 4.0, cutter: 2.6, barge: 2.5, skiff: 1.95 };
   for (const version of size.versions) {
+    const size = sizeOf(kind, version);
+    if (size.as?.[version]?.gun) covered[kind] = 2.6;
     for (const color of ['#b5483a', '#3a6ea5']) {
       const v = new Vehicle3D(kind, color, { version, id: color === '#b5483a' ? 'a1' : 'b2' }), what = `${kind}, ${version}`;
       v.update(pose(size.up), { dirt: 1, wear: 1, powder: 1 });
@@ -183,18 +185,20 @@ for (const [kind, size] of Object.entries(SIZES)) {
     near(-v.gun2.rotation.y, size.second.elevation[1] * Math.PI / 180, 1e-9, `${kind}: how far its second gun rises`);
     near(v.turret.rotation.z, 0, 1e-9, `${kind}: its first turret follows the second`);
   }
-  if (size.gun) {
-    const v = new Vehicle3D(kind, '#b5483a'), most = size.gun.traverse * Math.PI / 180;
+  for (const version of size.versions) {
+    const size = sizeOf(kind, version);
+    if (!size.gun || (version !== size.versions[0] && !size.as?.[version])) continue;
+    const v = new Vehicle3D(kind, '#b5483a', { version }), most = size.gun.traverse * Math.PI / 180;
     v.update(pose(size.up, { turret: 2, gun: 1 }));
     near(v.turret.rotation.z, Math.min(2, most), 1e-9, `${kind}: how far its gun turns`);
     // At the ends of its swing nothing of it goes through a man.
     const parts = []; v.turret.traverse((o) => { if (o.isMesh && o.name !== 'man' && !v.numbers.includes(o.material)) parts.push(o); });
-    for (const turret of [-1, 0, 1]) for (const gun of [-1, 0, 1]) {
+    for (const turret of size.as ? [-3, -2, -1, 0, 1, 2, 3] : [-1, 0, 1]) for (const gun of [-1, 0, 1]) {
       v.update(pose(size.up, { turret, gun }));
       for (const [who, man] of v.crew) for (const part of parts) {
         if (closed.has(kind) && man.parent === v.turret) continue;
         // Only his hands may touch it, on the grips of a machine gun.
-        const grips = v.gun.localToWorld(new THREE.Vector3(-0.41, 0, 0)), cut = crossings(man, part).filter((q) => size.seats.find((s) => s.who === who).pose !== 'grip' || q.distanceTo(grips) > 0.2);
+        const { pose: how } = size.seats.find((s) => s.who === who), grips = v.gun.localToWorld(new THREE.Vector3(how === 'swing' ? size.gun.length - 1.03 : -0.41, 0, 0)), cut = crossings(man, part).filter((q) => !['grip', 'swing'].includes(how) || q.distanceTo(grips) > 0.2);
         assert.ok(!cut.length, `${kind}: its gun, at ${turret}, ${gun}, goes through its ${who} in ${cut.length} places`);
       }
     }

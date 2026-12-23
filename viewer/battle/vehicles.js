@@ -45,6 +45,7 @@ const NEW = { dirt: 0, wear: 0, powder: 0 };
  *   point it turns about it tips. `over`: its turret or shield is its highest part. `onFoot`: its crew stand about it.
  * second: a second turret with a gun, told as `gun` is; it turns and tips by `turret2` and `gun2` of a pose. faction: 2 for
  *   the second faction; all others are of the first.
+ * as: what is different in a version, by its name; `sizeOf` puts it in.
  * team: a weapon men carry in pieces; teams.js has its pieces and its men, and the sizes are of the weapon standing. */
 export const SIZES = {
   truck: {
@@ -150,12 +151,17 @@ export const SIZES = {
     bed: { from: -3.46, to: 0.96, wide: 2.3, floor: 1.36, high: 0.5 }, hook: [-3.6, 0.82],
   },
   skiff: {
-    name: 'Light car of the second faction (closed, plated)', versions: ['standard'], faction: 2,
-    length: 4.46, width: 2.17, height: 2.24, up: 0.8,
+    name: 'Light car of the second faction (plated)', versions: ['closed', 'gun'], faction: 2,
+    length: 4.46, width: 2.17, height: 2.13, up: 0.8,
     wheels: { r: 0.42, w: 0.22, out: 0.92, axles: [1.5, -1.3], steer: 1, travel: 0.08, dual: [false, false] },
     seats: [{ who: 'driver', x: 0.05, y: 0.36, z: 0.58, pose: 'drive', dress: 'gunner' }, { who: 'front seat', x: 0.05, y: -0.36, z: 0.58, pose: 'ride', dress: 'gun commander' },
       { who: 'rear left', x: -0.86, y: 0.36, z: 0.58, inside: true }, { who: 'rear right', x: -0.86, y: -0.36, z: 0.58, inside: true }],
     armour: { front: 12, side: 9, rear: 6 }, hook: [-2.08, 0.62],
+    as: { gun: {
+      height: 1.95, seats: [{ who: 'driver', x: 0.05, y: 0.36, z: 0.58, pose: 'drive', dress: 'gunner' }, { who: 'front seat', x: 0.05, y: -0.36, z: 0.58, pose: 'ride', dress: 'gun commander' },
+        { who: 'machine gunner', x: -1.385, y: 0, z: 0.69, pose: 'swing', dress: 'gunner', on: 'turret' }],
+      gun: { at: [-0.92, 0, 2.11], traverse: 180, elevation: [-5, 35], calibre: 8, length: 0.89, pen: 8, reload: 0.1 },
+    } },
   },
   mortar: {
     name: 'Light mortar (3 men)', versions: ['set up', 'changing', 'carried'], team: true, crew: 3,
@@ -166,6 +172,8 @@ export const SIZES = {
     length: 1.6, width: 1.1, height: 0.66, gun: { at: [0, 0, 0.55], calibre: 8, length: 0.66, elevation: [-10, 20], traverse: 40, reload: 0.1 },
   },
 };
+/** The sizes of one version. */
+export const sizeOf = (kind, version) => ({ ...SIZES[kind], ...SIZES[kind].as?.[version] });
 const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun, landship, cutter, barge, skiff };
 
 let glass = null;
@@ -220,7 +228,7 @@ for (const name of ['_mesh', '_shade', '_number']) Drawn3D.prototype[name] = Mac
 export class Vehicle3D extends Drawn3D {
   /** `kind` and `version` are of SIZES; `land` is {ground}, for the wheels to follow; `empty` leaves the men out. */
   constructor(kind, color, { id = 'a1', version = SIZES[kind].versions[0], land = null, empty = false } = {}) {
-    const size = SIZES[kind];
+    const size = sizeOf(kind, version);
     super(id, color, size.up);
     Object.assign(this, { kind, size, version, land });
     const kit = new Kit(), panes = new Kit();

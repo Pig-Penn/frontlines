@@ -209,7 +209,8 @@ const NOT_YET = Object.entries(SIZES).flatMap(([kind, size]) => size.versions.ma
 
 function vehicle({ kind, version }, { color = SIDE, id = 'a1', use, place = [0, 0, 0] } = {}) {
   const v = SIZES[kind].team ? new Team3D(kind, color, { id, version }) : new Vehicle3D(kind, color, { id, version, land: { ground: flat } });
-  v.update({ ...HERE(v.up, ...place), left: 0.3, right: 0.3, gun: kind === 'infantry_gun' && version === 'firing' ? 0.18 : 0 }, use);
+  // The blue car's machine gun is turned to its left, to show that it can.
+  v.update({ ...HERE(v.up, ...place), left: 0.3, right: 0.3, turret: kind === 'skiff' && version === 'gun' && color !== COLORS[0] ? 1.2 : 0, gun: kind === 'infantry_gun' && version === 'firing' ? 0.18 : 0 }, use);
   return v;
 }
 
@@ -256,18 +257,18 @@ function secondLineup({ color, machines, suspension }) {
   return together(things, (view) => shoot(view, { far: { front: 21, back: 21 }, at: 0.9, turn: { front: { yaw: 0.16, pitch: 0.3 }, back: { yaw: Math.PI - 0.16, pitch: 0.36 } } }), 21);
 }
 
-const LINES = { tanks: ['tankette', 'turret_tankette', 'cutter', null, 'landship', 'heavy'], trucks: ['cutter', 'landship', null, 'barge', 'truck', 'heavy_truck'], cars: ['utility_car', 'skiff', null, 'cutter', 'barge', 'landship'] };
+const LINES = { tanks: ['tankette', 'turret_tankette', 'cutter', null, 'landship', 'heavy'], trucks: ['cutter', 'landship', null, 'barge', 'truck', 'heavy_truck'], cars: ['utility_car', 'skiff', 'skiff:gun', null, 'cutter', 'barge', 'landship'] };
 /** What the second faction has, beside its like in the first one, and a rifleman: a row of LINES. */
 function faction2Lineup({ color, machines, suspension, line }) {
   const letter = color === COLORS[0] ? 'a' : 'b', row = LINES[line].map((what) => (what === 'heavy' ? machines[0] : what)), things = [], yaw = line === 'trucks' ? -0.3 : line === 'cars' ? 0.3 : 0, far = line === 'trucks' ? 24 : 21;
   let y = 12.2;
   row.forEach((what, i) => {
-    const wide = !what ? 1 : typeof what === 'string' ? SIZES[what].width : 4.04, id = `${letter}${i + 1}`;
+    const [kind, version] = typeof what === 'string' ? what.split(':') : [], wide = !what ? 1 : kind ? SIZES[kind].width : 4.04, id = `${letter}${i + 1}`;
     y -= wide / 2;
     if (!what) {
       const man = new THREE.Mesh(manGeometry(color, manRow({ gun: 'rifle', pose: 0, extra: {} }), { gun: 'rifle', load: 'pack' }), cloth), root = new THREE.Group();
       man.castShadow = true; man.position.set(line === 'trucks' ? 3 : 1.6, y, 0); root.add(man); things.push({ root, turret: new THREE.Group() });
-    } else if (typeof what === 'string') things.push(vehicle({ kind: what, version: SIZES[what].versions[0] }, { color, id, place: [0, y, 0] }));
+    } else if (kind) things.push(vehicle({ kind, version: version || SIZES[kind].versions[0] }, { color, id, place: [0, y, 0] }));
     else { const m = machine(what, suspension, {}, false, { id, color }); m.root.position.y = y; things.push(m); }
     y -= wide / 2 + 1.5;
   });
@@ -286,7 +287,7 @@ function towing({ spec, color }) {
 
 async function notInTheGame(list) {
   const middling = (hull, turret, gun) => list.machines.find((m) => m.hull === hull && m.turret === turret && m.gun === gun).spec, near = { front: 10.5, back: 10.5, side: 13, above: 13.5 };
-  const closer = { utility_car: [0.62, 0.8], heavy_truck: [1.2, 1.2], tankette: [0.5, 0.6], turret_tankette: [0.58, 0.8], infantry_gun: [0.46, 0.6], mortar: [0.42, 0.55], tripod_gun: [0.44, 0.5], cutter: [0.5, 0.85], barge: [0.95, 1.4], skiff: [0.62, 1.1] };
+  const closer = { utility_car: [0.62, 0.8], heavy_truck: [1.2, 1.2], tankette: [0.5, 0.6], turret_tankette: [0.58, 0.8], infantry_gun: [0.46, 0.6], mortar: [0.42, 0.55], tripod_gun: [0.44, 0.5], cutter: [0.5, 0.85], barge: [0.95, 1.4], skiff: [0.62, 1.15] };
   const closeUps = (kinds) => NOT_YET.filter((row) => kinds.includes(row.kind)).flatMap((row) => COLORS.map((color, k) => ({ ...row, color, id: `${'ab'[k]}${k + 1}` })));
   const closeUp = (row) => {
     const team = SIZES[row.kind].team, [near_, up] = closer[row.kind] || [1, 1.1], k = row.version === 'carried' ? 0.58 : near_, thing = vehicle(row, { ...row, place: [row.version === 'carried' ? 0.7 : row.kind === 'infantry_gun' || team ? 0.5 : 0, 0, 0] });
