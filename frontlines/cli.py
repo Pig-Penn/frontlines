@@ -916,11 +916,13 @@ def _battle_outcome(manifest: dict) -> str:
     if winner is None:
         why = {"destroyed": "neither side has a machine left that can fight",
                "stalemate": "nothing left could move or hit, and the sides were about even",
+               "stranded": "no machine on either side could drive any more, and the sides were about even",
                "time": "time ran out with the sides about even"}.get(kind, kind)
         return f"draw {when}: {why}"
     why = {"destroyed": "the enemy has no machine left that can fight",
            "hill": "it held the hill alone",
            "stalemate": "nothing left could move or hit, and it had more left",
+           "stranded": "no machine on either side could drive any more, and it had more left",
            "time": "time ran out and it had more left"}.get(kind, kind)
     return f"{names[winner]} won {when}: {why}"
 

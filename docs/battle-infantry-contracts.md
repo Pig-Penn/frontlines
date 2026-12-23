@@ -152,6 +152,17 @@ The six of section 7.1, for squads as follows. `speed: careful` is a walk.
 - `strength` and `left` count squads that still fight at their full cost. A side with only squads left
   fights on.
 - While a squad fights, the battle is no stand-off.
+- **`stranded`:** in a battle with squads, beaten ones included, that ends when for `end.stranded_s` (90 s) no machine of
+  either side has been able to drive. Decided as at the end of time, and checked right after it (section 10, 3). 90 s lets
+  a full clock on the hill run out and leaves one more round of orders.
+  - **Able to drive** is a machine that still fights, with engine and running gear that work (`damage.can_move`: both tracks,
+    or enough wheels) and a man in the driver's seat. Stuck, or ordered to stand, it still counts. Fixed guns never do.
+  - Nothing is repaired in a battle. But a man may change to an empty driver's seat: from then on the machine drives, and if
+    all stand again the 90 s start anew.
+  - A crew in a standing tank that still shoots does not hold the end off, nor do shots, men on the move or a clock that
+    runs. Until then the battle goes on as ever and can end by `destroyed` or `hill`. What still fights counts at its full cost.
+  - `state.stranded` is the time since when, there only while it lasts. No side is told, for none knows whether the enemy
+    can drive. A battle whose `parts.json` has no `stranded_s` does not end this way.
 
 ### 12.8 Files
 

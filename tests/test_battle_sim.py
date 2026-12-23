@@ -3,6 +3,7 @@
 
 import copy
 import json
+from pathlib import Path
 
 import pytest
 
@@ -21,7 +22,7 @@ GUN = {"name": "Gun", "hull": "mount", "turret": "shield", "gun": "75l", "armour
 FLAT = Arena(1, "Flat", 1024.0, 8.0, 129, [[0.0] * 129 for _ in range(129)], [
     {"x": 512.0, "y": 200.0, "r": 150.0}], [], [], {"id": "hill", "name": "Hill", "x": 512.0, "y": 700.0, "r": 60.0},
     {"a": [0.0, 240.0], "b": [784.0, 1024.0]}, [])
-REASONS = {"destroyed", "hill", "time", "stalemate"}
+REASONS = {"destroyed", "hill", "time", "stalemate", "stranded"}
 KEYS = {
     "shot": {"unit", "shell", "ammo", "pos", "vel"}, "impact": {"shell", "pos", "what"},
     "hit": {"shell", "unit", "by", "pos", "box", "face", "angle", "armour", "effective", "pen", "result"},
@@ -208,6 +209,18 @@ def test_a_gun_or_a_wreck_does_not_hold_the_hill():
     world.machines["a2"].status = ABANDONED
     sim.play_round(world, {})
     assert world.hill["side"] is None
+
+
+@pytest.mark.parametrize("how", sorted(REASONS - {"hill"}))
+def test_every_end_has_words_on_the_command_line_and_in_the_viewer(how):
+    from frontlines import cli
+    for winner in ("a", None):
+        said = cli._battle_outcome({"outcome": {"type": how, "winner": winner, "turn": 3, "t": 90.0}, "latest_turn": 3,
+                                    "nations": [{"id": "a", "name": "Ardenia"}, {"id": "b", "name": "Valmark"}]})
+        assert not said.endswith(f": {how}")
+    panels = (Path(__file__).resolve().parents[1] / "viewer" / "battle" / "panels.js").read_text(encoding="utf-8")
+    for table in ("ENDS", "DRAWS"):
+        assert f"{how}: '" in panels.split(f"const {table} = {{")[1].split("};")[0]
 
 
 def test_a_stand_off():

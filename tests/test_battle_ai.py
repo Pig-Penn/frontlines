@@ -224,6 +224,9 @@ def test_a_machine_that_stopped_short_says_so(battle):
 def test_how_a_battle_ends_is_told_in_full():
     text = " ".join(briefing._ends(CATALOG, ARENA))
     assert "50 points more" in text and "draw" in text and "60 seconds" in text
+    assert "able to drive for 90 seconds" in text
+    without = {key: value for key, value in CATALOG.items() if key != "squads"}
+    assert "able to drive for" not in " ".join(briefing._ends(without, ARENA))
 
 
 def test_the_news_is_kept_short(battle):

@@ -242,7 +242,7 @@
     "chase": {"stop": 180.0, "near": 45.0, "wood": 12.0, "worth_shell": 0.05, "pause_s": 8.0, "again_s": 45.0, "tires_s": 15.0,
       "rockets": 115.0, "sides": 3, "fear": 85.0, "dread": 3.0, "search_s": 30.0, "forget_s": 60.0}
   },
-  "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "quiet_s": 60, "draw_share": 0.05},
+  "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "quiet_s": 60, "stranded_s": 90, "draw_share": 0.05},
   "default_force": {
     "designs": [
       {"name": "Standard tank", "hull": "medium", "engine": "e200", "tracks": "standard", "turret": "medium", "gun": "50", "armour": {"hull": {"front": 50, "side": 30, "rear": 20}, "turret": {"front": 50, "side": 30, "rear": 20}}}
