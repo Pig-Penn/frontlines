@@ -1,6 +1,6 @@
 # Battle mode: making the second faction playable
 
-A plan, written 2026-12-23. **Waiting for the owner's approval; no game code is written before it.** What is decided and what is drawn is in
+A plan, written 2026-12-23. **On hold since 2026-12-23, while the owner works on the faction itself; no game code is written before they take it up again.** What is decided and what is drawn is in
 [battle-factions.md](battle-factions.md); the process is the lighter one of [coordinator.md](coordinator.md).
 
 ## 1. What the code can do today
