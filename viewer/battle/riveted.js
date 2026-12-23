@@ -1,11 +1,11 @@
 // What the vehicles of the second faction are made of: rows of rivets, plates laid
 // over plates, tracks that run all the way round a tall frame, drum turrets, heavy
-// collars round a gun, round hatches and round lamps. Any vehicle may use them.
+// collars round a gun, round hatches, round lamps and dished wheels. Any vehicle may use them.
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft } from './shapes.js';
 import { DARK, STEEL, wheelShape } from './tanks.js';
-import { GLASS, RUST, SOOTY, pipe, slab } from './coachwork.js';
+import { GLASS, RUST, SOOTY, pipe, roadWheel, slab } from './coachwork.js';
 import { WHEEL } from './weather.js';
 
 const LINKS = '#3a3a35', LAMP = '#d8d3b4', Z = new THREE.Vector3(0, 0, 1), ONE = new THREE.Vector3(1, 1, 1);
@@ -199,6 +199,15 @@ export function sideFrame(kit, circles, rear, y0, y1, color) {
   });
   const g = loft([-y1, -y0].map((h) => cut.map(([x, z]) => [x, z, h]))).rotateX(Math.PI / 2);
   kit.add(g, color);
+}
+
+/** A tyre on a closed dish with a ring of rivets. */
+export function dishWheel(r, w, c) {
+  const kit = new Kit(), disc = (radius, thick, color, n = 18) => kit.add(new THREE.CylinderGeometry(radius, radius, thick, n), color);
+  kit.merge(roadWheel(r, w, c(1.1)), at());
+  disc(r * 0.53, w * 0.6, c(1.0)); disc(r * 0.36, w * 0.68, c(0.82)); disc(r * 0.2, w * 0.98, c(1.05), 12); disc(r * 0.09, w * 1.1, STEEL, 6);
+  for (const s of [1, -1]) for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5; rivet(kit, [r * 0.445 * Math.cos(a), s * w * 0.3, r * 0.445 * Math.sin(a)], [0, s, 0], STEEL, 0.028); }
+  return kit.geometry(WHEEL);
 }
 
 /** A slit to look through, in a raised block; `place` has x out of the face. */

@@ -85,11 +85,13 @@ So that additions fit, and a second faction can differ on purpose:
 | Heavy tank, two turrets | 8.6 m long, 4.75 m wide, 3.1 m high to the cupola: bigger than the first faction's, which is 7.6 by 4.0 by 2.9 m as drawn | 5: driver, machine gunner, gunner, commander, loader | 105 mm, short, in the main turret, all round; a machine gun in a small turret on the right of the bow, 75 degrees each way |
 | Tankette, ribbed nose, two cylinders across the tail (the owner's choice of three, 2026-12-23) | 3.95 m long with the bar in front, 2.2 m wide, 1.9 m high to the turret's roof: a little bigger than the first faction's with a turret, which is 3.3 by 1.7 by 1.7 m | 2: driver, and a commander who also loads and fires, alone in the turret | 20 mm autocannon, all round |
 | Truck, four wheels, cab over the engine | 7.4 m long, 2.5 m wide with its mirrors, 3.0 m high with its canvas: between the first faction's two, which are 6.5 and 8.9 m and have six wheels and a hood | 2: driver and mate | none; covered, or open with a load |
+| Light car, closed and plated | 4.5 m long over the bar in front and the hook, 2.2 m wide over the mudguards, 2.2 m high to the exhausts and 2.1 to the roof: the first faction's open car is 3.5 by 1.6 by 1.6 m | 4: driver and one beside him, two on a bench behind | none; plates suggested at 12 mm in front, 9 at the sides, 6 behind, canvas on top |
 
-`landship.js` draws the heavy tank, `cutter.js` the tankette and `barge.js` the truck, `SIZES.landship`, `SIZES.cutter` and `SIZES.barge` have their numbers, and the showroom's sheets are `faction2-*`. Their looks so
+`landship.js` draws the heavy tank, `cutter.js` the tankette, `barge.js` the truck and `skiff.js` the light car, `SIZES` has their numbers under the same names, and the showroom's sheets are `faction2-*`. Their looks so
 far, for whatever comes next: riveted plates laid over plates, tracks of deep links all round tall frames that reach ahead of a round bow with one lamp, a toothed wheel left open at
 the rear, drum turrets, heavy collars round the guns, plain muzzles, upright exhausts in pairs. These pieces are in `riveted.js` for other vehicles to use. The truck shares only
-the rivets, the round locker doors and the pair of exhausts: its cab is flat-nosed with two lamps, because a round one with round windows looked like a boat to the owner. The men wear the first faction's uniform until one is decided.
+the rivets, the round locker doors and the pair of exhausts: its cab is flat-nosed with two lamps, because a round one with round windows looked like a boat to the owner.
+The light car has the tankette's ribbed nose, single lamp and bar in front, and the truck's exhausts and covered rear wheels. The men wear the first faction's uniform until one is decided.
 
 What the engine lacks for the heavy tank: a second turret, with its own gun, gunner, arc and target; a machine gun on a vehicle at all (only squads have them); a turret as a drum and
 a hull that is not one box with sloped sides, for hits; and tall tracks that cover the sides, so that a hit there meets track and side plate, not hull. The drum, the hull and the tracks hold

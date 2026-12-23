@@ -3,12 +3,11 @@
 // sides of planks under canvas round as a tunnel.
 
 import * as THREE from '../vendor/three.module.min.js';
-import { Kit, at, loft } from './shapes.js';
+import { at, loft } from './shapes.js';
 import { DARK, STEEL, WOOD, hook } from './tanks.js';
-import { CANVAS, GLASS, LEATHER, PLANK, SOOTY, along, band, chest, cloth, pipe, prism, roadWheel, seat, slab, steering } from './coachwork.js';
-import { rivet, rivets, roundDoor, roundLamp, stack } from './riveted.js';
+import { CANVAS, GLASS, LEATHER, PLANK, SOOTY, along, band, chest, cloth, pipe, prism, seat, slab, steering } from './coachwork.js';
+import { dishWheel, rivet, rivets, roundDoor, roundLamp, stack } from './riveted.js';
 import { crate } from './trucks.js';
-import { WHEEL } from './weather.js';
 
 const CAB = { nose: 3.3, wide: 1.1, round: 0.3, rear: 1.42, foot: 0.72, belt: 1.68, head: 2.3, roof: 2.42, lean: 0.15 };       // `round`: of its corners; the windscreen leans back
 const FLOOR = 0.98, ARCH = 0.64, DEG = Math.PI / 180;
@@ -29,15 +28,6 @@ function skin(kit, z0, z1, color, flat = true, thick = 0.035, out = 0) {
     const a = low[i], b = low[i + 1], u = 0.007 / Math.hypot(b[0] - a[0], b[1] - a[1]), wider = (p, q) => p.map((v, k) => v - (q[k] - v) * u);        // so that no slit opens between two
     slab(kit, [wider(a, b), wider(b, a), wider(high[i + 1], high[i]), wider(high[i], high[i + 1])], thick, color, [(a[0] + b[0]) / 2 - CAB.rear - 1.2, a[1] + b[1], 0]);
   }
-}
-
-/** A tyre on a closed dish with a ring of rivets. */
-function dishWheel(r, w, c) {
-  const kit = new Kit(), disc = (radius, thick, color, n = 18) => kit.add(new THREE.CylinderGeometry(radius, radius, thick, n), color);
-  kit.merge(roadWheel(r, w, c(1.1)), at());
-  disc(r * 0.53, w * 0.6, c(1.0)); disc(r * 0.36, w * 0.68, c(0.82)); disc(r * 0.2, w * 0.98, c(1.05), 12); disc(r * 0.09, w * 1.1, STEEL, 6);
-  for (const s of [1, -1]) for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5; rivet(kit, [r * 0.445 * Math.cos(a), s * w * 0.3, r * 0.445 * Math.sin(a)], [0, s, 0], STEEL, 0.028); }
-  return kit.geometry(WHEEL);
 }
 
 export function barge(m, kit, panes) {

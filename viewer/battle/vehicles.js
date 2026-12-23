@@ -24,6 +24,7 @@ import { infantryGun } from './infantrygun.js';
 import { landship } from './landship.js';
 import { cutter } from './cutter.js';
 import { barge } from './barge.js';
+import { skiff } from './skiff.js';
 
 const NEW = { dirt: 0, wear: 0, powder: 0 };
 
@@ -148,6 +149,14 @@ export const SIZES = {
     seats: [{ who: 'driver', x: 2.15, y: 0.42, z: 0.98, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 2.15, y: -0.42, z: 0.98, pose: 'ride', dress: 'loader' }],
     bed: { from: -3.46, to: 0.96, wide: 2.3, floor: 1.36, high: 0.5 }, hook: [-3.6, 0.82],
   },
+  skiff: {
+    name: 'Light car of the second faction (closed, plated)', versions: ['standard'], faction: 2,
+    length: 4.46, width: 2.17, height: 2.24, up: 0.8,
+    wheels: { r: 0.42, w: 0.22, out: 0.92, axles: [1.5, -1.3], steer: 1, travel: 0.08, dual: [false, false] },
+    seats: [{ who: 'driver', x: 0.05, y: 0.36, z: 0.58, pose: 'drive', dress: 'gunner' }, { who: 'front seat', x: 0.05, y: -0.36, z: 0.58, pose: 'ride', dress: 'gun commander' },
+      { who: 'rear left', x: -0.86, y: 0.36, z: 0.58, inside: true }, { who: 'rear right', x: -0.86, y: -0.36, z: 0.58, inside: true }],
+    armour: { front: 12, side: 9, rear: 6 }, hook: [-2.08, 0.62],
+  },
   mortar: {
     name: 'Light mortar (3 men)', versions: ['set up', 'changing', 'carried'], team: true, crew: 3,
     length: 1.5, width: 1.4, height: 0.9, gun: { calibre: 60, length: 0.68, elevation: [45, 80], traverse: 8, reload: 3 },
@@ -157,7 +166,7 @@ export const SIZES = {
     length: 1.6, width: 1.1, height: 0.66, gun: { at: [0, 0, 0.55], calibre: 8, length: 0.66, elevation: [-10, 20], traverse: 40, reload: 0.1 },
   },
 };
-const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun, landship, cutter, barge };
+const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun, landship, cutter, barge, skiff };
 
 let glass = null;
 /** The one glass of all windscreens. */

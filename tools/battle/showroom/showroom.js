@@ -256,10 +256,10 @@ function secondLineup({ color, machines, suspension }) {
   return together(things, (view) => shoot(view, { far: { front: 21, back: 21 }, at: 0.9, turn: { front: { yaw: 0.16, pitch: 0.3 }, back: { yaw: Math.PI - 0.16, pitch: 0.36 } } }), 21);
 }
 
-const LINES = { tanks: ['tankette', 'turret_tankette', 'cutter', null, 'landship', 'heavy'], trucks: ['cutter', 'landship', null, 'barge', 'truck', 'heavy_truck'] };
+const LINES = { tanks: ['tankette', 'turret_tankette', 'cutter', null, 'landship', 'heavy'], trucks: ['cutter', 'landship', null, 'barge', 'truck', 'heavy_truck'], cars: ['utility_car', 'skiff', null, 'cutter', 'barge', 'landship'] };
 /** What the second faction has, beside its like in the first one, and a rifleman: a row of LINES. */
 function faction2Lineup({ color, machines, suspension, line }) {
-  const letter = color === COLORS[0] ? 'a' : 'b', row = LINES[line].map((what) => (what === 'heavy' ? machines[0] : what)), things = [], yaw = line === 'trucks' ? -0.3 : 0, far = line === 'trucks' ? 24 : 21;
+  const letter = color === COLORS[0] ? 'a' : 'b', row = LINES[line].map((what) => (what === 'heavy' ? machines[0] : what)), things = [], yaw = line === 'trucks' ? -0.3 : line === 'cars' ? 0.3 : 0, far = line === 'trucks' ? 24 : 21;
   let y = 12.2;
   row.forEach((what, i) => {
     const wide = !what ? 1 : typeof what === 'string' ? SIZES[what].width : 4.04, id = `${letter}${i + 1}`;
@@ -286,7 +286,7 @@ function towing({ spec, color }) {
 
 async function notInTheGame(list) {
   const middling = (hull, turret, gun) => list.machines.find((m) => m.hull === hull && m.turret === turret && m.gun === gun).spec, near = { front: 10.5, back: 10.5, side: 13, above: 13.5 };
-  const closer = { utility_car: [0.62, 0.8], heavy_truck: [1.2, 1.2], tankette: [0.5, 0.6], turret_tankette: [0.58, 0.8], infantry_gun: [0.46, 0.6], mortar: [0.42, 0.55], tripod_gun: [0.44, 0.5], cutter: [0.5, 0.85], barge: [0.95, 1.4] };
+  const closer = { utility_car: [0.62, 0.8], heavy_truck: [1.2, 1.2], tankette: [0.5, 0.6], turret_tankette: [0.58, 0.8], infantry_gun: [0.46, 0.6], mortar: [0.42, 0.55], tripod_gun: [0.44, 0.5], cutter: [0.5, 0.85], barge: [0.95, 1.4], skiff: [0.62, 1.1] };
   const closeUps = (kinds) => NOT_YET.filter((row) => kinds.includes(row.kind)).flatMap((row) => COLORS.map((color, k) => ({ ...row, color, id: `${'ab'[k]}${k + 1}` })));
   const closeUp = (row) => {
     const team = SIZES[row.kind].team, [near_, up] = closer[row.kind] || [1, 1.1], k = row.version === 'carried' ? 0.58 : near_, thing = vehicle(row, { ...row, place: [row.version === 'carried' ? 0.7 : row.kind === 'infantry_gun' || team ? 0.5 : 0, 0, 0] });
@@ -307,7 +307,7 @@ async function notInTheGame(list) {
     let cell = null;
     return { picture(how) { cell?.clear(); const [dirt, wear, powder] = USED[how]; cell = together([vehicle(row, { ...row, use: { dirt, wear, powder } })]); return shoot('front', { far: { front: 11 * (closer[row.kind]?.[0] || 1) }, at: closer[row.kind]?.[1] || 1 }); }, clear: () => cell?.clear() };
   }, 640, 420);
-  for (const [line, name, what] of [['tanks', 'faction2-lineup', 'heavy tank and tankettes'], ['trucks', 'faction2-trucks', 'trucks']]) sheets += await sheet(name, `The second faction, not in the game, beside the ${what} of the first and a rifleman`, ['front', 'back'], COLORS.map((color) => ({ label: '', line, color, suspension: list.suspension, machines: [middling('heavy', 'large', '88')] })), faction2Lineup, 1500, 480);
+  for (const [line, name, what] of [['tanks', 'faction2-lineup', 'heavy tank and tankettes'], ['trucks', 'faction2-trucks', 'trucks'], ['cars', 'faction2-cars', 'utility car']]) sheets += await sheet(name, `The second faction, not in the game, beside the ${what} of the first and a rifleman`, ['front', 'back'], COLORS.map((color) => ({ label: '', line, color, suspension: list.suspension, machines: [middling('heavy', 'large', '88')] })), faction2Lineup, 1500, 480);
   sheets += await sheet('faction2-close', 'The second faction, not in the game', ['front', 'back', 'side', 'above', 'low'], closeUps(FACTION2), (row) => together([vehicle(row, row)], (view) => shoot(view === 'low' ? 'front' : view, {
     far: Object.fromEntries(Object.entries({ front: 12.8, back: 12.8, side: 14.5, above: 16.5 }).map(([v, d]) => [v, d * (closer[row.kind]?.[0] || 1)])), at: closer[row.kind]?.[1] || (view === 'low' ? 1.5 : 1.3), turn: view === 'low' ? { front: { yaw: 0.72, pitch: 0.02 } } : {} })), 800, 560);
   sheets += await sheet('faction2-used', 'The second faction, not in the game, new and used', Object.keys(USED), NOT_YET.filter(({ kind }) => FACTION2.includes(kind)).map((row, i) => ({ ...row, color: COLORS[i % 2], id: `${'ab'[i % 2]}${i + 1}` })), (row) => {
