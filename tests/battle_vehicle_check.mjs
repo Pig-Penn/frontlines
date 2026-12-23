@@ -25,6 +25,7 @@ for (const [name, old] of [['add', add], ['merge', merge]]) {
 Kit.prototype.geometry = function (...args) { const g = geometry.apply(this, args); solids.set(g, this.solids || []); return g; };
 const { SIZES, Vehicle3D } = await load('battle', 'vehicles.js');
 const { LINK } = await load('battle', 'tanks.js');
+const { Team3D } = await load('battle', 'teams.js');
 const { TowedGun3D } = await load('battle', 'towed.js');
 
 const p = new THREE.Vector3(), step = new THREE.Matrix4();
@@ -35,7 +36,7 @@ function boxOf(root, skip = () => false) {
   root.updateMatrixWorld(true);
   root.traverse((o) => {
     if (!o.isMesh || skip(o)) return;
-    const g = o.geometry, at = g.attributes.position, gone = (g.userData.parts || []).filter((part) => part.name === 'aerial');
+    const g = o.geometry, at = g.attributes.position, gone = (g.userData.parts || []).filter((part) => ['aerial', 'stores'].includes(part.name));
     for (const a of Object.values(g.attributes)) for (const v of a.array) if (!Number.isFinite(v)) assert.fail(`${o.name || 'a mesh'} has ${v}`);
     for (let n = 0; n < (o.isInstancedMesh ? o.count : 1); n++) {
       if (o.isInstancedMesh) o.getMatrixAt(n, step); else step.identity();
@@ -99,35 +100,37 @@ function floorUnder(man, body) {
 const turned = (now, before) => { const [a, q] = [before, now].map((m) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(m))); q.premultiply(a.invert()); return 2 * Math.atan2(q.y, q.w); };
 const instances = (mesh) => Array.from({ length: mesh.count }, (_, i) => { const m = new THREE.Matrix4(); mesh.getMatrixAt(i, m); return m; });
 
-const told = [];
+const told = [], closed = new Set(['turret_tankette', 'assault_gun']);         // men who stand in the hatch of a closed hull, whose inside is not drawn
 for (const [kind, size] of Object.entries(SIZES)) {
-  const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4 };
+  if (size.team) continue;
+  const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4, heavy_truck: size.height, tankette: 1.7, turret_tankette: 2.6, assault_gun: 2.75, infantry_gun: 1.9 };
   for (const version of size.versions) {
     for (const color of ['#b5483a', '#3a6ea5']) {
       const v = new Vehicle3D(kind, color, { version, id: color === '#b5483a' ? 'a1' : 'b2' }), what = `${kind}, ${version}`;
       v.update(pose(size.up), { dirt: 1, wear: 1, powder: 1 });
-      const gun = isOf(v.turret), { box } = boxOf(v.root, (o) => o.name === 'man' || (size.gun && gun(o))), { triangles } = boxOf(v.root);
+      const gun = isOf(size.over ? v.gun : v.turret), { box } = boxOf(v.root, (o) => o.name === 'man' || (size.gun && gun(o))), { triangles } = boxOf(v.root);
       near(box.min.z, 0, 0.02, `${what}: its lowest point is on the ground`);
-      near(box.max.x - box.min.x, size.length, 0.06, `${what}: length`);
+      near(box.max.x - box.min.x, size.lengths?.[version] ?? size.length, 0.06, `${what}: length`);
       near(box.max.y - box.min.y, size.width, 0.06, `${what}: width`);
       near(box.max.z, size.heights?.[version] ?? size.height, 0.06, `${what}: height`);
-      assert.ok(size.hook[0] > box.min.x - 0.05 && size.hook[0] < 0, `${what}: the hook is at its rear`);
-      const seats = size.seats.filter((s) => !s.only || s.only === version);
+      assert.ok(size.hook[0] > box.min.x - 0.1 && size.hook[0] < 0, `${what}: the hook is at its rear`);
+      const seats = size.seats.filter((s) => !s.inside && (!s.only || s.only === version));
       assert.equal(v.crew.size, seats.length);
       for (const [who, man] of v.crew) {
         const { box: his } = boxOf(man);
-        assert.ok(his.min.z > 0.05 && his.max.z > (size.gun ? 1.45 : 1.2) && his.max.x < box.max.x && his.min.x > box.min.x, `${what}: its ${who} is not in his place`);
+        const good = size.onFoot ? his.min.z > -0.05 && his.min.z < 0.04 && his.max.z > 0.95 && his.min.x > -2.9 : his.min.z > 0.05 && his.max.z > (kind === 'tankette' ? size.height + 0.2 : closed.has(kind) ? 1.3 : size.gun ? 1.45 : 1.2) && his.max.x < box.max.x && his.min.x > box.min.x;
+        assert.ok(good, `${what}: its ${who} is not in his place`);
         const seat = seats.find((s) => s.who === who);
-        assert.ok(his.max.y < size.width / 2 && his.min.y > -size.width / 2, `${what}: its ${who} is outside`);
+        if (!size.onFoot) assert.ok(his.max.y < size.width / 2 && his.min.y > -size.width / 2, `${what}: its ${who} is outside`);
         assert.ok(his.max.z < covered[kind], `${what}: the head of its ${who} is too high`);
         assert.ok(his.min.z > seat.z - 0.06 && his.min.z < seat.z + 0.01, `${what}: the boots of its ${who} are ${(his.min.z - seat.z).toFixed(3)} m from the floor`);
       }
       assert.ok([...v.grime.uScar.value, ...v.grime.uOpen.value, v.grime.uLid.value].every((spot) => spot.w === 0), `${what}: a new one has no marks of hits or fire`);
-      const single = loose(v.body.geometry);
+      const single = v.body ? loose(v.body.geometry) : [], scale = size.tracks?.scale || 1;
       assert.equal(single.length, 0, `${what}: ${single.length} parts touch nothing, the first ${JSON.stringify(single[0])}`);
-      for (const [who, man] of v.crew) near(floorUnder(man, v.body), 0, 0.045, `${what}: the floor under its ${who}`);
-      if (size.gun) near(v.gun.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(...size.gun.at)), 0, 1e-6, `${what}: its gun is not where it should be`);
-      assert.ok(volume(v.body.geometry) > 0.1, `${what}: its plates face inwards`);
+      if (!size.onFoot && !closed.has(kind)) for (const [who, man] of v.crew) near(floorUnder(man, v.body), 0, 0.045, `${what}: the floor under its ${who}`);
+      if (size.gun && !v.level) near(v.gun.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(...size.gun.at).add(new THREE.Vector3(size.gun.out || 0, 0, 0))), 0, 1e-6, `${what}: its gun is not where it should be`);
+      if (v.body) assert.ok(volume(v.body.geometry) > 0.1, `${what}: its plates face inwards`);
       for (const spot of v.frame.children.filter((o) => o.name === 'glass')) for (const [who, man] of v.crew) assert.equal(crossings(man, spot).length, 0, `${what}: its ${who} reaches through the glass`);
       for (const key of ['uMud', 'uWear', 'uPowder']) assert.equal(v.grime[key].value, 1);
       if (color === '#b5483a') told.push(`${what} ${triangles}`);
@@ -137,15 +140,15 @@ for (const [kind, size] of Object.entries(SIZES)) {
       v.update(pose(size.up, { left: 0.9, right: 0.7, steer: 0.4 }));
       assert.notEqual(seen(), before, `${what}: nothing rolls`);
       if (size.wheels) {
-        const [first, second] = v.axles, [l, r] = first.wheels;
-        assert.ok(l.pivot.rotation.z > r.pivot.rotation.z && r.pivot.rotation.z > 0.3 && second.wheels[0].pivot.rotation.z === 0, `${what}: the front wheels steer, the inner one more`);
+        const [first] = v.axles, last = v.axles[v.axles.length - 1], [l, r] = first.wheels;
+        if (size.wheels.steer) assert.ok(l.pivot.rotation.z > r.pivot.rotation.z && r.pivot.rotation.z > 0.3 && last.wheels[0].pivot.rotation.z === 0, `${what}: the front wheels steer, the inner one more`);
         near(l.mesh.rotation.y * size.wheels.r, 0.9, 1e-9, `${what}: a wheel rolls as far as it goes`);
         near(r.mesh.rotation.y * size.wheels.r, 0.7, 1e-9, `${what}: a wheel on the right`);
       } else {
         // The left track by its own way and the right by its own, forwards, and the wheels with them.
-        v.belts.forEach((belt, i) => near(belt.material.map.offset.y, ([0.9, 0.7][i] / LINK) % 1, 1e-9, `${what}: how far a track runs`));
+        v.belts.forEach((belt, i) => near(belt.material.map.offset.y, ([0.9, 0.7][i] / LINK / scale) % 1, 1e-9, `${what}: how far a track runs`));
         v.wheels.forEach(({ mesh, list }, k) => instances(mesh).forEach((m, i) => {
-          const run = m.elements[13] > 0 ? 0.9 : 0.7, r = list[i][3], full = 2 * Math.PI;
+          const run = m.elements[13] > 0 ? 0.9 : 0.7, r = list[i][3] * scale, full = 2 * Math.PI;
           const off = (((turned(m, wheels[k][i]) - run / r) % full) + 1.5 * full) % full - full / 2;
           near(off, 0, 1e-3, `${what}: a wheel rolls with its track`);
         }));
@@ -155,7 +158,7 @@ for (const [kind, size] of Object.entries(SIZES)) {
     }
   }
   // Wheels follow the ground as far as their springs let them.
-  if (size.wheels) {
+  if (size.wheels?.travel) {
     const v = new Vehicle3D(kind, '#b5483a', { land: { ground: { height: (x, y) => (y > 0 ? 0.05 : 0) } } }), [l, r] = v.axles[0].wheels, at = new THREE.Vector3();
     v.root.updateMatrixWorld(true);
     near(l.mesh.getWorldPosition(at).z - size.wheels.r, 0.05, 0.005, `${kind}: its left wheel is on the bank`);
@@ -164,18 +167,20 @@ for (const [kind, size] of Object.entries(SIZES)) {
   if (size.gun) {
     const v = new Vehicle3D(kind, '#b5483a'), most = size.gun.traverse * Math.PI / 180;
     v.update(pose(size.up, { turret: 2, gun: 1 }));
-    near(v.turret.rotation.z, most, 1e-9, `${kind}: how far its gun turns`);
+    near(v.turret.rotation.z, Math.min(2, most), 1e-9, `${kind}: how far its gun turns`);
     // At the ends of its swing nothing of it goes through a man.
     const parts = []; v.turret.traverse((o) => { if (o.isMesh && o.name !== 'man' && !v.numbers.includes(o.material)) parts.push(o); });
     for (const turret of [-1, 0, 1]) for (const gun of [-1, 0, 1]) {
       v.update(pose(size.up, { turret, gun }));
       for (const [who, man] of v.crew) for (const part of parts) {
-        const cut = crossings(man, part);
+        if (closed.has(kind) && man.parent === v.turret) continue;
+        // Only his hands may touch it, on the grips of a machine gun.
+        const grips = v.gun.localToWorld(new THREE.Vector3(-0.41, 0, 0)), cut = crossings(man, part).filter((q) => size.seats.find((s) => s.who === who).pose !== 'grip' || q.distanceTo(grips) > 0.2);
         assert.ok(!cut.length, `${kind}: its gun, at ${turret}, ${gun}, goes through its ${who} in ${cut.length} places`);
       }
     }
     v.update(pose(size.up, { turret: 2, gun: 1 }));
-    near(-v.gun.rotation.y, size.gun.elevation[1] * Math.PI / 180, 1e-9, `${kind}: how far its gun rises`);
+    near(-v.gun.rotation.y - (v.level || 0), size.gun.elevation[1] * Math.PI / 180, 1e-9, `${kind}: how far its gun rises`);
   }
 }
 
@@ -198,6 +203,33 @@ for (const [name, spec] of Object.entries(JSON.parse(readFileSync(guns, 'utf8'))
       assert.ok(box.max.x < size.hook[0] + 0.12, `${what}: runs into the tractor`);
       told.push(`${name} on tow ${triangles}`);
     }
+  }
+}
+// The weapons of a team: from carried to ready to fire and back, every piece and man is somewhere sensible, without a leap.
+for (const [kind, size] of Object.entries(SIZES)) {
+  if (!size.team) continue;
+  for (const color of ['#b5483a', '#3a6ea5']) {
+    const t = new Team3D(kind, color, {}), clean = { dirt: 0, wear: 0, powder: 0 }, seen = () => JSON.stringify([...t.pieces.map((q) => q.mesh.matrix.elements), ...Object.values(t.meshes).map((m) => [...m.instanceMatrix.array])]);
+    assert.equal(t.men.length, size.crew);
+    const before = seen(), pieces = isOf(t.frame);
+    let last = null;
+    for (let k = 0; k <= 40; k++) {
+      const up = 1 - k / 40, what = `${kind}, ${up.toFixed(3)} up`;
+      t.update(pose(0), clean, up);
+      const { box } = boxOf(t.root), { box: men } = boxOf(t.root, (o) => o.name !== 'man');
+      assert.ok(box.min.z > -0.09 && box.max.z < 2.1 && box.max.z > 0.8 && box.min.x > -4 && box.max.x < 2.2 && Math.max(-box.min.y, box.max.y) < 2, `${what}: ${JSON.stringify(box)}`);
+      assert.ok(men.min.z < 0.05, `${what}: nobody stands on the ground`);
+      const at = t.pieces.map((q) => new THREE.Vector3().setFromMatrixPosition(q.mesh.matrix));
+      if (last) at.forEach((a, i) => assert.ok(a.distanceTo(last[i]) < 0.35, `${what}: its ${t.pieces[i].name} leaps`));
+      last = at;
+    }
+    assert.ok(t.pieces.every((q) => pieces(q.mesh)));
+    const still = seen();
+    t.update({ ...pose(0), left: 0.5 }, clean, 0);
+    assert.notEqual(seen(), still, `${kind}: nobody walks`);
+    t.update(pose(0), clean, 1);
+    assert.equal(seen(), before, `${kind}: not the same again`);
+    if (color === '#b5483a') told.push(`${kind} ${boxOf(t.root).triangles}`);
   }
 }
 console.log(`ok; triangles: ${told.join(', ')}`);

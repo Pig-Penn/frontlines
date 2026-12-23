@@ -7,7 +7,7 @@ import { partsOf } from './men.js';
 import { DARK, STEEL, WOOD, hook } from './tanks.js';
 import { CANVAS, GLASS, LEATHER, PLANK, RUST, SOOTY, along, band, can, chest, cloth, lamp, pipe, prism, roadWheel, seat, slab, steering } from './coachwork.js';
 
-const mirror = (kit, x, s, y, z) => {
+export const mirror = (kit, x, s, y, z) => {
   pipe(kit, [[x, s * (y - 0.14), z - 0.24], [x + 0.03, s * y, z - 0.12], [x + 0.03, s * y, z]], 0.012, DARK, 5);
   kit.box(0.025, 0.1, 0.17, DARK, at(x + 0.03, s * y, z + 0.06)).box(0.006, 0.08, 0.15, GLASS, at(x + 0.015, s * y, z + 0.06));
 };
@@ -130,7 +130,7 @@ export function truck(m, kit, panes) {
 }
 
 /** A crate of planks, its foot at z. */
-function crate(kit, x, y, z, long, wide, high, turn) {
+export function crate(kit, x, y, z, long, wide, high, turn) {
   const on = (dx, dy, dz) => at(x, y, z, 0, 0, turn).multiply(at(dx, dy, dz));
   kit.box(long, wide, high, '#8a7148', on(0, 0, high / 2));
   for (const e of [1, -1]) {

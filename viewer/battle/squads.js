@@ -141,7 +141,7 @@ const TWICE = ['thigh', 'shin', 'upper', 'fore'], CLOTHED = ['body', 'head', ...
 const MESH_OF = { rifle: 'rifle', mg: 'mg', rocket: 'tube', at_rifle: 'atr' };
 
 /** The joints of one man: puts his parts where a row of numbers says. */
-class Rig {
+export class Rig {
   constructor() {
     const v = () => new THREE.Vector3(), m = () => new THREE.Matrix4(), q = () => new THREE.Quaternion();
     this.root = m(); this.hips = m(); this.chest = m(); this.local = m(); this.step = m(); this.world = m();

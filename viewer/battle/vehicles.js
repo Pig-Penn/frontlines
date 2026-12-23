@@ -8,7 +8,7 @@
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at } from './shapes.js';
-import { crewGeometry } from './crew.js';
+import { STRIDE, crewGeometry } from './crew.js';
 import { Machine3D, paintOf } from './machines.js';
 import { DARK, LINK, STEEL, rollTracks } from './tanks.js';
 import { noise, wheelLift } from './replay.js';
@@ -17,6 +17,10 @@ import { roadWheel } from './coachwork.js';
 import { truck, utilityCar } from './trucks.js';
 import { primeMover } from './tractor.js';
 import { destroyer } from './destroyer.js';
+import { hauler } from './hauler.js';
+import { openTankette, turretTankette } from './tankettes.js';
+import { assaultGun } from './assault.js';
+import { infantryGun } from './infantrygun.js';
 
 const NEW = { dirt: 0, wear: 0, powder: 0 };
 
@@ -28,10 +32,14 @@ const NEW = { dirt: 0, wear: 0, powder: 0 };
  *   in, so that its outer tyre is about in line), axles from front to rear, how
  *   many of them steer, how far a wheel moves up and down, and which axles have two tyres a side.
  * tracks: length and width of a track, `gauge` between their inner edges.
- * seats: x and y of a man's hips and the z of the floor under his boots; `only` for one version; one `on` the turret
- *   turns with it. hook: where something is towed, [x, z]. post: of a machine gun that is fixed ahead for now; if it is to
- *   turn, it must rise first: at 0 to 40 degrees left it would hit the men in front.
- * gun: where it turns and tips, how far each way (degrees), and the gun, as in the catalog. */
+ * seats: x and y of a man's hips and the z of the floor under his boots; `only` for one version. A seat `inside` has a man
+ *   who is not seen, one `on` the turret turns with it, and one who walks moves with the wheels; on foot, x and y are
+ *   where he stands. hook: where something is towed, [x, z]. post: of a machine gun that is fixed ahead for now; if it is
+ *   to turn, it must rise first: at 0 to 40 degrees left it would hit the men in front.
+ *   Tracks with a `scale` are a tank's made that much smaller.
+ * gun: where it turns and tips, how far each way (degrees), and the gun, as in the catalog; `out` is how far ahead of the
+ *   point it turns about it tips. `over`: its turret or shield is its highest part. `onFoot`: its crew stand about it.
+ * team: a weapon men carry in pieces; teams.js has its pieces and its men, and the sizes are of the weapon standing. */
 export const SIZES = {
   truck: {
     name: 'Utility truck (6 wheels)', versions: ['covered', 'open'],
@@ -66,8 +74,59 @@ export const SIZES = {
       { who: 'machine gunner', x: -0.98, y: 0, z: 0.49, pose: 'post', dress: 'gunner', only: 'gun' }],
     post: { x: -0.62, z: 1.6 }, hook: [-1.66, 0.5],
   },
+  heavy_truck: {
+    name: 'Heavy truck (6 wheels, long hood)', versions: ['empty', 'loaded'],
+    length: 8.87, width: 2.62, height: 2.8, up: 1.3,
+    wheels: { r: 0.58, w: 0.32, out: 1.03, axles: [3.0, -1.9, -3.2], steer: 1, travel: 0.09, dual: [false, true, true] },
+    seats: [{ who: 'driver', x: 1.06, y: 0.44, z: 1.3, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 1.06, y: -0.44, z: 1.3, pose: 'ride', dress: 'loader' }],
+    bed: { from: -4.26, to: -0.16, wide: 2.5, floor: 1.46, high: 0.92 }, hook: [-4.4, 0.86],
+  },
+  tankette: {
+    name: 'Tankette (open, machine gun)', versions: ['standard'],
+    length: 3.05, width: 1.7, height: 1.01, up: 0.5,
+    tracks: { length: 2.7, width: 0.24, gauge: 1.18, scale: 0.62 },
+    seats: [{ who: 'driver', x: -0.08, y: 0.31, z: 0.26, pose: 'levers', dress: 'tanker' }, { who: 'gunner', x: -0.2, y: -0.31, z: 0.26, pose: 'grip', dress: 'tanker' }],
+    gun: { at: [0.66, -0.31, 0.86], traverse: 15, elevation: [-8, 15], calibre: 8, length: 0.62, pen: 8, reload: 0.1 },
+    armour: { front: 12, side: 8, rear: 6 }, hook: [-1.45, 0.42],
+  },
+  turret_tankette: {
+    name: 'Tankette (one-man turret)', versions: ['standard'],
+    length: 3.31, width: 1.66, height: 2.01, up: 0.65, over: true,
+    tracks: { length: 3.0, width: 0.25, gauge: 1.12, scale: 0.7 },
+    seats: [{ who: 'driver', x: 0.42, y: 0.36, z: 0.32, pose: 'crouch', dress: 'tanker' }, { who: 'commander', x: -0.24, y: -0.2, z: 0.42, pose: 'look', dress: 'tank commander', on: 'turret' }],
+    gun: { at: [-0.12, -0.2, 1.46], out: 0.42, traverse: 180, elevation: [-8, 25], calibre: 20, length: 1.15, pen: 38, reload: 1 },
+    armour: { front: 14, side: 10, rear: 8 }, hook: [-1.56, 0.44],
+  },
+  assault_gun: {
+    name: 'Assault gun (closed, short gun)', versions: ['standard'],
+    length: 6.14, width: 3.68, height: 2.12, up: 1.0,
+    tracks: { length: 5.8, width: 0.42, gauge: 2.7 },
+    seats: [{ who: 'driver', x: 1.2, y: 0.76, z: 0.5, inside: true }, { who: 'gunner', x: 0.6, y: 0.42, z: 0.5, inside: true },
+      { who: 'commander', x: -0.1, y: 0.62, z: 0.76, pose: 'look', dress: 'tank commander' }, { who: 'loader', x: 0.05, y: -0.55, z: 0.68, pose: 'watch', dress: 'tanker' }],
+    gun: { at: [1.3, -0.1, 1.42], traverse: 10, elevation: [-5, 20], calibre: 105, length: 1.75, pen: 60, reload: 8 },
+    armour: { front: 80, side: 30, rear: 20 }, hook: [-2.98, 0.72],
+  },
+  infantry_gun: {
+    name: 'Light infantry support gun', versions: ['firing', 'pushed'],
+    length: 2.15, lengths: { pushed: 2.18 }, heights: { pushed: 0.97 }, width: 1.23, height: 1.1, up: 0.4, over: true, onFoot: true,
+    wheels: { r: 0.4, w: 0.12, out: 0.55, axles: [0], steer: 0, travel: 0, dual: [false] }, trail: -1.62,
+    seats: [{ who: 'gunner', x: -0.86, y: 0.41, z: 0, pose: 'sight', dress: 'gunner', only: 'firing' }, { who: 'loader', x: -0.98, y: -0.52, z: 0, pose: 'hold', dress: 'loader', only: 'firing', turn: 0.25 },
+      { who: 'commander', x: -1.35, y: 0.95, z: 0, pose: 'peer', dress: 'gun commander', only: 'firing' }, { who: 'ammunition', x: -1.92, y: -1.16, z: 0, pose: 'reach', dress: 'gunner', only: 'firing' },
+      { who: 'left wheel', x: -0.86, y: 0.55, z: 0, pose: 'shove', dress: 'gunner', only: 'pushed', walks: 0 }, { who: 'right wheel', x: -0.86, y: -0.55, z: 0, pose: 'shove', dress: 'loader', only: 'pushed', walks: 4 },
+      { who: 'left trail', x: -1.82, y: 0.36, z: 0, pose: 'heave', dress: 'gunner', only: 'pushed', walks: 3 }, { who: 'right trail', x: -1.82, y: -0.36, z: 0, pose: 'heave', dress: 'gun commander', only: 'pushed', walks: 6 }],
+    gun: { at: [0.04, 0, 0.72], traverse: 8, elevation: [-6, 45], calibre: 75, length: 0.72, pen: 40, reload: 4, shell: 45 },
+    armour: { front: 5 }, hook: [-1.72, 0.32],
+  },
+  mortar: {
+    name: 'Light mortar (3 men)', versions: ['set up', 'changing', 'carried'], team: true, crew: 3,
+    length: 1.5, width: 1.4, height: 0.9, gun: { calibre: 60, length: 0.68, elevation: [45, 80], traverse: 8, reload: 3 },
+  },
+  tripod_gun: {
+    name: 'Machine gun on a tripod (3 men)', versions: ['set up', 'changing', 'carried'], team: true, crew: 3,
+    length: 1.6, width: 1.1, height: 0.66, gun: { at: [0, 0, 0.55], calibre: 8, length: 0.66, elevation: [-10, 20], traverse: 40, reload: 0.1 },
+  },
 };
-const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar };
+const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun };
 
 let glass = null;
 /** The one glass of all windscreens. */
@@ -127,30 +186,33 @@ export class Vehicle3D extends Drawn3D {
     const kit = new Kit(), panes = new Kit();
     if (size.gun) this._gunAt(size.gun);
     BODIES[kind](this, kit, panes);
-    this.body = this._mesh(kit, this.frame, HULL);
+    if (kit.pos.length) this.body = this._mesh(kit, this.frame, HULL);
     if (panes.pos.length) { const pane = new THREE.Mesh(panes.geometry(), glassMaterial()); pane.name = 'glass'; this.frame.add(pane); }
     if (size.wheels) {
       const { r, w, out, axles, steer, travel, dual } = size.wheels;
-      axles.forEach((x, i) => this._axle(this.frame, x, r, dual[i] ? w * 2.05 : w, out - (dual[i] ? w * 0.4 : 0), { dual: dual[i], steers: i < steer, travel }));
+      axles.forEach((x, i) => this._axle(this.frame, x, r, dual[i] ? w * 2.05 : w, out - (dual[i] ? w * 0.4 : 0), { dual: dual[i], steers: i < steer, travel, shape: this.wheelShape }));
       const fixed = axles.slice(steer);
-      this.wheelbase = axles[0] - fixed.reduce((a, b) => a + b, 0) / fixed.length;
+      this.pivotAt = fixed.reduce((a, b) => a + b, 0) / fixed.length; this.wheelbase = axles[0] - this.pivotAt || 1;
     }
     this.grime.uLong.value = size.length / 2;
     this.crew = new Map();
-    for (const { who, x, y, z, pose, dress, only, on } of empty ? [] : size.seats) {
-      if (only && only !== version) continue;
-      const man = new THREE.Mesh(crewGeometry(color, pose, dress), this.material);
-      man.castShadow = true; man.name = 'man';
-      if (on) { const [gx, gy, gz] = size.gun.at; man.position.set(x - gx, y - gy, z - gz); this.turret.add(man); } else { man.position.set(x, y, z); this.frame.add(man); }
-       this.crew.set(who, man);
+    this.walkers = [];
+    for (const { who, x, y, z, pose, dress, only, inside, on, turn = 0, walks } of empty ? [] : size.seats) {
+      if (inside || (only && only !== version)) continue;
+      const steps = walks === undefined ? null : Array.from({ length: STRIDE }, (_, i) => crewGeometry(color, `${pose}${(i + walks) % STRIDE}`, dress));
+      const man = new THREE.Mesh(steps ? steps[0] : crewGeometry(color, pose, dress, size.gun?.shell), this.material);
+      man.rotation.z = turn; man.castShadow = true; man.name = 'man';
+      if (on) { const [gx, gy, gz] = size.gun.at; man.position.set(x - gx, y - gy, z - gz); } else man.position.set(x, y, z);
+      (on ? this.turret : this.frame).add(man); this.crew.set(who, man);
+      if (steps) this.walkers.push({ man, steps });
     }
     this.update({ pos: [0, 0, size.up], rot: [1, 0, 0, 0], turret: 0, gun: 0, left: 0, right: 0, steer: 0 });
   }
 
   /** The gun turns about an upright through `at`, and tips about the same point. */
-  _gunAt({ at: [x, y, z], length }) {
+  _gunAt({ at: [x, y, z], length, out = 0 }) {
     this.turret.position.set(x, y, z); this.frame.add(this.turret);
-    this.grime.uTurret.value.set(x, y, z); this.grime.uMuzzle.value = x + length;
+    this.grime.uTurret.value.set(x, y, z); this.grime.uMuzzle.value = x + out + length; this.gun.position.x = out; this.grime.uGun.value.set(out, 0, 0);
   }
 
   /** Show it: `pose` as for a machine (Replay.pose), `use` how dirty and worn it is. */
@@ -159,22 +221,24 @@ export class Vehicle3D extends Drawn3D {
     this.root.quaternion.set(pose.rot[1], pose.rot[2], pose.rot[3], pose.rot[0]);
     if (this.size.gun) {
       const { traverse, elevation: [low, high] } = this.size.gun, rad = Math.PI / 180, most = traverse * rad;
-      this.turret.rotation.z = Math.min(most, Math.max(-most, pose.turret));
-      this.gun.rotation.y = -Math.min(high * rad, Math.max(low * rad, pose.gun));
+      this.turret.rotation.z = traverse < 180 ? Math.min(most, Math.max(-most, pose.turret)) : pose.turret;
+      this.gun.rotation.y = -Math.min(high * rad, Math.max(low * rad, pose.gun)) - (this.level || 0);
     }
     if (this.belts) {
-      [pose.left, pose.right].forEach((run, i) => { this.belts[i].material.map.offset.y = (run / LINK) % 1; });
-      if (pose.left !== this.rolled[0] || pose.right !== this.rolled[1]) rollTracks(this, pose.left, pose.right);
+      const runs = [pose.left, pose.right].map((run) => run / (this.size.tracks.scale || 1));
+      runs.forEach((run, i) => { this.belts[i].material.map.offset.y = (run / LINK) % 1; });
+      if (runs[0] !== this.rolled[0] || runs[1] !== this.rolled[1]) rollTracks(this, ...runs);
     }
     const k = Math.tan(pose.steer || 0) / (this.wheelbase || 1);
     for (const { group, wheels, x, r, out, steers, travel } of this.axles) {
       const [l, rr] = wheels.map(({ side }) => (this.land ? wheelLift(this.land.ground, pose.pos, pose.rot, x, side * out, -this.up, travel, travel) : 0));
       group.position.z = r + (l + rr) / 2; group.rotation.x = Math.atan2(l - rr, 2 * out);
       for (const { pivot, mesh, side } of wheels) {
-        pivot.rotation.z = steers ? Math.atan(k * this.wheelbase / (1 - k * side * out)) : 0;
+        pivot.rotation.z = steers ? Math.atan(k * (x - this.pivotAt) / (1 - k * side * out)) : 0;
         mesh.rotation.y = (side > 0 ? pose.left : pose.right) / r;
       }
     }
+    for (const { man, steps } of this.walkers) man.geometry = steps[((Math.floor((pose.left + pose.right) / 2 / 1.3 * STRIDE) % STRIDE) + STRIDE) % STRIDE];
     this._use(use);
     if (this.towed) this._pull(pose, use);
   }

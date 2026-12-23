@@ -16,6 +16,7 @@ that runs and is fun to watch matters more than polish.
 | How work is run: delegation, model and effort per kind of work, owner checkpoints, notes on this machine | `docs/coordinator.md` |
 | The war game's finished phases | `docs/phase<N>-plan.md`, `docs/geography-plan.md`, `docs/naval-plan.md` |
 | Battle mode: formats, rules and interfaces | `docs/battle-contracts.md`; its section 12, infantry, is `docs/battle-infantry-contracts.md` |
+| Battle mode: what each faction has, and the second faction | `docs/battle-factions.md` |
 | Battle mode: plans and findings | `docs/battle-plan.md`, `docs/battle-cars-plan.md`, `docs/battle-infantry-plan.md`, `docs/battle-infantry-ai-plan.md` |
 
 This file does not restate them. Start with `docs/status.md`. A finished stage
@@ -129,7 +130,8 @@ viewer/                browser viewer: plain ES modules, no build step, no packa
                        weather.js (dirt, wear, soot and rust), wrecks.js (what a lost machine looks like), field.js,
                        effects.js, camera.js, panels.js, main.js;
                        drawn but not in the game yet: vehicles.js (the list, and their sizes in SIZES), coachwork.js (shared parts),
-                       trucks.js (utility truck and car), tractor.js (prime mover), destroyer.js, towed.js (a field gun on tow)
+                       trucks.js (utility truck and car), hauler.js (heavy truck), tractor.js (prime mover), destroyer.js, assault.js,
+                       tankettes.js, infantrygun.js, teams.js (mortar and machine gun teams), towed.js (a field gun on tow)
   vendor/              three.js 0.170.0, unmodified, with its licence
 tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py;
                        battle_*_check.mjs are run by test_battle_viewer.py, which skips them without Node

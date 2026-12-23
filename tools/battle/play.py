@@ -8,9 +8,9 @@ Every model meets every scripted commander on every seed, once from each side.
 (not the ``scout`` order), and ``--no-infantry`` takes the squads and their weapons
 out, by giving the engine a shorter parts file: the battles' own ``parts.json`` then
 says so too. ``raider`` is refused as a foe with ``--no-cars``, for it brings
-what is not on offer, and ``combined`` with ``--no-infantry``, for three tanks are all it has without. With ``--no-infantry`` the scripted four bring their machines alone
-(824 to 871 of 1000 points), a weaker enemy than with it. Local models only, so
-nothing is spent.
+what is not on offer, and ``combined`` with ``--no-infantry``, for three tanks are all
+it has without. The other four then bring their machines alone (824 to 871 of 1000
+points), a weaker enemy than with infantry. Local models only, so nothing is spent.
 
 A run's name is MODEL-KIND-FOE-SIDE-SEED, where KIND is ``cars`` or ``tanks`` without
 infantry and ``cars-foot`` or ``tanks-foot`` with it, so one folder can hold both.
