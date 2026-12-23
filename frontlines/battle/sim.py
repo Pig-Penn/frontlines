@@ -6,6 +6,7 @@ commander may know.
 from __future__ import annotations
 
 import copy
+import pickle
 
 from ..model import rng_for
 from . import crew, damage, foot, physics, rockets, sight, smallarms
@@ -14,6 +15,12 @@ from .model import DT, FIGHTING, SIDES, TICKS_PER_S, Bump, Force, Machine, Round
 
 FRAME_TICKS = 6
 MEN_TICKS = 12
+
+
+def copied(thing):
+    """A deep copy of plain data or of the classes of ``model``, many times faster than
+    ``copy.deepcopy``, which counts for the arena and the catalog."""
+    return pickle.loads(pickle.dumps(thing, pickle.HIGHEST_PROTOCOL))
 
 
 def new_world(catalog: dict, arena, forces: dict[str, Force], seed: int) -> World:
@@ -112,9 +119,9 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
 def _pose(world: World) -> list[float]:
     out: list[float] = []
     for m in world.machines.values():
-        out += [round(v, 2) for v in m.pos]
-        out += [round(v, 4) for v in m.rot]
-        out += [round(m.turret, 3), round(m.gun, 3)]
+        (x, y, z), (a, b, c, d) = m.pos, m.rot
+        out += (round(x, 2), round(y, 2), round(z, 2), round(a, 4), round(b, 4), round(c, 4), round(d, 4),
+                round(m.turret, 3), round(m.gun, 3))
     return out
 
 
@@ -248,15 +255,15 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
     crews cannot know: how wrong they judge a range, and who fired the shell that
     came from somebody the side has never seen. ``last`` is the file of the round
     just played, for what happened in it."""
-    known = copy.deepcopy(world.known[side])
+    known = copied(world.known[side])
     for uid, entry in known.items():
         entry["hull"] = world.unit_spec(uid).hull_id
-    machines = [copy.deepcopy(m) for m in world.machines.values() if m.side == side]
+    machines = [copied(m) for m in world.machines.values() if m.side == side]
     for m in machines:
         m.mind.pop("errors", None)
         if m.hit_by is not None and m.hit_by not in known and world.unit(m.hit_by).side != side:
             m.hit_by = None
-    squads = [copy.deepcopy(s) for s in world.squads.values() if s.side == side]
+    squads = [copied(s) for s in world.squads.values() if s.side == side]
     for squad in squads:
         for man in squad.men:
             man.mind.pop("errors", None)
@@ -265,12 +272,11 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
     hill = dict(world.hill)
     if hill.get("stopped") is not None and hill["stopped"] not in known and world.unit(hill["stopped"]).side != side:
         hill["stopped"] = None
-    return View(side=side, round=world.round, t=world.t, arena=copy.deepcopy(world.arena),
-                catalog=copy.deepcopy(world.catalog),
-                specs={spec.name: copy.deepcopy(spec) for key, spec in world.specs.items()
+    return View(side=side, round=world.round, t=world.t, arena=copied(world.arena), catalog=copied(world.catalog),
+                specs={spec.name: copied(spec) for key, spec in world.specs.items()
                        if key.startswith(f"{side}:")},
                 machines=machines, known=known, hill=hill, last=_last(last, side, world.known[side]),
-                squad_specs={key[2:]: copy.deepcopy(spec) for key, spec in world.squad_specs.items()
+                squad_specs={key[2:]: copied(spec) for key, spec in world.squad_specs.items()
                              if key.startswith(f"{side}:")}, squads=squads)
 
 
