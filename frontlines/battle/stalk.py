@@ -90,6 +90,25 @@ def way(boss, goal, watch: list[tuple], times: float) -> list[list[float]]:
     return [[x, y]] + [[float(p[0]), float(p[1])] for p in route._search(ground, (x, y), goal, [])]
 
 
+def short_way(boss, goal, watch: list[tuple], times: float) -> list[list[float]]:
+    """The same, but the plain way of men on foot if that would be too long a way round."""
+    points = way(boss, goal, watch, times)
+    return way(boss, goal, [], 1.0) if too_long(boss, points) else points
+
+
+def too_long(boss, points: list) -> bool:
+    """Whether this is a very long way round to where it leads."""
+    metres, (x, y), (gx, gy) = 0.0, points[0], points[-1]
+    for a, b in zip(points, points[1:]):
+        metres += length2(b[0] - a[0], b[1] - a[1])
+    return metres > farthest(boss, length2(gx - x, gy - y))
+
+
+def farthest(boss, straight: float) -> float:
+    """How long a way to a place may be that is ``straight`` metres off."""
+    return boss.rule["stalk"]["detour"] * straight + boss.rule["stalk"]["spare"]
+
+
 def shown(world, points: list, watch: list[tuple]) -> tuple[float, list[float] | None]:
     """How many metres of a way are in sight of somebody, and the last point before the first of them."""
     total, last, first = 0.0, None, None
@@ -107,27 +126,32 @@ def shown(world, points: list, watch: list[tuple]) -> tuple[float, list[float] |
     return total, first
 
 
-def _flood(ground: _Looked, start, wanted: set, most: float) -> dict[int, float]:
-    """What the way to each node costs, for those ``wanted`` that can be had for ``most``."""
+def _flood(ground: _Looked, start, wanted: set, most: float) -> dict[int, tuple[float, float]]:
+    """What the way to each node costs and how many metres it has, for those ``wanted`` that can
+    be had for ``most``."""
     best: dict[int, float] = {}
+    long: dict[int, float] = {}
     queue, left = [], len(wanted)
     for k in ground.near(*start):
         cost = ground.cost(*start, *ground.at(k))
-        best[k] = 1.5 * length2(ground.at(k)[0] - start[0], ground.at(k)[1] - start[1]) if cost is None else cost
+        long[k] = length2(ground.at(k)[0] - start[0], ground.at(k)[1] - start[1])
+        best[k] = 1.5 * long[k] if cost is None else cost
         heapq.heappush(queue, (best[k], k))
-    done: dict[int, float] = {}
+    done: dict[int, tuple[float, float]] = {}
     while queue and left > 0:
         cost, k = heapq.heappop(queue)
         if k in done:
             continue
         if cost > most:
             break
-        done[k] = cost
+        done[k] = (cost, long[k])
         left -= k in wanted
+        x, y = ground.at(k)
         for to, more in ground.ways[k]:
             total = cost + more
             if total < best.get(to, 1e18):
                 best[to] = total
+                long[to] = long[k] + length2(ground.at(to)[0] - x, ground.at(to)[1] - y)
                 heapq.heappush(queue, (total, to))
     return done
 
@@ -166,7 +190,7 @@ def hunt(boss, uid: str) -> None:
         if may_run(boss, uid, dash):
             note.pop("dash")
             note["line"] = t
-            boss.march(dash["to"], "hunt")
+            set_out(boss, uid, note, dash["to"])
         elif t - note["t"] > rule["look_s"]:                # it may have turned, or gone
             close_in(boss, uid, note)
         else:
@@ -192,6 +216,14 @@ def hunt(boss, uid: str) -> None:
         close_in(boss, uid, note)
     else:
         boss.keep_watch()
+
+
+def set_out(boss, uid: str, note: dict, goal) -> None:
+    """Go to a place chosen a while ago, or if the way there is a very long one by now, to another."""
+    if too_long(boss, boss.way(goal, "hunt")):
+        close_in(boss, uid, note)
+    else:
+        boss.march(goal, "hunt")
 
 
 def could_hit(boss, uid: str) -> bool:
@@ -299,11 +331,11 @@ def target(boss, uid: str, note: dict) -> list[float]:
 
 def lair(boss, uid: str, bad: list, to: list, watch: list[tuple], last=None) -> tuple[float, float, bool]:
     """Where to fire at a tank from: to the side or rear of one that stands, within reach, in
-    cover and with a line to it, and by a way that shows the squad little. For one that drives,
-    cover not far off that it may come by. Everything counts in metres of the way there. The
-    third is whether one can fire from there; if there is no such place, or none that can be got
-    to, but only to ``last`` before it, it is the best cover towards the tank or the hill, where
-    tanks go, or that point."""
+    cover and with a line to it, and by a way that shows the squad little and is not a very long
+    one round. For one that drives, cover not far off that it may come by. Everything counts in
+    metres of the way there. The third is whether one can fire from there; if there is no such
+    place, or none that can be got to, but only to ``last`` before it, it is the best cover
+    towards the tank or the hill, where tanks go, or that point."""
     world, arena, rule, gun = boss.world, boss.arena, boss.rule["stalk"], boss.gun
     entry, foe = boss.known[uid], world.machines[uid]
     vx, vy = entry["vel"][0], entry["vel"][1]
@@ -342,13 +374,13 @@ def lair(boss, uid: str, bad: list, to: list, watch: list[tuple], last=None) -> 
     sight = world.catalog["sight"]                          # in a wood nobody sees men who lie further off:
     deep = min(gun["near"], 1.1 * sight["base"] * boss.rule["sight"]["size"] * sight["in_wood"])
     for k, (x, y, far, walk, node) in enumerate(places):
-        if walk >= 12 and node not in ways:
+        if walk >= 12 and (node not in ways or ways[node][1] > farthest(boss, walk)):
             continue
-        cost = ways[node] if walk >= 12 else walk
+        cost = ways[node][0] if walk >= 12 else walk
         for spot in bad:
             cost += rule["bad"] if length2(x - spot[0], y - spot[1]) < 25 else 0
         for spot in mates:
-            cost += 80 if length2(x - spot[0], y - spot[1]) < 25 else 0
+            cost += rule["mates"] if length2(x - spot[0], y - spot[1]) < 25 else 0
         if far <= gun["far"] or (drives and far <= gun["reach"]):
             close = deep if arena.in_wood(x, y) else gun["near"]
             fires.append((cost + rule["close"] * max(0.0, close - far), k, x, y, far))

@@ -88,6 +88,66 @@ def test_only_rockets_within_reach_are_worth_it():
     assert m.mind["aim"]["at"] == "b2"
 
 
+def test_a_machine_comes_before_a_place_where_rockets_were():
+    world = scene((ROCKETS, 600, 500, math.pi), (TANK, 700, 600, math.pi), tank=(500, 500, 0.0), far=True)
+    sight.update(world)
+    mind, known = world.machines["a1"].mind, world.known["a"]
+
+    def after(seconds):
+        world.tick += int(60 * seconds)
+        think(world).look(True, 1.0)
+        return mind["men"]["at"] if "men" in mind else mind["aim"]["at"]
+
+    assert after(0) == "b1"
+    known["b1"]["by"] = []
+    assert after(CATALOG["small_arms"]["keep_s"] - 1) == "b1"   # they may be about to fire
+    assert after(2) == "b2" and "men" not in mind
+    fly_by(world, "a1", "b1", -1.0, 0.0)
+    assert after(1) == "b1"                                     # and here they do
+    assert after(CATALOG["small_arms"]["keep_s"]) == "b2"
+    known["b2"]["by"] = []                                      # no machine any more: their place again
+    mind.pop("rocket")
+    assert after(1) == "b1" and mind["men"]["clear"] and "later" not in mind
+    assert after(1) == "b1"
+    world.tick += 60 * int(CHASE["search_s"])                   # for as long as without the machine
+    think(world).look(True, 1.0)
+    assert "men" not in mind and "later" not in mind
+
+
+@pytest.mark.parametrize("squad", [ROCKETS, MEN], ids=["rockets", "rifles"])
+def test_nobody_knows_that_a_squad_out_of_sight_has_given_up(squad):
+    world = scene((squad, 600, 500, math.pi), tank=(380, 500, 0.0), arena=field(woods=[(640, 500, 35)]))
+    know(world, "a", "b1")
+    m, foe = world.machines["a1"], world.squads["b1"]
+    m.loaded = "he"                                             # at that distance it is for shells
+    tell(world, "a1", "hold")
+    world.known["a"]["b1"]["by"] = ["a1"]
+    think(world).look(True, 1.0)
+    world.known["a"]["b1"]["by"] = []
+    foe.status = "abandoned"
+    men, events = [(man.x, man.y, man.state) for man in foe.men], []
+    for _ in range(int(CATALOG["small_arms"]["keep_s"]) - 2):
+        events += play(world, 1)
+        assert m.mind["men"]["at"] == "b1"
+    assert of(events, "shot", unit="a1") and not of(events, "burst", unit="a1") and not of(events, "man")
+    assert [(man.x, man.y, man.state) for man in foe.men] == men and foe.status == "abandoned"
+    world.known["a"]["b1"]["status"] = "abandoned"              # somebody has a look
+    think(world).look(False, 1.0)
+    assert "men" not in m.mind and think(world).choose_men(None) is None
+
+
+def test_beaten_squads_are_not_feared():
+    world = scene((ROCKETS, 580, 500, math.pi), tank=(500, 500, 0.0))
+    know(world, "a", "b1")
+    world.squads["b1"].status = "abandoned"
+    assert [spot[0] for spot in rockets.spots(world, "a")] == ["b1"] and think(world).feared(500, 500)     # who knows?
+    for status in ("abandoned", "destroyed"):
+        world.known["a"]["b1"]["status"] = status
+        assert rockets.spots(world, "a") == [] and think(world).feared(500, 500) is None
+    tell(world, "a1", "hold")
+    assert not of(play(world, 5), "falls_back")
+
+
 def test_a_crew_fires_at_where_others_saw_the_rocket_come_from():
     world = scene((ROCKETS, 600, 500, math.pi), tank=(500, 500, 0.0), far=True)
     sight.update(world)
@@ -489,6 +549,56 @@ def test_an_attacker_who_left_does_not_go_back_for_an_enemy_he_does_not_see():
     assert len(of(events, "falls_back", unit="a1")) == 1 and gap(world, "b1") > FEAR
 
 
+def test_an_attacker_falls_back_before_he_goes_on_at_rockets_that_others_see():
+    world = quiet(make_world([(TANK, 200, 500, 0.0), (GUN, 415, 500, math.pi)],
+                             [(ROCKETS, 335, 500, math.pi), (ROCKETS, 200, 800, -1.5), AFAR], catalog=catalog(1, False)))
+    tell(world, "a1", "attack", target="b1", fire="hold")
+    tell(world, "a2", "hold", fire="hold")
+    play(world, 8)
+    assert world.known["a"]["b1"]["by"] and world.machines["a1"].mind["nav"]["done"]
+    know(world, "a", "b2")
+    world.known["a"]["b2"]["pos"][1] = 585.0
+    events = play(world, 25)
+    x, y = world.machines["a1"].pos[:2]
+    assert len(of(events, "falls_back", unit="a1")) == 1 and not of(events, "arrived", unit="a1")
+    assert math.dist((x, y), (200, 585)) > FEAR
+    play(world, 35)                                             # then it is after them again
+    assert "away" not in world.machines["a1"].mind and len(world.machines["a1"].mind["hunt"]["tried"]) > 1
+
+
+@pytest.mark.parametrize("target", [ROCKETS, MEN, TANK], ids=["rockets", "rifles", "tank"])
+def test_no_target_calls_it_back_while_rockets_reach_it(target):
+    for y in (580, 500 + FEAR + 5):
+        world = scene((ROCKETS, 500, y, 0.0), (target, 640, 500, math.pi), tank=(500, 500, 0.0))
+        know(world, "a", "b1")
+        know(world, "a", "b2")
+        world.known["a"]["b2"].update(by=["a2"], seen=True)
+        tell(world, "a1", "attack", target="b2")
+        m = world.machines["a1"]
+        m.mind.update(away=[500.0, 440.0], hunt={"x": 640.0, "y": 500.0, "tried": [math.pi], "goal": [500.0, 500.0]},
+                      nav={"goal": [500.0, 440.0], "route": [[500.0, 440.0]], "t": 0.0, "tries": 0, "bad": [],
+                           "feared": {"b1": [500.0, y]}})
+        think(world).move()
+        assert ("away" in m.mind) == (y == 580 or target is ROCKETS)
+
+
+@pytest.mark.parametrize("action", ["hold", "attack"])
+def test_a_spot_to_fall_back_to_is_changed_when_rockets_turn_up_there(action):
+    world = scene((ROCKETS, 500, 290, 0.0), (TANK, 700, 500, math.pi), tank=(500, 500, 0.0))
+    know(world, "a", "b1")
+    know(world, "a", "b2")
+    world.known["a"]["b2"].update(by=["a2"], seen=True)
+    tell(world, "a1", action, **({"target": "b2"} if action == "attack" else {}))
+    mind = world.machines["a1"].mind
+    mind.update(away=[500.0, 380.0], nav={"goal": [500.0, 380.0], "route": [[500.0, 380.0]], "t": 0.0,
+                                          "tries": 0, "bad": []})
+    one = think(world)
+    one.warned()
+    assert "nav" in mind and math.dist(mind["away"], (500, 290)) > FEAR
+    one.move()                                                  # it stays out of reach, or goes after the tank
+    assert mind["nav"]["goal"] == ([500.0, 500.0] if action == "hold" else [700.0, 500.0])
+
+
 def test_small_arms_do_not_send_it_to_and_fro():
     world = scene((MEN, 300, 500, 0.0), (ROCKETS, 300, 300, 0.0), tank=(500, 500, 0.0))
     know(world, "a", "b2")
@@ -559,7 +669,7 @@ def test_who_holds_the_hill_stays_on_it():
 # -- the whole ----------------------------------------------------------------------------------------
 
 def test_the_notes_are_plain_and_there_only_with_rockets():
-    new = {"rocket", "fled", "hunt"}
+    new = {"rocket", "fled", "hunt", "later"}
     for squad in (ROCKETS, MEN):
         def begin():
             world = scene((squad, 600, 500, math.pi), tank=(400, 520, 0.0), arena=field(woods=[(600, 500, 30)]), seconds=8)

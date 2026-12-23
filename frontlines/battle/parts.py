@@ -153,7 +153,7 @@ _HEAVY_MORE = {"rocket": ("flash", "flash_s")}
 _TEAM_NUMBERS = {
     "team": ("apart", "near", "alone", "takes_s"),
     "stalk": ("watched", "passing", "sneak", "guess", "blind_s", "look_s", "through", "moved", "further", "out", "about",
-              "most", "bad", "walk", "drives", "bare", "front", "close", "trees"),
+              "most", "bad", "walk", "drives", "bare", "front", "close", "trees", "mates", "detour", "spare"),
 }
 _ROCKET_CHASE = ("rockets", "sides", "fear", "dread", "search_s", "forget_s")      # what crews do about them
 

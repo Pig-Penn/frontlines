@@ -979,12 +979,19 @@ in `squads.stalk`):
 - After `look_s` seconds without a shot it looks again. If the target is not where it was last seen, it searches `further`
   metres on along the way it went, up to `attack.tries` times.
 - Under fire it runs on if it is out of sight again within `through` metres; otherwise it falls back and then tries another place.
+- No way of a rocket squad is a very long one round: at most `detour` times the straight distance plus `spare` metres. A place to fire or wait
+  that can only be had by a longer way is not to be had, also if its way becomes that long later because somebody new looks at it:
+  the squad then chooses again, and with no place left to fire from it waits in the best cover it can reach. On other marches it takes the
+  plain way of rifle squads instead. A place within 25 m of where another squad is or is going costs `mates` metres more.
 - `hold` and `move` to a wood, a house or the hill take the edge from which the ground where tanks drive is within range.
 
 **What machines do about them** (crew.py, route.py). A squad's kind is known from the moment it is first seen (`known[...]["weapon"]`).
 
-- **Gunners.** Rockets within `small_arms.chase.fear` metres that can be hit come before any machine; beyond, the old order stands.
-  A gunner who no longer sees a rocket squad goes on firing at where it was for `chase.search_s`, wherever it has gone.
+- **Gunners.** Rockets within `small_arms.chase.fear` metres that can be hit come before any machine while they are a threat: seen by the
+  crew's side, or a rocket flew at the crew, in the last `small_arms.keep_s` seconds. After that a machine with a shot worth taking goes first; beyond
+  `chase.fear`, the old order stands. A gunner who no longer sees a rocket squad goes on firing at where it was for `chase.search_s`, wherever
+  it has gone, and takes that up again when there is no such machine. A crew does not know that a squad has given up until its side
+  sees it: until then it may fire at the place, which does a beaten squad no harm.
 - **Going after them.** A machine sent at a rocket squad stops at `chase.rockets` metres, more than a rocket reaches, never goes
   into the wood after them, and comes no closer when it does not see them: it fires into the place where they
   were, on its way as well, for `chase.search_s` from each stand, then tries up to `chase.sides` other sides of it that have a free line, and
@@ -996,7 +1003,9 @@ in `squads.stalk`):
 - **Within their reach with nothing useful to do** (nothing to fire at), or struck or missed by a rocket whose squad it does not see, a
   crew that is not on its way somewhere holds the place under fire if it can and otherwise backs out of `chase.fear` metres (`falls_back`). An unknown
   shooter is taken to be half of `chase.fear` back along the rocket's path. Whoever is on the hill stays on it and shifts there.
-  An attacker that left does not go back for an enemy nobody sees, and a scout leaves its post.
+  An attacker that falls back first gets out of reach of the rockets, whatever its target and whoever sees it; then it goes on, at rockets
+  it was sent for from another side if it can do nothing from there, but not for any other enemy that nobody sees. If rockets become known at
+  the spot it falls back to, it takes another. A scout leaves its post.
 - The keys of `chase` that are about rockets are needed only in a catalog that has rockets.
 - Without squads on the field none of this is looked at (12.1).
 

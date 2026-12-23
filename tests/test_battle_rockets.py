@@ -240,6 +240,32 @@ def test_the_walls_of_an_open_turret_stop_a_burst_as_far_as_they_are_thicker():
     assert damage._behind(spec, half, [0.1, half[1], 0.0], [0.04, 0.3, 0.0], 2.9)
 
 
+def test_only_the_upper_bodies_are_in_the_open_in_a_turret_without_a_roof():
+    hurt = 0
+    for seed in range(40):
+        world = scene(design=CAR)
+        world.catalog["small_arms"]["rocket"]["he"]["blast"] = 0.7
+        m = world.machines["b1"]
+        spec = world.spec(m)
+        frame, centre, half = damage._box(spec, m, "turret")
+        b = spec.turret["inside"]["gunner"]
+        assert b[2] * half[2] < -0.25                               # the middle of the man is lower than the turret's
+        at = add(centre, to_world(frame, [b[0] * half[0], b[1] * half[1], 0.5]))
+        blow = damage._Blow(world, random.Random(seed), "a1")
+        damage._burst(blow, Impact(shot(), at, [90.0, 0.0, 0.0], "ground"))
+        hurt += bool(of(blow.events, "part"))
+    assert 3 < hurt < 25                                            # 0.5 m off, not 0.8
+
+
+def test_a_rocket_breaks_a_barrel_as_he_does():
+    for odds, broken in (({"ap": 0.0, "he": 1.0}, True), ({"ap": 1.0, "he": 0.0}, False)):
+        world = scene(design=HUNTER)
+        world.catalog["hits"]["barrel"] = odds
+        m = world.machines["b1"]
+        events = strike(world, "left", "barrel", at=list(m.pos))
+        assert of(events, "hit")[0]["result"] == "barrel" and (m.parts["barrel"] != "ok") == broken
+
+
 def test_a_rocket_through_the_shield_hits_the_men_behind_it():
     hurt = 0
     for seed in range(20):
@@ -800,6 +826,81 @@ def test_a_place_with_a_hidden_way_is_worth_a_walk():
     assert math.dist(found[0][:2], found[1][:2]) > 20
 
 
+def length(points):
+    return sum(math.dist(a, b) for a, b in zip(points, points[1:]))
+
+
+def test_a_place_with_a_very_long_way_round_is_not_to_be_had():
+    found = []
+    for spare in (SQUADS["stalk"]["spare"], 0.0):
+        world = make_world([(ROCKETS, 530, 500, 0.0)], [(HUNTER, 640, 500, FRONT)],
+                           field(woods=[(530, 500, 25), (640, 600, 35)]), catalog=catalog(1))
+        world.catalog["squads"]["stalk"]["spare"] = spare
+        x, y, *_ = lair(world)
+        boss = leader(world)
+        way = length(stalk.way(boss, (x, y), stalk.eyes(boss), 20.0))
+        found.append((x, y))
+        assert way <= stalk.farthest(boss, math.dist((x, y), boss.mid))
+    assert math.dist(found[0], (530, 500)) > 100 and way < 60       # 364 m for 120 is just allowed, but not without
+
+
+@pytest.mark.parametrize("action", ["move", "cover", "retreat"])
+def test_no_march_is_a_very_long_way_round(action):
+    world = make_world([(ROCKETS, 480, 540, 0.0)], [(HUNTER, 640, 540, SIDE)], catalog=catalog(1))
+    world.catalog["squads"]["stalk"].update(passing=60.0, detour=1.2, spare=20.0)
+    order(world, "a1", action, to=[800.0, 540.0])
+    boss = leader(world)
+    boss.march((800.0, 540.0), action)
+    assert length(stalk.way(boss, (800.0, 540.0), stalk.eyes(boss), 60.0)) > 450
+    assert length(world.squads["a1"].mind["go"]["route"]) < 1.2 * 320 + 20
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_a_place_whose_way_has_become_very_long_is_given_up(again):
+    world = make_world([(ROCKETS, 480, 540, 0.0)], [(HUNTER, 640, 540, SIDE)], catalog=catalog(1))
+    world.catalog["squads"]["stalk"].update(watched=60.0, detour=1.2, spare=20.0)
+    boss = leader(world)
+    far, note = [800.0, 540.0], {"at": "b1", "x": 640.0, "y": 540.0, "bad": [], "t": 0.0, "line": 0.0, "lost": 0,
+                                 "way": [0.0, 0.0]}
+    boss.mind["hunt"] = note
+    if again:
+        boss.march_on({"goal": far, "why": "hunt"})
+    else:
+        world.catalog["squads"]["stalk"]["sneak"] = 1000.0          # a moment to run
+        boss.mind.pop("go", None)
+        boss.mind["post"] = {"t": 0.0, "x": 480.0, "y": 540.0, "hide": False}
+        note["dash"] = {"to": far, "m": 1.0, "since": 0.0}
+        stalk.hunt(boss, "b1")
+    go = boss.mind.get("go")
+    assert "dash" not in note or note["dash"]["to"] != far
+    assert go is None or (go["goal"] != far and not stalk.too_long(boss, go["route"]))
+
+
+def test_a_way_is_hidden_from_where_the_target_is_thought_to_be():
+    world = make_world([(ROCKETS, 400, 500, 0.0)], [(HUNTER, 640, 500, SIDE)], catalog=catalog(1))
+    boss = leader(world)
+    (x, y, *_), (tx, ty, *_) = stalk.eyes(boss)[0], stalk.eyes(boss, "b1", (720.0, 580.0))[0]
+    assert (x, y, tx, ty) == (640, 500, 720, 580)
+    boss.mind["hunt"] = {"at": "b1", "x": 640.0, "y": 500.0, "bad": [], "t": 0.0, "line": 0.0, "lost": 4,
+                         "way": [0.0, 1.0]}
+    goal = (640.0, 460.0)                                           # in sight from the old place, not from 140 m on
+    routes = [boss.way(goal, "hunt")]
+    boss.mind["hunt"]["lost"] = 0
+    routes.append(boss.way(goal, "hunt"))
+    assert length(routes[0]) < 0.9 * length(routes[1])
+
+
+def test_two_squads_do_not_pick_the_same_place():
+    woods = [(560, 550, 25), (440, 640, 60), (530, 680, 50), (620, 660, 60), (690, 600, 40)]
+    world = make_world([(ROCKETS, 430, 500, 0.0), (ROCKETS, 300, 300, 0.0)], [(HUNTER, 640, 500, SIDE)],
+                       field(woods=woods), catalog=catalog(1))
+    alone = lair(world)[:2]
+    world.squads["a2"].mind["go"] = {"goal": list(alone)}
+    assert math.dist(lair(world)[:2], alone) >= 24
+    world.catalog["squads"]["stalk"]["mates"] = 0.0
+    assert lair(world)[:2] == alone
+
+
 def test_a_near_place_before_the_front_is_worth_less_than_one_at_the_side():
     woods = [(400, 500, 40), (470, 500, 40), (540, 500, 40), (590, 590, 40), (530, 570, 40)]
     for turned, aside in ((FRONT, True), (SIDE, False)):
@@ -1013,6 +1114,18 @@ def test_a_squad_on_the_way_stops_for_a_shot_and_goes_on():
     x = squad.at()[0]
     launch(world, 12)
     assert squad.at()[0] > x + 15
+
+
+@pytest.mark.parametrize("action,stops", [("move", True), ("retreat", False), ("cover", False)])
+def test_who_goes_back_or_to_cover_does_not_stop_for_a_shot(action, stops):
+    world = make_world([(ROCKETS, 400, 500, 0.0)], [(TANK, 460, 500, SIDE)], catalog=catalog(1))
+    settle_men(world)
+    launch(world, 1)
+    squad = world.squads["a1"]
+    assert rockets.shoots(world, squad)                             # it could
+    order(world, "a1", action, to=[300.0, 500.0])
+    events = launch(world, 8)
+    assert (squad.at()[0] > 390) == stops and bool(of(events, "shot")) == stops
 
 
 def test_a_shot_that_is_ready_comes_before_falling_back():

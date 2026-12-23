@@ -785,8 +785,13 @@ class _Leader:
         """The route from the middle of the squad to a place, itself included. Men with rockets
         go round where they would be seen, and much further when they go for a machine."""
         if self.gun is not None:
-            return stalk.way(self, goal, stalk.eyes(self),
-                             self.rule["stalk"]["watched" if why in ("hunt", "wait") else "passing"])
+            note, rule = self.mind.get("hunt"), self.rule["stalk"]
+            if why not in ("hunt", "wait"):
+                return stalk.short_way(self, goal, stalk.eyes(self), rule["passing"])
+            if note is None or not self.stalks(note["at"]):
+                return stalk.short_way(self, goal, stalk.eyes(self), rule["watched"])
+            to = stalk.target(self, note["at"], note)       # that place was chosen for its way
+            return stalk.way(self, goal, stalk.eyes(self, note["at"], to), rule["watched"])
         x, y = min(((man.x, man.y) for man in self.squad.up()),
                    key=lambda p: length2(p[0] - self.mid[0], p[1] - self.mid[1]))
         return [[x, y]] + [[float(p[0]), float(p[1])]
@@ -819,12 +824,20 @@ class _Leader:
                 self.mind.update(done=True, stuck=True)
                 self.post(*self.mid)
                 return
-            self.march(go["goal"], go["why"])
+            self.march_on(go)
             return
         if self.t - go["t"] > rule["again_s"] and go["along"][-1] - go["s"] > 60:
             foes = sorted(uid for _, _, uid in self.foes())
             if any(uid not in go["foes"] for uid in foes):  # somebody new looks at it
-                self.march(go["goal"], go["why"])
+                self.march_on(go)
+
+    def march_on(self, go: dict) -> None:
+        """Look for another way to where the squad is going."""
+        note = self.mind.get("hunt")
+        if go["why"] == "hunt" and self.gun is not None and note is not None and self.stalks(note["at"]):
+            stalk.set_out(self, note["at"], note, go["goal"])
+        else:
+            self.march(go["goal"], go["why"])
 
     def speed(self, x: float, y: float) -> float:
         rule = self.rule["move"]

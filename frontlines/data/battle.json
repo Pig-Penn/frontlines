@@ -216,7 +216,8 @@
     "team": {"apart": 1.6, "near": 4.0, "alone": 2.0, "takes_s": 3.0},
     "stalk": {"watched": 20.0, "passing": 2.0, "sneak": 16.0, "guess": 60, "blind_s": 10.0, "look_s": 25.0, "through": 24.0,
       "moved": 25.0, "further": 35.0, "out": 5.0, "about": 300.0, "most": 4000.0, "bad": 500.0, "walk": 60.0, "drives": 1.5,
-      "bare": 100.0, "front": 500.0, "close": 3.0, "trees": 15.0}
+      "bare": 100.0, "front": 500.0, "close": 3.0, "trees": 15.0, "mates": 80.0,
+      "detour": 2.5, "spare": 100.0}
   },
   "small_arms": {
     "rifle": {"good": 150, "reach": 300, "weight": 1.0},

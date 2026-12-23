@@ -39,6 +39,7 @@ And only once there are rockets (contracts 12.11):
   come from; ``fled``: when it last looked for ground out of reach of rockets or of
   other fire; ``nav["feared"]``:
   the rocket squads its way was planned round, by id, and where they were;
+- ``later``: a ``men`` that waits until there is no machine to shoot at: rockets it has not seen for a while;
 - ``hunt``: the rocket squad it was sent at: where that is (``x``, ``y``), the ``goal`` to fire at it
   from, on which sides of it that was so far (``tried``, bearings from the squad), and ``t``: since when it
   stands there without seeing it.
@@ -317,22 +318,24 @@ class _Crew:
     # -- infantry
 
     def look_for_men(self, fresh: bool, gunner: float) -> None:
-        """With no machine worth a shell the gunner takes a squad that he sees; one with rockets
-        that reach to here before any machine."""
+        """With no machine worth a shell the gunner takes a squad that he sees; one with rockets that
+        reach to here before any machine, while it is a threat and not only a place to fire at."""
         m, mind, rule = self.m, self.m.mind, self.world.catalog["small_arms"]
         men, aim = mind.get("men"), mind.get("aim")
-        if men is not None and (gunner == 0 or self.world.squads[men["at"]].status != FIGHTING):
+        if men is not None and (gunner == 0 or self.known[men["at"]]["status"] != FIGHTING):
             mind.pop("men")
             men = None
         if gunner == 0 or not fresh:
             return
-        best = None
+        best, men = None, men or mind.pop("later", None)
         if aim is None or not (m.order.get("target") == aim["at"]
                                or (aim["clear"] and aim["odds"] >= rule["chase"]["worth_shell"])):
             best = self.choose_men(men)
         elif self.feared(m.pos[0], m.pos[1]) is not None:
             best = self.choose_men(men)
-            if best is not None and not self.at_hand(best["at"]):
+            if best is not None and not (self.at_hand(best["at"]) and self.pressing(best["at"])):
+                if self.at_hand(best["at"]):
+                    mind["later"] = best                    # the machine first, then their place again
                 best = None
         if best is not None and (aim is None or best["clear"]):
             mind.pop("aim", None)
@@ -350,6 +353,11 @@ class _Crew:
             if m.ammo["ap"] > 0:
                 self.unload("ap")
 
+    def pressing(self, uid: str) -> bool:
+        """Whether a rocket squad was seen just now, or a rocket came just now."""
+        last = max(self.known[uid]["t"], self.m.mind.get("rocket", {}).get("t", NEVER))
+        return self.t - last <= self.world.catalog["small_arms"]["keep_s"]
+
     def choose_men(self, old: dict | None) -> dict | None:
         """The squad to fire at: the one it was sent for, else one that is near and can be
         hit. Fire goes on for a while at where one went out of sight."""
@@ -357,7 +365,7 @@ class _Crew:
         root, best = add(m.pos, to_world(self.frame, self.spec.turret_at)), None
         for squad in world.squads.values():
             entry = self.known.get(squad.id)
-            if squad.side == m.side or squad.status != FIGHTING or entry is None:
+            if squad.side == m.side or entry is None or entry["status"] != FIGHTING:    # as far as they know
                 continue
             same = old is not None and old["at"] == squad.id
             sees = m.id in entry["by"]
@@ -745,7 +753,7 @@ class _Crew:
             goal = self.scouting()
         elif uid is not None:
             if nav.get("done"):
-                m.mind.pop("nav")
+                m.mind.pop("nav", None)
             goal = self.close_in(uid)
         elif "away" in m.mind:
             goal = None if nav.get("done") else m.mind["away"]
@@ -826,9 +834,10 @@ class _Crew:
         nav["route"] = []
         if self.feared(*nav["goal"]) is None:
             return
-        if "away" in m.mind:
+        if "away" in m.mind:                                # it keeps its nav: drive() plans to the new goal
             m.mind["away"] = self.clear_out() or m.mind["away"]
-        elif m.order["action"] == "scout":
+            return
+        if m.order["action"] == "scout":
             m.mind["scout"]["spot"] = self.hideaway()
         elif m.order["action"] != "cover":
             return                                          # it was told to go there
@@ -889,7 +898,7 @@ class _Crew:
         m, chase = self.m, self.world.catalog["small_arms"]["chase"]
         x, y, _ = self.known[uid]["pos"]
         nav, hunt, aim, men = (m.mind.get(note) for note in ("nav", "hunt", "aim", "men"))
-        if nav is not None and nav.get("stuck"):
+        if "away" in m.mind or (nav is not None and nav.get("stuck")):      # it falls back first: that is not its nav
             return False
         if hunt is None or length2(x - hunt["x"], y - hunt["y"]) > 25:      # they are somewhere else
             m.mind["hunt"] = hunt = {"x": x, "y": y, "tried": []}
@@ -961,8 +970,10 @@ class _Crew:
         if m.order["action"] != "attack":
             return None
         uid, done = m.order.get("target"), m.mind.get("nav", {}).get("done")
-        if "away" in m.mind and self.rockets and not self.known.get(uid or (aim or {}).get("at"), {}).get("by"):
-            return None                                     # not back to where rockets reach for one out of sight
+        if "away" in m.mind and self.rockets and (
+                not self.known.get(uid or (aim or {}).get("at"), {}).get("by")
+                or self.feared(m.pos[0], m.pos[1]) is not None):
+            return None                                     # first out of their reach; not back for one out of sight
         if uid in self.world.squads and self.known.get(uid, {}).get("status") == FIGHTING:
             if self.has_rockets(uid):
                 return uid if self.hunting(uid) else None
