@@ -5,7 +5,8 @@ import json
 
 import pytest
 
-from frontlines.battle import orders, runner, sim
+from battle_machines import Machines
+from frontlines.battle import orders, sim
 from frontlines.battle.arena import generate_arena
 from frontlines.battle.commanders import DESIGNS, STYLES, ScriptedCommander
 from frontlines.battle.maths import length2
@@ -16,11 +17,11 @@ from frontlines.battle.sight import clear_line
 CATALOG = load_catalog()
 
 
-def start(seed, a, b, infantry=False):
-    """Without ``infantry`` the four older commanders bring what they had before they got squads."""
+def start(seed, a, b, alone=""):
+    """``alone``: the sides whose machines come without their squads."""
     arena, names = generate_arena(seed), {"a": a, "b": b}
     return sim.new_world(CATALOG, arena, {
-        side: check_force(CATALOG, arena, side, ScriptedCommander(names[side], infantry).build(CATALOG, arena, side))
+        side: check_force(CATALOG, arena, side, (Machines if side in alone else ScriptedCommander)(names[side]).build(CATALOG, arena, side))
         for side in SIDES}, seed)
 
 
@@ -38,63 +39,41 @@ def test_names():
         ScriptedCommander("napoleon")
 
 
-@pytest.mark.parametrize("infantry", (True, False))
 @pytest.mark.parametrize("style", STYLES)
-def test_builds_are_accepted_whole(style, infantry):
+def test_builds_are_accepted_whole(style):
     for seed in range(1, 9):
         arena = generate_arena(seed)
         for side in SIDES:
-            build = ScriptedCommander(style, infantry).build(CATALOG, arena, side)
-            assert build == ScriptedCommander(style, infantry).build(CATALOG, arena, side)
+            build = ScriptedCommander(style).build(CATALOG, arena, side)
+            assert build == ScriptedCommander(style).build(CATALOG, arena, side)
             json.dumps(build, allow_nan=False)
             force = check_force(CATALOG, arena, side, copy.deepcopy(build))
             assert not force.rejections and len(force.machines) + len(force.squads) == len(build["force"])
             cost = [force.specs[m["design"]].cost for m in force.machines]
             cost += [force.squad_specs[s["design"]].cost for s in force.squads]
-            assert 0.85 * CATALOG["budget"] <= sum(cost) <= CATALOG["budget"]
+            assert 0.95 * CATALOG["budget"] <= sum(cost) <= CATALOG["budget"]
             low, high = arena.zones[side]
             assert all(low <= m["x"] <= high for m in force.machines)
-            weapons = sorted(force.squad_specs[s["design"]].weapon for s in force.squads)
-            assert weapons == (BROUGHT[style] if infantry or style == "combined" else [])
+            assert sorted(force.squad_specs[s["design"]].weapon for s in force.squads) == BROUGHT[style]
 
 
 BROUGHT = {"hunter": ["rifles", "rifles"], "ambusher": ["rifles", "rifles", "rockets"], "steady": ["at_rifles", "rockets"],
            "raider": ["rockets", "rockets"], "combined": ["rifles", "rifles", "rockets", "rockets"]}
 
 
-@pytest.mark.parametrize("style", STYLES[:4])
-def test_no_infantry_on_offer_means_the_old_force(style):
-    arena = generate_arena(4)
-    assert ScriptedCommander(style).build(without_squads(CATALOG), arena, "a") \
-        == ScriptedCommander(style, infantry=False).build(CATALOG, arena, "a")
-
-
-def test_an_old_battle_goes_on_as_it_was_begun(tmp_path):
-    """A run names only the strategy: who takes it up again brings today's commanders, and they lead what is there."""
-    specs = {"a": {"kind": "scripted", "strategy": "hunter"}, "b": {"kind": "scripted", "strategy": "raider"}}
-
-    def old():
-        return {side: ScriptedCommander(spec["strategy"], infantry=False) for side, spec in specs.items()}
-
-    class Stop(Exception):
-        pass
-
-    def stop(data):
-        raise Stop
-    whole, cut = (runner.create_battle(tmp_path, name, 6, specs, old(), rounds=4) for name in ("whole", "cut"))
-    runner.play_battle(whole, old())
-    with pytest.raises(Stop):
-        runner.play_battle(cut, old(), stop)
-    runner.play_battle(cut, runner.make_commanders(specs))
-    rounds = sorted(p.name for p in (whole / "rounds").iterdir())
-    assert len(rounds) > 1
-    assert all((whole / "rounds" / name).read_bytes() == (cut / "rounds" / name).read_bytes() for name in rounds)
+@pytest.mark.parametrize("style", STYLES)
+def test_without_squads_on_offer_they_bring_their_machines_alone(style):
+    arena, bare = generate_arena(4), without_squads(CATALOG)
+    whole, alone = (ScriptedCommander(style).build(catalog, arena, "a") for catalog in (CATALOG, bare))
+    force = check_force(bare, arena, "a", alone)
+    assert not force.rejections and not force.squads
+    assert alone["force"] == whole["force"][:len(alone["force"])] and len(whole["force"]) == len(alone["force"]) + len(BROUGHT[style])
 
 
 @pytest.mark.parametrize("a, b, seed", [("hunter", "ambusher", 3), ("raider", "steady", 4)])
-def test_the_four_play_whole_battles_with_infantry(a, b, seed):
+def test_the_four_play_whole_battles(a, b, seed):
     """No order is refused, nobody gets two, and a commander that is made anew each round gives the same ones."""
-    world, names = start(seed, a, b, infantry=True), {"a": a, "b": b}
+    world, names = start(seed, a, b), {"a": a, "b": b}
     kept = {side: ScriptedCommander(names[side]) for side in SIDES}
     while world.outcome is None:
         given = {}
@@ -113,26 +92,27 @@ def test_the_four_play_whole_battles_with_infantry(a, b, seed):
 
 def test_the_styles_differ():
     assert len({json.dumps(DESIGNS[style]) for style in STYLES}) == 5
-    world = start(2, "ambusher", "hunter")
+    world = start(2, "ambusher", "hunter", alone="ab")
     first = {style: command(world, "a", style) for style in STYLES}
     assert {o["action"] for o in first["ambusher"].values()} == {"cover"}
-    assert {o["action"] for o in first["hunter"].values()} == {"attack"}
-    assert first["hunter"] != first["steady"]
+    assert {o["action"] for o in first["hunter"].values()} == {"move"}         # on to the hill, with no men to wait for
+    plans = {style: ScriptedCommander(style).command(sim.view_of(start(2, style, "hunter"), "a"))["plan"] for style in STYLES}
+    assert len(set(plans.values())) == 5
 
 
 def test_nobody_orders_wrecks_or_unknown_enemies():
-    world = start(2, "hunter", "steady")
+    world = start(2, "hunter", "steady", alone="ab")
     world.round, world.tick = 3, 3 * 1800
     world.machines["a1"].status = ABANDONED
     for style in STYLES:
         assert "a1" not in command(world, "a", style)
-    world.known["a"]["b2"] = {"seen": True, "t": 0.0, "pos": list(world.machines["b2"].pos), "vel": [0.0, 0.0, 0.0],
-                              "status": "fighting", "by": ["a2"]}
+    world.known["a"]["b2"] = {"seen": True, "t": 0.0, "pos": [world.arena.hill["x"], world.arena.hill["y"], 0.0],
+                              "vel": [0.0, 0.0, 0.0], "status": "fighting", "by": ["a2"]}
     assert {o.get("target") for o in command(world, "a", "hunter").values()} == {"b2"}
 
 
 def test_the_hill_is_not_left_to_the_enemy():
-    world = start(2, "hunter", "steady")
+    world = start(2, "hunter", "steady", alone="ab")
     world.round, world.tick, world.hill = 3, 3 * 1800, {"side": "b", "clock": 10.0}
     hill = world.arena.hill
     for style in STYLES:
@@ -142,7 +122,9 @@ def test_the_hill_is_not_left_to_the_enemy():
     world.hill["side"] = "a"
     m = world.machines["a1"]
     m.pos[0], m.pos[1] = hill["x"], hill["y"]
-    assert command(world, "a", "steady")["a1"]["action"] == "hold"
+    for style in ("hunter", "steady"):                      # and once it is theirs they stay on it, behind the crest
+        said = command(world, "a", style)["a1"]
+        assert said["action"] == "move" and length2(said["to"][0] - hill["x"], said["to"][1] - hill["y"]) < hill["r"]
 
 
 def test_the_raider_strikes_only_near_the_hill_or_past_it():
@@ -167,7 +149,7 @@ def test_battles_get_somewhere():
     """Each side of a few whole battles shoots, and somebody is beaten."""
     for seed, a, b in ((5, "hunter", "steady"), (6, "steady", "ambusher"), (7, "ambusher", "hunter")):
         world, names, shots = start(seed, a, b), {"a": a, "b": b}, set()
-        while world.outcome is None and world.round < 5:
+        while world.outcome is None and world.round < 8:
             result = sim.play_round(world, {side: command(world, side, names[side]) for side in SIDES})
             shots |= {e["unit"][0] for e in result.events if e["type"] == "shot"}
         assert shots == {"a", "b"}
@@ -234,8 +216,8 @@ def test_a_gun_is_for_the_rifles_alone():
     x, y = world.squads[rockets[0]].at()
     know(world, "a", "b1", [x + 100, y])
     said = ScriptedCommander("combined").command(sim.view_of(world, "a"))["orders"]
-    assert sorted(u for o in said for u in o["units"]) == sorted([*world.squads, "a1", "a2", "a3"])       # one order each
-    assert {u for o in said if o.get("target") == "b1" for u in o["units"]} & set(world.squads) == set(rifles)
+    assert sorted(u for o in said for u in o["units"]) == sorted([*rifles, *rockets, "a1", "a2", "a3"])       # one order each
+    assert {u for o in said if o.get("target") == "b1" for u in o["units"]} & {*rifles, *rockets} == set(rifles)
 
 
 def test_the_tanks_come_at_once_when_every_known_gun_is_under_fire_or_they_are_told_not_to_wait():
@@ -356,7 +338,7 @@ def test_combined_plays_whole_battles_from_the_view_alone(foe, seed):
 def test_the_others_know_what_to_do_about_squads():
     """Machines first; one tank for a squad on the hill or near the guns, none for one
     far away."""
-    world = start(2, "hunter", "combined")
+    world = start(2, "hunter", "combined", alone="a")
     world.round, world.tick, hill = 3, 3 * 1800, world.arena.hill
     know(world, "a", "b1", [hill["x"] + 100, hill["y"]])
     for style in ("hunter", "steady", "raider"):

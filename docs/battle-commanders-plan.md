@@ -3,13 +3,11 @@
 `hunter`, `ambusher`, `steady` and `raider` get squads of their own, so that `combined` no longer beats everybody. Decided by the owner on
 2026-12-22 (section 13 of [battle-infantry-plan.md](battle-infantry-plan.md)); the process is the lighter one of [coordinator.md](coordinator.md).
 
-## 1. The old forces stay
+## 1. The old forces
 
-- `ScriptedCommander(name, infantry=False)` builds what the four had before. So does a parts file without squads.
-- **How a battle is led follows from what is on the field:** a commander who brought squads leads it the new way, one who did not leads it exactly as
-  before. So old runs go on as they were begun, though a manifest names only the strategy, and `fixed.py` stays at 108 of 108.
-- `arms.py play`, the tests of stages 1 and 2, meets the old forces unless told `--forces new`; `arms.py balance` meets the new ones unless told
-  `--forces old`.
+While this was tuned and tested the forces from before infantry were kept as an option (`ScriptedCommander(name, infantry=False)`, `arms.py --forces old`). After the test they were taken out,
+in a commit of its own: commit `1284923` has both. Of the last test, 80 battles played again without them were the same in every number. `fixed.py` was recorded anew
+([contracts 12.1](battle-infantry-contracts.md)). Where no squads are on offer the commanders bring their machines alone.
 
 ## 2. What each brings, and why
 
@@ -94,7 +92,7 @@ the same, and 54 of the 120 with it differ.
 men who still fight lie on the hill and stop the clock; 2 are neither. `combined` is in 14 of the 26. Orders did not cure it in two rounds, so a rule does.
 
 **The rule `stranded`** ([contracts 12.7](battle-infantry-contracts.md)): a battle with squads ends 90 s after the last machine that could drive is lost, decided as at the end of time. 90 s was
-chosen from these 300 battles: 44 came into that state and none left it; of the 30 that men then still decided, all 8 wins on the hill came within 79 s, and 14 of 22 wins by destruction within 90 s. Played
+chosen from these 300 battles: 44 came into that state and none left it; of the 30 that men then still decided, all 8 wins on the hill came within 79 s, and 13 of 22 wins by destruction within 90 s. Played
 again with the rule, 20 battles end by it, 15 of 300 by time (5.0% +- 2.5) instead of 26, five results differ (one of them turned round, three draws decided, one win made a draw), and the median is 232 s
 instead of 235.
 
@@ -143,3 +141,5 @@ battlefields, so it is probably a little above 65% in truth.
 **Known weak spots:** `hunter` is the weakest, above all against `steady` (17%). The tanks of `ambusher` still leave the hill to chase squads. AT rifles hold their fire at a tank's side from 160 m.
 
 **For whoever goes on:** AI commanders that play these four now meet squads, so the numbers of stage 3 ([battle-infantry-ai-plan.md](battle-infantry-ai-plan.md)) are not to be compared with new ones.
+
+`tools/battle/play.py --no-infantry` now plays against those machines alone, 824 to 871 of 1000 points: a weaker enemy than with infantry on offer.

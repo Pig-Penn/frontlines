@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from battle_machines import Machines
 from frontlines.battle import orders, sim
 from frontlines.battle.arena import generate_arena
-from frontlines.battle.commanders import ScriptedCommander
 from frontlines.battle.model import ABANDONED, DESTROYED, FIGHTING, SIDES, Arena, Force
 from frontlines.battle.parts import check_force, load_catalog, make_spec
 
@@ -62,7 +62,7 @@ class Battle:
 
     def __init__(self, seed, a, b):
         self.arena = generate_arena(seed)
-        self.commanders = {"a": ScriptedCommander(a, infantry=False), "b": ScriptedCommander(b, infantry=False)}
+        self.commanders = {"a": Machines(a), "b": Machines(b)}
         self.forces = {side: check_force(CATALOG, self.arena, side,
                                          self.commanders[side].build(CATALOG, self.arena, side)) for side in SIDES}
         self.seed = seed
@@ -120,7 +120,10 @@ def test_another_seed_is_another_battle(played):
     battle, results, _ = played
     world = battle.fresh()
     world.seed = 2
-    assert [battle.round(world) for _ in range(3)] != results[:3]
+    for result in results:
+        if world.outcome is not None or battle.round(world) != result:
+            return
+    pytest.fail("the same battle")
 
 
 def test_frames(played):

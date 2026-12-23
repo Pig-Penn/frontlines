@@ -11,26 +11,26 @@ Stages 1 and 2 of [battle-infantry-plan.md](battle-infantry-plan.md): rifle squa
 squads (12.11) and AT rifle squads (12.12). A **squad** is ordered like a machine; its men move one by one. Squads live
 beside the machines, in `World.squads`, never among them.
 
-### 12.1 Battles without squads do not change
+### 12.1 Old battles, battles without squads, and the guard
 
-A battle without squads gives the same bytes as commit `c3d6b57` in every file but
-`parts.json`. `tools/battle/fixed.py` holds the fingerprints of 108 such battles; four of
-them are in the test suite. Five rules keep it so:
+`tools/battle/fixed.py` holds the fingerprints of 108 battles, every file but `parts.json`: 72 between the five
+scripted commanders, with squads, and 36 of random builds without. Four of them are in the test suite. They guard
+against changes nobody meant. A change that is meant to alter battles records them anew in the same commit. (Until
+2026-12-23 the point was commit `c3d6b57`, from before infantry; the old one is `fixed_c3d6b57.json` in commit `1284923`.)
+
+What holds for the files:
 
 1. `Machine`, `Shell`, `Spec`, and the catalog's hulls, engines, tracks, turrets and
-   guns get no new field, because they are written to the files. Squads and turret machine
+   guns get no new field for infantry. Squads and turret machine
    guns have catalog tables of their own (`squads`, `small_arms`). What a crew has to
    remember about squads goes into `Machine.mind`, and only once there is something.
 2. The state, the frames, the events and `forces.json` gain keys only when there is a squad.
 3. Infantry draws from its own streams, `battle:foot` and `battle:fire`, and nothing
    about squads draws from the streams of the machines (`battle:crew`, `battle:damage`,
    `battle:burn`) unless a squad is there.
-4. The scripted `hunter`, `ambusher`, `steady` and `raider` have squads of their own since 2026-12-23
-   ([battle-commanders-plan.md](battle-commanders-plan.md)). `ScriptedCommander(name, infantry=False)` builds what
-   they had before, as does a catalog without squads. A commander without squads on the field gives the
-   orders it gave then, so an old run goes on as it was begun.
-5. A catalog without `squads` means no infantry: old battles load and go on, and a design
-   with `"hull": "squad"` is refused.
+4. A catalog without `squads` means no infantry: old battles load and open in the viewer, and a design
+   with `"hull": "squad"` is refused. The scripted commanders then bring their machines alone, 726 to 871 points.
+5. An old battle taken up again is led by today's commanders under its own `parts.json`. It need not go on as it was begun.
 
 Models are offered squads as any side is: section 11.
 

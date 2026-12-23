@@ -108,10 +108,10 @@ side sees, and H shows the whole field.
 
 | Commander | How it fights |
 |---|---|
-| `scripted:hunter` | Goes round the hill with its tanks together, and hunts |
-| `scripted:ambusher` | Waits under cover with fixed guns |
-| `scripted:steady` | Takes the hill and holds it |
-| `scripted:raider` | Scouts with cars and strikes what they find |
+| `scripted:hunter` | Riflemen beat the ground, then its tanks go round the hill together and hunt |
+| `scripted:ambusher` | Waits under cover with fixed guns, guarded by riflemen |
+| `scripted:steady` | Takes the hill and holds it, with anti-tank squads on both sides |
+| `scripted:raider` | Rocket squads lie in wait, a car goes round, and tanks strike what they find |
 | `scripted:combined` | Tanks and squads of infantry together |
 
 Local models and Claude can command too, with the specs in the table above.
