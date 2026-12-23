@@ -75,11 +75,11 @@ export const SIZES = {
     post: { x: -0.62, z: 1.6 }, hook: [-1.66, 0.5],
   },
   heavy_truck: {
-    name: 'Heavy truck (8 wheels)', versions: ['empty', 'loaded'],
-    length: 8.5, width: 2.74, height: 2.95, up: 1.3,
-    wheels: { r: 0.56, w: 0.3, out: 1.02, axles: [3.1, 1.55, -2.0, -3.3], steer: 2, travel: 0.1, dual: [false, false, true, true] },
-    seats: [{ who: 'driver', x: 2.98, y: 0.62, z: 1.3, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 2.98, y: -0.62, z: 1.3, pose: 'ride', dress: 'loader' }],
-    bed: { from: -4.1, to: 1.86, wide: 2.5, floor: 1.42, high: 0.92 }, hook: [-4.24, 0.86],
+    name: 'Heavy truck (6 wheels, long hood)', versions: ['empty', 'loaded'],
+    length: 8.87, width: 2.62, height: 2.8, up: 1.3,
+    wheels: { r: 0.58, w: 0.32, out: 1.03, axles: [3.0, -1.9, -3.2], steer: 1, travel: 0.09, dual: [false, true, true] },
+    seats: [{ who: 'driver', x: 1.06, y: 0.44, z: 1.3, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 1.06, y: -0.44, z: 1.3, pose: 'ride', dress: 'loader' }],
+    bed: { from: -4.26, to: -0.16, wide: 2.5, floor: 1.46, high: 0.92 }, hook: [-4.4, 0.86],
   },
   tankette: {
     name: 'Tankette (open, machine gun)', versions: ['standard'],
