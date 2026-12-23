@@ -466,6 +466,24 @@ and against rifle squads, and does *using* them win battles.
   rockets, and the orders of `combined`. Not the enemies' plans, nor this test. A rocket squad costs 65 points or more.
 - **Added the same day, before anything was tuned or played:** the owner's teams of two at each launcher. The test did not change.
 - If the test is run again after a further change, the later one uses seeds 34001 to 34080 and both are reported.
+- **Changed before it was played (2026-12-22), as part of a lighter process the owner agreed to:** seeds 33001 to 33025, each from both sides
+  against each of the three: 150 battles an arm instead of 480. Arms and pass rule are the same. Ranges will be ten points wide or more.
+  Seeds 33026 to 33080 stay unused. If it fails, that is reported, without another round of tuning.
+- **Corrected before it was played:** the tanks of `machines` and `machines_now` follow the plan that `combined` has now (they wait 90 m behind the hill, not
+  150 as in stage 1), as the table above says they should. That makes the test harder.
+
+### Are crews too timid towards rockets? Measured before the freeze
+
+Tuning seeds 20701 to 20754, both sides, the three enemies: 324 battles an arm, the same battlefields. "Blind" crews take no notice of rockets.
+
+| | Crews as first built | Blind crews | Difference |
+|---|---|---|---|
+| Tank side wins | 19% | 23% | -3.5 +- 6.2 points |
+| `hunter` wins | 19% | 29% | -9.7 +- 10.2 points |
+| Ended by time | 6.8% | 1.5% | +5.2 +- 3.1 points |
+| Put out by rockets, a battle | 0.53 | 1.35 | |
+
+An earlier run of 40 battles had `hunter` at 16% against 40%; most of that was chance. The battles that end by time are real, and over the limit of 5%.
 
 ### Found and mended before the test: `attack` on a standing tank
 
@@ -492,7 +510,8 @@ It decides whether the squad stays in the catalog, not whether stage 2 has passe
 
 - **Enemy:** `raider`, who brings cars. **Arms**, on the same battlefields: `combined` as it is after the rocket test; `at_rifles`, the same with
   AT rifle squads in the rocket squads' places and with their orders; `rifles`, the same with rifle squads there.
-- **Seeds:** tuning on 20001 to 20999; the test on 35001 to 35120, both sides, 240 battles an arm.
+- **Seeds:** tuning on 20001 to 20999, at most two rounds; the test on 35001 to 35060, both sides, 120 battles an arm. (Was 35001 to 35120;
+  changed before any code, with the lighter process of 2026-12-22.)
 - **It stays** if (1) the men of those two squads put out or stop more enemy machines a battle in `at_rifles` than in `rifles`, with the 95%
   range of the paired difference above 0, and (2) `at_rifles` does not win less often than `rifles` by the plain difference.
 - **Reported:** wins against `combined`; cars and tanks put out, by whom; shots, hits, what was hit; the same arms against `hunter`, where
