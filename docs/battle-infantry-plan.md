@@ -481,9 +481,21 @@ Tuning seeds 20701 to 20754, both sides, the three enemies: 324 battles an arm, 
 | Tank side wins | 19% | 23% | -3.5 +- 6.2 points |
 | `hunter` wins | 19% | 29% | -9.7 +- 10.2 points |
 | Ended by time | 6.8% | 1.5% | +5.2 +- 3.1 points |
-| Put out by rockets, a battle | 0.53 | 1.35 | |
 
 An earlier run of 40 battles had `hunter` at 16% against 40%; most of that was chance. The battles that end by time are real, and over the limit of 5%.
+
+**What was changed, in two rounds of tuning:** (1) rocket squads that wait for a moment to cross accept more risk after a while; crews keep 85 m
+from rockets they know of (120 before), and forget them after 60 s (120 before). (2) A rocket is reloaded in 8 s (10 before) and has a
+charge of 88 mm (75 before), which makes more splinters behind the plate; what it gets through stays 110 mm.
+
+| Fresh tuning seeds, 150 battles each | Ended by time | Put out by rockets, a battle | `combined` wins |
+|---|---|---|---|
+| After round 1, seeds 20801 to 20825 | 1.3% | 0.51 +- 0.11 | 81% |
+| After round 1, seeds 20826 to 20850 | 6.0% | | 79% |
+| After round 2, seeds 20826 to 20850 | 4.0% | 0.74 +- 0.12 | 78% |
+
+**Known flaw:** crews are probably still somewhat too timid. On seeds 20826 to 20850, after round 1, blind crews won 11.3 +- 8.9 points more often than
+the crews as built. That was not tuned any further.
 
 ### Found and mended before the test: `attack` on a standing tank
 
