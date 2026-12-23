@@ -33,6 +33,16 @@ And only in battles with infantry:
   ``stood``: since when it stands and fires at that one; ``duck``: until when
   small arms fire keeps heads down.
 
+And only once there are rockets (contracts 12.11):
+
+- ``rocket``: the last one that flew at it or close by: ``t``, and ``x``, ``y`` where it may have
+  come from; ``fled``: when it last looked for ground out of reach of rockets or of
+  other fire; ``nav["feared"]``:
+  the rocket squads its way was planned round, by id, and where they were;
+- ``hunt``: the rocket squad it was sent at: where that is (``x``, ``y``), the ``goal`` to fire at it
+  from, on which sides of it that was so far (``tried``, bearings from the squad), and ``t``: since when it
+  stands there without seeing it.
+
 ``mind["still"]`` belongs to the physics.
 """
 
@@ -40,11 +50,11 @@ from __future__ import annotations
 
 from math import sqrt
 
-from . import foot, physics, route
+from . import foot, physics, rockets, route
 from .damage import can_move, can_shoot, chance, plate_odds, wheels_out
 from .maths import (HALF_PI, PI, add, atan2, axes, cos, cross, dot, length2, norm, scale, sin_cos, sub,
                     to_body, to_world, unit, wrap)
-from .model import FIGHTING, Impact, Machine, World
+from .model import FIGHTING, SIDES, Impact, Machine, World
 from .sight import clear_line, over_ground, shown
 from .smallarms import ducks, own_men_between, still_there
 
@@ -57,10 +67,13 @@ def think(world: World, rng) -> list[dict]:
     """Every crew looks at its orders, its surroundings and its gun."""
     events: list[dict] = []
     around = {"a": _standing(world, "a"), "b": _standing(world, "b")}
+    fear: dict[str, list] = {side: rockets.spots(world, side) if world.squads else [] for side in SIDES}
+    if world.squads:
+        _passing(world)
     beat = world.tick // 6
     for i, m in enumerate(world.machines.values()):
         if m.status == FIGHTING:
-            _Crew(world, m, around[m.side], rng, events).work((beat + i) % 5 == 0)
+            _Crew(world, m, around[m.side], rng, events, fear[m.side]).work((beat + i) % 5 == 0)
     return events
 
 
@@ -71,7 +84,7 @@ def new_order(m: Machine, order: dict) -> None:
     if m.order == order and nav is not None and not nav.get("stuck"):
         return
     m.order = order
-    for note in ("nav", "mark", "halt", "go", "turning", "away", "scout", "nearer", "stood"):
+    for note in ("nav", "mark", "halt", "go", "turning", "away", "scout", "nearer", "stood", "hunt", "fled"):
         m.mind.pop(note, None)
 
 
@@ -79,12 +92,15 @@ def splash(world: World, impact: Impact) -> None:
     """What crews make of a shell's end: whoever it was meant for or landed
     beside is under fire, and the gunner corrects a miss that he saw."""
     shell = impact.shell
-    shooter = world.machines[shell.by]
+    shooter = world.unit(shell.by)
     near = world.catalog["crew"]["near_miss"]
     for m in world.machines.values():
         if m.status == FIGHTING and m.side != shooter.side and (
                 m.id == impact.unit or norm(sub(m.pos, impact.pos)) < near):
             m.mind["under"] = world.t
+    if shell.by in world.squads:
+        rockets.corrects(world, impact)
+        return
     meant = shooter.mind.get("shots", {}).pop(str(shell.id), None)
     if meant is None or meant == impact.unit:
         return
@@ -93,6 +109,20 @@ def splash(world: World, impact: Impact) -> None:
     if note is not None and entry is not None and entry["seen"]:
         note["wrong"] = [share / 2 for share in note["wrong"]]
         note["misses"] += 1
+
+
+def _passing(world: World) -> None:
+    """Crews note a rocket that flies at them or close by. It leaves a trail: they know the
+    way it came, not how far."""
+    near = world.catalog["crew"]["near_miss"]
+    for shell in world.shells:
+        if shell.ammo != "rocket":
+            continue
+        side, back = world.unit(shell.by).side, world.catalog["small_arms"]["chase"]["fear"] / 2
+        for m in world.machines.values():
+            if m.status == FIGHTING and m.side != side and norm(sub(m.pos, shell.pos)) < near:
+                way = unit(shell.vel)
+                m.mind["rocket"] = {"t": world.t, "x": m.pos[0] - back * way[0], "y": m.pos[1] - back * way[1]}
 
 
 def _standing(world: World, side: str) -> list[tuple]:
@@ -127,7 +157,7 @@ def flight(gun: dict, ammo: str, far: float, gravity: float) -> tuple[float, flo
 class _Crew:
     """One machine's crew for one tenth of a second."""
 
-    def __init__(self, world: World, m: Machine, around: list, rng, events: list):
+    def __init__(self, world: World, m: Machine, around: list, rng, events: list, spots=()):
         self.world, self.m, self.around, self.rng, self.events = world, m, around, rng, events
         self.spec = world.spec(m)
         self.car = "axles" in self.spec.hull
@@ -138,6 +168,34 @@ class _Crew:
         self.yaw = atan2(self.frame[0][1], self.frame[0][0])
         self.speed = length2(m.vel[0], m.vel[1])
         self.t = world.t
+        self.rockets = list(spots)          # (id, x, y) of the enemies with rockets it has to fear
+        note = m.mind.get("rocket")
+        if note is not None:
+            if self.t - note["t"] > world.catalog["small_arms"]["chase"]["search_s"]:
+                m.mind.pop("rocket")
+            elif self.feared(note["x"], note["y"]) is None:     # nobody knows who fired it
+                self.rockets.append(("", note["x"], note["y"]))
+
+    def feared(self, x: float, y: float, skip: str | None = None, more: float = 0.0) \
+            -> tuple[float, str, float, float] | None:
+        """The nearest known enemy with rockets that reach to a place, or to within ``more``
+        metres of it, but for ``skip``: ``(metres, id, x, y)``."""
+        if not self.rockets:
+            return None
+        near = [(length2(sx - x, sy - y), uid, sx, sy) for uid, sx, sy in self.rockets if uid != skip]
+        found = min(near, default=None)
+        return found if found is not None \
+            and found[0] < self.world.catalog["small_arms"]["chase"]["fear"] + more else None
+
+    def at_hand(self, uid: str) -> bool:
+        """Whether this is a squad with rockets that reach to here."""
+        fear = self.world.catalog["small_arms"]["chase"]["fear"] if self.rockets else 0.0
+        return any(spot[0] == uid and length2(spot[1] - self.m.pos[0], spot[2] - self.m.pos[1]) < fear
+                   for spot in self.rockets)
+
+    def has_rockets(self, uid: str) -> bool:
+        kind = self.known.get(uid, {}).get("weapon")
+        return kind is not None and "rocket" in self.world.catalog["squads"]["weapons"][kind]["men"]
 
     def tell(self, type_: str) -> None:
         self.events.append({"type": type_, "t": round(self.t, 3), "unit": self.m.id,
@@ -259,7 +317,8 @@ class _Crew:
     # -- infantry
 
     def look_for_men(self, fresh: bool, gunner: float) -> None:
-        """With no machine worth a shell the gunner takes a squad that he sees."""
+        """With no machine worth a shell the gunner takes a squad that he sees; one with rockets
+        that reach to here before any machine."""
         m, mind, rule = self.m, self.m.mind, self.world.catalog["small_arms"]
         men, aim = mind.get("men"), mind.get("aim")
         if men is not None and (gunner == 0 or self.world.squads[men["at"]].status != FIGHTING):
@@ -271,6 +330,10 @@ class _Crew:
         if aim is None or not (m.order.get("target") == aim["at"]
                                or (aim["clear"] and aim["odds"] >= rule["chase"]["worth_shell"])):
             best = self.choose_men(men)
+        elif self.feared(m.pos[0], m.pos[1]) is not None:
+            best = self.choose_men(men)
+            if best is not None and not self.at_hand(best["at"]):
+                best = None
         if best is not None and (aim is None or best["clear"]):
             mind.pop("aim", None)
             mind["men"] = best
@@ -298,8 +361,19 @@ class _Crew:
                 continue
             same = old is not None and old["at"] == squad.id
             sees = m.id in entry["by"]
-            seen = self.t if sees else old["seen"] if same else NEVER
-            if self.t - seen > rule["keep_s"] or not still_there(world, squad.id, entry):
+            seen, keep, near = self.t if sees else old["seen"] if same else NEVER, rule["keep_s"], False
+            rocketeers = self.has_rockets(squad.id)
+            if rocketeers:
+                keep, near = rule["chase"]["search_s"], self.at_hand(squad.id)
+                hunt = m.mind.get("hunt")
+                if hunt is not None and m.order.get("target") == squad.id:
+                    # sent for them: so long from every side, and all the time until they are forgotten
+                    seen = max(seen, hunt.get("t", NEVER))
+                    if ("t" in hunt or len(hunt["tried"]) > 1) and self.t - entry["t"] < rule["chase"]["forget_s"]:
+                        seen = self.t
+                if near and "rocket" in m.mind:             # others saw where it came from
+                    seen = max(seen, entry["t"])
+            if self.t - seen > keep or not (rocketeers or still_there(world, squad.id, entry)):
                 continue
             x, y = entry["pos"][0], entry["pos"][1]
             far = length2(x - m.pos[0], y - m.pos[1])
@@ -309,7 +383,7 @@ class _Crew:
             worth *= 2 if same and old["clear"] else 1
             marks = [[x, y, entry["pos"][2] + 0.5], *(foot.points(world, squad) if sees else ())]
             with_, spot = self.means(squad.id, root, marks, far)
-            worth += (10 if m.order.get("target") == squad.id else 0) - (20 if with_ is None else 0)
+            worth += (10 if m.order.get("target") == squad.id else 0) - (20 if with_ is None else 0) + (15 if near else 0)
             if best is None or worth > best[0]:
                 best = (worth, {"at": squad.id, "with": with_ or "mg", "clear": with_ is not None, "spot": spot,
                                 "far": far, "seen": seen, "since": old["since"] if same else self.t, "on": 0.0})
@@ -331,6 +405,8 @@ class _Crew:
                 and (self.spec.fixed or (self.speed < 2 and (m.loaded == "he" or not self.tanks_about()))):
             shell = next((p for p in marks if self.reaches(p, EXACT, "he")
                           and not self.own_men_near(p, own * rule["burst"]["reach"])), None)
+        if mg is not None and m.loaded == "ap" and self.at_hand(uid):
+            return "mg", mg                                 # no time to change the round
         if shell is not None and (mg is None or far > rule["turret_mg"]["good"]
                                   or foot.cover(world, shell[0], shell[1], root) >= he["cover"]):
             return "he", shell
@@ -375,7 +451,7 @@ class _Crew:
         if not he or m.loaded != "he":
             if not self.spec.fixed and waited >= gun["react_s"] and men["far"] < gun["reach"] \
                     and abs(wrap(m.want_turret - m.turret)) < gun["lines_up"]:
-                men["on"] = gunner * (1 - (1 - gun["moving"]) * min(1.0, self.speed / 5))
+                men["on"] = gunner * (1 - (1 - gun["moving"]) * min(1.0, self.speed / 5)) * self.about(men["at"])
             return
         spread = self.spread()
         if waited < self.gunnery["react_s"] or off * far > rule["he"]["off"] \
@@ -386,6 +462,14 @@ class _Crew:
             men["clear"] = False
             return
         self.fire("he", barrel, spread, men["at"])
+
+    def about(self, uid: str) -> float:
+        """How much of the fire at where a squad was last seen goes to where it is now."""
+        if not self.has_rockets(uid) or still_there(self.world, uid, self.known[uid]):
+            return 1.0
+        x, y = self.world.squads[uid].at()
+        off = 15 / max(15.0, length2(x - self.known[uid]["pos"][0], y - self.known[uid]["pos"][1]))
+        return off * off
 
     def lands(self, at, spot) -> bool:
         """Whether a shell that flies as it should gets to a place on the ground."""
@@ -603,8 +687,8 @@ class _Crew:
 
     def threat(self) -> float | None:
         """The bearing of what the front should be turned to: the target, the nearest
-        enemy in sight, whoever struck last, where the order says to look, or the
-        nearest enemy remembered. Infantry only when there is nothing else."""
+        enemy in sight, whoever struck last, rockets near by, where the order says to
+        look, or the nearest enemy remembered. Other infantry only when there is nothing else."""
         m = self.m
         aim = m.mind.get("aim")
         if aim is not None:
@@ -615,6 +699,9 @@ class _Crew:
             return near[2]
         if m.hit_from is not None and self.t - m.hit_at < self.rule["alarm_s"]:
             return atan2(m.hit_from[1], m.hit_from[0])
+        rocket = self.feared(m.pos[0], m.pos[1])
+        if rocket is not None:
+            return atan2(rocket[3] - m.pos[1], rocket[2] - m.pos[0])
         if "face" in m.order:
             return atan2(m.order["face"][1] - m.pos[1], m.order["face"][0] - m.pos[0])
         if near is None and self.world.squads:
@@ -646,8 +733,11 @@ class _Crew:
             m.brake = 1.0
             m.mind.pop("mark", None)
             return
-        nav, uid = m.mind.get("nav", {}), self.quarry()
-        if "away" in m.mind and (uid is not None or m.mind.get("aim") is not None):
+        if self.rockets:
+            self.warned()
+        nav, uid, aim = m.mind.get("nav", {}), self.quarry(), m.mind.get("aim")
+        if "away" in m.mind and (uid is not None or (aim is not None and (
+                aim["clear"] or self.feared(m.pos[0], m.pos[1]) is None))):
             m.mind.pop("away")                              # someone to fight after all
             nav["done"], nav["route"] = True, []
         battered = self.battered() and m.order["action"] != "scout"
@@ -661,8 +751,18 @@ class _Crew:
             goal = None if nav.get("done") else m.mind["away"]
         else:
             goal = None if nav.get("done") else self.goal()
-        if goal is None and battered and not nav.get("stuck"):
+        if goal is None and self.rockets and m.order["action"] != "scout" and not nav.get("stuck") and self.exposed():
+            m.mind["fled"], goal = self.t, self.clear_out()
+            if goal is not None:
+                m.mind["away"] = goal
+                m.mind.pop("nav", None)
+                if not self.on_hill(*goal):
+                    self.tell("falls_back")
+        elif goal is None and battered and not nav.get("stuck") \
+                and not (self.rockets and self.t - m.mind.get("fled", NEVER) < self.rule["bear_s"]):
             goal = m.mind["away"] = self.shelter()
+            if self.rockets:
+                m.mind["fled"] = self.t
             for note in ("nav", "struck"):
                 m.mind.pop(note, None)
             self.tell("falls_back")
@@ -697,9 +797,161 @@ class _Crew:
         eye = [x, y, arena.height(x, y) + 2.5]
         roof = self.spec.hull["clearance"] + self.spec.hull["height"] + self.spec.turret["height"]
         for spot in self.spots(m.pos[0], m.pos[1], 7):
-            if not clear_line(self.world, eye, [*spot, arena.height(*spot) + roof]):
+            if self.feared(*spot) is None \
+                    and not clear_line(self.world, eye, [*spot, arena.height(*spot) + roof]):
                 return spot
         return self.free_spot(min(max(m.pos[0] - 90 * dx, 30.0), high - 30), min(max(m.pos[1] - 90 * dy, 30.0), high - 30))
+
+    # -- rockets (contracts 12.11)
+
+    def warned(self) -> None:
+        """When rockets have become known beside the way it is driving, plan again, once; and
+        if they reach to a spot this crew had chosen itself, choose again."""
+        m, nav = self.m, self.m.mind.get("nav")
+        if nav is None or nav.get("done") or not nav["route"]:
+            return
+        held, fear = nav.setdefault("feared", {}), self.world.catalog["small_arms"]["chase"]["fear"]
+        news = [(uid, x, y) for uid, x, y in self.rockets
+                if uid not in held or length2(held[uid][0] - x, held[uid][1] - y) > fear / 3]
+        if not news:
+            return
+        held.update({uid: [x, y] for uid, x, y in news})
+        spots, before = [(x, y) for _, x, y in news], m.pos
+        for point in nav["route"]:
+            if route.within(spots, fear, before[0], before[1], point[0], point[1]) > 0:
+                break
+            before = point
+        else:
+            return
+        nav["route"] = []
+        if self.feared(*nav["goal"]) is None:
+            return
+        if "away" in m.mind:
+            m.mind["away"] = self.clear_out() or m.mind["away"]
+        elif m.order["action"] == "scout":
+            m.mind["scout"]["spot"] = self.hideaway()
+        elif m.order["action"] != "cover":
+            return                                          # it was told to go there
+        m.mind.pop("nav")
+
+    def exposed(self) -> bool:
+        """Whether it stands within reach of rockets for nothing: whoever has them is not under
+        its fire, and no machine is either. One look is enough for a while, unless another rocket comes."""
+        m = self.m
+        if self.feared(m.pos[0], m.pos[1], more=-self.rule["arrive"]) is None:
+            return False
+        fled = m.mind.get("fled", NEVER)
+        if self.t - fled < self.world.catalog["small_arms"]["chase"]["search_s"] \
+                and m.mind.get("rocket", {}).get("t", NEVER) <= fled:
+            return False
+        if self.pace("gunner" if "gunner" in m.crew else "commander") == 0 or not self.may_fire():
+            return True
+        aim = m.mind.get("aim")
+        if aim is not None and aim["clear"]:
+            return False
+        men = self.choose_men(m.mind.get("men"))
+        return men is None or not men["clear"] or not self.at_hand(men["at"])
+
+    def on_hill(self, x: float, y: float) -> bool:
+        hill = self.world.arena.hill
+        return length2(x - hill["x"], y - hill["y"]) <= hill["r"]
+
+    def clear_out(self) -> list[float] | None:
+        """The nearest ground out of reach of rockets. Whoever is on the hill stays on it: there a
+        spot out of their sight will do, or one a good deal further from them; None to stay."""
+        m, arena, room = self.m, self.world.arena, self.rule["room"]
+        x, y = m.pos[0], m.pos[1]
+        here = self.feared(x, y)
+        holds, best = self.on_hill(x, y), (here[0] + room if here is not None else 0.0, None)
+        roof = self.spec.hull["clearance"] + self.spec.hull["height"] + self.spec.turret["height"]
+        for spot in self.spots(x, y, int(1.5 * self.world.catalog["small_arms"]["chase"]["fear"] / room)):
+            near = self.feared(*spot, more=room)
+            if not holds:
+                if near is None:
+                    return spot
+                continue
+            if not self.on_hill(*spot):
+                continue
+            if near is None or not clear_line(self.world, [near[2], near[3], arena.height(near[2], near[3]) + 1.5],
+                                              [*spot, arena.height(*spot) + roof]):
+                if length2(spot[0] - x, spot[1] - y) >= 1:
+                    return spot
+                if "rocket" not in m.mind:
+                    return None                             # nobody can see it here
+            elif near[0] > best[0]:
+                best = near[0], spot
+        return best[1]
+
+    def hunting(self, uid: str) -> bool:
+        """Sent at a squad with rockets: whether there is somewhere to drive to now. It stands
+        out of their reach, fires at them or at where they were, and when that has done nothing
+        for a while tries another side."""
+        m, chase = self.m, self.world.catalog["small_arms"]["chase"]
+        x, y, _ = self.known[uid]["pos"]
+        nav, hunt, aim, men = (m.mind.get(note) for note in ("nav", "hunt", "aim", "men"))
+        if nav is not None and nav.get("stuck"):
+            return False
+        if hunt is None or length2(x - hunt["x"], y - hunt["y"]) > 25:      # they are somewhere else
+            m.mind["hunt"] = hunt = {"x": x, "y": y, "tried": []}
+            return self.other_side(uid, hunt)
+        if nav is None or not nav.get("done"):
+            return True
+        since = hunt.setdefault("t", self.t)
+        fires = men is not None and men["at"] == uid and men["clear"]
+        if (aim is not None and aim["clear"]) or (fires and m.id in self.known[uid]["by"]):
+            hunt["t"] = self.t
+            return False
+        if self.t - since < (chase["search_s"] if fires else self.rule["patience"]) \
+                or len(hunt["tried"]) > chase["sides"]:
+            return False
+        return self.other_side(uid, hunt)
+
+    def other_side(self, uid: str, hunt: dict) -> bool:
+        """Choose where to fire at a rocket squad from: from the nearest side not tried yet with a
+        free line to where they are, the first time from any if there is none. False if there is no other."""
+        world, arena, rule = self.world, self.world.arena, self.world.catalog["small_arms"]
+        x, y, z = self.known[uid]["pos"]
+        first = atan2(self.m.pos[1] - y, self.m.pos[0] - x)
+        found = None
+        for k in range(12):
+            way = first + (k + 1) // 2 * (1 if k % 2 else -1) * PI / 6
+            if any(abs(wrap(way - old)) < PI / 4 for old in hunt["tried"]):
+                continue
+            spot = self.firing_spot(uid, x, y, way)
+            if spot is None:
+                continue
+            if clear_line(world, [*spot, arena.height(*spot) + self.spec.turret_at[2]], [x, y, z + 0.5]):
+                found = way, spot
+                break
+            if not hunt["tried"]:
+                found = found or (way, spot)
+        if found is None and hunt["tried"]:
+            return False
+        if found is None:
+            far = max(length2(self.m.pos[0] - x, self.m.pos[1] - y), rule["chase"]["rockets"])
+            (s, c), most = sin_cos(first), arena.size - 30
+            found = first, [min(max(x + far * c, 30.0), most), min(max(y + far * s, 30.0), most)]
+        hunt["tried"].append(found[0])
+        hunt["goal"] = found[1]
+        hunt.pop("t", None)
+        return True
+
+    def firing_spot(self, uid: str, x: float, y: float, way: float) -> list[float] | None:
+        """Ground to stand on, this way from a rocket squad, that its rockets do not reach and the
+        machine gun does: not in a wood, nor within reach of others."""
+        arena, rule = self.world.arena, self.world.catalog["small_arms"]
+        (s, c), chase = sin_cos(way), rule["chase"]
+        out = max(chase["rockets"], chase["stop"] if self.spec.turret["open"] else 0.0)
+        while out <= rule["turret_mg"]["good"]:
+            px, py = x + c * out, y + s * out
+            if 30 < px < arena.size - 30 and 30 < py < arena.size - 30 and arena.normal(px, py)[2] >= 0.94 \
+                    and not any(length2(px - w["x"], py - w["y"]) < w["r"] + chase["wood"] for w in arena.woods) \
+                    and not route.grid(self.world).house_on(px, py, px + 0.1, py) and self.feared(px, py, uid) is None:
+                return [px, py]
+            out += 8.0
+        return None
+
+    # -- where to drive
 
     def quarry(self) -> str | None:
         """The enemy an attacker goes after: the one it was sent for, or, once that one
@@ -709,7 +961,11 @@ class _Crew:
         if m.order["action"] != "attack":
             return None
         uid, done = m.order.get("target"), m.mind.get("nav", {}).get("done")
+        if "away" in m.mind and self.rockets and not self.known.get(uid or (aim or {}).get("at"), {}).get("by"):
+            return None                                     # not back to where rockets reach for one out of sight
         if uid in self.world.squads and self.known.get(uid, {}).get("status") == FIGHTING:
+            if self.has_rockets(uid):
+                return uid if self.hunting(uid) else None
             nav = m.mind.get("nav", {})                     # where it may drive to: not up to them
             men, closer = m.mind.get("men"), m.mind.get("nearer", 0)
             if nav.get("stuck"):
@@ -760,7 +1016,7 @@ class _Crew:
     def close_in(self, uid: str) -> list[float]:
         """Towards an enemy, or to its flank while its front is too thick."""
         if uid in self.world.squads:
-            return self.stand_off(uid)
+            return self.m.mind["hunt"]["goal"] if self.has_rockets(uid) else self.stand_off(uid)
         m, entry = self.m, self.known[uid]
         x, y = entry["pos"][0], entry["pos"][1]
         foe = self.world.machines[uid]
@@ -787,7 +1043,8 @@ class _Crew:
         if not left:
             out = -out
         most = self.world.arena.size - 30
-        return [min(max(x - f[1] * out, 30.0), most), min(max(y + f[0] * out, 30.0), most)]
+        spots = [[min(max(x - f[1] * o, 30.0), most), min(max(y + f[0] * o, 30.0), most)] for o in (out, -out)]
+        return spots[1] if self.feared(*spots[0]) is not None and self.feared(*spots[1]) is None else spots[0]
 
     def stand_off(self, uid: str) -> list[float]:
         """How near a machine goes to a squad, coming from where it is: not into the wood
@@ -801,6 +1058,8 @@ class _Crew:
                                 for w in self.world.arena.woods):
             out += 8.0
         out = max(25.0, min(out, far) - 15 * self.m.mind.get("nearer", 0))
+        while out < far and self.feared(x + dx * out, y + dy * out) is not None:
+            out += 8.0                                      # others there have rockets
         return [x + dx * out, y + dy * out]
 
     def halt_for_men(self, men: dict) -> bool:
@@ -810,6 +1069,12 @@ class _Crew:
         if not men["clear"] or not self.may_fire() or "away" in m.mind \
                 or m.mind.get("nav", {}).get("back", NEVER) > self.t:
             return False
+        near = self.feared(m.pos[0], m.pos[1])
+        if "target" in m.order and self.has_rockets(m.order["target"]):
+            return m.order["target"] == men["at"] and m.id in self.known[men["at"]]["by"] and near is None \
+                and men["far"] < max(1.1 * rule["rockets"], rule["stop"] if self.spec.turret["open"] else 0.0)
+        if near is not None and not self.at_hand(men["at"]):
+            return False                                    # not here, for riflemen
         if "target" in m.order:
             return m.order["target"] == men["at"] and men["far"] < rule["stop"] and "nearer" not in m.mind
         held = m.mind.get("paused")
@@ -921,7 +1186,10 @@ class _Crew:
         standing = [(x, y, reach + own) for uid, x, y, vx, vy, reach in self.around
                     if uid != m.id and vx * vx + vy * vy < 1]
         standing += [(x, y, 6.0) for x, y in nav["bad"]]
-        nav["route"] = route.find(self.world, m.pos, nav["goal"], standing, self.car)
+        feared = [(x, y) for _, x, y in self.rockets]
+        nav["route"] = route.find(self.world, m.pos, nav["goal"], standing, self.car, feared)
+        if self.rockets:
+            nav["feared"] = {uid: [x, y] for uid, x, y in self.rockets}
         end = nav["route"][-1]
         if length2(end[0] - nav["goal"][0], end[1] - nav["goal"][1]) > 1:
             nav["goal"] = list(end)                         # as near as one can get
@@ -980,6 +1248,10 @@ class _Crew:
         most = HALF_PI
         if self.car:                                        # it cannot change its mind on the spot
             most += -0.5 if self.m.drive < 0 else 0.3
+        if "away" in self.m.mind or "hunt" in self.m.mind:  # out of reach of rockets, front to them
+            rocket = self.feared(self.m.pos[0], self.m.pos[1])
+            if rocket is not None:
+                return abs(wrap(way - atan2(rocket[3] - self.m.pos[1], rocket[2] - self.m.pos[0]))) > most
         if "away" in self.m.mind and self.m.hit_from is not None:
             return abs(wrap(way - atan2(self.m.hit_from[1], self.m.hit_from[0]))) > most
         if self.m.order["action"] not in ("retreat", "cover") and self.m.mind.get("scout", {}).get("mode") != "hide":
@@ -1195,7 +1467,8 @@ class _Crew:
                 far = length2(entry["pos"][0] - m.pos[0], entry["pos"][1] - m.pos[1])
                 near = far if near is None or far < near else near
         noticed = t - max(m.hit_at, m.mind.get("under", NEVER)) < rule["alarm_s"] \
-            or (near is not None and near < shown(self.world, m))
+            or (near is not None and near < shown(self.world, m)) \
+            or (nav.get("done", False) and self.feared(m.pos[0], m.pos[1], more=-self.rule["arrive"]) is not None)
         if noticed and (note["mode"] == "go" or nav.get("done")) and t - note.get("fled", NEVER) > rule["alarm_s"]:
             if note["mode"] == "go" or t - note.get("fled", NEVER) > rule["hide_s"]:     # not at every hop
                 self.tell("backs_off")
@@ -1255,7 +1528,7 @@ class _Crew:
         dx, dy = m.pos[0] - eyes[0][0], m.pos[1] - eyes[0][1]
         far = max(length2(dx, dy), 1.0)
         for spot in self.spots(m.pos[0], m.pos[1], 8):
-            if length2(spot[0] - eyes[0][0], spot[1] - eyes[0][1]) > far - 15 and not any(
+            if length2(spot[0] - eyes[0][0], spot[1] - eyes[0][1]) > far - 15 and self.feared(*spot) is None and not any(
                     clear_line(self.world, eye, [*spot, arena.height(*spot) + roof]) for eye in eyes):
                 return spot
         back, most = self.world.catalog["scout"]["back"], arena.size - 30
@@ -1297,6 +1570,8 @@ class _Crew:
                     - 0.1 * length2(x - m.pos[0], y - m.pos[1])
                 if 50 * ring < shows:                       # whoever comes to the place would see it
                     worth -= 60
+                if self.feared(x, y) is not None:           # only if there is no other
+                    worth -= 1000
                 if best is None or worth > best[0]:
                     best = (worth, [x, y])
         return None if best is None else best[1]
@@ -1350,6 +1625,8 @@ class _Crew:
         for spot in self.spots(at[0], at[1], 7):
             far = length2(spot[0] - self.m.pos[0], spot[1] - self.m.pos[1]) \
                 + length2(spot[0] - at[0], spot[1] - at[1])
+            if self.feared(*spot) is not None:              # only if there is no other
+                far += 10000
             if best is not None and far >= best[0]:
                 continue
             ground = world.arena.height(*spot)

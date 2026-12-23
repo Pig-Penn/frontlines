@@ -106,6 +106,7 @@ frontlines/            Python package, run as `python -m frontlines`
   battle/              battle mode, a separate game (docs/battle-contracts.md): maths.py (exact arithmetic),
                        model.py, parts.py (designs), arena.py, physics.py (tracks and wheels), damage.py, sight.py, route.py,
                        foot.py (squads: moving, cover, nerves), smallarms.py (rifles, machine guns, bursts on men),
+                       rockets.py (rocket launchers and the two men at each), stalk.py (how such a squad goes for a tank),
                        crew.py (drivers and gunners), orders.py, sim.py (rounds, and what a side knows),
                        commanders.py (scripted), briefing.py (what a model is told), ai.py (asks it), runner.py
   runner.py            creates a run and plays it turn by turn

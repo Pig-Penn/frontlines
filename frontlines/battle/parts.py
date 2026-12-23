@@ -146,6 +146,18 @@ _ARMS_NUMBERS = {
 }
 
 
+HEAVY = ("rocket",)      # weapons of men with a munition table of their own in ``small_arms``
+_HEAVY_NUMBERS = ("calibre", "shell", "velocity", "drag", "pen", "length", "spread", "aim_s", "reload", "reach", "near",
+                  "far", "wait_s", "range_error", "lead_error", "carries", "good", "fair")
+_HEAVY_MORE = {"rocket": ("flash", "flash_s")}
+_TEAM_NUMBERS = {
+    "team": ("apart", "near", "alone", "takes_s"),
+    "stalk": ("watched", "passing", "sneak", "guess", "blind_s", "look_s", "through", "moved", "further", "out", "about",
+              "most", "bad", "walk", "drives", "bare", "front", "close", "trees"),
+}
+_ROCKET_CHASE = ("rockets", "sides", "fear", "dread", "search_s", "forget_s")      # what crews do about them
+
+
 def _ready_infantry(cat: dict) -> None:
     """The tables ``squads`` and ``small_arms``, which an older catalog does not have:
     both or neither."""
@@ -180,8 +192,38 @@ def _ready_infantry(cat: dict) -> None:
         if not _is_number(weapon.get("cost")):
             raise _bad(f"squads.weapons.{wid}.cost", "must be a number")
         men = weapon.get("men")
-        if not (isinstance(men, list) and men and all(g in ("rifle", "mg") for g in men)):
-            raise _bad(f"squads.weapons.{wid}.men", "must be a list of rifle and mg")
+        if not (isinstance(men, list) and men and all(g in ("rifle", "mg") + HEAVY for g in men)):
+            raise _bad(f"squads.weapons.{wid}.men", f"must be a list of rifle, mg and {_name_list(HEAVY)}")
+        teams, taken = weapon.get("teams", []), []
+        if not isinstance(teams, list):
+            raise _bad(f"squads.weapons.{wid}.teams", "must be a list of pairs")
+        for pair in teams:
+            if not (isinstance(pair, list) and len(pair) == 2
+                    and all(type(i) is int and 0 <= i < len(men) and i not in taken for i in pair)
+                    and pair[0] != pair[1] and men[pair[0]] in HEAVY and men[pair[1]] == "rifle"):
+                raise _bad(f"squads.weapons.{wid}.teams", "must be pairs of men, one with a heavy weapon and one with a "
+                                                          "rifle, and nobody twice")
+            taken += pair
+
+    def numbers(table: object, name: str, keys: tuple) -> None:
+        if not isinstance(table, dict):
+            raise _bad(name, "must be an object")
+        for key in keys:
+            if not _is_number(table.get(key)):
+                raise _bad(f"{name}.{key}", "must be a number")
+    # what only heavy weapons need: a catalog from before there were any has none of it
+    used = [kind for kind in HEAVY if any(kind in weapon["men"] for weapon in weapons.values())]
+    for kind in used:
+        table = cat["small_arms"].get(kind)
+        numbers(table, f"small_arms.{kind}", _HEAVY_NUMBERS + _HEAVY_MORE.get(kind, ()))
+        if kind == "rocket" or "he" in table:
+            numbers(table.get("he"), f"small_arms.{kind}.he", ("pen", "blast", "velocity"))
+    if "rocket" in used:
+        numbers(cat["small_arms"]["chase"], "small_arms.chase", _ROCKET_CHASE)
+    for path, keys in _TEAM_NUMBERS.items() if used else ():
+        numbers(squads.get(path), f"squads.{path}", keys)
+    if used:
+        squads["stalk"]["guess"] = _radians(squads["stalk"]["guess"])
 
 
 def without_squads(catalog: dict) -> dict:

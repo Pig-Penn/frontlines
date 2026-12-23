@@ -8,7 +8,7 @@ from __future__ import annotations
 import copy
 
 from ..model import rng_for
-from . import crew, damage, foot, physics, sight, smallarms
+from . import crew, damage, foot, physics, rockets, sight, smallarms
 from .maths import length2
 from .model import DT, FIGHTING, SIDES, TICKS_PER_S, Bump, Force, Machine, RoundResult, View, World
 
@@ -56,7 +56,9 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
     think, harm, fires = (rng_for(world.seed, number, f"battle:{stream}")
                           for stream in ("crew", "damage", "burn"))
     events: list[dict] = []
-    men = None
+    men = launchers = None
+    if any(rockets.heavy(world, squad) for squad in world.squads.values()):
+        launchers = rng_for(world.seed, number, "battle:rockets")
     if world.squads:
         walks, fight = (rng_for(world.seed, number, f"battle:{stream}") for stream in ("foot", "fire"))
         men = {"t0": round(world.t if world.tick == 0 else (world.tick + MEN_TICKS) / TICKS_PER_S, 3),
@@ -73,6 +75,8 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
             events += crew.think(world, think)
             if world.squads:
                 events += foot.think(world, walks)
+            if launchers is not None:
+                events += rockets.think(world, launchers)
         found = physics.step(world, DT)
         world.tick += 1
         for thing in found:
@@ -197,7 +201,7 @@ def _outcome(world: World, number: int) -> dict | None:
 # -- what a commander may know ---------------------------------------------------------
 
 OWN = ("shot", "part", "fire", "status", "explode", "stuck", "arrived", "falls_back", "backs_off",
-       "burst", "man", "pinned", "duck")
+       "burst", "man", "pinned", "duck", "takes")
 SECRET = ("shell", "next", "vel", "turret")
 THEIRS = SECRET + ("armour", "effective", "angle", "reason")
 
@@ -254,6 +258,8 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
             m.hit_by = None
     squads = [copy.deepcopy(s) for s in world.squads.values() if s.side == side]
     for squad in squads:
+        for man in squad.men:
+            man.mind.pop("errors", None)
         if squad.hit_by is not None and squad.hit_by not in known and world.unit(squad.hit_by).side != side:
             squad.hit_by = None
     hill = dict(world.hill)

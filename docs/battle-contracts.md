@@ -782,7 +782,7 @@ squads. A model may meet squads of a scripted enemy; its briefing then calls the
   for having just fired that machines have, and `squads.sight.upright` for a squad that is on
   its feet or moves instead of `moving`. The line has to be clear to a man who is up.
 - `world.known` holds enemy squads like machines: `pos` is the middle of the men, and `men`
-  how many were up. `by` may name machines and squads.
+  how many were up; `weapon` its kind. `by` may name machines and squads.
 - `foot.sees(world, squad, uid)` and `crew`'s own `sees` go by `by`, so nobody shoots at what
   only others see.
 
@@ -829,7 +829,7 @@ The six of section 7.1, for squads as follows. `speed: careful` is a walk.
 | `scout` | as a machine: watches from where it sees and is hard to see, does not shoot first, backs off when noticed |
 
 - A squad that is hit, has nobody to shoot at and is not pinned falls back out of sight (`falls_back`), waits
-  `squads.away.hide_s` and goes on with its order; at most once every `squads.away.again_s`.
+  `squads.away.hide_s` and goes on with its order (a rocket squad that attacks, by another place); at most once every `squads.away.again_s`.
 - Sent to a wood by name, it takes the edge that looks towards the threat.
 - **Machines and squads.** A machine sent to `attack` a squad stops at machine gun range with a free line
   and does not drive into the wood. If it has stood and fired for `chase.tires_s`
@@ -905,10 +905,10 @@ def ducks(world, machine) -> bool: ...
 # rockets.py
 def think(world, rng) -> list[dict]: ...            # 10 times a second, after foot.think
 def carries(world, squad) -> bool: ...              # whether it has a launcher in use and a rocket for it
-def odds(world, at, target: Machine) -> float: ...  # rough odds that a rocket from there that hits gets through
+def odds(world, at, target: Machine, kind="rocket") -> float: ...  # rough odds that a rocket from there that hits gets through
 def spots(world, side) -> list[tuple]: ...          # (id, x, y) of the enemy rocket squads this side has to fear
 
-# damage.py
+# model.py
 def munition(catalog, shell) -> dict: ...           # the gun's entry, or small_arms.rocket
 ```
 
@@ -956,31 +956,46 @@ his assistant, who carries a rifle. Each `Man` has `team`, 1, 2..., or 0 for non
 **Who fires at what.** A launcher is for machines. A man with one fires when he is not pinned, stands still, has a free
 line and sees the target himself with his squad (`by`), and it is within `reach`. The squad has one such target at a time,
 `mind["tank"]`: what its order names, else the one a rocket is likeliest to stop; closed machines before guns. The riflemen go on
-as in 12.5. `fire` rules count as for rifles.
+as in 12.5, but lie down while a gunner has a shot. `fire` rules count as for rifles.
 
 - He aims `aim_s` seconds, then fires; `reload` seconds later he may fire again. A new man errs in range and lead
-  (`range_error`, `lead_error`); a miss that the squad sees halves the error on that target.
+  (`range_error`, `lead_error`); a miss that the squad sees halves the errors of all its gunners on that target.
+- No shot at what stands within the burst of own men, nor over own men who are on their feet.
 - **They wait for a good shot.** From cover, unnoticed, they let a tank come to where the odds of hitting and getting through
-  are at least `good`, and take a lesser shot (`fair`) only when it is driving away, or has found them.
+  are at least `good`, and take a lesser shot (`fair`) only when it is driving away, has found them (they were hit lately, or it is so
+  near that it must see them), or has been within reach for `wait_s` seconds.
 - A launch is seen from far: for `flash_s` seconds the squad shows `flash` times as far as one that shoots rifles.
-- With no rockets left or no launcher up it is a rifle squad with few men.
+- With no rockets left, or no launcher up and none that an assistant can take over, it is a rifle squad with few men.
 
-**Orders** as in 12.6, but `attack` goes for machines of every kind: to within `rocket` range of its side or rear, through cover, by a
-way its target does not look at, and it does not run at a tank across open ground within its machine gun's reach: it takes the best
-place it can get to and waits there. `hold` and `move` to a wood, a house or the hill take the edge from which the ground where tanks
-drive is within range.
+**Orders** as in 12.6, but `attack` goes for machines of every kind, to within `rocket` range of the side or rear (stalk.py; the numbers are
+in `squads.stalk`):
+
+- It takes the way on which known enemies would make out running men for the fewest metres: a metre in sight counts `watched` times, on
+  other marches of a rocket squad `passing` times.
+- If more than `sneak` metres of it are in sight, it stops in the last cover and runs when it can be across before the turret comes
+  round. If it cannot see the tank it assumes that the turret is `guess` degrees off, at the earliest `blind_s` seconds after choosing the place.
+- If even a turret turned fully away would not give it time, it takes the best cover towards the tank or the hill, or the last
+  point out of sight.
+- After `look_s` seconds without a shot it looks again. If the target is not where it was last seen, it searches `further`
+  metres on along the way it went, up to `attack.tries` times.
+- Under fire it runs on if it is out of sight again within `through` metres; otherwise it falls back and then tries another place.
+- `hold` and `move` to a wood, a house or the hill take the edge from which the ground where tanks drive is within range.
 
 **What machines do about them** (crew.py, route.py). A squad's kind is known from the moment it is first seen (`known[...]["weapon"]`).
 
 - **Gunners.** Rockets within `small_arms.chase.fear` metres that can be hit come before any machine; beyond, the old order stands.
-  A gunner who no longer sees a rocket squad goes on firing at where it was for `chase.search_s`.
+  A gunner who no longer sees a rocket squad goes on firing at where it was for `chase.search_s`, wherever it has gone.
 - **Going after them.** A machine sent at a rocket squad stops at `chase.rockets` metres, more than a rocket reaches, never goes
   into the wood after them, and comes no closer when it does not see them: it fires into the place where they
-  were, moves to another side of it, and in the end holds there. At rifles it does as before, unless that
-  would bring it within reach of rockets it knows of.
+  were, on its way as well, for `chase.search_s` from each stand, then tries up to `chase.sides` other sides of it that have a free line, and
+  in the end holds there. At rifles it does as before, unless that would bring it within reach of rockets it knows of.
 - **Driving by.** Routes of machines are charged `chase.dread` times over for ground within `chase.fear` metres of a known enemy rocket squad that
   still fights and was seen in the last `chase.forget_s` seconds; so they go round if there is a way that is not much longer.
-  A route under way is planned again when such a squad becomes known near it. Without a way round they go through.
-- **Struck or missed by a rocket** whose squad it does not see, a crew that is not sent somewhere holds that place under fire if it can
-  and otherwise backs out of `chase.fear` metres.
+  A route under way is planned again when such a squad becomes known near it. Without a way round they go through, and do not
+  stop there for riflemen. Places that crews choose for themselves (cover, a watching place, a flank, shelter) avoid such ground if there is another.
+- **Within their reach with nothing useful to do** (nothing to fire at), or struck or missed by a rocket whose squad it does not see, a
+  crew that is not on its way somewhere holds the place under fire if it can and otherwise backs out of `chase.fear` metres (`falls_back`). An unknown
+  shooter is taken to be half of `chase.fear` back along the rocket's path. Whoever is on the hill stays on it and shifts there.
+  An attacker that left does not go back for an enemy nobody sees, and a scout leaves its post.
+- The keys of `chase` that are about rockets are needed only in a catalog that has rockets.
 - Without squads on the field none of this is looked at (12.1).

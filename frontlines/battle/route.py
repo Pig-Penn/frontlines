@@ -3,7 +3,8 @@ grid that costs distance, slope and woods, keeps off houses, and goes round
 what stands in the way. There is one grid for tracks, one for wheels, which
 pay more for slopes and woods, and one for men, who pay for open ground and more
 where known enemies look (section 12.3). The grids follow from the arena and the
-catalog alone and are kept in ``World.physics``.
+catalog alone and are kept in ``World.physics``. What changes in a battle is laid over a
+grid for one search: ground that is looked at (``Watched``) or feared (``Feared``).
 """
 
 from __future__ import annotations
@@ -168,6 +169,55 @@ class Watched(Grid):
         return 1
 
 
+class Feared(Grid):
+    """A grid of machines on which every metre within ``reach`` of one of ``spots`` is
+    charged ``times`` over: known enemies with rockets (section 12.11)."""
+
+    def __init__(self, ground: Grid, spots: list[tuple[float, float]], reach: float, times: float):
+        self.__dict__.update(ground.__dict__)
+        self.plain, self.spots, self.reach, self.times = ground.ways, spots, reach, times
+        self.ways = self                    # ``ways[node]`` asks __getitem__
+
+    def __getitem__(self, node: int) -> list[tuple[int, float]]:
+        x, y = self.at(node)
+        far = self.reach + 2 * STEP         # no way of the grid is longer
+        near = [spot for spot in self.spots if abs(spot[0] - x) < far and abs(spot[1] - y) < far]
+        if not near:
+            return self.plain[node]
+        return [(to, cost * self.charge(x, y, *self.at(to), near)) for to, cost in self.plain[node]]
+
+    def cost(self, ax, ay, bx, by) -> float | None:
+        total = super().cost(ax, ay, bx, by)
+        return None if total is None else total * self.charge(ax, ay, bx, by, self.spots)
+
+    def charge(self, ax, ay, bx, by, spots) -> float:
+        return 1 + (self.times - 1) * within(spots, self.reach, ax, ay, bx, by)
+
+
+def within(spots, reach: float, ax, ay, bx, by) -> float:
+    """What share of the straight line from a to b lies within ``reach`` of any of ``spots``."""
+    dx, dy = bx - ax, by - ay
+    square = dx * dx + dy * dy
+    if square < 1e-12:
+        return 1.0 if any(length2(x - ax, y - ay) < reach for x, y in spots) else 0.0
+    pieces = []
+    for x, y in spots:
+        t = ((x - ax) * dx + (y - ay) * dy) / square
+        gx, gy = ax + dx * t - x, ay + dy * t - y
+        left = reach * reach - gx * gx - gy * gy
+        if left > 0:
+            half = sqrt(left / square)
+            if t + half > 0 and t - half < 1:
+                pieces.append((max(0.0, t - half), min(1.0, t + half)))
+    pieces.sort()
+    total = done = 0.0
+    for start, end in pieces:
+        if end > done:
+            total += end - max(start, done)
+            done = end
+    return total
+
+
 def grid(world: World, wheels: bool = False, men: bool = False) -> Grid:
     name = "grid of men" if men else ("grid of wheels" if wheels else "grid")
     held = world.physics.get(name)
@@ -191,10 +241,15 @@ def find_on_foot(world: World, start, goal, eyes: list[tuple]) -> list[list[floa
     return _search(ground, start, goal, [])
 
 
-def find(world: World, start, goal, standing=(), wheels: bool = False) -> list[list[float]]:
+def find(world: World, start, goal, standing=(), wheels: bool = False, feared=()) -> list[list[float]]:
     """The points to drive through from ``start`` to ``goal``, the goal last.
-    ``standing`` is what to go round: ``(x, y, radius)``."""
-    return _search(grid(world, wheels), start, goal, standing)
+    ``standing`` is what to go round: ``(x, y, radius)``; ``feared`` are the places ``(x, y)``
+    of enemies with rockets, which it goes round if that is not much longer."""
+    ground = grid(world, wheels)
+    if feared:
+        rule = world.catalog["small_arms"]["chase"]
+        ground = Feared(ground, list(feared), rule["fear"], rule["dread"])
+    return _search(ground, start, goal, standing)
 
 
 def _search(ground: Grid, start, goal, standing) -> list[list[float]]:

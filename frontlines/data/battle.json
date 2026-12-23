@@ -195,7 +195,9 @@
     "ahead": 140, "room": 8, "fewest": 3,
     "weapons": {
       "rifles": {"name": "Rifle squad (8 men, one light machine gun)", "cost": 55,
-        "men": ["rifle", "mg", "rifle", "rifle", "rifle", "rifle", "rifle", "rifle"]}
+        "men": ["rifle", "mg", "rifle", "rifle", "rifle", "rifle", "rifle", "rifle"]},
+      "rockets": {"name": "Rocket squad (6 men, two rocket launchers)", "cost": 65,
+        "men": ["rifle", "rocket", "rifle", "rocket", "rifle", "rifle"], "teams": [[1, 2], [3, 4]]}
     },
     "move": {"walk": 1.5, "jog": 2.5, "run": 4.2, "crawl": 0.6, "hurt": 0.6, "apart": 4.0,
       "route": {"steep": 0.8, "slope": 1.5, "lean": 0.5, "wood": 1.0, "open": 1.7,
@@ -210,12 +212,20 @@
       "groups": 3, "bound_s": 4.0},
     "fear": {"machine": 350.0, "squad": 250.0, "most": 5},
     "away": {"hide_s": 12.0, "again_s": 30.0, "hit_s": 25.0, "reach": 100.0, "back": 60.0},
-    "run_over": {"look_s": 2.5, "speed": 1.0, "down": 0.6, "stress": 0.6}
+    "run_over": {"look_s": 2.5, "speed": 1.0, "down": 0.6, "stress": 0.6},
+    "team": {"apart": 1.6, "near": 4.0, "alone": 2.0, "takes_s": 3.0},
+    "stalk": {"watched": 20.0, "passing": 2.0, "sneak": 16.0, "guess": 60, "blind_s": 10.0, "look_s": 25.0, "through": 24.0,
+      "moved": 25.0, "further": 35.0, "out": 5.0, "about": 300.0, "most": 4000.0, "bad": 500.0, "walk": 60.0, "drives": 1.5,
+      "bare": 100.0, "front": 500.0, "close": 3.0, "trees": 15.0}
   },
   "small_arms": {
     "rifle": {"good": 150, "reach": 300, "weight": 1.0},
     "mg": {"good": 200, "reach": 350, "weight": 4.0},
     "turret_mg": {"good": 200, "reach": 400, "weight": 10.0, "react_s": 1.0, "moving": 0.5, "lines_up": 0.06},
+    "rocket": {"calibre": 75, "shell": 2.5, "velocity": 100, "drag": 0.0003, "pen": 110, "length": 1.5, "spread": 0.015,
+      "aim_s": 2.5, "reload": 10.0, "reach": 110.0, "near": 55.0, "far": 90.0, "wait_s": 8.0,
+      "range_error": 0.08, "lead_error": 0.45, "carries": 8,
+      "good": 0.35, "fair": 0.12, "flash": 3.0, "flash_s": 3.0, "he": {"pen": 8, "blast": 3.0, "velocity": 100}},
     "harm": {"each": 0.0085, "down": 0.5, "close": 0.4, "hurt": 0.5, "pinned": 0.35, "crew": 0.65, "walls": 0.3,
       "pose": {"stand": 1.0, "run": 1.0, "kneel": 0.5, "lie": 0.33}, "fright": 0.04, "least": 0.3, "past": 0.25, "loss": 0.15},
     "worth": {"gun": 3.0, "open": 1.5, "squad": 1.5, "front": 0.8},
@@ -223,7 +233,8 @@
     "duck": {"s": 3.0, "pace": 0.5, "sight": 0.6, "odds": 0.09},
     "burst": {"reach": 2.0, "lying": 0.4, "odds": 0.5, "down": 0.2, "trees": 0.5, "shakes": 4.0, "fright": 0.9},
     "he": {"blast": 3.0, "cover": 0.3, "keep": 0.4, "keep_fixed": 0.1, "nearest": 25.0, "off": 2.0, "care": 0.4, "swap_s": 10.0},
-    "chase": {"stop": 180.0, "near": 45.0, "wood": 12.0, "worth_shell": 0.05, "pause_s": 8.0, "again_s": 45.0, "tires_s": 15.0}
+    "chase": {"stop": 180.0, "near": 45.0, "wood": 12.0, "worth_shell": 0.05, "pause_s": 8.0, "again_s": 45.0, "tires_s": 15.0,
+      "rockets": 135.0, "sides": 3, "fear": 120.0, "dread": 5.0, "search_s": 30.0, "forget_s": 120.0}
   },
   "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "quiet_s": 60, "draw_share": 0.05},
   "default_force": {

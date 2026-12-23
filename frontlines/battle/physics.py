@@ -28,7 +28,7 @@ from math import floor, sqrt
 
 from .maths import (add, axes, cross, dot, norm, quat_unit, scale, sin_cos, sub, to_body,
                     to_world, unit, wrap)
-from .model import DT, FIGHTING, Bump, Impact, Machine, Shell, Spec, World
+from .model import DT, FIGHTING, Bump, Impact, Machine, Shell, Spec, World, munition
 
 OWN_S = 0.1                  # a shell cannot hit its own machine for this long
 LIFE_S = 6.0
@@ -917,6 +917,17 @@ def fire(world: World, machine: Machine, ammo: str, direction: list) -> Shell:
     return shell
 
 
+def launch(world: World, by: str, kind: str, at: list, direction: list) -> Shell:
+    """Put a round of a man's weapon (``kind`` in ``small_arms``) in flight from its muzzle
+    ``at``. It kicks nobody."""
+    speed = world.catalog["small_arms"][kind]["velocity"]
+    shell = Shell(id=world.next_shell, by=by, ammo=kind, gun=kind, pos=list(at), vel=scale(direction, speed),
+                  muzzle=float(speed))
+    world.next_shell += 1
+    world.shells.append(shell)
+    return shell
+
+
 def _gun_id(world: World, gun: dict) -> str:
     for name, entry in world.catalog["guns"].items():
         if entry is gun or entry == gun:
@@ -928,7 +939,7 @@ def _shells(world: World, field: _Field, dt: float, out: list) -> None:
     """Fly every shell for a tick and find the first thing in its way."""
     g, size, kept = world.catalog["physics"]["gravity"], world.arena.size, []
     for shell in sorted(world.shells, key=lambda s: s.id):
-        drag = world.catalog["guns"][shell.gun]["drag"]
+        drag = munition(world.catalog, shell)["drag"]
         start, (vx, vy, vz) = shell.pos, shell.vel
         # the speed halfway through the tick decides the drag (the midpoint rule)
         slow = drag * sqrt(vx * vx + vy * vy + vz * vz) * dt / 2
@@ -937,7 +948,7 @@ def _shells(world: World, field: _Field, dt: float, out: list) -> None:
         end = [start[0] + mx * dt, start[1] + my * dt, start[2] + mz * dt]
         after = [vx - mx * slow, vy - my * slow, vz - mz * slow - g * dt]
         if shell.age == 0:          # nothing stands between the turret and the muzzle, either
-            start = sub(start, scale(unit(shell.vel), world.catalog["guns"][shell.gun]["length"]))
+            start = sub(start, scale(unit(shell.vel), munition(world.catalog, shell)["length"]))
         own = (shell.by,) if shell.age < OWN_S - 1e-9 else ()
         found = first_hit(world, start, end, own)
         shell.age += dt

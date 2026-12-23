@@ -17,7 +17,7 @@ from math import floor, sqrt
 from .maths import (PI, acos, add, axes, cos, cross, dot, norm, scale, sin_cos, sub, to_body,
                     to_world, unit)
 from .model import (ABANDONED, CREW, DESTROYED, DT, FIGHTING, Bump, Impact, Machine, Shell, Spec,
-                    World)
+                    World, munition)
 from .physics import boxes
 
 DEGREES = 180 / PI
@@ -89,11 +89,19 @@ def _decay(x: float) -> float:
     return y
 
 
+def charged(gun: dict, ammo: str) -> bool:
+    """Whether a round of a man's weapon gets through by its charge, as a rocket does, and not
+    by its speed: at any range alike, without glancing off, and bursting where it strikes."""
+    return ammo not in ("ap", "he") and "he" in gun
+
+
 def penetration(gun: dict, ammo: str, distance: float) -> float:
     """The mm a shell is expected to get through after flying ``distance`` metres.
     HE bursts, so distance does not weaken it."""
     if ammo == "he":
         return float(gun["he"]["pen"])
+    if charged(gun, ammo):
+        return float(gun["pen"])
     left = _decay(gun["drag"] * max(0.0, distance))
     return gun["pen"] * left * sqrt(left)
 
@@ -121,14 +129,21 @@ def plate_odds(catalog: dict, gun: dict, ammo: str, distance: float, mm: float,
         return pen, thick, 1.0 if pen > thick else 0.0
     low, high = catalog["pen_spread"]
     odds = max(0.0, min(1.0, (high - thick / pen) / (high - low)))
+    if charged(gun, ammo):
+        return pen, thick, odds
     return pen, thick, odds * (1 - ricochet_odds(catalog, gun["calibre"], mm, cosine))
 
 
 def chance(world: World, shooter: Machine, target: Machine, ammo: str) -> float:
-    """Rough odds that a shell that hits ``target`` as it stands gets through:
-    the upright plates shown to the shooter, each by the area it shows."""
-    spec, gun = world.spec(target), world.spec(shooter).gun
-    path = sub(target.pos, shooter.pos)
+    """Rough odds that a shell that hits ``target`` as it stands gets through."""
+    return chance_from(world, shooter.pos, world.spec(shooter).gun, target, ammo)
+
+
+def chance_from(world: World, at, gun: dict, target: Machine, ammo: str) -> float:
+    """The same for a shell of ``gun`` that comes from ``at``: the upright plates shown to
+    whoever is there, each by the area it shows."""
+    spec = world.spec(target)
+    path = sub(target.pos, at)
     distance = norm(path)
     path = unit(path)
     total = seen = 0.0
@@ -305,17 +320,23 @@ def hit(world: World, impact: Impact, rng) -> list[dict]:
             blow.settle(m)
         else:           # the turret flew off a moment ago: nothing there, but the shell has its end
             blow.tell("impact", shell=shell.id, pos=_rounded(impact.pos), what="gone")
-    if shell.ammo == "he" and impact.what != "gone":
-        _blast(blow, impact)
+    if impact.what != "gone":
+        if shell.ammo == "he":
+            _blast(blow, impact)
+        elif charged(munition(world.catalog, shell), shell.ammo):
+            _burst(blow, impact)
     return blow.events
 
 
 def _strike(blow: _Blow, m: Machine, impact: Impact) -> None:
     world, catalog, rng, shell = blow.world, blow.catalog, blow.rng, impact.shell
-    spec, gun, he = world.spec(m), catalog["guns"][shell.gun], shell.ammo == "he"
+    spec, gun, he = world.spec(m), munition(catalog, shell), shell.ammo == "he"
+    charge = charged(gun, shell.ammo)
     path, box, face, at = unit(impact.vel), impact.box, impact.face, impact.pos
     if he:
         pen = float(gun["he"]["pen"])
+    elif charge:
+        pen = gun["pen"] * rng.uniform(*catalog["pen_spread"])
     else:
         r = norm(impact.vel) / shell.muzzle
         pen = gun["pen"] * r * sqrt(r) * rng.uniform(*catalog["pen_spread"])
@@ -328,13 +349,13 @@ def _strike(blow: _Blow, m: Machine, impact: Impact) -> None:
 
     if box == "barrel":
         report("barrel")
-        if rng.random() < catalog["hits"]["barrel"][shell.ammo]:
+        if rng.random() < catalog["hits"]["barrel"]["he" if he or charge else "ap"]:
             blow.harm(m, "barrel", True)
         return
     if _runs(box):
         side = "left" if box.startswith(("track_l", "wheel_l")) else "right"
         report("wheel" if spec.wheels else "track", c=-dot(path, to_world(axes(m.rot), _normal(FLAT, face))))
-        odds = spec.tracks["break"] * (catalog["hits"]["track_he"] if he else 1.0)
+        odds = spec.tracks["break"] * (catalog["hits"]["track_he"] if he or charge else 1.0)
         if m.parts[box] != "out" and rng.random() < odds:
             blow.set(m, box, 2)
         if he or face != side:
@@ -351,7 +372,7 @@ def _strike(blow: _Blow, m: Machine, impact: Impact) -> None:
     c = -dot(path, normal)
     mm = _thickness(spec, box, face)
     thick = effective(mm, c)
-    if not he and not shell.bounced:
+    if not he and not charge and not shell.bounced:
         if rng.random() < ricochet_odds(catalog, gun["calibre"], mm, c):
             on = _bounce(world, m, impact, frame, face, normal)
             report("ricochet", c, mm, thick, next=on.id, vel=_rounded(on.vel))
@@ -488,6 +509,47 @@ def _blast(blow: _Blow, impact: Impact) -> None:
                 if rng.random() < near:
                     blow.harm(m, seat, rng.random() < near)
         blow.settle(m)
+
+
+def _burst(blow: _Blow, impact: Impact) -> None:
+    """A rocket bursts where it strikes: crews in the open near it are hit, but for those
+    behind a plate that stops it."""
+    world, rng, he = blow.world, blow.rng, munition(blow.catalog, impact.shell)["he"]
+    for m in world.machines.values():
+        spec = world.spec(m)
+        if not spec.turret["open"] or m.status != FIGHTING or m.turret_off \
+                or norm(sub(m.pos, impact.pos)) > he["blast"] + spec.hull["length"]:
+            continue
+        frame, centre, half = _box(spec, m, "turret")
+        p = to_body(frame, sub(impact.pos, centre))
+        for seat in spec.seats:
+            b = spec.turret["inside"].get(seat)
+            if b is None:                                   # the driver sits below
+                continue
+            at = [b[i] * half[i] for i in range(3)]
+            if not spec.fixed:                              # only their upper bodies are in the open, as in _blast
+                at[2] = 0.0
+            near = 1 - norm(sub(at, p)) / he["blast"]
+            if near > 0 and not _behind(spec, half, p, at, he["pen"] * near) and rng.random() < near:
+                blow.harm(m, seat, rng.random() < near)
+        blow.settle(m)
+
+
+def _behind(spec: Spec, half, burst, at, pen: float) -> bool:
+    """Whether one of the turret's plates is between a burst and a man, both in the turret's
+    frame, and stops it. A burst is outside a plate if it is on it, to a centimetre."""
+    for axis in range(3):
+        for way in (1, -1):
+            out, own = burst[axis] * way - half[axis], half[axis] - at[axis] * way
+            if out < -0.01 or own <= 0:                     # not outside this plate, or the man is not inside
+                continue
+            face = (("front", "rear"), ("left", "right"), ("top", "bottom"))[axis][way < 0]
+            if _thickness(spec, "turret", face) <= pen:
+                continue
+            share = max(0.0, out) / (max(0.0, out) + own)       # where the straight way goes through the plate
+            if all(abs(burst[i] + (at[i] - burst[i]) * share) <= half[i] + 0.01 for i in range(3) if i != axis):
+                return True
+    return False
 
 
 def _distance(p, half) -> float:

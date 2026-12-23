@@ -55,7 +55,7 @@ def update(world: World) -> list[dict]:
                                    "pos": _rounded(pos), **({"squad": by[0]} if by[0] in due else {})})
                 known[foe.id] = {"seen": alive, "t": t, "pos": list(pos), "vel": list(vel),
                                  "status": foe.status, "by": by if alive else [],
-                                 **({"men": len(foe.up())} if squad else {})}
+                                 **({"men": len(foe.up()), "weapon": world.unit_spec(foe.id).weapon} if squad else {})}
             elif entry is not None and entry["seen"]:
                 entry["by"] = []
                 if t - entry["t"] >= forget - 1e-9:

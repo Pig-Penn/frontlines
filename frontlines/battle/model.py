@@ -163,12 +163,13 @@ class Man:
     """One soldier. He stands on the ground: his height comes from the arena."""
     x: float
     y: float
-    gun: str                     # "rifle" | "mg": his entry in the catalog's ``small_arms``
+    gun: str                     # "rifle" | "mg" | "rocket": his entry in the catalog's ``small_arms``
     vx: float = 0.0
     vy: float = 0.0
     pose: str = "stand"          # one of POSES
     state: str = "ok"            # ok, hurt, down
     mind: dict = field(default_factory=dict)              # his place in the squad, where he runs to; JSON only
+    team: int = 0                # 1, 2...: he and the other man of that number work one heavy weapon; 0 none
 
 
 POSES = ("stand", "run", "kneel", "lie", "down")          # a frame holds the index; "lie" while moving is a crawl
@@ -191,6 +192,7 @@ class Squad:
     hit_by: str | None = None
     order: dict = field(default_factory=lambda: {"action": "hold", "fire": "free", "speed": "full"})
     mind: dict = field(default_factory=dict)              # its leader's notes; JSON only
+    rockets: int = 0             # rounds left for its heavy weapons
 
     def up(self) -> list[Man]:
         """The men who are not down, in order."""
@@ -208,14 +210,20 @@ class Squad:
 @dataclass
 class Shell:
     id: int
-    by: str                      # machine id
-    ammo: str                    # "ap" | "he"
-    gun: str                     # gun id in the catalog
+    by: str                      # machine or squad id
+    ammo: str                    # "ap" | "he" | "rocket"
+    gun: str                     # gun id in the catalog, or as ``ammo`` for a weapon of men
     pos: list[float]
     vel: list[float]
     muzzle: float                # speed relative to the gun when fired
     age: float = 0.0
     bounced: bool = False
+
+
+def munition(catalog: dict, shell: Shell) -> dict:
+    """The entry that says what a shell is: its gun's, or for what men fire the one in
+    ``small_arms``. Both have the same keys."""
+    return catalog["guns"][shell.gun] if shell.ammo in ("ap", "he") else catalog["small_arms"][shell.gun]
 
 
 @dataclass
@@ -312,7 +320,7 @@ class World:
     known: dict[str, dict] = field(default_factory=lambda: {"a": {}, "b": {}})
     # known[side][enemy id] = {"seen": bool, "t": last seen, "pos": [x, y, z], "vel": [x, y, z],
     #                          "status": str, "by": [ids that see it now]}; a squad's also has "men",
-    #                          how many were up when it was last seen
+    #                          how many were up when it was last seen, and "weapon", its kind
     hill: dict = field(default_factory=lambda: {"side": None, "clock": 0.0})
     outcome: dict | None = None
     physics: dict = field(default_factory=dict, repr=False, compare=False)   # a cache; never saved

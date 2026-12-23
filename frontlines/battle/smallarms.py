@@ -13,10 +13,10 @@ falls off more slowly.
 
 from __future__ import annotations
 
-from . import foot
-from .damage import _Blow, _box, _face, _span
+from . import foot, rockets
+from .damage import _Blow, _box, _face, _span, charged
 from .maths import add, axes, length2, norm, scale, sub, to_body, to_world, unit
-from .model import FIGHTING, Impact, Machine, Man, Squad, World
+from .model import FIGHTING, Impact, Machine, Man, Squad, World, munition
 from .sight import clear_line
 
 NEVER = -1000.0
@@ -176,7 +176,10 @@ class _Fire:
             marks = [add(foe.pos, to_world(axes(foe.rot), world.spec(foe).turret_at))]
         if own_men_between(world, squad.side, squad.id, squad.at(), marks[len(marks) // 2]):
             return False
-        men, line = squad.up(), False
+        men = [man for man in squad.up() if man.gun in ("rifle", "mg") and not rockets.loads(world, squad, man)]
+        line = False
+        if not men:
+            return False
         steady = [man for man in men if foot.can_fire(man)]
         for i, man in enumerate(steady or [men[0], men[len(men) // 2], men[-1]]):
             at = [man.x, man.y, world.arena.height(man.x, man.y) + eyes[man.pose]]
@@ -280,12 +283,13 @@ def _open(world: World, at, man: Man, body: dict) -> float:
 # -- shells ----------------------------------------------------------------------------
 
 def blast(world: World, impact: Impact, rng) -> list[dict]:
-    """A high explosive shell bursts: men near it are hit, the squad is shaken. The men of
-    the side that fired it are no better off."""
+    """A high explosive shell or a rocket bursts: men near it are hit, the squad is shaken.
+    The men of the side that fired it are no better off."""
     shell, events = impact.shell, []
-    if shell.ammo != "he" or impact.what == "gone":
+    kind = munition(world.catalog, shell)
+    if impact.what == "gone" or not (shell.ammo == "he" or charged(kind, shell.ammo)):
         return events
-    rule, size = world.catalog["small_arms"]["burst"], world.catalog["guns"][shell.gun]["he"]["blast"]
+    rule, size = world.catalog["small_arms"]["burst"], kind["he"]["blast"]
     reach, noise = size * rule["reach"], size * rule["shakes"]
     at = [impact.pos[0], impact.pos[1], impact.pos[2] + 0.5]
     body, way = world.catalog["squads"]["sight"]["body"], scale(unit(impact.vel), -1)

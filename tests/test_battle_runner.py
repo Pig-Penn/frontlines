@@ -274,7 +274,7 @@ def test_a_real_battle(tmp_path):
 
 @pytest.mark.parametrize("styles, fingerprint", [
     (("hunter", "steady"), "404f01ee21386e366d9f7eeb650995f3f224d3f7626e8947bfcac56d9640dc2e"),
-    (("combined", "ambusher"), "a08563458146fc83029fa2118dd22561fd620de6abb0e0134c8f81ec1d750a6b"),                        # rifle squads against guns
+    (("combined", "ambusher"), "9370eeee2ef52696d219b0efb124ec350453e588ecb04a5a6bf8a4bd8a52f89f"),                        # rifle squads against guns
 ])
 def test_the_same_on_every_machine(tmp_path, styles, fingerprint):
     """The fingerprint of a whole battle. CI plays it on Windows and Linux and on
