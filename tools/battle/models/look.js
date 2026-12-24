@@ -8,15 +8,31 @@ addEventListener('error', (e) => stop(e.error || e.message)); addEventListener('
 const job = await (await fetch('/job.json')).json(), RED = '#b5483a', BLUE = '#3a6ea5', RAD = Math.PI / 180;
 const THREE = await import('/viewer/vendor/three.module.min.js');
 /** The modules that draw vehicles, of the checkout or, under /before, of an older commit. Each has a three.js of its own, of which only data is mixed. */
-const drawers = async (root) => ({ ...await import(`${root}/viewer/battle/vehicles.js`), ...await import(`${root}/viewer/battle/teams.js`) });
-const now = await drawers(''), USED = { dirt: 0.7, wear: 0.7, powder: 0.5 };
+const drawers = async (root) => ({ ...await import(`${root}/viewer/battle/vehicles.js`), ...await import(`${root}/viewer/battle/teams.js`), ...await import(`${root}/viewer/battle/machines.js`) });
+/** Machines of the game, built from parts, take the names look.py gives them beside the vehicles of SIZES. */
+const withGame = (from) => {
+  for (const [kind, { name, spec }] of Object.entries(job.machines || {})) {
+    const { hull, turret } = spec, foot = hull.fixed ? hull.height / 2 : hull.height / 2 - hull.hull_up + hull.clearance;
+    from.SIZES[kind] = { name, spec, foot, versions: ['standard'], length: hull.length, width: hull.width + 2 * (spec.tracks?.width ?? 0),
+      gun: { at: [turret.x, 0, foot + hull.hull_up + (hull.height + turret.height) / 2], traverse: 180, elevation: turret.elevation.map((a) => a / RAD) } };
+  }
+  return from;
+};
+const now = withGame(await drawers('')), USED = { dirt: 0.7, wear: 0.7, powder: 0.5 };
 const save = async (name, canvas) => { const done = await fetch(`/save?name=${name}.png`, { method: 'POST', body: canvas.toDataURL('image/png') }); if (!done.ok) throw new Error(`${name} was not saved: ${done.status}`); };
 const split = (what) => { const [kind, version] = what.split(':'); return { kind, version: version || now.SIZES[kind].versions[0] }; };
 const nameOf = ({ kind, version }) => (now.SIZES[kind].versions.length > 1 ? `${kind}, ${version}` : kind);
 
 /** One vehicle or team, posed. `pose` in radians. */
 function build({ kind, version }, { color = RED, number = 1, pose = {}, use, at = [0, 0], turn = 0, from = now, ground = { height: () => 0 } } = {}) {
-  const { SIZES, Vehicle3D, Team3D } = from, o = new (SIZES[kind].team ? Team3D : Vehicle3D)(kind, color, { id: `${color === RED ? 'a' : 'b'}${number}`, version, land: { ground } });
+  const { SIZES, Vehicle3D, Team3D, Machine3D } = from, { spec, foot } = SIZES[kind];
+  if (spec) {
+    const m = new Machine3D({ id: `${color === RED ? 'a' : 'b'}${number}`, spec }, color, { ground, suspension: job.suspension }), draw = m.update.bind(m);
+    m.up = foot; m.update = (at_, used) => draw(100, at_, { parts: {}, crew: {}, status: 'fighting', fire: null, since: 0 }, 99, null, false, used);
+    m.update({ pos: [at[0], at[1], foot], rot: [Math.cos(turn / 2), 0, 0, Math.sin(turn / 2)], turret: 0, gun: 0, left: 0, right: 0, steer: 0, ...pose }, use);
+    return m;
+  }
+  const o = new (SIZES[kind].team ? Team3D : Vehicle3D)(kind, color, { id: `${color === RED ? 'a' : 'b'}${number}`, version, land: { ground } });
   o.update({ pos: [at[0], at[1], o.up], rot: [Math.cos(turn / 2), 0, 0, Math.sin(turn / 2)], turret: 0, gun: 0, left: 0, right: 0, steer: 0, ...pose }, use);
   return o;
 }
@@ -27,7 +43,7 @@ function boxOf(things) {
   for (const { root } of things) {
     root.updateMatrixWorld(true);
     root.traverse((o) => {
-      if (!o.isMesh) return;
+      if (!o.isMesh || !o.material.visible) return;
       const at = o.geometry.attributes.position, gone = (o.geometry.userData.parts || []).filter((part) => part.name === 'aerial');
       for (let n = 0; n < (o.isInstancedMesh ? o.count : 1); n++) {
         m.copy(o.matrixWorld); if (o.isInstancedMesh) { o.getMatrixAt(n, one); m.multiply(one); }
@@ -111,7 +127,7 @@ async function beside({ shot, sheet }, list, sides) {
 
 /** As it was in an older commit, over what it is now, with the same cameras. */
 async function before({ shot, sheet }, kind, only) {
-  const old = await drawers('/before');
+  const old = withGame(await drawers('/before'));
   if (!old.SIZES[kind]) throw new Error(`${kind} is not in the older commit`);
   const version = only || now.SIZES[kind].versions[0], was = old.SIZES[kind].versions.includes(version) ? version : old.SIZES[kind].versions[0], pair = () => [build({ kind, version: was }, { from: old }), build({ kind, version }, {})], both = boxOf(pair());
   const dirs = [['front quarter', [0.6, 0.4]], ['ahead', [0, 0.06]], ['left side', [Math.PI / 2, 0.03]], ['rear quarter', [2.6, 0.45]], ['behind', [Math.PI, 0.12]], ['above', [0.01, 1.35]]];

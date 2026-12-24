@@ -21,6 +21,8 @@ export const STYLES = {
   medium: { wheels: 3, road: 0.23, face: 'dish', ends: 1.2, bogie: 0.25, rollers: 3, sprocket: 0.26, idler: 0.21, drive: 'rear', top: 0.4 },
   heavy: { wheels: 9, road: 0.35, face: 'plain', ends: 0.95, layered: true, sprocket: 0.28, idler: 0.26, drive: 'front', top: 0.41 },
 };
+/** The light tank's own: wheels close together. The tank destroyer and others keep STYLES.light (coachwork.js). */
+export const LIGHT_GEAR = { ...STYLES.light, wheels: 5, road: 0.315, face: 'dish', ends: 0.86 };
 export const styleOf = (spec) => (STYLES[spec.hull_id] ? spec.hull_id : spec.hull.length < 5.2 ? 'light' : spec.hull.length < 6.4 ? 'medium' : 'heavy');
 
 const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? Math.max(lo, hi) : x);
@@ -216,6 +218,7 @@ export function tankHull(m) {
   const { hull, tracks, armour, engine, turret } = m.spec, k = m.shape = hullShape(m), kit = new Kit();
   const { L, W, low, nose, top, rise, lift, xf, xr, yTop, frontX, rearX, wide, front, rear, ts, tf } = k;
   const style = styleOf(m.spec), heavy = style === 'heavy', light = style === 'light', medium = !light && !heavy;
+  const bolts = (n, place) => { for (let i = 0; i < n; i++) kit.box(0.035, 0.035, 0.035, m._shade(0.76), place(i / (n - 1))); };
   const [TL] = m.turretHalf, w = tracks.width, deckTop = lift + top;
   const ring = (a, b, hw, z) => [[b, -hw, z], [a, -hw, z], [a, hw, z], [b, hw, z]];
   kit.part('body').add(loft([ring(frontX(low), rearX(low), wide(low), lift + low), ring(L, -L, W, lift + nose), ring(xf, xr, yTop, deckTop)]), m.paint).part();
@@ -227,9 +230,17 @@ export function tankHull(m) {
   const on = (out, across, up) => glacis.clone().multiply(at(armour.hull.front * PLATE + out, across, up));
   const [, seat] = seatOf(hull, 'driver'), narrow = wide(nose + rise * 0.7) - 0.3;
   const dy = Math.min(seat * W, narrow);                        // the driver's visor
-  kit.box(0.08, 0.44, 0.18, m._shade(0.95), on(0.02, dy, slab * 0.14));
-  kit.box(0.02, 0.3, 0.038, SOOTY, on(0.064, dy, slab * 0.13));
-  kit.box(0.13, 0.48, 0.04, m._shade(1.22), on(0.05, dy, slab * 0.14 + 0.11));
+  if (light) {                 // a deep box that stands out of the plate, under a hood
+    kit.box(0.13, 0.54, 0.25, m._shade(0.97), on(0.045, dy, slab * 0.14));
+    kit.box(0.02, 0.36, 0.05, SOOTY, on(0.108, dy, slab * 0.14 + 0.02));
+    kit.box(0.2, 0.6, 0.045, m._shade(1.2), on(0.08, dy, slab * 0.14 + 0.145));
+    for (const s of [1, -1]) kit.box(0.03, 0.05, 0.12, DARK, on(0.115, dy + s * 0.225, slab * 0.14 + 0.02));
+    for (const s of [1, -1]) bolts(8, (i) => on(0.004, s * W * 0.885, slab * (0.82 * i - 0.41)));
+  } else {
+    kit.box(0.08, 0.44, 0.18, m._shade(0.95), on(0.02, dy, slab * 0.14));
+    kit.box(0.02, 0.3, 0.038, SOOTY, on(0.064, dy, slab * 0.13));
+    kit.box(0.13, 0.48, 0.04, m._shade(1.22), on(0.05, dy, slab * 0.14 + 0.11));
+  }
   // The bow gunner's machine gun, in a ball in the plate.
   const gy = -dy, gz = slab * 0.02;
   kit.add(new THREE.SphereGeometry(0.155, 10, 8), m._shade(0.88), on(-0.05, gy, gz));
@@ -252,16 +263,17 @@ export function tankHull(m) {
       kit.add(loft(s > 0 ? [[a, b, f, e], [c, d, h, g]] : [[e, f, b, a], [g, h, d, c]]), m._shade(1.06));
     }
     const fy = s * (W + w / 2);
-    for (const e of [1, 0, -1]) {            // the fender, in three lengths, with a flap at each end
+    if (light) lightSide(m, kit, s, trackTop, bolts); else for (const e of [1, 0, -1]) {            // the fender, in three lengths, with a flap at each end
       kit.part('guard', { x: e * L * 0.7, y: s * W, z: trackTop + 0.05, half: L * 0.27, side: s, end: e });
       kit.handled(() => kit.box(e ? L * 0.54 : L * 0.86, w + 0.1, 0.035, m._shade(0.86), at(e * L * 0.7, fy, trackTop + 0.05)));
       if (e) kit.box(0.26, w + 0.1, 0.03, m._shade(0.8), at(e * (L * 0.97 + 0.1), fy, trackTop - 0.035, 0, e * 0.75, 0));
     }
     kit.part('lamp');
     // A lamp and its guard.
-    kit.box(0.06, 0.06, 0.1, DARK, at(L * 0.86, s * (W + w * 0.3), trackTop + 0.1));
-    kit.rod(0.07, 0.095, 0.13, m._shade(0.82), at(L * 0.86, s * (W + w * 0.3), trackTop + 0.17), 10);
-    kit.rod(0.075, 0.075, 0.015, '#d8d3b4', at(L * 0.86 + 0.07, s * (W + w * 0.3), trackTop + 0.17), 10);
+    const big = light ? 1.3 : 1, lz = trackTop + (light ? 0.215 : 0.17);
+    kit.box(0.06, 0.06, light ? 0.14 : 0.1, DARK, at(L * 0.86, s * (W + w * 0.3), trackTop + (light ? 0.12 : 0.1)));
+    kit.rod(0.07 * big, 0.095 * big, 0.13 * big, m._shade(0.82), at(L * 0.86, s * (W + w * 0.3), lz), 10 + (light ? 4 : 0));
+    kit.rod(0.075 * big, 0.075 * big, 0.015, '#d8d3b4', at(L * 0.86 + 0.07 * big, s * (W + w * 0.3), lz), 10 + (light ? 4 : 0));
     kit.part();
   }
   skirts(m, kit, trackTop);
@@ -297,12 +309,40 @@ export function tankHull(m) {
   kit.box(0.16, 0.16, 0.08, LINKS, at(rearX(low + 0.1) - 0.08, 0, lift + low + 0.1));              // the towing hook
   kit.box(0.08, 0.08, 0.14, LINKS, at(rearX(low + 0.1) - 0.17, 0, lift + low + 0.14));
   exhausts(m, kit, style);
+  if (light) for (const s of [1, -1]) {                  // lamps at the tail, and a grab handle over each
+    flat(0.05, 0.09, 0.07, DARK, 0.02, s * wide(rz) * 0.86, -rise * 0.2);
+    flat(0.02, 0.06, 0.045, '#8c2a20', 0.05, s * wide(rz) * 0.86, -rise * 0.2);
+    flat(0.03, 0.2, 0.025, DARK, 0.05, s * wide(rz) * 0.62, rise * 0.2);
+    for (const e of [1, -1]) flat(0.05, 0.025, 0.025, DARK, 0.025, s * wide(rz) * 0.62 + e * 0.09, rise * 0.2);
+  }
 
   m.enginePlace = [(k.d0 + k.d1) / 2, 0, deckTop + 0.1];
   m.vents = [[(k.d0 + k.d1) / 2, 0, deckTop + k.deckH, k.deckY * 0.8], ...(room > 0.2 ? [[hx, Math.min(seat * W, yTop - 0.3), deckTop, 0.34]] : []), [rearX(nose) - 0.1, 0, lift + nose, 0.3]];
   m.body = m._mesh(kit, m.root);
   const out = W + w * 0.85 + 0.012;
   m._number(m.root, medium ? 0.48 : 0.5, at(-L * 0.45, out, trackTop + 0.19), at(-L * 0.45, -out, trackTop + 0.19)).forEach((mesh, i) => m.riders.push({ part: `stow${i ? -1 : 1}`, mesh }));
+}
+
+/** The side of the light hull: a fender that bends down over both ends of the track, with a rolled edge on brackets,
+ * and a side plate with its bolts and a round hatch. */
+function lightSide(m, kit, s, trackTop, bolts) {
+  const { L, W, lift, top, from, ts, wide } = m.shape, w = m.spec.tracks.width, y = s * (W + w / 2), edge = s * (W + w + 0.045), z = trackTop + 0.05;
+  const sheet = ([x0, z0], [x1, z1], color) => {
+    const place = (at_) => at((x0 + x1) / 2, at_, (z0 + z1) / 2, 0, -Math.atan2(z1 - z0, x1 - x0)), long = Math.hypot(x1 - x0, z1 - z0) + 0.02;
+    kit.handled(() => kit.box(long, w + 0.1, 0.035, color, place(y))).box(long, 0.03, 0.075, m._shade(0.98), place(edge));
+  };
+  for (const e of [1, 0, -1]) {
+    kit.part('guard', { x: e * L * 0.7, y: s * W, z, half: L * 0.27, side: s, end: e });
+    if (!e) { sheet([-L * 0.43, z], [L * 0.43, z], m._shade(0.86)); continue; }
+    const line = [[L * 0.43, z], [L * 0.955, z], [L + 0.07, z - 0.09], [L + 0.13, z - (e > 0 ? 0.27 : 0.2)]].map(([x, h]) => [x * e, h]);
+    line.slice(1).forEach((q, i) => sheet(line[i], q, m._shade(0.86 - i * 0.03)));
+  }
+  kit.part();
+  for (const x of [-0.62, -0.2, 0.2, 0.62]) kit.box(0.035, w * 0.8, 0.07, m._shade(0.7), at(x * L, s * (W + w * 0.4), z - 0.045));
+  const out = (h, more) => s * (wide(h) + ts + more);
+  for (const h of [from + 0.05, top - 0.09]) bolts(15, (i) => at(-L * 0.88 + L * (h > 0.2 ? 1.6 : 1.72) * i, out(h, 0), lift + h));
+  const h = (from + top) / 2 + 0.03, x = m.spec.turret.x + 0.32;          // the way out under the turret
+  kit.add(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 16), m._shade(1.0), at(x, out(h, 0.005), lift + h)).box(0.07, 0.03, 0.16, m._shade(0.8), at(x + 0.2, out(h, 0.006), lift + h)).box(0.12, 0.03, 0.03, DARK, at(x - 0.08, out(h, 0.03), lift + h));
 }
 
 /** Plates hung outside the tracks, on hulls armoured well enough at the side to carry them. */
@@ -339,8 +379,10 @@ function stowage(m, kit, trackTop) {
     kit.box(0.2, 0.14, 0.035, STEEL, at(x + long / 2 + 0.06, s * (W + w * y), z + 0.035));
   };
   if (style === 'light') {
-    for (const s of [1, -1]) box(-L * 0.45, s, L * 0.3, 0.22, m._shade(0.92));
+    for (const s of [1, -1]) box(-L * 0.4, s, L * 0.42, 0.28, m._shade(0.92));
     kit.part('cloth');
+    kit.rod(0.1, 0.1, L * 0.3, CANVAS, at(-L * 0.77, -(W + w * 0.5), z + 0.1), 10);           // a rolled sheet in its straps
+    for (const x of [-0.85, -0.69]) kit.rod(0.107, 0.107, 0.04, DARK, at(L * x, -(W + w * 0.5), z + 0.1), 10);
     for (let i = 0; i < 2; i++) {                                  // petrol cans
       const x = -L * 0.79 + i * 0.2;
       kit.box(0.17, w * 0.6, 0.3, m._shade(i ? 0.72 : 0.86), at(x, W + w * 0.5, z + 0.15));
@@ -387,7 +429,15 @@ function engineDeck(m, kit, deckTop, style) {
     kit.post(r * 0.2, r * 0.2, 0.05, m._shade(0.9), at(x, y, high + 0.035), 8);
   };
   if (style === 'light') {
-    slats(d0 + 0.13, d1 - 0.13, 0, deckY * 1.35);
+    // Two dark openings under louvres, with the hinge between them, and a round cap for each filler.
+    const n = Math.max(4, Math.round((long - 0.4) / 0.115));
+    for (const s of [1, -1]) {
+      kit.box(long - 0.26, deckY * 0.7, 0.012, SOOTY, at(mid, s * deckY * 0.42, high + 0.004));
+      for (let i = 0; i < n; i++) kit.box(0.075, deckY * 0.7, 0.018, m._shade(1.08), at(d0 + 0.2 + (long - 0.4) * i / (n - 1), s * deckY * 0.42, high + 0.028, 0, 0.45));
+      for (const e of [1, -1]) kit.box(long - 0.22, 0.035, 0.045, m._shade(0.95), at(mid, s * deckY * (0.42 + e * 0.37), high + 0.016));
+      kit.post(0.07, 0.07, 0.05, m._shade(1.05), at(d1 + 0.02, s * (deckY + 0.02), deckTop + 0.022), 10);
+    }
+    kit.box(long - 0.2, 0.05, 0.03, DARK, at(mid, 0, high + 0.012));
   } else if (style === 'medium') {
     for (const s of [1, -1]) slats(d0 + 0.13, d1 - 0.13, s * deckY * 0.45, deckY * 0.62);
     kit.box(long - 0.16, 0.08, 0.03, m._shade(1.1), at(mid, 0, high + 0.012));
@@ -418,6 +468,8 @@ function exhausts(m, kit, style) {
     const z = nose - (nose - low) * 0.15, x = rearX(z) - 0.15;
     kit.add(new THREE.CylinderGeometry(0.12 * big, 0.12 * big, W * 1.36, 10), RUST, at(x, 0, lift + z));
     for (const y of [-0.42, 0.42]) kit.add(new THREE.CylinderGeometry(0.135 * big, 0.135 * big, 0.06, 10), DARK, at(x, y * W, lift + z));
+    kit.box(0.03, W * 1.0, 0.2, m._shade(0.9), at(x - 0.17 * big, 0, lift + z + 0.02));                 // a plate that keeps men off it
+    for (const y of [-0.42, 0.42]) kit.box(0.3, 0.04, 0.05, DARK, at(x - 0.02, y * W, lift + z + 0.135 * big));
     kit.rod(0.055, 0.055, 0.24, RUST, at(x - 0.14, -W * 0.56, lift + z), 8);
     kit.rod(0.038, 0.038, 0.02, SOOTY, at(x - 0.265, -W * 0.56, lift + z), 8);
   } else if (style === 'medium') {                // two pipes up the plate, behind guards
@@ -444,9 +496,11 @@ function exhausts(m, kit, style) {
 // ---- turrets -------------------------------------------------------------------------
 
 /** The turret's outline at a height from its middle: front, rear, half width. */
-/** The bin on the back of a closed turret that is not small: its size and its middle. */
+/** The bin on the back of a closed turret: its size and its middle. */
 function binOf(m) {
-  const [L, W, H] = m.turretHalf, middling = m.spec.turret.ring === 2, long = middling ? 0.34 : 0.55;
+  const [L, W, H] = m.turretHalf, middling = m.spec.turret.ring === 2;
+  if (m.spec.turret.ring <= 1) return { long: 0.3, across: W * 1.16, high: 0.21, x: -L - 0.05, z: 0.05 };
+  const long = middling ? 0.34 : 0.55;
   return { long, across: W * (middling ? 1.1 : 1.35), high: H * 0.82, x: -L - long / 2 + 0.06, z: -0.02 };
 }
 
@@ -472,6 +526,11 @@ export function mantlet(m) {
   if (turret.ring <= 1) {                  // a small turret: a rounded shield
     kit.add(new THREE.CylinderGeometry(high / 2, high / 2, wide, 12), color, at(x, 0, 0));
     kit.box(deep / 2, wide, high, color, at(x - deep / 4, 0, 0));
+    for (const s of [1, -1]) {              // its cheeks, bolted on, and a thick collar round the gun
+      kit.add(new THREE.CylinderGeometry(high / 2 + 0.025, high / 2 + 0.025, 0.05, 14), m._shade(1.05), at(x, s * (wide / 2 - 0.02), 0));
+      for (const a of [-0.7, 0, 0.7]) kit.box(0.03, 0.035, 0.035, DARK, at(x + (high / 2 + 0.03) * Math.cos(a), s * (wide / 2 - 0.02), (high / 2 + 0.03) * Math.sin(a), 0, -a));
+    }
+    kit.rod(c * 1.25 + 0.085, c * 1.1 + 0.045, 0.24, m._shade(1.02), at(x + high / 2 + 0.07, 0, 0), 12);
   } else if (turret.ring === 2) {          // a broad plate with its corners taken off
     const ring = (at_, wd, hg) => [[at_, -wd, -hg], [at_, wd, -hg], [at_, wd, hg], [at_, -wd, hg]];
     const solid = loft([ring(x - deep / 2, wide / 2, high / 2), ring(x + deep * 0.2, wide / 2, high / 2), ring(x + deep / 2, wide * 0.4, high * 0.34)].map((r) => r.map(([u, v, z]) => [-z, v, u])));
@@ -503,14 +562,14 @@ export function tankTurret(m) {
   }
 
   const size = turret.ring, [sx, sideways] = seatOf(turret, 'commander'), cx = sx * L, cy = sideways * W;
-  const tall = [0.11, 0.21, 0.28][size - 1] ?? 0.2, wide = [0.29, 0.33, 0.37][size - 1] ?? 0.3;
+  const tall = [0.17, 0.21, 0.28][size - 1] ?? 0.2, wide = [0.29, 0.33, 0.37][size - 1] ?? 0.3;
   kit.part('cupola', { hole: [cx, cy, H + tall - 0.016, wide * 0.74] });
   kit.handled(() => kit.post(wide, wide * 0.88, tall, m._shade(0.95), at(cx, cy, H + tall / 2 - 0.02), 14));
   kit.box(0.09, wide * 0.95, 0.09, m._shade(0.8), at(cx - wide * 0.9, cy, H + tall - 0.045));       // the lid's hinge
-  const blocks = size === 3 ? 8 : size === 2 ? 6 : 3;
+  const blocks = size === 3 ? 8 : 6;
   for (let i = 0; i < blocks; i++) {
     const a = i * Math.PI * 2 / blocks + 0.3;
-    kit.box(0.05, 0.12, size === 1 ? 0.04 : 0.07, GLASS, at(cx + wide * 0.93 * Math.cos(a), cy + wide * 0.93 * Math.sin(a), H + tall / 2 - 0.01, 0, 0, a));
+    kit.box(0.05, 0.12, size === 1 ? 0.055 : 0.07, GLASS, at(cx + wide * 0.93 * Math.cos(a), cy + wide * 0.93 * Math.sin(a), H + tall / 2 - 0.01, 0, 0, a));
   }
   const roof = (seat) => [clamp(turret.inside[seat][0] * L, -L + rx + 0.25, L - fx - 0.25), clamp(turret.inside[seat][1] * W, -(W - sy - 0.22), W - sy - 0.22)];
   if (turret.inside.gunner) {             // the gunner's sight hood
@@ -529,24 +588,20 @@ export function tankTurret(m) {
   }
   if (size > 1) kit.add(new THREE.SphereGeometry(0.13, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2), m._shade(1.02), at(L * 0.2, 0, H));       // ventilator
   for (const [x, y] of [[L - fx - 0.2, 0], [-L * 0.45, W - sy - 0.16], [-L * 0.45, -(W - sy - 0.16)]]) {
-    kit.add(new THREE.TorusGeometry(0.06, 0.018, 4, 10), DARK, at(x, y, H + 0.03, Math.PI / 2));                  // lifting eyes
+    kit.add(new THREE.TorusGeometry(size === 1 ? 0.04 : 0.06, 0.018, 4, 10), DARK, at(x, y, H + (size === 1 ? 0.015 : 0.03), Math.PI / 2));                  // lifting eyes
   }
   for (const s of [1, -1]) {              // a port in each side
     const thick = Math.max(0.015, armour.turret.side * PLATE);
     kit.add(new THREE.CylinderGeometry(H * 0.22, H * 0.22, 0.012, 10), m._shade(0.85), at(-L * 0.42, s * (W - sy / 2 + thick + 0.004), -H * 0.05, s * t.side));
   }
 
-  kit.part('cloth');
-  if (size === 1) {                        // a rail for kit behind a small turret
-    for (const y of [-0.45, 0.45]) kit.box(0.22, 0.035, 0.035, DARK, at(-L - 0.08, y * W, 0));
-    kit.rod(0.02, 0.02, W * 0.94, DARK, at(-L - 0.19, 0, 0, 0, 0, Math.PI / 2), 6);
-    kit.rod(0.09, 0.09, W * 0.8, CANVAS, at(-L - 0.1, 0, -H * 0.2, 0, 0, Math.PI / 2), 8);
-  } else {                                 // a bin on the back
-    kit.part();
-    const { long, across, high, x, z } = binOf(m);
-    kit.box(long, across, high, m._shade(0.88), at(x, 0, z));
-    kit.box(long + 0.03, across + 0.03, 0.035, m._shade(1.1), at(x, 0, H * 0.4));
-    for (const y of [-0.3, 0.3]) kit.box(long + 0.045, 0.05, high + H * 0.02, DARK, at(x, y * across, z));
+  // A bin on the back; a small turret's is shallow and sits high, clear of an engine deck.
+  const { long, across, high, x, z } = binOf(m);
+  kit.box(long, across, high, m._shade(0.88), at(x, 0, z));
+  kit.box(long + 0.03, across + 0.03, 0.035, m._shade(1.1), at(x, 0, size === 1 ? z + high / 2 : H * 0.4));
+  for (const y of [-0.3, 0.3]) kit.box(long + 0.045, 0.05, high + (size === 1 ? 0.01 : H * 0.02), DARK, at(x, y * across, z));
+  if (size === 1) {                        // bolts along the feet of the side plates
+    for (const s of [1, -1]) for (let i = 0; i < 6; i++) kit.box(0.03, 0.025, 0.03, m._shade(0.78), at(-L * 0.62 + i * L * 0.24, s * (W - 0.13 * sy + Math.max(0.015, armour.turret.side * PLATE)), -H * 0.74));
   }
   kit.part('aerial');
   kit.post(0.035, 0.035, 0.06, DARK, at(-L * 0.72, -W * 0.55, H + 0.02), 6);
@@ -611,6 +666,17 @@ export function openTurret(m) {
   for (const s of [1, -1]) {                // grab rails outside, under the rim
     kit.box(2 * L * 0.5, 0.025, 0.03, DARK, at(-L * 0.12, s * (half(H - 0.08) + k.ts + 0.03), H - 0.08));
   }
+  // Outside: a hooded slit each side of the gun, bolts along the foot of the walls, a bin and the aerial at the back.
+  for (const s of [1, -1]) {
+    const face = at(front(0.02) + k.tf / Math.cos(t.front), s * (half(0) - 0.13), 0.02, 0, -t.front);
+    kit.box(0.06, 0.17, 0.12, m._shade(0.97), face.clone().multiply(at(0.02))).box(0.02, 0.12, 0.03, SOOTY, face.clone().multiply(at(0.047))).box(0.1, 0.2, 0.03, m._shade(1.2), face.clone().multiply(at(0.035, 0, 0.07)));
+    for (let i = 0; i < 7; i++) kit.box(0.03, 0.025, 0.03, m._shade(0.78), at(-L * 0.72 + i * L * 0.24, s * (half(-H * 0.76) + k.ts), -H * 0.76));
+  }
+  kit.part('cloth');
+  for (const y of [-0.42, 0.42]) kit.box(0.2, 0.035, 0.035, DARK, at(back(0) - 0.08, y * W, 0.0));
+  kit.rod(0.095, 0.095, W * 1.05, CANVAS, at(back(0.08) - 0.1, 0, 0.09, 0, 0, Math.PI / 2), 10);
+  for (const y of [-0.42, 0.42]) kit.rod(0.102, 0.102, 0.04, DARK, at(back(0.08) - 0.1, y * W, 0.09, 0, 0, Math.PI / 2), 10);
+  kit.part('aerial').box(0.09, 0.07, 0.06, DARK, at(back(H - 0.06) - 0.03, -half(H) + 0.1, H - 0.06)).post(0.012, 0.008, 2.0, DARK, at(back(H - 0.06) - 0.05, -half(H) + 0.1, H + 0.95), 4);
   m.vent = [0, 0, H, Math.min(L, W) * 0.8];
   m.top = m._mesh(kit, m.turret);
   const out = armour.turret.side * PLATE - Math.tan(t.side) * H + 0.012;
@@ -652,7 +718,7 @@ function toTurretPlate(m, face, [x, y, z]) {
   }
   if (face === 'rear') {
     const wide = open ? half(h) - 0.08 : half(h) - cut * 1.2 - 0.05;
-    if (!open && m.spec.turret.ring > 1) {            // on the bin, if it is in front of the plate there
+    if (!open) {            // on the bin, if it is in front of the plate there
       const b = binOf(m), up = b.high / 2, side = b.across / 2, y0 = clamp(y, -wide, wide);
       if (Math.abs(y0) < side + 0.08 && Math.abs(h - b.z) < up + 0.08) return [b.x - b.long / 2 - 0.023, clamp(y0, 0.1 - side, side - 0.1), clamp(h, b.z - up + 0.1, b.z + up - 0.1), 0, 0];
     }

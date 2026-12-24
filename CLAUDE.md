@@ -76,7 +76,7 @@ empty (a session older than that file), write the path out instead.
 & $env:FRONTLINES_PY -m frontlines view
 
 # Pictures of a drawn vehicle, and a check of its size, touching parts and gun angles
-# (also --close, --beside KIND, --grass, --before; docs/battle-models.md, section 1)
+# (also --close, --beside KIND, --grass, --before, and machines of the game as light-small-37; docs/battle-models.md, section 1)
 & $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop
 & $env:FRONTLINES_PY tools/battle/models/check.py sloop
 

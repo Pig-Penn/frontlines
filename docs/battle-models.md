@@ -28,6 +28,9 @@ the reasons for its looks, is in [battle-factions.md](battle-factions.md). Vehic
 & $env:FRONTLINES_PY tools/battle/showroom/serve.py OUT_DIR --headless --only faction2-tanks   # the showroom's sheets
 ```
 
+A machine of the game, built from parts, is asked for as hull-turret-gun or hull-turret-gun-tracks: `look.py OUT_DIR light-small-37 scout_car-open-20-runflat`.
+`check.py` does not know those; the tests of `test_battle_viewer.py` hold their hit marks and wrecks, and `showroom/serve.py --only wrecks` shows them lost.
+
 `OUT_DIR` is any folder outside the repository. The tools draw the files of the checkout they stand in and leave nothing running. `look.py`
 needs Chrome, Chromium or Edge, `check.py` needs Node. Look at every picture yourself: a finished run says nothing about the drawing.
 
@@ -69,6 +72,9 @@ covers as parts named as `wrecks.js` knows them (`lid`, `lamp`, `guard`, `skirt`
 | "It is ok if your drawn vehicles resemble real existing vehicles", and "you can use whatever shapes you want" (2026-12-24). | A likeness is no fault and no reason to redraw. Still no copy of one real vehicle and no real markings. Round, cast and riveted shapes are open to the first faction too. |
 | Two trials each of the first faction's two tankettes and its utility car, a low and pointed, b upright and square: b won all three times, once against the drawing session's advice. | When in doubt, upright, square and plain. |
 | Three wholly new shapes for the first faction's two trucks and prime mover (half a cab beside the engine; eight wheels and a crane; engine behind, crew face to face) lost to the old ones: "I liked the silhouettes of the 3 old ones" (2026-12-24). | Ask what they like in the present drawing before replacing it. "Redraw" may mean the same outline, better drawn: bigger tyres and road wheels, a broader nose, solid wings, no gaps under the bed. |
+
+The light tank, scout car and armoured car of the game were left to the drawing session ("You decide what to do for those 3", 2026-12-24). They kept
+their outlines and hit boxes: bolted plates, a full row of dished wheels, mudguards bent round the wheels, a broad nose with two hooded slits and a bumper as wide as the car.
 
 What has worked since, for the second faction:
 
@@ -150,6 +156,7 @@ where you left them; what is weak in it. Say what is weak even if nobody would n
 - **Tank destroyer, 1st:** from the side there is a gap between the wedge round its gun and its front plate, which the gun needs to turn and rise.
 - **Tankette, 1st, open:** its gun just clears the hood at its lowest, 8 degrees down.
 - **Utility car, 1st, with the gun:** has no windscreen, so its face looks bare.
+- **Scout car and armoured car, 1st:** from high above one sees the ground between the nose and the front mudguards, which a wheel on full lock needs.
 - **Heavy truck, 2nd:** the raised shutters hide the crew from above; 31,000 to 32,000 triangles.
 - **Truck, 2nd:** now looks the most modern of its faction.
 - **Guns that cannot point as low as `SIZES` says:** second faction: light car 4 of 5 ahead,

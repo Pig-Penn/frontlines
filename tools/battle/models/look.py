@@ -8,7 +8,8 @@
     python tools/battle/models/look.py OUT_DIR KIND... --before [COMMIT]   as committed, over what it is now
     python tools/battle/models/look.py OUT_DIR KIND --at X,Y,Z [--from YAW,PITCH] [--far M] [--turret D] [--gun D] [--steer D] [--used]
 
-KIND is a name in SIZES, or name:version for one version only. Without a version the views
+KIND is a name in SIZES, or name:version for one version only; or a machine of the game,
+hull-turret-gun or hull-turret-gun-tracks as in frontlines/data/battle.json: light-small-37. Without a version the views
 share the first and the last between them. Several of --close, --grass and so on can be given at
 once; --nine adds the nine views to them. PNG sheets go to OUT_DIR, outside the repository.
 The browser (Chrome, Chromium or Edge) is found, started without a window and closed by this tool.
@@ -37,8 +38,10 @@ ROOT = HERE.parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from frontlines.battle import parts  # noqa: E402
 from tools.battle import browser  # noqa: E402
 from tools.battle.models.check import kinds_of, viewer_at  # noqa: E402
+from tools.battle.showroom.serve import listing  # noqa: E402
 
 
 class Page(SimpleHTTPRequestHandler):
@@ -122,6 +125,17 @@ def draw(job: dict, out: Path, limit: float = 180, older: Path | None = None, ru
     return server.error
 
 
+def of_the_game(wanted: set[str]) -> dict:
+    """What a job needs to draw those of `wanted` that are designs of the game, with the first tracks and engine that fit if none are named."""
+    catalog, found = parts.load_catalog(), {}
+    for m in listing(catalog)["machines"]:
+        short = f"{m['hull']}-{m['turret']}-{m['gun']}"
+        for name in (short, f"{short}-{m['tracks']}"):
+            if name in wanted:
+                found.setdefault(name, {"name": m["label"], "spec": m["spec"]})
+    return {"machines": found, "suspension": catalog["suspension"]} if found else {}
+
+
 def numbers(count: int):
     def read(text: str) -> list[float]:
         found = [float(x) for x in text.split(",")]
@@ -135,7 +149,7 @@ def numbers(count: int):
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out", type=Path, metavar="OUT_DIR", help="where pictures go; outside the repository")
-    ap.add_argument("kinds", nargs="+", metavar="KIND", help="a name in SIZES, or name:version")
+    ap.add_argument("kinds", nargs="+", metavar="KIND", help="a name in SIZES, name:version, or a machine of the game as hull-turret-gun")
     ap.add_argument("--nine", action="store_true", help="the nine views; the default if nothing else is asked for")
     ap.add_argument("--close", action="store_true", help="twelve pictures close up")
     ap.add_argument("--beside", nargs="+", default=[], metavar="KIND", help="KIND and these in one row")
@@ -159,7 +173,8 @@ def main(argv: list[str] | None = None) -> int:
     out = args.out.resolve()
     if out.is_relative_to(ROOT):
         ap.error("OUT_DIR must be outside the repository")
-    known = kinds_of()
+    game = of_the_game({what for what in [*args.kinds, *args.beside]})
+    known = {**kinds_of(), **{name: ["standard"] for name in game.get("machines", {})}}
     for what in [*args.kinds, *args.beside]:
         kind, _, version = what.partition(":")
         if kind not in known:
@@ -195,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
                 subprocess.run([sys.executable, "-m", "frontlines", "battle", "--seed", "42", "--a", "scripted:hunter", "--b", "scripted:steady",
                                 "--rounds", "1", "--runs-dir", str(more["runs"])], cwd=ROOT, check=True, capture_output=True)
                 next(more["runs"].iterdir()).rename(more["runs"] / "grass")
-            error = draw(job, out, args.limit, **more)
+            error = draw({**job, **game}, out, args.limit, **more)
             if error:
                 print(f"{job['look']} failed: {error}", file=sys.stderr)
                 status = 1
