@@ -3,6 +3,10 @@
 A plan, written 2026-12-23. **On hold since 2026-12-23, while the owner works on the faction itself; no game code is written before they take it up again.** What is decided and what is drawn is in
 [battle-factions.md](battle-factions.md); the process is the lighter one of [coordinator.md](coordinator.md).
 
+**Out of date since the redraw of 2026-12-23 (8c4b36e), to be worked through when this is taken up again:** the medium tank now has two guns, a short 75 mm in the hull and a long 47 mm in the turret, and a crew of five.
+The engine has no gun in a hull beside one in a turret; [guns without a turret](battle-spg-plan.md) may supply part of that. So it no longer fits stage 2 as written, and its job, its numbers and the trial below are those of the
+earlier drawing. The light tank has kept its size, gun and crew nearly as tried. Its gun points 8 degrees down, 5 over the driver's post and 4 straight behind.
+
 ## 1. What the code can do today
 
 Read in the code, then tried: a copy of `battle.json` outside the repository, with parts for the light tank, medium tank and armoured car added,
@@ -10,10 +14,11 @@ and no code changed. All 520 battles ran to their end without an error.
 
 | Drawn | In today's engine |
 |---|---|
-| Light tank, medium tank, armoured car | **Work.** Two-man and three-man turrets, a turret at the rear, four wheels and a machine gun beside the gun are all there already |
+| Light tank, armoured car | **Work.** Two-man turrets, a turret at the rear, four wheels and a machine gun beside the gun are all there already |
 | Infantry in its own dress | **Works.** `Squads3D` already takes what each side wears; no battle tells it yet |
 | Tankette | Nearly: the one-man turret exists. Its open cylinders behind would be new, and can be left out |
 | Assault gun, tank destroyer | New rules: a gun with a small arc on a hull that drives |
+| Medium tank, as redrawn | New rules: a gun in the hull beside the one in the turret, each with its own gunner and target |
 | Heavy tank | New rules: a second turret with its own gunner and target |
 | Trucks, troop carrier, gun tractor | New rules: carrying and towing |
 | Gun carrier, light car with a gun | New rules: a half-track's running gear; a machine whose only weapon is a machine gun |
@@ -25,7 +30,7 @@ and no code changed. All 520 battles ran to their end without an error.
 - *Engine:* the choice of a faction; parts that belong to one; turrets and guns that fit by name, since today a turret fits every hull with a big enough ring.
 - *Viewer:* most of the work. The drawn vehicles can drive and aim, but take no hit marks, show no damage, and have no wrecks, smoke or crews that get out.
 
-**What the trial showed about the suggested numbers** (each row 30 or 40 battles against the five scripted commanders, no squads on the new side, so good to about 15 to 18 points):
+**What the trial showed about the suggested numbers** (the medium tank as first drawn, with one 75 mm gun; each row 30 or 40 battles against the five scripted commanders, no squads on the new side, so good to about 15 to 18 points):
 
 | Force | Won | Its shots a battle |
 |---|---|---|
