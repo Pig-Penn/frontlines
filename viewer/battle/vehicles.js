@@ -228,7 +228,7 @@ export const SIZES = {
     hook: [-3.17, 0.66],
   },
   bombard: {
-    name: 'Assault gun of the second faction (closed, a short heavy gun)', versions: ['standard'], faction: 2,
+    name: 'Assault gun of the second faction (closed, a short heavy gun)', versions: ['standard', 'a', 'b'], faction: 2,
     length: 6.62, width: 3.26, height: 2.67, up: 1.0, over: true,
     tracks: { length: 6.6, width: 0.54, gauge: 2.0 },
     seats: [{ who: 'driver', x: 2.0, y: 0.52, z: 0.52, inside: true }, { who: 'gunner', x: 1.1, y: 0.5, z: 0.7, inside: true }, { who: 'loader', x: 0.5, y: -0.6, z: 0.6, inside: true },

@@ -111,7 +111,8 @@ where you left them; what is weak in it; lines for `CLAUDE.md`. Say what is weak
 
 ## 7. What is weak in the present models
 
-- **Assault gun, 2nd faction:** its rear deck is the medium tank's; its lamp cannot be seen from the left.
+- **Assault gun, 2nd faction:** its rear deck is the medium tank's, and two trials of another wait for the owner's choice (versions `a` and `b`, `blockish` and `chested` in `bombard.js`); its lamp cannot be seen from the left.
+  Trial a: from the side only the silencer tells its deck from the medium tank's. Trial b: straight from behind and low, the chest hides the lower part of the doors of the house, and nothing is seen to carry its ends over the tracks.
 - **Tank destroyer, 2nd:** the rivets on its shield are faint.
 - **Heavy truck, 2nd:** the raised shutters hide the crew from above; 31,000 to 32,000 triangles.
 - **Truck, 2nd:** now looks the most modern of its faction.
