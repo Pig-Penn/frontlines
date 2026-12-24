@@ -75,6 +75,9 @@ covers as parts named as `wrecks.js` knows them (`lid`, `lamp`, `guard`, `skirt`
 
 The light tank, scout car and armoured car of the game were left to the drawing session ("You decide what to do for those 3", 2026-12-24). They kept
 their outlines and hit boxes: bolted plates, a full row of dished wheels, mudguards bent round the wheels, a broad nose with two hooded slits and a bumper as wide as the car.
+The medium and heavy tanks followed the same day ("Now do the medium and heavy tanks too if safe"), again with their outlines and hit boxes. The medium is bolted and runs on
+four sprung pairs of wheels; the heavy is welded, with interlocked plates, a slit between two thick bars and a broad block round its gun. Their wheels are in `GEARS` (`tanks.js`);
+`STYLES` stays as it is for the tank destroyer, the assault gun and others that borrow from it.
 
 What has worked since, for the second faction:
 
