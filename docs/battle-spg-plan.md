@@ -1,7 +1,7 @@
 # Battle mode: guns without a turret
 
 A plan for the first faction's tank destroyer and assault gun, written 2026-12-23. The coordinator's pick while the owner works on the second faction.
-**The rules and parts of both are built, on a branch, and measured (section 6). No commander uses them:** as drawn, neither beats what it would replace. Both are finished drawings (`destroyer.js`, `assault.js`); what they are is in [battle-factions.md](battle-factions.md).
+**The rules and parts of both are built, on a branch, and measured (section 6). The destroyer has a loader since the owner's decision of 2026-12-24. No commander uses them yet.** Both are finished drawings (`destroyer.js`, `assault.js`); what they are is in [battle-factions.md](battle-factions.md).
 
 ## 1. What a trial showed
 
@@ -68,12 +68,12 @@ The handover of `destroyer.js` and `assault.js`: their shapes stay as they are f
 ### Built
 
 - **Parts:** the hulls `tank_destroyer` and `assault_gun`, the turrets `open_casemate` and `closed_casemate`, and the gun `105s`. Lists in the catalog say what belongs
-  together ([battle-contracts.md](battle-contracts.md) 3.2). The drawings show no machine gun on either, so they have none and fight squads with HE alone.
+  together ([battle-contracts.md](battle-contracts.md) 3.2). The destroyer has four men: the driver in the hull, and gunner, commander and loader in the casemate. The drawing still shows three. The drawings show no machine gun on either, so they have none and fight squads with HE alone.
 - **Aiming** (7.4), and the two exceptions for a casemate that is hit (6.2).
 - **Old battles:** all 108 of `fixed.py` are byte-identical, after the engine and again after the review's fixes.
 - **`tools/battle/casemates.py`** plays the measurements below. The orders for destroyers live there, because `ambusher` stays as it was.
 
-### The tank destroyer: as drawn it does not do its job
+### The tank destroyer: with a loader it does its job, without one it is level with the guns at best
 
 `ambusher` against the other four, both sides, the same 30 battlefields (seeds 20001 to 20030): 240 battles each. A force may have only 4 designs and 8 units, so
 destroyers and fixed guns cannot stand side by side without giving up a kind of squad. So two destroyers with the long 75 mm and a third rifle squad took the place of the three guns.
@@ -81,20 +81,29 @@ destroyers and fixed guns cannot stand side by side without giving up a kind of 
 | Force | Won | Enemy points put out for each point spent on the guns or destroyers | Of these lost |
 |---|---|---|---|
 | Three fixed guns, as today | 43% +- 6 | 0.77 +- 0.10 | 0.65 of 3 |
-| Two destroyers that move on after they have fired | 35% +- 6 | 0.64 +- 0.09 | 1.22 of 2 |
-| Two destroyers that stay where they are | 40% +- 6 | 0.83 +- 0.10 | 1.11 of 2 |
-| Two that move on, with a loader (not as drawn) | 40% +- 6 | 0.87 +- 0.11 | 1.10 of 2 |
+| Two destroyers without a loader that move on after they have fired | 35% +- 6 | 0.64 +- 0.09 | 1.22 of 2 |
+| Two without a loader that stay where they are | 40% +- 6 | 0.83 +- 0.10 | 1.11 of 2 |
+| Two that move on, with a loader | 40% +- 6 | 0.87 +- 0.11 | 1.10 of 2 |
 
 - **Moving on costs more than it gives.** Compared battle by battle, those that stay put out 0.19 +- 0.10 more. Loading takes 12 seconds without a loader, and the move takes shots away (4.4 a battle against 5.5).
-- **Against today's guns** the moving ones are at the edge of the margin: 8 +- 8 points fewer battles won and 0.13 +- 0.13 less put out. No force and no order that was tried made `ambusher` better than it is.
-- **A loader makes up for the move:** 0.23 +- 0.11 more than without one. Then they are as good as the guns, not better, and `ambusher` still wins no more (-3 +- 8).
+- **Against today's guns** the moving ones without a loader were at the edge of the margin: 8 +- 8 points fewer battles won and 0.13 +- 0.13 less put out. On fresh battlefields (below) they were level.
+- **A loader makes up for the move:** 0.23 +- 0.11 more than without one. On these battlefields that made them as good as the guns, and `ambusher` won no more than today (-3 +- 8).
 - **8 degrees down instead of 6 changes nothing** (-0.02 +- 0.04; 120 battles).
-- Also tried, and worse than today's guns: three destroyers with the 50 mm, for the same points as the guns. They won 15 +- 11 points less and put out about half as much. With these three, lying nearer to the hill, or
-  staying behind when the last tank is lost, made no difference. (Those two were played before the review's fixes, and are not in the tool.)
+- Also tried without a loader, and worse than today's guns: three destroyers with the 50 mm, for the same points as the guns. They won 15 +- 11 points less and put out about half as much. With these three, lying nearer to the hill, or
+  staying behind when the last tank is lost, made no difference. (Those two were played before the review's fixes.) The tool no longer has the arms with the 50 mm, with 8 degrees, or without a loader and standing still.
 
-Two rounds of tuning were used. By the rule in section 2, `ambusher` was therefore not changed.
+The coordinator then played 15 fresh battlefields (seeds 20101 to 20115), 120 battles each, with the moving destroyers:
 
-### The assault gun: as good as a medium tank at its job, not better
+| Force | Won | Against today's guns | Put out for each point, against today's guns |
+|---|---|---|---|
+| Three fixed guns, as today | 32% +- 8 | | |
+| Two destroyers without a loader | 35% +- 8 | +3 +- 10 | -0.05 +- 0.16 |
+| Two destroyers with a loader | 42% +- 9 | +10 +- 11 | +0.23 +- 0.20 |
+
+So with a loader they put out at least as much as the guns on both sets of battlefields, and more on the fresh ones. Whether `ambusher` also wins more is not settled: -3 +- 8 and +10 +- 11.
+Two rounds of tuning were used, and `ambusher` stays as it was for now.
+
+### The assault gun: with a thick front at least as good as a medium tank at its job
 
 Three machines behind four rifle squads attack three fixed guns, four rifle squads and a rocket squad that stay where they are; 120 battles each (seeds 20001 to 20060).
 
@@ -105,8 +114,11 @@ Three machines behind four rifle squads attack three fixed guns, four rifle squa
 | Medium tank, short 75 mm | 213 | 67% +- 8 | 1.95 | 1.29 | 1.31 |
 | Assault gun, 80 mm front | 211 | 61% +- 9 | 1.73 | 1.05 | 1.58 |
 
-- With the thick front it equals the medium tank: the whole side beat 0.09 +- 0.15 more guns and 0.17 +- 0.34 fewer squads, and won 6 +- 9 points more often. It lost 0.35 +- 0.21 fewer machines. The goal, more than a medium tank, is not reached.
-- With the 80 mm front it is weaker than a tank of the same price: 0.23 +- 0.19 fewer guns.
+- With the thick front it equals the medium tank: the whole side beat 0.09 +- 0.15 more guns and 0.17 +- 0.34 fewer squads, and won 6 +- 9 points more often. It lost 0.35 +- 0.21 fewer machines.
+- On 60 fresh battlefields (the coordinator, seeds 20101 to 20160) it was somewhat better than that: it won 81% +- 7 against the medium tank's 70% +- 8, which is 11 +- 9 points more. The whole side beat 0.22 +- 0.18 more
+  guns and 0.10 +- 0.35 more squads, and 0.98 machines were lost against 1.30. So it is better against guns there, and no different against squads.
+- With the 80 mm front it is weaker than a tank of the same price: 0.23 +- 0.19 fewer guns. On the fresh battlefields it won 60% +- 9.
+- The 120 mm front is a commander's choice of plates, not a rule.
 - Against squads the tank's machine gun does what the 105 mm does. Two light tanks from two sides usually beat a lone assault gun.
 
 ### What a fresh review found
@@ -128,11 +140,13 @@ A battle with both was watched in it. Nothing breaks, and both are drawn as tank
 - `wrecks.js`: a blown-up wreck shows an open turret ring.
 - The 105 mm's muzzle is about half a metre further forward in the engine than in the drawing; the gun's `length` can be set when the drawing is final.
 
-### For the owner to decide
+### What the owner decided (2026-12-24)
 
-| Question | Advice |
+| Question | Decision |
 |---|---|
-| Give the destroyer a loader, a fourth man? | Yes, if it is to be in the game. It is the one change that helped, and the drawing needs one more man |
-| Let the gun point 8 degrees down? | No need; it changed nothing |
-| Bring the parts into `main` now? | Not yet. AI commanders would be offered two vehicles that are no better than what they have, and the viewer would draw them wrongly. Merge together with the two drawings |
-| The assault gun | Keep it, with a thick front, as another way to do a medium tank's job. A machine gun on its roof is the first thing to try if it should be better against squads |
+| A loader, a fourth man, for the destroyer? | Yes, if it makes sense and does not break the balance. The fresh battlefields show that it does not, so it is in the parts, at the same price |
+| A thick front for the assault gun? | It is drawn with one, if that does not break the balance. It does not. Commanders still choose the plates |
+| A machine gun for the assault gun? | No |
+| When do the parts go into `main`? | When both drawings are done, not before |
+
+8 degrees down for the destroyer's gun was not taken up: it changed nothing.

@@ -419,7 +419,7 @@ def test_without_infantry_every_word_is_what_it_was():
             view = sim.view_of(world, side, last)
             words += [briefing.orders_text(view), json.dumps(ask(view))]
     assert not any("squad" in text or "infantry" in text.lower() for text in words)
-    assert hashlib.sha256("\0".join(words).encode()).hexdigest() == "6a4cbd703394ee37be1990a9966aacdd4ec8b80869161c5a56e473b94711cff7"
+    assert hashlib.sha256("\0".join(words).encode()).hexdigest() == "c55e312e75fab094fb616f5ab434299dc964d25e5b2259420bb72c5e5680b85f"
 
 
 def test_the_rules_tell_of_every_kind_of_squad():

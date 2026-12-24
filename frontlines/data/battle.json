@@ -177,13 +177,14 @@
       }
     },
     "open_casemate": {
-      "name": "Open casemate (2 men, no roof)", "ring": 0, "max_calibre": 75, "mass": 300, "cost": 6, "mg": false,
+      "name": "Open casemate (3 men, no roof)", "ring": 0, "max_calibre": 75, "mass": 300, "cost": 6, "mg": false,
       "length": 2.7, "width": 2.6, "height": 0.69, "x": -0.75, "traverse": 0.2, "elevate": 0.25,
       "elevation": [-6, 14], "arc": 12, "open": true, "eye": 0.95,
       "slope": {"front": 20, "side": 15, "rear": 10},
       "inside": {
         "gunner": [0.29, 0.43, -1.0, 0.2, 0.2, 1.8],
         "commander": [-0.33, -0.32, -1.0, 0.2, 0.2, 1.8],
+        "loader": [-0.8, 0.35, -1.0, 0.2, 0.2, 1.8],
         "breech": [0.6, 0.0, 0.0, 0.3, 0.12, 0.35]
       }
     },

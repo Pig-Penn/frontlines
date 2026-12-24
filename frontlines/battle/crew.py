@@ -437,7 +437,7 @@ class _Crew:
 
     def stops_for(self, uid: str) -> bool:
         """Whether a crew without a machine gun takes a squad: on its way somewhere else only with HE in
-        the gun, because it does not wait there for long enough to load it."""
+        the gun, because the pause there is too short to load it, lay and fire."""
         m = self.m
         return m.loaded == "he" or m.order["action"] == "hold" or m.order.get("target") == uid or m.mind.get("nav", {}).get("done", False)
 

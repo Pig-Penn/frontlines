@@ -53,7 +53,7 @@ def test_both_can_be_built():
         assert not bad and spec.casemate and not spec.mg and not spec.fixed
         assert "ring" not in spec.parts and spec.hull_id in CATALOG["sight"]["size"]
     destroyer, assault = (make_spec(CATALOG, design)[0] for design in BOTH)
-    assert "loader" not in destroyer.seats and "loader" in assault.seats
+    assert set(destroyer.seats) == set(assault.seats) == {"driver", "gunner", "commander", "loader"}
     assert destroyer.usual == "ap" and assault.usual == "he" and assault.ammo["he"] > assault.ammo["ap"]
     tank, gun = make_spec(CATALOG, TANK)[0], make_spec(CATALOG, GUN)[0]
     assert (tank.casemate, tank.mg, tank.usual) == (False, True, "ap") and (gun.casemate, gun.mg) == (False, False)
@@ -100,6 +100,7 @@ def test_a_model_is_told_what_they_cannot_do():
     from frontlines.battle.arena import generate_arena
     text = briefing.build_rules(CATALOG, generate_arena(3))
     line = next(line for line in text.splitlines() if line.startswith("- assault_gun"))
+    assert "- open_casemate (cost 6, 3 men): guns" in text
     assert "at most 10 degrees" in line and "no machine gun" in line and "closed_casemate" in line
     assert "fixed guns, tank destroyers and assault guns have none" in text
     assert "Only for the tank_destroyer. No roof" in text and "Only for the mount\n" in text
@@ -205,7 +206,7 @@ def test_it_does_not_show_its_side_to_a_danger_for_men_it_cannot_hit():
 
 
 def test_it_does_not_stop_on_its_way_to_load_for_men():
-    """The pause would be over before a destroyer has its HE in the gun; the assault gun has it there."""
+    """The pause is too short for a destroyer to load HE and fire it; the assault gun has it in the gun."""
     for design, stops in ((DESTROYER, False), (ASSAULT, True)):
         world = make_mixed([(design, 300, 500, 0.0)], [(MEN, 420, 600, math.pi)])
         order(world, "a1", "attack", to=[800.0, 500.0])
@@ -262,14 +263,12 @@ def test_the_hull_brings_it_round_but_not_up_or_down():
                 assert hand.reaches(spot, [0.0, 0.0, 0.0], "ap") == (there and (aside or degrees == 5)), (order_, degrees, up)
 
 
-def test_it_reloads_half_as_fast_without_a_loader():
-    times = {}
-    for design in BOTH:
-        world = make_world([(design, 500, 500, 0.0)], [(TANK, 700, 500, 0.0)])
-        order(world, "a1", "hold")
-        shots = [e["t"] for e in said(run(world, 40), "shot", unit="a1")]
-        times[design["name"]] = shots[1] - shots[0]
-    assert 11.9 < times["Destroyer"] < 13 and 7.9 < times["Assault"] < 9
+@pytest.mark.parametrize("design, least", [(DESTROYER, 6), (ASSAULT, 8)], ids=lambda v: v["name"] if isinstance(v, dict) else "")
+def test_the_loader_gives_it_the_full_rate_of_fire(design, least):
+    world = make_world([(design, 500, 500, 0.0)], [(TANK, 700, 500, 0.0)])
+    order(world, "a1", "hold")
+    shots = [e["t"] for e in said(run(world, 40), "shot", unit="a1")]
+    assert least - 0.1 < shots[1] - shots[0] < least + 1    # without a loader it would be twice as long
 
 
 # -- damage --------------------------------------------------------------------------

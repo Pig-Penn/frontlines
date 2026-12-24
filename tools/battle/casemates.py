@@ -1,6 +1,6 @@
 """Whether guns without a turret do their job (docs/battle-spg-plan.md).
 
-    python tools/battle/casemates.py play OUT.jsonl --seeds 20001-20015 [--arms now,two75,...]
+    python tools/battle/casemates.py play OUT.jsonl --seeds 20001-20015 [--arms now,two75_loader,...]
     python tools/battle/casemates.py attack OUT.jsonl --seeds 20001-20060 [--arms tank,assault,...]
     python tools/battle/casemates.py table OUT.jsonl
 
@@ -39,26 +39,16 @@ from frontlines.storage import read_json  # noqa: E402
 DATA = parts.DATA
 GUN, STRIKER, *MEN = DESIGNS["ambusher"]
 THIN = _plates((25, 12, 10), (25, 12, 10))
-
-
-def destroyer(gun: str, engine: str) -> dict:
-    return _tank("Lurker", "tank_destroyer", engine, "standard", "open_casemate", gun, THIN)
-
-
-SHORT, LONG = destroyer("50", "e200"), destroyer("75l", "e200")
+LURKER = _tank("Lurker", "tank_destroyer", "e200", "standard", "open_casemate", "75l", THIN)
 ARMS = {                    # designs, guns, destroyers, strikers, more rifles, whether the destroyers move
     "now": ((GUN, STRIKER), 3, 0, 2, 0, True),
-    "three50": ((SHORT, STRIKER), 0, 3, 2, 0, True),
-    "three50_still": ((SHORT, STRIKER), 0, 3, 2, 0, False),
-    "two75": ((LONG, STRIKER), 0, 2, 2, 1, True),
-    "two75_still": ((LONG, STRIKER), 0, 2, 2, 1, False),
-    "two75_low": ((LONG, STRIKER), 0, 2, 2, 1, True),
-    "two75_loader": ((LONG, STRIKER), 0, 2, 2, 1, True),
+    "two75_loader": ((LURKER, STRIKER), 0, 2, 2, 1, True),
+    "two75_loader_still": ((LURKER, STRIKER), 0, 2, 2, 1, False),
+    "two75": ((LURKER, STRIKER), 0, 2, 2, 1, True),
 }
 LAIRS = 8                   # places among which destroyers move about
-CHANGES = {                 # what differs in the catalog: the casemate as it is not drawn
-    "two75_low": lambda casemate: casemate.update(elevation=[-8, 14]),
-    "two75_loader": lambda casemate: casemate["inside"].update(loader=[-0.8, 0.35, -1.0, 0.2, 0.2, 1.8]),
+CHANGES = {                 # what differs in the catalog: this one has no loader, as the destroyer was at first
+    "two75": lambda casemate: casemate["inside"].pop("loader"),
 }
 HUNTER = DESIGNS["hunter"][0]
 ASSAULT = _tank("Assault", "assault_gun", "e300", "standard", "closed_casemate", "105s", _plates((80, 30, 20), (80, 30, 20)))

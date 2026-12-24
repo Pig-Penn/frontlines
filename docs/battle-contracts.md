@@ -111,6 +111,7 @@ assume 30 or 16.
   turret's `arc` to each side. It takes front, side and rear armour like a turret. There are two: the
   `tank_destroyer` hull with the `open_casemate`, which takes any gun up to 75 mm, and the
   `assault_gun` hull with the `closed_casemate`, which takes only the 105 mm short gun `105s`.
+  Gunner, commander and loader stand in the casemate, the driver sits in the hull.
 - A turret with `"mg": false` has no machine gun beside its gun (`Spec.mg`). Neither casemate
   has one, as they are drawn; a `mount` never has.
 - Armour is a whole number of mm, from the catalog's `armour.min` to
