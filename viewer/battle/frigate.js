@@ -151,7 +151,7 @@ function apse(kit, c, line) {
 }
 
 /** The engine's deck, and the pipe that lies round it. */
-function tail(kit, c, line, W, size) {
+function tail(kit, c, line) {
   const { deck: D, wide: O, slope: [[ax, az], [bx, bz]], tail: T } = HULL, long = Math.hypot(bx - ax, bz - az), n = [(bz - az) / long, 0, (ax - bx) / long], fall = Math.atan2(az - bz, ax - bx);
   kit.add(prism([[-2.9, 1.06], [T, 1.0], [-1.0, 1.0], [-1.0, D], [ax, az], [bx, bz]], -O, O), c(0.98));
   const down = (u, y, lift = 0) => [ax + (bx - ax) * u + n[0] * lift, y, az + (bz - az) * u + n[2] * lift], lie = (u, y, lift) => at(...down(u, y, lift), 0, -fall);
@@ -177,22 +177,25 @@ function tail(kit, c, line, W, size) {
     kit.post(0.04, 0.04, 0.1, RUST, at(x, s * 0.22, D + 0.04), 10).post(0.075, 0.075, 0.02, DARK, at(x, s * 0.22, D + 0.01), 12);
   }
   kit.rod(0.078, 0.078, 0.66, RUST, at(x, 0, h, 0, 0, Math.PI / 2), 16); for (const s of [-1, 0, 1]) kit.rod(0.088, 0.088, 0.035, DARK, at(x, s * 0.29, h, 0, 0, Math.PI / 2), 16);
+}
 
-  // Under the tail the axle of the toothed wheels, in three bearings, and the hook.
+/** Under the tail the axle of the toothed wheels, in three bearings, and the hook. */
+function axle(kit, c, W, size) {
+  const T = HULL.tail;
   kit.rod(0.05, 0.05, 2 * W - 0.02, STEEL, at(REAR[0], 0, REAR[1], 0, 0, Math.PI / 2), 10);
   for (const [q, w] of [[-0.68, 0.18], [0, 0.24], [0.68, 0.18]]) kit.rod(0.115, 0.115, w, c(0.95), at(REAR[0], q, REAR[1], 0, 0, Math.PI / 2), 16).rod(0.124, 0.124, 0.03, c(1.15), at(REAR[0], q, REAR[1], 0, 0, Math.PI / 2), 16).box(0.44, w * 0.7, 0.14, c(0.9), at(REAR[0] + 0.24, q, REAR[1]));
   laid(kit, [[T, -0.55, 0.62], [T, 0.55, 0.62], [T, 0.55, 0.76], [T, -0.55, 0.76]], 0.02, c(1.05), [-1, 0, 0], 0.16, 0.024);
   const [hx, hz] = size.hook; kit.box(T - hx - 0.06, 0.12, 0.09, c(0.75), at((T + hx + 0.1) / 2, 0, hz)); hook(kit, hx + 0.1, 0, hz, -1, c(0.7));
 }
 
-/** All below the platform, with the nose and the engine's deck: the assault gun has the same. */
-export function chassis(m, kit, c, line, bar = { y: -0.53, wide: 0.76 }) {
+/** All below the platform, with the nose and the engine's deck. The assault gun has the same with a `deck` of its own. */
+export function chassis(m, kit, c, line, bar = { y: -0.53, wide: 0.76 }, deck = tail) {
   const { size } = m, W = size.tracks.gauge / 2;
   loopTracks(m, ROUND, { out: W + size.tracks.width / 2 + 0.02, width: size.tracks.width, drive: 3, pitch: 0.21, deep: 0.8 });
   for (const s of [1, -1]) flank(kit, c, s, W);
   const { low, tail: T } = HULL;
   kit.add(prism([[T, low + 0.18], [T + 0.24, low], [NOSE.x, low], [NOSE.x, 1.2], [PLATFORM.front - 0.05, 1.5], [T, 1.5]], -W + 0.004, W - 0.004), c(0.92));
-  nose(kit, c, line, W, bar); tail(kit, c, line, W, size);
+  nose(kit, c, line, W, bar); deck(kit, c, line); axle(kit, c, W, size);
 }
 
 /** What turns in the arch for a gun: an upright shield of radius S from z `base` to `up`, round above. */

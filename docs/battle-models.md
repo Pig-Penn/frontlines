@@ -13,6 +13,7 @@ is not yours to edit: report the lines it needs.
 & $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop                    # nine views, 5 seconds
 & $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop --close            # twelve close-ups, where faults show
 & $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop --beside culverin  # in one row, from six sides
+& $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop --beside culverin --view behind   # from one side only, larger: front, ahead, rear, behind, side, above
 & $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop frigate --grass    # as in a battle, 60 m away
 & $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop --before           # as last committed, over what it is now
 & $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop --at 1,0,1.5 --from 40,25 --from 180,30 --far 4   # one spot, twice
@@ -40,7 +41,8 @@ The owner sends pictures for one vehicle or a group, as inspiration, never to be
 8. **Write down what is weak in it, and read section 3 again.** What stands on both lists is mended now, not reported.
 
 **An open choice** goes to the owner as trials drawn side by side, which has worked better than a question in words. Give the vehicle passing versions in `SIZES`
-(`versions: ['a', 'b']`), read `m.version` in its body, and draw `KIND:a --beside KIND:b`. The losers are deleted before the commit.
+(`versions: ['a', 'b']`), read `m.version` in its body, and draw `KIND:a --beside KIND:b`. The look it has now stays the first version, so that nothing else changes. Trials may be committed on your branch
+while the owner chooses; the losers, their rows in `accepted.json` and their names in `versions` go before the merge into `main`.
 
 **An approved drawing** changes shape only when the owner asks. The first faction's tank destroyer (`destroyer.js`) and assault gun (`assault.js`) are **open**: the owner wants
 both to look better, but nobody redraws them until asked. Rules are being built on their sizes ([battle-spg-plan.md](battle-spg-plan.md)), so tell that session of any change to them.
@@ -54,6 +56,7 @@ both to look better, but nobody redraws them until asked. Rules are being built 
 | "Is the light tank's turret too centered?" It was 10 cm ahead of the middle; of two trials the forward one won. | Turrets sit clearly off the middle. |
 | "would u widen the tank", of the heavy tank beside the first faction's. Hull, tracks and turret grew wider, not longer. | A heavy vehicle must look heavy from the front too. |
 | Three trials of the tankette: the ribbed nose with two cylinders across the tail won, a round engine lost. | One or two odd big shapes make a vehicle. Many small ones make noise. |
+| Three tails for the assault gun: the plain upright block with two doors won over a wide chest across the tracks and over the medium tank's sloped deck with its pipe. | A sister may have a tail of her own; a plain, solid one will do. |
 
 What has worked since, for the second faction:
 
@@ -66,12 +69,30 @@ What has worked since, for the second faction:
 A body is `function name(m, kit, panes)`. x is forward, y left, z up, the ground at 0, all in metres. `culverin.js` is a good one to read: it borrows her hull from `sloop.js`.
 Shared parts are in `shapes.js` (solids), `coachwork.js` (plates, pipes, cloth, seats, lamps), `riveted.js` (the second faction's) and `frigate.js` (arches, rails).
 
+
+What they take. `p` is a point `[x, y, z]`, `out` the direction `[x, y, z]` a face looks in, `s` a side, 1 left or -1 right, `line` the paint of rivets, mostly `m._shade(1.3)`; the last values may be left out:
+
+| Call | What it draws |
+|---|---|
+| `kit.box(long, wide, high, color, place)`, `kit.rod(r0, r1, long, color, place, sides)`, `kit.post(r0, r1, high, color, place, sides)` | A solid with its **middle** at `place`, which is an `at(...)` |
+| `loft([ring, ring, ...])` | A closed solid through rings of points `p`, all with the same number; goes into `kit.add(solid, color)` |
+| `prism([[x, z], ...], y0, y1)` | An outline seen from the right side (x to the right), anticlockwise and convex, made thick from y0 to y1; into `kit.add` |
+| `along(x0, [[y, z], ...], x1, [[y, z], ...])` | A solid between two cross-sections, anticlockwise with y to the right; into `kit.add` |
+| `slab(kit, [p, p, p, ...], thick, color, out)` | A flat plate between corners in turn, growing by `thick` along `out` |
+| `laid(kit, [p, p, p, ...], thick, color, out, step, r)` | The same with a dark seam and rivets all round: the faction's plate |
+| `rivets(kit, [p, p, ...], out, color, step, r)`, `rivet(kit, p, out, color, r)` | Rivets along a line, none on its last point; one rivet |
+| `rivetRing(kit, x, y, z, r, count, color, from, to)` | Rivets round an upright drum, angles in radians, 0 ahead |
+| `pipe(kit, [p, p, ...], r, color, sides)` | A round bar through points |
+| `rail(kit, p, p, out, r)` | A handle or rung from one point to another; here `out` is how far it stands off, in metres: `[-0.05, 0, 0]` |
+| `slit(kit, place, color, dark, wide)` | A block with a slot, facing along the x of `place` |
+| `roundDoor(kit, p, s, r, color, dark)` | A round hatch in an upright side |
+
 - **Paint** is `m._shade(k)`, a shade of the side's colour. Names such as `DARK`, `STEEL` and `RUST` are for what is not painted, never for armour.
 - `rod(r0, r1)` lies along x, r0 **behind**; `post(r0, r1)` stands, r0 **below**. `loft` takes rings lowest first, anticlockwise from above; the wrong way round, faces vanish.
 - `at(x, y, z, roll, pitch, turn)` places a solid, angles in radians: roll lifts its left side, pitch lowers its nose, turn goes to the left. They are done in the order turn, pitch, roll,
   about the vehicle's axes. To tilt a part that is already turned: `at(x, y, z, 0, 0, turn).multiply(at(0, 0, 0, 0, pitch))`.
-- **Where things are**: the constants at the top of a body's file are its measurements, and a relative's are found there too. The medium tank's hull with its rear deck is
-  `chassis` in `frigate.js`; the light tank's sides and nose are `flank` and `fore` in `sloop.js`; the half-tracks' are in `halftrack.js`. If a function draws both what is shared and what is not, split it first and check that nothing changed.
+- **Where things are**: the constants at the top of a body's file are its measurements, and a relative's are found there too. The medium tank's hull is
+  `chassis` in `frigate.js`, with her rear deck, `tail`, unless it is given another `deck`; the light tank's sides and nose are `flank` and `fore` in `sloop.js`; the half-tracks' are in `halftrack.js`. If a function draws both what is shared and what is not, split it first and check that nothing changed.
 - **Outlines come in two kinds**, `[x, z]` or `[y, z]` for solids and `[x, y]` for lines on a deck. A third number slips in without an error: straps once hung to the ground through the tracks.
 - **Glass** goes into `panes`. `kit.cloth` marks cloth, `kit.handled` what hands and boots rub, `kit.part('aerial')` what bends.
 - **What turns** goes into a `Kit` of its own, added with `m._mesh(kit, m.turret, TURRET)` or `m.gun`; its zero is the point it turns about.
@@ -97,7 +118,8 @@ A **new vehicle** is named in these places:
   - *Harmless*: a man on his seat, boots a little in the floor, hands on a wheel, a mount's foot in its housing, a turret's ring in the deck. Accept with `--record`.
   - *A fault*: anything that moves and meets something outside it; a load through a wall; a head through a roof. Mend it.
   - *Loose*: a part that nothing holds within 1.5 cm. Those accepted are gaps nobody sees, or seats and dashboards hidden by the body. A new one is a fault.
-  - It cannot see a solid wholly inside another, or a hole. The close-ups show those.
+  - It cannot see a solid wholly inside another, or a hole, nor two fixed parts of the body that run into each other, such as a pipe through a box. The close-ups show those.
+  - A touch is known by the names of the functions that drew it. Split or rename one and old touches come back as new, also in its relatives: if place and size are the same, `--record` them.
 - **Clear angles**: how far down the gun can point before its line meets its own vehicle, in each direction. Compare with `down` in `SIZES`: change the drawing, or tell the gap in your report.
 - **Against HEAD**: the vehicles that are drawn differently from the last commit. Only those you meant may be there; otherwise a shared part changed a relative.
 
@@ -111,7 +133,7 @@ where you left them; what is weak in it; lines for `CLAUDE.md`. Say what is weak
 
 ## 7. What is weak in the present models
 
-- **Assault gun, 2nd faction:** its rear deck is the medium tank's; its lamp cannot be seen from the left.
+- **Assault gun, 2nd faction:** its lamp cannot be seen from the left; from the side little but the silencer tells its engine deck from the medium tank's.
 - **Tank destroyer, 2nd:** the rivets on its shield are faint.
 - **Heavy truck, 2nd:** the raised shutters hide the crew from above; 31,000 to 32,000 triangles.
 - **Truck, 2nd:** now looks the most modern of its faction.

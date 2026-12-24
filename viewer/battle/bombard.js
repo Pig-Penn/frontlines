@@ -1,11 +1,12 @@
 // The assault gun of the second faction (vehicles.js), the medium tank's (frigate.js) sister on the same
 // tracks: in place of the turret an eight-sided house in steps, with a sloped edge to its roof, and in
-// front of it, beside the driver's post, a very short and very thick gun in a tall round-topped hood.
+// front of it, beside the driver's post, a very short and very thick gun in a tall round-topped hood;
+// behind it the engine in a tall block with two doors in its back.
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft } from './shapes.js';
 import { DARK, STEEL, WOOD } from './tanks.js';
-import { GLASS, SOOTY, along, pipe, slab } from './coachwork.js';
+import { GLASS, RUST, SOOTY, along, pipe, slab } from './coachwork.js';
 import { SIDE, arch, between, chassis, faces, post, rail, sheets, shelf, shield } from './frigate.js';
 import { laid, rivet, rivetRing, rivets, roundDoor, slit } from './riveted.js';
 import { GUN, TURRET } from './weather.js';
@@ -43,7 +44,7 @@ function house(kit, c, line, W) {
     for (const z of [1.93, 2.22]) kit.box(0.05, 0.1, 0.05, c(0.72), at(rear + IN - 0.03, s * 0.42, z));
     rail(kit, [rear + IN - 0.03, s * 0.07, 2.0], [rear + IN - 0.03, s * 0.07, 2.16], [-0.05, 0, 0], 0.012);
   }
-  for (const z of [1.72, 1.94, 2.17]) rail(kit, [rear + (z > step ? IN : 0), -0.8, z], [rear + (z > step ? IN : 0), -0.55, z], [-0.07, 0, 0]);
+  for (const z of [1.94, 2.17]) rail(kit, [rear + IN, -0.8, z], [rear + IN, -0.55, z], [-0.07, 0, 0]);
 }
 
 /** The hood of the gun: round above, open in front in an arch in which the shield turns, dying away over the roof. */
@@ -73,19 +74,57 @@ function roofed(kit, c, line, chief) {
   kit.post(0.055, 0.055, 0.06, DARK, at(0.35, 0.05, Z + 0.02), 10).post(0.13, 0.06, 0.055, c(1.05), at(0.35, 0.05, Z + 0.065), 16);
 }
 
+/** Spare links of the track, one on the other, strapped down at [x, y] on a deck of height D. */
+function links(kit, x, y, D) {
+  for (let i = 0; i < 4; i++) kit.box(0.17, 0.46, 0.05, STEEL, at(x + i * 0.012, y, D + 0.03 + i * 0.055)).box(0.05, 0.46, 0.03, DARK, at(x + i * 0.012, y, D + 0.065 + i * 0.055));
+  kit.box(0.24, 0.04, 0.24, DARK, at(x + 0.02, y, D + 0.12));
+}
+/** A round lid on such a deck. */
+function filler(kit, c, line, x, y, D) {
+  kit.post(0.22, 0.22, 0.02, c(0.7), at(x, y, D + 0.005), 20).post(0.2, 0.195, 0.035, c(1.12), at(x, y, D + 0.02), 20); rivetRing(kit, x, y, D + 0.02, 0.2, 10, line);
+}
+
+/** Her own tail, where the medium tank has a low deck and a sloped plate: the engine in a tall upright block with cut corners, like the house, two heavy doors in its back under one long slot; one fat silencer along its left edge. */
+function block(kit, c, line) {
+  const O = 0.92, X = -2.98, D = 1.785, edge = 1.68;
+  const plan = (d, z) => [[X + d, -0.68 + d * 0.4], [-2.74 + d * 0.4, -O + d], [-1.02, -O + d], [-1.02, O - d], [-2.74 + d * 0.4, O - d], [X + d, 0.68 - d * 0.4]].map(([x, y]) => [x, y, z]);
+  kit.add(loft([plan(0, 1.04), plan(0, edge), plan(0.09, D - 0.01), plan(0.1, D)]), c(0.98));
+  // Its back: a slot for the air in a block right across, and below it a door in two leaves on long straps.
+  kit.box(0.09, 1.26, 0.17, c(1.1), at(X - 0.035, 0, 1.575)).box(0.012, 1.02, 0.075, SOOTY, at(X - 0.082, 0, 1.565)).box(0.15, 1.3, 0.03, c(1.18), at(X - 0.06, 0, 1.672));
+  for (const s of [1, -1]) {
+    rivets(kit, [[X - 0.08, s * 0.575, 1.52], [X - 0.08, s * 0.575, 1.68]], [-1, 0, 0], line, 0.1, 0.026);
+    laid(kit, [[X, s * 0.02, 1.09], [X, s * 0.6, 1.09], [X, s * 0.6, 1.46], [X, s * 0.02, 1.46]], 0.035, c(1.05), [-1, 0, 0], 0.14, 0.026);
+    for (const z of [1.17, 1.38]) { kit.box(0.025, 0.42, 0.06, c(0.72), at(X - 0.045, s * 0.42, z)).post(0.03, 0.03, 0.09, DARK, at(X - 0.04, s * 0.625, z), 8); for (const y of [0.27, 0.42, 0.55]) rivet(kit, [X - 0.057, s * y, z], [-1, 0, 0], line, 0.022); }
+    rail(kit, [X - 0.035, s * 0.1, 1.2], [X - 0.035, s * 0.1, 1.35], [-0.055, 0, 0], 0.014);
+  }
+  for (const s of [1, -1]) {
+    laid(kit, [[-2.66, s * O, 1.44], [-1.36, s * O, 1.46], [-1.36, s * O, edge - 0.03], [-2.66, s * O, edge - 0.03]], 0.018, c(1.05), [0, s, 0], 0.16, 0.024);
+    const n = [-0.24, s * 0.24, 0], on = (u, z) => [X + 0.24 * u, s * (0.68 + 0.24 * u), z];
+    laid(kit, [on(0.12, 1.1), on(0.88, 1.1), on(0.88, edge - 0.03), on(0.12, edge - 0.03)], 0.018, c(1.05), n, 0.14, 0.024);
+    rivets(kit, [[-2.66, s * (O - 0.14), D], [-1.24, s * (O - 0.14), D]], [0, 0, 1], line, 0.16, 0.026);
+  }
+  // On it a hatch in two leaves over the engine.
+  for (const [a, b] of [[-2.66, -2.21], [-2.19, -1.74]]) { laid(kit, [[a, -0.34, D], [a, 0.34, D], [b, 0.34, D], [b, -0.34, D]], 0.024, c(1.1), [0, 0, 1], 0.15, 0.024); rail(kit, [(a + b) / 2, -0.11, D + 0.02], [(a + b) / 2, 0.11, D + 0.02], [0, 0, 0.055], 0.014); }
+  links(kit, -2.4, -0.58, D); filler(kit, c, line, -1.55, -0.52, D);
+  // The silencer: up out of the deck, back along the edge, and out to the left over the track.
+  const y = 0.58, h = D + 0.17, r = 0.058;
+  kit.post(0.09, 0.09, 0.03, DARK, at(-1.5, y, D + 0.01), 12); pipe(kit, [[-1.5, y, D], [-1.5, y, h - 0.06], [-1.56, y, h], [-1.7, y, h]], r, RUST, 10);
+  kit.rod(0.14, 0.14, 1.0, RUST, at(-2.16, y, h), 18); for (const x of [-1.68, -2.64]) kit.rod(0.15, 0.15, 0.04, DARK, at(x, y, h), 18);
+  for (const x of [-1.9, -2.42]) kit.rod(0.148, 0.148, 0.05, DARK, at(x, y, h), 18).box(0.05, 0.22, 0.1, DARK, at(x, y, D + 0.045));
+  pipe(kit, [[-2.62, y, h], [-2.74, y, h], [-2.82, y + 0.08, h], [-2.82, y + 0.24, h - 0.02], [-2.82, y + 0.36, h - 0.09]], r, RUST, 10); pipe(kit, [[-2.82, y + 0.365, h - 0.093], [-2.82, y + 0.378, h - 0.1]], 0.044, SOOTY, 10);
+}
+
 export function bombard(m, kit) {
   const { size } = m, { gun, seats } = size, c = (k) => m._shade(k), W = size.tracks.gauge / 2, line = c(1.3), chief = seats.find((q) => q.who === 'commander');
-  chassis(m, kit, c, line, { y: HOODED.y, wide: 0.9 }); post(kit, c, line, seats[0].y, -0.86); house(kit, c, line, W); hood(kit, c, line); roofed(kit, c, line, chief);
+  chassis(m, kit, c, line, { y: HOODED.y, wide: 0.9 }, block); post(kit, c, line, seats[0].y, -0.86); house(kit, c, line, W); hood(kit, c, line); roofed(kit, c, line, chief);
 
-  // On the sheets: the rammer of the gun on the left, a locker and a coil of cable on the right; behind the house, spare links.
+  // On the sheets: the rammer of the gun on the left, a locker and a coil of cable on the right.
   const { wide: O } = HOUSE, y = O + 0.15, up = (x, h) => shelf(x) + h;
   kit.handled(() => pipe(kit, [[-1.1, y, up(-1.1, 0.08)], [0.9, y, up(0.9, 0.08)]], 0.024, WOOD, 8)); kit.rod(0.066, 0.066, 0.24, WOOD, at(1.0, y, up(1.0, 0.08), 0, -0.025), 14).rod(0.07, 0.07, 0.03, STEEL, at(0.87, y, up(0.87, 0.08), 0, -0.025), 14);
   for (const x of [-0.8, 0.02, 0.62]) kit.box(0.05, 0.12, 0.11, DARK, at(x, y, up(x, 0.045)));
   kit.box(0.8, 0.24, 0.17, c(1.02), at(-0.6, -y, up(-0.6, 0.08), 0, -0.025)).box(0.83, 0.27, 0.025, c(1.16), at(-0.6, -y, up(-0.6, 0.175), 0, -0.025)); for (const x of [-0.85, -0.35]) kit.box(0.045, 0.02, 0.08, DARK, at(x, -y - 0.13, up(x, 0.14)));
   for (let i = 0; i < 3; i++) kit.add(new THREE.TorusGeometry(0.115 - i * 0.006, 0.017, 5, 18).scale(2.2, 1, 1), STEEL, at(0.42, -y, up(0.42, 0.02 + i * 0.028), 0, -0.025));
   kit.box(0.04, 0.24, 0.1, DARK, at(0.42, -y, up(0.42, 0.045)));
-  const D = 1.62; for (let i = 0; i < 4; i++) kit.box(0.17, 0.46, 0.05, STEEL, at(-1.6 + i * 0.012, 0.34, D + 0.03 + i * 0.055)).box(0.05, 0.46, 0.03, DARK, at(-1.6 + i * 0.012, 0.34, D + 0.065 + i * 0.055));
-  kit.box(0.24, 0.04, 0.24, DARK, at(-1.58, 0.34, D + 0.12)); kit.post(0.22, 0.22, 0.02, c(0.7), at(-1.45, -0.32, D + 0.005), 20).post(0.2, 0.195, 0.035, c(1.12), at(-1.45, -0.32, D + 0.02), 20); rivetRing(kit, -1.45, -0.32, D + 0.02, 0.2, 10, line);
   kit.part('aerial').post(0.035, 0.035, 0.08, DARK, at(-0.62, 0.05, HOUSE.roof + 0.03), 6).post(0.012, 0.007, 1.8, DARK, at(-0.62, 0.05, HOUSE.roof + 0.95), 4).part();
 
   // The shield, which turns, and the gun: a ball, a jacket as thick as a barrel, two hoops, a blunt muzzle.

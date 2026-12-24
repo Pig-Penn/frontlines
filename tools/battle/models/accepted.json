@@ -38,7 +38,7 @@
   "the commander X bombard.house<bombard.bombard": [-0.204, 0.269, 0.397, 0.843, 1.485, 2.5],
   "the commander X bombard.roofed<bombard.bombard": [-0.185, 0.269, 0.347, 0.893, 2.495, 2.667],
   "the commander X frigate.chassis<bombard.bombard": [-0.202, 0.054, 0.418, 0.822, 1.5, 1.5],
-  "toothed wheel X frigate.tail<frigate.chassis<bombard.bombard": [-2.903, -2.817, -0.99, 0.99, 0.811, 0.909]},
+  "toothed wheel X frigate.axle<frigate.chassis<bombard.bombard": [-2.903, -2.817, -0.99, 0.99, 0.811, 0.909]},
  "culverin:standard": {
   "LOOSE culverin.culverin": [-0.76, -0.64, -0.175, -0.145, 1.905, 1.935],
   "LOOSE tanks.hook<culverin.culverin": [-2.777, -2.555, -0.065, 0.065, 0.368, 0.552],
@@ -79,7 +79,7 @@
   "the commander X frigate.chassis<frigate.frigate": [-0.182, 1.182, -0.682, 0.682, 1.5, 1.5],
   "the commander X frigate.frigate": [-0.173, 1.173, -0.673, 0.673, 1.845, 1.895],
   "the commander X frigate.platform<frigate.frigate": [-0.185, 1.185, -0.685, 0.685, 1.485, 1.86],
-  "toothed wheel X frigate.tail<frigate.chassis<frigate.frigate": [-2.903, -2.817, -0.99, 0.99, 0.811, 0.909]},
+  "toothed wheel X frigate.axle<frigate.chassis<frigate.frigate": [-2.903, -2.817, -0.99, 0.99, 0.811, 0.909]},
  "gunboat:standard": {
   "LOOSE gunboat.gunboat": [-2.32, 0.158, -0.085, 0.085, 2.075, 2.526],
   "LOOSE halftrack.front<gunboat.gunboat": [0.59, 0.61, -0.5, 0.5, 1.65, 1.81],
