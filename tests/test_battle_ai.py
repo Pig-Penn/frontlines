@@ -874,6 +874,14 @@ def test_a_batch_of_battles(tmp_path, monkeypatch, capsys):
     assert before == {p: p.read_bytes() for p in tmp_path.glob("*/run.json")}
     report.table(tmp_path)
     assert "no cars on offer" in capsys.readouterr().out
+    monkeypatch.setattr(parts, "DATA", DATA)
+    monkeypatch.setattr(sys, "argv", [*argv[:-2], "--casemates"])           # a force it is given, and not asked for
+    play.main()
+    for side in SIDES:
+        force = read_json(tmp_path / f"fake-cars-foot-set-hunter-{side}-3" / "forces.json")[side]
+        assert [m["design"] for m in force["machines"]] == ["Tank", "Tank", "Destroyer", "Destroyer", "Assault"] and not force["rejections"]
+    report.table(tmp_path)
+    assert "on offer, a force it was given, 30 s: 2 forces" in capsys.readouterr().out
     monkeypatch.setattr(sys, "argv", [*argv[:5], "hunter,raider", *argv[6:]])
     with pytest.raises(SystemExit, match="raider"):
         play.main()

@@ -675,6 +675,27 @@ def _own(view: View, m: Machine, foes: dict) -> str:
     return f"- {'; '.join(parts)}. Order: {order}."
 
 
+def _turretless(view: View, machines: list[Machine]) -> list[str]:
+    """What orders do with guns that only point ahead (contracts 7.4): nothing for a side that has none."""
+    kinds: dict[str, list[str]] = {}
+    for m in machines:
+        spec = view.specs[m.spec[2:]]
+        if spec.casemate:
+            what = f"gun points at most {_degrees(spec.turret['arc'])} degrees to each side{'' if spec.mg else ', no machine gun'}"
+            kinds.setdefault(what, []).append(m.id)
+    if not kinds:
+        return []
+    low = [m for m in machines if view.specs[m.spec[2:]].casemate]
+    stuck = [m.id for m in low if not can_move(m)]
+    passing = [m.id for m in low if not view.specs[m.spec[2:]].mg and view.specs[m.spec[2:]].usual == "ap"] if _infantry(view.catalog) else []
+    named = ", ".join(f"{', '.join(ids)} ({what})" for what, ids in kinds.items())
+    return [f"No turret: {named}. "
+            "To aim further the whole machine has to stand and turn. It does that by itself where it holds, and on its way only with "
+            "\"attack\"; on its way with any other order it fires only at what lies ahead. With no enemy in sight it faces where \"face\" says."
+            + (f" On its way {' or '.join(passing)} hardly ever stops for a squad that is not its \"target\"." if passing else "")
+            + (f" Cannot turn any more: {', '.join(stuck)}." if stuck else "")]
+
+
 def _own_squad(view: View, squad: Squad, foes: dict) -> str:
     spec, up = view.squad_specs[squad.spec[2:]], squad.up()
     x, y = squad.at()
@@ -939,6 +960,7 @@ def orders_text(view: View) -> str:
         lines += [f"- {'IGNORED, the order itself stands' if r['path'].endswith('.face') else 'NOT DONE'}, "
                   f"{r['path'] or 'answer'}: {r['reason']}" for r in last["rejections"][:8]]
     lines += ["", "YOUR MACHINES", *([_own(view, m, foes) for m in fit] or (["- None left."] if squads else []))]
+    lines += _turretless(view, fit)
     if gone:
         lines.append(f"Out of the fight: {', '.join(m.id for m in gone)}.")
     if view.squads:

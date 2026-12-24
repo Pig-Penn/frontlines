@@ -153,7 +153,7 @@ tools/command/         phase 6 playtest tooling (batch, play, metrics, table, de
 tools/endings/         phase 7 playtest tooling (traj, ends, fuzz_designs, fuzz_fog) and the fixed points
                        phase6_baseline_c20.json (--no-collapse --no-peace) and stagea_baseline_c20.json
                        (files without _c20 are the first recordings, with older briefing text)
-tools/battle/          play.py OUT_DIR --models M,M --seeds N-M [--no-cars] [--no-infantry]: many battles of local models against
+tools/battle/          play.py OUT_DIR --models M,M --seeds N-M [--no-cars] [--no-infantry] [--casemates]: many battles of local models against
                        scripted commanders; report.py RUN_DIR [--texts] | --table RUNS_DIR: what AI
                        commanders built, said and did, and the numbers over many battles;
                        arms.py play|balance|table OUT.jsonl: whether infantry does its job, scripted commanders only;

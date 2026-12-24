@@ -8,12 +8,12 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 - **Battle mode:** infantry is done, for scripted commanders and for AI commanders ([battle-infantry-ai-plan.md](battle-infantry-ai-plan.md)).
   A rule of at least two tanks before any squad was looked at and not built (section 8 there).
 - **The second faction** is on hold while the owner works on it. The plan to make it playable is ready ([battle-factions-plan.md](battle-factions-plan.md)). No code yet.
-- **Guns without a turret**, the first faction's tank destroyer and assault gun, are in the game, rules and looks ([battle-spg-plan.md](battle-spg-plan.md)). AI commanders can buy them; no scripted commander does yet.
+- **Guns without a turret**, the first faction's tank destroyer and assault gun, are in the game, rules and looks ([battle-spg-plan.md](battle-spg-plan.md)). AI commanders can buy them and are told how they aim; the local models lead them sensibly, but none buys one of its own accord. No scripted commander uses them yet.
   The assault gun is level with a medium tank or a little better against guns and squads, and weak against tanks. With destroyers `ambusher` wins about as often as with its fixed guns.
 
 ## Next
 
-1. **Guns without a turret**, what is left: tell AI commanders while they give orders that these guns only point ahead, a few battles of local models, and see whether `ambusher` gains by the destroyer ([battle-spg-plan.md](battle-spg-plan.md), section 6).
+1. **Guns without a turret**, what is left: an example of each in the build text, so that AI commanders buy them, tested on a branch; and see whether `ambusher` gains by the destroyer ([battle-spg-plan.md](battle-spg-plan.md), sections 6 and 7).
 2. **A second faction**, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
 3. Later: planes and larger battles. Not planned yet.
 
