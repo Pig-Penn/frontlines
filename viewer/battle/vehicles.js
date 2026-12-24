@@ -75,13 +75,21 @@ export const SIZES = {
     hook: [-2.8, 0.72],
   },
   light_destroyer: {
-    name: 'Light tank destroyer (open, fixed gun)', versions: ['standard'],
+    name: 'Light tank destroyer (open, fixed gun)', versions: ['standard', 'a', 'b'],
     length: 4.9, width: 2.82, height: 1.74, up: 0.85,
     tracks: { length: 4.6, width: 0.38, gauge: 2.0 },
     seats: [{ who: 'driver', x: 1.24, y: 0.56, z: 0.5, pose: 'crouch', dress: 'tanker' }, { who: 'gunner', x: -0.36, y: 0.56, z: 0.52, pose: 'lay', dress: 'tanker', on: 'turret' },
       { who: 'commander', x: -1.2, y: -0.42, z: 0.52, pose: 'look', dress: 'tank commander' }],
     gun: { at: [0.5, 0, 1.46], traverse: 12, elevation: [-6, 14], calibre: 75, length: 3.6, pen: 135, reload: 6 },
     armour: { front: 25, side: 12, rear: 10 }, hook: [-2.38, 0.6],
+    as: {
+      a: { height: 1.78, gun: { at: [0.5, 0, 1.5], traverse: 12, elevation: [-6, 14], calibre: 75, length: 3.6, pen: 135, reload: 6 },
+        seats: [{ who: 'driver', x: 1.2, y: 0.56, z: 0.5, inside: true }, { who: 'gunner', x: -0.46, y: 0.56, z: 0.52, pose: 'lay', dress: 'tanker', on: 'turret' },
+          { who: 'commander', x: -1.65, y: 0.45, z: 0.52, pose: 'look', dress: 'tank commander' }, { who: 'loader', x: -1.2, y: -0.6, z: 0.52, pose: 'serve', dress: 'tanker', turn: 0.35 }] },
+      b: { height: 1.98, gun: { at: [0.5, 0, 1.5], traverse: 12, elevation: [-6, 14], calibre: 75, length: 3.6, pen: 135, reload: 6 },
+        seats: [{ who: 'driver', x: 1.24, y: 0.56, z: 0.5, pose: 'crouch', dress: 'tanker' }, { who: 'gunner', x: -0.46, y: 0.56, z: 0.52, pose: 'lay', dress: 'tanker', on: 'turret' },
+          { who: 'commander', x: -1.65, y: 0.45, z: 0.52, pose: 'look', dress: 'tank commander' }, { who: 'loader', x: -1.2, y: -0.6, z: 0.52, pose: 'serve', dress: 'tanker', turn: 0.35 }] },
+    },
   },
   utility_car: {
     name: 'Utility car (4 seats)', versions: ['standard', 'gun'],
