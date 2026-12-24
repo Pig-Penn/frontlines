@@ -54,7 +54,7 @@ const NEW = { dirt: 0, wear: 0, powder: 0 };
  * gun: where it turns and tips, how far each way (degrees), and the gun, as in the catalog; `out` is how far ahead of the
  *   point it turns about it tips, `side` how far to the left; `beside`: of the machine gun
  *   that tips with it, how far its muzzle is ahead of that point and how far left of the gun. `over`: its turret or shield is its highest part. `onFoot`: its crew stand about it.
- * second: a second turret with a gun, told as `gun` is; it turns and tips by `turret2` and `gun2` of a pose. faction: 2 for
+ * second: a second turret with a gun, or a gun in the hull beside one in a turret, told as `gun` is; it turns and tips by `turret2` and `gun2` of a pose. faction: 2 for
  *   the second faction; all others are of the first.
  * as: what is different in a version, by its name; `sizeOf` puts it in.
  * team: a weapon men carry in pieces; teams.js has its pieces and its men, and the sizes are of the weapon standing. */
@@ -76,11 +76,11 @@ export const SIZES = {
   },
   light_destroyer: {
     name: 'Light tank destroyer (open, fixed gun)', versions: ['standard'],
-    length: 4.9, width: 2.82, height: 1.74, up: 0.85,
+    length: 4.9, width: 2.82, height: 1.78, up: 0.85,
     tracks: { length: 4.6, width: 0.38, gauge: 2.0 },
-    seats: [{ who: 'driver', x: 1.24, y: 0.56, z: 0.5, pose: 'crouch', dress: 'tanker' }, { who: 'gunner', x: -0.36, y: 0.56, z: 0.52, pose: 'lay', dress: 'tanker', on: 'turret' },
-      { who: 'commander', x: -1.2, y: -0.42, z: 0.52, pose: 'look', dress: 'tank commander' }],
-    gun: { at: [0.5, 0, 1.46], traverse: 12, elevation: [-6, 14], calibre: 75, length: 3.6, pen: 135, reload: 6 },
+    seats: [{ who: 'driver', x: 1.2, y: 0.56, z: 0.5, inside: true }, { who: 'gunner', x: -0.46, y: 0.56, z: 0.52, pose: 'lay', dress: 'tanker', on: 'turret' },
+      { who: 'commander', x: -1.65, y: 0.45, z: 0.52, pose: 'look', dress: 'tank commander' }, { who: 'loader', x: -1.2, y: -0.6, z: 0.52, pose: 'serve', dress: 'tanker', turn: 0.35 }],
+    gun: { at: [0.5, 0, 1.5], traverse: 12, elevation: [-6, 14], calibre: 75, length: 3.6, pen: 135, reload: 6 },
     armour: { front: 25, side: 12, rear: 10 }, hook: [-2.38, 0.6],
   },
   utility_car: {
@@ -117,12 +117,12 @@ export const SIZES = {
   },
   assault_gun: {
     name: 'Assault gun (closed, short gun)', versions: ['standard'],
-    length: 6.14, width: 3.68, height: 2.12, up: 1.0,
+    length: 6.14, width: 3.68, height: 2.27, up: 1.0,
     tracks: { length: 5.8, width: 0.42, gauge: 2.7 },
     seats: [{ who: 'driver', x: 1.2, y: 0.76, z: 0.5, inside: true }, { who: 'gunner', x: 0.6, y: 0.42, z: 0.5, inside: true },
-      { who: 'commander', x: -0.1, y: 0.62, z: 0.76, pose: 'look', dress: 'tank commander' }, { who: 'loader', x: 0.05, y: -0.55, z: 0.68, pose: 'watch', dress: 'tanker' }],
-    gun: { at: [1.3, -0.1, 1.42], traverse: 10, elevation: [-5, 20], calibre: 105, length: 1.75, pen: 60, reload: 8 },
-    armour: { front: 80, side: 30, rear: 20 }, hook: [-2.98, 0.72],
+      { who: 'commander', x: -0.1, y: 0.62, z: 0.88, pose: 'look', dress: 'tank commander' }, { who: 'loader', x: 0.05, y: -0.55, z: 0.8, pose: 'watch', dress: 'tanker' }],
+    gun: { at: [2.02, -0.16, 1.56], traverse: 10, elevation: [-5, 20], calibre: 105, length: 1.5, pen: 60, reload: 8 },
+    armour: { front: 120, side: 30, rear: 20 }, hook: [-2.98, 0.72],
   },
   infantry_gun: {
     name: 'Light infantry support gun', versions: ['firing', 'pushed'],
@@ -163,13 +163,14 @@ export const SIZES = {
     armour: { front: 28, side: 16, rear: 12, turret: 28 }, hook: [-2.2, 0.46],
   },
   frigate: {
-    name: 'Medium tank of the second faction (round cowl along the deck)', versions: ['standard'], faction: 2,
-    length: 6.7, width: 3.56, height: 3.06, up: 1.0, over: true,
-    tracks: { length: 6.65, width: 0.56, gauge: 2.1 },
-    seats: [{ who: 'driver', x: 1.45, y: 0.42, z: 0.52, inside: true }, { who: 'gunner', x: 0.55, y: 0.45, z: 0.8, inside: true }, { who: 'loader', x: 0.2, y: -0.45, z: 0.8, inside: true },
-      { who: 'commander', x: -0.17, y: 0.36, z: 1.38, pose: 'look', dress: 'tank commander', on: 'turret' }],
-    gun: { at: [0.35, 0, 2.1], out: 1.0, beside: [0.66, -0.2], traverse: 180, elevation: [-5, 18], calibre: 75, length: 2.5, pen: 100, reload: 6 },
-    armour: { front: 50, side: 35, rear: 25, turret: 50 }, hook: [-3.1, 0.62],
+    name: 'Medium tank of the second faction (a gun in the hull, a gun in the turret)', versions: ['standard'], faction: 2,
+    length: 6.62, width: 3.26, height: 2.83, up: 1.0, over: true,
+    tracks: { length: 6.6, width: 0.54, gauge: 2.0 },
+    seats: [{ who: 'driver', x: 2.0, y: 0.52, z: 0.52, inside: true }, { who: 'hull gunner', x: 1.7, y: -0.2, z: 0.52, inside: true }, { who: 'hull loader', x: 1.2, y: -0.62, z: 0.52, inside: true },
+      { who: 'gunner', x: 0.75, y: -0.45, z: 0.95, inside: true }, { who: 'commander', x: 0.19, y: 0.42, z: 1.45, pose: 'look', dress: 'tank commander', on: 'turret' }],
+    gun: { at: [0.5, 0, 2.22], out: 1.0, beside: [0.42, -0.4], traverse: 180, elevation: [-8, 20], calibre: 47, length: 1.95, pen: 75, reload: 3 },
+    second: { at: [2.46, -0.52, 1.42], traverse: 10, elevation: [-8, 15], calibre: 75, length: 1.05, pen: 60, reload: 6 },
+    armour: { front: 50, side: 35, rear: 25, turret: 50 }, hook: [-2.95, 0.56],
   },
   barge: {
     name: 'Truck of the second faction (4 wheels, cab over the engine)', versions: ['covered', 'open'], faction: 2,
@@ -227,29 +228,29 @@ export const SIZES = {
     hook: [-3.17, 0.66],
   },
   bombard: {
-    name: 'Assault gun of the second faction (closed, round front)', versions: ['standard'], faction: 2,
-    length: 6.7, width: 3.56, height: 2.85, up: 1.0,
-    tracks: { length: 6.65, width: 0.56, gauge: 2.1 },
-    seats: [{ who: 'driver', x: 1.1, y: 0.75, z: 0.52, inside: true }, { who: 'gunner', x: 0.75, y: 0.62, z: 0.8, inside: true }, { who: 'loader', x: 0.1, y: -0.6, z: 0.6, inside: true },
-      { who: 'commander', x: -0.35, y: 0.6, z: 1.16, pose: 'look', dress: 'tank commander' }],
-    gun: { at: [1.86, 0, 1.8], traverse: 8, elevation: [-4, 18], calibre: 150, length: 1.62, pen: 60, reload: 12 },
-    armour: { front: 70, side: 40, rear: 25 }, hook: [-3.1, 0.62],
+    name: 'Assault gun of the second faction (closed, a short heavy gun)', versions: ['standard'], faction: 2,
+    length: 6.62, width: 3.26, height: 2.67, up: 1.0, over: true,
+    tracks: { length: 6.6, width: 0.54, gauge: 2.0 },
+    seats: [{ who: 'driver', x: 2.0, y: 0.52, z: 0.52, inside: true }, { who: 'gunner', x: 1.1, y: 0.5, z: 0.7, inside: true }, { who: 'loader', x: 0.5, y: -0.6, z: 0.6, inside: true },
+      { who: 'commander', x: -0.05, y: 0.62, z: 1.31, pose: 'look', dress: 'tank commander' }],
+    gun: { at: [2.14, -0.25, 1.84], traverse: 8, elevation: [-4, 18], calibre: 150, length: 1.34, pen: 60, reload: 12 },
+    armour: { front: 70, side: 40, rear: 25 }, hook: [-2.95, 0.56],
   },
   culverin: {
     name: 'Tank destroyer of the second faction (open behind, long gun)', versions: ['standard'], faction: 2,
-    length: 5.72, width: 2.27, height: 2.2, up: 0.8,
-    tracks: { length: 5.6, width: 0.34, gauge: 1.5 },
-    seats: [{ who: 'driver', x: 1.14, y: 0.36, z: 0.38, inside: true }, { who: 'gunner', x: -1.22, y: 0.36, z: 0.8, pose: 'lay', dress: 'tanker', on: 'turret' },
+    length: 5.58, width: 2.43, height: 2.33, up: 0.85,
+    tracks: { length: 5.48, width: 0.38, gauge: 1.56 },
+    seats: [{ who: 'driver', x: 1.9, y: 0.36, z: 0.42, inside: true }, { who: 'gunner', x: -1.22, y: 0.36, z: 0.8, pose: 'lay', dress: 'tanker', on: 'turret' },
       { who: 'loader', x: -1.44, y: -0.42, z: 0.8, pose: 'hold', dress: 'tanker' }, { who: 'commander', x: -2.08, y: 0.38, z: 0.8, pose: 'look', dress: 'tank commander' }],
-    gun: { at: [-0.24, 0, 1.76], traverse: 10, elevation: [-6, 14], calibre: 75, length: 4.2, pen: 145, reload: 6, shell: 75 },
+    gun: { at: [-0.24, 0, 1.84], traverse: 10, elevation: [-6, 14], calibre: 75, length: 4.2, pen: 145, reload: 6, shell: 75 },
     armour: { front: 28, side: 14, rear: 10 }, hook: [-2.68, 0.46],
   },
   freighter: {
-    name: 'Heavy truck of the second faction (8 wheels, cab over the engine)', versions: ['empty', 'loaded'], faction: 2,
-    length: 9.43, width: 2.82, height: 3.1, up: 1.3,
-    wheels: { r: 0.58, w: 0.3, out: 1.03, axles: [2.63, 0.85, -2.75, -4.0], steer: 2, travel: 0.09, dual: [false, false, true, true] },
-    seats: [{ who: 'driver', x: 2.42, y: 0.46, z: 1.1, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 2.42, y: -0.46, z: 1.1, pose: 'ride', dress: 'loader' }],
-    bed: { from: -4.95, to: 1.2, wide: 2.62, floor: 1.56, high: 0.5 }, hook: [-5.05, 0.9],
+    name: 'Heavy truck of the second faction (6 wheels, cab over the engine)', versions: ['covered', 'open'], faction: 2,
+    length: 9.19, width: 2.76, height: 3.53, heights: { open: 3.09 }, up: 1.4,
+    wheels: { r: 0.72, w: 0.38, out: 1.08, axles: [2.55, -1.7, -3.44], steer: 1, travel: 0.09, dual: [false, false, false] },
+    seats: [{ who: 'driver', x: 2.3, y: 0.46, z: 1.29, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 2.3, y: -0.46, z: 1.29, pose: 'ride', dress: 'loader' }],
+    bed: { from: -4.6, to: 1.24, wide: 2.64, floor: 1.62, high: 0.56 }, hook: [-5.02, 0.86],
   },
   mortar: {
     name: 'Light mortar (3 men)', versions: ['set up', 'changing', 'carried'], team: true, crew: 3,

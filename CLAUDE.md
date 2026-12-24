@@ -17,6 +17,7 @@ that runs and is fun to watch matters more than polish.
 | The war game's finished phases | `docs/phase<N>-plan.md`, `docs/geography-plan.md`, `docs/naval-plan.md` |
 | Battle mode: formats, rules and interfaces | `docs/battle-contracts.md`; its section 12, infantry, is `docs/battle-infantry-contracts.md` |
 | Battle mode: what each faction has, and the second faction | `docs/battle-factions.md` |
+| Battle mode: how vehicles are drawn, looked at and checked | `docs/battle-models.md` |
 | Battle mode: plans and findings | `docs/battle-plan.md`, `docs/battle-cars-plan.md`, `docs/battle-infantry-plan.md`, `docs/battle-infantry-ai-plan.md`, `docs/battle-factions-plan.md`, `docs/battle-spg-plan.md` |
 
 This file does not restate them. Start with `docs/status.md`. A finished stage
@@ -73,6 +74,11 @@ empty (a session older than that file), write the path out instead.
 # The viewer, for wars and battles, at http://127.0.0.1:8765 (add --port N if
 # another program has 8765: Windows lets both open it and gives no error)
 & $env:FRONTLINES_PY -m frontlines view
+
+# Pictures of a drawn vehicle, and a check of its size, touching parts and gun angles
+# (also --close, --beside KIND, --grass, --before; docs/battle-models.md, section 1)
+& $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop
+& $env:FRONTLINES_PY tools/battle/models/check.py sloop
 
 & $env:FRONTLINES_PY -m frontlines --help                # run, resume, mapgen, view, battle
 ```
@@ -153,7 +159,10 @@ tools/battle/          play.py OUT_DIR --models M,M --seeds N-M [--no-cars] [--n
                        arms.py play|balance|table OUT.jsonl: whether infantry does its job, scripted commanders only;
                        fixed.py: 108 battles, 72 of them with squads, against fixed.json, byte for byte (about 3 minutes);
                        --record after a change that is meant;
-                       showroom/serve.py OUT_DIR [--shoot] [--only NAME]: every machine, crew and soldier drawn by the
+                       models/: look.py OUT_DIR KIND... (pictures of a vehicle), check.py [KIND...] (sizes, touching and loose parts, clear
+                       angles, what differs from a commit; uses sweep.mjs), accepted.json (touches looked at and accepted);
+                       browser.py: finds and runs a browser without a window, for look.py and serve.py;
+                       showroom/serve.py OUT_DIR [--shoot | --headless] [--only NAME]: every machine, crew and soldier drawn by the
                        viewer's own modules, as PNG sheets in OUT_DIR, outside the repository
 tools/models/          report.py RUN_DIR [--turns] [--texts]: a read-only digest of a model game
 docs/                  status, contracts, findings, coordination notes, phase plans

@@ -8,7 +8,9 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 - **Battle mode:** infantry is done, for scripted commanders and for AI commanders ([battle-infantry-ai-plan.md](battle-infantry-ai-plan.md)).
   A rule of at least two tanks before any squad was looked at and not built (section 8 there).
 - **The second faction** is on hold while the owner works on it. The plan to make it playable is ready ([battle-factions-plan.md](battle-factions-plan.md)). No code yet.
-- **Guns without a turret**, the first faction's tank destroyer and assault gun: planned after a trial ([battle-spg-plan.md](battle-spg-plan.md)). It waits for the owner to hand over the two drawings.
+- **Guns without a turret**, the first faction's tank destroyer and assault gun: rules and parts are on the branch `claude/spg-rules-234f41`, with the findings in its copy of [battle-spg-plan.md](battle-spg-plan.md).
+  The owner decided (2026-12-24): a fourth man to load in the destroyer, a front of about 120 mm on the assault gun, no machine gun on it, and nothing into `main` until both drawings are done. They are, since the same day: the destroyer's loader stands at the right, its commander at the rear left.
+  Neither upsets the balance: with destroyers `ambusher` wins about as often as with its fixed guns, and the assault gun is level with a medium tank or a little better against guns and squads. No commander uses them yet.
 
 ## Next
 
