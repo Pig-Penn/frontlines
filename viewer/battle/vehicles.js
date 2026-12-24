@@ -54,7 +54,7 @@ const NEW = { dirt: 0, wear: 0, powder: 0 };
  * gun: where it turns and tips, how far each way (degrees), and the gun, as in the catalog; `out` is how far ahead of the
  *   point it turns about it tips, `side` how far to the left; `beside`: of the machine gun
  *   that tips with it, how far its muzzle is ahead of that point and how far left of the gun. `over`: its turret or shield is its highest part. `onFoot`: its crew stand about it.
- * second: a second turret with a gun, told as `gun` is; it turns and tips by `turret2` and `gun2` of a pose. faction: 2 for
+ * second: a second turret with a gun, or a gun in the hull beside one in a turret, told as `gun` is; it turns and tips by `turret2` and `gun2` of a pose. faction: 2 for
  *   the second faction; all others are of the first.
  * as: what is different in a version, by its name; `sizeOf` puts it in.
  * team: a weapon men carry in pieces; teams.js has its pieces and its men, and the sizes are of the weapon standing. */
@@ -163,13 +163,14 @@ export const SIZES = {
     armour: { front: 28, side: 16, rear: 12, turret: 28 }, hook: [-2.2, 0.46],
   },
   frigate: {
-    name: 'Medium tank of the second faction (round cowl along the deck)', versions: ['standard'], faction: 2,
-    length: 6.7, width: 3.56, height: 3.06, up: 1.0, over: true,
-    tracks: { length: 6.65, width: 0.56, gauge: 2.1 },
-    seats: [{ who: 'driver', x: 1.45, y: 0.42, z: 0.52, inside: true }, { who: 'gunner', x: 0.55, y: 0.45, z: 0.8, inside: true }, { who: 'loader', x: 0.2, y: -0.45, z: 0.8, inside: true },
-      { who: 'commander', x: -0.17, y: 0.36, z: 1.38, pose: 'look', dress: 'tank commander', on: 'turret' }],
-    gun: { at: [0.35, 0, 2.1], out: 1.0, beside: [0.66, -0.2], traverse: 180, elevation: [-5, 18], calibre: 75, length: 2.5, pen: 100, reload: 6 },
-    armour: { front: 50, side: 35, rear: 25, turret: 50 }, hook: [-3.1, 0.62],
+    name: 'Medium tank of the second faction (a gun in the hull, a gun in the turret)', versions: ['standard'], faction: 2,
+    length: 6.62, width: 3.26, height: 2.83, up: 1.0, over: true,
+    tracks: { length: 6.6, width: 0.54, gauge: 2.0 },
+    seats: [{ who: 'driver', x: 2.0, y: 0.52, z: 0.52, inside: true }, { who: 'hull gunner', x: 1.7, y: -0.2, z: 0.52, inside: true }, { who: 'hull loader', x: 1.2, y: -0.62, z: 0.52, inside: true },
+      { who: 'gunner', x: 0.75, y: -0.45, z: 0.95, inside: true }, { who: 'commander', x: 0.19, y: 0.42, z: 1.45, pose: 'look', dress: 'tank commander', on: 'turret' }],
+    gun: { at: [0.5, 0, 2.22], out: 1.0, beside: [0.42, -0.4], traverse: 180, elevation: [-8, 20], calibre: 47, length: 1.95, pen: 75, reload: 3 },
+    second: { at: [2.46, -0.52, 1.42], traverse: 10, elevation: [-8, 15], calibre: 75, length: 1.05, pen: 60, reload: 6 },
+    armour: { front: 50, side: 35, rear: 25, turret: 50 }, hook: [-2.95, 0.56],
   },
   barge: {
     name: 'Truck of the second faction (4 wheels, cab over the engine)', versions: ['covered', 'open'], faction: 2,

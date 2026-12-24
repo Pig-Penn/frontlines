@@ -148,6 +148,14 @@ export function around(circles, less = 0, bend = 0.12) {
   return out;
 }
 
+/** What of an outline [x, z] lies where `keep`, positive inside, is not negative. */
+export const cut = (outline, keep) => outline.flatMap((p, i) => {
+  const q = outline[(i + 1) % outline.length], a = keep(p), b = keep(q), out = a >= 0 ? [p] : [];
+  if (a * b < 0) out.push(p.map((v, k) => v + (q[k] - v) * a / (a - b)));
+  return out;
+});
+export const ahead = (x) => ([px]) => px - x, behind = (x) => ([px]) => x - px, above = (z) => ([, pz]) => pz - z, below = (z) => ([, pz]) => z - pz;
+
 /** A pressed wheel for a track to run over, 1 in radius and 1 wide, its axle along y: a rim, a dish with five holes and a cap. */
 function rollerShape(c) {
   const kit = new Kit(), disc = (r, wide, color, n) => kit.add(new THREE.CylinderGeometry(r, r, wide, n), color);

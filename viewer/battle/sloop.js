@@ -7,7 +7,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft } from './shapes.js';
 import { DARK, STEEL, hook } from './tanks.js';
 import { RUST, SOOTY, along, band, pipe, prism, slab } from './coachwork.js';
-import { around, axleEnd, chute, coax, laid, loopTracks, rivet, rivetRing, rivets, roundLamp, slit } from './riveted.js';
+import { above, ahead, around, axleEnd, behind, below, chute, coax, cut, laid, loopTracks, rivet, rivetRing, rivets, roundLamp, slit } from './riveted.js';
 import { GUN, TURRET } from './weather.js';
 
 const REAR = [-1.92, 0.54, 0.4], ROUND = [[-1.3, 0.46, 0.4], [1.2, 0.46, 0.4], [1.84, 0.62, 0.46], REAR];       // circles the track lies round, [x, z, r]
@@ -16,14 +16,6 @@ const HULL = { low: 0.36, waist: 1.0, tail: -2.1, wide: 0.9, roof: 1.36, step: 1
 const FORE = { front: 1.6, wide: 0.66, roof: 1.32 }, NOSE = { x: 1.7, z: 0.66, r: 0.34 }, POST = { x: 1.7, r: 0.3, top: 1.42 };
 const BOWL = [[0.78, 1.4], [0.805, 1.5], [0.8, 1.63], [0.775, 1.73], [0.72, 1.82], [0.64, 1.89], [0.56, 1.93]], TOP = 1.945;       // the turret's side from its foot to its roof, [r, z]
 const DRUM = { x: -2.17, z: 1.19, r: 0.15, half: 0.46 };
-
-/** What of an outline [x, z] lies where `keep`, positive inside, is not negative. */
-const cut = (outline, keep) => outline.flatMap((p, i) => {
-  const q = outline[(i + 1) % outline.length], a = keep(p), b = keep(q), out = a >= 0 ? [p] : [];
-  if (a * b < 0) out.push(p.map((v, k) => v + (q[k] - v) * a / (a - b)));
-  return out;
-});
-const ahead = (x) => ([px]) => px - x, behind = (x) => ([px]) => x - px, above = (z) => ([, pz]) => pz - z, below = (z) => ([, pz]) => z - pz;
 
 /** One closed side inside its track up to the toothed wheel, with the opening, its plates and what is on them. */
 function flank(kit, c, s, W) {

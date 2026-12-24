@@ -110,7 +110,7 @@ for (const [kind, size] of Object.entries(SIZES)) {
     for (const color of ['#b5483a', '#3a6ea5']) {
       const v = new Vehicle3D(kind, color, { version, id: color === '#b5483a' ? 'a1' : 'b2' }), what = `${kind}, ${version}`;
       v.update(pose(size.up), { dirt: 1, wear: 1, powder: 1 });
-      const gun = isOf(size.over ? v.gun : v.turret), { box } = boxOf(v.root, (o) => o.name === 'man' || (size.gun && gun(o))), { triangles } = boxOf(v.root);
+      const gun = isOf(size.over ? v.gun : v.turret), hullGun = isOf(v.gun2), { box } = boxOf(v.root, (o) => o.name === 'man' || (size.gun && gun(o)) || (size.second && hullGun(o))), { triangles } = boxOf(v.root);
       near(box.min.z, 0, 0.02, `${what}: its lowest point is on the ground`);
       near(box.max.x - box.min.x, size.lengths?.[version] ?? size.length, 0.06, `${what}: length`);
       near(box.max.y - box.min.y, size.width, 0.06, `${what}: width`);
