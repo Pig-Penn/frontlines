@@ -94,6 +94,10 @@ def ready(cat: dict) -> dict:
                 if not isinstance(cat.get(key), dict):
                     raise _bad(key, "is missing")
         _known(hull, "turrets", cat["turrets"], f"hulls.{pid}")
+        if any(cat["turrets"][tid]["ring"] == 0 for tid in hull.get("turrets", ())) and not hull["fixed"]:
+            for key in ("arc_from", "arc_to", "arc_keep"):  # a catalog from before there were casemates has none
+                if not _is_number(cat["crew"].get(key)):
+                    raise _bad(f"crew.{key}", "must be a number")
         if not isinstance(hull.get("inside"), dict):
             raise _bad(f"hulls.{pid}.inside", "must be a table of boxes")
     for pid, turret in cat["turrets"].items():
@@ -111,8 +115,13 @@ def ready(cat: dict) -> dict:
         if not isinstance(turret.get("inside"), dict):
             raise _bad(f"turrets.{pid}.inside", "must be a table of boxes")
         _known(turret, "guns", cat["guns"], f"turrets.{pid}")
+        if any(cat["guns"][gid]["calibre"] > turret["max_calibre"] for gid in turret.get("guns", ())):
+            raise _bad(f"turrets.{pid}.guns", "must be guns of its max_calibre or less")
         if not isinstance(turret.get("mg", True), bool):
             raise _bad(f"turrets.{pid}.mg", "must be true or false")
+    for gid, gun in cat["guns"].items():
+        if "ap_share" in gun and not (_is_number(gun["ap_share"]) and 0 <= gun["ap_share"] <= 1):
+            raise _bad(f"guns.{gid}.ap_share", "must be a number from 0 to 1")
     ricochet = cat["ricochet"]
     for key in ("from", "to"):
         if not _is_number(ricochet.get(key)):

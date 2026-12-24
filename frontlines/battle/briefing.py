@@ -258,7 +258,7 @@ def build_rules(catalog: dict, arena: Arena) -> str:
         crew = "1 man who does everything, so it reloads half as fast" if men == 1 else \
             f"{men} men" + ("" if "loader" in turret["inside"] else " and no loader, so it reloads half as fast")
         lines.append(f"- {tid} (cost {turret['cost']}, {crew}): guns {', '.join(fitting_guns(catalog, turret))}"
-                     + (f". Only for the {', '.join(hulls_of(catalog, tid) or ['mount'])}" if turret["ring"] == 0 else "")
+                     + (f". Only for the {', '.join(hulls_of(catalog, tid) or ['mount'])}" if turret["ring"] == 0 or hulls_of(catalog, tid) else "")
                      + (". No roof: its crew sees further, but shells that burst beside it hurt them"
                         if turret["open"] and (turret["ring"] > 0 or hulls_of(catalog, tid)) else ""))
     lines += ["", "GUNS (penetration in mm of steel, close by and hitting straight on)"]
@@ -288,9 +288,17 @@ def build_rules(catalog: dict, arena: Arena) -> str:
     return "\n".join(lines)
 
 
+def _without_mg(catalog: dict) -> str:
+    """The machines that have no machine gun, as people call them."""
+    hulls = [hid for hid, hull in catalog["hulls"].items()
+             if hull["fixed"] or not any(catalog["turrets"][tid].get("mg", True) for tid in fitting_turrets(catalog, hull))]
+    names = ["fixed guns"] + [f"{_machine_word(hid)}s" for hid in hulls if not catalog["hulls"][hid]["fixed"]]
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
 def _no_turret(walls: dict) -> str:
-    return f" Its gun has no turret: it points at most {_degrees(walls['arc'])} degrees to each side, and for the rest the driver " \
-        "stops and turns the whole machine." + ("" if walls.get("mg", True) else " It has no machine gun.")
+    return f" Its gun has no turret: it points at most {_degrees(walls['arc'])} degrees to each side, and for the rest the whole " \
+        "machine has to stand and turn." + ("" if walls.get("mg", True) else " It has no machine gun.")
 
 
 def _squads_offered(catalog: dict) -> list[str]:
@@ -313,7 +321,7 @@ def _squads_offered(catalog: dict) -> list[str]:
         lines.append(f"- {wid} (cost {kind['cost']}): {kind['name']}, {use}.")
     lines.append(f"A squad counts as one of your {catalog['max_machines']}. It walks at about "
                  f"{_kmh(catalog['squads']['move']['jog'])} km/h and is hard to see, above all in a wood. In the open the machine gun "
-                 f"that every tank{' and car' if _cars(catalog) else ''} has kills it fast; fixed guns have none.")
+                 f"that every tank{' and car' if _cars(catalog) else ''} has kills it fast; {_without_mg(catalog)} have none.")
     return lines
 
 

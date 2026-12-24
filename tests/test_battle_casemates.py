@@ -8,7 +8,7 @@ import random
 
 import pytest
 
-from frontlines.battle import briefing, damage, parts, physics, runner, sim
+from frontlines.battle import briefing, crew, damage, parts, physics, runner, sim
 from frontlines.battle.maths import atan2, axes, wrap
 from frontlines.battle.model import DESTROYED, FIGHTING
 from frontlines.battle.parts import fitting_guns, fitting_turrets, load_catalog, make_spec
@@ -79,11 +79,21 @@ def test_the_lists_of_the_catalog_are_checked():
     raw = json.loads(parts.DATA.read_text(encoding="utf-8"))
     for section, pid, key, value in (("hulls", "assault_gun", "turrets", ["none"]), ("hulls", "assault_gun", "turrets", []),
                                      ("hulls", "light", "turrets", "small"), ("turrets", "closed_casemate", "guns", ["106"]),
-                                     ("turrets", "open", "guns", [["20"]]), ("turrets", "open", "mg", 0)):
+                                     ("turrets", "open", "guns", [["20"]]), ("turrets", "open", "mg", 0),
+                                     ("turrets", "open_casemate", "guns", ["88"]), ("guns", "105s", "ap_share", 1.5),
+                                     ("guns", "105s", "ap_share", "x")):
         data = copy.deepcopy(raw)
         data[section][pid][key] = value
         with pytest.raises(ValueError, match=f"{section}.{pid}.{key}"):
             parts.ready(data)
+    for key in ("arc_from", "arc_to", "arc_keep"):
+        data = copy.deepcopy(raw)
+        del data["crew"][key]
+        with pytest.raises(ValueError, match=f"crew.{key}"):
+            parts.ready(data)
+        for hid in ("tank_destroyer", "assault_gun"):       # a catalog without them needs none of it
+            del data["hulls"][hid]
+        parts.ready(data)
 
 
 def test_a_model_is_told_what_they_cannot_do():
@@ -91,6 +101,7 @@ def test_a_model_is_told_what_they_cannot_do():
     text = briefing.build_rules(CATALOG, generate_arena(3))
     line = next(line for line in text.splitlines() if line.startswith("- assault_gun"))
     assert "at most 10 degrees" in line and "no machine gun" in line and "closed_casemate" in line
+    assert "fixed guns, tank destroyers and assault guns have none" in text
     assert "Only for the tank_destroyer. No roof" in text and "Only for the mount\n" in text
 
 
@@ -121,30 +132,95 @@ def test_the_hull_turns_towards_men_too():
     assert not [e for e in events if e["type"] == "burst" and e["unit"] == "a1"]            # it has no machine gun
 
 
-def test_one_that_cannot_turn_fires_only_within_its_arc():
-    for degrees, fires in ((8, True), (40, False)):
-        way = math.radians(degrees)
-        world = make_world([(DESTROYER, 500, 500, 0.0)], [(LIGHT, 500 + 200 * math.cos(way), 500 + 200 * math.sin(way), 0.0)])
-        world.machines["a1"].parts["track_l"] = "out"
-        order(world, "a1", "hold")
-        events = run(world, 15)
-        assert bool(said(events, "shot", unit="a1")) == fires
-        assert abs(heading(world.machines["a1"])) < 0.05
+def around(degrees, far, design=LIGHT):
+    """An enemy so many degrees to the left of (500, 500)."""
+    way = math.radians(degrees)
+    return (design, 500 + far * math.cos(way), 500 + far * math.sin(way), 0.0)
 
 
-def test_it_does_not_aim_aside_on_the_way_but_an_attacker_stops_for_it():
-    for action, fires in (("move", False), ("attack", True)):
-        world = make_world([(DESTROYER, 300, 500, 0.0)], [(LIGHT, 420, 750, 0.0)])
+@pytest.mark.parametrize("design", BOTH, ids=lambda d: d["name"])
+@pytest.mark.parametrize("degrees", [30, 60, 90])
+def test_between_two_enemies_it_keeps_to_one(design, degrees):
+    """Its side is thin: whoever it turns away from looks more dangerous than the one it faces."""
+    world, targets = make_world([(design, 500, 500, 0.0)], [around(degrees, 250), around(-degrees, 250)]), []
+    order(world, "a1", "hold")
+    events = run(world, 40, watch=lambda w: targets.append(w.machines["a1"].mind.get("aim", {}).get("at")))
+    assert len(said(events, "shot", unit="a1")) >= 3
+    assert len([1 for a, b in zip(targets, targets[1:]) if a != b]) <= 2
+
+
+@pytest.mark.parametrize("harm", ["track", "driver"])
+def test_one_that_cannot_turn_takes_who_is_within_its_arc(harm):
+    """Of two enemies it lays on the one ahead, though the other is nearer."""
+    world = make_world([(DESTROYER, 500, 500, 0.0)], [around(8, 300), around(40, 150)])
+    m = world.machines["a1"]
+    if harm == "track":
+        m.parts["track_l"] = "out"
+    else:
+        m.crew["driver"] = "lost"
+        m.swap = {}
+    aims = set()
+    order(world, "a1", "hold")
+    events = run(world, 7, watch=lambda w: aims.add(m.mind.get("aim", {}).get("at")))
+    assert "b2" not in aims and said(events, "shot", unit="a1") and abs(heading(m)) < 0.05
+    alone = make_world([(DESTROYER, 500, 500, 0.0)], [around(40, 150)])
+    alone.machines["a1"].parts["track_l"] = "out"
+    order(alone, "a1", "hold")
+    assert not said(run(alone, 15), "shot", unit="a1")
+
+
+def test_on_a_move_it_passes_who_is_beside_its_way_but_an_attacker_stops_for_him():
+    for action, stops in (("move", False), ("attack", True)):
+        world, aims = make_world([(DESTROYER, 300, 500, 0.0)], [(LIGHT, 420, 750, 0.0)]), []
         order(world, "a1", action, to=[800.0, 500.0])
-        events = run(world, 15)
-        assert bool(said(events, "shot", unit="a1")) == fires
+        events = run(world, 15, watch=lambda w: aims.append(w.machines["a1"].mind.get("aim", {}).get("clear")))
+        assert bool(said(events, "shot", unit="a1")) == stops and bool(aims[40]) == stops
+        assert (world.machines["a1"].pos[0] > 420) == (not stops)
+
+
+def test_the_hull_rests_between_the_two_shares_of_the_arc():
+    """Once it has turned, a target that drifts a little is followed by the gunner alone."""
+    world = make_world([(ASSAULT, 500, 500, 0.0)], [around(60, 250, TANK)])
+    order(world, "a1", "hold")
+    run(world, 10)
+    m, rule = world.machines["a1"], CATALOG["crew"]
+    assert abs(m.want_turret) <= rule["arc_to"] * math.radians(10) + 0.02
+    way, foe = heading(m), world.machines["b1"]
+    turned = way + m.want_turret + math.radians(4)          # still less than arc_from of its 10 degrees
+    foe.pos[0], foe.pos[1] = 500 + 250 * math.cos(turned), 500 + 250 * math.sin(turned)
+    run(world, 5)
+    assert abs(heading(m) - way) < 0.01 and abs(m.turret) > math.radians(2)
+
+
+def test_it_does_not_show_its_side_to_a_danger_for_men_it_cannot_hit():
+    small = {**DESTROYER, "gun": "37"}                      # its shells are too small against men
+    world = make_mixed([(small, 300, 500, 0.0)], [(MEN, 300, 620, -math.pi / 2)])
+    m = world.machines["a1"]
+    m.hit_at, m.hit_from = 0.0, [1.0, 0.0, 0.0]             # somebody ahead has struck it
+    order(world, "a1", "hold")
+    world.squads["b1"].order = {"action": "hold", "fire": "hold", "speed": "full"}
+    events = run(world, 10)
+    assert "men" in m.mind and not m.mind["men"]["clear"]
+    assert abs(heading(m)) < 0.1 and not [e for e in events if e["type"] == "shot" and e["unit"] == "a1"]
+
+
+def test_it_does_not_stop_on_its_way_to_load_for_men():
+    """The pause would be over before a destroyer has its HE in the gun; the assault gun has it there."""
+    for design, stops in ((DESTROYER, False), (ASSAULT, True)):
+        world = make_mixed([(design, 300, 500, 0.0)], [(MEN, 420, 600, math.pi)])
+        order(world, "a1", "attack", to=[800.0, 500.0])
+        world.squads["b1"].order = {"action": "hold", "fire": "hold", "speed": "full"}
+        m = world.machines["a1"]
+        assert m.loaded == ("he" if stops else "ap")        # what a battle starts with
+        sim.play_round(world, {})
+        assert ("paused" in m.mind) == stops
+        assert stops or (m.loaded == "ap" and m.pos[0] > 400)
 
 
 def test_an_assault_gun_stops_before_it_fires_at_men():
     world = make_mixed([(ASSAULT, 250, 500, 0.0)], [(MEN, 600, 500, math.pi)])
     speeds, m = [], world.machines["a1"]
     order(world, "a1", "attack", to=[600.0, 500.0])
-    from frontlines.battle import crew
     fire = crew._Crew.fire
 
     def watched(self, *args):
@@ -157,6 +233,33 @@ def test_an_assault_gun_stops_before_it_fires_at_men():
     finally:
         crew._Crew.fire = fire
     assert speeds and max(speeds) < 2 and m.status == FIGHTING
+
+
+def test_an_assault_gun_uses_nearly_all_its_he_on_men_and_keeps_it_loaded():
+    world = make_mixed([(ASSAULT, 300, 500, 0.0)], [(MEN, 400, 500, math.pi)])
+    order(world, "a1", "hold")
+    m = world.machines["a1"]
+    m.ammo["he"] = 6                                        # of 28: a tank would keep these for guns
+    events = run(world, 12)
+    assert {e["ammo"] for e in said(events, "shot", unit="a1")} == {"he"} and m.ammo["he"] < 6
+    world.squads["b1"].status = "abandoned"
+    run(world, CATALOG["small_arms"]["he"]["swap_s"] + 12)
+    assert m.loaded == "he"
+
+
+def test_the_hull_brings_it_round_but_not_up_or_down():
+    """14 degrees up and 6 down, whichever way the target lies."""
+    world = make_world([(DESTROYER, 500, 500, 0.0)])
+    m = world.machines["a1"]
+    for order_, aside in (("hold", True), ("move", False)):
+        order(world, "a1", order_, **({"to": [800.0, 500.0]} if order_ == "move" else {}))
+        m.drive = float(order_ == "move")
+        hand = crew._Crew(world, m, [], random.Random(1), [])
+        for degrees in (5, 90):
+            for up, there in ((0.0, True), (10.0, True), (30.0, False), (-30.0, False)):
+                way = math.radians(degrees)
+                spot = [500 + 100 * math.cos(way), 500 + 100 * math.sin(way), m.pos[2] + 100 * math.tan(math.radians(up))]
+                assert hand.reaches(spot, [0.0, 0.0, 0.0], "ap") == (there and (aside or degrees == 5)), (order_, degrees, up)
 
 
 def test_it_reloads_half_as_fast_without_a_loader():

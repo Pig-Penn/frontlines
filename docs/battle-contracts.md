@@ -280,7 +280,7 @@ A machine is one rigid body with a gun and turret that only aim.
 |---|---|
 | engine | damaged: half power. out: none. Either may start a fire |
 | fuel | may start a fire |
-| ammo | may explode: everyone lost, the turret (but no casemate) thrown off, `destroyed`. Otherwise may burn
+| ammo | may explode: everyone lost, the turret (but no casemate) thrown off, `destroyed`. Otherwise may burn |
 | ring | damaged: a third of the speed. out: jammed |
 | breech or barrel | damaged: twice the spread. out: the gun cannot fire |
 | crew hurt | does its job half as fast |
@@ -412,10 +412,12 @@ and the gunner does the rest.
 - A target outside the `arc` counts as one the gun can reach if the driver can turn the hull to it:
   he is at the controls, the machine can move, and it stands, or attacks and so may stop.
   Otherwise only what lies within the arc does. A machine that can no longer move still fires there.
-- A standing crew with a target (a machine or men) turns the hull once the gun would have to point
+- A standing crew with a target (a machine, or men it can fire at) turns the hull once the gun would have to point
   further than `crew.arc_from` of its arc, until it is within `crew.arc_to` of it. Between the two the
   hull rests, because the gun settles only when it does.
-- With no target it turns its front to the danger as a tank does.
+- Turning shows a thin side to others, who then look more dangerous. So a crew holds on to a target it can hit:
+  that counts `crew.arc_keep` times, where a tank's counts twice.
+- With no target, or only men it cannot fire at, it turns its front to the danger as a tank does.
 - The driver cannot aim while he drives: on a `move` the gun fires at what lies ahead.
 
 ## 8. Python interfaces

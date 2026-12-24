@@ -286,7 +286,7 @@ class _Crew:
             turn = atan2(foe.pos[1] - m.pos[1], foe.pos[0] - m.pos[0]) - self.yaw - m.turret
             worth /= 1 + abs(wrap(turn)) / self.comes_round() / 5               # seconds to come round
             if old is not None and old["at"] == foe.id and old["clear"]:
-                worth *= 2
+                worth *= self.rule["arc_keep"] if self.spec.casemate else 2     # its own turning changes who is a threat
             if wanted == foe.id and through > 0.1:
                 worth += 10
             found.append((worth, foe.id, kind, through, far))
@@ -410,7 +410,7 @@ class _Crew:
         blocked, until = m.mind.get("blocked", ("", NEVER))
         if own >= he["blast"] and far > he["nearest"] and can_shoot(m) and not (uid == blocked and self.t < until) \
                 and m.ammo["he"] + (m.loaded == "he") > he["keep" if self.spec.mg else "keep_fixed"] * full \
-                and (self.spec.fixed or ((self.speed < 2 or not self.spec.mg)       # without one it stops for this
+                and (self.spec.fixed or ((self.speed < 2 if self.spec.mg else self.stops_for(uid))
                                          and (m.loaded == "he" or not self.tanks_about()))):
             shell = next((p for p in marks if self.reaches(p, EXACT, "he")
                           and not self.own_men_near(p, own * rule["burst"]["reach"])), None)
@@ -434,6 +434,12 @@ class _Crew:
         is on his way somewhere, unless he attacks and may stop for it."""
         return self.spec.casemate and not self.car and self.pace("driver") > 0 and can_move(self.m) \
             and (self.m.drive == 0 or self.m.order["action"] == "attack")
+
+    def stops_for(self, uid: str) -> bool:
+        """Whether a crew without a machine gun takes a squad: on its way somewhere else only with HE in
+        the gun, because it does not wait there for long enough to load it."""
+        m = self.m
+        return m.loaded == "he" or m.order["action"] == "hold" or m.order.get("target") == uid or m.mind.get("nav", {}).get("done", False)
 
     def comes_round(self) -> float:
         """How fast the gun is turned to a new target, in radians a second."""
@@ -1150,7 +1156,7 @@ class _Crew:
             m.mind.get("nav", {}).pop("turn", None)
             return
         m.steer = 0.0
-        if self.spec.casemate and ("aim" in m.mind or "men" in m.mind) and self.speed <= 1.5:
+        if self.spec.casemate and ("aim" in m.mind or m.mind.get("men", {}).get("clear")) and self.speed <= 1.5:
             self.swing()
             return
         men, bearing = m.mind.get("men"), self.threat()

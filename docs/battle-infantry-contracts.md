@@ -118,7 +118,8 @@ in id order. Fire is dice, not bullets.
   machine gun or HE (`mind["men"]`; all these notes are explained at the top of `crew.py`). A tank keeps
   `small_arms.he.keep` of its HE for other targets. A fixed gun has only HE.
   So has a machine without a machine gun: it keeps only `small_arms.he.keep_fixed`, a crew that drives stops within `chase.stop` of a squad
-  as for a machine gun, and it fires HE only when it has nearly stopped.
+  as for a machine gun, and it fires HE only when it has nearly stopped. On its way to a place it stops for a squad only with HE already in the gun; the pause
+  is too short to load it. With a gun whose HE blast is under `small_arms.he.blast` (20 and 37 mm), or nearer than `he.nearest`, it can do nothing to men.
 
 ### 12.6 Orders
 
