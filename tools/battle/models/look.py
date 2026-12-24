@@ -3,6 +3,7 @@
     python tools/battle/models/look.py OUT_DIR KIND...            nine views of each
     python tools/battle/models/look.py OUT_DIR KIND... --close    close up, where faults show
     python tools/battle/models/look.py OUT_DIR KIND --beside KIND...   in one row, from six sides
+    python tools/battle/models/look.py OUT_DIR KIND --beside KIND... --view behind   from this side only, larger
     python tools/battle/models/look.py OUT_DIR KIND... --grass    on the grass of a battle, 60 m away
     python tools/battle/models/look.py OUT_DIR KIND... --before [COMMIT]   as committed, over what it is now
     python tools/battle/models/look.py OUT_DIR KIND --at X,Y,Z [--from YAW,PITCH] [--far M] [--turret D] [--gun D] [--steer D] [--used]
@@ -138,6 +139,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--nine", action="store_true", help="the nine views; the default if nothing else is asked for")
     ap.add_argument("--close", action="store_true", help="twelve pictures close up")
     ap.add_argument("--beside", nargs="+", default=[], metavar="KIND", help="KIND and these in one row")
+    ap.add_argument("--view", action="append", default=[], choices=("front", "ahead", "rear", "behind", "side", "above"), help="with --beside: only from here; may be given several times")
     ap.add_argument("--grass", action="store_true", help="all KINDs, red and blue, on the grass at 60 m")
     ap.add_argument("--before", nargs="?", const="HEAD", metavar="COMMIT", help="as it was in COMMIT (default HEAD) over what it is now")
     ap.add_argument("--at", type=numbers(3), action="append", metavar="X,Y,Z", help="a picture of this point, in metres")
@@ -164,11 +166,13 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"no vehicle {kind!r}; there are: {', '.join(known)}")
         if version and version not in known[kind]:
             ap.error(f"{kind} has no version {version!r}; it has: {', '.join(known[kind])}")
+    if args.view and not args.beside:
+        ap.error("--view goes with --beside")
     if not browser.find():
         ap.error(browser.NONE)
     jobs = [{"look": look, "kinds": args.kinds} for look in ("close", "grass", "before") if getattr(args, look)]
     if args.beside:
-        jobs.append({"look": "beside", "kinds": [*args.kinds, *args.beside]})
+        jobs.append({"look": "beside", "kinds": [*args.kinds, *args.beside], "sides": list(dict.fromkeys(args.view))})
     if args.at:
         sides = args.side or [[35, 20]]
         if len(args.at) != len(sides) and 1 not in (len(args.at), len(sides)):

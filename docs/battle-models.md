@@ -13,6 +13,7 @@ is not yours to edit: report the lines it needs.
 & $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop                    # nine views, 5 seconds
 & $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop --close            # twelve close-ups, where faults show
 & $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop --beside culverin  # in one row, from six sides
+& $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop --beside culverin --view behind   # from one side only, larger: front, ahead, rear, behind, side, above
 & $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop frigate --grass    # as in a battle, 60 m away
 & $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop --before           # as last committed, over what it is now
 & $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop --at 1,0,1.5 --from 40,25 --from 180,30 --far 4   # one spot, twice
@@ -67,6 +68,24 @@ What has worked since, for the second faction:
 
 A body is `function name(m, kit, panes)`. x is forward, y left, z up, the ground at 0, all in metres. `culverin.js` is a good one to read: it borrows her hull from `sloop.js`.
 Shared parts are in `shapes.js` (solids), `coachwork.js` (plates, pipes, cloth, seats, lamps), `riveted.js` (the second faction's) and `frigate.js` (arches, rails).
+
+
+What they take. `p` is a point `[x, y, z]`, `out` the direction `[x, y, z]` a face looks in, `s` a side, 1 left or -1 right, `line` the paint of rivets, mostly `m._shade(1.3)`; the last values may be left out:
+
+| Call | What it draws |
+|---|---|
+| `kit.box(long, wide, high, color, place)`, `kit.rod(r0, r1, long, color, place, sides)`, `kit.post(r0, r1, high, color, place, sides)` | A solid with its **middle** at `place`, which is an `at(...)` |
+| `loft([ring, ring, ...])` | A closed solid through rings of points `p`, all with the same number; goes into `kit.add(solid, color)` |
+| `prism([[x, z], ...], y0, y1)` | An outline seen from the right side (x to the right), anticlockwise and convex, made thick from y0 to y1; into `kit.add` |
+| `along(x0, [[y, z], ...], x1, [[y, z], ...])` | A solid between two cross-sections, anticlockwise with y to the right; into `kit.add` |
+| `slab(kit, [p, p, p, ...], thick, color, out)` | A flat plate between corners in turn, growing by `thick` along `out` |
+| `laid(kit, [p, p, p, ...], thick, color, out, step, r)` | The same with a dark seam and rivets all round: the faction's plate |
+| `rivets(kit, [p, p, ...], out, color, step, r)`, `rivet(kit, p, out, color, r)` | Rivets along a line, none on its last point; one rivet |
+| `rivetRing(kit, x, y, z, r, count, color, from, to)` | Rivets round an upright drum, angles in radians, 0 ahead |
+| `pipe(kit, [p, p, ...], r, color, sides)` | A round bar through points |
+| `rail(kit, p, p, out, r)` | A handle or rung from one point to another; here `out` is how far it stands off, in metres: `[-0.05, 0, 0]` |
+| `slit(kit, place, color, dark, wide)` | A block with a slot, facing along the x of `place` |
+| `roundDoor(kit, p, s, r, color, dark)` | A round hatch in an upright side |
 
 - **Paint** is `m._shade(k)`, a shade of the side's colour. Names such as `DARK`, `STEEL` and `RUST` are for what is not painted, never for armour.
 - `rod(r0, r1)` lies along x, r0 **behind**; `post(r0, r1)` stands, r0 **below**. `loft` takes rings lowest first, anticlockwise from above; the wrong way round, faces vanish.

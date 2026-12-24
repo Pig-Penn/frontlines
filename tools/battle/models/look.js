@@ -100,12 +100,13 @@ async function close({ shot, sheet }, kind, only) {
 }
 
 /** Several in a row, and in one line seen from the side. */
-async function beside({ shot, sheet }, list) {
+async function beside({ shot, sheet }, list, sides) {
   const row = (color) => { let y = 0; return list.map((what, i) => { const wide = now.SIZES[what.kind].width; y += i ? wide / 2 + 1.1 : 0; const o = build(what, { color, number: i + 1, at: [0, -y] }); y += wide / 2; return o; }); };
   const line = () => { let x = 0; return list.map((what, i) => { const o = build(what, { number: i + 1 }), b = boxOf([o]); x -= i ? b.max.x + 0.8 : 0; const pos = x; x += b.min.x; o.root.position.x += pos; return o; }); };
   const words = list.map(nameOf).join(' - '), view = (say, dir, make) => [`${words}: ${say}`, (W, H) => { const o = make(); return shot(o, boxOf(o), dir, W, H); }];
-  await sheet(`beside-${list.map((w) => file(w.version === now.SIZES[w.kind].versions[0] ? w.kind : `${w.kind}:${w.version}`)).join('-')}`, 2, 1400, 600, [
-    view('front', [0.5, 0.3], () => row(RED)), view('ahead', [0, 0.06], () => row(RED)), view('rear', [2.65, 0.3], () => row(BLUE)), view('behind', [Math.PI, 0.12], () => row(BLUE)), view('from the side, the first in front', [Math.PI / 2, 0.03], line), view('from above', [0.01, 1.35], () => row(BLUE))]);
+  const views = { front: view('front', [0.5, 0.3], () => row(RED)), ahead: view('ahead', [0, 0.06], () => row(RED)), rear: view('rear', [2.65, 0.3], () => row(BLUE)), behind: view('behind', [Math.PI, 0.12], () => row(BLUE)), side: view('from the side, the first in front', [Math.PI / 2, 0.03], line), above: view('from above', [0.01, 1.35], () => row(BLUE)) };
+  const chosen = sides.length ? sides : Object.keys(views), one = chosen.length === 1;
+  await sheet(`beside-${list.map((w) => file(w.version === now.SIZES[w.kind].versions[0] ? w.kind : `${w.kind}:${w.version}`)).join('-')}${sides.length ? `-${sides.join('-')}` : ''}`, one ? 1 : 2, one ? 2100 : 1400, one ? 900 : 600, chosen.map((side) => views[side]));
 }
 
 /** As it was in an older commit, over what it is now, with the same cameras. */
@@ -170,7 +171,7 @@ const list = job.kinds.map(split);
 if (job.look === 'grass') await grass(list);
 else {
   const room = studio();
-  if (job.look === 'beside') await beside(room, list);
+  if (job.look === 'beside') await beside(room, list, job.sides);
   else for (const what of job.kinds) {
     const [kind, only] = what.split(':');
     if (job.look === 'at') await one(room, kind, only, job); else await { nine, close, before }[job.look](room, kind, only);
