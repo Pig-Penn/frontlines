@@ -685,11 +685,14 @@ def _turretless(view: View, machines: list[Machine]) -> list[str]:
             kinds.setdefault(what, []).append(m.id)
     if not kinds:
         return []
-    stuck = [m.id for m in machines if view.specs[m.spec[2:]].casemate and not can_move(m)]
+    low = [m for m in machines if view.specs[m.spec[2:]].casemate]
+    stuck = [m.id for m in low if not can_move(m)]
+    passing = [m.id for m in low if not view.specs[m.spec[2:]].mg and view.specs[m.spec[2:]].usual == "ap"] if _infantry(view.catalog) else []
     named = ", ".join(f"{', '.join(ids)} ({what})" for what, ids in kinds.items())
     return [f"No turret: {named}. "
             "To aim further the whole machine has to stand and turn. It does that by itself where it holds, and on its way only with "
             "\"attack\"; on its way with any other order it fires only at what lies ahead. With no enemy in sight it faces where \"face\" says."
+            + (f" On its way {' or '.join(passing)} hardly ever stops for a squad that is not its \"target\"." if passing else "")
             + (f" Cannot turn any more: {', '.join(stuck)}." if stuck else "")]
 
 

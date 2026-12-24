@@ -28,7 +28,7 @@ from frontlines.battle.model import FIGHTING, SIDES  # noqa: E402
 from frontlines.battle.runner import load_world, round_path  # noqa: E402
 from frontlines.battle.sim import view_of  # noqa: E402
 from frontlines.storage import read_json  # noqa: E402
-from tools.battle import arms  # noqa: E402
+from tools.battle import arms, play  # noqa: E402
 
 
 def name_of(spec: dict) -> str:
@@ -343,8 +343,9 @@ def table(folder: Path) -> None:
             model, round_s = name_of(who[side]), manifest["settings"]["round_s"]
             against = "itself" if foe == who[side] else name_of(foe)
             key = (manifest["seed"], model, against, side, any(h.get("axles") for h in catalog["hulls"].values()), round_s)
-            battles.setdefault(key, {})["squads" in catalog] = 0.5 if out["winner"] is None else float(out["winner"] == side)
-            row = rows.setdefault((model, against, offered(catalog), round_s), {
+            given = forces[side]["plan"] == play.CASEMATES["plan"]          # not a force of its own: rows of their own
+            battles.setdefault((*key, given), {})["squads" in catalog] = 0.5 if out["winner"] is None else float(out["winner"] == side)
+            row = rows.setdefault((model, against, offered(catalog) + (", a force it was given" if given else ""), round_s), {
                 "battles": 0, "won": 0, "drawn": 0, "first": 0, "legal": 0, "calls": 0, "spent": 0,
                 "build_s": 0.0, "answers": 0, "missed": 0, "answer_s": [], "orders": 0, "refused": 0,
                 "ways": [], "foes": [], "feet": []})

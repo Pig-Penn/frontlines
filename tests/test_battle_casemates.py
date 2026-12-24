@@ -118,8 +118,9 @@ def test_a_model_is_told_in_every_round_how_they_aim():
     text = told(world)
     line = next(line for line in text.splitlines() if line.startswith("No turret: "))
     assert "a1, a2 (gun points at most 12 degrees to each side, no machine gun), a4 (gun points at most 10 degrees" in line
-    assert "a3" not in line and "on its way only with \"attack\"" in line and "Cannot turn" not in line
-    world.machines["a2"].parts["track_l"] = "out"
+    assert "a3" not in line and "by itself where it holds, and on its way only with \"attack\"" in line and "Cannot turn" not in line
+    assert "it faces where \"face\" says" in line and "On its way a1 or a2 hardly ever stops for a squad" in line
+    world.machines["a2"].parts["track_l"] = world.machines["a3"].parts["track_l"] = "out"
     assert "Cannot turn any more: a2." in told(world)
     for uid in ("a1", "a2"):
         world.machines[uid].status = DESTROYED

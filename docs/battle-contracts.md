@@ -758,7 +758,7 @@ is particular to a side or a round is in the second text.
   known, with the rifle squads that should attack one, and the squads that hold far (`IDLE_M`) from the hill and from every known enemy.
 - **Guns without a turret:** the build rules say of each such hull how far its gun points and that it has no machine gun. The orders text
   says it again below the machines, for each call stands alone, with what the orders do with such a gun (7.4), and names those that can no longer
-  turn. Only a side with such a vehicle still in the fight has that line; what any other side is told does not change by a word. The orders rules, the same for both sides, do not speak of it.
+  turn and, with infantry about, those that pass squads by because AP is in the gun and there is no machine gun. Only a side with such a vehicle still in the fight has that line; what any other side is told does not change by a word. The orders rules, the same for both sides, do not speak of it.
 - **Orders text**, from the `View` alone: time and rounds played and left; the
   hill; own machines with place, condition, ammunition, standing order and
   distance to the nearest enemy; known enemies, in sight or last seen; what
