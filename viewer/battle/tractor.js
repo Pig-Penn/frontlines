@@ -9,8 +9,8 @@ import { DARK, STEEL, WOOD, hook } from './tanks.js';
 import { CANVAS, GLASS, LEATHER, RUST, SOOTY, along, band, can, lamp, pipe, prism, seat, slab, steering, tracksUnder } from './coachwork.js';
 
 const BRASS = '#b08a3c', LINKS = '#34342f';
-/** Five large wheels a side under return rollers, driven in front. */
-const GEAR = { wheels: 5, road: 0.27, face: 'dish', ends: 0.98, rollers: 3, sprocket: 0.28, idler: 0.24, drive: 'front', top: 0.41 };
+/** Five big wheels a side that carry the track above as well, driven in front. */
+const GEAR = { wheels: 5, road: 0.355, face: 'dish', ends: 0.98, sprocket: 0.28, idler: 0.24, drive: 'front', top: 0.41 };
 
 export function primeMover(m, kit, panes) {
   const c = (k) => m._shade(k), W = m.size.tracks.gauge / 2, out = W + m.size.tracks.width, deck = 0.93;
@@ -18,27 +18,27 @@ export function primeMover(m, kit, panes) {
   // Hull between the tracks, the deck over them, bumper, nose.
   kit.add(prism([[-2.42, 0.42], [2.05, 0.42], [2.5, 0.72], [2.5, deck], [-2.5, deck], [-2.5, 0.55]], -W + 0.05, W - 0.05), c(0.88));
   kit.handled(() => kit.box(4.74, 2 * out, 0.045, c(0.85), at(-0.12, 0, deck)));
-  kit.box(0.12, 2.0, 0.24, c(0.95), at(2.72, 0, 0.68)).box(0.02, 1.96, 0.05, c(1.2), at(2.785, 0, 0.76));
+  kit.box(0.3, 1.62, 0.03, c(0.8), at(2.58, 0, 0.77)).box(0.12, 2.0, 0.24, c(0.95), at(2.72, 0, 0.68)).box(0.02, 1.96, 0.05, c(1.2), at(2.785, 0, 0.76));
   for (const s of [1, -1]) {
     kit.box(0.3, 0.12, 0.16, c(0.7), at(2.55, s * 0.6, 0.66));
     kit.handled(() => band(kit, [[2.24, deck], [2.56, 0.9], [2.7, 0.78]], s * (W + 0.21), 0.42, c(0.92), 0.035));
     band(kit, [[-2.5, deck], [-2.68, 0.84]], s * (W + 0.21), 0.42, c(0.92), 0.035);
     hook(kit, 2.76, s * 0.72, 0.62, 1, c(0.85));
-    lamp(kit, 2.36, s * 1.04, 1.18, c(0.86), 0.1, 0.22);
+    lamp(kit, 2.36, s * 1.04, 1.2, c(0.86), 0.125, 0.18);
     for (let i = 0; i < 4; i++) kit.box(0.1, 0.06, 0.12, c(0.75), at(-1.55 + i * 0.95, s * (W - 0.03), 0.6));                 // brackets of the wheels
   }
 
   // Engine: bonnet, grille, exhaust stack and air cleaner.
   const bonnet = (wide, high) => [[-wide, deck], [wide, deck], [wide, high - 0.14], [wide * 0.7, high], [-wide * 0.7, high], [-wide, high - 0.14]];
-  kit.add(along(1.62, bonnet(0.66, 1.56), 2.44, bonnet(0.6, 1.47)), m.paint);
-  kit.box(0.06, 1.0, 0.42, SOOTY, at(2.44, 0, 1.17));
-  for (let i = 0; i < 6; i++) kit.box(0.05, 1.04, 0.035, c(1.1), at(2.47, 0, 0.99 + i * 0.072, 0, 0.5));
-  for (const y of [-0.53, 0, 0.53]) kit.box(0.06, 0.05, 0.46, c(1.0), at(2.48, y, 1.17));
-  for (let i = 0; i < 5; i++) for (const s of [1, -1]) kit.box(0.05, 0.02, 0.24, c(0.6), at(1.82 + i * 0.11, s * (0.648 - i * 0.008), 1.18));
-  kit.box(0.8, 0.03, 0.02, c(0.7), at(2.03, 0, 1.52, 0, 0.11)).post(0.05, 0.05, 0.05, STEEL, at(2.32, 0, 1.5), 8);
-  kit.post(0.09, 0.09, 0.5, RUST, at(1.95, -0.86, 1.22), 10).post(0.045, 0.045, 0.72, RUST, at(1.95, -0.86, 1.78), 8);
-  kit.post(0.045, 0.06, 0.05, SOOTY, at(1.95, -0.86, 2.15), 8).box(0.13, 0.11, 0.012, STEEL, at(1.985, -0.86, 2.2, 0, -0.5));
-  kit.post(0.13, 0.13, 0.3, c(1.0), at(1.95, 0.88, 1.12), 12).post(0.15, 0.1, 0.07, DARK, at(1.95, 0.88, 1.3), 12);
+  kit.add(along(1.62, bonnet(0.8, 1.58), 2.44, bonnet(0.74, 1.52)), m.paint);
+  kit.box(0.06, 1.28, 0.44, SOOTY, at(2.44, 0, 1.18));
+  for (let i = 0; i < 6; i++) kit.box(0.06, 1.32, 0.04, c(1.1), at(2.47, 0, 0.99 + i * 0.076, 0, 0.5));
+  for (const y of [-0.67, 0, 0.67]) kit.box(0.07, 0.06, 0.48, c(1.0), at(2.48, y, 1.17));
+  for (let i = 0; i < 5; i++) for (const s of [1, -1]) kit.box(0.05, 0.02, 0.24, c(0.6), at(1.82 + i * 0.11, s * (0.788 - i * 0.008), 1.2));
+  kit.box(0.8, 0.03, 0.02, c(0.7), at(2.03, 0, 1.555, 0, 0.073)).post(0.05, 0.05, 0.05, STEEL, at(2.32, 0, 1.54), 8);
+  kit.post(0.09, 0.09, 0.53, RUST, at(1.95, -0.96, 1.205), 10).post(0.05, 0.05, 0.72, RUST, at(1.95, -0.96, 1.78), 8);
+  kit.post(0.045, 0.06, 0.05, SOOTY, at(1.95, -0.96, 2.15), 8).box(0.13, 0.11, 0.012, STEEL, at(1.985, -0.96, 2.2, 0, -0.5));
+  kit.post(0.13, 0.13, 0.33, c(1.0), at(1.95, 0.98, 1.105), 12).post(0.15, 0.1, 0.07, DARK, at(1.95, 0.98, 1.3), 12);
   for (let i = 0; i < 4; i++) kit.box(0.05, 0.36, 0.16, LINKS, at(2.42 - i * 0.004, -0.6 + i * 0.4, 0.8, 0, 0.1));                 // spare links on the nose
 
   // The open body: cowl, sides that dip at each step, benches.
@@ -51,7 +51,10 @@ export function primeMover(m, kit, panes) {
     const Y0 = s * 1.21, Y1 = s * 1.25, side = (points, k) => kit.add(prism(points, Math.min(Y0, Y1), Math.max(Y0, Y1)), c(k));
     side([[-1.14, deck], [1.6, deck], [1.6, 1.16], [-1.14, 1.16]], 1.05);
     side([[1.38, 1.16], [1.6, 1.16], [1.6, 1.56], [1.5, 1.56]], 1.05);
-    for (const x of rows) side([[x - 0.34, 1.16], [x + 0.2, 1.16], [x - 0.02, 1.52], [x - 0.34, 1.6]], 1.05);
+    // Beside each row a rest for the elbow; one rolled edge runs over them all.
+    const rest = (x) => [[x + 0.2, 1.16], [x + 0.2, 1.28], [x - 0.04, 1.56], [x - 0.34, 1.56]];
+    for (const x of rows) side([[x - 0.34, 1.16], ...rest(x)], 1.05);
+    rows.forEach((x, i) => kit.handled(() => pipe(kit, [...(i ? [] : [[1.4, 1.17]]), ...rest(x), [x - 0.34, 1.16], ...(i + 1 < rows.length ? [[rows[i + 1] + 0.2, 1.16]] : [])].map(([a, z]) => [a, s * 1.23, z]), 0.026, c(1.16))));
     for (const x of rows) {                                         // a step and a grip for each row
       kit.box(0.34, 0.14, 0.025, DARK, at(x + 0.4, s * (out + 0.0), deck + 0.04));
       pipe(kit, [[x - 0.28, s * 1.27, 1.56], [x - 0.28, s * 1.27, 1.24]], 0.013, DARK, 5);

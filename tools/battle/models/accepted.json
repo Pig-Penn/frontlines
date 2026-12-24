@@ -257,7 +257,6 @@
   "the driver X monitor.cab<monitor.monitor": [0.68, 0.935, 0.223, 0.618, 0.57, 0.6]},
  "prime_mover:standard": {
   "LOOSE coachwork.seat<tractor.primeMover": [-1.055, 1.24, -1.02, 1.02, 0.99, 1.694],
-  "LOOSE tractor.primeMover": [1.8, 2.1, -0.95, 1.03, 0.97, 2.236],
   "road wheel X tractor.primeMover": [-2.372, -2.108, 1.218, 1.224, 0.671, 0.715],
   "the commander X coachwork.seat<tractor.primeMover": [0.835, 0.85, -0.611, -0.389, 1.289, 1.382],
   "the commander X tractor.primeMover": [1.36, 1.508, -0.686, -0.325, 0.952, 0.952],
@@ -309,7 +308,7 @@
  "truck:covered": {
   "LOOSE coachwork.seat<trucks.truck": [0.541, 1.08, -0.85, 0.85, 0.99, 1.753],
   "LOOSE tanks.hook<trucks.truck": [-3.267, -3.045, -0.065, 0.065, 0.628, 0.812],
-  "LOOSE trucks.truck": [-3.106, 2.525, -0.85, 0.85, 0.527, 1.015],
+  "LOOSE trucks.truck": [-2.635, 2.545, -0.455, 0.455, 0.527, 0.613],
   "the driver X coachwork.seat<trucks.truck": [0.718, 1.08, 0.255, 0.585, 1.242, 1.25],
   "the driver X coachwork.steering<trucks.truck": [1.014, 1.131, 0.198, 0.642, 1.536, 1.62],
   "the driver X trucks.truck": [1.226, 1.375, 0.225, 0.619, 0.887, 0.981],
@@ -318,7 +317,7 @@
  "truck:open": {
   "LOOSE coachwork.seat<trucks.truck": [0.541, 1.08, -0.85, 0.85, 0.99, 1.753],
   "LOOSE tanks.hook<trucks.truck": [-3.267, -3.045, -0.065, 0.065, 0.628, 0.812],
-  "LOOSE trucks.truck": [-3.106, 2.525, -0.85, 0.85, 0.527, 1.015],
+  "LOOSE trucks.truck": [-2.635, 2.545, -0.455, 0.455, 0.527, 0.613],
   "the driver X coachwork.seat<trucks.truck": [0.718, 1.08, 0.255, 0.585, 1.242, 1.25],
   "the driver X coachwork.steering<trucks.truck": [1.014, 1.131, 0.198, 0.642, 1.536, 1.62],
   "the driver X trucks.truck": [1.226, 1.375, 0.225, 0.619, 0.887, 0.981],

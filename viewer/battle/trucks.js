@@ -16,38 +16,40 @@ export function truck(m, kit, panes) {
   const { size, version } = m, { bed, wheels } = size, c = (k) => m._shade(k), F = bed.floor, W = bed.wide / 2;
   // The frame: two rails, what crosses them, springs and the shaft to the rear axles.
   for (const s of [1, -1]) {
-    kit.box(6.1, 0.08, 0.16, c(0.62), at(0.02, s * 0.42, 0.72));                                   // they carry the bumper
+    kit.box(6.2, 0.08, 0.16, c(0.62), at(-0.03, s * 0.42, 0.72));                                   // they carry the bumper
+    kit.box(bed.to - bed.from, 0.09, F - 0.94, c(0.55), at((bed.to + bed.from) / 2, s * 0.42, (F + 0.66) / 2));                    // and the bed
     wheels.axles.forEach((x) => { for (const [long, z] of [[0.95, 0.6], [0.7, 0.57], [0.45, 0.54]]) kit.box(long, 0.07, 0.025, DARK, at(x, s * 0.42, z)); });
     kit.box(0.09, 0.12, 0.14, STEEL, at(3.16, s * 0.55, 0.68));
   }
   for (const x of [2.7, 1.2, 0, -1.65, -2.95]) kit.box(0.1, 0.84, 0.12, c(0.55), at(x, 0, 0.72));
   kit.rod(0.045, 0.045, 3.0, STEEL, at(-0.3, 0, 0.5), 8).box(0.7, 0.3, 0.3, c(0.5), at(1.2, 0, 0.62));
-  kit.box(0.09, 2.0, 0.2, c(0.8), at(3.1, 0, 0.72)).box(0.03, 0.5, 0.12, c(1.1), at(3.135, 0, 0.72));
-  for (const s of [1, -1]) kit.post(0.012, 0.012, 0.42, DARK, at(3.1, s * 0.93, 1.02), 5).add(new THREE.SphereGeometry(0.03, 7, 5), '#d8d3b4', at(3.1, s * 0.93, 1.24));      // width marks
+  kit.box(0.1, 2.1, 0.25, c(0.82), at(3.1, 0, 0.73)).box(0.03, 2.1, 0.035, c(1.12), at(3.15, 0, 0.84)).box(1.2, 0.66, 0.34, c(0.5), at(2.2, 0, 0.9));
   hook(kit, bed.from - 0.02, 0, 0.72, -1, c(0.8));
 
   // Bonnet, radiator and its guard.
   const bonnet = (wide, low, mid, high) => [[-wide, low], [wide, low], [wide, mid], [wide * 0.66, high], [-wide * 0.66, high], [-wide, mid]];
-  kit.add(along(1.52, bonnet(0.58, 0.8, 1.42, 1.58), 2.92, bonnet(0.45, 0.8, 1.3, 1.44)), m.paint);
-  kit.box(1.36, 0.025, 0.02, c(0.7), at(2.22, 0, 1.515, 0, 0.1));
-  kit.box(0.07, 0.86, 0.6, c(0.9), at(2.94, 0, 1.08)).box(0.02, 0.72, 0.48, SOOTY, at(2.975, 0, 1.07));
-  for (let i = -5; i <= 5; i++) kit.box(0.03, 0.025, 0.5, c(1.12), at(2.99, i * 0.066, 1.07));
-  for (const z of [0.86, 1.28]) kit.box(0.035, 0.8, 0.035, c(1.0), at(3.0, 0, z));
-  kit.post(0.05, 0.05, 0.05, STEEL, at(2.86, 0, 1.46), 8);
+  kit.add(along(1.52, bonnet(0.64, 1.0, 1.47, 1.63), 2.92, bonnet(0.57, 1.0, 1.41, 1.55)), m.paint);
+  kit.box(1.36, 0.025, 0.02, c(0.7), at(2.22, 0, 1.592, 0, 0.057));
+  kit.box(0.08, 1.14, 0.74, c(0.95), at(2.94, 0, 1.15)).box(0.02, 0.94, 0.56, SOOTY, at(2.98, 0, 1.14));
+  for (let i = -5; i <= 5; i++) kit.box(0.045, 0.034, 0.58, c(1.12), at(3.0, i * 0.084, 1.14));
+  for (const z of [0.85, 1.43]) kit.box(0.06, 1.06, 0.05, c(1.05), at(3.0, 0, z));
+  kit.post(0.05, 0.05, 0.05, STEEL, at(2.78, 0, 1.57), 8);
   for (const s of [1, -1]) {
-    for (let i = 0; i < 7; i++) kit.box(0.045, 0.02, 0.26, c(0.62), at(1.86 + i * 0.12, s * (0.548 - i * 0.0112), 1.12, 0, 0, -s * 0.093));      // louvres
-    kit.box(0.1, 0.03, 0.05, DARK, at(2.0, s * 0.55, 1.38)).box(0.1, 0.03, 0.05, DARK, at(2.6, s * 0.49, 1.31));
-    // The wing over the front wheel, and the step below the door.
-    kit.handled(() => band(kit, [[2.92, 0.84], [2.72, 1.05], [2.45, 1.13], [1.72, 1.13], [1.5, 0.98], [1.26, 0.66], [0.36, 0.62]], s * 0.81, 0.5, c(0.94), 0.035));
-    slab(kit, [[1.62, s * 0.57, 0.8], [2.7, s * 0.5, 0.8], [2.7, s * 0.56, 1.1], [1.62, s * 0.57, 1.1]], 0.02, c(0.7), [0, s, 0]);
-    lamp(kit, 2.86, s * 0.72, 1.24, c(0.86), 0.095, 0.28);
+    for (let i = 0; i < 7; i++) kit.box(0.045, 0.02, 0.26, c(0.62), at(1.86 + i * 0.12, s * (0.625 - i * 0.006), 1.3, 0, 0, -s * 0.05));      // louvres
+    kit.box(0.1, 0.03, 0.05, DARK, at(1.72, s * 0.63, 1.41)).box(0.1, 0.03, 0.05, DARK, at(2.76, s * 0.578, 1.36));
+    // The wing over the front wheel with its rolled edge, and the step below the door.
+    const wing = [[2.97, 0.88], [2.82, 1.08], [2.52, 1.17], [1.62, 1.17], [1.42, 1.02], [1.2, 0.68], [0.36, 0.62]];
+    kit.handled(() => { band(kit, wing.slice(0, 5), s * 0.81, 0.52, c(0.94), 0.035); band(kit, wing.slice(4), s * 0.86, 0.42, c(0.94), 0.035); });
+    kit.handled(() => pipe(kit, wing.map(([x, z]) => [x, s * 1.06, z]), 0.028, c(1.1)));
+    slab(kit, [[1.62, s * 0.47, 0.8], [2.8, s * 0.47, 0.8], [2.8, s * 0.56, 1.15], [1.62, s * 0.6, 1.15]], 0.02, c(0.7), [0, s, 0]);
+    lamp(kit, 2.76, s * 0.82, 1.3, c(0.86), 0.12, 0.12);
     for (let i = 0; i < 4; i++) kit.box(0.7, 0.035, 0.012, DARK, at(0.8, s * (0.65 + i * 0.1), 0.645));
   }
 
   // The cab.
   const X0 = 0.32, X1 = 1.42, Y = 0.96, belt = 1.56, roof = 2.28;
   kit.box(X1 - X0 + 0.1, 2 * Y - 0.06, 0.06, c(0.6), at((X0 + X1) / 2, 0, 0.86));
-  kit.add(loft([[0.84, 0.05], [1.44, 0.05], [1.6, 0]].map(([z, d]) => [[X1 - 0.12, -Y + 0.03, z], [X1 + d, -Y + 0.03, z], [1.62, -0.6, z], [1.62, 0.6, z], [X1 + d, Y - 0.03, z], [X1 - 0.12, Y - 0.03, z]])), c(1.0));
+  kit.add(loft([[0.84, 0.05], [1.44, 0.05], [1.6, 0]].map(([z, d]) => [[X1 - 0.12, -Y + 0.03, z], [X1 + d, -Y + 0.03, z], [1.62, -0.66, z], [1.62, 0.66, z], [X1 + d, Y - 0.03, z], [X1 - 0.12, Y - 0.03, z]])), c(1.0));
   for (const s of [1, -1]) {
     kit.box(X1 - X0 - 0.06, 0.05, belt - 0.84, c(1.06), at((X0 + X1) / 2 - 0.03, s * Y, (belt + 0.84) / 2));                 // the door
     kit.box(0.014, 0.056, belt - 0.88, DARK, at(X1 - 0.1, s * Y, (belt + 0.84) / 2)).box(0.014, 0.056, belt - 0.88, DARK, at(X0 + 0.12, s * Y, (belt + 0.84) / 2));
@@ -69,13 +71,14 @@ export function truck(m, kit, panes) {
     slab(panes, [[screen(1.63), s * 0.03, 1.63], [screen(1.63), s * 0.88, 1.63], [screen(2.2), s * 0.88, 2.2], [screen(2.2), s * 0.03, 2.2]], 0.008, GLASS, [1, 0, 0]);
     pipe(kit, [[screen(2.18) + 0.03, s * 0.5, 2.18], [screen(1.75) + 0.03, s * 0.34, 1.75]], 0.008, DARK, 4);
   }
+  kit.box(0.22, 1.8, 0.03, c(1.0), at(X1 + 0.05, 0, 2.245, 0, 0.2));                                      // a peak over it
   kit.box(0.14, 1.7, 0.16, c(0.7), at(X1 - 0.1, 0, 1.51));
   for (const y of [0.32, 0.45, 0.58]) kit.rod(0.035, 0.035, 0.012, GLASS, at(X1 - 0.18, y, 1.54), 8);
   steering(kit, 1.12, 0.42, 1.61, 0.22);
   seat(kit, 0.87, 0, 1.25, 1.7, LEATHER, 0.5);
 
   // Behind the cab the spare wheel, upright; beneath the bed tool boxes, petrol and the silencer.
-  kit.merge(roadWheel(wheels.r, wheels.w, m._shade(1.1)), at(0.12, 0.42, 1.36, 0, 0, Math.PI / 2));
+  kit.merge(roadWheel(wheels.r, wheels.w, m._shade(1.1)), at(0.12, 0.42, 0.92 + wheels.r, 0, 0, Math.PI / 2));
   kit.box(0.3, 0.7, 0.05, DARK, at(0.12, 0.42, 0.9)).box(0.06, 0.09, 0.8, STEEL, at(0.24, 0.42, 1.3));
   chest(kit, -0.18, 0.84, 0.64, [0.78, 0.36, 0.36], c(0.9), c(1.1));
   chest(kit, -0.36, -0.82, 0.66, [0.46, 0.4, 0.36], c(0.9), c(1.1));
@@ -84,13 +87,16 @@ export function truck(m, kit, panes) {
   kit.rod(0.1, 0.1, 0.7, RUST, at(0.75, -0.3, 0.52), 10);
   pipe(kit, [[0.4, -0.3, 0.52], [-0.4, -0.3, 0.55], [-2.6, -0.24, 0.62], [-3.0, -0.6, 0.62]], 0.035, RUST);
   for (const s of [1, -1]) {
-    kit.box(0.04, 0.34, 0.3, '#24231f', at(-2.92, s * 0.78, 0.82));                                                         // mud flaps
-    kit.box(0.05, 0.1, 0.07, DARK, at(bed.from - 0.02, s * 0.8, 0.98)).box(0.012, 0.07, 0.04, '#7c2a20', at(bed.from - 0.05, s * 0.8, 0.98));
+    kit.box(0.04, 0.5, 0.46, '#24231f', at(-2.87, s * 0.78, F - 0.33));                                                         // mud flaps
+    kit.box(0.05, 0.1, 0.07, DARK, at(bed.from - 0.02, s * 0.8, F - 0.1)).box(0.012, 0.07, 0.04, '#7c2a20', at(bed.from - 0.05, s * 0.8, F - 0.1));
+    // The tail board hangs on two chains, and hooks hold it shut.
+    pipe(kit, [[bed.from + 0.24, s * (W - 0.03), F + 0.4], [bed.from + 0.02, s * (W - 0.06), F + 0.22]], 0.011, DARK, 4).box(0.05, 0.05, 0.1, STEEL, at(bed.from - 0.035, s * (W - 0.05), F + 0.36));
   }
 
   // The bed: planks on cross beams, boards at the sides, hoops above.
   const long = bed.to - bed.from, mid = (bed.to + bed.from) / 2;
   for (let i = 0; i < 7; i++) kit.handled(() => kit.box(long, 2 * W / 7 - 0.012, 0.045, i % 2 ? PLANK : '#87704a', at(mid, -W + (i + 0.5) * 2 * W / 7, F - 0.022)));
+  kit.box(0.06, 2 * W - 0.1, 0.1, c(0.6), at(bed.from + 0.02, 0, F - 0.095));
   for (let x = bed.from + 0.15; x < bed.to; x += 0.58) kit.box(0.08, 2 * W, 0.1, c(0.6), at(x, 0, F - 0.095));
   const boards = (z0) => [0.1, 0.32].map((z) => z0 + z);
   for (const s of [1, -1]) {
