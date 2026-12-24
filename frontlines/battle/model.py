@@ -52,6 +52,22 @@ class Spec:
         return bool(self.hull["fixed"])
 
     @property
+    def casemate(self) -> bool:
+        """Whether its gun stands in walls built on the hull instead of in a turret: the gun
+        turns only within its ``arc``, and the driver brings it round with the hull."""
+        return self.turret["ring"] == 0 and not self.fixed
+
+    @property
+    def mg(self) -> bool:
+        """Whether it has a machine gun beside its gun."""
+        return not self.fixed and self.turret.get("mg", True)
+
+    @property
+    def usual(self) -> str:
+        """The round that is loaded when there is nothing to choose it by: what it has more of."""
+        return "he" if self.ammo["he"] > self.ammo["ap"] else "ap"
+
+    @property
     def wheels(self) -> dict[str, tuple[float, float]]:
         """A car's wheels, by part: how far each stands ahead of the hull's middle and to
         its left. Empty for a machine on tracks and for a fixed gun."""

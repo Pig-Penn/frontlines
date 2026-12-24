@@ -102,6 +102,17 @@ assume 30 or 16.
   fits any hull with a ring for it, and takes front, side and rear armour.
 - The turret's `ring` must fit the hull's `max_ring`, the engine's `size` the
   hull's `max_engine`, and the gun's `calibre` the turret's `max_calibre`.
+- **Parts that belong together.** A hull may have a list `turrets`: it takes those and
+  no others, and a turret on any hull's list goes only on hulls that list it, whatever
+  its `ring`. A turret may have a list `guns`: of the guns its `max_calibre` allows it
+  takes only those. Both are optional, and the rejection names what fits.
+- **Guns without a turret.** A turret with `ring` 0 on a hull that moves is a *casemate*
+  (`Spec.casemate`): walls built on the hull, with the gun in front, which turns only within the
+  turret's `arc` to each side. It takes front, side and rear armour like a turret. There are two: the
+  `tank_destroyer` hull with the `open_casemate`, which takes any gun up to 75 mm, and the
+  `assault_gun` hull with the `closed_casemate`, which takes only the 105 mm short gun `105s`.
+- A turret with `"mg": false` has no machine gun beside its gun (`Spec.mg`). Neither casemate
+  has one, as they are drawn; a `mount` never has.
 - Armour is a whole number of mm, from the catalog's `armour.min` to
   `armour.max`; a missing face gets `armour.min`. Floors and roofs are
   `armour.roof`, not chosen.
@@ -121,6 +132,8 @@ assume 30 or 16.
   hull box and the turret box. Sloped faces are longer: area / cos(slope).
 - Mass = hull + engine + tracks + turret + gun + armour + ammunition (rounds x
   shell mass x 2).
+- Of the hull's `ammo` rounds the share `ammo_share.ap` is AP, or the gun's own `ap_share` if it has one,
+  and the rest HE.
 - Cost = the parts' costs + armour tonnes x `armour.cost_per_tonne`, rounded
   up to a whole number.
 - Inertia is that of a solid box of the hull's size with the total mass.
@@ -205,7 +218,8 @@ A machine is one rigid body with a gun and turret that only aim.
   with a damaged ring. A broken ring stops the turning but not the elevation,
   and nothing moves without a gunner (the commander, in a one-man turret). Elevation stays within the turret's limits. The
   `mount` turns the whole gun within its `arc` either side of straight ahead,
-  and is fixed to the ground.
+  and is fixed to the ground. A casemate's gun stays within its `arc` in the same way. Its
+  box turns with the gun by those few degrees, as if it were a turret.
 - **Recoil** pushes the hull back by the shell's momentum x 1.5, at the gun.
 - **Shells** fly from the muzzle with the hull's velocity added, slowed by
   `drag` x speed squared and pulled by gravity. Each tick sweeps the segment
@@ -255,6 +269,9 @@ A machine is one rigid body with a gun and turret that only aim.
 - A car cannot move with its engine out, with two wheels out on one side, or with
   both front wheels out. With fewer out it limps: its driver keeps to
   `wheels.limp` of the top speed.
+- **A casemate** is hit as a turret box, with two exceptions. It has no `ring`, so it cannot jam. And it
+  is part of the hull, so it stays where it is when the ammunition explodes: `turret_off` stays
+  false, and the event's `turret` is null.
 - A machine part is `ok`, `damaged` or `out`; a crew member is `ok`, `hurt` or
   `lost`. A light hit moves one step down with the catalog's chance; a hard hit
   goes straight to the end with its chance, otherwise one step.
@@ -263,7 +280,7 @@ A machine is one rigid body with a gun and turret that only aim.
 |---|---|
 | engine | damaged: half power. out: none. Either may start a fire |
 | fuel | may start a fire |
-| ammo | may explode: everyone lost, the turret thrown off, `destroyed`. Otherwise may burn |
+| ammo | may explode: everyone lost, the turret (but no casemate) thrown off, `destroyed`. Otherwise may burn
 | ring | damaged: a third of the speed. out: jammed |
 | breech or barrel | damaged: twice the spread. out: the gun cannot fire |
 | crew hurt | does its job half as fast |
@@ -385,9 +402,21 @@ and narrows to the gun's `spread` over the `aim_s` time. A gunner needs
 `react_s` before the first shot at a target, and also errs in the lead
 (`lead_error`) and in laying the gun (`lay_error`). Each miss it sees halves its
 errors on that target. It loads AP for armour that AP can get through or
-HE cannot, HE for a `mount`. It does not fire through a friend, or without a
+HE cannot, HE for a `mount`, and with nothing to choose by what the machine carries more of (`Spec.usual`). It does not fire through a friend, or without a
 line of fire. Reloading takes the gun's `reload` with a loader, twice that
 without.
+
+**A gun without a turret** is aimed by two men: the driver turns the hull until the gun can reach,
+and the gunner does the rest.
+
+- A target outside the `arc` counts as one the gun can reach if the driver can turn the hull to it:
+  he is at the controls, the machine can move, and it stands, or attacks and so may stop.
+  Otherwise only what lies within the arc does. A machine that can no longer move still fires there.
+- A standing crew with a target (a machine or men) turns the hull once the gun would have to point
+  further than `crew.arc_from` of its arc, until it is within `crew.arc_to` of it. Between the two the
+  hull rests, because the gun settles only when it does.
+- With no target it turns its front to the danger as a tank does.
+- The driver cannot aim while he drives: on a `move` the gun fires at what lies ahead.
 
 ## 8. Python interfaces
 
@@ -538,7 +567,7 @@ and a `pos` where there is one:
 |  | a `ricochet` also has `next`, the id of the shell that flies on, and its `vel` |
 | `part` | `unit`, `part`, `state`, `by` |
 | `fire` | `unit`, `state`: `started`, `out` |
-| `explode` | `unit`, `pos`, `turret`: launch velocity of the turret |
+| `explode` | `unit`, `pos`, `turret`: launch velocity of the turret, null if it is a casemate, which stays |
 | `status` | `unit`, `status`, `reason`, `by` |
 | `ram` | `units`, `speed`, `pos` |
 | `spotted`, `lost_sight` | `side`, `unit`, `pos` |

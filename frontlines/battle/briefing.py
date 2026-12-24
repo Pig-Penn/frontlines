@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from .damage import can_move, can_shoot, effective
 from .maths import PI, atan2, cos, length2
 from .model import CREW, FIGHTING, Arena, Force, Machine, Spec, Squad, SquadSpec, View
-from .parts import (HEAVY, fitting_engines, fitting_guns, fitting_tracks, fitting_turrets, make_spec, make_squad,
+from .parts import (HEAVY, fitting_engines, fitting_guns, fitting_tracks, fitting_turrets, hulls_of, make_spec, make_squad,
                     on_wheels, thickest)
 
 NEWS_MAX = 24               # lines about the last round
@@ -83,7 +83,7 @@ def _kmh(speed: float) -> int:
 def _machine_word(hull_id: str) -> str:
     if hull_id == "squad":
         return "infantry squad"
-    if hull_id.endswith("_car"):
+    if "_" in hull_id:                                  # an armoured car, a tank destroyer
         return hull_id.replace("_", " ")
     return "fixed gun" if hull_id == "mount" else f"{hull_id} tank"
 
@@ -250,16 +250,17 @@ def build_rules(catalog: dict, arena: Arena) -> str:
                      f"counts {slope:.1f} times its thickness."
                      + (f" A car on {2 * len(hull['axles'])} wheels, hard to see, fast forwards and backwards, slow in "
                         f"woods. It cannot turn on the spot, and no plate may be over {thickest(catalog, hull)} mm: "
-                        "nearly every gun goes through." if on_wheels(hull) else ""))
+                        "nearly every gun goes through." if on_wheels(hull) else "")
+                     + (_no_turret(turrets[fits_t[0]]) if turrets[fits_t[0]]["ring"] == 0 else ""))
     lines += ["", "TURRETS (a gun that is not in the list does not fit)"]
     for tid, turret in turrets.items():
         men = len([seat for seat in CREW if seat in turret["inside"]])
         crew = "1 man who does everything, so it reloads half as fast" if men == 1 else \
             f"{men} men" + ("" if "loader" in turret["inside"] else " and no loader, so it reloads half as fast")
         lines.append(f"- {tid} (cost {turret['cost']}, {crew}): guns {', '.join(fitting_guns(catalog, turret))}"
-                     + (". Only for the mount" if turret["ring"] == 0 else
-                        ". No roof: its crew sees further, but shells that burst beside it hurt them" if turret["open"]
-                        else ""))
+                     + (f". Only for the {', '.join(hulls_of(catalog, tid) or ['mount'])}" if turret["ring"] == 0 else "")
+                     + (". No roof: its crew sees further, but shells that burst beside it hurt them"
+                        if turret["open"] and (turret["ring"] > 0 or hulls_of(catalog, tid)) else ""))
     lines += ["", "GUNS (penetration in mm of steel, close by and hitting straight on)"]
     for gid, gun in guns.items():
         lines.append(f"- {gid} (cost {gun['cost']}): goes through {gun['pen']} mm, a shot every {gun['reload']:g} s, "
@@ -285,6 +286,11 @@ def build_rules(catalog: dict, arena: Arena) -> str:
                  "puts it that far forward. Write the squads FIRST in the list: what is over the budget is dropped from the end."
                  if foot else "")]
     return "\n".join(lines)
+
+
+def _no_turret(walls: dict) -> str:
+    return f" Its gun has no turret: it points at most {_degrees(walls['arc'])} degrees to each side, and for the rest the driver " \
+        "stops and turns the whole machine." + ("" if walls.get("mg", True) else " It has no machine gun.")
 
 
 def _squads_offered(catalog: dict) -> list[str]:

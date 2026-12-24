@@ -93,6 +93,7 @@ def ready(cat: dict) -> dict:
             for key in ("wheels", "scout"):             # a catalog from before there were cars has neither
                 if not isinstance(cat.get(key), dict):
                     raise _bad(key, "is missing")
+        _known(hull, "turrets", cat["turrets"], f"hulls.{pid}")
         if not isinstance(hull.get("inside"), dict):
             raise _bad(f"hulls.{pid}.inside", "must be a table of boxes")
     for pid, turret in cat["turrets"].items():
@@ -109,6 +110,9 @@ def ready(cat: dict) -> dict:
         turret["arc"] = _radians(turret["arc"])
         if not isinstance(turret.get("inside"), dict):
             raise _bad(f"turrets.{pid}.inside", "must be a table of boxes")
+        _known(turret, "guns", cat["guns"], f"turrets.{pid}")
+        if not isinstance(turret.get("mg", True), bool):
+            raise _bad(f"turrets.{pid}.mg", "must be true or false")
     ricochet = cat["ricochet"]
     for key in ("from", "to"):
         if not _is_number(ricochet.get(key)):
@@ -121,6 +125,13 @@ def ready(cat: dict) -> dict:
         raise _bad("default_force", "must be an object")
     _ready_infantry(cat)
     return cat
+
+
+def _known(part: dict, key: str, table: dict, path: str) -> None:
+    """A part's optional list of what goes with it."""
+    if key in part and not (isinstance(part[key], list) and part[key]
+                            and all(isinstance(pid, str) and pid in table for pid in part[key])):
+        raise _bad(f"{path}.{key}", f"must be a list of {key}")
 
 
 _SQUAD_NUMBERS = {
@@ -246,9 +257,17 @@ def fitting_tracks(catalog: dict, hull: dict) -> list[str]:
 
 
 def fitting_turrets(catalog: dict, hull: dict) -> list[str]:
-    """The turrets that go on a hull. A turret without a ring is a mount's shield."""
-    return [t for t, entry in catalog["turrets"].items()
-            if (entry["ring"] == 0 if hull["fixed"] else 0 < entry["ring"] <= hull["max_ring"])]
+    """The turrets that go on a hull: those on its own list, if it has one, else those that its
+    ring takes and that are on no other hull's list. A turret without a ring is a mount's shield."""
+    if "turrets" in hull:
+        return [t for t in catalog["turrets"] if t in hull["turrets"]]
+    return [t for t, entry in catalog["turrets"].items() if not hulls_of(catalog, t)
+            and (entry["ring"] == 0 if hull["fixed"] else 0 < entry["ring"] <= hull["max_ring"])]
+
+
+def hulls_of(catalog: dict, turret_id: str) -> list[str]:
+    """The hulls that a turret belongs to; none if it goes wherever its ring fits."""
+    return [h for h, entry in catalog["hulls"].items() if turret_id in entry.get("turrets", ())]
 
 
 def fitting_engines(catalog: dict, hull: dict) -> list[str]:
@@ -257,7 +276,8 @@ def fitting_engines(catalog: dict, hull: dict) -> list[str]:
 
 
 def fitting_guns(catalog: dict, turret: dict) -> list[str]:
-    return [g for g, entry in catalog["guns"].items() if entry["calibre"] <= turret["max_calibre"]]
+    return [g for g, entry in catalog["guns"].items()
+            if entry["calibre"] <= turret["max_calibre"] and g in turret.get("guns", (g,))]
 
 
 def thickest(catalog: dict, hull: dict | None) -> int:
@@ -360,6 +380,13 @@ def make_spec(catalog: dict, design: object) -> tuple[Spec | None, list[dict]]:
         elif fixed:
             reject("turret", f"a mount takes only: {_name_list(fits)}")
             turret_id = None
+        elif "turrets" in hull:
+            reject("turret", f"the {hull_id} hull takes only: {_name_list(fits)}")
+            turret_id = None
+        elif hulls_of(catalog, turret_id):
+            reject("turret", f"{turret_id} is only for the {_name_list(hulls_of(catalog, turret_id))} hull; "
+                             f"allowed: {_name_list(fits)}")
+            turret_id = None
         elif turrets[turret_id]["ring"] == 0:
             reject("turret", f"{turret_id} is only for the mount; allowed: {_name_list(fits)}")
             turret_id = None
@@ -374,6 +401,10 @@ def make_spec(catalog: dict, design: object) -> tuple[Spec | None, list[dict]]:
     elif turret is not None and guns[gun_id]["calibre"] > turret["max_calibre"]:
         reject("gun", f"{gun_id} is too big for the {turret_id} turret (max {turret['max_calibre']} mm); "
                       f"allowed: {_name_list(fitting_guns(catalog, turret))}")
+        gun_id = None
+    elif turret is not None and gun_id not in fitting_guns(catalog, turret):
+        reject("gun", f"{gun_id} does not go into the {turret_id}, which takes only: "
+                      f"{_name_list(fitting_guns(catalog, turret))}")
         gun_id = None
 
     # armour: which faces the commander may set, and what the rest come to
@@ -438,7 +469,7 @@ def make_spec(catalog: dict, design: object) -> tuple[Spec | None, list[dict]]:
     tracks = tracks_t[tracks_id] if tracks_id else None
     share = catalog["ammo_share"]
     rounds = int(hull["ammo"])
-    ap = min(rounds, int(floor(rounds * share["ap"] + 0.5)))
+    ap = min(rounds, int(floor(rounds * gun.get("ap_share", share["ap"]) + 0.5)))
     ammo = {"ap": ap, "he": rounds - ap}
 
     mass = hull["mass"]

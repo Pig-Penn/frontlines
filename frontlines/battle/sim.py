@@ -33,7 +33,7 @@ def new_world(catalog: dict, arena, forces: dict[str, Force], seed: int) -> Worl
             pos, rot = physics.rest_pose(world, spec, entry["x"], entry["y"], entry["heading"])
             # names in sorted order, as they come back from a saved state
             ammo = {kind: spec.ammo[kind] for kind in sorted(spec.ammo)}
-            loaded = next((kind for kind in ammo if ammo[kind] > 0), None)
+            loaded = next((kind for kind in (spec.usual, *ammo) if ammo[kind] > 0), None)
             if loaded is not None:
                 ammo[loaded] -= 1
             world.machines[entry["id"]] = Machine(

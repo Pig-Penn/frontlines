@@ -196,7 +196,7 @@ def _runs(part: str) -> bool:
 
 def can_shoot(m: Machine) -> bool:
     """A car cannot turn its hull to lay a gun whose turret is jammed."""
-    if "wheel_l1" in m.parts and m.parts["ring"] == "out":
+    if "wheel_l1" in m.parts and m.parts.get("ring") == "out":
         return False
     return m.parts["breech"] != "out" and m.parts["barrel"] != "out" and _rounds(m)
 
@@ -256,7 +256,8 @@ class _Blow:
             self.tell("fire", unit=m.id, state="started")
 
     def explode(self, m: Machine) -> None:
-        """The ammunition goes up. The one event stands for everything inside."""
+        """The ammunition goes up. The one event stands for everything inside. A turret is
+        thrown off; a casemate is part of the hull and stays."""
         rng = self.rng
         launch = [rng.uniform(-3, 3), rng.uniform(-3, 3), rng.uniform(7, 12)]
         launch = [round(v, 2) for v in add(launch, m.vel)]
@@ -267,8 +268,8 @@ class _Blow:
                 m.parts[part] = "out"
         m.ammo = {kind: 0 for kind in m.ammo}
         m.loaded = None
-        m.turret_off = True
-        self.tell("explode", unit=m.id, pos=_rounded(m.pos), turret=launch)
+        m.turret_off = not self.world.spec(m).casemate
+        self.tell("explode", unit=m.id, pos=_rounded(m.pos), turret=launch if m.turret_off else None)
         self.ignite(m)
         self.leave(m, DESTROYED, "ammunition exploded")
 
