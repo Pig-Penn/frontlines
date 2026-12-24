@@ -1,6 +1,6 @@
 # Where Frontlines stands
 
-Last updated 2026-12-23. Keep this to one page. A finished stage changes a few lines here;
+Last updated 2026-12-24. Keep this to one page. A finished stage changes a few lines here;
 its details stay in its own plan. Older history: [findings.md](findings.md).
 
 ## Now
@@ -8,13 +8,12 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 - **Battle mode:** infantry is done, for scripted commanders and for AI commanders ([battle-infantry-ai-plan.md](battle-infantry-ai-plan.md)).
   A rule of at least two tanks before any squad was looked at and not built (section 8 there).
 - **The second faction** is on hold while the owner works on it. The plan to make it playable is ready ([battle-factions-plan.md](battle-factions-plan.md)). No code yet.
-- **Guns without a turret**, the first faction's tank destroyer and assault gun: rules and parts are on the branch `claude/spg-rules-234f41`, with the findings in its copy of [battle-spg-plan.md](battle-spg-plan.md).
-  The owner decided (2026-12-24): a fourth man to load in the destroyer, a front of about 120 mm on the assault gun, no machine gun on it, and nothing into `main` until both drawings are done. They are, since the same day: the destroyer's loader stands at the right, its commander at the rear left.
-  Neither upsets the balance: with destroyers `ambusher` wins about as often as with its fixed guns, and the assault gun is level with a medium tank or a little better against guns and squads. No commander uses them yet.
+- **Guns without a turret**, the first faction's tank destroyer and assault gun, are in the game, rules and looks ([battle-spg-plan.md](battle-spg-plan.md)). AI commanders can buy them; no scripted commander does yet.
+  The assault gun is level with a medium tank or a little better against guns and squads, and weak against tanks. With destroyers `ambusher` wins about as often as with its fixed guns.
 
 ## Next
 
-1. **Guns without a turret**: [battle-spg-plan.md](battle-spg-plan.md).
+1. **Guns without a turret**, what is left: tell AI commanders while they give orders that these guns only point ahead, a few battles of local models, and see whether `ambusher` gains by the destroyer ([battle-spg-plan.md](battle-spg-plan.md), section 6).
 2. **A second faction**, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
 3. Later: planes and larger battles. Not planned yet.
 
@@ -24,10 +23,10 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 |---|---|
 | **War game** | All seven phases, geography and the navy are built (2026-12-15). Scripted, local and Claude leaders. |
 | **War viewer (2D)** | Map, truth against belief, documents, staff. |
-| **Battle engine** | Tanks, fixed guns and cars; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
+| **Battle engine** | Tanks, guns without a turret, fixed guns and cars; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
 | **Scripted battle commanders** | Five, all with squads that have a measured job ([battle-commanders-plan.md](battle-commanders-plan.md)). A battle ends 90 s after the last machine that could drive is lost. |
 | **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars, field guns, crews and infantry. |
-| **Drawn, not in the game** | Two trucks, prime mover, utility car, light tank destroyer, assault gun, two tankettes, infantry gun, mortar and machine gun teams; of a second faction, a heavy, a medium and a light tank, a tankette, a truck, a light car, an armoured car, three half-tracks, an assault gun, a tank destroyer, a heavy truck, and infantry and crews in a dress of their own ([battle-factions.md](battle-factions.md)). |
+| **Drawn, not in the game** | Two trucks, prime mover, utility car, two tankettes, infantry gun, mortar and machine gun teams; of a second faction, a heavy, a medium and a light tank, a tankette, a truck, a light car, an armoured car, three half-tracks, an assault gun, a tank destroyer, a heavy truck, and infantry and crews in a dress of their own ([battle-factions.md](battle-factions.md)). |
 | **AI battle commanders** | Local models and Claude build and order tanks, guns, cars and squads. Rifle squads go for guns. |
 | **Claude without an API key** | `claude-code:` plays on the owner's Claude plan, in wars (with `--no-memory`) and battles. |
 
@@ -45,6 +44,8 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 - AI commanders nearly always plan "attack the hill" and seldom flank. Cars did not make them win more.
 - Infantry did not make AI commanders win more either: 27 against 37 of 96 without it. The loss is that of the smallest local model, which buys squads instead of tanks.
 - Some weak bursts pass a fixed gun's shield. Mending it would change every old battle, so it was left.
+- A medium tank between two weaker enemies can waver without firing, at some angles. Mending it would change old battles.
+- The panel of a selected tank destroyer or assault gun draws its walls turning with the gun; only the gun turns.
 
 **War game**
 

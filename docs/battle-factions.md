@@ -22,9 +22,11 @@ Commanders do not buy finished vehicles. They design them from parts, for 1,000 
 | Scout car, 4 wheels | small or open turret; plates up to 20 mm | sees for the others |
 | Armoured car, 6 wheels | small or open turret, up to 50 mm; plates up to 30 mm | fast, goes round |
 | Field gun | fixed mount with a shield, 20 to 88 mm | lies in wait; cannot move |
+| Tank destroyer, 4.9 m | its own hull and open casemate, 4 men, no machine gun; up to 75 mm long, 12 degrees each way | a long gun for about half a tank's price; thin and open |
+| Assault gun, 6.1 m | its own hull and closed casemate, 4 men, no machine gun; 105 mm short, 10 degrees each way | thick front, goes ahead against guns and squads; weak against tanks |
 
-- **Turrets:** small (1 man), open (2 men), medium (3), large (3), gun shield (3).
-- **Guns:** 20 mm autocannon, 37 mm, 50 mm long, 75 mm short, 75 mm long, 88 mm.
+- **Turrets:** small (1 man), open (2 men), medium (3), large (3), gun shield (3); walls fixed on the hull, open or closed (3).
+- **Guns:** 20 mm autocannon, 37 mm, 50 mm long, 75 mm short, 75 mm long, 88 mm, 105 mm short.
 - **Engines:** 100, 200 and 500 kW petrol, 300 kW diesel. **Running gear:** narrow, standard and wide tracks; air-filled and run-flat tyres.
 - **Infantry:** rifle squad (8 men, a light machine gun), rocket squad (6 men, two launchers), AT rifle squad (8 men, two AT rifles).
 
@@ -39,8 +41,6 @@ armour in `SIZES` are suggestions that nobody has balanced.
 | Heavy truck, 6 wheels, long hood | 8.9 m | 2 | empty, loaded | - |
 | Prime mover, tracked | 5.8 m | 8 | alone, towing a field gun | - |
 | Utility car, 4 seats: a flat face with the spare wheel on it, the men over the front wheels, the engine between them | 3.5 m | 4, or 3 with the gun | plain, with a machine gun on a post | machine gun |
-| Light tank destroyer, open | 4.9 m | 4 | - | 75 mm long, 12 degrees each way |
-| Assault gun, closed | 6.1 m | 4 | - | 105 mm short, 10 degrees each way |
 | Tankette, open: engine in front under a long low hood, the men in a pen behind an upright shield | 3.1 m | 2 | - | machine gun in the front |
 | Tankette, one-man turret: an upright box far forward, a square turret on the right, a low engine deck behind | 3.4 m | 2 | - | 20 mm |
 | Light infantry support gun | 2.2 m | 4 | firing, pushed by hand | 75 mm short |
@@ -60,8 +60,7 @@ So that additions fit, and a second faction can differ on purpose:
 
 ### What it would take to bring a drawing into the game
 
-- **Self-propelled guns without a turret** (tank destroyer, assault gun, open tankette): the engine has turrets on hulls that move and shields on mounts that do not, but no gun with
-  a small arc on a hull that drives. The crew must turn the whole vehicle to aim.
+- **The open tankette** has its gun in the front: the rules for a gun with a small arc on a hull that drives exist since the tank destroyer and the assault gun ([battle-spg-plan.md](battle-spg-plan.md)).
 - **Trucks, prime mover, utility car:** they carry or tow, and nothing in a battle can be carried, towed or supplied yet. Without that they have no job.
 - **Mortar:** fire over hills at what others see. No weapon does that yet.
 - **Tripod machine gun, infantry gun:** men who set up a weapon and pack it again; `Team3D` can show both.

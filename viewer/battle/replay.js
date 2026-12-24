@@ -280,7 +280,7 @@ export class Replay {
       u.blasts.push(e);
       this._blast(this.pose(u.id, t).pos, t, 15, WEAR.blast, u.id);
       this._change(u, t, (s) => {
-        s.turretOff = true;
+        s.turretOff = s.turretOff || e.turret !== null;          // a casemate has no turret to lose
         for (const seat of Object.keys(s.crew)) s.crew[seat] = 'lost';
         for (const part of Object.keys(s.parts)) if (!/^(track|wheel)/.test(part)) s.parts[part] = 'out';
       });

@@ -4,7 +4,7 @@
 // Hull axes, as in machines.js. Every function takes the Machine3D it changes.
 
 import * as THREE from '../vendor/three.module.min.js';
-import { Kit, at } from './shapes.js';
+import { Kit, at, loft } from './shapes.js';
 import { round } from './crew.js';
 import { noise } from './replay.js';
 
@@ -176,7 +176,13 @@ function hullOf(m, look, seed, side, out) {
       torn(kit, line, (i, [x, y]) => { const k = noise(seed, i + (s > 0 ? 90 : 120)); return [x + (k - 0.5) * 0.12, y + s * (0.04 + 0.12 * k), z + 0.03 + 0.2 * k * k]; }, m._shade(1));
     }
   }
-  return changed(g, noted(out, 'body', ({ name, info, from: first }) => {
+  return changed(g, noted(out, 'body', hullMove(look, seed, side)), kit, blown ? (low, up) => up > 0.99 && low > z - 1e-3 : null);
+}
+
+/** How the parts that hulls have are moved, or gone, in a look. */
+function hullMove(look, seed, side) {
+  const hard = look === 'burnt' || look === 'blown', blown = look === 'blown';
+  return ({ name, info, from: first }) => {
     const k = noise(seed, first % 997);
     if (name === 'lid') return blown && k < 0.5 ? GONE : lidOpen(info);
     if (name === 'ring' || name === 'gear') return blown ? GONE : undefined;          // gear: grilles and fans, blown off the engine deck
@@ -191,7 +197,50 @@ function hullOf(m, look, seed, side, out) {
       return k < (blown ? 0.5 : 0.18) ? GONE : turnAbout(0, info.y, info.top, info.side * (blown ? 0.55 : 0.16) * noise(seed, first % 991), 0, 0);
     }
     return undefined;
-  }), kit, blown ? (low, up) => up > 0.99 && low > z - 1e-3 : null);
+  };
+}
+
+/** A gun in a casemate. Blown up, nothing is thrown off: the box itself is torn open, its walls burst outwards or its
+ * roof standing open in two halves, and what was inside is black. */
+function casemateOf(m, look, seed, side, out) {
+  const g = m.looks.get('whole').body, kit = new Kit(), blown = look === 'blown', { roof, pen } = m.casemate, hinges = {};
+  for (const p of g.userData.parts) if (p.name === 'lid' && !(blown && p.info.roof)) dark(kit, p);
+  if (blown) {
+    const { outline, floor } = pen;
+    // What burned out inside, seen through the burst walls or down through the open roof.
+    kit.add(loft([floor, floor + 0.012].map((h) => outline.map(([x, y]) => [x, y, h]))), BLACK);
+    for (let i = 0; i < 9; i++) {
+      const [x, y] = outline[i % outline.length], k = 0.2 + 0.6 * noise(seed, i + 30);
+      kit.box(0.2 + 0.45 * noise(seed, i + 60), 0.11, 0.12, i % 2 ? CHAR : RUSTY, at(x * k, y * k, floor + 0.09, noise(seed, i) * 0.8, noise(seed, i + 9) * 0.8, i * 2.3));
+    }
+  }
+  if (blown && roof) {
+    const { z, halves, rim } = roof, inward = [], edge = m._shade(0.9);
+    rim.forEach(([x, y], i) => { const [x1, y1] = rim[(i + 1) % rim.length]; inward.push([x, y, z], [x1, y1, pen.floor], [x1, y1, z], [x, y, z], [x, y, pen.floor], [x1, y1, pen.floor]); });
+    triangles(kit, inward, BLACK);          // the walls, from within
+    for (const { side: s, angle, outline } of halves) {
+      const hinge = hinges[s] = turnAbout(0, s * Math.max(...outline.map(([, y]) => Math.abs(y))), z, -s * angle, 0, 0);
+      const sheet = (from, to, color) => kit.add(loft([from, to].map((h) => outline.map(([x, y]) => [x, y, h]))), color, hinge);
+      sheet(z, z + 0.04, edge); sheet(z - 0.012, z - 0.001, CHAR);          // the plate, and its sooted underside
+      const on = (x, y, h) => new THREE.Vector3(x, y, h).applyMatrix4(hinge).toArray(), x0 = outline[0][0];
+      const line = Array.from({ length: 8 }, (_, i) => on(x0 + 0.1 + i * 0.33, s * 0.02, z + 0.02));
+      torn(kit, line, (i) => on(x0 + 0.27 + i * 0.33, -s * (0.06 + 0.16 * noise(seed, i + 7)), z + 0.03), edge);
+    }
+  }
+  const move = hullMove(look, seed, side);
+  return changed(g, noted(out, 'body', (part) => {
+    const { name, info } = part;
+    if (!blown) return move(part);
+    if (info && info.roof) return name === 'aerial' ? GONE : hinges[info.roof];          // what stood on the roof goes with its half
+    if (info && info.burst) {
+      const { at: [x, y, z], axis, angle, to = info.burst.at, yaw = 0 } = info.burst;          // `to`: where one that is torn off lies
+      return new THREE.Matrix4().makeTranslation(...to).multiply(new THREE.Matrix4().makeRotationZ(yaw))
+        .multiply(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(...axis).normalize(), angle))
+        .multiply(new THREE.Matrix4().makeTranslation(-x, -y, -z));
+    }
+    if (name === 'inner' || name === 'aerial') return GONE;
+    return move(part);
+  }), kit, blown && roof ? (low, up) => up > 0.99 && low > roof.z - 1e-3 : null);
 }
 
 function turretOf(m, look, out) {
@@ -252,6 +301,9 @@ export function wreckOf(m, look) {
     out.moves = gunMoves(m, look, seed, side);
     out.body = mountOf(m, look, seed, out.moves);
     out.top = changed(m.looks.get('whole').top, ({ name }) => out.moves[name], new Kit());
+  } else if (m.casemate) {
+    out.body = casemateOf(m, look, seed, side, out); out.top = m.looks.get('whole').top;
+    if (look === 'blown') out.hidden.add('hole').add(`stow${side}`);
   } else {
     out.body = hullOf(m, look, seed, side, out); out.top = turretOf(m, look, out);
     if (look === 'blown') out.hidden.add('hole').add(`stow${side}`);
@@ -262,6 +314,7 @@ export function wreckOf(m, look) {
 
 /** How far down the gun of a knocked-out machine falls, its turret turned by `yaw`: until the barrel lies on the edge of the roof. */
 export function fallOf(m, yaw) {
+  if (m.casemate) return m.casemate.droop;          // until the barrel lies low over the nose
   if (m.spec.hull.fixed) return Math.min(0.16, -(m.spec.turret.elevation?.[0] ?? -0.1));
   const { outline, z } = m.roof, high = m.turretAt[2] + m.gun.position.z - z - 0.13 - (Math.cos(yaw) < 0 ? 0.16 : 0);       // behind it is the raised engine deck
   const edge = reach(outline, m.spec.turret.x, yaw) - m.gun.position.x;

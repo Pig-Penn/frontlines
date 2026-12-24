@@ -67,6 +67,30 @@
         "ammo": [0.1, -0.65, -0.4, 0.2, 0.25, 0.45]
       }
     },
+    "tank_destroyer": {
+      "name": "Tank destroyer hull (no turret)", "fixed": false, "mass": 4500, "max_mass": 16000, "cost": 20,
+      "length": 4.7, "width": 2.0, "height": 0.65, "clearance": 0.4, "hull_up": -0.125,
+      "top_speed": 16.0, "max_ring": 0, "max_engine": 2, "ammo": 40, "turrets": ["open_casemate"],
+      "slope": {"front": 45, "side": 0, "rear": 10},
+      "inside": {
+        "driver": [0.51, 0.56, 0.12, 0.15, 0.28, 0.82],
+        "engine": [0.4, -0.5, -0.1, 0.25, 0.4, 0.7],
+        "fuel": [-0.1, 0.7, -0.2, 0.15, 0.22, 0.6],
+        "ammo": [-0.51, -0.95, 0.63, 0.3, 0.13, 0.52]
+      }
+    },
+    "assault_gun": {
+      "name": "Assault gun hull (no turret)", "fixed": false, "mass": 9000, "max_mass": 36000, "cost": 40,
+      "length": 5.9, "width": 2.7, "height": 0.75, "clearance": 0.45, "hull_up": -0.175,
+      "top_speed": 13.5, "max_ring": 0, "max_engine": 3, "ammo": 40, "turrets": ["closed_casemate"],
+      "slope": {"front": 50, "side": 0, "rear": 15},
+      "inside": {
+        "driver": [0.407, 0.563, 0.53, 0.12, 0.22, 1.4],
+        "engine": [-0.65, 0.0, -0.1, 0.27, 0.55, 0.7],
+        "fuel": [-0.3, 0.7, -0.2, 0.15, 0.2, 0.6],
+        "ammo": [0.1, -0.65, -0.4, 0.22, 0.22, 0.45]
+      }
+    },
     "mount": {
       "name": "Gun mount (fixed)", "fixed": true, "mass": 600, "max_mass": 8000, "cost": 45,
       "length": 2.6, "width": 1.8, "height": 0.5, "clearance": 0.0, "hull_up": 0.0,
@@ -151,6 +175,30 @@
         "loader": [-0.4, -0.5, -0.1, 0.25, 0.25, 0.8],
         "breech": [0.4, 0.0, 0.0, 0.4, 0.17, 0.35]
       }
+    },
+    "open_casemate": {
+      "name": "Open casemate (3 men, no roof)", "ring": 0, "max_calibre": 75, "mass": 300, "cost": 6, "mg": false,
+      "length": 2.6, "width": 2.46, "height": 0.73, "x": -0.8, "traverse": 0.2, "elevate": 0.25,
+      "elevation": [-6, 14], "arc": 12, "open": true, "eye": 0.95,
+      "slope": {"front": 25, "side": 17, "rear": 11},
+      "inside": {
+        "gunner": [0.26, 0.455, -0.75, 0.21, 0.21, 1.7],
+        "commander": [-0.655, 0.365, -0.75, 0.21, 0.21, 1.7],
+        "loader": [-0.31, -0.49, -0.75, 0.21, 0.21, 1.7],
+        "breech": [0.585, 0.0, 0.0, 0.31, 0.127, 0.33]
+      }
+    },
+    "closed_casemate": {
+      "name": "Closed casemate (3 men)", "ring": 0, "max_calibre": 105, "mass": 700, "cost": 10, "mg": false, "guns": ["105s"],
+      "length": 3.0, "width": 3.4, "height": 0.88, "x": 0.52, "traverse": 0.2, "elevate": 0.25,
+      "elevation": [-5, 20], "arc": 10, "open": false, "eye": 1.07,
+      "slope": {"front": 14, "side": 7, "rear": 6},
+      "inside": {
+        "gunner": [0.053, 0.247, -1.17, 0.19, 0.156, 1.42],
+        "commander": [-0.413, 0.365, -0.43, 0.19, 0.156, 1.3],
+        "loader": [-0.313, -0.324, -0.52, 0.19, 0.156, 1.39],
+        "breech": [0.58, -0.094, 0.0, 0.304, 0.113, 0.3]
+      }
     }
   },
   "guns": {
@@ -159,7 +207,8 @@
     "50": {"name": "50 mm long gun", "calibre": 50, "mass": 700, "cost": 32, "length": 3.0, "velocity": 830, "shell": 2.1, "pen": 95, "drag": 0.00028, "reload": 4.0, "aim_s": 2.2, "spread": 0.0006, "he": {"pen": 13, "blast": 3.5, "velocity": 550}},
     "75s": {"name": "75 mm short gun", "calibre": 75, "mass": 650, "cost": 26, "length": 1.8, "velocity": 420, "shell": 6.8, "pen": 56, "drag": 0.0002, "reload": 5.0, "aim_s": 2.5, "spread": 0.001, "he": {"pen": 24, "blast": 8.0, "velocity": 420}},
     "75l": {"name": "75 mm long gun", "calibre": 75, "mass": 1400, "cost": 55, "length": 3.6, "velocity": 780, "shell": 6.8, "pen": 135, "drag": 0.00016, "reload": 6.0, "aim_s": 2.6, "spread": 0.0006, "he": {"pen": 22, "blast": 7.5, "velocity": 560}},
-    "88": {"name": "88 mm gun", "calibre": 88, "mass": 2100, "cost": 80, "length": 4.9, "velocity": 800, "shell": 10.2, "pen": 165, "drag": 0.00014, "reload": 8.0, "aim_s": 3.0, "spread": 0.0005, "he": {"pen": 28, "blast": 9.5, "velocity": 780}}
+    "88": {"name": "88 mm gun", "calibre": 88, "mass": 2100, "cost": 80, "length": 4.9, "velocity": 800, "shell": 10.2, "pen": 165, "drag": 0.00014, "reload": 8.0, "aim_s": 3.0, "spread": 0.0005, "he": {"pen": 28, "blast": 9.5, "velocity": 780}},
+    "105s": {"name": "105 mm short gun", "calibre": 105, "mass": 1300, "cost": 45, "length": 1.5, "velocity": 420, "shell": 15.0, "pen": 60, "drag": 0.00016, "reload": 8.0, "aim_s": 2.8, "spread": 0.001, "ap_share": 0.3, "he": {"pen": 34, "blast": 13.0, "velocity": 420}}
   },
   "armour": {"min": 10, "max": 200, "roof": 15, "density": 7850, "cost_per_tonne": 6.0},
   "ammo_share": {"ap": 0.7, "he": 0.3},
@@ -188,8 +237,8 @@
   "crew": {"swap_s": 8.0, "hurt": 0.5, "stuck_s": 4.0, "back_s": 2.0, "tries": 3, "arrive": 6.0, "room": 16.0,
     "good_shot": 0.35, "fair_shot": 0.12, "patience": 6.0, "flank": 130.0, "near": 350.0, "blind_cover": 30.0,
     "face_from": 0.3, "face_to": 0.06, "return_s": 15.0, "alarm_s": 20.0, "forget_s": 90.0, "near_miss": 15.0,
-    "attack_pace": 0.65, "blocked_s": 4.0, "go_s": 3.0, "bear": 2, "bear_s": 20.0, "bear_far": 300.0},
-  "sight": {"base": 500, "size": {"light": 0.85, "medium": 1.0, "heavy": 1.15, "mount": 0.75, "scout_car": 0.6, "armoured_car": 0.75}, "moving": 1.25, "fired": 1.6, "fired_s": 5.0, "in_wood": 0.4, "hurt": 0.6, "no_commander": 0.4, "buttoned": 0.9, "wood_depth": 40, "forget_s": 2.0},
+    "attack_pace": 0.65, "blocked_s": 4.0, "go_s": 3.0, "bear": 2, "bear_s": 20.0, "bear_far": 300.0, "arc_from": 0.8, "arc_to": 0.25, "arc_keep": 8},
+  "sight": {"base": 500, "size": {"light": 0.85, "medium": 1.0, "heavy": 1.15, "mount": 0.75, "scout_car": 0.6, "armoured_car": 0.75, "tank_destroyer": 0.75, "assault_gun": 0.85}, "moving": 1.25, "fired": 1.6, "fired_s": 5.0, "in_wood": 0.4, "hurt": 0.6, "no_commander": 0.4, "buttoned": 0.9, "wood_depth": 40, "forget_s": 2.0},
   "gunnery": {"range_error": 0.16, "moving_spread": 4.0, "lead_error": 0.5, "lay_error": 0.001, "react_s": 2.0, "start_spread": 4.0, "after_shot": 0.5, "sure": 0.35, "wild": 1.5, "far": 300.0, "afresh": 60.0},
   "squads": {
     "ahead": 140, "room": 8, "fewest": 3,

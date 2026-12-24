@@ -230,7 +230,7 @@ class _Crew:
         m.reload = max(0.0, m.reload - THINK_S * (loader if loader > 0 else gunner / 2))
         if m.reload > 1e-9:
             return
-        kind = m.mind.pop("next", "ap")
+        kind = m.mind.pop("next", self.spec.usual)
         if m.ammo[kind] <= 0:
             kind = "he" if kind == "ap" else "ap"
         if m.ammo[kind] > 0:
@@ -284,9 +284,9 @@ class _Crew:
             threat = chance(world, foe, m, "ap")
             worth = (0.05 + through) * (0.3 + threat) / (1 + far / self.gunnery["far"])
             turn = atan2(foe.pos[1] - m.pos[1], foe.pos[0] - m.pos[0]) - self.yaw - m.turret
-            worth /= 1 + abs(wrap(turn)) / self.spec.turret["traverse"] / 5     # seconds to come round
+            worth /= 1 + abs(wrap(turn)) / self.comes_round() / 5               # seconds to come round
             if old is not None and old["at"] == foe.id and old["clear"]:
-                worth *= 2
+                worth *= self.rule["arc_keep"] if self.spec.casemate else 2     # its own turning changes who is a threat
             if wanted == foe.id and through > 0.1:
                 worth += 10
             found.append((worth, foe.id, kind, through, far))
@@ -348,7 +348,7 @@ class _Crew:
                     self.unload("he")
             return
         mind.pop("men", None)
-        if m.loaded == "he" and aim is None and self.t - mind.get("swapped", self.t) > rule["he"]["swap_s"]:
+        if m.loaded == "he" and self.spec.usual == "ap" and aim is None and self.t - mind.get("swapped", self.t) > rule["he"]["swap_s"]:
             mind.pop("swapped")                             # they are gone: ready for tanks again
             if m.ammo["ap"] > 0:
                 self.unload("ap")
@@ -387,7 +387,7 @@ class _Crew:
             far = length2(x - m.pos[0], y - m.pos[1])
             worth = 1 / (1 + far / rule["turret_mg"]["good"])
             worth /= 1 + abs(wrap(atan2(y - m.pos[1], x - m.pos[0]) - self.yaw - m.turret)) \
-                / self.spec.turret["traverse"] / 5
+                / self.comes_round() / 5
             worth *= 2 if same and old["clear"] else 1
             marks = [[x, y, entry["pos"][2] + 0.5], *(foot.points(world, squad) if sees else ())]
             with_, spot = self.means(squad.id, root, marks, far)
@@ -402,15 +402,16 @@ class _Crew:
         world, m, rule = self.world, self.m, self.world.catalog["small_arms"]
         he, own = rule["he"], self.spec.gun["he"]["blast"]
         mg = shell = None
-        if not self.spec.fixed and far < rule["turret_mg"]["reach"]:
+        if self.spec.mg and far < rule["turret_mg"]["reach"]:
             mg = next((p for p in marks if clear_line(world, root, p) and self.turns_to(p)), None)
             if mg is not None and own_men_between(world, m.side, "", root, mg):
                 mg = None
         full = self.spec.ammo["he"]
         blocked, until = m.mind.get("blocked", ("", NEVER))
         if own >= he["blast"] and far > he["nearest"] and can_shoot(m) and not (uid == blocked and self.t < until) \
-                and m.ammo["he"] + (m.loaded == "he") > he["keep_fixed" if self.spec.fixed else "keep"] * full \
-                and (self.spec.fixed or (self.speed < 2 and (m.loaded == "he" or not self.tanks_about()))):
+                and m.ammo["he"] + (m.loaded == "he") > he["keep" if self.spec.mg else "keep_fixed"] * full \
+                and (self.spec.fixed or ((self.speed < 2 if self.spec.mg else self.stops_for(uid))
+                                         and (m.loaded == "he" or not self.tanks_about()))):
             shell = next((p for p in marks if self.reaches(p, EXACT, "he")
                           and not self.own_men_near(p, own * rule["burst"]["reach"])), None)
         if mg is not None and m.loaded == "ap" and self.at_hand(uid):
@@ -421,10 +422,28 @@ class _Crew:
         return ("mg", mg) if mg is not None else (None, marks[0])
 
     def turns_to(self, at) -> bool:
-        """Whether the turret, or with a jammed one the hull, can be turned to a place."""
+        """Whether the turret, or with a jammed or none the hull, can be turned to a place."""
         off = atan2(at[1] - self.m.pos[1], at[0] - self.m.pos[0]) - self.yaw - self.m.turret
+        if self.spec.casemate:
+            return abs(wrap(off + self.m.turret)) <= self.spec.turret["arc"] or self.swings()
         return self.m.parts.get("ring") != "out" or abs(wrap(off)) < 0.05 \
             or (not self.car and self.pace("driver") > 0 and can_move(self.m))
+
+    def swings(self) -> bool:
+        """Whether the driver can bring a gun without a turret round with the hull: not while he
+        is on his way somewhere, unless he attacks and may stop for it."""
+        return self.spec.casemate and not self.car and self.pace("driver") > 0 and can_move(self.m) \
+            and (self.m.drive == 0 or self.m.order["action"] == "attack")
+
+    def stops_for(self, uid: str) -> bool:
+        """Whether a crew without a machine gun takes a squad: on its way somewhere else only with HE in
+        the gun, because the pause there is too short to load it, lay and fire."""
+        m = self.m
+        return m.loaded == "he" or m.order["action"] == "hold" or m.order.get("target") == uid or m.mind.get("nav", {}).get("done", False)
+
+    def comes_round(self) -> float:
+        """How fast the gun is turned to a new target, in radians a second."""
+        return self.world.catalog["physics"]["turn_rate"] if self.spec.casemate else self.spec.turret["traverse"]
 
     def tanks_about(self) -> bool:
         """Whether an enemy machine was in sight lately: then the shell for it stays loaded."""
@@ -457,10 +476,12 @@ class _Crew:
         if not men["clear"] or not self.may_fire():
             return
         if not he or m.loaded != "he":
-            if not self.spec.fixed and waited >= gun["react_s"] and men["far"] < gun["reach"] \
+            if self.spec.mg and waited >= gun["react_s"] and men["far"] < gun["reach"] \
                     and abs(wrap(m.want_turret - m.turret)) < gun["lines_up"]:
                 men["on"] = gunner * (1 - (1 - gun["moving"]) * min(1.0, self.speed / 5)) * self.about(men["at"])
             return
+        if self.speed >= 2 and not self.spec.mg:
+            return                                          # it was chosen on the way: stop first
         spread = self.spread()
         if waited < self.gunnery["react_s"] or off * far > rule["he"]["off"] \
                 or (m.aim < 1 and spread * far > rule["he"]["off"]):
@@ -501,7 +522,7 @@ class _Crew:
         turret = self.spec.turret
         side, gun, _, far = self.solve(at, vel, kind, EXACT)
         low, high = turret["elevation"]
-        if not low <= gun <= high or (turret["arc"] < 3.14 and abs(side) > turret["arc"]):
+        if not low <= gun <= high or (turret["arc"] < 3.14 and abs(side) > turret["arc"] and not self.swings()):
             return False
         if self.m.parts.get("ring") == "out" and abs(wrap(side - self.m.turret)) > 0.002 \
                 and (self.pace("driver") == 0 or not can_move(self.m)):
@@ -595,7 +616,7 @@ class _Crew:
             m.aim = min(1.0, m.aim + settle) if self.steady() else 0.0
             return
         foe = self.world.machines[aim["at"]]
-        kind = m.loaded or m.mind.get("next", "ap")
+        kind = m.loaded or m.mind.get("next", self.spec.usual)
         wrong, spot = self.judged(foe.id, foe.pos), self.spot(foe, aim["part"])
         m.want_turret, m.want_gun, way, far = self.solve(spot, foe.vel, kind, wrong)
         if abs(foe.vel[0]) + abs(foe.vel[1]) > 0.5:         # follow it: be there when it is
@@ -1135,8 +1156,11 @@ class _Crew:
             m.mind.get("nav", {}).pop("turn", None)
             return
         m.steer = 0.0
+        if self.spec.casemate and ("aim" in m.mind or m.mind.get("men", {}).get("clear")) and self.speed <= 1.5:
+            self.swing()
+            return
         men, bearing = m.mind.get("men"), self.threat()
-        if men is not None and men["clear"] and m.parts["ring"] != "out":
+        if men is not None and men["clear"] and m.parts.get("ring") != "out":
             near = self.nearest()                           # let the turret come round, unless a machine is in sight
             if near is None or not self.known[near[1]]["seen"]:
                 bearing = None
@@ -1145,7 +1169,7 @@ class _Crew:
             return
         off = wrap(bearing - self.yaw)
         aim = m.mind.get("aim")
-        if m.parts["ring"] == "out" and (aim is not None or "men" in m.mind):    # the hull has to point the gun
+        if m.parts.get("ring") == "out" and (aim is not None or "men" in m.mind):    # the hull has to point the gun
             off = wrap(m.want_turret - m.turret)
             if abs(off) > 0.001:                            # less than 0.12 does not move it on a slope
                 turn = min(0.5, max(0.12, 3 * abs(off)))
@@ -1158,6 +1182,17 @@ class _Crew:
             m.brake, m.steer = 0.0, max(-1.0, min(1.0, 2.5 * off))
         else:
             m.mind.pop("turning", None)
+
+    def swing(self) -> None:
+        """Turn the hull until a gun without a turret can reach where the gunner wants it. Well
+        inside its arc the hull rests: he does the rest, and the gun settles only then."""
+        m, off = self.m, wrap(self.m.want_turret)
+        if abs(off) <= self.rule["arc_to" if "turning" in m.mind else "arc_from"] * self.spec.turret["arc"]:
+            m.mind.pop("turning", None)
+            return
+        m.mind["turning"] = True
+        turn = min(1.0, max(0.15, 2.5 * abs(off)))          # less does not move it on a slope
+        m.brake, m.steer = 0.0, turn if off > 0 else -turn
 
     def drive(self, goal: list[float]) -> None:
         m = self.m

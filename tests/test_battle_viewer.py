@@ -14,6 +14,7 @@ import pytest
 
 from battle_machines import Machines
 from frontlines.battle import parts, runner
+from frontlines.battle.commanders import ScriptedCommander
 
 ROOT = Path(__file__).resolve().parent.parent
 VIEWER = ROOT / "viewer"
@@ -119,6 +120,48 @@ def test_a_wreck_shows_what_happened_whichever_way_one_comes_to_it(tmp_path):
     assert done.stdout.startswith("ok")
 
 
+def casemate(name, hull, gun, armour) -> dict:
+    turret, engine = ("open_casemate", "e200") if hull == "tank_destroyer" else ("closed_casemate", "e300")
+    return {"name": name, "hull": hull, "engine": engine, "tracks": "standard", "turret": turret, "gun": gun,
+            "armour": {part: dict(zip(("front", "side", "rear"), armour)) for part in ("hull", "turret")}}
+
+
+DESTROYER, ASSAULT = casemate("Lurker", "tank_destroyer", "75l", (25, 12, 10)), casemate("Assault", "assault_gun", "105s", (120, 50, 30))
+
+
+class Casemates(ScriptedCommander):
+    """``hunter``'s orders for two of each gun without a turret and one tank of its own."""
+
+    def build(self, catalog, arena, side):
+        made = super().build(parts.without_squads(catalog), arena, side)
+        tank = made["designs"][0]
+        return {"plan": "", "designs": [DESTROYER, ASSAULT, tank],
+                "force": [{"design": d["name"], "at": "start"} for d in (DESTROYER, ASSAULT, DESTROYER, ASSAULT, tank)]}
+
+
+@pytest.mark.skipif(NODE is None, reason="needs Node")
+def test_the_guns_without_a_turret_are_drawn_from_their_drawings(tmp_path):
+    """A tank destroyer and an assault gun in a battle: marks, looks, muzzle and crew, and a battle in which both blow up."""
+    shutil.copytree(VIEWER, tmp_path / "viewer")
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    cat, specs = parts.load_catalog(), {}
+    for design in [DESTROYER, ASSAULT] + [{**DESTROYER, "name": "small gun", "gun": "50"}]:
+        spec, rejected = parts.make_spec(cat, design)
+        assert spec, rejected
+        specs[spec.name] = {key: value for key, value in asdict(spec).items() if key != "design"}
+    (tmp_path / "specs.json").write_text(json.dumps(specs), encoding="utf-8")
+    commanders = {side: Casemates("hunter") for side in "ab"}
+    scripted = {side: {"kind": "scripted", "strategy": "hunter"} for side in "ab"}
+    run = runner.create_battle(tmp_path / "runs", "fight", 4, scripted, commanders, round_s=30)
+    runner.play_battle(run, commanders)
+    for check, args in (("battle_casemate_check.mjs", [tmp_path / "viewer", tmp_path / "specs.json", run]),
+                        ("battle_replay_check.mjs", [tmp_path / "viewer" / "battle" / "replay.js", run])):
+        done = subprocess.run([NODE, str(ROOT / "tests" / check), *map(str, args)],
+                              capture_output=True, text=True, encoding="utf-8", timeout=240)
+        assert done.returncode == 0, done.stderr[-3000:]
+        assert done.stdout.startswith("ok")
+
+
 @pytest.mark.skipif(NODE is None, reason="needs Node")
 def test_squads_are_drawn_and_told_from_the_files(tmp_path):
     """Infantry (contracts 12.8, 12.10): the check gives a real battle made-up squads, as the contract's files have them."""
@@ -172,8 +215,8 @@ def loads(text):
 
 
 def test_no_battle_loads_the_vehicles_that_are_not_in_the_game_yet():
-    theirs = {"vehicles.js", "coachwork.js", "trucks.js", "tractor.js", "destroyer.js", "towed.js",
-              "hauler.js", "tankettes.js", "assault.js", "infantrygun.js", "teams.js",
+    theirs = {"vehicles.js", "trucks.js", "tractor.js", "towed.js",
+              "hauler.js", "tankettes.js", "infantrygun.js", "teams.js",
               "riveted.js", "landship.js", "cutter.js", "halftrack.js", "launch.js", "gunboat.js", "tug.js", "bombard.js", "culverin.js", "freighter.js", "sloop.js", "frigate.js", "barge.js", "skiff.js", "monitor.js"}
     for path in (VIEWER / "battle").glob("*.js"):
         if path.name not in theirs:

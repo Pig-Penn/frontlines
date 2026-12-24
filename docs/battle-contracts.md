@@ -102,6 +102,21 @@ assume 30 or 16.
   fits any hull with a ring for it, and takes front, side and rear armour.
 - The turret's `ring` must fit the hull's `max_ring`, the engine's `size` the
   hull's `max_engine`, and the gun's `calibre` the turret's `max_calibre`.
+- **Parts that belong together.** A hull may have a list `turrets`: it takes those and
+  no others, and a turret on any hull's list goes only on hulls that list it, whatever
+  its `ring`. A turret may have a list `guns`: of the guns its `max_calibre` allows it
+  takes only those. Both are optional, and the rejection names what fits.
+- **Guns without a turret.** A turret with `ring` 0 on a hull that moves is a *casemate*
+  (`Spec.casemate`): walls built on the hull, with the gun in front, which turns only within the
+  turret's `arc` to each side. It takes front, side and rear armour like a turret. There are two: the
+  `tank_destroyer` hull with the `open_casemate`, which takes any gun up to 75 mm, and the
+  `assault_gun` hull with the `closed_casemate`, which takes only the 105 mm short gun `105s`.
+  Gunner, commander and loader stand in the casemate, the driver sits in the hull.
+  Their boxes, gun and men lie where `SIZES` in `viewer/battle/vehicles.js` has them, and a test
+  compares the two. As every gun, theirs is on the middle line of its box: the destroyer's is 0.09 m
+  lower than drawn, the assault gun's 0.08 m higher and 0.16 m further left.
+- A turret with `"mg": false` has no machine gun beside its gun (`Spec.mg`). Neither casemate
+  has one, as they are drawn; a `mount` never has.
 - Armour is a whole number of mm, from the catalog's `armour.min` to
   `armour.max`; a missing face gets `armour.min`. Floors and roofs are
   `armour.roof`, not chosen.
@@ -121,6 +136,8 @@ assume 30 or 16.
   hull box and the turret box. Sloped faces are longer: area / cos(slope).
 - Mass = hull + engine + tracks + turret + gun + armour + ammunition (rounds x
   shell mass x 2).
+- Of the hull's `ammo` rounds the share `ammo_share.ap` is AP, or the gun's own `ap_share` if it has one,
+  and the rest HE.
 - Cost = the parts' costs + armour tonnes x `armour.cost_per_tonne`, rounded
   up to a whole number.
 - Inertia is that of a solid box of the hull's size with the total mass.
@@ -205,7 +222,8 @@ A machine is one rigid body with a gun and turret that only aim.
   with a damaged ring. A broken ring stops the turning but not the elevation,
   and nothing moves without a gunner (the commander, in a one-man turret). Elevation stays within the turret's limits. The
   `mount` turns the whole gun within its `arc` either side of straight ahead,
-  and is fixed to the ground.
+  and is fixed to the ground. A casemate's gun stays within its `arc` in the same way. Its
+  box turns with the gun by those few degrees, as if it were a turret.
 - **Recoil** pushes the hull back by the shell's momentum x 1.5, at the gun.
 - **Shells** fly from the muzzle with the hull's velocity added, slowed by
   `drag` x speed squared and pulled by gravity. Each tick sweeps the segment
@@ -255,6 +273,9 @@ A machine is one rigid body with a gun and turret that only aim.
 - A car cannot move with its engine out, with two wheels out on one side, or with
   both front wheels out. With fewer out it limps: its driver keeps to
   `wheels.limp` of the top speed.
+- **A casemate** is hit as a turret box, with two exceptions. It has no `ring`, so it cannot jam. And it
+  is part of the hull, so it stays where it is when the ammunition explodes: `turret_off` stays
+  false, and the event's `turret` is null.
 - A machine part is `ok`, `damaged` or `out`; a crew member is `ok`, `hurt` or
   `lost`. A light hit moves one step down with the catalog's chance; a hard hit
   goes straight to the end with its chance, otherwise one step.
@@ -263,7 +284,7 @@ A machine is one rigid body with a gun and turret that only aim.
 |---|---|
 | engine | damaged: half power. out: none. Either may start a fire |
 | fuel | may start a fire |
-| ammo | may explode: everyone lost, the turret thrown off, `destroyed`. Otherwise may burn |
+| ammo | may explode: everyone lost, the turret (but no casemate) thrown off, `destroyed`. Otherwise may burn |
 | ring | damaged: a third of the speed. out: jammed |
 | breech or barrel | damaged: twice the spread. out: the gun cannot fire |
 | crew hurt | does its job half as fast |
@@ -385,9 +406,23 @@ and narrows to the gun's `spread` over the `aim_s` time. A gunner needs
 `react_s` before the first shot at a target, and also errs in the lead
 (`lead_error`) and in laying the gun (`lay_error`). Each miss it sees halves its
 errors on that target. It loads AP for armour that AP can get through or
-HE cannot, HE for a `mount`. It does not fire through a friend, or without a
+HE cannot, HE for a `mount`, and with nothing to choose by what the machine carries more of (`Spec.usual`). It does not fire through a friend, or without a
 line of fire. Reloading takes the gun's `reload` with a loader, twice that
 without.
+
+**A gun without a turret** is aimed by two men: the driver turns the hull until the gun can reach,
+and the gunner does the rest.
+
+- A target outside the `arc` counts as one the gun can reach if the driver can turn the hull to it:
+  he is at the controls, the machine can move, and it stands, or attacks and so may stop.
+  Otherwise only what lies within the arc does. A machine that can no longer move still fires there.
+- A standing crew with a target (a machine, or men it can fire at) turns the hull once the gun would have to point
+  further than `crew.arc_from` of its arc, until it is within `crew.arc_to` of it. Between the two the
+  hull rests, because the gun settles only when it does.
+- Turning shows a thin side to others, who then look more dangerous. So a crew holds on to a target it can hit:
+  that counts `crew.arc_keep` times, where a tank's counts twice.
+- With no target, or only men it cannot fire at, it turns its front to the danger as a tank does.
+- The driver cannot aim while he drives: on a `move` the gun fires at what lies ahead.
 
 ## 8. Python interfaces
 
@@ -538,7 +573,7 @@ and a `pos` where there is one:
 |  | a `ricochet` also has `next`, the id of the shell that flies on, and its `vel` |
 | `part` | `unit`, `part`, `state`, `by` |
 | `fire` | `unit`, `state`: `started`, `out` |
-| `explode` | `unit`, `pos`, `turret`: launch velocity of the turret |
+| `explode` | `unit`, `pos`, `turret`: launch velocity of the turret, null if it is a casemate, which stays |
 | `status` | `unit`, `status`, `reason`, `by` |
 | `ram` | `units`, `speed`, `pos` |
 | `spotted`, `lost_sight` | `side`, `unit`, `pos` |
@@ -591,6 +626,14 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
 - A turret that fires a machine gun has it drawn beside the main gun, and its
   tracers start at that muzzle, not at the event's `pos`, each from where the
   machine is when that shot is fired.
+- **The two guns without a turret** (6.2) are drawn from their drawings, `destroyer.js`
+  and `assault.js`, chosen by hull id (`casemates.js`). The walls stand still and only the
+  gun turns by the engine's `turret` angle; on the tank destroyer its saddle and the
+  gunner turn with it. The drawings differ a little from the engine's boxes: each says
+  where a hit on a box lies on its plates, and the flash comes out of the drawn muzzle.
+  Its gun's calibre and length are the design's; its plates and tracks are as drawn.
+  The drivers, and in the assault gun the gunner, are not seen. The destroyer's loader
+  takes a round from the rack and puts it in; the assault gun's goes down into his hatch.
 - Guns and open turrets show their crew in poses that follow the seat, the shots
   and the crew's condition. They have the skeleton of the infantry's men
   (`squads.js`) and clothes of their own (`men.js`; a second faction's, not in the game, are in `men2.js`): overalls and a padded helmet
@@ -598,7 +641,9 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
   dressed a little differently.
 - **A lost machine shows what happened to it** (`wrecks.js`), as its state at the
   time shown says. One whose `status` is `destroyed`, or whose turret is off, has
-  *blown up*: the ring open and black, plates torn. One that is `abandoned` is
+  *blown up*: the ring open and black, plates torn. A casemate is never thrown off: the
+  assault gun's roof splits into two halves that stand open and its side plates burst,
+  the tank destroyer's walls turn outwards and one is torn off and lies flat beside it, and what is inside is black. One that is `abandoned` is
   *burnt out* once its fires have lasted about 30 seconds in all; else *knocked out*
   if a machine part is `out` or the whole crew is lost: dull paint, dark stains round
   the hatches, the gun down on the hull, heeled over about 3 degrees (looks only), flat tyres, a
@@ -616,12 +661,14 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
   round the first eight marks. The `id` only says where dirt and chips sit. Soot starts at the engine, the hatches and the ring, spreads
   with the seconds it has burned, and stays when a fire is put out.
 - **Vehicles and weapons that are not in the game.** `vehicles.js` draws a utility and a
-  heavy truck, a prime mover, a utility car, a light tank destroyer, an assault gun, two
+  heavy truck, a prime mover, a utility car, two
   tankettes and a light infantry gun; `towed.js` a field gun on the road; and `teams.js` a
   light mortar and a machine gun on a tripod with three men each, for the showroom only,
   as are the second faction's armoured car, `monitor`, light car, `skiff`, truck, `barge`, tankette, `cutter`, and heavy tank, `landship`, whose small turret moves by `turret2` and `gun2` of its pose:
   no battle loads them, and the parts catalog and the engine do not know them. `SIZES` in
   `vehicles.js` has their measurements, from which a catalog entry can be written. They have no wrecks and take no hit marks yet.
+  It draws the light tank destroyer and the assault gun as well, which are in battles (above);
+  a test holds the sizes `casemates.js` has against `SIZES`.
   `Team3D.update(pose, use, up)` shows a team anywhere between carrying its weapon (`up` 0)
   and ready to fire (1); no time is given for the change, which would be a rule of the game.
 

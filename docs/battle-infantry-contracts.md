@@ -112,11 +112,14 @@ in id order. Fire is dice, not bullets.
   burst's reach (`he.blast` x `small_arms.burst.reach`) is hit by chance, less with distance, less when he lies, and not behind a house, a
   wreck or a crest. Every shell that lands near stresses a squad. The men of the side that fired it are hit
   like others; crews do not fire HE where they know their own men to be near.
-- **Turret machine guns.** With `small_arms` in the catalog every turret but the `shield` has one, free, with
-  ammunition enough. It fires at squads within its `reach` with a free line, when the turret points there. A
+- **Turret machine guns.** With `small_arms` in the catalog every turret but the `shield` and those with `"mg": false` (the
+  casemates) has one, free, with ammunition enough. It fires at squads within its `reach` with a free line, when the turret points there. A
   crew looks for a machine first; only without one worth a shell does it take a squad, with the
   machine gun or HE (`mind["men"]`; all these notes are explained at the top of `crew.py`). A tank keeps
   `small_arms.he.keep` of its HE for other targets. A fixed gun has only HE.
+  So has a machine without a machine gun: it keeps only `small_arms.he.keep_fixed`, a crew that drives stops within `chase.stop` of a squad
+  as for a machine gun, and it fires HE only when it has nearly stopped. On its way to a place it stops for a squad only with HE already in the gun; the pause
+  is too short to load it, lay and fire. With a gun whose HE blast is under `small_arms.he.blast` (20 and 37 mm), or nearer than `he.nearest`, it can do nothing to men.
 
 ### 12.6 Orders
 

@@ -329,7 +329,8 @@ def test_fitted_designs_have_only_parts_that_go_together():
                                                             r["reason"])], (design, bad)
     for hid, hull in CATALOG["hulls"].items():
         for tid, turret in CATALOG["turrets"].items():
-            good = tid == "shield" if hull["fixed"] else tid != "shield" and turret["ring"] <= hull["max_ring"]
+            good = tid == "shield" if hull["fixed"] else tid in hull["turrets"] if "turrets" in hull else \
+                0 < turret["ring"] <= hull["max_ring"]
             assert ((hid, tid) in pairs) == good
 
 
@@ -403,7 +404,7 @@ def ask(view):
 
 def test_without_infantry_every_word_is_what_it_was():
     """The fingerprint of texts and forms as they were before models knew of squads (commit f575a51), but for
-    the two forces in the battle, which are those of 2026-12-23. It
+    the two forces in the battle, which are those of 2026-12-23, and the parts of guns without a turret. It
     changes with every change to the briefing or the parts: then put the new one here."""
     words = []
     for seed in (3, 11):
@@ -418,7 +419,7 @@ def test_without_infantry_every_word_is_what_it_was():
             view = sim.view_of(world, side, last)
             words += [briefing.orders_text(view), json.dumps(ask(view))]
     assert not any("squad" in text or "infantry" in text.lower() for text in words)
-    assert hashlib.sha256("\0".join(words).encode()).hexdigest() == "c652cbc8880e1f1aa1f825c94bb846d0f3adfa2812d0eb5a26e8b505dd75bc85"
+    assert hashlib.sha256("\0".join(words).encode()).hexdigest() == "c55e312e75fab094fb616f5ab434299dc964d25e5b2259420bb72c5e5680b85f"
 
 
 def test_the_rules_tell_of_every_kind_of_squad():

@@ -168,7 +168,9 @@ export class Effects {
     const small = shell && shell.kind && shell.kind !== 'rocket';        // an anti-tank rifle's shot
     if (e.type === 'shot' && ok && Array.isArray(e.vel)) {
       const way = norm(e.vel);
-      add(shell && shell.kind === 'rocket' ? this._backblast(e.pos, way, seed) : small ? this._puff(e.pos, way, seed) : this._muzzle(e.pos, way, size, seed), mine);
+      // A gun in a casemate is drawn a little beside the engine's: its flash comes out of the muzzle that is seen.
+      const drawn = this.machines.get(e.unit)?.muzzleAt(this.replay.pose(e.unit, e.t));
+      add(shell && shell.kind === 'rocket' ? this._backblast(e.pos, way, seed) : small ? this._puff(e.pos, way, seed) : this._muzzle(drawn || e.pos, way, size, seed), mine);
     } else if (e.type === 'impact' && ok && e.what !== 'gone' && shell && shell.kind === 'rocket') {
       this._scar(e, 1.4, null); add(this._burst(e.pos, 0.95, seed, true, e.what === 'house' ? [0.62, 0.52, 0.42] : [0.36, 0.3, 0.21]));
     } else if (e.type === 'impact' && ok && e.what !== 'gone') {
@@ -180,7 +182,7 @@ export class Effects {
       if (shell && shell.kind === 'rocket') { add(this._burst(e.pos, 0.95, seed, true, [0.3, 0.27, 0.23]), mine); add(this._strike(e, 1.1, seed + 1, shell), mine); }
       else if (he) add(this._burst(e.pos, size, seed, true, [0.3, 0.27, 0.23]), mine);
       else add(this._strike(e, size, seed, shell), mine);
-    } else if (e.type === 'explode' && ok) { this._scar(e, 5.5, mine); add(this._explosion(e, seed), mine); if (unit) this._throw(unit, e, seed); }
+    } else if (e.type === 'explode' && ok) { this._scar(e, 5.5, mine); add(this._explosion(e, seed), mine); if (unit && e.turret !== null) this._throw(unit, e, seed); }
     else if (e.type === 'ram' && ok) add(this._burst(e.pos, Math.min(1, (e.speed || 3) / 8), seed, false, [0.45, 0.4, 0.3]), Array.isArray(e.units) ? e.units : null);
     else if (e.type === 'part' && unit && e.state === 'out' && /^(track_[lr]|wheel_[lr]\d+)$/.test(e.part)) this._shed(unit, e);
     else if (e.type === 'status' && unit && e.status === 'abandoned') this._bail(unit, e, seed);
@@ -488,13 +490,13 @@ export class Effects {
   _fires(t) {
     for (const u of this.replay.units.values()) {
       if (!u.fires.length || !this.sees([u.id], t)) continue;
-      const spot = this.machines.get(u.id).enginePlace;
+      const machine = this.machines.get(u.id), spot = machine.enginePlace, within = machine.blastPlace || [0.1, 0, 0.7];
       for (const fire of u.fires) {
         const end = fire.end ?? Infinity;
         if (t < fire.t || t > end + 11) continue;
         const seed = Math.round(fire.t * 60), blown = u.blasts.length && t >= u.blasts[0].t, tired = Math.min(1, (t - fire.t) / FIRE_FADE);
         if (t < end) {
-          const at = this.replay.toWorld(u.id, t, blown ? [0.1, 0, 0.7] : spot), big = (blown ? 1.35 : 0.8) * (1 - 0.72 * tired);
+          const at = this.replay.toWorld(u.id, t, blown ? within : spot), big = (blown ? 1.35 : 0.8) * (1 - 0.72 * tired);
           for (let k = Math.floor(t * 22) - 13; k <= t * 22; k++) {
             const age = t - k / 22, life = 0.6;
             if (age < 0 || age > life || k / 22 < fire.t) continue;
@@ -552,16 +554,22 @@ export class Effects {
       if (!this.sees([s.by], s.t)) continue;           // from an unseen gun it shows only where it lands
       if (s.kind) { this._squadShell(s, age, i, line, distance); continue; }
       const stop = s.end ? s.end.t - s.t : 6, now = Math.min(age, stop), k = Math.max(0.5, s.calibre / 75), v = Math.hypot(...s.vel);
+      // From a gun in a casemate the tracer leaves the muzzle that is drawn, and is on the file's line 25 m on.
+      const muzzle = s.bounced ? null : this.machines.get(s.by)?.muzzleAt(this.replay.pose(s.by, s.t));
+      const path = !muzzle ? (at) => this.replay.path(s, at) : (at) => {
+        const p = this.replay.path(s, at), near = Math.max(0, 1 - Math.hypot(...p.map((c, i) => c - s.pos[i])) / 25);
+        return p.map((c, i) => c + (muzzle[i] - s.pos[i]) * near);
+      };
       if (age <= stop) {
-        const head = this.replay.path(s, now);
-        line(this.replay.path(s, Math.max(0, now - 12 / v)), head, 0.09 * k, 1, 0.82, 0.45);
+        const head = path(now);
+        line(path(Math.max(0, now - 12 / v)), head, 0.09 * k, 1, 0.82, 0.45);
         this.glow.add(...head, Math.max(0.5, distance * 0.006) * k, i, 1, 0.8, 0.45, 0.9);
       }
       for (let n = 0; n < 10; n++) {                       // the streak it leaves in the air
         const from = stop * n / 10, to = Math.min(now, stop * (n + 1) / 10);
         if (to <= from) break;
         const f = Math.exp(-(age - (from + to) / 2) * 3.2) * 0.42;
-        if (f > 0.02) line(this.replay.path(s, from), this.replay.path(s, to), 0.05 * k, f, f * 0.82, f * 0.58);
+        if (f > 0.02) line(path(from), path(to), 0.05 * k, f, f * 0.82, f * 0.58);
       }
     }
     this._volleys(t, line, distance);

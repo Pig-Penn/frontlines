@@ -131,14 +131,14 @@ frontlines/            Python package, run as `python -m frontlines`
 viewer/                browser viewer: plain ES modules, no build step, no packages
   battle/              the 3D battle viewer (docs/battle-contracts.md, section 9): replay.js (what a battle
                        looks like at any moment; imports nothing), data.js (loads and polls the files),
-                       shapes.js, machines.js (cars, and every machine as shown), tanks.js, guns.js (field guns), squads.js
+                       shapes.js, machines.js (cars, and every machine as shown), casemates.js (the two guns
+                       without a turret, drawn by destroyer.js and assault.js), coachwork.js (shared parts), tanks.js, guns.js (field guns), squads.js
                        (soldiers and their poses), bodies.js (bodies, faces, limbs and cloth of all men),
                        men.js (dress, kit and weapons of the first faction's men), crew.js,
                        weather.js (dirt, wear, soot and rust), wrecks.js (what a lost machine looks like), field.js,
                        effects.js, camera.js, panels.js, main.js;
-                       drawn but not in the game yet: vehicles.js (the list, and their sizes in SIZES), coachwork.js (shared parts),
-                       trucks.js (utility truck and car), hauler.js (heavy truck), tractor.js (prime mover), destroyer.js, assault.js,
-                       tankettes.js, infantrygun.js, teams.js (mortar and machine gun teams), towed.js (a field gun on tow);
+                       drawn but not in the game yet: vehicles.js (the list, and their sizes in SIZES), trucks.js (utility truck and car),
+                       hauler.js (heavy truck), tractor.js (prime mover), tankettes.js, infantrygun.js, teams.js (mortar and machine gun teams), towed.js (a field gun on tow);
                        of the second faction: men2.js (its men, as men.js), riveted.js (its shared parts),
                        landship.js (its heavy tank), frigate.js (its medium tank), sloop.js (its light tank), cutter.js (its tankette),
                        barge.js (its truck), skiff.js (its light car, closed or with a machine gun), monitor.js (its armoured car),
@@ -157,6 +157,7 @@ tools/battle/          play.py OUT_DIR --models M,M --seeds N-M [--no-cars] [--n
                        scripted commanders; report.py RUN_DIR [--texts] | --table RUNS_DIR: what AI
                        commanders built, said and did, and the numbers over many battles;
                        arms.py play|balance|table OUT.jsonl: whether infantry does its job, scripted commanders only;
+                       casemates.py play|attack|duel|table OUT.jsonl: whether the tank destroyer and the assault gun do their job;
                        fixed.py: 108 battles, 72 of them with squads, against fixed.json, byte for byte (about 3 minutes);
                        --record after a change that is meant;
                        models/: look.py OUT_DIR KIND... (pictures of a vehicle), check.py [KIND...] (sizes, touching and loose parts, clear

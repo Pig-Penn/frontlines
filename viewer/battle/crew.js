@@ -36,6 +36,9 @@ const POSES = {
   grip: [[0.2, 0.1, -1.72, -1.72, 0.62, 0.62, 0, 0, 0.1, 0, 0.0], [0.45, 0.04, 0.62], [0.45, -0.04, 0.62]],
   levers: [[0.2, -0.06, -1.72, -1.72, 0.62, 0.62, 0, 0, 0.1, 0, 0.04], [0.47, 0.11, 0.58], [0.47, -0.11, 0.58]],
   watch: [[0.81, 0.06, -0.14, 0.14, 0.12, 0.04, 0, 0, 0.09, 0, 0.02], [0.27, 0.2, 1.2], [0.27, -0.2, 1.2]],
+  // a loader standing in a casemate: down to the rounds, then in at the breech (casemates.js)
+  stoop: [[0.74, 0.95, -0.55, -0.3, 0.9, 0.7, 0, 0, 0.16, 0, -0.45], [0.55, 0.12, 0.6], [0.55, -0.14, 0.6]],
+  thrust: [[0.78, 0.5, -0.45, 0.2, 0.45, 0.1, 0, 0, 0.14, 0, -0.15], [0.66, 0.07, 0.9], [0.5, -0.14, 0.9], 'ramming'],
 };
 /** Moving a gun by hand, a whole stride each: at its wheels, and at its trail. */
 export const STRIDE = 8;
@@ -67,7 +70,7 @@ export function round(kit, calibre, place) {
 
 /** Who takes which pose: every figure `crewGeometry` is asked for. */
 export const CREW_POSES = {
-  tanker: ['lay', 'duck', 'slump', ...RUN, 'fallen'], 'tank commander': ['look', 'duck', 'slump'],
+  tanker: ['lay', 'serve', 'stoop', 'thrust', 'watch', 'duck', 'slump', ...RUN, 'fallen'], 'tank commander': ['look', 'duck', 'slump'],
   gunner: ['sight', 'duck', 'fallen', ...RUN], loader: ['hold', 'reach', 'ram', 'flinch', 'duck', 'fallen_back'], 'gun commander': ['peer', 'duck', 'fallen'],
 };
 
@@ -95,6 +98,7 @@ export function crewGeometry(color, pose, dress, calibre = 75) {
     row[TWIST] = body[9]; row[HEAD] = body[10];
     row[LX] = left[0]; row[LY] = left[1]; row[LZ] = left[2]; row[RX] = right[0]; row[RY] = right[1]; row[RZ] = right[2];
     if (/^(run|shove|heave)/.test(pose)) settle(row, 0.03);
+    else if (/^(stoop|thrust)$/.test(pose)) settle(row);          // bent legs, and the boots stay on the floor
     else if (!dress.startsWith('tank')) settle(row);       // he is on the ground, not on a turret's floor
     out = manGeometry(color, row, { dress });
     if (holds) out = withThing(out, holds, calibre);
