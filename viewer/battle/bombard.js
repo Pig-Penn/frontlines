@@ -1,129 +1,100 @@
-// The assault gun of the second faction (vehicles.js): plates that cover the upper half of its wheels, the engine
-// behind under a long round cowl, and in front a closed house with a round front of flat plates, in it a short,
-// very thick gun. Its hull is the one the medium tank had before it was drawn again.
+// The assault gun of the second faction (vehicles.js), the medium tank's (frigate.js) sister on the same
+// tracks: in place of the turret an eight-sided house in steps, with a sloped edge to its roof, and in
+// front of it, beside the driver's post, a very short and very thick gun in a tall round-topped hood.
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft } from './shapes.js';
-import { DARK, STEEL, WOOD, hook } from './tanks.js';
-import { RUST, SOOTY, pipe, prism } from './coachwork.js';
-import { chute, collar, laid, loopTracks, rivet, rivets, roundDoor, roundLamp, slit } from './riveted.js';
-import { GUN } from './weather.js';
+import { DARK, STEEL, WOOD } from './tanks.js';
+import { GLASS, SOOTY, along, pipe, slab } from './coachwork.js';
+import { SIDE, arch, between, chassis, faces, post, rail, sheets, shelf, shield } from './frigate.js';
+import { laid, rivet, rivetRing, rivets, roundDoor, slit } from './riveted.js';
+import { GUN, TURRET } from './weather.js';
 
-const HORN = [2.95, 0.9, 0.34], TAIL = [-2.92, 0.78, 0.34], ROUND = [[-2.2, 0.42, 0.34], [1.95, 0.62, 0.54], HORN, TAIL];         // circles the track lies round, [x, z, r]
-const HULL = { low: 0.44, top: 1.34, bow: 1.98, tail: -2.96, nose: [[2.56, 0.44], [2.9, 0.66], [2.86, 1.06]] }, COWL = { from: -0.95, to: -2.98, z: 1.18, r: 0.58 };
-const HOUSE = { rear: -0.84, middle: 0.5, low: 1.33, roof: 2.3, foot: 1.42, head: 1.24 }, FLATS = 12;           // `middle`: where its round front is struck from; half as wide as `foot` below and `head` above
+const HOUSE = { front: 1.5, brow: 0.8, fore: 1.02, wide: 1.32, aft: -0.72, rear: -1.14, back: 0.9, step: 1.79, eaves: 2.35, roof: 2.5 }, IN = 0.075;    // IN: how far the upper storey stands back
+const HOODED = { y: -0.25, half: 0.46, slot: 0.36, spring: 2.07, sill: 1.3, back: 0.7, inner: 1.78, front: 2.4 };
 
-/** The engine's cowl: a round back along the deck, hoops over it, slots down its sides, a grille at its end. */
-function longCowl(kit, c, line) {
-  const { from, to, z, r } = COWL, long = from - to, mid = (from + to) / 2;
-  kit.rod(r, r, long, c(1.0), at(mid, 0, z), 28).rod(r, r - 0.14, 0.14, c(0.9), at(from + 0.07, 0, z), 28);
-  for (const x of [from - 0.12, mid + 0.36, mid - 0.36, to + 0.1]) {
-    kit.rod(r + 0.02, r + 0.02, 0.1, c(1.12), at(x, 0, z), 28);
-    for (let i = 0; i < 11; i++) { const a = 0.25 + i * (Math.PI - 0.5) / 10; rivet(kit, [x, (r + 0.02) * Math.cos(a), z + (r + 0.02) * Math.sin(a)], [0, Math.cos(a), Math.sin(a)], line, 0.028); }
+/** The house: a step over the tracks, an upright storey, a slope all round, and the roof. */
+function house(kit, c, line, W) {
+  const { front: F, brow, fore, wide: O, aft, rear, back, step, eaves, roof } = HOUSE;
+  const plan = (d, z) => [[rear + d, -back + d * 0.4], [aft + d * 0.4, -O + d], [fore - d * 0.4, -O + d], [F - d, -brow + d * 0.4], [F - d, brow - d * 0.4], [fore - d * 0.4, O - d], [aft + d * 0.4, O - d], [rear + d, back - d * 0.4]].map(([x, y]) => [x, y, typeof z === 'function' ? z(x) : z]);
+  kit.add(loft([plan(0, (x) => shelf(x) - 0.012), plan(0, step - 0.02), plan(0.02, step)]), c(1.05));
+  kit.add(loft([plan(IN, step - 0.01), plan(IN, eaves), plan(0.3, roof - 0.01), plan(0.315, roof)]), c(0.98));
+  faces(kit, c, line, plan(IN, 0), plan(0.036, step), () => step + 0.05, eaves - 0.04);
+  const rim = plan(0.355, roof); rivets(kit, [...rim, rim[0]], [0, 0, 1], line, 0.17, 0.026);
+  // Over each corner of the storey a strap, bent round it.
+  const low = plan(IN, 0).map((p) => p.slice(0, 2));
+  for (const i of [1, 2, 5, 6]) for (const k of [i - 1, i + 1]) {
+    const [a, b] = [low[i], low[k]], long = Math.hypot(b[0] - a[0], b[1] - a[1]), t = 0.1 / long, n = [Math.abs(b[1] - a[1]) / long * Math.sign(a[0]), Math.abs(b[0] - a[0]) / long * Math.sign(a[1]), 0], q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    slab(kit, [[...a, step], [...q, step], [...q, eaves - 0.01], [...a, eaves - 0.01]].map(([x, y, z]) => [x + n[0] * 0.03, y + n[1] * 0.03, z]), 0.03, c(1.14), n);
+    rivets(kit, [[a[0] + (b[0] - a[0]) * t * 0.55 + n[0] * 0.03, a[1] + (b[1] - a[1]) * t * 0.55 + n[1] * 0.03, step + 0.06], [a[0] + (b[0] - a[0]) * t * 0.55 + n[0] * 0.03, a[1] + (b[1] - a[1]) * t * 0.55 + n[1] * 0.03, eaves - 0.06]], n, line, 0.12, 0.024);
   }
-  for (const x of [mid + 0.73, mid, mid - 0.71]) for (const s of [1, -1]) for (const a of [0.42, 0.68, 0.94]) {
-    const place = at(x, s * r * Math.cos(a), z + r * Math.sin(a), s * (Math.PI / 2 - a) * -1);
-    kit.box(0.42, 0.09, 0.02, SOOTY, place).box(0.44, 0.05, 0.03, c(1.1), place.clone().multiply(at(0, s * -0.045, 0.025, s * 0.35)));
+  sheets(kit, c, line, W, O, [0.96, 0.2, -0.6]);
+
+  // Slots: one ahead over the driver, one in each side, and behind that a round port.
+  laid(kit, [[F - IN, 0.27, step + 0.05], [F - IN, 0.74, step + 0.05], [F - IN, 0.74, eaves - 0.04], [F - IN, 0.27, eaves - 0.04]], 0.024, c(1.04), [1, 0, 0], 0.15, 0.026); slit(kit, at(F - IN + 0.02, 0.5, 2.13), c(1.14), SOOTY, 0.26);
+  for (const s of [1, -1]) {
+    const y = s * (O - IN + 0.02);
+    slit(kit, at(0.62, y, 2.13, 0, 0, s * Math.PI / 2), c(1.14), SOOTY, 0.26); roundDoor(kit, [-0.36, y + s * 0.004, 2.08], s, 0.14, c(1.14), c(0.72));
+    for (const x of [0.1, -0.68]) rail(kit, [x, s * (O + 0.005), 1.7], [x + 0.26, s * (O + 0.005), 1.7], [0, s * 0.06, 0]);
   }
-  kit.rod(r * 0.82, r * 0.82, 0.014, SOOTY, at(to - 0.004, 0, z), 24).rod(0.12, 0.12, 0.05, c(1.0), at(to - 0.02, 0, z), 12);
-  for (let i = 0; i < 4; i++) kit.box(0.025, 0.035, r * 1.66, c(1.1), at(to - 0.018, 0, z, i * Math.PI / 4));
+  // Behind: a door in two leaves for the rounds, and rungs.
+  for (const s of [1, -1]) {
+    laid(kit, [[rear + IN, s * 0.015, step + 0.04], [rear + IN, s * 0.4, step + 0.04], [rear + IN, s * 0.4, eaves - 0.04], [rear + IN, s * 0.015, eaves - 0.04]], 0.028, c(1.1), [-1, 0, 0], 0.14, 0.024);
+    for (const z of [1.93, 2.22]) kit.box(0.05, 0.1, 0.05, c(0.72), at(rear + IN - 0.03, s * 0.42, z));
+    rail(kit, [rear + IN - 0.03, s * 0.07, 2.0], [rear + IN - 0.03, s * 0.07, 2.16], [-0.05, 0, 0], 0.012);
+  }
+  for (const z of [1.72, 1.94, 2.17]) rail(kit, [rear + (z > step ? IN : 0), -0.8, z], [rear + (z > step ? IN : 0), -0.55, z], [-0.07, 0, 0]);
 }
 
-/** Its hull with the tracks and the cowl, up to the deck at HULL.top. */
-function chassis(m, kit, c, line) {
-  const { size } = m, W = size.tracks.gauge / 2, out = W + size.tracks.width + 0.06;
-  loopTracks(m, ROUND, { out: W + size.tracks.width / 2 + 0.02, width: size.tracks.width, drive: 3, pitch: 0.21, deep: 0.8, rollers: [...[-2.2, -1.46, -0.72, 0.02, 0.76, 1.5].map((x) => [x, 0.42, 0.31]), [2.11, 0.46, 0.31]] });
+/** The hood of the gun: round above, open in front in an arch in which the shield turns, dying away over the roof. */
+function hood(kit, c, line) {
+  const { y, half: w, slot: q, spring, sill, back, inner, front: X } = HOODED, put = (points) => points.map(([a, z]) => [a + y, z]), foot = 1.12, big = put(arch(w, foot, spring, 16)), hole = put(arch(q, sill, spring, 16));
+  kit.add(along(back, big, inner, big), c(1.02)).add(along(back - 0.3, put(arch(w - 0.02, foot, spring - 0.09, 16)), back, big), c(1.02));
+  between(kit, big, put(arch(q, foot, spring, 16)), inner - 0.01, X, c(1.02));
+  kit.box(X - inner, 2 * q + 0.01, sill - 1.0, c(0.95), at((X + inner) / 2, y, (sill + 1.0) / 2)).box(0.012, 2 * q + 0.02, spring - sill + 0.2, SOOTY, at(inner + 0.004, y, (spring + sill) / 2 + 0.1));
+  // A thick rim round the opening, and two bands over the hood where its plates meet.
+  between(kit, put(arch(w + 0.03, foot, spring, 16)), hole, X - 0.06, X + 0.02, c(1.14));
+  for (const x of [1.42, 2.02]) between(kit, put(arch(w + 0.018, foot, spring, 16)), put(arch(w - 0.01, foot, spring, 16)), x, x + 0.1, c(1.12));
+  const mid = (w + q) / 2 + 0.01;
+  for (let i = 0; i <= 8; i++) { const a = i * Math.PI / 8; rivet(kit, [X + 0.02, y + mid * Math.cos(a), spring + mid * Math.sin(a)], [1, 0, 0], line, 0.03); for (const x of [1.47, 2.07]) rivet(kit, [x, y + (w + 0.014) * Math.cos(a), spring + (w + 0.014) * Math.sin(a)], [0, Math.cos(a), Math.sin(a)], line, 0.026); }
+  for (const s of [1, -1]) { rivets(kit, [[X + 0.02, y + s * mid, 1.3], [X + 0.02, y + s * mid, spring - 0.13]], [1, 0, 0], line, 0.14, 0.03); for (const x of [1.47, 2.07]) rivets(kit, [[x, y + s * (w + 0.018), 1.78], [x, y + s * (w + 0.018), spring - 0.1]], [0, s, 0], line, 0.13, 0.026); }
+}
 
-  // The hull between the tracks, its nose flat, with a lamp in the middle and two round covers on the slope over it.
-  const { low, top, bow: B, tail, nose } = HULL, [foot0, chin, lip] = nose, fall = Math.atan2(top - lip[1], lip[0] - B), facing = [Math.sin(fall), 0, Math.cos(fall)];
-  kit.add(prism([[tail, low + 0.2], [tail + 0.25, low], foot0, chin, lip, [B, top], [tail, top]], -W, W), c(0.94));
-  const slope = (x, y, up = 0) => at(x + facing[0] * up, y, lip[1] + (lip[0] - x) * Math.tan(fall) + facing[2] * up, 0, fall);
-  for (const s of [1, -1]) {
-    const y = s * 0.48, x = 2.44;
-    kit.post(0.33, 0.33, 0.02, c(0.5), slope(x, y, 0.004), 20).post(0.3, 0.285, 0.05, c(1.08), slope(x, y, 0.03), 20).post(0.09, 0.08, 0.05, c(0.9), slope(x, y, 0.07), 12).box(0.05, 0.42, 0.03, DARK, slope(x, y, 0.065));
-    for (let i = 0; i < 10; i++) { const a = (i + 0.5) * Math.PI / 5; rivet(kit, [0, 1, 2].map((k) => new THREE.Vector3().setFromMatrixPosition(slope(x + 0.24 * Math.cos(a) * Math.cos(fall), y + 0.24 * Math.sin(a), 0.055)).getComponent(k)), facing, line, 0.026); }
-    hook(kit, 2.8, s * 0.72, 0.62, 1, c(0.8));
-  }
-  laid(kit, [[chin[0], -W + 0.05, chin[1] + 0.02], [chin[0], W - 0.05, chin[1] + 0.02], [lip[0], W - 0.05, lip[1] - 0.03], [lip[0], -W + 0.05, lip[1] - 0.03]], 0.035, c(1.05), [1, 0, 0.1], 0.14, 0.03);
-  roundLamp(kit, chin[0] + 0.12, 0, 0.87, 0.12, c(0.95), c(0.75));
-
-  // Boxes inside the tracks, and plates over the upper half of the wheels.
-  const ridge = (x) => 1.18 + 0.0204 * x, upper = (x) => [x, ridge(x) - 0.06];
-  for (const s of [1, -1]) {
-    const y = s * out, on = (points, depth = y) => points.map(([x, z]) => [x, depth, z]), plate = (points, thick, k) => laid(kit, on(points), thick, c(k), [0, s, 0], 0.16, 0.032);
-    kit.add(prism([[-2.5, 0.78], [2.35, 0.78], [2.9, 0.68], [3.08, 0.74], [3.19, 0.9], [3.12, 1.08], [2.95, 1.14], [-2.5, 1.04]], Math.min(s * (W - 0.01), y), Math.max(s * (W - 0.01), y)), c(0.86));
-    plate([[-2.5, 0.5], [-1.3, 0.5], upper(-1.3), upper(-2.5)], 0.025, 0.98);
-    plate([[-1.24, 0.47], [-0.02, 0.47], upper(-0.02), upper(-1.24)], 0.05, 1.08);
-    plate([[0.04, 0.5], [1.22, 0.5], upper(1.22), upper(0.04)], 0.025, 0.98);
-    plate([[1.28, 0.47], [2.3, 0.47], [2.55, 0.6], upper(2.55), upper(1.28)], 0.05, 1.08);
-    plate([[2.62, 0.66], [2.95, 0.66], [3.15, 0.78], [3.21, 0.93], [3.1, 1.12], upper(2.62)], 0.025, 0.98);
-    for (const x of [-2.2, -1.6, 0.34, 0.92]) roundDoor(kit, [x, y + s * 0.025, 0.78], s, 0.14, c(1.12), c(0.72));
-    for (const x of [-2.15, -1.6, -0.9, -0.35, 0.35, 0.92, 1.65, 2.2]) chute(kit, x, y + s * ((x > -1.25 && x < 0) || x > 1.25 ? 0.05 : 0.025), ridge(x) - 0.14, s, c(0.8), 0.6);
-  }
-
-  // Behind: the cowl, one exhaust beside it on the right, a box and a beam's end on the left, a plate over the tail.
-  longCowl(kit, c, line);
-  const e = -0.84;
-  pipe(kit, [[-0.95, -0.5, 1.45], [-0.95, e + 0.06, 1.5], [-1.05, e, 1.5], [-2.95, e, 1.5], [-3.1, e, 1.44], [-3.14, e, 1.2]], 0.045, RUST, 8);
-  kit.rod(0.115, 0.115, 1.0, c(0.62), at(-1.75, e, 1.5), 14);
-  for (const x of [-1.35, -2.15]) kit.box(0.05, 0.26, 0.05, DARK, at(x, e, 1.375)).rod(0.128, 0.128, 0.04, DARK, at(x, e, 1.5), 14);
-  kit.box(1.0, 0.34, 0.24, c(1.04), at(-1.5, 0.83, 1.45)).box(1.03, 0.37, 0.03, c(1.16), at(-1.5, 0.83, 1.58));
-  for (const x of [-1.8, -1.2]) kit.box(0.06, 0.03, 0.1, DARK, at(x, 1.01, 1.53));
-  kit.handled(() => kit.box(0.7, 0.2, 0.16, WOOD, at(-2.45, 0.85, 1.42))); for (const x of [-2.65, -2.25]) kit.box(0.05, 0.23, 0.19, DARK, at(x, 0.85, 1.42));
-  laid(kit, [[tail, -0.75, 0.7], [tail, 0.75, 0.7], [tail, 0.75, 1.12], [tail, -0.75, 1.12]], 0.03, c(1.05), [-1, 0, 0], 0.16, 0.03);
-  hook(kit, size.hook[0] + 0.1, 0, size.hook[1], -1, c(0.7));
-  return { out };
+/** On the roof: the commander's low tower with its lid laid over, a lid for the loader, a sight, a ventilator. */
+function roofed(kit, c, line, chief) {
+  const { roof: Z } = HOUSE, [hx, hy] = [chief.x + 0.02, chief.y], high = 0.15;
+  kit.post(0.41, 0.41, 0.04, c(0.88), at(hx, hy, Z + 0.015), 22).post(0.36, 0.345, high, c(1.05), at(hx, hy, Z + high / 2), 22).post(0.365, 0.365, 0.03, c(1.16), at(hx, hy, Z + high - 0.005), 22).post(0.27, 0.27, 0.01, SOOTY, at(hx, hy, Z + high + 0.012), 18);
+  rivetRing(kit, hx, hy, Z + 0.045, 0.358, 16, line);
+  for (let i = 0; i < 8; i++) { const a = (i + 0.5) * Math.PI / 4; kit.box(0.02, 0.13, 0.04, SOOTY, at(hx + 0.35 * Math.cos(a), hy + 0.35 * Math.sin(a), Z + 0.1, 0, 0, a)); }
+  const lid = (x, y, up, lean = 0) => { const place = at(x, y, Z + up, 0, lean), on = (dz) => place.clone().multiply(at(0, 0, dz)); kit.post(0.29, 0.285, 0.035, c(1.14), on(0), 22).post(0.2, 0.19, 0.025, c(0.98), on(0.025), 20); };
+  lid(hx - 0.6, hy - 0.06, 0.1, 0.28); for (const y of [-0.1, 0.1]) kit.box(0.2, 0.05, 0.05, DARK, at(hx - 0.36, hy + y, Z + 0.13));
+  kit.post(0.32, 0.32, 0.03, c(0.8), at(-0.45, -0.5, Z + 0.01), 22); lid(-0.45, -0.5, 0.03); rail(kit, [-0.52, -0.58, Z + 0.06], [-0.52, -0.42, Z + 0.06], [0, 0, 0.05], 0.012);
+  kit.post(0.13, 0.12, 0.03, c(0.8), at(0.86, 0.52, Z + 0.01), 16).box(0.17, 0.15, 0.13, c(1.05), at(0.86, 0.52, Z + 0.08)).box(0.012, 0.1, 0.06, GLASS, at(0.946, 0.52, Z + 0.09));
+  kit.post(0.055, 0.055, 0.06, DARK, at(0.35, 0.05, Z + 0.02), 10).post(0.13, 0.06, 0.055, c(1.05), at(0.35, 0.05, Z + 0.065), 16);
 }
 
 export function bombard(m, kit) {
-  const { size } = m, { gun, seats } = size, c = (k) => m._shade(k), line = c(1.3), { out } = chassis(m, kit, c, line);
-  const { rear, middle, low, roof, foot, head } = HOUSE, [gx, , gz] = gun.at, lean = (foot - head) / (roof - low), wide = (z) => foot - (z - low) * lean;
-  // The house: upright behind, its sides leaning in, its front in flats round a half circle.
-  const plan = (z, less = 0) => { const r = wide(z) - less, ring = Array.from({ length: FLATS + 1 }, (_, i) => { const a = (i / FLATS - 0.5) * Math.PI; return [middle + r * Math.cos(a), r * Math.sin(a), z]; }); return [[rear + less, -r, z], ...ring, [rear + less, r, z]]; };
-  kit.add(loft([plan(low), plan(roof - 0.05), plan(roof, 0.06)]), m.paint).add(loft([plan(low - 0.01, -0.035), plan(low + 0.1, -0.035)]), c(0.86));
-  const flat = (i, u, z, up = 0) => {                                             // a point on flat i, u from -1 to 1 across it, `up` over it
-    const step = Math.PI / FLATS, a = (i + 0.5) * step - Math.PI / 2, r = wide(z), near = r * Math.cos(step / 2) + up, y = u * r * Math.sin(step / 2);
-    return [middle + near * Math.cos(a) - y * Math.sin(a), near * Math.sin(a) + y * Math.cos(a), z + up * lean];
-  };
-  for (let i = 0; i < FLATS; i++) {
-    const a = (i + 0.5) * Math.PI / FLATS - Math.PI / 2, facing = [Math.cos(a), Math.sin(a), lean], ahead = Math.abs(i - (FLATS - 1) / 2) < 2;
-    // Plates on every other pair of flats; the gun's own plate takes the four in the middle.
-    if (!ahead) laid(kit, [flat(i, -0.86, low + 0.15), flat(i, 0.86, low + 0.15), flat(i, 0.86, roof - 0.11), flat(i, -0.86, roof - 0.11)], i % 2 ? 0.045 : 0.025, c(i % 2 ? 1.08 : 1.0), facing, 0.17, 0.032);
-    for (const u of [-0.5, 0.5]) rivet(kit, flat(i, u, low + 0.05, 0.036), facing, line, 0.032);
-  }
-  for (const s of [1, -1]) {
-    const y = (z) => s * (wide(z) - 0.004), plate = (x0, x1, thick, k) => laid(kit, [[x0, y(low + 0.15), low + 0.15], [x1, y(low + 0.15), low + 0.15], [x1, y(roof - 0.11), roof - 0.11], [x0, y(roof - 0.11), roof - 0.11]], thick, c(k), [0, s, lean], 0.17, 0.032);
-    plate(rear + 0.08, -0.2, 0.025, 1.0); plate(-0.13, middle - 0.06, 0.045, 1.08);
-    rivets(kit, [[rear + 0.06, s * (foot + 0.03), low + 0.05], [middle, s * (foot + 0.03), low + 0.05]], [0, s, 0], line, 0.17, 0.032);
-    const z = 1.86; roundDoor(kit, [-0.5, y(z) + s * 0.02, z], s, 0.17, c(1.12), c(0.72)); slit(kit, at(0.16, y(2.0) + s * 0.05, 2.0, 0, 0, s * Math.PI / 2), c(1.02), SOOTY, 0.24);
-  }
-  // In front a thick plate round the gun's collar, and the driver's slit beside it.
-  const nose = middle + foot * Math.cos(Math.PI / 24) - 0.02, face = (z) => nose - (z - low) * lean;
-  laid(kit, [[face(1.45), -0.62, 1.45], [face(1.45), 0.46, 1.45], [face(2.18), 0.46, 2.18], [face(2.18), -0.62, 2.18]].map(([x, y, z]) => [x + 0.02, y * 0.85, z]), 0.07, c(1.06), [1, 0, lean], 0.15, 0.036);
-  const g0 = new Kit(); collar(g0, -0.42, 0.24, 0.4, c(0.98)); kit.merge(g0.geometry(), at(gx, 0, gz));
-  const spot = (up) => flat(8, 0, 1.92, up), turn = (8.5) * Math.PI / FLATS - Math.PI / 2;
-  slit(kit, at(...spot(0.0), 0, 0, turn), c(1.12), SOOTY, 0.26); kit.box(0.13, 0.32, 0.022, c(1.16), at(...spot(0.06), 0, 0.1, turn).multiply(at(0, 0, 0.13)));
+  const { size } = m, { gun, seats } = size, c = (k) => m._shade(k), W = size.tracks.gauge / 2, line = c(1.3), chief = seats.find((q) => q.who === 'commander');
+  chassis(m, kit, c, line, { y: HOODED.y, wide: 0.9 }); post(kit, c, line, seats[0].y, -0.86); house(kit, c, line, W); hood(kit, c, line); roofed(kit, c, line, chief);
 
-  // The roof: a low tower for the commander, a lid for the loader, a sight's cover, and a dome that draws the smoke out.
-  const chief = seats.find((q) => q.who === 'commander'), [hx, hy] = [chief.x + 0.02, chief.y], tower = 0.18, lid = (x, y, r) => kit.post(r + 0.04, r + 0.04, 0.04, c(0.88), at(x, y, roof + 0.015), 16).post(r, r - 0.01, 0.035, c(1.12), at(x, y, roof + 0.045), 16);
-  kit.post(0.4, 0.4, 0.05, c(0.88), at(hx, hy, roof + 0.02), 18).post(0.36, 0.34, tower, c(1.05), at(hx, hy, roof + tower / 2), 18).post(0.365, 0.365, 0.035, c(1.16), at(hx, hy, roof + tower - 0.01), 18).post(0.24, 0.24, 0.01, SOOTY, at(hx, hy, roof + tower + 0.012), 14);
-  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; kit.box(0.02, 0.15, 0.05, SOOTY, at(hx + 0.352 * Math.cos(a), hy + 0.352 * Math.sin(a), roof + 0.1, 0, 0, a)); }
-  kit.add(new THREE.CylinderGeometry(0.27, 0.27, 0.035, 16).rotateX(Math.PI / 2), c(1.16), at(hx - 0.4, hy, roof + tower + 0.12, 0, -1.1));
-  lid(-0.3, -0.55, 0.27); kit.box(0.2, 0.05, 0.025, DARK, at(-0.3, -0.55, roof + 0.07));
-  kit.post(0.22, 0.2, 0.05, c(0.9), at(0.62, -0.42, roof + 0.02), 16).add(new THREE.SphereGeometry(0.19, 14, 5, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, 0.55), c(1.08), at(0.62, -0.42, roof + 0.05));
-  kit.box(0.26, 0.2, 0.12, c(1.0), at(0.86, 0.42, roof + 0.05)).box(0.02, 0.14, 0.06, SOOTY, at(0.992, 0.42, roof + 0.06));
-  for (const [x, y] of [[1.1, 0.0], [-0.72, -1.0], [-0.72, 1.0]]) kit.post(0.035, 0.035, 0.07, DARK, at(x, y, roof + 0.02), 8);
-  // Behind: a riveted plate and rungs beside it.
-  laid(kit, [[rear, -0.95, low + 0.62], [rear, 0.95, low + 0.62], [rear, 0.95, roof - 0.1], [rear, -0.95, roof - 0.1]], 0.025, c(1.04), [-1, 0, 0], 0.17, 0.032);
-  for (const z of [1.5, 1.72, 1.94, 2.16]) kit.box(0.06, 0.3, 0.03, DARK, at(rear - 0.03, 1.06 - (z - low) * lean, z));
-  kit.part('aerial').post(0.035, 0.035, 0.08, DARK, at(-0.62, -0.95, roof + 0.02), 6).post(0.012, 0.007, 1.8, DARK, at(-0.62, -0.95, roof + 0.92), 4).part();
+  // On the sheets: the rammer of the gun on the left, a locker and a coil of cable on the right; behind the house, spare links.
+  const { wide: O } = HOUSE, y = O + 0.15, up = (x, h) => shelf(x) + h;
+  kit.handled(() => pipe(kit, [[-1.1, y, up(-1.1, 0.08)], [0.9, y, up(0.9, 0.08)]], 0.024, WOOD, 8)); kit.rod(0.066, 0.066, 0.24, WOOD, at(1.0, y, up(1.0, 0.08), 0, -0.025), 14).rod(0.07, 0.07, 0.03, STEEL, at(0.87, y, up(0.87, 0.08), 0, -0.025), 14);
+  for (const x of [-0.8, 0.02, 0.62]) kit.box(0.05, 0.12, 0.11, DARK, at(x, y, up(x, 0.045)));
+  kit.box(0.8, 0.24, 0.17, c(1.02), at(-0.6, -y, up(-0.6, 0.08), 0, -0.025)).box(0.83, 0.27, 0.025, c(1.16), at(-0.6, -y, up(-0.6, 0.175), 0, -0.025)); for (const x of [-0.85, -0.35]) kit.box(0.045, 0.02, 0.08, DARK, at(x, -y - 0.13, up(x, 0.14)));
+  for (let i = 0; i < 3; i++) kit.add(new THREE.TorusGeometry(0.115 - i * 0.006, 0.017, 5, 18).scale(2.2, 1, 1), STEEL, at(0.42, -y, up(0.42, 0.02 + i * 0.028), 0, -0.025));
+  kit.box(0.04, 0.24, 0.1, DARK, at(0.42, -y, up(0.42, 0.045)));
+  const D = 1.62; for (let i = 0; i < 4; i++) kit.box(0.17, 0.46, 0.05, STEEL, at(-1.6 + i * 0.012, 0.34, D + 0.03 + i * 0.055)).box(0.05, 0.46, 0.03, DARK, at(-1.6 + i * 0.012, 0.34, D + 0.065 + i * 0.055));
+  kit.box(0.24, 0.04, 0.24, DARK, at(-1.58, 0.34, D + 0.12)); kit.post(0.22, 0.22, 0.02, c(0.7), at(-1.45, -0.32, D + 0.005), 20).post(0.2, 0.195, 0.035, c(1.12), at(-1.45, -0.32, D + 0.02), 20); rivetRing(kit, -1.45, -0.32, D + 0.02, 0.2, 10, line);
+  kit.part('aerial').post(0.035, 0.035, 0.08, DARK, at(-0.62, 0.05, HOUSE.roof + 0.03), 6).post(0.012, 0.007, 1.8, DARK, at(-0.62, 0.05, HOUSE.roof + 0.95), 4).part();
 
-  // The gun: a ball in the collar, a sleeve with hoops, a tube as wide as a bucket.
-  const g = new Kit(), n = gun.length, r = gun.calibre / 2000;
-  g.add(new THREE.SphereGeometry(0.27, 14, 9), c(0.8)).rod(0.215, 0.2, 0.75, c(0.92), at(0.4), 18);
-  for (const x of [0.44, 0.59, 0.74]) g.rod(0.225, 0.225, 0.05, c(0.74), at(x), 18);
-  g.rod(r * 2.05, r * 1.85, n - 0.75, c(0.84), at((n + 0.75) / 2), 18).rod(r * 2.3, r * 2.3, 0.14, c(0.72), at(n - 0.07), 18).rod(r, r, 0.012, SOOTY, at(n + 0.002), 14);
-  for (const s of [1, -1]) g.box(0.05, 0.05, 0.05, STEEL, at(0.68, s * 0.225, 0.0));
+  // The shield, which turns, and the gun: a ball, a jacket as thick as a barrel, two hoops, a blunt muzzle.
+  const t = new Kit(), g = new Kit(), S = HOODED.slot - 0.018, [, , gz] = gun.at, n = gun.length, r = gun.calibre / 2000;
+  shield(t, c, S, HOODED.sill + 0.008 - gz, HOODED.spring - gz); m._mesh(t, m.turret, TURRET);
+  g.add(new THREE.SphereGeometry(0.29, 20, 12), c(0.82), at(0.1)).rod(0.25, 0.235, 0.62, c(0.96), at(0.5), 24);
+  for (const x of [0.5, 0.79]) g.rod(0.262, 0.262, 0.06, c(0.74), at(x), 24);
+  for (const [x, k] of [[0.5, 0.262], [0.79, 0.262]]) for (let i = 0; i < 8; i++) { const a = (i + 0.5) * Math.PI / 4; rivet(g, [x, k * Math.cos(a), k * Math.sin(a)], [0, Math.cos(a), Math.sin(a)], line, 0.024); }
+  g.rod(0.19, 0.18, n - 0.8, c(0.86), at((n + 0.8) / 2), 24).rod(0.205, 0.215, 0.17, c(0.76), at(n - 0.085), 24).rod(r * 1.5, r * 1.5, 0.012, c(0.5), at(n + 0.001), 20).rod(r, r, 0.012, SOOTY, at(n + 0.004), 18);
   m._mesh(g, m.gun, GUN);
-  m._number(m.frame, 0.42, at(-0.63, out + 0.06, 0.76), at(-0.63, -out - 0.06, 0.76));
+  m._number(m.frame, 0.5, at(-0.42, W + SIDE + 0.052, 0.74), at(-0.42, -W - SIDE - 0.052, 0.74));
 }
