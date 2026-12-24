@@ -5,6 +5,8 @@ import copy
 import json
 import math
 import random
+import re
+from pathlib import Path
 
 import pytest
 
@@ -309,3 +311,48 @@ def test_a_battle_goes_on_from_its_files(tmp_path):
     again = sim.play_round(world, {side: data["orders"][side]["accepted"] for side in "ab"})
     assert json.loads(json.dumps(again.events)) == data["events"]
     assert json.loads(json.dumps(world.to_dict())) == data["state"]
+
+
+# -- the drawings ---------------------------------------------------------------------
+
+def drawn(kind):
+    """What SIZES in the viewer says of a vehicle that has a gun: x forward, y left, z from the ground."""
+    text = (Path(__file__).parents[1] / "viewer" / "battle" / "vehicles.js").read_text(encoding="utf-8")
+    text = text[text.index(f"\n  {kind}: {{"):]
+    text = text[:text.index("\n  },")]
+
+    def numbers(pattern, part=text):
+        return [float(n) for n in re.search(pattern, part).group(1).split(",")]
+    gun = text[text.index(" gun: {"):]
+    return {**{key: numbers(rf"\b{key}: ([\d.]+)")[0] for key in ("length", "width", "height", "up")},
+            "tracks": numbers(r"tracks: \{ length: ([\d.]+)")[0], "gauge": numbers(r"gauge: ([\d.]+)")[0],
+            "at": numbers(r"at: \[([^\]]+)\]", gun), "gun": numbers(r"length: ([\d.]+)", gun)[0],
+            "traverse": numbers(r"traverse: ([\d.]+)", gun)[0], "elevation": numbers(r"elevation: \[([^\]]+)\]", gun),
+            "seats": {who: (float(x), float(y), float(z)) for who, x, y, z in
+                      re.findall(r"who: '(\w+)', x: ([-\d.]+), y: ([-\d.]+), z: ([-\d.]+)", text)}}
+
+
+@pytest.mark.parametrize("kind, design, over", [("light_destroyer", DESTROYER, 0), ("assault_gun", ASSAULT, 0.19)],
+                         ids=("destroyer", "assault"))
+def test_the_parts_lie_where_they_are_drawn(kind, design, over):
+    """``over``: how far the drawing stands above its roof. A gun is on the middle line of its casemate, drawn
+    or not: so its muzzle may be 0.1 m too high or low, and the assault gun's 0.16 m to the side."""
+    spec, size = make_spec(CATALOG, design)[0], drawn(kind)
+    hull, turret, (x, _, z) = spec.hull, spec.turret, spec.turret_at
+    up = hull["clearance"] + hull["height"] / 2 - hull["hull_up"]          # the origin above the ground
+    assert up == pytest.approx(size["up"]) and hull["width"] == size["gauge"]
+    assert size["tracks"] <= hull["length"] <= size["length"]
+    assert up + z + turret["height"] / 2 == pytest.approx(size["height"] - over, abs=0.01)
+    assert hull["width"] < turret["width"] < size["width"]
+    assert spec.gun["length"] == size["gun"]
+    assert x + turret["length"] / 2 == pytest.approx(size["at"][0], abs=0.01)
+    assert abs(size["at"][1]) <= 0.16 and up + z == pytest.approx(size["at"][2], abs=0.1)
+    limits = [math.degrees(a) for a in (turret["arc"], *turret["elevation"])]
+    assert limits == pytest.approx([size["traverse"], *size["elevation"]])
+    assert set(size["seats"]) == set(spec.seats)
+    for seat, (sx, sy, foot) in size["seats"].items():
+        box, half, middle = (turret["inside"][seat], spec.turret_half, (x, 0, up + z)) if seat in turret["inside"] else \
+            (hull["inside"][seat], spec.half, (0, 0, up + hull["hull_up"]))
+        at = [middle[i] + box[i] * half[i] for i in range(3)]
+        assert at[:2] == pytest.approx([sx, sy], abs=0.02), seat
+        assert at[2] - box[5] * half[2] == pytest.approx(foot, abs=0.03), seat

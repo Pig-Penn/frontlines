@@ -2,13 +2,16 @@
 
     python tools/battle/casemates.py play OUT.jsonl --seeds 20001-20015 [--arms now,two75_loader,...]
     python tools/battle/casemates.py attack OUT.jsonl --seeds 20001-20060 [--arms tank,assault,...]
+    python tools/battle/casemates.py duel OUT.jsonl --seeds 20001-20015 [--arms four_tanks,two_assault]
     python tools/battle/casemates.py table OUT.jsonl
 
 ``play`` plays ``ambusher`` with a changed force or changed orders (the arms in ARMS) against the other four
 scripted commanders, from both sides of every battlefield. Each battle leaves a line in OUT, and what is there
 already is not played again. ``attack`` sends three machines of one kind (ATTACKERS), behind four rifle squads, against
 three fixed guns, four rifle squads and a rocket squad that stay where they are: the assault gun's job, and a medium
-tank's for the same points. ``table`` compares the arms battlefield by battlefield: wins, and for each design
+tank's for the same points. ``duel`` shows what the assault gun does against tanks, which is not its job: two medium
+tanks and two assault guns with ``hunter``'s orders against the other four, beside four medium tanks (DUELS); nobody
+brings squads. ``table`` compares the arms battlefield by battlefield: wins, and for each design
 the points of enemy machines and squads that it put out for every point it cost. No commander of the game uses these
 vehicles; what they are told is here.
 """
@@ -34,6 +37,7 @@ from frontlines.battle.commanders import DESIGNS, STYLES, ScriptedCommander, _gu
 from frontlines.battle.damage import can_move, can_shoot  # noqa: E402
 from frontlines.battle.maths import length2  # noqa: E402
 from frontlines.battle.model import FIGHTING  # noqa: E402
+from frontlines.battle.parts import without_squads  # noqa: E402
 from frontlines.storage import read_json  # noqa: E402
 
 DATA = parts.DATA
@@ -51,13 +55,15 @@ CHANGES = {                 # what differs in the catalog: this one has no loade
     "two75": lambda casemate: casemate["inside"].pop("loader"),
 }
 HUNTER = DESIGNS["hunter"][0]
-ASSAULT = _tank("Assault", "assault_gun", "e300", "standard", "closed_casemate", "105s", _plates((80, 30, 20), (80, 30, 20)))
+ASSAULT = _tank("Assault", "assault_gun", "e300", "standard", "closed_casemate", "105s", _plates((120, 50, 30), (120, 50, 30)))
 ATTACKERS = {
     "tank": HUNTER,                                                             # 242 points
-    "thick": {**ASSAULT, "armour": _plates((120, 50, 30), (120, 50, 30))},      # 235
+    "thick": ASSAULT,                                                           # 245
     "short_tank": {**HUNTER, "gun": "75s"},                                     # 213
-    "assault": ASSAULT,                                                         # 211
+    "assault": {**ASSAULT, "armour": _plates((80, 30, 20), (80, 30, 20))},      # 218
 }
+DUELS = {"four_tanks": (HUNTER,) * 4, "two_assault": (ASSAULT, ASSAULT, HUNTER, HUNTER)}
+BASES = {"thick": "tank", "assault": "short_tank", "two_assault": "four_tanks"}         # what an arm is compared with; else ``now``
 
 
 class Attack:
@@ -108,6 +114,22 @@ class Defence(ScriptedCommander):
         return {"plan": "", "orders": [{"units": "all", "action": "hold", "face": "hill"}]}
 
 
+class Duel(ScriptedCommander):
+    """A scripted commander without squads; ``hunter`` with the four machines of an arm."""
+
+    def __init__(self, name: str, arm: str | None = None):
+        super().__init__(name)
+        self.arm = arm
+
+    def build(self, catalog, arena, side) -> dict:
+        raw = super().build(without_squads(catalog), arena, side)
+        if self.arm:
+            four = DUELS[self.arm]
+            raw = {**raw, "designs": list({d["name"]: d for d in four}.values()),
+                   "force": [{**entry, "design": d["name"]} for entry, d in zip(raw["force"], four, strict=True)]}
+        return raw
+
+
 class Arm(ScriptedCommander):
     def __init__(self, arm: str):
         super().__init__("ambusher")
@@ -150,7 +172,7 @@ class Arm(ScriptedCommander):
 
 def play(job: dict) -> dict:
     side, foe = job["side"], "b" if job["side"] == "a" else "a"
-    specs = {side: {"kind": "scripted", "strategy": "ambusher"}, foe: {"kind": "scripted", "strategy": job["foe"] if job["foe"] in STYLES else "ambusher"}}
+    specs = {side: {"kind": "scripted", "strategy": "hunter" if job["arm"] in DUELS else "ambusher"}, foe: {"kind": "scripted", "strategy": job["foe"] if job["foe"] in STYLES else "ambusher"}}
     with tempfile.TemporaryDirectory() as folder:
         parts.DATA = DATA
         if job["arm"] in CHANGES:
@@ -159,6 +181,7 @@ def play(job: dict) -> dict:
             parts.DATA = Path(folder) / "battle.json"
             parts.DATA.write_text(json.dumps(raw), encoding="utf-8")
         both = {side: Attack(job["arm"]), foe: Defence()} if job["foe"] == "defence" else \
+            {side: Duel("hunter", job["arm"]), foe: Duel(job["foe"])} if job["arm"] in DUELS else \
             {side: Arm(job["arm"]), foe: ScriptedCommander(job["foe"])}
         run = runner.create_battle(Path(folder), "x", job["seed"], specs, both)
         out = runner.play_battle(run, both)["outcome"]
@@ -205,19 +228,23 @@ def table(rows: list[dict]) -> str:
     out, arms = [], {}
     for r in rows:
         arms.setdefault(r["arm"], {})[r["foe"], r["seed"], r["side"]] = r
-    for arm in sorted(arms, key=[*ARMS, *ATTACKERS].index):
+    for arm in sorted(arms, key=[*ARMS, *ATTACKERS, *DUELS].index):
         held = arms[arm]
         foes = sorted({k[0] for k in held})
         mean, wide = spread([100 * r["win"] for r in held.values()])
         out.append(f"{arm}: {len(held)} battles, won {mean:.0f}% +- {wide:.0f} (" + ", ".join(
             f"{foe} {100 * sum(r['win'] for k, r in held.items() if k[0] == foe) / max(1, sum(k[0] == foe for k in held)):.0f}"
             for foe in foes) + f"), {sum(r['rejections'] for r in held.values())} rejections")
-        base = {"thick": "tank", "assault": "short_tank"}.get(arm, "now")
+        base = BASES.get(arm, "now")
         both = [k for k in held if k in arms.get(base, {})] if arm != base else []
         if both:
             mean, wide = spread([100 * (held[k]["win"] - arms[base][k]["win"]) for k in both])
             out.append(f"    against {base}: {mean:+.0f} +- {wide:.0f} points ({len(both)} pairs)")
-        if both and base == "now":
+        if both and arm in DUELS:
+            for name in (ASSAULT["name"], HUNTER["name"]):
+                mean, wide = spread([worth(held[k], name) - worth(arms[base][k], HUNTER["name"]) for k in both])
+                out.append(f"    put out for a point, {name} less the tanks of {base}: {mean:+.2f} +- {wide:.2f}")
+        elif both and base == "now":
             mean, wide = spread([worth(held[k], "Lurker") - worth(arms[base][k], GUN["name"]) for k in both])
             out.append(f"    put out for a point, destroyers less the guns of now: {mean:+.2f} +- {wide:.2f}")
         elif both:
@@ -238,7 +265,7 @@ def table(rows: list[dict]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=("play", "attack", "table"))
+    parser.add_argument("what", choices=("play", "attack", "duel", "table"))
     parser.add_argument("out", type=Path)
     parser.add_argument("--seeds")
     parser.add_argument("--arms")
@@ -246,9 +273,8 @@ def main() -> None:
     args = parser.parse_args()
     rows = [json.loads(line) for line in args.out.read_text(encoding="utf-8").splitlines()] if args.out.exists() else []
     if args.what != "table":
-        attack = args.what == "attack"
-        arms = args.arms.split(",") if args.arms else list(ATTACKERS if attack else ARMS)
-        foes = ["defence"] if attack else [s for s in STYLES if s != "ambusher"]
+        arms = args.arms.split(",") if args.arms else list({"play": ARMS, "attack": ATTACKERS, "duel": DUELS}[args.what])
+        foes = ["defence"] if args.what == "attack" else [s for s in STYLES if s != ("ambusher" if args.what == "play" else "hunter")]
         first, _, last = args.seeds.partition("-")
         done = {(r["arm"], r["foe"], r["seed"], r["side"]) for r in rows}
         todo = [{"arm": arm, "foe": foe, "seed": seed, "side": side} for seed in range(int(first), int(last or first) + 1)

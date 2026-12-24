@@ -112,6 +112,9 @@ assume 30 or 16.
   `tank_destroyer` hull with the `open_casemate`, which takes any gun up to 75 mm, and the
   `assault_gun` hull with the `closed_casemate`, which takes only the 105 mm short gun `105s`.
   Gunner, commander and loader stand in the casemate, the driver sits in the hull.
+  Their boxes, gun and men lie where `SIZES` in `viewer/battle/vehicles.js` has them, and a test
+  compares the two. As every gun, theirs is on the middle line of its box: the destroyer's is 0.09 m
+  lower than drawn, the assault gun's 0.08 m higher and 0.16 m further left.
 - A turret with `"mg": false` has no machine gun beside its gun (`Spec.mg`). Neither casemate
   has one, as they are drawn; a `mount` never has.
 - Armour is a whole number of mm, from the catalog's `armour.min` to

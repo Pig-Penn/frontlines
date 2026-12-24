@@ -1,7 +1,7 @@
 # Battle mode: guns without a turret
 
 A plan for the first faction's tank destroyer and assault gun, written 2026-12-23. The coordinator's pick while the owner works on the second faction.
-**The rules and parts of both are built, on a branch, and measured (section 6). The destroyer has a loader since the owner's decision of 2026-12-24. No commander uses them yet.** Both are finished drawings (`destroyer.js`, `assault.js`); what they are is in [battle-factions.md](battle-factions.md).
+**The rules and parts of both are built, on a branch, fitted to the final drawings, and measured (section 6). The destroyer has a loader since the owner's decision of 2026-12-24. No commander uses them yet.** Both are finished drawings (`destroyer.js`, `assault.js`); what they are is in [battle-factions.md](battle-factions.md).
 
 ## 1. What a trial showed
 
@@ -68,7 +68,7 @@ The handover of `destroyer.js` and `assault.js`: their shapes stay as they are f
 ### Built
 
 - **Parts:** the hulls `tank_destroyer` and `assault_gun`, the turrets `open_casemate` and `closed_casemate`, and the gun `105s`. Lists in the catalog say what belongs
-  together ([battle-contracts.md](battle-contracts.md) 3.2). The destroyer has four men: the driver in the hull, and gunner, commander and loader in the casemate. The drawing still shows three. The drawings show no machine gun on either, so they have none and fight squads with HE alone.
+  together ([battle-contracts.md](battle-contracts.md) 3.2). The destroyer has four men: the driver in the hull, and gunner, commander and loader in the casemate. The drawings show no machine gun on either, so they have none and fight squads with HE alone.
 - **Aiming** (7.4), and the two exceptions for a casemate that is hit (6.2).
 - **Old battles:** all 108 of `fixed.py` are byte-identical, after the engine and again after the review's fixes.
 - **`tools/battle/casemates.py`** plays the measurements below. The orders for destroyers live there, because `ambusher` stays as it was.
@@ -121,6 +121,34 @@ Three machines behind four rifle squads attack three fixed guns, four rifle squa
 - The 120 mm front is a commander's choice of plates, not a rule.
 - Against squads the tank's machine gun does what the 105 mm does. Two light tanks from two sides usually beat a lone assault gun.
 
+### With the sizes of the final drawings
+
+Both were then redrawn, and hulls, casemates, men, ammunition and the 105 mm's length follow the new drawings; `test_battle_casemates.py` compares them with `SIZES`. All numbers above are from before that.
+
+| | Before | Now |
+|---|---|---|
+| Destroyer's casemate, length x width x height; muzzle ahead of the hull's middle | 2.70 x 2.60 x 0.69 m; 4.20 m | 2.60 x 2.46 x 0.73 m; 4.10 m |
+| Assault gun's, the same | 2.85 x 2.95 x 0.76 m; 3.58 m | 3.00 x 3.40 x 0.88 m; 3.52 m |
+| Price: destroyer; assault gun with 120 mm and with 80 mm in front | 136; 235, 211 | 136; 245, 218 (more plate) |
+
+The destroyer's rounds are now a narrow rack along the right wall, and its driver sits below the deck. The same battlefields as the coordinator's, 120 battles each:
+
+| | Won before | Won now | Now, against what it would replace |
+|---|---|---|---|
+| Two destroyers that move, in `ambusher`'s force | 42% +- 9 | 42% +- 9 | +9 +- 11 against three fixed guns (32%); put out for a point +0.19 +- 0.19 |
+| Three assault guns with 120 mm in front, attacking | 81% +- 7 | 80% +- 7 | +10 +- 8 against medium tanks (70%); +0.09 +- 0.17 guns, +0.04 +- 0.31 squads; 1.05 machines lost against 1.30 |
+
+Neither moved by more than its margin. The assault gun still wins more often than the tank, but that it beats more guns no longer shows.
+
+**Against tanks the assault gun is as weak as it should be.** With `hunter`'s orders, against the other four and with no squads on either side (`casemates.py duel`, seeds 20101 to 20115, 120 battles each), four medium tanks won 72% +- 8, two of them
+with two assault guns (120 mm in front) 35% +- 9, which is 37 +- 11 points less. The assault guns put out 0.14 +- 0.05 for each point they cost, the tanks beside them 0.54 +- 0.09. The thick front does not make it too strong.
+
+**What still differs from the drawings:**
+
+- A gun is on the middle line of its casemate: the destroyer's 0.09 m lower than drawn, the assault gun's 0.08 m higher and 0.16 m further left.
+- A casemate is one upright box. The destroyer's walls fall to 1.34 m at the tail and its cheeks sweep back; the box is 1.78 m high all along and its front stands at the gun's pivot, up to 0.3 m behind the foot of the plate.
+- The assault gun's hull box is 1.2 m high from nose to tail. The nose is drawn 0.15 m lower and the engine deck 0.1 m higher.
+
 ### What a fresh review found
 
 - **Fixed:** between two enemies the hull swung back and forth and the gun never fired; it turned its side to a known gun for men that it could not hit; a destroyer on its way took out its AP for men and drove on before the HE was in;
@@ -138,7 +166,6 @@ A battle with both was watched in it. Nothing breaks, and both are drawn as tank
   and `tests/battle_replay_check.mjs` fails on such a battle.
 - `effects.js`, two places: it throws a turret even if `turret` is null.
 - `wrecks.js`: a blown-up wreck shows an open turret ring.
-- The 105 mm's muzzle is about half a metre further forward in the engine than in the drawing; the gun's `length` can be set when the drawing is final.
 
 ### What the owner decided (2026-12-24)
 
