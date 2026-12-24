@@ -188,7 +188,7 @@ function axle(kit, c, W, size) {
   const [hx, hz] = size.hook; kit.box(T - hx - 0.06, 0.12, 0.09, c(0.75), at((T + hx + 0.1) / 2, 0, hz)); hook(kit, hx + 0.1, 0, hz, -1, c(0.7));
 }
 
-/** All below the platform, with the nose and the engine's deck. The assault gun has the same, or a `deck` of its own. */
+/** All below the platform, with the nose and the engine's deck. The assault gun has the same with a `deck` of its own. */
 export function chassis(m, kit, c, line, bar = { y: -0.53, wide: 0.76 }, deck = tail) {
   const { size } = m, W = size.tracks.gauge / 2;
   loopTracks(m, ROUND, { out: W + size.tracks.width / 2 + 0.02, width: size.tracks.width, drive: 3, pitch: 0.21, deep: 0.8 });

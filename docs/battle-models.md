@@ -55,6 +55,7 @@ both to look better, but nobody redraws them until asked. Rules are being built 
 | "Is the light tank's turret too centered?" It was 10 cm ahead of the middle; of two trials the forward one won. | Turrets sit clearly off the middle. |
 | "would u widen the tank", of the heavy tank beside the first faction's. Hull, tracks and turret grew wider, not longer. | A heavy vehicle must look heavy from the front too. |
 | Three trials of the tankette: the ribbed nose with two cylinders across the tail won, a round engine lost. | One or two odd big shapes make a vehicle. Many small ones make noise. |
+| Three tails for the assault gun: the plain upright block with two doors won over a wide chest across the tracks and over the medium tank's sloped deck with its pipe. | A sister may have a tail of her own; a plain, solid one will do. |
 
 What has worked since, for the second faction:
 
@@ -113,8 +114,7 @@ where you left them; what is weak in it; lines for `CLAUDE.md`. Say what is weak
 
 ## 7. What is weak in the present models
 
-- **Assault gun, 2nd faction:** its rear deck is the medium tank's, and two trials of another wait for the owner's choice (versions `a` and `b`, `blockish` and `chested` in `bombard.js`); its lamp cannot be seen from the left.
-  Trial a: from the side only the silencer tells its deck from the medium tank's. Trial b: straight from behind and low, the chest hides the lower part of the doors of the house, and nothing is seen to carry its ends over the tracks.
+- **Assault gun, 2nd faction:** its lamp cannot be seen from the left; from the side little but the silencer tells its engine deck from the medium tank's.
 - **Tank destroyer, 2nd:** the rivets on its shield are faint.
 - **Heavy truck, 2nd:** the raised shutters hide the crew from above; 31,000 to 32,000 triangles.
 - **Truck, 2nd:** now looks the most modern of its faction.

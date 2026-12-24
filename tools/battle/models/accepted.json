@@ -32,20 +32,6 @@
   "the driver X coachwork.steering<barge.cabin<barge.barge": [2.281, 2.461, 0.206, 0.634, 1.552, 1.69],
   "the mate X barge.cabin<barge.barge": [2.413, 2.672, -0.611, -0.229, 0.98, 0.98],
   "the mate X coachwork.seat<barge.cabin<barge.barge": [2.007, 2.41, -0.601, -0.241, 1.291, 1.468]},
- "bombard:a": {
-  "GUN bombard.bombard X TURRET frigate.shield<bombard.bombard": [2.029, 2.482, -0.54, 0.04, 1.57, 2.199],
-  "TURRET frigate.shield<bombard.bombard X frigate.chassis<bombard.bombard": [1.798, 2.12, -0.591, 0.091, 1.308, 1.459],
-  "the commander X bombard.house<bombard.bombard": [-0.204, 0.269, 0.397, 0.843, 1.485, 2.5],
-  "the commander X bombard.roofed<bombard.bombard": [-0.185, 0.269, 0.347, 0.893, 2.495, 2.667],
-  "the commander X frigate.chassis<bombard.bombard": [-0.202, 0.054, 0.418, 0.822, 1.5, 1.5],
-  "toothed wheel X frigate.axle<frigate.chassis<bombard.bombard": [-2.903, -2.817, -0.99, 0.99, 0.811, 0.909]},
- "bombard:b": {
-  "GUN bombard.bombard X TURRET frigate.shield<bombard.bombard": [2.029, 2.482, -0.54, 0.04, 1.57, 2.199],
-  "TURRET frigate.shield<bombard.bombard X frigate.chassis<bombard.bombard": [1.798, 2.12, -0.591, 0.091, 1.308, 1.459],
-  "the commander X bombard.house<bombard.bombard": [-0.204, 0.269, 0.397, 0.843, 1.485, 2.5],
-  "the commander X bombard.roofed<bombard.bombard": [-0.185, 0.269, 0.347, 0.893, 2.495, 2.667],
-  "the commander X frigate.chassis<bombard.bombard": [-0.202, 0.054, 0.418, 0.822, 1.5, 1.5],
-  "toothed wheel X frigate.axle<frigate.chassis<bombard.bombard": [-2.903, -2.817, -0.99, 0.99, 0.811, 0.909]},
  "bombard:standard": {
   "GUN bombard.bombard X TURRET frigate.shield<bombard.bombard": [2.029, 2.482, -0.54, 0.04, 1.57, 2.199],
   "TURRET frigate.shield<bombard.bombard X frigate.chassis<bombard.bombard": [1.798, 2.12, -0.591, 0.091, 1.308, 1.459],
