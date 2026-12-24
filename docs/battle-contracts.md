@@ -626,6 +626,14 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
 - A turret that fires a machine gun has it drawn beside the main gun, and its
   tracers start at that muzzle, not at the event's `pos`, each from where the
   machine is when that shot is fired.
+- **The two guns without a turret** (6.2) are drawn from their drawings, `destroyer.js`
+  and `assault.js`, chosen by hull id (`casemates.js`). The walls stand still and only the
+  gun turns by the engine's `turret` angle; on the tank destroyer its saddle and the
+  gunner turn with it. The drawings differ a little from the engine's boxes: each says
+  where a hit on a box lies on its plates, and the flash comes out of the drawn muzzle.
+  Its gun's calibre and length are the design's; its plates and tracks are as drawn.
+  The drivers, and in the assault gun the gunner, are not seen. The destroyer's loader
+  takes a round from the rack and puts it in; the assault gun's goes down into his hatch.
 - Guns and open turrets show their crew in poses that follow the seat, the shots
   and the crew's condition. They have the skeleton of the infantry's men
   (`squads.js`) and clothes of their own (`men.js`; a second faction's, not in the game, are in `men2.js`): overalls and a padded helmet
@@ -633,7 +641,9 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
   dressed a little differently.
 - **A lost machine shows what happened to it** (`wrecks.js`), as its state at the
   time shown says. One whose `status` is `destroyed`, or whose turret is off, has
-  *blown up*: the ring open and black, plates torn. One that is `abandoned` is
+  *blown up*: the ring open and black, plates torn. A casemate is never thrown off: the
+  assault gun's roof splits into two halves that stand open and its side plates burst,
+  the tank destroyer's walls turn outwards and one is torn off and lies flat beside it, and what is inside is black. One that is `abandoned` is
   *burnt out* once its fires have lasted about 30 seconds in all; else *knocked out*
   if a machine part is `out` or the whole crew is lost: dull paint, dark stains round
   the hatches, the gun down on the hull, heeled over about 3 degrees (looks only), flat tyres, a
@@ -651,12 +661,14 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
   round the first eight marks. The `id` only says where dirt and chips sit. Soot starts at the engine, the hatches and the ring, spreads
   with the seconds it has burned, and stays when a fire is put out.
 - **Vehicles and weapons that are not in the game.** `vehicles.js` draws a utility and a
-  heavy truck, a prime mover, a utility car, a light tank destroyer, an assault gun, two
+  heavy truck, a prime mover, a utility car, two
   tankettes and a light infantry gun; `towed.js` a field gun on the road; and `teams.js` a
   light mortar and a machine gun on a tripod with three men each, for the showroom only,
   as are the second faction's armoured car, `monitor`, light car, `skiff`, truck, `barge`, tankette, `cutter`, and heavy tank, `landship`, whose small turret moves by `turret2` and `gun2` of its pose:
   no battle loads them, and the parts catalog and the engine do not know them. `SIZES` in
   `vehicles.js` has their measurements, from which a catalog entry can be written. They have no wrecks and take no hit marks yet.
+  It draws the light tank destroyer and the assault gun as well, which are in battles (above);
+  a test holds the sizes `casemates.js` has against `SIZES`.
   `Team3D.update(pose, use, up)` shows a team anywhere between carrying its weapon (`up` 0)
   and ready to fire (1); no time is given for the change, which would be a rule of the game.
 

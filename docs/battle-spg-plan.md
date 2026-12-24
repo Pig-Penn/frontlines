@@ -1,7 +1,7 @@
 # Battle mode: guns without a turret
 
 A plan for the first faction's tank destroyer and assault gun, written 2026-12-23. The coordinator's pick while the owner works on the second faction.
-**The rules and parts of both are built, on a branch, fitted to the final drawings, and measured (section 6). The destroyer has a loader since the owner's decision of 2026-12-24. No commander uses them yet.** Both are finished drawings (`destroyer.js`, `assault.js`); what they are is in [battle-factions.md](battle-factions.md).
+**The rules and parts of both are built, on a branch, fitted to the final drawings, and measured (section 6). The destroyer has a loader since the owner's decision of 2026-12-24. No commander uses them yet. Battles show them as drawn.** The drawings are `destroyer.js` and `assault.js`; what they are is in [battle-factions.md](battle-factions.md).
 
 ## 1. What a trial showed
 
@@ -157,15 +157,16 @@ with two assault guns (120 mm in front) 35% +- 9, which is 37 +- 11 points less.
 - **Left for stage 3:** while it gives orders an AI commander is not told that these guns only point ahead, and "move: drive there firing on the way" is not true of them.
 - **An old flaw in tanks:** a medium tank between two weaker enemies can also waver without firing, at some angles. Curing it changes the fixed battles, so it is a task of its own.
 
-### What the viewer needs
+### The viewer (built 2026-12-24)
 
-A battle with both was watched in it. Nothing breaks, and both are drawn as tanks: the destroyer as a light one with an open turret, the assault gun as a medium one. Before they can be played:
+Both are drawn in battles from their drawings, with crew, hit marks, damage and the four looks of a lost machine ([battle-contracts.md](battle-contracts.md) 9.2). The shapes are as drawn (`check.py` finds no vehicle drawn differently).
 
-- `machines.js` and `tanks.js` (`styleOf`): use the two drawings, by hull id. Their upper part turns a few degrees with the gun; in the drawings only the gun should.
-- `replay.js`, where it handles `explode`: it always takes the turret off. It should do so only if the event's `turret` is not null. Until then a destroyed casemate lies beside the wreck and is back at the end of the round,
-  and `tests/battle_replay_check.mjs` fails on such a battle.
-- `effects.js`, two places: it throws a turret even if `turret` is null.
-- `wrecks.js`: a blown-up wreck shows an open turret ring.
+- `casemates.js` puts a drawing on a `Machine3D`, by hull id, and moves its men. `destroyerPlate` and `assaultPlate`, beside the drawings, put a hit on the engine's boxes on to the drawn plate.
+- A blown-up one stays in one place: the assault gun's roof splits and stands open and its side plates burst; the destroyer's walls turn outwards and its right one lies flat beside it.
+- `replay.js` and `effects.js` take a turret off only if the `explode` event's `turret` is not null.
+- `tests/battle_casemate_check.mjs` looks at both, in a battle in which both kinds blow up.
+
+**Still weak:** the selected-unit panel draws the casemate's hit box as it draws a turret, turning with the gun. Plate thickness and track width follow the drawing, not the design's. Burnt and knocked out differ by soot and paint only, as on other machines.
 
 ### What the owner decided (2026-12-24)
 

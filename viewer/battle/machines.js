@@ -2,7 +2,8 @@
 // gun and tracks, the slopes of its plates and how thick they are.
 // Hull axes: x forward, y left, z up, the origin at the centre of mass.
 // Cars are built here; tanks in tanks.js, field guns and every barrel in
-// guns.js, and the men that are seen in crew.js.
+// guns.js, the two with a gun in a casemate in casemates.js (from their
+// drawings), and the men that are seen in crew.js.
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft, pixels, smooth } from './shapes.js';
@@ -11,6 +12,7 @@ import { gunBarrel, mount, toMountPlate } from './guns.js';
 import { DARK, LINK, NOSE, PLATE, RUBBER, STEEL, WOOD, mantlet, openTurret, rollTracks, seatOf, tankHull, tankTracks, tankTurret, toTankPlate, turretCoax } from './tanks.js';
 import { noise, wheelLift } from './replay.js';
 import { HULL, SCARS, TURRET, WHEEL, grime, numberColor, trackColor, weatheredMaterial } from './weather.js';
+import { CASEMATES, casemate, casemateCrew, casemateMan } from './casemates.js';
 import { BURNT, burnAt, fallOf, flatTyres, heelOf, holeOf, lookAt, partUnder, wreckOf } from './wrecks.js';
 
 const LOCK = 0.7;              // radians: the most a front wheel is drawn turned (as in replay.js)
@@ -114,16 +116,19 @@ export class Machine3D {
     this.turretHalf = [turret.length / 2, turret.width / 2, turret.height / 2];
     this.turretAt = [turret.x, 0, hull.hull_up + hull.height / 2 + turret.height / 2];
     this.car = !!onWheels(this.spec);
-    if (hull.fixed) mount(this);
+    const drawn = CASEMATES[this.spec.hull_id];          // the two whose drawings are used
+    if (drawn) casemate(this, drawn);
+    else if (hull.fixed) mount(this);
     else {
       if (this.car) { this._carHull(); this._wheels(); } else { tankHull(this); tankTracks(this); }
       if (turret.open) openTurret(this); else tankTurret(this);
       mantlet(this);
     }
-    gunBarrel(this);
-    if (turret.open) this._crew();
+    if (!drawn) gunBarrel(this);
+    if (drawn) casemateCrew(this);
+    else if (turret.open) this._crew();
     this.turret.position.set(...this.turretAt);
-    this.gun.position.set(this.turretHalf[0], 0, 0);
+    if (!drawn) this.gun.position.set(this.turretHalf[0], 0, 0);
     this.gun.add(this.barrel); this.turret.add(this.gun); this.root.add(this.turret);
     // An unseen box to click on: easier to hit than the shape itself.
     this.handle = new THREE.Mesh(new THREE.BoxGeometry(hull.length + 1.2, hull.width + 2, hull.height + turret.height + 1.4),
@@ -141,6 +146,15 @@ export class Machine3D {
     u.uSeed.value = noise(n, 1) * 50;
     // The muzzle, in the axes the shader counts in: the barrel's own, moved out to the gun and the turret.
     const ends = this.barrel.children.map(({ geometry }) => { geometry.computeBoundingBox(); return geometry.boundingBox.max.x; });
+    if (this.casemate) {          // its shapes count from the ground (casemates.js)
+      const [x, y, z] = this.size.gun.at;
+      u.uMuzzle.value = Math.max(...ends) + this.gun.position.x + x;
+      u.uFloor.value = 0; u.uLong.value = this.size.length / 2;
+      u.uTurret.value.set(x, y, z); u.uGun.value.copy(this.gun.position);
+      this.vents.forEach((v, i) => u.uOpen.value[i].set(...v));
+      this.ringOpen = u.uOpen.value[u.uOpen.value.length - 1].set(...this.casemate.within(), 0);
+      return;
+    }
     u.uMuzzle.value = Math.max(...ends) + this.turretHalf[0] + this.turretAt[0];
     u.uFloor.value = this.car ? this.shape.floor : hull.fixed ? -this.half[2] : hull.hull_up - this.half[2] - hull.clearance;
     u.uLong.value = this.half[0];
@@ -425,6 +439,7 @@ export class Machine3D {
   addMark(hit, p, angle) {
     const onTurret = hit.box === 'turret';
     if (hit.box !== 'hull' && !onTurret) return;
+    if (this.casemate) return this._markCasemate(hit, p);
     const middle = onTurret ? this.turretAt : [0, 0, this.spec.hull.hull_up];
     let q = [p[0] - middle[0], p[1], p[2] - middle[2]];
     if (onTurret) { const c = Math.cos(angle), s = Math.sin(angle); q = [c * q[0] + s * q[1], -s * q[0] + c * q[1], q[2]]; }
@@ -435,23 +450,55 @@ export class Machine3D {
     const [, , , tilt, yaw = 0, way] = q, flat = faces[way || hit.face];       // the drawn body says how its plate lies there
     const lean = tilt ?? flat[2], normal = new THREE.Vector3(flat[0] * Math.cos(lean), flat[1] * Math.cos(lean), Math.sin(lean));
     normal.applyAxisAngle(new THREE.Vector3(0, 0, 1), yaw);
-    const through = hit.result === 'through', size = through ? 0.36 : 0.27;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({
-      map: holeTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, roughness: 1,
-      color: through ? '#ffffff' : '#9a948a', opacity: through ? 1 : 0.75 }));
-    m.position.set(q[0], q[1], q[2] + (onTurret ? 0 : middle[2])).addScaledVector(normal, 0.015);
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
-    m.visible = false;
-    (onTurret ? this.turret : this.root).add(m);
-    this.marks.push({ t: hit.t, mesh: m, size: size * (onTurret ? -1 : 1) });
+    const m = this._hole(hit, [q[0], q[1], q[2] + (onTurret ? 0 : middle[2])], normal, onTurret ? this.turret : this.root);
+    const size = this.marks.at(-1).size;
+    if (onTurret) this.marks.at(-1).size = -size;          // the paint round it is told where it is by the sign
     // What it is on, if a wreck may have that part elsewhere, or a hole there.
     let part = null;
     if (this.spec.hull.fixed) part = !onTurret ? 'block' : Math.abs(q[1]) > this.turretHalf[1] * 0.16 ? `shield${q[1] > 0 ? 1 : -1}` : null;
     else if (!onTurret && hit.face === 'top' && Math.hypot(q[0] - this.spec.turret.x, q[1]) < holeOf(this) + size * 0.4) part = 'hole';
     else part = partUnder(this, m.position, normal, onTurret);
-    if (!part) return;
-    this.riders.push({ part, mesh: m });
-    if (this.wreck) this._ride(this.riders[this.riders.length - 1], this.wreck);
+    if (part) this._carry(part, m);
+  }
+
+  /** The picture of a hole, on a plate at `spot` which faces `normal`, both in the axes of `parent`. */
+  _hole(hit, spot, normal, parent) {
+    const through = hit.result === 'through', size = through ? 0.36 : 0.27;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({
+      map: holeTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, roughness: 1,
+      color: through ? '#ffffff' : '#9a948a', opacity: through ? 1 : 0.75 }));
+    m.position.set(...spot).addScaledVector(normal, 0.015);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+    m.visible = false;
+    parent.add(m);
+    this.marks.push({ t: hit.t, mesh: m, size });
+    return m;
+  }
+
+  /** A mark or a number that goes where a part of the machine goes. */
+  _carry(part, mesh) {
+    this.riders.push({ part, mesh });
+    if (this.wreck) this._ride(this.riders.at(-1), this.wreck);
+  }
+
+  /** A hit on a gun in a casemate: the drawing says where its plate is. The engine's box turns a few degrees with
+   * the gun and the drawn walls do not, so the point is taken as the hull has it. */
+  _markCasemate(hit, p) {
+    if (!['front', 'rear', 'left', 'right', 'top', 'bottom'].includes(hit.face)) return;
+    const { at: spot, normal } = this.casemate.plate(this.size, hit.box, hit.face, [p[0], p[1], p[2] + this.up]);
+    const n = new THREE.Vector3(...normal), m = this._hole(hit, spot, n, this.frame);
+    const roof = this.casemate.roof && hit.box === 'turret' && hit.face === 'top';          // gone when the roof splits
+    const part = roof ? 'hole' : partUnder(this, m.position, n, false);
+    if (part) this._carry(part, m);
+  }
+
+  /** Where the muzzle of a gun in a casemate is drawn, in the world, at a pose; null for every other machine. */
+  muzzleAt(pose) {
+    if (!this.casemate) return null;
+    const p = new THREE.Vector3(this.size.gun.length, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), -pose.gun).add(this.gun.position)
+      .applyAxisAngle(UP, pose.turret).add(lyingAt.set(...this.turretAt))
+      .applyQuaternion(lying.set(pose.rot[1], pose.rot[2], pose.rot[3], pose.rot[0]));
+    return [p.x + pose.pos[0], p.y + pose.pos[1], p.z + pose.pos[2]];
   }
 
   /** A machine the view does not draw is not in the scene at all (its turret may have been thrown out of it). */
@@ -481,7 +528,7 @@ export class Machine3D {
     if (this.tyres) for (const tyre of this.tyres) tyre.mesh.geometry = this.rims[bare];
     if (this.spare) this.spare.geometry = this.rims[bare];
     if (this.hatch) this.hatch.visible = look !== 'blown';
-    this.ringOpen.w = look === 'blown' ? this.turretHalf[1] * 1.3 : 0;
+    this.ringOpen.w = look === 'blown' ? (this.casemate ? 1.4 : this.turretHalf[1] * 1.3) : 0;
   }
 
   /** Show the machine at a time. `flown` places a turret that has been thrown off; `ducking` is a crew under small arms fire;
@@ -500,7 +547,7 @@ export class Machine3D {
       this.root.quaternion.multiply(lying.setFromEuler(tilt.set(roll * fall, pitch * fall, 0)));
       this.root.translateZ(-low * fall);
     }
-    if (flown) {
+    if (flown && !this.casemate) {          // a casemate is part of its hull
       if (this.turret.parent !== this.root.parent) this.root.parent.add(this.turret);
       this.turret.position.copy(flown.pos); this.turret.quaternion.copy(flown.rot);
     } else {
@@ -511,7 +558,7 @@ export class Machine3D {
     }
     // The gun of a machine that is out of the fight sinks on its mount; if it was knocked out, until it rests on the hull.
     const dead = state.parts.breech === 'out' || state.status !== 'fighting';
-    const held = dead ? Math.max(-pose.gun, 0.06) : -pose.gun, sunk = look === 'knocked' || look === 'burnt' ? fallOf(this, pose.turret) : 0.06;
+    const held = dead ? Math.max(-pose.gun, 0.06) : -pose.gun, sunk = look === 'knocked' || look === 'burnt' || (look === 'blown' && this.casemate) ? fallOf(this, pose.turret) : 0.06;
     this.gun.rotation.y = held + Math.max(0, sunk - held) * fall;
     const back = sinceShot < 0.06 ? sinceShot / 0.06 : Math.max(0, 1 - (sinceShot - 0.06) / 0.7);
     this.barrel.position.x = -back * back * Math.min(0.45, 0.12 + this.spec.gun.calibre / 220);
@@ -576,6 +623,7 @@ export class Machine3D {
 
   /** One man of the crew as he is at this moment. */
   _man(m, seat, state, sinceShot, flown, ducking, yaw) {
+    if (this.casemate) return casemateMan(this, m, seat, state, sinceShot, ducking);
     const lost = state.crew[seat] === 'lost', hurt = state.crew[seat] === 'hurt';
     m.visible = !flown && (lost || state.status === 'fighting');     // nobody is left when the mount goes up
     if (!m.visible) return;
