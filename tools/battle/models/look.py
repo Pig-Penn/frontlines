@@ -2,7 +2,7 @@
 
     python tools/battle/models/look.py OUT_DIR KIND...            nine views of each
     python tools/battle/models/look.py OUT_DIR KIND... --close    close up, where faults show
-    python tools/battle/models/look.py OUT_DIR KIND --beside KIND...   in one row, from five sides
+    python tools/battle/models/look.py OUT_DIR KIND --beside KIND...   in one row, from six sides
     python tools/battle/models/look.py OUT_DIR KIND... --grass    on the grass of a battle, 60 m away
     python tools/battle/models/look.py OUT_DIR KIND... --before [COMMIT]   as committed, over what it is now
     python tools/battle/models/look.py OUT_DIR KIND --at X,Y,Z [--from YAW,PITCH] [--far M] [--turret D] [--gun D] [--steer D] [--used]
@@ -11,7 +11,8 @@ KIND is a name in SIZES, or name:version for one version only. Without a version
 share the first and the last between them. Several of --close, --grass and so on can be given at
 once; --nine adds the nine views to them. PNG sheets go to OUT_DIR, outside the repository.
 The browser (Chrome, Chromium or Edge) is found, started without a window and closed by this tool.
-With --at: metres, x forward, y left, z up; yaw 0 looks at the front, 90 at the left side.
+With --at: metres, x forward, y left, z up; yaw 0 looks at the front, 90 at the left side, 180 at the
+rear. Give --at or --from several times for several pictures on one sheet.
 """
 
 from __future__ import annotations
@@ -135,18 +136,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("out", type=Path, metavar="OUT_DIR", help="where pictures go; outside the repository")
     ap.add_argument("kinds", nargs="+", metavar="KIND", help="a name in SIZES, or name:version")
     ap.add_argument("--nine", action="store_true", help="the nine views; the default if nothing else is asked for")
-    ap.add_argument("--close", action="store_true", help="eight pictures close up")
+    ap.add_argument("--close", action="store_true", help="twelve pictures close up")
     ap.add_argument("--beside", nargs="+", default=[], metavar="KIND", help="KIND and these in one row")
     ap.add_argument("--grass", action="store_true", help="all KINDs, red and blue, on the grass at 60 m")
     ap.add_argument("--before", nargs="?", const="HEAD", metavar="COMMIT", help="as it was in COMMIT (default HEAD) over what it is now")
-    ap.add_argument("--at", type=numbers(3), metavar="X,Y,Z", help="one picture of this point, in metres")
-    ap.add_argument("--from", type=numbers(2), default=[35, 20], dest="side", metavar="YAW,PITCH", help="with --at: where from, in degrees")
+    ap.add_argument("--at", type=numbers(3), action="append", metavar="X,Y,Z", help="a picture of this point, in metres")
+    ap.add_argument("--from", type=numbers(2), action="append", dest="side", metavar="YAW,PITCH", help="with --at: where from, in degrees (default 35,20)")
     ap.add_argument("--far", type=float, default=4, metavar="M", help="with --at: how many metres away")
     for name in ("turret", "gun", "steer"):
         ap.add_argument(f"--{name}", type=float, default=0, metavar="DEGREES", help=f"with --at: how the {name} stands")
     ap.add_argument("--used", action="store_true", help="with --at: dirty and worn")
     ap.add_argument("--limit", type=float, default=180, help="give up on a sheet after this many seconds")
-    args = ap.parse_args(argv)
+    argv, joined = list(sys.argv[1:] if argv is None else argv), []
+    for word in argv:                # -1,0,2 after --at is a place, not an option
+        if joined and joined[-1] in ("--at", "--from"):
+            joined[-1] += f"={word}"
+        else:
+            joined.append(word)
+    args = ap.parse_args(joined)
     out = args.out.resolve()
     if out.is_relative_to(ROOT):
         ap.error("OUT_DIR must be outside the repository")
@@ -163,7 +170,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.beside:
         jobs.append({"look": "beside", "kinds": [*args.kinds, *args.beside]})
     if args.at:
-        jobs.append({"look": "at", "kinds": args.kinds, "at": args.at, "from": args.side, "far": args.far, "used": args.used,
+        sides = args.side or [[35, 20]]
+        if len(args.at) != len(sides) and 1 not in (len(args.at), len(sides)):
+            ap.error("give one --at or one --from, or as many of each")
+        most = max(len(args.at), len(sides))
+        shots = list(zip(args.at * (most // len(args.at)), sides * (most // len(sides))))
+        jobs.append({"look": "at", "kinds": args.kinds, "shots": shots, "far": args.far, "used": args.used,
                      "pose": {"turret": args.turret, "gun": args.gun, "steer": args.steer}})
     if args.nine or not jobs:
         jobs.insert(0, {"look": "nine", "kinds": args.kinds})

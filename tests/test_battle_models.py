@@ -33,6 +33,18 @@ def test_a_touch_is_told_unless_it_is_accepted(tmp_path):
     assert said["triangles"] > 1000 and len(said["clear"]["gun"]) == 5 and "each way" in check.in_words(said)
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
+def test_a_part_in_the_air_is_told(tmp_path):
+    viewer = check.copy_of(check.ROOT / "viewer", tmp_path)
+    body, start = viewer / "battle" / "culverin.js", "export function culverin(m, kit) {"
+    text = body.read_text(encoding="utf-8")
+    assert start in text
+    body.write_text(text.replace(start, start + " kit.box(0.2, 0.2, 0.2, DARK, at(0, 0, 4));"), encoding="utf-8")
+    accepted = json.loads(check.ACCEPTED.read_text(encoding="utf-8"))["culverin:standard"]
+    new = check.new_touches(check.sweep(viewer, ["culverin:standard"])["culverin:standard"]["touches"], accepted)
+    assert [(t["key"], t["box"][5]) for t in new] == [("LOOSE culverin.culverin", 4.1)]
+
+
 @pytest.mark.skipif(browser.find() is None, reason="needs Chrome, Chromium or Edge")
 @pytest.mark.skipif("CI" in os.environ, reason="a hosted machine draws without a graphics card")
 def test_a_picture_is_taken_without_a_window(tmp_path):

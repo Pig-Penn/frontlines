@@ -45,7 +45,8 @@ function studio() {
   r.shadowMap.enabled = true; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05; scene.background = new THREE.Color('#aab4ac'); cam.up.set(0, 0, 1);
   const sun = new THREE.DirectionalLight('#ffe9c4', 3.1), ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: '#8a8460', roughness: 1 }));
   sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; ground.receiveShadow = true;
-  scene.add(new THREE.HemisphereLight('#cfdcea', '#7d7552', 1.9), sun, sun.target, ground);
+  const lamp = new THREE.DirectionalLight('#ffffff', 0.7);          // at the camera, so that no side is too dark to judge
+  scene.add(new THREE.HemisphereLight('#cfdcea', '#7d7552', 1.9), sun, sun.target, lamp, lamp.target, ground);
 
   /** Things as seen from yaw and pitch, so near that `box` fills the picture; or `far` metres from the middle of `box`. */
   function shot(things, box, [yaw, pitch], W, H, far) {
@@ -56,7 +57,7 @@ function studio() {
     const right = new THREE.Vector3(-Math.sin(yaw), Math.cos(yaw), 0), up = back.clone().cross(right), high = Math.tan(cam.fov * RAD / 2) * 0.92, wide = high * W / H;
     let d = far || 0;
     if (!far) for (let i = 0; i < 8; i++) { const q = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(at); d = Math.max(d, q.dot(back) + Math.max(Math.abs(q.dot(right)) / wide, Math.abs(q.dot(up)) / high)); }
-    cam.aspect = W / H; cam.updateProjectionMatrix(); cam.position.copy(at).addScaledVector(back, d); cam.lookAt(at);
+    cam.aspect = W / H; cam.updateProjectionMatrix(); cam.position.copy(at).addScaledVector(back, d); cam.lookAt(at); lamp.position.copy(cam.position); lamp.target.position.copy(at);
     r.setSize(W, H, false); for (const o of things) scene.add(o.root); r.render(scene, cam); for (const o of things) scene.remove(o.root);
     return r.domElement;
   }
@@ -86,15 +87,16 @@ async function nine({ shot, sheet }, kind, only) {
 
 /** Close up, where faults show: nose, tail, running gear, the top about the gun or the cab, the men's places, and a worn one. */
 async function close({ shot, sheet }, kind, only) {
-  const { versions, gun, seats = [], length } = now.SIZES[kind], [v0, v1] = only ? [only, only] : [versions[0], versions[versions.length - 1]], most = Math.min(gun?.traverse ?? 0, 180), [low, high] = gun?.elevation ?? [0, 0];
+  const { versions, seats = [], length, team } = now.SIZES[kind], gun = team ? null : now.SIZES[kind].gun, [v0, v1] = only ? [only, only] : [versions[0], versions[versions.length - 1]], most = Math.min(gun?.traverse ?? 0, 180), [low, high] = gun?.elevation ?? [0, 0];
   const body = (o, pose) => { const box = boxOf([o]); if (!pose) return box; box.max.x = Math.min(box.max.x, length * 0.62); box.min.x = Math.max(box.min.x, -length * 0.62); return box; };
   const seen = seats.find((s) => !s.inside), x = gun ? gun.at[0] : seen?.x ?? 0, about = (box, half) => { const s = box.max.x - box.min.x, u = (x - box.min.x) / s; return [Math.max(0, u - half), Math.min(1, u + half)]; };
   const view = (words, dir, version, box, more = {}) => [`${nameOf({ kind, version })}: ${words}`, (W, H) => { const o = build({ kind, version }, more); return shot([o], box(body(o, true)), dir, W, H); }];
-  await sheet(`${only ? file(`${kind}:${only}`) : kind}-close`, 2, 1100, 760, [
+  await sheet(`${only ? file(`${kind}:${only}`) : kind}-close`, 3, 900, 640, [
     view('nose', [0.55, 0.28], v0, (b) => part(b, [0.66, 1], [0, 1], [0, 0.95])), view('tail', [2.7, 0.3], v1, (b) => part(b, [0, 0.34], [0, 1], [0, 0.95]), { color: BLUE }),
     view('running gear in front, wheels steered', [1.2, 0.08], v0, (b) => part(b, [0.55, 1], [0.6, 1], [0, 0.6]), { color: BLUE, pose: rad({ steer: 28 }) }), view('running gear behind', [1.9, 0.08], v1, (b) => part(b, [0, 0.45], [0.6, 1], [0, 0.6])),
     view(gun ? 'gun turned left and raised' : 'top', [0.5, 0.6], v0, (b) => part(b, about(b, 0.24), [0.1, 0.9], [0.45, 1]), { pose: rad({ turret: Math.min(most, 40), gun: high }) }), view(gun ? 'gun turned right and lowered' : 'top from behind', [2.5, 0.6], v1, (b) => part(b, about(b, 0.24), [0.1, 0.9], [0.45, 1]), { color: BLUE, pose: rad({ turret: -Math.min(most, 40), gun: low }) }),
-    view('ahead, used', [0.08, 0.1], v0, (b) => part(b, [0.8, 1]), { use: USED }), view('the men from the left', [1.35, 0.3], v1, (b) => part(b, about(b, 0.2), [0.1, 0.9], [0.4, 1.05]), { color: BLUE })]);
+    view('ahead, used', [0.08, 0.1], v0, (b) => part(b, [0.8, 1]), { use: USED }), view('the men from the left', [1.35, 0.3], v1, (b) => part(b, about(b, 0.2), [0.1, 0.9], [0.4, 1.05]), { color: BLUE }),
+    view('straight behind', [Math.PI - 0.08, 0.12], v0, (b) => part(b, [0, 0.2])), view('the front from above', [0.3, 0.95], v0, (b) => part(b, [0.58, 1], [0, 1], [0.3, 1])), view('the rear from above', [2.85, 0.95], v0, (b) => part(b, [0, 0.42], [0, 1], [0.3, 1])), view('from the right behind', [-2.2, 0.4], v1, (b) => part(b, [0, 0.5], [0, 1], [0, 1]), { color: BLUE })]);
 }
 
 /** Several in a row, and in one line seen from the side. */
@@ -102,8 +104,8 @@ async function beside({ shot, sheet }, list) {
   const row = (color) => { let y = 0; return list.map((what, i) => { const wide = now.SIZES[what.kind].width; y += i ? wide / 2 + 1.1 : 0; const o = build(what, { color, number: i + 1, at: [0, -y] }); y += wide / 2; return o; }); };
   const line = () => { let x = 0; return list.map((what, i) => { const o = build(what, { number: i + 1 }), b = boxOf([o]); x -= i ? b.max.x + 0.8 : 0; const pos = x; x += b.min.x; o.root.position.x += pos; return o; }); };
   const words = list.map(nameOf).join(' - '), view = (say, dir, make) => [`${words}: ${say}`, (W, H) => { const o = make(); return shot(o, boxOf(o), dir, W, H); }];
-  await sheet(`beside-${list.map((w) => file(w.version === now.SIZES[w.kind].versions[0] ? w.kind : `${w.kind}:${w.version}`)).join('-')}`, 1, 1800, 640, [
-    view('front', [0.5, 0.3], () => row(RED)), view('ahead', [0, 0.06], () => row(RED)), view('rear', [2.65, 0.3], () => row(BLUE)), view('from the side, the first in front', [Math.PI / 2, 0.03], line), view('from above', [0.01, 1.35], () => row(BLUE))]);
+  await sheet(`beside-${list.map((w) => file(w.version === now.SIZES[w.kind].versions[0] ? w.kind : `${w.kind}:${w.version}`)).join('-')}`, 2, 1400, 600, [
+    view('front', [0.5, 0.3], () => row(RED)), view('ahead', [0, 0.06], () => row(RED)), view('rear', [2.65, 0.3], () => row(BLUE)), view('behind', [Math.PI, 0.12], () => row(BLUE)), view('from the side, the first in front', [Math.PI / 2, 0.03], line), view('from above', [0.01, 1.35], () => row(BLUE))]);
 }
 
 /** As it was in an older commit, over what it is now, with the same cameras. */
@@ -111,14 +113,14 @@ async function before({ shot, sheet }, kind, only) {
   const old = await drawers('/before');
   if (!old.SIZES[kind]) throw new Error(`${kind} is not in the older commit`);
   const version = only || now.SIZES[kind].versions[0], was = old.SIZES[kind].versions.includes(version) ? version : old.SIZES[kind].versions[0], pair = () => [build({ kind, version: was }, { from: old }), build({ kind, version }, {})], both = boxOf(pair());
-  const dirs = [['front quarter', [0.6, 0.4]], ['ahead', [0, 0.06]], ['left side', [Math.PI / 2, 0.03]], ['rear quarter', [2.6, 0.45]]];
-  await sheet(`${kind}-before`, 4, 720, 520, [0, 1].flatMap((i) => dirs.map(([say, dir]) => [`${['before', 'now'][i]}: ${kind}, ${[was, version][i]}, ${say}`, (W, H) => shot([pair()[i]], both, dir, W, H)])));
+  const dirs = [['front quarter', [0.6, 0.4]], ['ahead', [0, 0.06]], ['left side', [Math.PI / 2, 0.03]], ['rear quarter', [2.6, 0.45]], ['behind', [Math.PI, 0.12]], ['above', [0.01, 1.35]]];
+  await sheet(`${kind}-before`, 3, 900, 600, [[0, 0], [1, 0], [0, 3], [1, 3]].flatMap(([i, k]) => dirs.slice(k, k + 3).map(([say, dir]) => [`${['before', 'now'][i]}: ${kind}, ${[was, version][i]}, ${say}`, (W, H) => shot([pair()[i]], both, dir, W, H)])));
 }
 
-/** One picture from anywhere: `at` in metres, `from` yaw and pitch in degrees, `far` metres away. */
-async function one({ shot, sheet }, kind, only, { at, from, far, pose, used }) {
-  const version = only || now.SIZES[kind].versions[0], o = build({ kind, version }, { pose: rad(pose), use: used ? USED : undefined }), p = new THREE.Vector3(...at);
-  await sheet(`${file(only ? `${kind}:${only}` : kind)}-at`, 1, 1400, 1000, [[`${nameOf({ kind, version })}: at ${at.join(', ')}, from ${from.join(', ')} degrees, ${far} m away`, (W, H) => shot([o], new THREE.Box3(p, p.clone()), from.map((d) => d * RAD), W, H, far)]]);
+/** Pictures from anywhere: `shots` of [at, in metres; from, yaw and pitch in degrees], `far` metres away. */
+async function one({ shot, sheet }, kind, only, { shots, far, pose, used }) {
+  const version = only || now.SIZES[kind].versions[0], o = build({ kind, version }, { pose: rad(pose), use: used ? USED : undefined });
+  await sheet(`${file(only ? `${kind}:${only}` : kind)}-at`, Math.min(2, shots.length), 1200, 860, shots.map(([at, from]) => [`${nameOf({ kind, version })}: at ${at.join(', ')}, from ${from.join(', ')} degrees, ${far} m away`, (W, H) => shot([o], new THREE.Box3(new THREE.Vector3(...at), new THREE.Vector3(...at)), from.map((d) => d * RAD), W, H, far)]));
 }
 
 // ---- on the grass of a real battle ----------------------------------------------------

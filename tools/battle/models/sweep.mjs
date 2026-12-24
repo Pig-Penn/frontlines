@@ -4,6 +4,7 @@
 // Every solid a body is built of is kept apart, with the functions that drew it, so that two that go through each
 // other can be named. Two solids touch where an edge of one crosses a face of the other: one that is wholly inside
 // another is not found. Parts that never move against each other are not looked at, since plates are laid into plates.
+// What nothing holds, a part that floats in the air, is told with the touches.
 
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -124,7 +125,39 @@ function touches(v, size) {
     }
   }
   v.update(pose(up));
-  return [...seen.values()].map(({ box, ...more }) => ({ ...more, box: [box.min.x, box.max.x, box.min.y, box.max.y, box.min.z, box.max.z].map((x) => +x.toFixed(3)) }));
+  return [...seen.values(), ...loose(v)].map(({ box, ...more }) => ({ ...more, box: [box.min.x, box.max.x, box.min.y, box.max.y, box.min.z, box.max.z].map((x) => +x.toFixed(3)) }));
+}
+
+const tri = new THREE.Triangle(), dot = new THREE.Vector3(), near = new THREE.Vector3();
+/** How far point (x, y, z) is from triangle j of T, squared. */
+function gapTo(x, y, z, T, j) { tri.a.fromArray(T, j); tri.b.fromArray(T, j + 3); tri.c.fromArray(T, j + 6); return tri.closestPointToPoint(dot.set(x, y, z), near).distanceToSquared(dot); }
+const GAP = 0.015;                     // metres: what is no farther apart than this holds together
+/** Whether two solids hold each other: they are close, cross, or one may lie inside the other. */
+function holds(A, B) {
+  const zone = A.box.clone().expandByScalar(GAP).intersect(B.box.clone().expandByScalar(GAP)); if (zone.isEmpty()) return false;
+  const { min, max } = zone, off = (T, j) => [0, 1, 2].some((k) => { const l = 'xyz'[k]; return Math.min(T[j + k], T[j + 3 + k], T[j + 6 + k]) > max[l] || Math.max(T[j + k], T[j + 3 + k], T[j + 6 + k]) < min[l]; });
+  for (const [P, Q] of [[A.t, B.t], [B.t, A.t]]) {
+    const faces = []; for (let j = 0; j < Q.length; j += 9) if (!off(Q, j)) faces.push(j);
+    if (faces.length) for (let i = 0; i < P.length; i += 3) if (zone.containsPoint(dot.set(P[i], P[i + 1], P[i + 2]))) for (const j of faces) if (gapTo(P[i], P[i + 1], P[i + 2], Q, j) < GAP * GAP) return true;
+  }
+  return crossing(A, B).length > 0 || A.box.containsBox(B.box) || B.box.containsBox(A.box);
+}
+
+/** Groups of solids that nothing holds to the rest of the vehicle, told as touches are. Men, glass, numbers, axles, wheels and tracks are left out. */
+function loose(v) {
+  const other = new Set([...v.crew.values(), ...(v.loops || []).map((l) => l.mesh), ...(v.belts || [])]), groups = [], seen = new Map();
+  for (const { group } of v.axles || []) group.traverse((o) => other.add(o));
+  const left = new Set(solids(v.root, () => ({ name: '' }), (o) => !o.isInstancedMesh && !other.has(o) && o.name !== 'glass' && o.geometry.userData.adds));
+  while (left.size) {
+    const [first] = left, group = [first]; left.delete(first);
+    for (let i = 0; i < group.length; i++) for (const b of left) if (holds(group[i], b)) { group.push(b); left.delete(b); }
+    groups.push(group);
+  }
+  for (const group of groups.sort((a, b) => b.length - a.length).slice(1)) {
+    const key = `LOOSE ${group[0].key}`, was = seen.get(key) || { key, line: `LOOSE, nothing holds it: ${group[0].line || group[0].key}`, box: new THREE.Box3(), when: ['at rest'] };
+    for (const g of group) was.box.union(g.box); seen.set(key, was);
+  }
+  return [...seen.values()];
 }
 
 /** By direction, how far down a gun can point with some air round its line of fire, 10 cm for a big one: [degrees left, lowest], null if it is blocked. */
