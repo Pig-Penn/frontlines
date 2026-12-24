@@ -8,7 +8,9 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 - **Battle mode:** infantry is done, for scripted commanders and for AI commanders ([battle-infantry-ai-plan.md](battle-infantry-ai-plan.md)).
   A rule of at least two tanks before any squad was looked at and not built (section 8 there).
 - **The second faction** is on hold while the owner works on it. The plan to make it playable is ready ([battle-factions-plan.md](battle-factions-plan.md)). No code yet.
-- **Guns without a turret**, the first faction's tank destroyer and assault gun: planned after a trial ([battle-spg-plan.md](battle-spg-plan.md)). It waits for the owner to hand over the two drawings.
+- **Guns without a turret**, the first faction's tank destroyer and assault gun: rules and parts are built and checked on the branch `claude/spg-rules-234f41` (2026-12-24), with the findings in its copy of
+  [battle-spg-plan.md](battle-spg-plan.md). As drawn, neither beats what it would replace, so no commander uses them. It is not merged: it waits for the two drawings, which the owner is reworking.
+  Checked again by the coordinator on 15 other battlefields (20101 to 20115, 120 battles each): `ambusher` won 35% +- 8 with destroyers and 32% +- 8 with its guns, so over all they are about level, not worse.
 
 ## Next
 
