@@ -1,0 +1,112 @@
+# Battle mode: drawing vehicles
+
+How a vehicle is drawn, looked at and checked, for a session that has never done it. What each faction has, with sizes, guns and
+the reasons for its looks, is in [battle-factions.md](battle-factions.md). Vehicles that are drawn but not in the game are in `SIZES` in
+`viewer/battle/vehicles.js`; their bodies are functions in files of their own.
+
+**Where the work goes.** Commit on your session's branch. The session that coordinates battle mode looks at it and merges it into `main`. `CLAUDE.md`
+is not yours to edit: report the lines it needs.
+
+## 1. The two tools
+
+```powershell
+& $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop                    # nine views, 5 seconds
+& $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop --close            # eight close-ups, where faults show
+& $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop --beside culverin  # in one row, from five sides
+& $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop frigate --grass    # as in a battle, 60 m away
+& $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop --before           # as last committed, over what it is now
+& $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop --at 1,0,1.5 --from 40,25 --far 4   # one spot
+& $env:FRONTLINES_PY tools/battle/models/check.py sloop                           # sizes, touches, clear angles, triangles
+& $env:FRONTLINES_PY tools/battle/models/check.py                                 # every vehicle, a minute
+& $env:FRONTLINES_PY tools/battle/showroom/serve.py OUT_DIR --headless --only faction2-tanks   # the showroom's sheets
+```
+
+`OUT_DIR` is any folder outside the repository. The tools draw the files of the checkout they stand in and leave nothing running. `look.py`
+needs Chrome, Chromium or Edge, `check.py` needs Node. Look at every picture yourself: a finished run says nothing about the drawing.
+
+## 2. From the owner's pictures to a model
+
+The owner sends pictures for one vehicle or a group, as inspiration, never to be copied. No real vehicle, no real markings.
+
+1. **Read the big shapes, not the details.** For each picture: the outline from the side, the outline from the front, where the mass sits, what stands out.
+2. **Write a list of 5 to 8 features to take**, and beside it what will differ from the pictures and from its relatives. Example, the light tank: *closed sides
+   inside the tracks; a round nose across between them; a driver's post; a wide round turret with one big hatch; the gun in an arched housing; holes for the mud; a silencer across the tail.*
+3. **Turn it into numbers before drawing**: an entry in `SIZES`, measured against the nearest vehicles of both factions. The men set the heights: hips
+   0.33 m and steering wheel 0.70 m above the floor, 1.7 m from floor to roof for a sitting man in a cap.
+4. **Look for a sister.** If one has the parts, export them with a parameter instead of drawing them again. `check.py` then proves that she did not change.
+5. **Draw it all once**, big to small: hull, house or turret, gun, running gear, then hatches and slots, then rivets, tools and exhaust.
+6. **Judge the silhouette first**, in the side and front views, and change big shapes now. Then close-ups, then `check.py`. Two or three rounds are usual.
+7. **Compare**: `--beside` its sister and its like in the other faction, then `--grass`. If two vehicles cannot be told apart there, details will not help.
+
+**An open choice** goes to the owner as trials drawn side by side, which has worked better than a question in words. Give the vehicle passing versions in `SIZES`
+(`versions: ['a', 'b']`), read `m.version` in its body, and draw `KIND:a --beside KIND:b`. The losers are deleted before the commit.
+
+**An approved drawing** changes shape only when the owner asks. The first faction's tank destroyer (`destroyer.js`) and assault gun (`assault.js`) are **open**: the owner wants
+both to look better, but nobody redraws them until asked. Rules are being built on their sizes ([battle-spg-plan.md](battle-spg-plan.md)), so tell that session of any change to them.
+
+## 3. The owner's taste
+
+| What the owner said or chose | What follows |
+|---|---|
+| The truck's cab "looks very odd; like a boat or something". It had a round front, round windows and a riveted rim. | Trucks have flat noses, a split windscreen, ordinary windows, a grille and two lamps. |
+| Not every vehicle of the second faction should have the two upright exhausts. | Only the heavy tank and the truck have them. A feature is no family mark until the owner says so. |
+| "Is the light tank's turret too centered?" It was 10 cm ahead of the middle; of two trials the forward one won. | Turrets sit clearly off the middle. |
+| "would u widen the tank", of the heavy tank beside the first faction's. Hull, tracks and turret grew wider, not longer. | A heavy vehicle must look heavy from the front too. |
+| Three trials of the tankette: the ribbed nose with two cylinders across the tail won, a round engine lost. | One or two odd big shapes make a vehicle. Many small ones make noise. |
+
+What has worked since, for the second faction:
+
+- **Old**: rivets in rows, plates laid on plates, blunt casings, slots in blocks, one lamp, dished wheels, straps. **Too modern**: rounded roof edges, mirrors on stalks, a car's grille, lamps on the roof, big curved panes.
+- Sisters differ in outline from the front as well as the side: a house against a drum, an open pen against a turret, a long barrel against a short one.
+- A new vehicle is clean. Dirt and wear come from use, so none is drawn.
+
+## 4. The code, and its traps
+
+A body is `function name(m, kit, panes)`. x is forward, y left, z up, the ground at 0, all in metres. `culverin.js` is a good one to read: it borrows her hull from `sloop.js`.
+Shared parts are in `shapes.js` (solids), `coachwork.js` (plates, pipes, cloth, seats, lamps), `riveted.js` (the second faction's) and `frigate.js` (arches, rails).
+
+- **Paint** is `m._shade(k)`, a shade of the side's colour. Names such as `DARK`, `STEEL` and `RUST` are for what is not painted, never for armour.
+- `rod(r0, r1)` lies along x, r0 **behind**; `post(r0, r1)` stands, r0 **below**. `loft` takes rings lowest first, anticlockwise from above; the wrong way round, faces vanish.
+- **Outlines come in two kinds**, `[x, z]` or `[y, z]` for solids and `[x, y]` for lines on a deck. A third number slips in without an error: straps once hung to the ground through the tracks.
+- **Glass** goes into `panes`. `kit.cloth` marks cloth, `kit.handled` what hands and boots rub, `kit.part('aerial')` what bends.
+- **What turns** goes into a `Kit` of its own, added with `m._mesh(kit, m.turret, TURRET)` or `m.gun`; its zero is the point it turns about.
+- **Wheels of its own** come from `m.wheelShape`. Radius with lugs stays within `wheels.r`, or the vehicle sinks in. Steered wheels need room: the tub between them is narrow below.
+- **A man too low behind a window** means a wrong floor in `seats`, not a wrong window.
+- The **first version** is the default everywhere, also in the showroom.
+
+A **new vehicle** is named in these places:
+
+1. `SIZES` and `BODIES` in `viewer/battle/vehicles.js`, and its import there.
+2. `tests/battle_vehicle_check.mjs`: `covered`, how high a head may be; `closed`, if its men stand in hatches of a hull that is not drawn inside.
+3. `theirs` in `tests/test_battle_viewer.py`, if it has a file of its own: no battle may load it.
+4. `LINES`, and `closer` if it is small or large, in `tools/battle/showroom/showroom.js`.
+5. `tools/battle/models/accepted.json`, by `check.py KIND --record`, after you have looked at each touch.
+6. The table in `battle-factions.md`, and the line of its file in the layout of `CLAUDE.md` (reported, not edited).
+
+## 5. Reading the check
+
+- **test**: `tests/battle_vehicle_check.mjs`. Sizes in `SIZES`, wheels on the ground, heads, floors under boots.
+- **Size, men, guns, plates**: as drawn, in the form the table in `battle-factions.md` needs. "SIZES says otherwise" from 3 cm on: correct `SIZES`; `width` and `height` first.
+- **Triangles**: aim for 25,000. Most have 13,000 to 33,000; the loaded troop carrier, with eleven men, has 41,000 and is the ceiling. A battle may show a dozen.
+- **Touches**: an edge of one solid through a face of another, at rest, while steering and while the guns swing. New ones are told by the two functions that drew them, where, and in which pose.
+  - *Harmless*: a man on his seat, boots a little in the floor, hands on a wheel, a mount's foot in its housing, a turret's ring in the deck. Accept with `--record`.
+  - *A fault*: anything that moves and meets something outside it; a load through a wall; a head through a roof. Mend it.
+  - It cannot see a solid wholly inside another, a part that floats, or a hole. The close-ups show those.
+- **Clear angles**: how far down the gun can point before its line meets its own vehicle, in each direction. Compare with `down` in `SIZES`: change the drawing, or tell the gap in your report.
+- **Against HEAD**: the vehicles that are drawn differently from the last commit. Only those you meant may be there; otherwise a shared part changed a relative.
+
+Before a commit: `check.py` for all, the tests with `-k battle`, and the whole suite once at the end.
+
+## 6. What to report
+
+Commits; where the pictures are (nine views, close-ups, beside its relatives, on the grass); size and triangles; what was taken from the owner's pictures and
+where you left them; what is weak in it; lines for `CLAUDE.md`. Say what is weak even if nobody would notice: the owner looks at proportions first and asks.
+
+## 7. What is weak in the present models
+
+- **Assault gun, 2nd faction:** its rear deck is the medium tank's; its lamp cannot be seen from the left.
+- **Tank destroyer, 2nd:** the rivets on its shield are faint.
+- **Heavy truck, 2nd:** the raised shutters hide the crew from above; 31,000 to 32,000 triangles.
+- **Truck, 2nd:** now looks the most modern of its faction.
+- **Guns that cannot point as low as `SIZES` says:** the first faction's assault gun reaches 1 degree down of 5, and its mantlet goes through the front of the hull. Second faction: light car 4 of 5 ahead,
+  gun carrier 2 of 3 at 15 degrees left, light tank 5 of 8 straight behind; the heavy tank's small turret meets its own track side at 37 degrees right.

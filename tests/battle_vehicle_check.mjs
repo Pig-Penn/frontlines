@@ -1,4 +1,4 @@
-// node battle_vehicle_check.mjs VIEWER GUNS.json: the vehicles that are drawn but
+// node battle_vehicle_check.mjs VIEWER GUNS.json [KIND...]: the vehicles that are drawn but
 // not in the game (vehicles.js), and field guns on tow. GUNS has a design of each.
 
 import assert from 'node:assert/strict';
@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const [viewer, guns] = process.argv.slice(2);
+const [viewer, guns, ...only] = process.argv.slice(2);
 const load = (...name) => import(pathToFileURL(join(viewer, ...name)).href);
 const brush = new Proxy({}, { get: () => () => ({}), set: () => true });
 globalThis.document = { createElement: () => ({ getContext: () => brush }) };
@@ -102,7 +102,7 @@ const instances = (mesh) => Array.from({ length: mesh.count }, (_, i) => { const
 
 const told = [], closed = new Set(['turret_tankette', 'assault_gun', 'landship', 'cutter', 'sloop', 'frigate', 'monitor', 'bombard']);         // men who stand in the hatch of a closed hull, whose inside is not drawn
 for (const [kind, size] of Object.entries(SIZES)) {
-  if (size.team) continue;
+  if (size.team || (only.length && !only.includes(kind))) continue;
   const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4, heavy_truck: size.height, tankette: 1.7, turret_tankette: 2.6, assault_gun: 2.75, infantry_gun: 1.9, landship: 4.0, cutter: 2.6, sloop: 2.6, frigate: 3.4, barge: 2.5, skiff: 1.95, monitor: 3.6, launch: 2.8, gunboat: 2.95, tug: 2.3, bombard: 3.1, culverin: 2.8, freighter: 2.9 };
   for (const version of size.versions) {
     const size = sizeOf(kind, version);
@@ -209,7 +209,7 @@ for (const [kind, size] of Object.entries(SIZES)) {
   }
 }
 
-for (const [name, spec] of Object.entries(JSON.parse(readFileSync(guns, 'utf8')))) {
+for (const [name, spec] of Object.entries(only.length ? {} : JSON.parse(readFileSync(guns, 'utf8')))) {
   for (const turn of [0, 0.5, -0.5]) {
     const v = new Vehicle3D('prime_mover', '#3a6ea5'), gun = new TowedGun3D(spec, '#3a6ea5'), size = SIZES.prime_mover;
     v.tow(gun, turn);
@@ -232,7 +232,7 @@ for (const [name, spec] of Object.entries(JSON.parse(readFileSync(guns, 'utf8'))
 }
 // The weapons of a team: from carried to ready to fire and back, every piece and man is somewhere sensible, without a leap.
 for (const [kind, size] of Object.entries(SIZES)) {
-  if (!size.team) continue;
+  if (!size.team || (only.length && !only.includes(kind))) continue;
   for (const color of ['#b5483a', '#3a6ea5']) {
     const t = new Team3D(kind, color, {}), clean = { dirt: 0, wear: 0, powder: 0 }, seen = () => JSON.stringify([...t.pieces.map((q) => q.mesh.matrix.elements), ...Object.values(t.meshes).map((m) => [...m.instanceMatrix.array])]);
     assert.equal(t.men.length, size.crew);

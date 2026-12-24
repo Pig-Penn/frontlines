@@ -1,0 +1,177 @@
+// The page of look.py: draws vehicles of viewer/battle/vehicles.js with the viewer's own modules and
+// sends the pictures back. A camera is a direction and a box to fill the picture with, so it suits any size.
+
+const told = async (error) => { document.getElementById('told')?.append(error || ' done'); await fetch(`/done${error ? `?error=${encodeURIComponent(error)}` : ''}`, { method: 'POST', body: '' }); };
+const stop = (e) => told(String(e && e.stack || e));
+addEventListener('error', (e) => stop(e.error || e.message)); addEventListener('unhandledrejection', (e) => stop(e.reason));
+
+const job = await (await fetch('/job.json')).json(), RED = '#b5483a', BLUE = '#3a6ea5', RAD = Math.PI / 180;
+const THREE = await import('/viewer/vendor/three.module.min.js');
+/** The modules that draw vehicles, of the checkout or, under /before, of an older commit. Each has a three.js of its own, of which only data is mixed. */
+const drawers = async (root) => ({ ...await import(`${root}/viewer/battle/vehicles.js`), ...await import(`${root}/viewer/battle/teams.js`) });
+const now = await drawers(''), USED = { dirt: 0.7, wear: 0.7, powder: 0.5 };
+const save = async (name, canvas) => { const done = await fetch(`/save?name=${name}.png`, { method: 'POST', body: canvas.toDataURL('image/png') }); if (!done.ok) throw new Error(`${name} was not saved: ${done.status}`); };
+const split = (what) => { const [kind, version] = what.split(':'); return { kind, version: version || now.SIZES[kind].versions[0] }; };
+const nameOf = ({ kind, version }) => (now.SIZES[kind].versions.length > 1 ? `${kind}, ${version}` : kind);
+
+/** One vehicle or team, posed. `pose` in radians. */
+function build({ kind, version }, { color = RED, number = 1, pose = {}, use, at = [0, 0], turn = 0, from = now, ground = { height: () => 0 } } = {}) {
+  const { SIZES, Vehicle3D, Team3D } = from, o = new (SIZES[kind].team ? Team3D : Vehicle3D)(kind, color, { id: `${color === RED ? 'a' : 'b'}${number}`, version, land: { ground } });
+  o.update({ pos: [at[0], at[1], o.up], rot: [Math.cos(turn / 2), 0, 0, Math.sin(turn / 2)], turret: 0, gun: 0, left: 0, right: 0, steer: 0, ...pose }, use);
+  return o;
+}
+
+/** The box round what is drawn of these, without aerials. */
+function boxOf(things) {
+  const box = new THREE.Box3(), p = new THREE.Vector3(), m = new THREE.Matrix4(), one = new THREE.Matrix4();
+  for (const { root } of things) {
+    root.updateMatrixWorld(true);
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      const at = o.geometry.attributes.position, gone = (o.geometry.userData.parts || []).filter((part) => part.name === 'aerial');
+      for (let n = 0; n < (o.isInstancedMesh ? o.count : 1); n++) {
+        m.copy(o.matrixWorld); if (o.isInstancedMesh) { o.getMatrixAt(n, one); m.multiply(one); }
+        for (let i = 0; i < at.count; i++) if (!gone.some((part) => i >= part.from && i < part.to)) box.expandByPoint(p.fromBufferAttribute(at, i).applyMatrix4(m));
+      }
+    });
+  }
+  return box;
+}
+
+// ---- the plain ground of the sheets ---------------------------------------------------
+
+function studio() {
+  const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }), scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1.5, 0.05, 400);
+  r.shadowMap.enabled = true; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05; scene.background = new THREE.Color('#aab4ac'); cam.up.set(0, 0, 1);
+  const sun = new THREE.DirectionalLight('#ffe9c4', 3.1), ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: '#8a8460', roughness: 1 }));
+  sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; ground.receiveShadow = true;
+  scene.add(new THREE.HemisphereLight('#cfdcea', '#7d7552', 1.9), sun, sun.target, ground);
+
+  /** Things as seen from yaw and pitch, so near that `box` fills the picture; or `far` metres from the middle of `box`. */
+  function shot(things, box, [yaw, pitch], W, H, far) {
+    const all = boxOf(things), mid = all.getCenter(new THREE.Vector3()), reach = all.getSize(new THREE.Vector3()).length() / 2 + 3;
+    sun.position.copy(mid).add(new THREE.Vector3(14, -18, 30).setLength(reach + 30)); sun.target.position.copy(mid);
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, bottom: -reach, top: reach, near: 1, far: 2 * reach + 60 }); sun.shadow.camera.updateProjectionMatrix();
+    const at = box.getCenter(new THREE.Vector3()), back = new THREE.Vector3(Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch));
+    const right = new THREE.Vector3(-Math.sin(yaw), Math.cos(yaw), 0), up = back.clone().cross(right), high = Math.tan(cam.fov * RAD / 2) * 0.92, wide = high * W / H;
+    let d = far || 0;
+    if (!far) for (let i = 0; i < 8; i++) { const q = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(at); d = Math.max(d, q.dot(back) + Math.max(Math.abs(q.dot(right)) / wide, Math.abs(q.dot(up)) / high)); }
+    cam.aspect = W / H; cam.updateProjectionMatrix(); cam.position.copy(at).addScaledVector(back, d); cam.lookAt(at);
+    r.setSize(W, H, false); for (const o of things) scene.add(o.root); r.render(scene, cam); for (const o of things) scene.remove(o.root);
+    return r.domElement;
+  }
+  /** Pictures in rows of `cols`, each drawn by its own function, with a few words in the corner. */
+  async function sheet(name, cols, W, H, cells) {
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = W * cols; c.height = H * Math.ceil(cells.length / cols);
+    cells.forEach(([words, draw], i) => { const x = (i % cols) * W, y = Math.floor(i / cols) * H; g.drawImage(draw(W, H), x, y); g.font = 'bold 15px sans-serif'; g.fillStyle = '#000'; g.fillText(words, x + 6, y + 17); });
+    await save(name, c);
+  }
+  return { shot, sheet };
+}
+
+/** A part of a box: from and to, as shares of its length, width and height. */
+const part = (box, [x0, x1], [y0, y1] = [0, 1], [z0, z1] = [0, 1]) => { const s = box.getSize(new THREE.Vector3()), v = (x, y, z) => new THREE.Vector3(x * s.x, y * s.y, z * s.z).add(box.min); return new THREE.Box3(v(x0, y0, z0), v(x1, y1, z1)); };
+const rad = (pose) => Object.fromEntries(Object.entries(pose).map(([k, v]) => [k, v * RAD]));
+const file = (what) => what.replace(':', '-').replace(/\W+/g, '_');
+
+/** The nine views everybody looks at first. The last version is on five of them. */
+async function nine({ shot, sheet }, kind, only) {
+  const { versions, gun } = now.SIZES[kind], [v0, v1] = only ? [only, only] : [versions[0], versions[versions.length - 1]], most = Math.min(gun?.traverse ?? 0, 60), up = Math.min(gun?.elevation[1] ?? 0, 30);
+  const view = (words, dir, version, more = {}) => [`${nameOf({ kind, version })}: ${words}`, (W, H) => { const o = build({ kind, version }, more); return shot([o], boxOf([o]), dir, W, H); }];
+  await sheet(only ? file(`${kind}:${only}`) : kind, 3, 900, 640, [
+    view('front quarter', [0.6, 0.4], v0), view('rear quarter', [2.6, 0.45], v1), view('left side', [Math.PI / 2, 0.03], v0),
+    view('ahead', [0, 0.06], v0, { color: BLUE }), view('behind', [Math.PI, 0.2], v1, { color: BLUE }), view('right side', [-Math.PI / 2, 0.03], v1, { color: BLUE }),
+    view('above, gun turned and raised', [1.9, 0.95], v1, { pose: rad({ turret: -most, gun: up }) }), view('used, wheels steered', [-0.75, 0.3], v1, { use: USED, pose: rad({ turret: most / 2, steer: 28 }) }), view('front, low', [0.3, 0.1], v0, { color: BLUE })]);
+}
+
+/** Close up, where faults show: nose, tail, running gear, the top about the gun or the cab, the men's places, and a worn one. */
+async function close({ shot, sheet }, kind, only) {
+  const { versions, gun, seats = [], length } = now.SIZES[kind], [v0, v1] = only ? [only, only] : [versions[0], versions[versions.length - 1]], most = Math.min(gun?.traverse ?? 0, 180), [low, high] = gun?.elevation ?? [0, 0];
+  const body = (o, pose) => { const box = boxOf([o]); if (!pose) return box; box.max.x = Math.min(box.max.x, length * 0.62); box.min.x = Math.max(box.min.x, -length * 0.62); return box; };
+  const seen = seats.find((s) => !s.inside), x = gun ? gun.at[0] : seen?.x ?? 0, about = (box, half) => { const s = box.max.x - box.min.x, u = (x - box.min.x) / s; return [Math.max(0, u - half), Math.min(1, u + half)]; };
+  const view = (words, dir, version, box, more = {}) => [`${nameOf({ kind, version })}: ${words}`, (W, H) => { const o = build({ kind, version }, more); return shot([o], box(body(o, true)), dir, W, H); }];
+  await sheet(`${only ? file(`${kind}:${only}`) : kind}-close`, 2, 1100, 760, [
+    view('nose', [0.55, 0.28], v0, (b) => part(b, [0.66, 1], [0, 1], [0, 0.95])), view('tail', [2.7, 0.3], v1, (b) => part(b, [0, 0.34], [0, 1], [0, 0.95]), { color: BLUE }),
+    view('running gear in front, wheels steered', [1.2, 0.08], v0, (b) => part(b, [0.55, 1], [0.6, 1], [0, 0.6]), { color: BLUE, pose: rad({ steer: 28 }) }), view('running gear behind', [1.9, 0.08], v1, (b) => part(b, [0, 0.45], [0.6, 1], [0, 0.6])),
+    view(gun ? 'gun turned left and raised' : 'top', [0.5, 0.6], v0, (b) => part(b, about(b, 0.24), [0.1, 0.9], [0.45, 1]), { pose: rad({ turret: Math.min(most, 40), gun: high }) }), view(gun ? 'gun turned right and lowered' : 'top from behind', [2.5, 0.6], v1, (b) => part(b, about(b, 0.24), [0.1, 0.9], [0.45, 1]), { color: BLUE, pose: rad({ turret: -Math.min(most, 40), gun: low }) }),
+    view('ahead, used', [0.08, 0.1], v0, (b) => part(b, [0.8, 1]), { use: USED }), view('the men from the left', [1.35, 0.3], v1, (b) => part(b, about(b, 0.2), [0.1, 0.9], [0.4, 1.05]), { color: BLUE })]);
+}
+
+/** Several in a row, and in one line seen from the side. */
+async function beside({ shot, sheet }, list) {
+  const row = (color) => { let y = 0; return list.map((what, i) => { const wide = now.SIZES[what.kind].width; y += i ? wide / 2 + 1.1 : 0; const o = build(what, { color, number: i + 1, at: [0, -y] }); y += wide / 2; return o; }); };
+  const line = () => { let x = 0; return list.map((what, i) => { const o = build(what, { number: i + 1 }), b = boxOf([o]); x -= i ? b.max.x + 0.8 : 0; const pos = x; x += b.min.x; o.root.position.x += pos; return o; }); };
+  const words = list.map(nameOf).join(' - '), view = (say, dir, make) => [`${words}: ${say}`, (W, H) => { const o = make(); return shot(o, boxOf(o), dir, W, H); }];
+  await sheet(`beside-${list.map((w) => file(w.version === now.SIZES[w.kind].versions[0] ? w.kind : `${w.kind}:${w.version}`)).join('-')}`, 1, 1800, 640, [
+    view('front', [0.5, 0.3], () => row(RED)), view('ahead', [0, 0.06], () => row(RED)), view('rear', [2.65, 0.3], () => row(BLUE)), view('from the side, the first in front', [Math.PI / 2, 0.03], line), view('from above', [0.01, 1.35], () => row(BLUE))]);
+}
+
+/** As it was in an older commit, over what it is now, with the same cameras. */
+async function before({ shot, sheet }, kind, only) {
+  const old = await drawers('/before');
+  if (!old.SIZES[kind]) throw new Error(`${kind} is not in the older commit`);
+  const version = only || now.SIZES[kind].versions[0], was = old.SIZES[kind].versions.includes(version) ? version : old.SIZES[kind].versions[0], pair = () => [build({ kind, version: was }, { from: old }), build({ kind, version }, {})], both = boxOf(pair());
+  const dirs = [['front quarter', [0.6, 0.4]], ['ahead', [0, 0.06]], ['left side', [Math.PI / 2, 0.03]], ['rear quarter', [2.6, 0.45]]];
+  await sheet(`${kind}-before`, 4, 720, 520, [0, 1].flatMap((i) => dirs.map(([say, dir]) => [`${['before', 'now'][i]}: ${kind}, ${[was, version][i]}, ${say}`, (W, H) => shot([pair()[i]], both, dir, W, H)])));
+}
+
+/** One picture from anywhere: `at` in metres, `from` yaw and pitch in degrees, `far` metres away. */
+async function one({ shot, sheet }, kind, only, { at, from, far, pose, used }) {
+  const version = only || now.SIZES[kind].versions[0], o = build({ kind, version }, { pose: rad(pose), use: used ? USED : undefined }), p = new THREE.Vector3(...at);
+  await sheet(`${file(only ? `${kind}:${only}` : kind)}-at`, 1, 1400, 1000, [[`${nameOf({ kind, version })}: at ${at.join(', ')}, from ${from.join(', ')} degrees, ${far} m away`, (W, H) => shot([o], new THREE.Box3(p, p.clone()), from.map((d) => d * RAD), W, H, far)]]);
+}
+
+// ---- on the grass of a real battle ----------------------------------------------------
+
+/** On the battle page, with its light, grass and camera: the vehicles of both sides at 60 m, whole and cut out with names. */
+async function grass(list) {
+  while (!(window.battle?.replay && window.battle.store.complete && window.battle.renderer)) await new Promise((r) => setTimeout(r, 100));
+  const b = window.battle, FAR = 60, W = 1800, H = 900; b.setView('both'); b.playing = false; b.renderer.setAnimationLoop(null);
+  b.renderer.setPixelRatio(1); b.renderer.setSize(W, H, false); b.camera.resize(W, H);
+  const g = b.ground, a = b.store.arena, near = 45, put = [], cam = b.camera, v = cam.view, T = v.position.constructor, Q = v.quaternion.constructor;
+  // The flattest spot of meadow: no tree or house near it, and green in the picture of the land, where fields are brown.
+  const { data, width } = b.field.land.material.map.image, green = (x, y) => { const i = (Math.floor(y / g.size * width) * width + Math.floor(x / g.size * width)) * 4; return data[i + 1] / data[i]; };
+  let best = null;
+  for (let x = 150; x < g.size - 150; x += 24) for (let y = 150; y < g.size - 150; y += 24) {
+    if (a.trees.some(([tx, ty]) => Math.hypot(tx - x, ty - y) < near) || a.houses.some((q) => Math.hypot(q.x - x, q.y - y) < near)) continue;
+    const zs = []; for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) zs.push(g.height(x + i * 9, y + j * 9));
+    let brown = 0; for (let i = -7; i <= 7; i++) for (let j = -4; j <= 6; j++) if (green(x + i * 5, y + j * 5) < 1.02) brown++;
+    const rough = Math.max(...zs) - Math.min(...zs) + brown; if (!best || rough < best[0]) best = [rough, x, y];
+  }
+  const [, px, py] = best, pz = g.height(px, py), gap = list.map(({ kind }) => now.SIZES[kind].length * 0.75 + now.SIZES[kind].width * 0.5 + 0.8), whole = gap.reduce((s, x) => s + x, 0);
+  for (const [color, dy, turn] of [[RED, 7.5, -1.1], [BLUE, -7, 2.0]]) {
+    let x = px - whole / 2;
+    list.forEach((what, i) => {
+      x += gap[i] / 2; const y = py + dy, o = build(what, { color, number: i + 1, ground: g, use: { dirt: 0.3, wear: 0.25, powder: 0.3 } });
+      const tilt = new Q().setFromUnitVectors(new T(0, 0, 1), new T(...g.normal(x, y))).multiply(new Q(0, 0, Math.sin(turn / 2), Math.cos(turn / 2)));
+      o.update({ pos: [x, y, g.height(x, y) + o.up], rot: [tilt.w, tilt.x, tilt.y, tilt.z], turret: 0, gun: 0, left: 3, right: 3, steer: 0.1 }, { dirt: 0.3, wear: 0.25, powder: 0.3 });
+      o.label = what.kind; o.at = new T(x, y, g.height(x, y)); b.scene.add(o.root); put.push(o); x += gap[i] / 2;
+    });
+  }
+  cam.follow = null; cam.target.set(px, py, pz); cam.want.copy(cam.target); cam.distance = cam.wantDistance = FAR; b.draw(0);
+  for (const m of b.machines.values()) m.root.visible = false; b.ring.mesh.visible = b.line.mesh.visible = false;
+  const pitch = 0.5; v.position.set(px, py - FAR * Math.cos(pitch), pz + FAR * Math.sin(pitch)); v.up.set(0, 0, 1); v.lookAt(px, py, pz); v.updateMatrixWorld();
+  b.renderer.render(b.scene, v);
+  const src = b.renderer.domElement, cut = (name, share, high) => {
+    const c = document.createElement('canvas'), k = c.getContext('2d'), h = src.height * share, w = h * W / high; c.width = W; c.height = high;
+    k.drawImage(src, (src.width - w) / 2, (src.height - h) / 2, w, h, 0, 0, W, high);
+    if (share < 1) { k.font = 'bold 20px sans-serif'; k.fillStyle = '#fff'; k.textAlign = 'center'; for (const o of put) { const q = o.at.clone().project(v); k.fillText(o.label, W / 2 + q.x * src.width / 2 * W / w, high / 2 - q.y * src.height / 2 * high / h + 74); } }
+    return save(name, c);
+  };
+  const wide = Math.max(...put.map((o) => Math.abs(o.at.clone().project(v).x))) + 0.09;      // how much of the picture they take up
+  await Promise.all([cut('grass-60m', 1, H), cut('grass-60m-cut', Math.min(1, Math.max(0.4, wide)) * 0.8, 720)]);
+}
+
+// ---------------------------------------------------------------------------------------
+
+const list = job.kinds.map(split);
+if (job.look === 'grass') await grass(list);
+else {
+  const room = studio();
+  if (job.look === 'beside') await beside(room, list);
+  else for (const what of job.kinds) {
+    const [kind, only] = what.split(':');
+    if (job.look === 'at') await one(room, kind, only, job); else await { nine, close, before }[job.look](room, kind, only);
+  }
+}
+await told();

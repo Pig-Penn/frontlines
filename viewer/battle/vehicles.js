@@ -247,7 +247,7 @@ export const SIZES = {
   },
   freighter: {
     name: 'Heavy truck of the second faction (6 wheels, cab over the engine)', versions: ['covered', 'open'], faction: 2,
-    length: 9.19, width: 2.72, height: 3.55, heights: { open: 3.09 }, up: 1.4,
+    length: 9.19, width: 2.76, height: 3.53, heights: { open: 3.09 }, up: 1.4,
     wheels: { r: 0.72, w: 0.38, out: 1.08, axles: [2.55, -1.7, -3.44], steer: 1, travel: 0.09, dual: [false, false, false] },
     seats: [{ who: 'driver', x: 2.3, y: 0.46, z: 1.29, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 2.3, y: -0.46, z: 1.29, pose: 'ride', dress: 'loader' }],
     bed: { from: -4.6, to: 1.24, wide: 2.64, floor: 1.62, high: 0.56 }, hook: [-5.02, 0.86],

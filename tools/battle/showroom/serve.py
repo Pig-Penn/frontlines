@@ -1,7 +1,8 @@
 """The showroom: every machine and soldier, drawn with the battle viewer's own modules.
 
     python tools/battle/showroom/serve.py OUT_DIR           serve it; open the address by hand
-    python tools/battle/showroom/serve.py OUT_DIR --shoot   open a browser, photograph everything, stop
+    python tools/battle/showroom/serve.py OUT_DIR --headless   photograph everything without a window, stop
+    python tools/battle/showroom/serve.py OUT_DIR --shoot   the same in the browser you see
 
 What is shown comes from the parts catalog, so a new hull, turret, gun, tyre or
 squad weapon appears without changing this tool. Pictures (PNG sheets) go to
@@ -34,6 +35,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from frontlines.battle import parts  # noqa: E402
+from tools.battle import browser  # noqa: E402
 
 # Plate to show the machines with, where the hull takes it: enough for side skirts.
 ARMOUR = {"front": 40, "side": 30, "rear": 20}
@@ -159,19 +161,27 @@ class Server(ThreadingHTTPServer):
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Show or photograph every machine and soldier of battle mode.")
     ap.add_argument("out", type=Path, help="where pictures go; outside the repository")
-    ap.add_argument("--port", type=int, default=8795)
+    ap.add_argument("--port", type=int, help="default 8795, or any free one with --headless")
     ap.add_argument("--shoot", action="store_true", help="open a browser, photograph everything, then stop")
-    ap.add_argument("--only", default="", help="with --shoot, only the sheets whose name contains this")
-    ap.add_argument("--limit", type=float, default=300, help="with --shoot, give up after this many seconds")
+    ap.add_argument("--headless", action="store_true", help="as --shoot, in a browser without a window that this tool starts and closes")
+    ap.add_argument("--only", default="", help="with --shoot or --headless, only the sheets whose name contains this")
+    ap.add_argument("--limit", type=float, default=300, help="with --shoot or --headless, give up after this many seconds")
     args = ap.parse_args(argv)
     Showroom.out, Showroom.status = args.out.resolve(), 0
     if Showroom.out.is_relative_to(ROOT):
         ap.error("OUT_DIR must be outside the repository")
+    hidden = None
+    if args.headless:
+        try:
+            hidden = browser.Hidden()
+        except FileNotFoundError as e:
+            ap.error(str(e))
+    port = args.port if args.port is not None else 0 if hidden else 8795
     try:
-        server = Server(("127.0.0.1", args.port), Showroom)
+        server = Server(("127.0.0.1", port), Showroom)
     except OSError as e:
-        ap.error(f"port {args.port} cannot be used ({e}); give another with --port")
-    server.quit_when_done = args.shoot
+        ap.error(f"port {port} cannot be used ({e}); give another with --port")
+    server.quit_when_done = args.shoot or args.headless
     address = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"showroom at {address}  (add ?save=1 to photograph into {Showroom.out})", flush=True)
     def give_up() -> None:
@@ -181,16 +191,18 @@ def main(argv: list[str] | None = None) -> int:
 
     timer = threading.Timer(args.limit, give_up)
     timer.daemon = True
-    if args.shoot:
-        timer.start()
-        webbrowser.open(f"{address}?save=1" + (f"&only={args.only}" if args.only else ""))
     try:
+        if server.quit_when_done:
+            timer.start()
+            (hidden or webbrowser).open(f"{address}?save=1" + (f"&only={args.only}" if args.only else ""))
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         timer.cancel()
         server.server_close()
+        if hidden:
+            hidden.close()
     return Showroom.status
 
 
