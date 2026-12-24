@@ -30,8 +30,8 @@ function skin(kit, z0, z1, color, flat = true, thick = 0.035, out = 0) {
   }
 }
 
-/** The cab with the bumper, over front wheels at AXLE; the heavy truck has it too, with other lamps and grille, and its own things inside. */
-export function cabin(m, kit, panes, c, line, { grille = { w: 0.47, low: 0.72, spring: 1.24 }, lamps = 0.74, inside = true } = {}) {
+/** The cab with the bumper, over front wheels at AXLE. */
+function cabin(m, kit, panes, c, line) {
   // The bumper, and the box under the cab between the wheels.
   const { nose, wide: Y, rear, foot, belt, head, roof } = CAB, sill = 1.2, inner = 0.66;
   kit.box(0.07, 2.2, 0.2, c(0.8), at(3.6, 0, 0.6)).box(0.09, 2.2, 0.03, c(1.05), at(3.605, 0, 0.7));
@@ -41,13 +41,13 @@ export function cabin(m, kit, panes, c, line, { grille = { w: 0.47, low: 0.72, s
     for (const [x0, x1, z] of [[rear, 1.86, 0.62], [1.86, nose - 0.3, 0.96]]) slab(kit, [[x0, s * inner, z], [x1, s * inner, z], [x1, s * inner, sill], [x0, s * inner, sill]], 0.035, c(0.8), [0, s, 0]);          // cut away where the wheels turn
     slab(kit, [[rear, s * (inner - 0.03), sill], [nose - 0.28, s * (inner - 0.03), sill], [nose - 0.28, s * Y, sill], [rear, s * Y, sill]], 0.03, c(0.7), [0, 0, 1]);
   }
-  if (inside) kit.box(1.7, 2 * inner, 0.05, c(0.6), at(rear + 0.85, 0, FLOOR - 0.025));
+  kit.box(1.7, 2 * inner, 0.05, c(0.6), at(rear + 0.85, 0, FLOOR - 0.025));
 
   // The nose: flat, with round corners; the grille stands out from it in a housing with a round top.
   skin(kit, foot, belt, m.paint); skin(kit, belt - 0.05, belt + 0.015, c(1.12), true, 0.02, 0.033); skin(kit, foot, foot + 0.07, c(0.85), true, 0.02, 0.033);
-  archedGrille(kit, c, line, nose, grille);
+  archedGrille(kit, c, line, nose, { w: 0.47, low: 0.72, spring: 1.24 });
   for (const s of [1, -1]) {
-    kit.rod(0.05, 0.05, 0.16, DARK, at(nose + 0.06, s * lamps, 1.12), 8); roundLamp(kit, nose + 0.15, s * lamps, 1.12, 0.125, c(0.95), c(0.75));
+    kit.rod(0.05, 0.05, 0.16, DARK, at(nose + 0.06, s * 0.74, 1.12), 8); roundLamp(kit, nose + 0.15, s * 0.74, 1.12, 0.125, c(0.95), c(0.75));
   }
 
   // The windscreen, in two halves that lean back, and the roof with its ribs.
@@ -88,7 +88,6 @@ export function cabin(m, kit, panes, c, line, { grille = { w: 0.47, low: 0.72, s
   }
   kit.box(0.045, 2 * Y, 1.0, m.paint, at(rear, 0, 1.25)).box(0.045, 2 * Y, roof - 2.18, m.paint, at(rear, 0, (roof + 2.18) / 2));
   for (const s of [1, -1]) kit.box(0.045, Y - 0.3, 0.5, m.paint, at(rear, s * (Y + 0.3) / 2, 1.95));
-  if (!inside) return;
   // Inside: the engine's cover between two seats, the dash and the wheel.
   kit.box(1.6, 0.3, 0.4, c(0.7), at(2.45, 0, FLOOR + 0.2)).box(0.14, 2.1, 0.2, c(0.68), at(2.92, 0, 1.58));
   for (const y of [0.32, 0.45, 0.58]) kit.rod(0.04, 0.04, 0.012, GLASS, at(2.845, y, 1.6), 8);
