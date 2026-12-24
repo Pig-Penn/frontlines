@@ -50,13 +50,9 @@ The owner sends pictures for one vehicle or a group, as inspiration, never to be
 (`versions: ['a', 'b']`), read `m.version` in its body, and draw `KIND:a --beside KIND:b`. The look it has now stays the first version, so that nothing else changes. Trials may be committed on your branch
 while the owner chooses; the losers, their rows in `accepted.json` and their names in `versions` go before the merge into `main`.
 
-**An approved drawing** changes shape only when the owner asks. The first faction's tank destroyer (`destroyer.js`) and assault gun (`assault.js`) are **open**: the owner wants
-both to look better, but nobody redraws them until asked. Rules are being built on their sizes ([battle-spg-plan.md](battle-spg-plan.md)), so tell that session of any change to them.
-What is known for that work (2026-12-24); neither vehicle joins the game before the owner says that its drawing is done:
-
-- **Tank destroyer:** a fourth man, a loader, in the open casemate with gunner and commander. The rules have him at the rear left; if he fits better elsewhere, draw him there and the rules follow. The gun may stay at 6 degrees down.
-- **Assault gun:** a front that looks really thick, about 120 mm instead of the 80 in `SIZES`; no machine gun. Its gun points down only 1 degree of 5 as drawn (section 7).
-- **Both:** hatches, lamps, guards and engine covers as separate, named parts, for hit marks and wrecks later. Only the gun moves; the upper part of the hull stays still.
+**An approved drawing** changes shape only when the owner asks. The first faction's tank destroyer (`destroyer.js`) and assault gun (`assault.js`) were redrawn and are done
+(2026-12-24). Rules are being built on their sizes ([battle-spg-plan.md](battle-spg-plan.md)), so tell that session of any change to them. Both have hatches, lamps, guards, skirts, stowage and engine
+covers as parts named as `wrecks.js` knows them (`lid`, `lamp`, `guard`, `skirt`, `stow`, `gear`, `cloth`). Only the gun moves; on the destroyer the saddle and the gunner turn with it.
 
 ## 3. The owner's taste
 
@@ -68,6 +64,7 @@ What is known for that work (2026-12-24); neither vehicle joins the game before 
 | "would u widen the tank", of the heavy tank beside the first faction's. Hull, tracks and turret grew wider, not longer. | A heavy vehicle must look heavy from the front too. |
 | Three trials of the tankette: the ribbed nose with two cylinders across the tail won, a round engine lost. | One or two odd big shapes make a vehicle. Many small ones make noise. |
 | Three tails for the assault gun: the plain upright block with two doors won over a wide chest across the tracks and over the medium tank's sloped deck with its pipe. | A sister may have a tail of her own; a plain, solid one will do. |
+| Two trials each for the first faction's assault gun and tank destroyer: the owner left the choice to the drawing session, which took the upright block over a wedge, and the low arrowhead over a high hood. | Two sisters: one tall and square, one low and pointed. |
 
 What has worked since, for the second faction:
 
@@ -146,8 +143,9 @@ where you left them; what is weak in it. Say what is weak even if nobody would n
 
 - **Assault gun, 2nd faction:** its lamp cannot be seen from the left; from the side little but the silencer tells its engine deck from the medium tank's.
 - **Tank destroyer, 2nd:** the rivets on its shield are faint.
+- **Tank destroyer, 1st:** from the side there is a gap between the wedge round its gun and its front plate, which the gun needs to turn and rise.
 - **Heavy truck, 2nd:** the raised shutters hide the crew from above; 31,000 to 32,000 triangles.
 - **Truck, 2nd:** now looks the most modern of its faction.
-- **Guns that cannot point as low as `SIZES` says:** the first faction's assault gun reaches 1 degree down of 5, and its mantlet goes through the front of the hull. Second faction: light car 4 of 5 ahead,
+- **Guns that cannot point as low as `SIZES` says:** second faction: light car 4 of 5 ahead,
   gun carrier 2 of 3 at 15 degrees left, light tank 5 of 8 straight behind; the heavy tank's small turret meets its own track side at 37 degrees right.
-- **Parts that hang in the air by more than 4 cm**, hard to see: the utility truck's hook and rear lamps, the rounds at the back of the first faction's tank destroyer, dashboards and steering columns of the second faction's light car, armoured car, truck and gun tractor.
+- **Parts that hang in the air by more than 4 cm**, hard to see: the utility truck's hook and rear lamps, dashboards and steering columns of the second faction's light car, armoured car, truck and gun tractor.
