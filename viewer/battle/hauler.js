@@ -24,7 +24,6 @@ export function hauler(m, kit, panes) {
   kit.box(0.14, 2.36, 0.32, c(0.8), at(4.2, 0, 0.88)).box(0.03, 2.36, 0.05, c(1.05), at(4.265, 0, 1.02));
   for (const s of [1, -1]) {
     kit.box(0.16, 0.08, 0.14, STEEL, at(4.32, s * 0.62, 0.86));
-    pipe(kit, [[4.2, s * 1.1, 1.0], [4.2, s * 1.1, 1.6]], 0.013, DARK, 5).add(new THREE.SphereGeometry(0.034, 7, 5), '#d8d3b4', at(4.2, s * 1.1, 1.62));
     kit.box(0.34, 0.05, 0.34, c(0.9), at(3.98, s * 0.42, 1.16));
   }
   const lying = (r, long, color, y = 0, sides = 14) => kit.add(new THREE.CylinderGeometry(r, r, long, sides), color, at(3.98, y, 1.2));
@@ -48,13 +47,14 @@ export function hauler(m, kit, panes) {
       kit.box(0.12, 0.035, 0.06, DARK, at(x0 + 0.28, side(x0 + 0.28), 1.82));
     }
     // A round wing over the wheel, as far in as the hood, and the running board behind it.
-    const arc = Array.from({ length: 9 }, (_, i) => { const a = 0.22 + i * (Math.PI - 0.5) / 8; return [front + 0.76 * Math.cos(a), 0.62 + 0.76 * Math.sin(a)]; }), line = [...arc, [2.06, 0.72], [0.5, 0.72]];
+    const arc = Array.from({ length: 9 }, (_, i) => { const a = 0.22 + i * (Math.PI - 0.5) / 8; return [front + 0.85 * Math.cos(a), 0.66 + 0.83 * Math.sin(a)]; }), line = [...arc, [2.06, 0.72], [0.5, 0.72]];
     kit.handled(() => band(kit, line.slice(0, 10), s * 0.9, 0.74, c(0.94), 0.035));
-    pipe(kit, line.map(([x, z]) => [x, s * 1.27, z + 0.01]), 0.022, c(1.1), 6);
+    pipe(kit, line.map(([x, z]) => [x, s * 1.27, z + 0.01]), 0.03, c(1.1), 6);
     kit.handled(() => band(kit, line.slice(9), s * 1.08, 0.38, c(0.9), 0.035));
     for (let i = 0; i < 4; i++) kit.box(1.3, 0.035, 0.012, DARK, at(1.3, s * (0.95 + i * 0.085), 0.745));
     for (const x of [0.7, 1.75]) kit.box(0.07, 0.62, 0.05, DARK, at(x, s * 0.78, 0.7 + 0.1));
-    lamp(kit, 3.6, s * 0.86, 1.46, c(0.86), 0.135, 0.36);
+    lamp(kit, 3.66, s * 0.86, 1.62, c(0.86), 0.15, 0.2); kit.box(0.06, 0.62, 0.06, c(0.8), at(3.63, s * 0.72, 1.42));          // on a bar across the nose
+    kit.box(0.98, 0.3, 0.46, c(0.86), at(1.13, s * 0.79, 1.02)).box(0.8, 0.02, 0.34, c(1.02), at(1.13, s * 0.945, 1.02)).box(0.1, 0.03, 0.04, DARK, at(1.13, s * 0.955, 1.13));    // a locker under the door
   }
 
   // The cab: narrow and upright, with doors of steel to the elbow and canvas above.
@@ -66,7 +66,7 @@ export function hauler(m, kit, panes) {
     for (const x of [X0 + 0.1, X1 - 0.13]) kit.box(0.016, 0.058, belt - 1.33, DARK, at(x, s * Y, (belt + 1.27) / 2));
     kit.box(0.15, 0.03, 0.03, STEEL, at(X0 + 0.24, s * (Y + 0.036), belt - 0.13));
     for (const z of [1.42, 1.84]) kit.box(0.1, 0.02, 0.055, c(0.75), at(X1 - 0.17, s * (Y + 0.03), z));
-    pipe(kit, [[screen(belt), s * (Y - 0.04), belt], [screen(roof), s * (Y - 0.04), roof]], 0.034, m.paint);
+    pipe(kit, [[screen(belt), s * (Y - 0.04), belt], [screen(roof), s * (Y - 0.04), roof - 0.05]], 0.034, m.paint);
     pipe(kit, [[X0, s * (Y - 0.03), 1.25], [X0, s * (Y - 0.03), roof - 0.05]], 0.026, c(0.8));
     mirror(kit, X1 - 0.02, s, 1.07, 2.2);
     slab(panes, [[screen(2.1), s * 0.03, 2.1], [screen(2.1), s * 0.88, 2.1], [screen(2.66), s * 0.88, 2.66], [screen(2.66), s * 0.03, 2.66]], 0.008, GLASS, [1, 0, 0]);
@@ -85,7 +85,7 @@ export function hauler(m, kit, panes) {
   seat(kit, 1.12, 0, 1.58, 1.7, LEATHER, 0.52);
 
   // Behind the cab two spare wheels and a tall exhaust; on each side a big tank, on the running board cans.
-  for (const s of [1, -1]) kit.merge(roadWheel(wheels.r, wheels.w, c(1.1)), at(0.22, s * 0.62, 1.72, 0, 0, Math.PI / 2));
+  for (const s of [1, -1]) kit.merge(roadWheel(wheels.r, wheels.w, c(1.1)), at(0.22, s * 0.65, 1.14 + wheels.r, 0, 0, Math.PI / 2));
   kit.box(0.5, 2.3, 0.07, DARK, at(0.22, 0, 1.11));
   for (const s of [1, -1]) kit.box(0.05, 0.1, 1.1, STEEL, at(0.03, s * 0.62, 1.6));
   kit.post(0.07, 0.07, 1.4, RUST, at(0.4, 0, 1.85), 10).post(0.1, 0.1, 0.7, c(0.6), at(0.4, 0, 1.9), 10).post(0.05, 0.05, 0.02, SOOTY, at(0.4, 0, 2.56), 8);
@@ -119,7 +119,7 @@ export function hauler(m, kit, panes) {
 
 /** What a heavy truck brings up: crates in front, drums in the middle, and a sheeted heap lashed down behind. */
 function load(kit, bed, F, high) {
-  for (const [x, y, z, ...size] of [[-0.61, 0.58, 0, 0.95, 0.95, 0.72, 0.03], [-0.61, -0.56, 0, 0.95, 0.98, 0.72, -0.02], [-0.66, 0.5, 0.75, 0.9, 0.8, 0.6, -0.08], [-0.58, -0.5, 0.75, 0.7, 0.72, 0.5, 0.12]]) crate(kit, bed.to + x, y, F + z, ...size);
+  for (const [x, y, z, ...size] of [[-0.61, 0.58, 0, 0.95, 0.95, 0.72, 0.03], [-0.61, -0.56, 0, 0.95, 0.98, 0.72, -0.02], [-0.66, 0.5, 0.75, 0.9, 0.8, 0.48, -0.08], [-0.58, -0.5, 0.75, 0.7, 0.72, 0.42, 0.12]]) crate(kit, bed.to + x, y, F + z, ...size);
   for (let i = 0; i < 2; i++) {
     for (let k = 0; k < 3; k++) {                          // drums, standing
       const x = bed.to - 1.42 - i * 0.62, y = (k - 1) * 0.7, z = F + 0.44;

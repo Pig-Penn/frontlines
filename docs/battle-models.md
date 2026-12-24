@@ -68,6 +68,7 @@ covers as parts named as `wrecks.js` knows them (`lid`, `lamp`, `guard`, `skirt`
 | "Nothing is *forcing* you to make vehicles that are related to each other." Borrowed parts and relatives are fine: "that can make sense in lots of cases" (2026-12-24). | Decide it for each vehicle. A family look is a choice with a reason, neither a duty nor forbidden. |
 | "It is ok if your drawn vehicles resemble real existing vehicles", and "you can use whatever shapes you want" (2026-12-24). | A likeness is no fault and no reason to redraw. Still no copy of one real vehicle and no real markings. Round, cast and riveted shapes are open to the first faction too. |
 | Two trials each of the first faction's two tankettes and its utility car, a low and pointed, b upright and square: b won all three times, once against the drawing session's advice. | When in doubt, upright, square and plain. |
+| Three wholly new shapes for the first faction's two trucks and prime mover (half a cab beside the engine; eight wheels and a crane; engine behind, crew face to face) lost to the old ones: "I liked the silhouettes of the 3 old ones" (2026-12-24). | Ask what they like in the present drawing before replacing it. "Redraw" may mean the same outline, better drawn: bigger tyres and road wheels, a broader nose, solid wings, no gaps under the bed. |
 
 What has worked since, for the second faction:
 
@@ -153,4 +154,4 @@ where you left them; what is weak in it. Say what is weak even if nobody would n
 - **Truck, 2nd:** now looks the most modern of its faction.
 - **Guns that cannot point as low as `SIZES` says:** second faction: light car 4 of 5 ahead,
   gun carrier 2 of 3 at 15 degrees left, light tank 5 of 8 straight behind; the heavy tank's small turret meets its own track side at 37 degrees right.
-- **Parts that hang in the air by more than 4 cm**, hard to see: the utility truck's hook and rear lamps, dashboards and steering columns of the second faction's light car, armoured car, truck and gun tractor.
+- **Parts that hang in the air by more than 4 cm**, hard to see: dashboards and steering columns of the second faction's light car, armoured car, truck and gun tractor.

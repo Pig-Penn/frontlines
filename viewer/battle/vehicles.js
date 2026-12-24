@@ -61,10 +61,10 @@ const NEW = { dirt: 0, wear: 0, powder: 0 };
 export const SIZES = {
   truck: {
     name: 'Utility truck (6 wheels)', versions: ['covered', 'open'],
-    length: 6.47, width: 2.2, height: 2.8, up: 1.0,
-    wheels: { r: 0.44, w: 0.24, out: 0.86, axles: [2.05, -1.15, -2.15], steer: 1, travel: 0.09, dual: [false, true, true] },
+    length: 6.47, width: 2.2, height: 2.84, up: 1.0,
+    wheels: { r: 0.48, w: 0.27, out: 0.87, axles: [2.07, -1.12, -2.16], steer: 1, travel: 0.09, dual: [false, true, true] },
     seats: [{ who: 'driver', x: 0.82, y: 0.42, z: 0.92, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 0.82, y: -0.42, z: 0.92, pose: 'ride', dress: 'loader' }],
-    bed: { from: -3.05, to: -0.1, wide: 2.06, floor: 1.1 }, hook: [-3.17, 0.72],
+    bed: { from: -3.05, to: -0.1, wide: 2.06, floor: 1.18 }, hook: [-3.17, 0.72],
   },
   prime_mover: {
     name: 'Prime mover (tracked artillery tractor)', versions: ['standard'],
@@ -95,9 +95,9 @@ export const SIZES = {
   heavy_truck: {
     name: 'Heavy truck (6 wheels, long hood)', versions: ['empty', 'loaded'],
     length: 8.87, width: 2.62, height: 2.8, up: 1.3,
-    wheels: { r: 0.58, w: 0.32, out: 1.03, axles: [3.0, -1.9, -3.2], steer: 1, travel: 0.09, dual: [false, true, true] },
+    wheels: { r: 0.64, w: 0.34, out: 1.04, axles: [3.0, -1.86, -3.24], steer: 1, travel: 0.09, dual: [false, true, true] },
     seats: [{ who: 'driver', x: 1.06, y: 0.44, z: 1.3, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 1.06, y: -0.44, z: 1.3, pose: 'ride', dress: 'loader' }],
-    bed: { from: -4.26, to: -0.16, wide: 2.5, floor: 1.46, high: 0.92 }, hook: [-4.4, 0.86],
+    bed: { from: -4.26, to: -0.16, wide: 2.5, floor: 1.54, high: 0.88 }, hook: [-4.4, 0.86],
   },
   tankette: {
     name: 'Tankette (open, machine gun, engine in front)', versions: ['standard'],
