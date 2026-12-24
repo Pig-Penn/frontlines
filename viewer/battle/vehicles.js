@@ -116,13 +116,19 @@ export const SIZES = {
     armour: { front: 14, side: 10, rear: 8 }, hook: [-1.56, 0.44],
   },
   assault_gun: {
-    name: 'Assault gun (closed, short gun)', versions: ['standard'],
+    name: 'Assault gun (closed, short gun)', versions: ['standard', 'a', 'b'],
     length: 6.14, width: 3.68, height: 2.12, up: 1.0,
     tracks: { length: 5.8, width: 0.42, gauge: 2.7 },
     seats: [{ who: 'driver', x: 1.2, y: 0.76, z: 0.5, inside: true }, { who: 'gunner', x: 0.6, y: 0.42, z: 0.5, inside: true },
       { who: 'commander', x: -0.1, y: 0.62, z: 0.76, pose: 'look', dress: 'tank commander' }, { who: 'loader', x: 0.05, y: -0.55, z: 0.68, pose: 'watch', dress: 'tanker' }],
     gun: { at: [1.3, -0.1, 1.42], traverse: 10, elevation: [-5, 20], calibre: 105, length: 1.75, pen: 60, reload: 8 },
     armour: { front: 80, side: 30, rear: 20 }, hook: [-2.98, 0.72],
+    as: {
+      a: { height: 2.19, gun: { at: [2.16, -0.22, 1.42], traverse: 10, elevation: [-5, 20], calibre: 105, length: 1.3, pen: 60, reload: 8 }, armour: { front: 120, side: 30, rear: 20 } },
+      b: { height: 2.27, gun: { at: [2.02, -0.16, 1.56], traverse: 10, elevation: [-5, 20], calibre: 105, length: 1.5, pen: 60, reload: 8 }, armour: { front: 120, side: 30, rear: 20 },
+        seats: [{ who: 'driver', x: 1.2, y: 0.76, z: 0.5, inside: true }, { who: 'gunner', x: 0.6, y: 0.42, z: 0.5, inside: true },
+          { who: 'commander', x: -0.1, y: 0.62, z: 0.88, pose: 'look', dress: 'tank commander' }, { who: 'loader', x: 0.05, y: -0.55, z: 0.8, pose: 'watch', dress: 'tanker' }] },
+    },
   },
   infantry_gun: {
     name: 'Light infantry support gun', versions: ['firing', 'pushed'],

@@ -1,4 +1,24 @@
 {
+ "assault_gun:a": {
+  "GUN assault.wedge<assault.assaultGun X assault.wedge<assault.assaultGun": [1.829, 2.565, -0.56, 0.12, 1.114, 1.687],
+  "GUN assault.wedge<assault.assaultGun X coachwork.slab<assault.wedge<assault.assaultGun": [1.829, 2.508, -0.563, 0.123, 1.114, 1.662],
+  "LOOSE tanks.bogies<tanks.tankTracks<coachwork.tracksUnder<assault.under<assault.wedge<assault.assaultGun": [-1.996, 1.996, -1.795, 1.795, 0.251, 0.56],
+  "road wheel X tanks.bogies<tanks.tankTracks<coachwork.tracksUnder<assault.under<assault.wedge<assault.assaultGun": [-1.996, 1.996, -1.759, 1.759, 0.251, 0.456],
+  "the commander X assault.cupola<assault.wedge<assault.assaultGun": [-0.231, 0.204, 0.367, 0.873, 1.995, 2.159],
+  "the commander X assault.under<assault.wedge<assault.assaultGun": [-0.265, 0.008, 0.409, 0.831, 0.92, 0.92],
+  "the commander X assault.wedge<assault.assaultGun": [-0.265, 0.202, 0.366, 0.874, 0.92, 2],
+  "the loader X assault.flaps<assault.wedge<assault.assaultGun": [-0.043, 0.193, -0.828, -0.272, 1.997, 2.041],
+  "the loader X assault.under<assault.wedge<assault.assaultGun": [-0.108, 0.158, -0.757, -0.343, 0.92, 0.92],
+  "the loader X assault.wedge<assault.assaultGun": [-0.108, 0.192, -0.826, -0.274, 0.92, 2]},
+ "assault_gun:b": {
+  "GUN assault.block<assault.assaultGun X assault.block<assault.assaultGun": [1.801, 1.879, -0.327, 0.007, 1.354, 1.679],
+  "road wheel X tanks.bogies<tanks.tankTracks<coachwork.tracksUnder<assault.under<assault.block<assault.assaultGun": [-1.996, 1.996, -1.759, 1.759, 0.251, 0.456],
+  "the commander X assault.block<assault.assaultGun": [-0.303, 0.218, 0.39, 0.85, 0.9, 2.08],
+  "the commander X assault.cupola<assault.block<assault.assaultGun": [-0.232, 0.218, 0.346, 0.894, 2.075, 2.239],
+  "the commander X assault.under<assault.block<assault.assaultGun": [-0.292, 0.128, 0.402, 0.838, 0.92, 0.92],
+  "the loader X assault.block<assault.assaultGun": [-0.117, 0.209, -0.846, -0.254, 0.9, 2.08],
+  "the loader X assault.flaps<assault.block<assault.assaultGun": [-0.056, 0.21, -0.847, -0.253, 2.078, 2.125],
+  "the loader X assault.under<assault.block<assault.assaultGun": [-0.117, 0.158, -0.763, -0.337, 0.92, 0.92]},
  "assault_gun:standard": {
   "GUN assault.assaultGun X TURRET assault.assaultGun": [1.686, 2.016, -0.47, 0.27, 1.107, 1.751],
   "GUN assault.assaultGun X assault.assaultGun": [1.659, 2.159, -0.457, 0.257, 1.103, 1.816],
