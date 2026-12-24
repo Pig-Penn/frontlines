@@ -40,7 +40,8 @@ The owner sends pictures for one vehicle or a group, as inspiration, never to be
 8. **Write down what is weak in it, and read section 3 again.** What stands on both lists is mended now, not reported.
 
 **An open choice** goes to the owner as trials drawn side by side, which has worked better than a question in words. Give the vehicle passing versions in `SIZES`
-(`versions: ['a', 'b']`), read `m.version` in its body, and draw `KIND:a --beside KIND:b`. The losers are deleted before the commit.
+(`versions: ['a', 'b']`), read `m.version` in its body, and draw `KIND:a --beside KIND:b`. The look it has now stays the first version, so that nothing else changes. Trials may be committed on your branch
+while the owner chooses; the losers, their rows in `accepted.json` and their names in `versions` go before the merge into `main`.
 
 **An approved drawing** changes shape only when the owner asks. The first faction's tank destroyer (`destroyer.js`) and assault gun (`assault.js`) are **open**: the owner wants
 both to look better, but nobody redraws them until asked. Rules are being built on their sizes ([battle-spg-plan.md](battle-spg-plan.md)), so tell that session of any change to them.
@@ -70,8 +71,8 @@ Shared parts are in `shapes.js` (solids), `coachwork.js` (plates, pipes, cloth, 
 - `rod(r0, r1)` lies along x, r0 **behind**; `post(r0, r1)` stands, r0 **below**. `loft` takes rings lowest first, anticlockwise from above; the wrong way round, faces vanish.
 - `at(x, y, z, roll, pitch, turn)` places a solid, angles in radians: roll lifts its left side, pitch lowers its nose, turn goes to the left. They are done in the order turn, pitch, roll,
   about the vehicle's axes. To tilt a part that is already turned: `at(x, y, z, 0, 0, turn).multiply(at(0, 0, 0, 0, pitch))`.
-- **Where things are**: the constants at the top of a body's file are its measurements, and a relative's are found there too. The medium tank's hull with its rear deck is
-  `chassis` in `frigate.js`; the light tank's sides and nose are `flank` and `fore` in `sloop.js`; the half-tracks' are in `halftrack.js`. If a function draws both what is shared and what is not, split it first and check that nothing changed.
+- **Where things are**: the constants at the top of a body's file are its measurements, and a relative's are found there too. The medium tank's hull is
+  `chassis` in `frigate.js`, with her rear deck, `tail`, unless it is given another `deck`; the light tank's sides and nose are `flank` and `fore` in `sloop.js`; the half-tracks' are in `halftrack.js`. If a function draws both what is shared and what is not, split it first and check that nothing changed.
 - **Outlines come in two kinds**, `[x, z]` or `[y, z]` for solids and `[x, y]` for lines on a deck. A third number slips in without an error: straps once hung to the ground through the tracks.
 - **Glass** goes into `panes`. `kit.cloth` marks cloth, `kit.handled` what hands and boots rub, `kit.part('aerial')` what bends.
 - **What turns** goes into a `Kit` of its own, added with `m._mesh(kit, m.turret, TURRET)` or `m.gun`; its zero is the point it turns about.
@@ -97,7 +98,8 @@ A **new vehicle** is named in these places:
   - *Harmless*: a man on his seat, boots a little in the floor, hands on a wheel, a mount's foot in its housing, a turret's ring in the deck. Accept with `--record`.
   - *A fault*: anything that moves and meets something outside it; a load through a wall; a head through a roof. Mend it.
   - *Loose*: a part that nothing holds within 1.5 cm. Those accepted are gaps nobody sees, or seats and dashboards hidden by the body. A new one is a fault.
-  - It cannot see a solid wholly inside another, or a hole. The close-ups show those.
+  - It cannot see a solid wholly inside another, or a hole, nor two fixed parts of the body that run into each other, such as a pipe through a box. The close-ups show those.
+  - A touch is known by the names of the functions that drew it. Split or rename one and old touches come back as new, also in its relatives: if place and size are the same, `--record` them.
 - **Clear angles**: how far down the gun can point before its line meets its own vehicle, in each direction. Compare with `down` in `SIZES`: change the drawing, or tell the gap in your report.
 - **Against HEAD**: the vehicles that are drawn differently from the last commit. Only those you meant may be there; otherwise a shared part changed a relative.
 

@@ -147,7 +147,7 @@ async function grass(list) {
       x += gap[i] / 2; const y = py + dy, o = build(what, { color, number: i + 1, ground: g, use: { dirt: 0.3, wear: 0.25, powder: 0.3 } });
       const tilt = new Q().setFromUnitVectors(new T(0, 0, 1), new T(...g.normal(x, y))).multiply(new Q(0, 0, Math.sin(turn / 2), Math.cos(turn / 2)));
       o.update({ pos: [x, y, g.height(x, y) + o.up], rot: [tilt.w, tilt.x, tilt.y, tilt.z], turret: 0, gun: 0, left: 3, right: 3, steer: 0.1 }, { dirt: 0.3, wear: 0.25, powder: 0.3 });
-      o.label = what.kind; o.at = new T(x, y, g.height(x, y)); b.scene.add(o.root); put.push(o); x += gap[i] / 2;
+      o.label = nameOf(what); o.at = new T(x, y, g.height(x, y)); b.scene.add(o.root); put.push(o); x += gap[i] / 2;
     });
   }
   cam.follow = null; cam.target.set(px, py, pz); cam.want.copy(cam.target); cam.distance = cam.wantDistance = FAR; b.draw(0);
