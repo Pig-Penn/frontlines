@@ -404,7 +404,7 @@ def ask(view):
 
 def test_without_infantry_every_word_is_what_it_was():
     """The fingerprint of texts and forms as they were before models knew of squads (commit f575a51), but for
-    the two forces in the battle, which are those of 2026-12-23, and the parts of guns without a turret. It
+    the two forces in the battle, which are those of 2026-12-23, and what is said of guns without a turret. It
     changes with every change to the briefing or the parts: then put the new one here."""
     words = []
     for seed in (3, 11):
@@ -419,7 +419,7 @@ def test_without_infantry_every_word_is_what_it_was():
             view = sim.view_of(world, side, last)
             words += [briefing.orders_text(view), json.dumps(ask(view))]
     assert not any("squad" in text or "infantry" in text.lower() for text in words)
-    assert hashlib.sha256("\0".join(words).encode()).hexdigest() == "c55e312e75fab094fb616f5ab434299dc964d25e5b2259420bb72c5e5680b85f"
+    assert hashlib.sha256("\0".join(words).encode()).hexdigest() == "2a3fff4c01dd273e173fddc8a48548d1d5b2f139be295ece70256997489bca08"
 
 
 def test_the_rules_tell_of_every_kind_of_squad():

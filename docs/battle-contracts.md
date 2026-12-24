@@ -749,14 +749,16 @@ is particular to a side or a round is in the second text.
   `squads.weapons` with its price, its men and what its weapon does, all read from the catalog, so that a new kind needs no
   new text; an example force with squads; and how such forces did in test battles. The orders rules say how squads take the
   orders and what pays, as measured. The build text says how far forward squads may start and which places lie there. A catalog without
-  `squads` gives the texts and schemas of commit `f575a51` word for word; a test holds their fingerprint.
+  `squads` gives the texts and schemas of commit `f575a51` word for word, but for what is said of guns without a turret; a test holds their fingerprint.
 - **Squads in the orders text** have lines of their own: men left and wounded, shots left against machines, pinned or not, on
   the move or in place, the nearest known enemy and, for a squad that can only hurt men and gun crews, the nearest of those. Known enemy squads
   have their kind and how many men were last seen. A side with rockets left is told of each standing enemy tank or car how far it is from there to the nearest wood
   or house, or that there is none within 80 m. When a squad stops the hill's clock the text says so; when the enemy's
   clock runs, it names the own squad that is soonest on the hill, if it can be there in time. Below the squads two lines may stand: the fixed guns that are
   known, with the rifle squads that should attack one, and the squads that hold far (`IDLE_M`) from the hill and from every known enemy.
-- **Guns without a turret:** the build rules say of each such hull how far its gun points and that it has no machine gun. The orders text
+- **Guns without a turret:** the build rules say of each such hull how far its gun points and that it has no machine gun. They show one of each
+  among the examples, the designs that were measured, and say how these did in test battles, the weak side too; without `squads` only what the assault gun did against forces with tanks, the one
+  measurement without infantry, and nothing of a hull that is not among the parts. The orders text
   says it again below the machines, for each call stands alone, with what the orders do with such a gun (7.4), and names those that can no longer
   turn and, with infantry about, those that pass squads by because AP is in the gun and there is no machine gun. Only a side with such a vehicle still in the fight has that line; what any other side is told does not change by a word. The orders rules, the same for both sides, do not speak of it.
 - **Orders text**, from the `View` alone: time and rounds played and left; the

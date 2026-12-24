@@ -183,6 +183,8 @@ EXAMPLES = (
     ("a heavy tank", "heavy", "e500", "wide", "large", "88", (110, 60, 40), (120, 60, 45)),
     ("an armoured car", "armoured_car", "e200", "tyres", "small", "50", (30, 10, 10), (30, 15, 10)),
     ("a scout car", "scout_car", "e200", "tyres", "open", "20", (15, 10, 10), (15, 10, 10)),
+    ("a tank destroyer", "tank_destroyer", "e200", "standard", "open_casemate", "75l", (25, 12, 10), (25, 12, 10)),
+    ("an assault gun", "assault_gun", "e300", "standard", "closed_casemate", "105s", (120, 50, 30), (120, 50, 30)),
     ("a fixed gun", "mount", None, None, "shield", "75l", None, (20, 10, 10)),
 )
 
@@ -274,7 +276,7 @@ def build_rules(catalog: dict, arena: Arena) -> str:
               f"turret. Every tonne costs {armour['cost_per_tonne']:g} points and slows the machine. A shell that gets "
               "through usually wrecks something inside; about two such hits put a tank out. Most shots hit the front.",
               "", "EXAMPLES of what things come to", *_examples(catalog), *_with_squads(catalog), *_mixing(catalog),
-              *_mixing_squads(catalog),
+              *_mixing_squads(catalog), *_mixing_casemates(catalog),
               "", "THE BATTLEFIELD", *_field(arena), "Places:", *_places(arena),
               "", "YOUR ANSWER",
               "- plan: one or two short sentences, 30 words at most: what force you want and how it will win.",
@@ -366,6 +368,25 @@ def _mixing(catalog: dict) -> list[str]:
     return ["In test battles 3 medium tanks with 2 cars did as well as 4 medium tanks against light and heavy tanks, but "
             "won only 3 in 8 against those 4. Cars alone won a third. A car is there to find the enemy and to come at his "
             "side; it loses a duel with a tank."]
+
+
+def _mixing_casemates(catalog: dict) -> list[str]:
+    """What guns without a turret are good for, as measured (docs/battle-spg-plan.md, sections 6 and 8). Only the
+    assault gun's battles against forces with tanks were without infantry."""
+    lines, foot = [], "rifles" in _infantry(catalog)
+    if foot and "tank_destroyer" in catalog["hulls"]:
+        lines.append("In test battles 2 tank destroyers like the one above, beside 2 medium tanks and infantry, lay in wait and moved to "
+                     "another place after firing. They put out at least as much of the enemy for their points as 3 fixed guns in their "
+                     "place, and that side won 4 in 10 with either. They are thin and open: more than half of them were lost, against 1 in "
+                     "5 of the guns.")
+    if "assault_gun" in catalog["hulls"]:
+        duel = "2 of them and 2 medium tanks won 1 in 3; 4 medium tanks and no assault gun won 7 in 10."
+        lines.append("In test battles 3 assault guns like the one above with 4 rifle squads won 8 in 10 against a smaller force of fixed guns "
+                     "and squads that stayed where it was and had no tanks. 3 medium tanks in their place won 7 in 10, and assault guns with "
+                     "thinner plates (80/30/20) no more than those. Against forces with tanks even the thick ones are weak: without squads on "
+                     f"either side, {duel}" if foot else
+                     f"Against forces with tanks assault guns like the one above are weak: in test battles {duel}")
+    return lines
 
 
 def _running(catalog: dict) -> list[str]:
