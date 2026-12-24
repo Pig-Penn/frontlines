@@ -139,75 +139,79 @@ export function crate(kit, x, y, z, long, wide, high, turn) {
   }
 }
 
+/** Rails, springs, shaft and exhaust. */
+function rolling(m, kit, c, nose, tail) {
+  const long = nose - tail, mid = (nose + tail) / 2;
+  for (const s of [1, -1]) {
+    kit.box(long, 0.06, 0.09, c(0.6), at(mid, s * 0.27, 0.42));
+    for (const x of m.size.wheels.axles) for (const [l, z] of [[0.7, 0.36], [0.45, 0.335]]) kit.box(l, 0.05, 0.03, DARK, at(x, s * 0.27, z));
+  }
+  for (const x of [nose - 0.1, 0.35, tail + 0.1]) kit.box(0.08, 0.6, 0.07, c(0.55), at(x, 0, 0.42));
+  kit.box(0.3, 0.24, 0.18, c(0.5), at(0.35, 0, 0.36)).rod(0.03, 0.03, 0.2 - tail, STEEL, at(tail / 2 + 0.2, 0, 0.36), 8);
+  pipe(kit, [[0.3, -0.18, 0.34], [tail + 0.5, -0.18, 0.34], [tail + 0.02, -0.4, 0.36]], 0.024, RUST);
+  hook(kit, m.size.hook[0] + 0.05, 0, m.size.hook[1], -1, c(0.8));
+}
+/** Side plates: outlines [x, z] on both sides, their outer face at Y. */
+const sides = (kit, Y, color, list) => { for (const s of [1, -1]) for (const points of list) kit.add(prism(points, s > 0 ? Y - 0.035 : -Y, s > 0 ? Y : -Y + 0.035), color); };
+/** The rounded edge of the sides, along points [x, z]. */
+const edge = (kit, Y, color, line) => { for (const s of [1, -1]) kit.handled(() => pipe(kit, line.map(([x, z]) => [x, s * (Y - 0.02), z]), 0.02, color)); };
+const across = (kit, x, Y, z, color) => kit.handled(() => pipe(kit, [[x, 0.02 - Y, z], [x, Y - 0.02, z]], 0.02, color));
+/** A windscreen of two flat panes in a frame, upright on z0 at x0, leaning back. */
+function screen(m, kit, panes, x0, z0, wide, high, lean) {
+  const on = (y, u) => [x0 - u * lean, y, z0 + u * high];
+  pipe(kit, [on(-wide, 0), on(-wide, 1), on(wide, 1), on(wide, 0), on(-wide, 0)], 0.024, m.paint);
+  kit.box(0.045, 0.05, high, m.paint, at(x0 - lean / 2, 0, z0 + high / 2, 0, -Math.atan(lean / high)));
+  for (const s of [1, -1]) slab(panes, [on(s * 0.03, 0.02), on(s * (wide - 0.02), 0.02), on(s * (wide - 0.02), 0.98), on(s * 0.03, 0.98)], 0.006, GLASS, [1, 0, 0]);
+}
+/** The post with the infantry's machine gun, braced to the floor. */
+function gunPost(m, kit, c, floor) {
+  const { x, z } = m.size.post, low = z - 0.12;
+  kit.post(0.045, 0.034, low - floor, c(0.8), at(x, 0, (low + floor) / 2), 10).post(0.12, 0.12, 0.03, STEEL, at(x, 0, floor + 0.015), 10);
+  for (const a of [0.7, -0.7, Math.PI]) pipe(kit, [[x, 0, floor + 0.52], [x + 0.36 * Math.cos(a), 0.36 * Math.sin(a), floor + 0.01]], 0.016, STEEL);
+  for (const s of [1, -1]) kit.box(0.05, 0.014, 0.13, STEEL, at(x, s * 0.04, low + 0.05));
+  kit.box(0.07, 0.09, 0.02, STEEL, at(x, 0, low)); kit.merge(partsOf(m.side).mg, at(x - 0.12, 0, z - 0.05)); kit.box(0.17, 0.09, 0.13, '#4d5338', at(x + 0.02, 0.1, z - 0.09));
+}
+/** A lamp let into a square block. */
+function eye(kit, c, x, y, z) { kit.part('lamp').box(0.1, 0.24, 0.24, c(0.95), at(x, y, z)).rod(0.09, 0.09, 0.03, c(0.7), at(x + 0.05, y, z), 14).rod(0.078, 0.078, 0.014, '#d8d3b4', at(x + 0.067, y, z), 14).part(); }
+const tailLamps = (kit, x, y, z) => { for (const s of [1, -1]) kit.box(0.05, 0.08, 0.06, DARK, at(x, s * y, z)).box(0.012, 0.055, 0.035, '#7c2a20', at(x - 0.028, s * y, z)); };
+const spare = (m, kit, x, y, z) => kit.merge(roadWheel(m.size.wheels.r, m.size.wheels.w, m._shade(1.1)), at(x, y, z, 0, 0, Math.PI / 2));
+function rolledHood(kit, x, z) {
+  kit.part('cloth').cloth(() => kit.rod(0.08, 0.08, 1.5, CANVAS, at(x, 0, z, 0, 0, Math.PI / 2), 9)); for (const y of [-0.5, 0.5]) kit.box(0.18, 0.035, 0.18, LEATHER, at(x, y, z)); kit.part();
+}
+function levers(kit, x, floor) { for (const y of [0, 0.07]) pipe(kit, [[x, y, floor], [x - 0.08, y, floor + 0.34]], 0.011, STEEL).add(new THREE.SphereGeometry(0.022, 6, 5), DARK, at(x - 0.08, y, floor + 0.36)); }
+function canOnTail(kit, c, T, y, z) { can(kit, T - 0.09, y, z, c(0.78), Math.PI / 2); kit.box(0.2, 0.38, 0.03, DARK, at(T - 0.08, y, z - 0.012)).box(0.18, 0.37, 0.03, LEATHER, at(T - 0.09, y, z + 0.2)); }
+
+/** The utility car: a flat face with the spare wheel on it, the men over the front wheels, the engine between them. */
 export function utilityCar(m, kit, panes) {
-  const { version, size } = m, c = (k) => m._shade(k), armed = version === 'gun', Y = 0.6;
-  // Frame, bumpers and springs.
+  const armed = m.version === 'gun', c = (k) => m._shade(k), Y = 0.86, B = 1.24, D = 1.06, floor = 0.62, N = 1.44, T = -1.6, top = 0.88;
+  rolling(m, kit, c, N, T);
+  sides(kit, Y, c(1.05), [
+    [[0.98, top], [N, top], [N, B], [1.14, B], [0.98, 1.0]], [[1.4, 0.56], [N, 0.56], [N, top], [1.36, top]], [[0.16, top], [0.98, top], [0.98, 1.0], [0.16, 1.0]],
+    [[0.02, 0.5], [0.44, 0.5], [0.6, top], [0.02, top]], [[0.02, top], [0.16, top], [0.16, 1.0], [0.1, D], [0.02, D]],
+    [[-0.56, 0.5], [0.02, 0.5], [0.02, D], [-0.7, D], [-0.7, top]], [[T, top], [-0.7, top], [-0.7, D], [T, D]], [[T, 0.56], [-1.56, 0.56], [-1.46, top], [T, top]]]);
+  edge(kit, Y, c(1.16), [[N - 0.02, B], [1.14, B], [0.98, 1.0], [0.16, 1.0], [0.1, D], [T + 0.02, D]]);
   for (const s of [1, -1]) {
-    kit.box(3.26, 0.06, 0.09, c(0.6), at(0.05, s * 0.27, 0.41));
-    for (const x of size.wheels.axles) for (const [long, z] of [[0.7, 0.33], [0.45, 0.31]]) kit.box(long, 0.05, 0.02, DARK, at(x, s * 0.27, z));
-    kit.box(0.12, 0.1, 0.1, c(0.75), at(-1.6, s * 0.5, 0.45));
-    kit.box(0.1, 0.035, 0.05, STEEL, at(1.7, s * 0.27, 0.46));
+    for (const x of [0.98, -1.08]) kit.box(0.92, 0.34, 0.04, c(0.7), at(x, s * 0.66, top)).box(0.92, 0.02, 0.32, c(0.7), at(x, s * (x > 0 ? 0.475 : 0.5), 0.74));
+    kit.box(0.34, 0.08, 0.03, DARK, at(0.24, s * (Y + 0.02), 0.53));                                           // a step
+    kit.box(0.46, 0.02, 0.24, c(0.95), at(-0.28, s * (Y + 0.004), 0.78)); for (let i = 0; i < 5; i++) kit.box(0.4, 0.03, 0.02, c(1.12), at(-0.28, s * (Y + 0.016), 0.69 + i * 0.044, s * 0.5));          // the engine breathes here
   }
-  kit.box(0.07, 1.3, 0.13, c(0.85), at(1.69, 0, 0.44)).box(0.3, 0.24, 0.2, c(0.5), at(0.5, 0, 0.36)).rod(0.03, 0.03, 1.5, STEEL, at(-0.3, 0, 0.33), 8);
-  hook(kit, -1.56, 0, 0.5, -1, c(0.8));
-  // Bonnet and grille: low down the nose is narrow, so that the wheels can turn.
-  const bonnet = (wide, low, high) => [[-wide, low], [wide, low], [wide, high - 0.05], [wide * 0.82, high], [-wide * 0.82, high], [-wide, high - 0.05]];
-  kit.add(along(0.52, bonnet(0.5, 0.79, 1.0), 1.5, bonnet(0.42, 0.79, 0.93)), m.paint).box(1.0, 0.46, 0.38, c(0.62), at(1.02, 0, 0.62));
-  kit.box(0.05, 0.96, 0.5, c(1.05), at(1.52, 0, 0.7)).box(0.012, 0.52, 0.34, SOOTY, at(1.55, 0, 0.7));
-  for (let i = -3; i <= 3; i++) kit.box(0.02, 0.032, 0.36, c(1.05), at(1.556, i * 0.074, 0.7));
-  for (const s of [1, -1]) {
-    kit.rod(0.085, 0.085, 0.03, c(0.8), at(1.555, s * 0.375, 0.76), 14).rod(0.072, 0.072, 0.014, '#d8d3b4', at(1.575, s * 0.375, 0.76), 14);
-    kit.box(0.02, 0.03, 0.06, STEEL, at(1.15, s * 0.465, 0.9, 0, 0, -s * 0.08));
-    // Flat wings, and the sides with their low way in.
-    kit.handled(() => band(kit, [[1.62, 0.74], [1.5, 0.84], [0.68, 0.84], [0.56, 0.7], [0.5, 0.47]], s * 0.63, 0.34, c(0.94), 0.028));
-    const side = (points, k) => kit.add(prism(points, s > 0 ? Y - 0.02 : -Y - 0.02, s > 0 ? Y + 0.02 : -Y + 0.02), c(k));
-    side([[0.32, 0.42], [0.55, 0.42], [0.55, 1.0], [0.38, 1.0], [0.32, 0.86]], 1.04);
-    side([[-0.42, 0.42], [0.32, 0.42], [0.32, 0.6], [-0.36, 0.6]], 1.04);
-    side([[-0.62, 0.42], [-0.42, 0.42], [-0.36, 0.6], [-0.5, 0.88], [-0.62, 0.94]], 1.04);
-    side([[-1.5, 0.78], [-0.62, 0.78], [-0.62, 0.94], [-1.5, 0.94]], 1.04);
-    side([[-1.5, 0.48], [-1.44, 0.48], [-1.44, 0.78], [-1.5, 0.78]], 1.0);
-    kit.handled(() => band(kit, [[-0.62, 0.47], [-0.72, 0.76], [-0.8, 0.8], [-1.44, 0.8], [-1.56, 0.66]], s * 0.69, 0.22, c(0.92), 0.028));
-    kit.box(0.88, 0.05, 0.03, c(1.15), at(-1.06, s * Y, 0.95));
-    kit.box(0.035, 0.07, 0.05, DARK, at(-1.53, s * 0.5, 0.62)).box(0.01, 0.05, 0.03, '#7c2a20', at(-1.553, s * 0.5, 0.62));
-    kit.box(0.42, 0.05, 0.02, STEEL, at(-0.02, s * (Y + 0.02), 0.44));
+  // The face: flat and upright, two lamps, the spare wheel hung on it.
+  kit.box(0.05, 2 * Y, B - 0.52, c(1.1), at(N - 0.02, 0, (B + 0.52) / 2)); across(kit, N - 0.02, Y, B, c(1.16));
+  spare(m, kit, N + 0.11, 0, 0.9); kit.box(0.08, 0.14, 0.14, STEEL, at(N + 0.02, 0, 0.9));
+  for (const s of [1, -1]) { eye(kit, c, N + 0.03, s * 0.64, 0.98); kit.box(0.14, 0.08, 0.1, STEEL, at(N + 0.04, s * 0.27, 0.45)); for (let i = 0; i < 3; i++) kit.box(0.03, 0.26, 0.02, c(1.16), at(N + 0.014, s * 0.64, 0.66 + i * 0.055, 0, 0.5)); }
+  kit.box(0.07, 1.66, 0.14, c(0.82), at(N + 0.11, 0, 0.45));
+  // Inside: a floor over the wheels, the engine's box between the men.
+  kit.handled(() => kit.box(N - T - 0.06, 0.96, 0.035, c(0.7), at((N + T) / 2, 0, floor - 0.02))); kit.box(1.16, 2 * Y - 0.06, 0.035, c(0.7), at(-0.04, 0, floor - 0.02));
+  kit.box(0.04, 2 * Y - 0.04, D - 0.56, m.paint, at(T + 0.02, 0, (D + 0.56) / 2)); across(kit, T + 0.02, Y, D, c(1.16));
+  kit.box(0.1, 2 * Y - 0.08, 0.14, c(0.85), at(N - 0.08, 0, 1.15)); for (const y of [0.2, 0.32, 0.44]) kit.rod(0.034, 0.034, 0.012, GLASS, at(N - 0.135, y, 1.16), 8);
+  steering(kit, 0.92, 0.33, 1.31, 0.17, 0.2); pipe(kit, [[1.1, 0.33, 1.11], [N - 0.1, 0.33, 1.13]], 0.02, STEEL); levers(kit, 0.98, floor);
+  for (const s of [1, -1]) seat(kit, 0.69, s * 0.32, 0.93, 0.4, CANVAS, 0.42);
+  kit.box(0.44, 0.2, 0.3, c(0.6), at(0.62, 0, floor + 0.145));
+  if (armed) { for (const s of [1, -1]) chest(kit, -1.12, s * 0.69, 0.898, [0.46, 0.24, 0.24], '#4d5338', '#565d40'); gunPost(m, kit, c, floor); } else {
+    seat(kit, -0.35, 0, 0.94, 1.1, CANVAS, 0.42); crate(kit, -1.02, 0.22, floor, 0.5, 0.56, 0.36, 0); chest(kit, -1.02, -0.32, floor - 0.005, [0.6, 0.3, 0.26], '#4d5338', '#565d40');
+    rolledHood(kit, T + 0.12, D + 0.06); screen(m, kit, panes, N - 0.03, B + 0.02, 0.78, 0.48, 0.06);
   }
-  kit.handled(() => kit.box(2.04, 2 * Y - 0.05, 0.035, c(0.7), at(-0.46, 0, 0.44)));
-  for (const s of [1, -1]) kit.box(0.84, 0.17, 0.34, c(0.8), at(-1.06, s * 0.5, 0.62));                 // inside: the wheel boxes
-  kit.box(0.035, 2 * Y, 0.5, m.paint, at(-1.5, 0, 0.7)).box(0.05, 2 * Y - 0.06, 0.03, c(1.15), at(-1.5, 0, 0.95));
-  // The dash, the wheel, the levers and the seats.
-  kit.box(0.05, 2 * Y - 0.04, 0.2, c(0.9), at(0.42, 0, 0.9)).box(0.05, 2 * Y - 0.04, 0.4, c(0.7), at(0.52, 0, 0.62));
-  for (const y of [-0.1, 0.02, 0.14]) kit.rod(0.034, 0.034, 0.012, GLASS, at(0.39, y, 0.91), 8);
-  steering(kit, 0.28, 0.31, 1.16, 0.17, 0.2);
-  for (const y of [0, 0.07]) pipe(kit, [[0.24, y, 0.46], [0.16, y, 0.8]], 0.011, STEEL).add(new THREE.SphereGeometry(0.022, 6, 5), DARK, at(0.16, y, 0.82));
-  for (const s of [1, -1]) seat(kit, 0.07, s * 0.31, 0.78, 0.42, CANVAS, 0.42);
-  if (armed) {
-    chest(kit, -1.2, 0.455, 0.79, [0.42, 0.22, 0.24], '#4d5338', '#565d40'); chest(kit, -1.2, -0.455, 0.79, [0.42, 0.22, 0.24], '#4d5338', '#565d40');
-  } else {
-    seat(kit, -0.75, 0, 0.8, 0.8, CANVAS, 0.42);
-    kit.cloth(() => kit.rod(0.06, 0.06, 1.1, '#6b6446', at(-1.42, 0, 1.0, 0, 0, Math.PI / 2), 8));                               // the hood, folded
-  }
-  // The windscreen: up, or lying on the bonnet where a gun fires over it.
-  const base = [0.5, 1.02], frame = (u) => (armed ? [base[0] + 0.06 + u * 0.58, base[1] + 0.03 - u * 0.03] : [base[0] - u * 0.1, base[1] + u * 0.58]);
-  const [x0, z0] = frame(0), [x1, z1] = frame(1), on = (y, u) => { const [x, z] = frame(u); return [x, y, z]; };
-  pipe(kit, [on(-0.56, 0), on(-0.56, 0.93), on(-0.5, 1), on(0.5, 1), on(0.56, 0.93), on(0.56, 0), on(-0.56, 0)], 0.02, m.paint);
-  pipe(kit, [on(0, 0), on(0, 1)], 0.014, m.paint);
-  slab(panes, [[x0, -0.55, z0], [x0, 0.55, z0], [x1, 0.55, z1], [x1, -0.55, z1]], 0.006, GLASS, armed ? [0, 0, 1] : [1, 0, 0]);
-  for (const s of [1, -1]) kit.box(0.07, 0.05, 0.05, DARK, at(base[0], s * 0.56, 1.01));
-  // Behind: the spare wheel and a can, each on its bracket; along the side a spade.
-  kit.merge(roadWheel(0.35, 0.16, m._shade(1.1)), at(-1.62, -0.22, 0.77, 0, 0, Math.PI / 2));
-  can(kit, -1.61, 0.36, 0.56, c(0.78), Math.PI / 2);
-  kit.box(0.2, 0.38, 0.03, DARK, at(-1.6, 0.36, 0.55)).box(0.17, 0.4, 0.03, LEATHER, at(-1.61, 0.36, 0.78));
-  kit.rod(0.016, 0.016, 0.7, WOOD, at(0.0, Y + 0.05, 0.53), 6).box(0.2, 0.025, 0.14, STEEL, at(0.42, Y + 0.05, 0.53));
-  pipe(kit, [[0.4, -0.24, 0.3], [-1.2, -0.24, 0.3], [-1.55, -0.42, 0.32]], 0.024, RUST);
-  if (armed) {
-    // The post, braced to the floor, with the infantry's machine gun in a fork.
-    const { x, z } = size.post, low = z - 0.12;
-    kit.post(0.045, 0.034, low - 0.46, c(0.8), at(x, 0, (low + 0.46) / 2), 10).post(0.12, 0.12, 0.03, STEEL, at(x, 0, 0.475), 10);
-    for (const a of [0.7, -0.7, Math.PI]) pipe(kit, [[x, 0, 1.0], [x + 0.36 * Math.cos(a), 0.36 * Math.sin(a), 0.47]], 0.016, STEEL);
-    for (const s of [1, -1]) kit.box(0.05, 0.014, 0.13, STEEL, at(x, s * 0.04, low + 0.05));
-    kit.box(0.07, 0.09, 0.02, STEEL, at(x, 0, low));
-    kit.merge(partsOf(m.side).mg, at(x - 0.12, 0, z - 0.05));
-    kit.box(0.17, 0.09, 0.13, '#4d5338', at(x + 0.02, 0.1, z - 0.09));
-  }
-  m._number(m.frame, 0.36, at(-1.05, Y + 0.022, 0.865), at(-1.05, -Y - 0.022, 0.865));
+  canOnTail(kit, c, T, 0.5, 0.62);
+  tailLamps(kit, T - 0.02, 0.78, 0.66);
+  m._number(m.frame, 0.4, at(-1.12, Y - 0.018, 0.965), at(-1.12, 0.018 - Y, 0.965));
 }
