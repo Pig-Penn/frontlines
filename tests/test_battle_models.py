@@ -50,3 +50,10 @@ def test_a_part_in_the_air_is_told(tmp_path):
 def test_a_picture_is_taken_without_a_window(tmp_path):
     assert look.main([str(tmp_path / "out"), "mortar", "--at", "0,0,0.5"]) == 0
     assert (tmp_path / "out" / "mortar-at.png").read_bytes().startswith(b"\x89PNG")
+
+
+def test_look_knows_the_machines_of_the_game():
+    game = look.of_the_game({"light-small-37", "scout_car-open-20-runflat", "sloop"})
+    assert sorted(game["machines"]) == ["light-small-37", "scout_car-open-20-runflat"]
+    assert game["machines"]["scout_car-open-20-runflat"]["spec"]["hull_id"] == "scout_car"
+    assert look.of_the_game({"sloop"}) == {}

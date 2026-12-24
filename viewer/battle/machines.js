@@ -9,7 +9,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft, pixels, smooth } from './shapes.js';
 import { crewGeometry, dressOf } from './crew.js';
 import { gunBarrel, mount, toMountPlate } from './guns.js';
-import { DARK, LINK, NOSE, PLATE, RUBBER, STEEL, WOOD, mantlet, openTurret, rollTracks, seatOf, tankHull, tankTracks, tankTurret, toTankPlate, turretCoax } from './tanks.js';
+import { DARK, LIGHT_GEAR, LINK, NOSE, PLATE, RUBBER, STEEL, WOOD, mantlet, openTurret, rollTracks, seatOf, styleOf, tankHull, tankTracks, tankTurret, toTankPlate, turretCoax } from './tanks.js';
 import { noise, wheelLift } from './replay.js';
 import { HULL, SCARS, TURRET, WHEEL, grime, numberColor, trackColor, weatheredMaterial } from './weather.js';
 import { CASEMATES, casemate, casemateCrew, casemateMan } from './casemates.js';
@@ -54,7 +54,7 @@ function tyreGeometry(runflat, paint, bare = false) {
   disc(rim * 0.62, 0.72, dull); disc(0.2, 0.96, paint, 10); disc(0.09, 1.08, STEEL, 6);
   for (let i = 0; i < 6; i++) {
     const a = i * Math.PI / 3, r = rim * 0.46;
-    kit.add(new THREE.CylinderGeometry(0.05, 0.05, 0.8, 5), DARK, at(r * Math.cos(a), 0, r * Math.sin(a)));
+    kit.add(new THREE.CylinderGeometry(0.075, 0.075, 0.8, 7), DARK, at(r * Math.cos(a), 0, r * Math.sin(a)));
   }
   const g = kit.geometry(WHEEL);
   tyreKinds.set(key, g);
@@ -120,7 +120,7 @@ export class Machine3D {
     if (drawn) casemate(this, drawn);
     else if (hull.fixed) mount(this);
     else {
-      if (this.car) { this._carHull(); this._wheels(); } else { tankHull(this); tankTracks(this); }
+      if (this.car) { this._carHull(); this._wheels(); } else { tankHull(this); tankTracks(this, styleOf(this.spec) === 'light' ? LIGHT_GEAR : undefined); }
       if (turret.open) openTurret(this); else tankTurret(this);
       mantlet(this);
     }
@@ -192,7 +192,7 @@ export class Machine3D {
     const tub = W - Math.max(0.2, r * Math.sin(LOCK) + w / 2 * Math.cos(LOCK) - w / 2 + 0.04);
     const small = axles.length < 3;      // a scout car: a pointed nose; the longer cars are boxier
     const { front, rear, side } = hull.slope, tan = (d) => Math.tan(d);
-    const cut = Math.min(small ? 0.75 : 0.45, L * 0.36), nose = small ? 0.3 : 0.68, tail = 0.8, back = 0.22;
+    const cut = Math.min(small ? 0.55 : 0.45, L * 0.36), nose = small ? 0.56 : 0.72, tail = 0.8, back = 0.22;
     const frontX = (z) => (z >= line ? L - (z - line) * tan(front) : L - (line - z) * LOWER);
     const rearX = (z) => (z >= line ? -L + (z - line) * tan(rear) : -L + (line - z) * LOWER_REAR);
     const wide = (z) => (z >= sill - 1e-6 ? W - (z - sill) * tan(side) : z >= line ? tub : tub * (0.82 + 0.18 * (z - low) / (line - low || 1)));
@@ -228,32 +228,42 @@ export class Machine3D {
     // The driver's visors, on the upper nose plate.
     const vz = line + rise * 0.52, glacis = at(frontX(vz), 0, vz, 0, -front), seat = turret ? seatOf(hull, 'driver')[1] * W : 0;
     const y = Math.min(seat, (wide(vz) - ts) * nose - 0.14);
-    for (const [at_, size] of small ? [[y, 1]] : [[y, 1], [-y, 0.7]]) {
-      const on = (x, z) => glacis.clone().multiply(at(x, at_, z));
-      kit.box(0.07, 0.34 * size, 0.17 * size, this._shade(0.95), on(0.03, 0));
-      kit.box(0.02, 0.24 * size, 0.045 * size, '#0c0d0c', on(0.072, -0.01));
-      kit.box(0.09, 0.38 * size, 0.035, this._shade(1.2), on(0.05, 0.11 * size));
+    for (const [at_, size] of [[y, small ? 0.92 : 1.12], [-y, small ? 0.92 : 1.12]]) {       // deep boxes under a hood
+      const on = (x, z, over = 0) => glacis.clone().multiply(at(x, at_ + over, z));
+      kit.box(0.11, 0.36 * size, 0.21 * size, this._shade(0.97), on(0.05, 0));
+      kit.box(0.02, 0.24 * size, 0.05 * size, '#0c0d0c', on(0.102, 0.01));
+      kit.box(0.17, 0.41 * size, 0.035, this._shade(1.2), on(0.075, 0.12 * size));
+      for (const s of [1, -1]) kit.box(0.025, 0.035, 0.09 * size, DARK, on(0.108, 0.01, s * 0.148 * size));
     }
+    const edge = (wide(top) - ts) * nose * 0.92;                      // bolts up both edges of the plate
+    for (const s of [1, -1]) for (let i = 0; i < 6; i++) kit.box(0.03, 0.03, 0.03, this._shade(0.8), at(frontX(line + rise * (0.1 + i * 0.16)), s * edge, line + rise * (0.1 + i * 0.16), 0, -front));
 
     // Mudguards, lamps and what is stowed on them.
     const hubs = [...axles].sort((a, b) => a - b), fy = (tub - 0.02 + W + w) / 2, fw = W + w - tub + 0.02, fz = sill - 0.02;
-    const flat = r * 0.75, end = r + 0.2;
+    // Each bends down round its wheel as far as the hub of one that is right up, with a rolled outer edge.
+    const round = r + 0.075, hz = k.hub + k.up, arch = [68, 40, 6].map((a) => a * Math.PI / 180).map((a) => [round * Math.cos(a), Math.min(fz - 0.01, hz + round * Math.sin(a))]);
     for (const s of [1, -1]) {
       hubs.forEach((x, i) => {
         kit.part('guard', { x, y: s * tub, z: fz, half: 0, side: s, end: 0 });
-        const before = i > 0 && x - hubs[i - 1] < 2 * end + 0.1, after = i + 1 < hubs.length && hubs[i + 1] - x < 2 * end + 0.1;
-        kit.handled(() => strip(kit, x - flat, fz, x + flat, fz, s * fy, fw, this._shade(0.84)));
-        if (before) strip(kit, hubs[i - 1] + flat, fz, x - flat, fz, s * fy, fw, this._shade(0.84));
-        else strip(kit, x - end, fz - 0.2, x - flat, fz, s * fy, fw, this._shade(0.8));
-        if (!after) strip(kit, x + flat, fz, x + end, fz - 0.2, s * fy, fw, this._shade(0.8));
+        const close = 2 * round + 0.5, before = i > 0 && x - hubs[i - 1] < close, after = i + 1 < hubs.length && hubs[i + 1] - x < close;
+        const down = (e) => [[x + e * r * 0.3, fz], ...arch.map(([a, h]) => [x + e * a, h])], line_ = [...(before ? [[(hubs[i - 1] + x) / 2, fz]] : down(-1).reverse()), ...(after ? [[(hubs[i + 1] + x) / 2, fz]] : down(1))];
+        kit.handled(() => line_.slice(1).forEach(([x1, z1], n) => {
+          const [x0, z0] = line_[n], level = Math.abs(z1 - z0) < 0.02;
+          strip(kit, x0, z0, x1, z1, s * fy, fw, this._shade(level ? 0.88 : 0.82)); strip(kit, x0, z0, x1, z1, s * (fy + fw / 2 + 0.012), 0.03, this._shade(1), 0.075);
+        }));
       });
-      const lx = frontX(sill) - cut * 0.3;
+      const lx = axles[0] + 0.1, ly = s * (W + 0.03), lz = sill + 0.155;
       kit.part('lamp');
-      kit.box(0.05, 0.05, 0.1, DARK, at(lx - 0.04, s * W * 0.87, sill + 0.04));
-      kit.rod(0.07, 0.095, 0.13, this._shade(0.8), at(lx, s * W * 0.87, sill + 0.1), 10);
-      kit.rod(0.075, 0.075, 0.015, '#d8d3b4', at(lx + 0.07, s * W * 0.87, sill + 0.1), 10);
+      kit.box(0.05, 0.05, 0.12, DARK, at(lx - 0.03, ly, sill + 0.05));
+      kit.rod(0.085, 0.12, 0.15, this._shade(0.86), at(lx, ly, lz), 14);
+      kit.rod(0.098, 0.098, 0.015, '#d8d3b4', at(lx + 0.08, ly, lz), 14);
       kit.part();
-      kit.box(0.16, 0.05, 0.09, STEEL, at(frontX(low + 0.1) + 0.02, s * tub * nose * 0.75, low + 0.1));      // towing hooks
+      // A stout bumper on two arms, as wide as the car, with the towing hooks on it.
+      const bz = low + 0.17, bx = L - 0.01, arm = bx - frontX(bz) + 0.12;
+      if (s > 0) kit.box(0.09, 2 * W + w, 0.17, this._shade(0.98), at(bx, 0, bz)).box(0.13, 2 * W + w + 0.02, 0.03, this._shade(1.12), at(bx, 0, bz + 0.085));
+      kit.box(arm, 0.07, 0.11, this._shade(0.7), at(bx - arm / 2, s * tub * nose * 0.7, bz));
+      kit.box(0.12, 0.06, 0.1, STEEL, at(bx + 0.08, s * W * 0.62, bz));
+      kit.box(0.05, 0.08, 0.07, DARK, at(rearX(sill + 0.06) - 0.01, s * wide(top) * tail * 0.8, sill + 0.06)).box(0.02, 0.055, 0.045, '#8c2a20', at(rearX(sill + 0.06) - 0.04, s * wide(top) * tail * 0.8, sill + 0.06));      // tail lamps
       kit.box(0.14, 0.05, 0.09, STEEL, at(rearX(low + 0.12) - 0.02, s * tub * 0.6, low + 0.12));
     }
     const hind = hubs[0];
@@ -262,23 +272,28 @@ export class Machine3D {
       kit.box(0.17, 0.14, 0.3, i ? this._shade(0.75) : this._shade(0.9), at(hind - 0.1 + i * 0.21, -(W + 0.09), sill + 0.15));
       kit.box(0.09, 0.05, 0.04, DARK, at(hind - 0.1 + i * 0.21, -(W + 0.09), sill + 0.32));
     }
-    if (small) kit.rod(0.035, 0.035, r * 1.9, WOOD, at(hind, W + 0.1, sill + 0.04), 6);                     // a pick
-    else kit.rod(0.11, 0.11, r * 1.8, '#77704f', at(hind, W + 0.11, sill + 0.11), 8);                        // a rolled sheet
+    if (small) kit.rod(0.03, 0.03, r * 1.7, WOOD, at(hind, W + 0.1, sill + 0.025), 6).box(0.05, 0.3, 0.045, STEEL, at(hind + r * 0.8, W + 0.1, sill + 0.03));                     // a pick
+    else {                                                                                                   // a rolled sheet in its straps
+      kit.rod(0.11, 0.11, r * 1.8, '#77704f', at(hind, W + 0.11, sill + 0.1), 10);
+      for (const e of [1, -1]) kit.rod(0.117, 0.117, 0.04, DARK, at(hind + e * r * 0.5, W + 0.11, sill + 0.1), 10);
+    }
 
     kit.part();
     // Between the first two axles: a locker on each side.
     this.lockers = [];
     let spare = null;
     if (axles.length > 1) {
-      const a = axles[1] + r + 0.1, b = axles[0] - r - 0.25, zl = low + 0.04, zh = sill - 0.05, out = W - 0.01;
+      const a = axles[1] + round + 0.03, b = axles[0] - round - 0.03, zl = low + 0.04, zh = sill - 0.05, out = W - 0.01;
       if (b - a > 0.4) {
         for (const s of [1, -1]) {
           const long = b - a, cx = (a + b) / 2, yc = (tub * 0.85 + out) / 2;
           kit.box(long, out - tub * 0.85, zh - zl, this._shade(0.93), at(cx, s * yc, (zl + zh) / 2));
           for (const x of long > 0.8 ? [a + long * 0.27, b - long * 0.27] : [cx]) {
             kit.box(long * (long > 0.8 ? 0.4 : 0.8), 0.015, (zh - zl) * 0.74, this._shade(1.08), at(x, s * (out + 0.004), (zl + zh) / 2));
-            kit.box(0.1, 0.025, 0.035, DARK, at(x, s * (out + 0.014), zh - (zh - zl) * 0.3));
+            kit.box(0.1, 0.025, 0.035, DARK, at(x, s * (out + 0.014), zh - (zh - zl) * 0.17));
+            for (const e of [1, -1]) kit.box(0.07, 0.03, 0.05, this._shade(0.8), at(x + e * long * (long > 0.8 ? 0.13 : 0.26), s * (out + 0.008), zl + (zh - zl) * 0.13));
           }
+          kit.box(long, 0.16, 0.03, this._shade(0.8), at(cx, s * (out + 0.075), zl + 0.02)).box(long, 0.02, 0.06, this._shade(0.95), at(cx, s * (out + 0.15), zl + 0.02));       // a step under it
           this.lockers.push({ s, a, b, zl, zh, y: out });
         }
       }
@@ -304,9 +319,13 @@ export class Machine3D {
       [[d0 + 0.07, -across * 0.42, top + high], [d1 - 0.07, -across * 0.42, top + high], [d1 - 0.07, across * 0.42, top + high], [d0 + 0.07, across * 0.42, top + high]]]), this._shade(0.82));
     this.vents.push([deck, 0, top + high, across * 0.5]);
     kit.part('gear');
-    const slats = Math.max(3, Math.floor((d1 - d0 - 0.2) / 0.14));
-    for (let i = 0; i < slats; i++) kit.box(0.055, across * 0.66, 0.02, DARK, at(d0 + 0.13 + (d1 - d0 - 0.26) * i / (slats - 1), 0, top + high + 0.006));
-    kit.box(d1 - d0 - 0.16, 0.035, 0.03, this._shade(1.1), at(deck, 0, top + high + 0.018));
+    // A dark opening each side of a hinge, under louvres in a frame.
+    const long = d1 - d0, slats = Math.max(4, Math.round((long - 0.3) / 0.115)), leaf = across * 0.32;
+    for (const s of [1, -1]) {
+      kit.box(long - 0.2, leaf, 0.012, '#0c0b0a', at(deck, s * across * 0.19, top + high + 0.004));
+      for (let i = 0; i < slats; i++) kit.box(0.07, leaf, 0.018, this._shade(1.08), at(d0 + 0.15 + (long - 0.3) * i / (slats - 1), s * across * 0.19, top + high + 0.026, 0, 0.45));
+      for (const e of [1, -1]) kit.box(long - 0.17, 0.03, 0.04, this._shade(0.95), at(deck, s * across * (0.19 + e * 0.17), top + high + 0.016));
+    }
     kit.part();
     this.enginePlace = [deck, 0, top + 0.1];
 
@@ -329,8 +348,14 @@ export class Machine3D {
       m.castShadow = m.receiveShadow = true;
       this.root.add(m);
     }
-    const nx = (from + to) / 2, size = Math.min(0.62, (top - sill) * 1.75), out = wide(mid) + 0.012;
-    this._number(this.root, size, at(nx, out, mid, side), at(nx, -out, mid, -side));
+    const door = this.lockers[0];          // on the locker, where there is room, else on the side plate
+    if (door) {
+      const { a, b, zl, zh, y } = door, tall = zh - zl, nx = b - (b - a) * (b - a > 0.8 ? 0.27 : 0.5), nz = zl + tall * 0.46;
+      this._number(this.root, Math.min(0.6, tall * 1.1, (b - a) * 0.5), at(nx, y + 0.024, nz), at(nx, -y - 0.024, nz));
+    } else {
+      const nx = (from + to) / 2, size = Math.min(0.62, (top - sill) * 1.75), out = wide(mid) + 0.012;
+      this._number(this.root, size, at(nx, out, mid, side), at(nx, -out, mid, -side));
+    }
   }
 
   _runflat() { return (this.spec.tracks.break ?? 1) < 0.5; }
@@ -410,11 +435,11 @@ export class Machine3D {
     const upper = h >= k.line, hw = k.wide(h), flank = face === 'left' ? 1 : face === 'right' ? -1 : 0;
     if (face === 'front' || face === 'rear') {
       const fore = face === 'front', inner = hw * (fore ? k.nose : k.tail), cut = fore ? k.cut : k.back;
-      const over = Math.min(1, Math.max(0, Math.abs(y) - inner) / (hw - inner)), side = Math.sign(y);
+      const out = Math.min(Math.abs(y), hw - 0.06), over = Math.max(0, out - inner) / (hw - inner), side = Math.sign(y);      // a whole hole, not one over the corner
       const yaw = over > 0 ? side * Math.atan2(hw - inner, cut) : 0;
       const tilt = fore ? (upper ? k.front : -Math.atan(LOWER)) : (upper ? k.rear : -Math.atan(LOWER_REAR));
       const at_ = fore ? k.frontX(h) - over * cut : k.rearX(h) + over * cut;
-      return [at_, side * Math.min(Math.abs(y), hw), h - u, tilt, fore ? yaw : -yaw];
+      return [at_, side * out, h - u, tilt, fore ? yaw : -yaw];
     }
     if (!flank) {
       if (face !== 'top') return [x, y, z];

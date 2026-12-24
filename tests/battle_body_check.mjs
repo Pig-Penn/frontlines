@@ -51,7 +51,7 @@ for (const [name, spec] of Object.entries(specs)) {
         // Something may be drawn over the plate, as a tool box, but the plate itself is at the mark: one sunk into the body has none.
         const off = Math.min(...hits.map((h) => Math.abs(h.distance - 0.35)));
         assert.ok(off < 0.12, `${what}: the mark is ${off.toFixed(2)} m from any surface`);
-        if (box === 'turret' && face === 'rear' && turret.ring > 1 && !turret.open) {          // nor does the bin on its back hide one
+        if (box === 'turret' && face === 'rear' && !turret.open) {          // nor does the bin on its back hide one
           const over = hits.find((h) => turretParts.has(h.object));
           assert.ok(!over || over.distance > 0.3, `${what}: the mark is ${(0.35 - over?.distance).toFixed(2)} m inside the turret`);
         }
