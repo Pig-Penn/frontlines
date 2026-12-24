@@ -4,8 +4,14 @@ How a vehicle is drawn, looked at and checked, for a session that has never done
 the reasons for its looks, is in [battle-factions.md](battle-factions.md). Vehicles that are drawn but not in the game are in `SIZES` in
 `viewer/battle/vehicles.js`; their bodies are functions in files of their own.
 
-**Where the work goes.** Commit on your session's branch. The session that coordinates battle mode looks at it and merges it into `main`. `CLAUDE.md`
-is not yours to edit: report the lines it needs.
+**Where the work goes.** The drawing session works with the owner directly and brings its own drawings into `main` (the owner, 2026-12-24):
+
+1. Commit on your session's branch. The whole suite passes, `check.py` is clean, and you have looked at every picture.
+2. Nothing in `frontlines/` has changed. What changes how a battle plays goes to the owner first, through the session that coordinates battle mode.
+3. In the main checkout, not your copy: `git fetch`, then `git status`, since other sessions work there too. Merge your branch, with `--no-ff` if `main` has moved. Leave files that are not yours alone.
+4. Bring the Layout and Commands sections of `CLAUDE.md` up to date, if a file or command is new.
+5. Run `tests/test_battle_models.py` and `tests/test_battle_viewer.py` there, then `git push origin main`, and see that GitHub's tests pass.
+6. Send the owner the pictures and a few plain sentences: what is new, what is weak, what they have to choose. A picture may be at most 8000 pixels on a side, or it does not reach their phone.
 
 ## 1. The two tools
 
@@ -46,6 +52,11 @@ while the owner chooses; the losers, their rows in `accepted.json` and their nam
 
 **An approved drawing** changes shape only when the owner asks. The first faction's tank destroyer (`destroyer.js`) and assault gun (`assault.js`) are **open**: the owner wants
 both to look better, but nobody redraws them until asked. Rules are being built on their sizes ([battle-spg-plan.md](battle-spg-plan.md)), so tell that session of any change to them.
+What is known for that work (2026-12-24); neither vehicle joins the game before the owner says that its drawing is done:
+
+- **Tank destroyer:** a fourth man, a loader, in the open casemate with gunner and commander. The rules have him at the rear left; if he fits better elsewhere, draw him there and the rules follow. The gun may stay at 6 degrees down.
+- **Assault gun:** a front that looks really thick, about 120 mm instead of the 80 in `SIZES`; no machine gun. Its gun points down only 1 degree of 5 as drawn (section 7).
+- **Both:** hatches, lamps, guards and engine covers as separate, named parts, for hit marks and wrecks later. Only the gun moves; the upper part of the hull stays still.
 
 ## 3. The owner's taste
 
@@ -107,7 +118,7 @@ A **new vehicle** is named in these places:
 3. `theirs` in `tests/test_battle_viewer.py`, if it has a file of its own: no battle may load it.
 4. `LINES`, and `closer` if it is small or large, in `tools/battle/showroom/showroom.js`.
 5. `tools/battle/models/accepted.json`, by `check.py KIND --record`, after you have looked at each touch.
-6. The table in `battle-factions.md`, and the line of its file in the layout of `CLAUDE.md` (reported, not edited).
+6. The table in `battle-factions.md`, and the line of its file in the layout of `CLAUDE.md`.
 
 ## 5. Reading the check
 
@@ -129,7 +140,7 @@ it in `battle-factions.md` up to date, and section 7 below.
 ## 6. What to report
 
 Commits; where the pictures are (nine views, close-ups, beside its relatives, on the grass); size and triangles; what was taken from the owner's pictures and
-where you left them; what is weak in it; lines for `CLAUDE.md`. Say what is weak even if nobody would notice: the owner looks at proportions first and asks.
+where you left them; what is weak in it. Say what is weak even if nobody would notice: the owner looks at proportions first and asks.
 
 ## 7. What is weak in the present models
 
