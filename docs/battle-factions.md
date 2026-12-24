@@ -43,6 +43,7 @@ armour in `SIZES` are suggestions that nobody has balanced.
 | Utility car, 4 seats: a flat face with the spare wheel on it, the men over the front wheels, the engine between them | 3.5 m | 4, or 3 with the gun | plain, with a machine gun on a post | machine gun |
 | Tankette, open: engine in front under a long low hood, the men in a pen behind an upright shield | 3.1 m | 2 | - | machine gun in the front |
 | Tankette, one-man turret: an upright box far forward, a square turret on the right, a low engine deck behind | 3.4 m | 2 | - | 20 mm |
+| Infantry tank: thick on every side and slow. Plates hang the whole length of its sides, with openings for the mud; on them a box with an upright face and a square turret well forward; behind, a flat deck with benches and rails to ride on and a telephone at the tail | 6.6 m long, 3.45 m wide, 2.9 m high: longer and broader than the medium tank, shorter than the heavy | 5: driver, machine gunner; gunner, loader, commander | plain | 75 mm short, all round, 8 degrees down to 20 up, with a machine gun beside it and one in the hull; plates suggested at 100 mm in front and on the turret, 70 at the sides, 50 behind |
 | Light infantry support gun | 2.2 m | 4 | firing, pushed by hand | 75 mm short |
 | Light mortar | - | 3 | set up, changing, carried | 60 mm |
 | Machine gun on a tripod | - | 3 | set up, changing, carried | machine gun |
@@ -64,6 +65,8 @@ So that additions fit, and a second faction can differ on purpose:
 - **Trucks, prime mover, utility car:** they carry or tow, and nothing in a battle can be carried, towed or supplied yet. Without that they have no job.
 - **Mortar:** fire over hills at what others see. No weapon does that yet.
 - **Tripod machine gun, infantry gun:** men who set up a weapon and pack it again; `Team3D` can show both.
+- **Infantry tank:** no new rule: a tank with a hull and a turret of its own, slower than all others (a suggestion: 5 m/s, where the heavy tank has 10.5). Its job, to go ahead of squads and stand hits from any side, needs a
+  commander who keeps it with them. Riding on the deck and the telephone are only drawn. Its side plates cover half the track, which the rules for hits on tracks do not know.
 - Each needs a job in the fight and a number that shows it does it, wrecks and hit marks, and a full review of its model.
 
 ## 2. A second faction

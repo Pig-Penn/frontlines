@@ -264,17 +264,17 @@ function besideOthers({ color, machines, suspension }) {
 /** The second set, small things in front, with a rifleman, a light and a medium tank and the utility truck. */
 function secondLineup({ color, machines, suspension }) {
   const letter = color === COLORS[0] ? 'a' : 'b', things = [];
-  const row = [[machines[0], 0, 11.6], ['assault_gun', 0, 7.4], ['heavy_truck', 0, 3.6], ['truck', 0, 0.2], [machines[1], 0, -3.4], ['turret_tankette', 0, -6.7], ['tankette', 0, -9.3],
+  const row = [['infantry_tank', 0, 15.8], [machines[0], 0, 11.6], ['assault_gun', 0, 7.4], ['heavy_truck', 0, 3.6], ['truck', 0, 0.2], [machines[1], 0, -3.4], ['turret_tankette', 0, -6.7], ['tankette', 0, -9.3],
     ['infantry_gun', 5.4, 3.0], ['mortar', 5.4, 0.2], ['tripod_gun', 5.4, -2.8]];
   row.forEach(([what, x, across], i) => {
-    const id = `${letter}${i + 1}`, y = across - 2;
+    const id = `${letter}${i + 1}`, y = across - 4;
     if (typeof what === 'string') { things.push(vehicle({ kind: what, version: SIZES[what].versions[0] }, { color, id, place: [x, y, 0] })); return; }
     const m = machine(what, suspension, {}, false, { id, color });
     m.root.position.x = x; m.root.position.y = y; things.push(m);
   });
   const man = new THREE.Mesh(manGeometry(color, manRow({ gun: 'rifle', pose: 0, extra: {} }), { gun: 'rifle', load: 'pack' }), cloth), root = new THREE.Group();
-  man.castShadow = true; man.position.set(5.4, -7.4, 0); root.add(man); things.push({ root, turret: new THREE.Group() });
-  return together(things, (view) => shoot(view, { far: { front: 21, back: 21 }, at: 0.9, turn: { front: { yaw: 0.16, pitch: 0.3 }, back: { yaw: Math.PI - 0.16, pitch: 0.36 } } }), 21);
+  man.castShadow = true; man.position.set(5.4, -9.4, 0); root.add(man); things.push({ root, turret: new THREE.Group() });
+  return together(things, (view) => shoot(view, { far: { front: 24, back: 24 }, at: 0.9, turn: { front: { yaw: 0.16, pitch: 0.3 }, back: { yaw: Math.PI - 0.16, pitch: 0.36 } } }), 24);
 }
 
 const LINES = { tanks: ['tankette', 'turret_tankette', 'cutter', null, 'landship', 'heavy'], trucks: ['cutter', 'landship', null, 'barge', 'truck', 'heavy_truck'], cars: ['utility_car', 'skiff', 'skiff:gun', null, 'cutter', 'barge', 'landship'], armour: ['scout_car', 'armoured_car', 'monitor', null, 'skiff', 'cutter', 'barge'], family: ['light', 'medium', null, 'cutter', 'sloop', 'frigate', 'landship'], sisters: ['launch:loaded', 'gunboat', 'tug', null], halftracks: ['prime_mover', 'launch:loaded', null, 'gunboat', 'tug', 'barge'], guns: ['light_destroyer', 'culverin', null, 'assault_gun', 'bombard'], heavies: ['truck', 'barge', null, 'heavy_truck', 'freighter:open'] };

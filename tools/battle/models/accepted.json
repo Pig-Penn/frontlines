@@ -124,6 +124,14 @@
   "the left trail X infantrygun.infantryGun": [-1.595, -1.313, 0.049, 0.45, 0.762, 0.929],
   "the left wheel X wheel": [-0.275, -0.222, 0.498, 0.602, 0.682, 0.728],
   "the right wheel X wheel": [-0.278, -0.217, -0.602, -0.498, 0.677, 0.728]},
+ "infantry_tank:standard": {
+  "GUN guns.gunBarrel<infantrytank.turret<infantrytank.infantryTank X TURRET infantrytank.turret<infantrytank.infantryTank": [-0.733, 1.533, -1.133, 1.133, 2.011, 2.306],
+  "GUN infantrytank.turret<infantrytank.infantryTank X TURRET infantrytank.turret<infantrytank.infantryTank": [-0.896, 1.696, -1.296, 1.296, 1.887, 2.458],
+  "LOOSE tanks.bogies<tanks.tankTracks<coachwork.tracksUnder<infantrytank.infantryTank": [-2.296, 2.296, -1.57, 1.57, 0.264, 0.573],
+  "road wheel X tanks.bogies<tanks.tankTracks<coachwork.tracksUnder<infantrytank.infantryTank": [-2.277, 2.277, -1.536, 1.536, 0.281, 0.345],
+  "the commander X TURRET infantrytank.turret<infantrytank.infantryTank": [-0.167, 0.298, 0.168, 0.712, 1.81, 2.811],
+  "the commander X infantrytank.box<infantrytank.infantryTank": [-0.358, 1.158, -0.758, 0.758, 1.76, 1.76],
+  "the commander X infantrytank.infantryTank": [-0.358, 1.158, -0.758, 0.758, 1.75, 1.81]},
  "landship:standard": {
   "GUN 2 landship.landship X TURRET 2 landship.landship": [2.413, 2.862, -1.169, -0.151, 1.91, 1.944],
   "GUN 2 landship.landship X TURRET 2 riveted.collar<landship.landship": [2.395, 2.941, -1.239, -0.081, 1.774, 1.946],

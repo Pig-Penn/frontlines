@@ -79,6 +79,9 @@ The medium and heavy tanks followed the same day ("Now do the medium and heavy t
 four sprung pairs of wheels; the heavy is welded, with interlocked plates, a slit between two thick bars and a broad block round its gun. Their wheels are in `GEARS` (`tanks.js`);
 `STYLES` stays as it is for the tank destroyer, the assault gun and others that borrow from it.
 
+The infantry tank ("Build an infantry tank for this faction", 2026-12-24) was drawn without pictures or trials, on what is in the table: upright, square, heavy from the front, one odd big shape,
+which is the slab along its sides, and one that tells its job, the deck with benches.
+
 What has worked since, for the second faction:
 
 - **Old**: rivets in rows, plates laid on plates, blunt casings, slots in blocks, one lamp, dished wheels, straps. **Too modern**: rounded roof edges, mirrors on stalks, a car's grille, lamps on the roof, big curved panes.
@@ -158,6 +161,7 @@ where you left them; what is weak in it. Say what is weak even if nobody would n
 - **Tank destroyer, 2nd:** the rivets on its shield are faint.
 - **Tank destroyer, 1st:** from the side there is a gap between the wedge round its gun and its front plate, which the gun needs to turn and rise.
 - **Tankette, 1st, open:** its gun just clears the hood at its lowest, 8 degrees down.
+- **Infantry tank, 1st:** its wheels are small and half hidden, so from the side it reads as one slab; the openings for the mud are shallow, as deep as the plate is thick.
 - **Utility car, 1st, with the gun:** has no windscreen, so its face looks bare.
 - **Scout car and armoured car, 1st:** from high above one sees the ground between the nose and the front mudguards, which a wheel on full lock needs.
 - **Heavy truck, 2nd:** the raised shutters hide the crew from above; 31,000 to 32,000 triangles.

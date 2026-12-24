@@ -662,7 +662,7 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
   with the seconds it has burned, and stays when a fire is put out.
 - **Vehicles and weapons that are not in the game.** `vehicles.js` draws a utility and a
   heavy truck, a prime mover, a utility car, two
-  tankettes and a light infantry gun; `towed.js` a field gun on the road; and `teams.js` a
+  tankettes, an infantry tank and a light infantry gun; `towed.js` a field gun on the road; and `teams.js` a
   light mortar and a machine gun on a tripod with three men each, for the showroom only,
   as are the second faction's armoured car, `monitor`, light car, `skiff`, truck, `barge`, tankette, `cutter`, and heavy tank, `landship`, whose small turret moves by `turret2` and `gun2` of its pose:
   no battle loads them, and the parts catalog and the engine do not know them. `SIZES` in

@@ -67,7 +67,7 @@ function rolled(kit, x, z, long, r = 0.075) {
   kit.part();
 }
 /** Slats over a dark hole on a deck that falls `fall` to the rear for each metre. */
-function grille(kit, c, x, y, z, long, wide, n, fall = 0) {
+export function grille(kit, c, x, y, z, long, wide, n, fall = 0) {
   const a = -Math.atan(fall), on = (dx, dz) => at(x, y, z, 0, a).multiply(at(dx, 0, dz));
   kit.part('gear').box(long, wide, 0.03, c(0.95), on(0, 0.005)).box(long - 0.08, wide - 0.08, 0.008, SOOTY, on(0, 0.022));
   for (let i = 0; i < n; i++) kit.box((long - 0.08) / n * 0.55, wide - 0.07, 0.018, c(1.12), on((i + 0.5) * (long - 0.08) / n - (long - 0.08) / 2, 0.03));

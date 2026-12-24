@@ -21,6 +21,7 @@ import { hauler } from './hauler.js';
 import { openTankette, turretTankette } from './tankettes.js';
 import { assaultGun } from './assault.js';
 import { infantryGun } from './infantrygun.js';
+import { infantryTank } from './infantrytank.js';
 import { landship } from './landship.js';
 import { cutter } from './cutter.js';
 import { sloop } from './sloop.js';
@@ -123,6 +124,15 @@ export const SIZES = {
       { who: 'commander', x: -0.1, y: 0.62, z: 0.88, pose: 'look', dress: 'tank commander' }, { who: 'loader', x: 0.05, y: -0.55, z: 0.8, pose: 'watch', dress: 'tanker' }],
     gun: { at: [2.02, -0.16, 1.56], traverse: 10, elevation: [-5, 20], calibre: 105, length: 1.5, pen: 60, reload: 8 },
     armour: { front: 120, side: 30, rear: 20 }, hook: [-2.98, 0.72],
+  },
+  infantry_tank: {
+    name: 'Infantry tank (thick all round, slow, short gun)', versions: ['standard'],
+    length: 6.62, width: 3.45, height: 2.86, up: 1.05, over: true,
+    tracks: { length: 6.2, width: 0.5, gauge: 2.1 },
+    seats: [{ who: 'driver', x: 1.35, y: 0.74, z: 0.5, inside: true }, { who: 'machine gunner', x: 1.35, y: -0.74, z: 0.5, inside: true }, { who: 'gunner', x: 0.75, y: 0.45, z: 0.9, inside: true },
+      { who: 'loader', x: 0.05, y: -0.45, z: 0.9, inside: true }, { who: 'commander', x: -0.02, y: 0.44, z: 1.5, pose: 'look', dress: 'tank commander', on: 'turret' }],
+    gun: { at: [0.4, 0, 2.17], out: 1.08, beside: [0.62, -0.42], traverse: 180, elevation: [-8, 20], calibre: 75, length: 1.8, pen: 56, reload: 5 },
+    armour: { front: 100, side: 70, rear: 50, turret: 100 }, hook: [-3.02, 0.66],
   },
   infantry_gun: {
     name: 'Light infantry support gun', versions: ['firing', 'pushed'],
@@ -263,7 +273,7 @@ export const SIZES = {
 };
 /** The sizes of one version. */
 export const sizeOf = (kind, version) => ({ ...SIZES[kind], ...SIZES[kind].as?.[version] });
-const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_gun: infantryGun, landship, cutter, sloop, frigate, barge, skiff, monitor, launch, gunboat, tug, bombard, culverin, freighter };
+const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_tank: infantryTank, infantry_gun: infantryGun, landship, cutter, sloop, frigate, barge, skiff, monitor, launch, gunboat, tug, bombard, culverin, freighter };
 
 let glass = null;
 /** The one glass of all windscreens. */
