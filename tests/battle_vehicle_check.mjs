@@ -103,7 +103,7 @@ const instances = (mesh) => Array.from({ length: mesh.count }, (_, i) => { const
 const told = [], closed = new Set(['turret_tankette', 'assault_gun', 'landship', 'cutter', 'sloop', 'frigate', 'monitor', 'bombard']);         // men who stand in the hatch of a closed hull, whose inside is not drawn
 for (const [kind, size] of Object.entries(SIZES)) {
   if (size.team) continue;
-  const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4, heavy_truck: size.height, tankette: 1.7, turret_tankette: 2.6, assault_gun: 2.75, infantry_gun: 1.9, landship: 4.0, cutter: 2.6, sloop: 2.6, frigate: 3.4, barge: 2.5, skiff: 1.95, monitor: 3.6, launch: 2.8, gunboat: 2.95, tug: 2.3, bombard: 3.1, culverin: 2.8, freighter: 2.7 };
+  const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4, heavy_truck: size.height, tankette: 1.7, turret_tankette: 2.6, assault_gun: 2.75, infantry_gun: 1.9, landship: 4.0, cutter: 2.6, sloop: 2.6, frigate: 3.4, barge: 2.5, skiff: 1.95, monitor: 3.6, launch: 2.8, gunboat: 2.95, tug: 2.3, bombard: 3.1, culverin: 2.8, freighter: 2.9 };
   for (const version of size.versions) {
     const size = sizeOf(kind, version);
     if (size.as?.[version]?.gun) covered[kind] = 2.6;

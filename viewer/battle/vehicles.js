@@ -246,11 +246,11 @@ export const SIZES = {
     armour: { front: 28, side: 14, rear: 10 }, hook: [-2.68, 0.46],
   },
   freighter: {
-    name: 'Heavy truck of the second faction (8 wheels, cab over the engine)', versions: ['empty', 'loaded'], faction: 2,
-    length: 9.43, width: 2.82, height: 3.1, up: 1.3,
-    wheels: { r: 0.58, w: 0.3, out: 1.03, axles: [2.63, 0.85, -2.75, -4.0], steer: 2, travel: 0.09, dual: [false, false, true, true] },
-    seats: [{ who: 'driver', x: 2.42, y: 0.46, z: 1.1, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 2.42, y: -0.46, z: 1.1, pose: 'ride', dress: 'loader' }],
-    bed: { from: -4.95, to: 1.2, wide: 2.62, floor: 1.56, high: 0.5 }, hook: [-5.05, 0.9],
+    name: 'Heavy truck of the second faction (6 wheels, cab over the engine)', versions: ['covered', 'open'], faction: 2,
+    length: 9.19, width: 2.72, height: 3.55, heights: { open: 3.09 }, up: 1.4,
+    wheels: { r: 0.72, w: 0.38, out: 1.08, axles: [2.55, -1.7, -3.44], steer: 1, travel: 0.09, dual: [false, false, false] },
+    seats: [{ who: 'driver', x: 2.3, y: 0.46, z: 1.29, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 2.3, y: -0.46, z: 1.29, pose: 'ride', dress: 'loader' }],
+    bed: { from: -4.6, to: 1.24, wide: 2.64, floor: 1.62, high: 0.56 }, hook: [-5.02, 0.86],
   },
   mortar: {
     name: 'Light mortar (3 men)', versions: ['set up', 'changing', 'carried'], team: true, crew: 3,
