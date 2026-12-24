@@ -9,7 +9,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft, pixels, smooth } from './shapes.js';
 import { crewGeometry, dressOf } from './crew.js';
 import { gunBarrel, mount, toMountPlate } from './guns.js';
-import { DARK, LIGHT_GEAR, LINK, NOSE, PLATE, RUBBER, STEEL, WOOD, mantlet, openTurret, rollTracks, seatOf, styleOf, tankHull, tankTracks, tankTurret, toTankPlate, turretCoax } from './tanks.js';
+import { DARK, GEARS, LINK, NOSE, PLATE, RUBBER, STEEL, WOOD, mantlet, openTurret, rollTracks, seatOf, styleOf, tankHull, tankTracks, tankTurret, toTankPlate, turretCoax } from './tanks.js';
 import { noise, wheelLift } from './replay.js';
 import { HULL, SCARS, TURRET, WHEEL, grime, numberColor, trackColor, weatheredMaterial } from './weather.js';
 import { CASEMATES, casemate, casemateCrew, casemateMan } from './casemates.js';
@@ -120,7 +120,7 @@ export class Machine3D {
     if (drawn) casemate(this, drawn);
     else if (hull.fixed) mount(this);
     else {
-      if (this.car) { this._carHull(); this._wheels(); } else { tankHull(this); tankTracks(this, styleOf(this.spec) === 'light' ? LIGHT_GEAR : undefined); }
+      if (this.car) { this._carHull(); this._wheels(); } else { tankHull(this); tankTracks(this, GEARS[styleOf(this.spec)]); }
       if (turret.open) openTurret(this); else tankTurret(this);
       mantlet(this);
     }
