@@ -38,11 +38,11 @@ armour in `SIZES` are suggestions that nobody has balanced.
 | Utility truck, 6 wheels | 6.5 m | 2 | covered, open | - |
 | Heavy truck, 6 wheels, long hood | 8.9 m | 2 | empty, loaded | - |
 | Prime mover, tracked | 5.8 m | 8 | alone, towing a field gun | - |
-| Utility car, 4 seats | 3.5 m | 4, or 3 with the gun | plain, with a machine gun on a post | machine gun |
+| Utility car, 4 seats: a flat face with the spare wheel on it, the men over the front wheels, the engine between them | 3.5 m | 4, or 3 with the gun | plain, with a machine gun on a post | machine gun |
 | Light tank destroyer, open | 4.9 m | 4 | - | 75 mm long, 12 degrees each way |
 | Assault gun, closed | 6.1 m | 4 | - | 105 mm short, 10 degrees each way |
-| Tankette, open | 3.1 m | 2 | - | machine gun in the front |
-| Tankette, one-man turret | 3.3 m | 2 | - | 20 mm |
+| Tankette, open: engine in front under a long low hood, the men in a pen behind an upright shield | 3.1 m | 2 | - | machine gun in the front |
+| Tankette, one-man turret: an upright box far forward, a square turret on the right, a low engine deck behind | 3.4 m | 2 | - | 20 mm |
 | Light infantry support gun | 2.2 m | 4 | firing, pushed by hand | 75 mm short |
 | Light mortar | - | 3 | set up, changing, carried | 60 mm |
 | Machine gun on a tripod | - | 3 | set up, changing, carried | machine gun |

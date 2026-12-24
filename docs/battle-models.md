@@ -66,6 +66,8 @@ covers as parts named as `wrecks.js` knows them (`lid`, `lamp`, `guard`, `skirt`
 | Three tails for the assault gun: the plain upright block with two doors won over a wide chest across the tracks and over the medium tank's sloped deck with its pipe. | A sister may have a tail of her own; a plain, solid one will do. |
 | Two trials each for the first faction's assault gun and tank destroyer: the owner left the choice to the drawing session, which took the upright block over a wedge, and the low arrowhead over a high hood. | Two sisters: one tall and square, one low and pointed. |
 | "Nothing is *forcing* you to make vehicles that are related to each other." Borrowed parts and relatives are fine: "that can make sense in lots of cases" (2026-12-24). | Decide it for each vehicle. A family look is a choice with a reason, neither a duty nor forbidden. |
+| "It is ok if your drawn vehicles resemble real existing vehicles", and "you can use whatever shapes you want" (2026-12-24). | A likeness is no fault and no reason to redraw. Still no copy of one real vehicle and no real markings. Round, cast and riveted shapes are open to the first faction too. |
+| Two trials each of the first faction's two tankettes and its utility car, a low and pointed, b upright and square: b won all three times, once against the drawing session's advice. | When in doubt, upright, square and plain. |
 
 What has worked since, for the second faction:
 
@@ -145,6 +147,8 @@ where you left them; what is weak in it. Say what is weak even if nobody would n
 - **Assault gun, 2nd faction:** its lamp cannot be seen from the left; from the side little but the silencer tells its engine deck from the medium tank's.
 - **Tank destroyer, 2nd:** the rivets on its shield are faint.
 - **Tank destroyer, 1st:** from the side there is a gap between the wedge round its gun and its front plate, which the gun needs to turn and rise.
+- **Tankette, 1st, open:** its gun just clears the hood at its lowest, 8 degrees down.
+- **Utility car, 1st, with the gun:** has no windscreen, so its face looks bare.
 - **Heavy truck, 2nd:** the raised shutters hide the crew from above; 31,000 to 32,000 triangles.
 - **Truck, 2nd:** now looks the most modern of its faction.
 - **Guns that cannot point as low as `SIZES` says:** second faction: light car 4 of 5 ahead,
