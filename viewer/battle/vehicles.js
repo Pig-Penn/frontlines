@@ -84,13 +84,20 @@ export const SIZES = {
     armour: { front: 25, side: 12, rear: 10 }, hook: [-2.38, 0.6],
   },
   utility_car: {
-    name: 'Utility car (4 seats)', versions: ['standard', 'gun'],
+    name: 'Utility car (4 seats)', versions: ['standard', 'gun', 'a', 'agun', 'b', 'bgun'],
     length: 3.52, width: 1.6, height: 1.62, heights: { gun: 1.78 }, up: 0.62,
     wheels: { r: 0.36, w: 0.16, out: 0.66, axles: [1.08, -1.06], steer: 1, travel: 0.08, dual: [false, false] },
     seats: [{ who: 'driver', x: 0.0, y: 0.31, z: 0.49, pose: 'drive', dress: 'gunner' }, { who: 'front seat', x: 0.0, y: -0.31, z: 0.49, pose: 'ride', dress: 'gun commander' },
       { who: 'rear left', x: -0.8, y: 0.31, z: 0.49, pose: 'ride', dress: 'gunner', only: 'standard' }, { who: 'rear right', x: -0.8, y: -0.31, z: 0.49, pose: 'ride', dress: 'gunner', only: 'standard' },
       { who: 'machine gunner', x: -0.98, y: 0, z: 0.49, pose: 'post', dress: 'gunner', only: 'gun' }],
     post: { x: -0.62, z: 1.6 }, hook: [-1.66, 0.5],
+    as: Object.fromEntries(['a', 'agun', 'b', 'bgun'].map((v) => {
+      const box = v[0] === 'b', armed = v.endsWith('gun'), z = box ? 0.62 : 0.47, x = box ? 0.62 : 0, y = box ? 0.328 : 0.33, back = box ? -0.4 : -0.8, post = box ? -0.5 : -0.72;
+      return [v, { length: box ? 3.46 : 3.8, width: box ? 1.84 : 1.7, height: box ? (armed ? 1.93 : 1.76) : armed ? 1.78 : 1.61, heights: undefined, hook: box ? [-1.68, 0.5] : [-1.76, 0.42], post: { x: post, z: z + 1.13 },
+        wheels: { r: box ? 0.38 : 0.37, w: 0.17, out: box ? 0.76 : 0.67, axles: box ? [0.98, -1.08] : [1.15, -1.1], steer: 1, travel: 0.08, dual: [false, false] },
+        seats: [{ who: 'driver', x, y, z, pose: 'drive', dress: 'gunner' }, { who: 'front seat', x, y: -y, z, pose: 'ride', dress: 'gun commander' },
+          ...(armed ? [{ who: 'machine gunner', x: post - 0.36, y: 0, z, pose: 'post', dress: 'gunner' }] : [1, -1].map((s) => ({ who: s > 0 ? 'rear left' : 'rear right', x: back, y: s * 0.29, z, pose: 'ride', dress: 'gunner' })))] }];
+    })),
   },
   heavy_truck: {
     name: 'Heavy truck (6 wheels, long hood)', versions: ['empty', 'loaded'],
@@ -100,20 +107,36 @@ export const SIZES = {
     bed: { from: -4.26, to: -0.16, wide: 2.5, floor: 1.46, high: 0.92 }, hook: [-4.4, 0.86],
   },
   tankette: {
-    name: 'Tankette (open, machine gun)', versions: ['standard'],
+    name: 'Tankette (open, machine gun)', versions: ['standard', 'a', 'b'],
     length: 3.05, width: 1.7, height: 1.01, up: 0.5,
     tracks: { length: 2.7, width: 0.24, gauge: 1.18, scale: 0.62 },
     seats: [{ who: 'driver', x: -0.08, y: 0.31, z: 0.26, pose: 'levers', dress: 'tanker' }, { who: 'gunner', x: -0.2, y: -0.31, z: 0.26, pose: 'grip', dress: 'tanker' }],
     gun: { at: [0.66, -0.31, 0.86], traverse: 15, elevation: [-8, 15], calibre: 8, length: 0.62, pen: 8, reload: 0.1 },
     armour: { front: 12, side: 8, rear: 6 }, hook: [-1.45, 0.42],
+    as: {
+      a: { length: 3.1, width: 1.9, height: 1.05, tracks: { length: 2.8, width: 0.26, gauge: 1.34, scale: 0.62 }, hook: [-1.45, 0.42],
+        seats: [{ who: 'driver', x: 0.06, y: 0.31, z: 0.26, pose: 'levers', dress: 'tanker' }, { who: 'gunner', x: -0.02, y: -0.3, z: 0.26, pose: 'grip', dress: 'tanker' }],
+        gun: { at: [0.84, -0.3, 0.86], traverse: 15, elevation: [-8, 15], calibre: 8, length: 0.62, pen: 8, reload: 0.1 } },
+      b: { length: 3.07, width: 1.89, height: 1.05, tracks: { length: 2.8, width: 0.26, gauge: 1.32, scale: 0.62 }, hook: [-1.42, 0.42],
+        seats: [{ who: 'driver', x: -0.75, y: 0.31, z: 0.26, pose: 'levers', dress: 'tanker' }, { who: 'gunner', x: -0.76, y: -0.31, z: 0.26, pose: 'grip', dress: 'tanker' }],
+        gun: { at: [0.1, -0.31, 0.86], traverse: 15, elevation: [-8, 15], calibre: 8, length: 0.62, pen: 8, reload: 0.1 } },
+    },
   },
   turret_tankette: {
-    name: 'Tankette (one-man turret)', versions: ['standard'],
+    name: 'Tankette (one-man turret)', versions: ['standard', 'a', 'b'],
     length: 3.31, width: 1.66, height: 2.01, up: 0.65, over: true,
     tracks: { length: 3.0, width: 0.25, gauge: 1.12, scale: 0.7 },
     seats: [{ who: 'driver', x: 0.42, y: 0.36, z: 0.32, pose: 'crouch', dress: 'tanker' }, { who: 'commander', x: -0.24, y: -0.2, z: 0.42, pose: 'look', dress: 'tank commander', on: 'turret' }],
     gun: { at: [-0.12, -0.2, 1.46], out: 0.42, traverse: 180, elevation: [-8, 25], calibre: 20, length: 1.15, pen: 38, reload: 1 },
     armour: { front: 14, side: 10, rear: 8 }, hook: [-1.56, 0.44],
+    as: {
+      a: { length: 3.4, width: 1.92, height: 1.95, tracks: { length: 3.1, width: 0.29, gauge: 1.3, scale: 0.7 }, hook: [-1.6, 0.46],
+        seats: [{ who: 'driver', x: 0.5, y: 0.36, z: 0.32, inside: true }, { who: 'commander', x: -0.28, y: -0.08, z: 0.31, pose: 'look', dress: 'tank commander', on: 'turret' }],
+        gun: { at: [-0.18, -0.08, 1.4], out: 0.42, traverse: 180, elevation: [-8, 25], calibre: 20, length: 1.15, pen: 38, reload: 1 } },
+      b: { length: 3.4, width: 1.94, height: 2.1, tracks: { length: 3.1, width: 0.29, gauge: 1.3, scale: 0.7 }, hook: [-1.6, 0.46],
+        seats: [{ who: 'driver', x: 0.5, y: 0.5, z: 0.32, inside: true }, { who: 'commander', x: 0.06, y: -0.2, z: 0.4, pose: 'look', dress: 'tank commander', on: 'turret' }],
+        gun: { at: [0.16, -0.2, 1.48], out: 0.44, traverse: 180, elevation: [-8, 25], calibre: 20, length: 1.15, pen: 38, reload: 1 } },
+    },
   },
   assault_gun: {
     name: 'Assault gun (closed, short gun)', versions: ['standard'],

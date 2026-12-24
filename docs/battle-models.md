@@ -65,6 +65,7 @@ covers as parts named as `wrecks.js` knows them (`lid`, `lamp`, `guard`, `skirt`
 | Three trials of the tankette: the ribbed nose with two cylinders across the tail won, a round engine lost. | One or two odd big shapes make a vehicle. Many small ones make noise. |
 | Three tails for the assault gun: the plain upright block with two doors won over a wide chest across the tracks and over the medium tank's sloped deck with its pipe. | A sister may have a tail of her own; a plain, solid one will do. |
 | Two trials each for the first faction's assault gun and tank destroyer: the owner left the choice to the drawing session, which took the upright block over a wedge, and the low arrowhead over a high hood. | Two sisters: one tall and square, one low and pointed. |
+| "Nothing is *forcing* you to make vehicles that are related to each other." Borrowed parts and relatives are fine: "that can make sense in lots of cases" (2026-12-24). | Decide it for each vehicle. A family look is a choice with a reason, neither a duty nor forbidden. |
 
 What has worked since, for the second faction:
 
