@@ -1,7 +1,7 @@
 # Battle mode: guns without a turret
 
 A plan for the first faction's tank destroyer and assault gun, written 2026-12-23. The coordinator's pick while the owner works on the second faction.
-**Both are in the game since 2026-12-24: rules and parts fitted to the final drawings, and measured (section 6). The destroyer has a loader since the owner's decision of 2026-12-24. No scripted commander uses them yet; AI commanders are told how they aim (section 7). Battles show them as drawn.** The drawings are `destroyer.js` and `assault.js`; what they are is in [battle-factions.md](battle-factions.md).
+**Both are in the game since 2026-12-24: rules and parts fitted to the final drawings, and measured (section 6). The destroyer has a loader since the owner's decision of 2026-12-24. No scripted commander uses them yet; AI commanders are told how they aim (section 7) and shown one of each when they design (section 8). Battles show them as drawn.** The drawings are `destroyer.js` and `assault.js`; what they are is in [battle-factions.md](battle-factions.md).
 
 ## 1. What a trial showed
 
@@ -140,6 +140,9 @@ The destroyer's rounds are now a narrow rack along the right wall, and its drive
 
 Neither moved by more than its margin. The assault gun still wins more often than the tank, but that it beats more guns no longer shows.
 
+The one with thinner plates (80/30/20, 218 points) was played again on the same 60 battlefields, 120 battles: it won 67% +- 8, which is 3 +- 9 points less than the medium tank for 242 and 13 +- 8 less than the
+one with 120 mm. The tank with the short gun, for about the same price, was not played again. The enemy in all these attacks is the smaller force (627 points against 874 to 955), has no tanks and stays where it is.
+
 **Against tanks the assault gun is as weak as it should be.** With `hunter`'s orders, against the other four and with no squads on either side (`casemates.py duel`, seeds 20101 to 20115, 120 battles each), four medium tanks won 72% +- 8, two of them
 with two assault guns (120 mm in front) 35% +- 9, which is 37 +- 11 points less. The assault guns put out 0.14 +- 0.05 for each point they cost, the tanks beside them 0.54 +- 0.09. The thick front does not make it too strong.
 
@@ -197,7 +200,7 @@ Now a line stands below the machines of a side that has one in the fight. For tw
 ### Nobody buys them
 
 None of the four local models brought one in 8 battles, nor in 40 builds asked for without a battle (10 each). `gemma4:e4b` drew up an assault gun in two of those, but none took the field.
-Perhaps this is because the build text shows neither among its examples and says nothing of how they did in test battles, as it does of tanks, cars and squads. That was not tried.
+The build text then showed neither among its examples and said nothing of how they did in test battles, as it does of tanks, cars and squads. Section 8 tries that.
 
 ### With a force that has them
 
@@ -220,7 +223,67 @@ Perhaps this is because the build text shows neither among its examples and says
 
 ### Still weak
 
-- No model buys one of its own accord. An example of each in the build text, or a sentence on what was measured, would be the next thing to try.
+- No model bought one of its own accord (but see section 8).
 - Nobody played the same battles without the new line, so what they do well may not be due to it.
 - Destroyers that could no longer drive were sent somewhere four times, though the text says twice that they cannot.
 - One battlefield, two opponents, and a force without squads.
+
+## 8. Examples of both in the build text (2026-12-24)
+
+### The words
+
+The build text shows one of each among its examples, with the plates that were measured (136 and 245 points), and says after the lines on cars and squads:
+
+> In test battles 2 tank destroyers like the one above, beside 2 medium tanks and infantry, lay in wait and moved to another place after firing. They put out at least as much of the enemy
+> for their points as 3 fixed guns in their place, and that side won 4 in 10 with either. They are thin and open: more than half of them were lost, against 1 in 5 of the guns.
+>
+> In test battles 3 assault guns like the one above with 4 rifle squads won 8 in 10 against a smaller force of fixed guns and squads that stayed where it was and had no tanks. 3 medium tanks in
+> their place won 7 in 10, and assault guns with thinner plates (80/30/20) no more than those. Against forces with tanks even the thick ones are weak: without squads on either side, 2 of them and
+> 2 medium tanks won 1 in 3; 4 medium tanks and no assault gun won 7 in 10.
+
+A fresh review of a first version led to this one, before any answer with the new text was asked for. The first did not say that the enemy of the 8 in 10 was small, had no tanks and stood still, gave a
+number for the thinner plates from before the final sizes, and left out what share of its battles the side with destroyers won.
+
+### Perhaps designed more often, still seldom fielded
+
+80 builds without a battle for each text: four local models, 10 battlefields (seeds 5101 to 5110), both sides.
+
+| Builds, of 80 | Old text | New text | Difference, in points of a hundred |
+|---|---|---|---|
+| Designed either vehicle | 6 | 13 | +9 +- 10 |
+| Fielded either | 3 | 6 | +4 +- 7 |
+| Fielded a tank destroyer | 2 (3 vehicles) | 4 (7 vehicles) | |
+| Fielded an assault gun | 1 (2 vehicles) | 3 (5 vehicles) | |
+| Every design of the final answer legal | 80 | 79 | |
+| Every machine and squad of the first answer had a legal design | 78 | 76 | |
+
+- **Neither difference is settled**, and the old text was not at zero this time, as it was in the 40 builds of section 7. As some do buy them, the text was not reworded to sell them better.
+- **By model**, builds that fielded one, old and new: `qwen3.5:9b` 2 and 4, `gemma4:e4b` 1 and 1, `gemma4:12b` 0 and 1, `nemotron-3.5-bolt:e4b` 0 and 0 (it designed an assault gun three times).
+- **Of nine final answers with assault guns in the force, six had none on the field** (with the old text two of three). They stood last in the list, behind machines that already used up the 1000 points or
+  the 8 places, and what is over is dropped from the end; one was too heavy as well. The text says so, and the models add up badly all the same.
+- **Designs:** all five builds with a destroyer gave it the long 75 mm, against one of three before; too few to say more. Seven of ten assault guns had the example's plates, but so had two of three
+  with the old text, which showed no example.
+- **What they replace does not show clearly.** Tanks stayed the same (2.50 and 2.46 a force). There were fewer cars (1.33 and 0.96, -0.36 +- 0.42) and more rifle squads (1.13 and 1.43, +0.30 +- 0.38). Four forces had no tank,
+  against two before; three of those four had these vehicles instead.
+
+### 24 battles: no difference to be seen
+
+12 with each text on the same battlefields, sides and opponents, chosen beforehand: each model against `hunter` (seed 5201), `ambusher` (5202) and `steady` (5203).
+
+| | Old text | New text |
+|---|---|---|
+| Won | 2 of 12 | 2 of 12 |
+| Points left, less the enemy's | -508 | -354 (+155 +- 418) |
+| Forces with either vehicle | 0 | 1 |
+| Orders refused; answers missed | 0 of 436; 0 | 0 of 528; 0 |
+
+The difference in wins is 0 +- 27 points, so these battles rule out neither a gain nor a loss, and only one of them had such a vehicle in it (`nemotron-3.5-bolt:e4b` listed two assault guns in another and lost them to the budget). There `qwen3.5:9b` brought one destroyer, with the short 75 mm, kept it back for five rounds, and sent it
+at the hill alone as the last of its five cars was lost. Two tanks put it out at 3:29. It never fired.
+
+### Still weak
+
+- Whether buying them helps or harms a model is not known: 6 builds and 1 battle say nothing about it.
+- A model that planned with assault guns often fights without them, and its plan still speaks of them. It is asked again only if much of the budget is left, and that alone does not cure it:
+  three of the six were asked again, and `nemotron-3.5-bolt:e4b` twice made the same mistake three times. Squads have a rule that names a force that would fit (`squads_cut`); these vehicles have none.
+- The models do not follow the numbers closely: destroyers were bought beside scout cars alone, and assault guns beside rocket squads without rifles, which nobody measured.
+- The new lines make the build text about 1200 characters longer, an eighth more than before.
