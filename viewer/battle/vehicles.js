@@ -238,11 +238,11 @@ export const SIZES = {
   },
   culverin: {
     name: 'Tank destroyer of the second faction (open behind, long gun)', versions: ['standard'], faction: 2,
-    length: 5.72, width: 2.27, height: 2.2, up: 0.8,
-    tracks: { length: 5.6, width: 0.34, gauge: 1.5 },
-    seats: [{ who: 'driver', x: 1.14, y: 0.36, z: 0.38, inside: true }, { who: 'gunner', x: -1.22, y: 0.36, z: 0.8, pose: 'lay', dress: 'tanker', on: 'turret' },
+    length: 5.58, width: 2.43, height: 2.33, up: 0.85,
+    tracks: { length: 5.48, width: 0.38, gauge: 1.56 },
+    seats: [{ who: 'driver', x: 1.9, y: 0.36, z: 0.42, inside: true }, { who: 'gunner', x: -1.22, y: 0.36, z: 0.8, pose: 'lay', dress: 'tanker', on: 'turret' },
       { who: 'loader', x: -1.44, y: -0.42, z: 0.8, pose: 'hold', dress: 'tanker' }, { who: 'commander', x: -2.08, y: 0.38, z: 0.8, pose: 'look', dress: 'tank commander' }],
-    gun: { at: [-0.24, 0, 1.76], traverse: 10, elevation: [-6, 14], calibre: 75, length: 4.2, pen: 145, reload: 6, shell: 75 },
+    gun: { at: [-0.24, 0, 1.84], traverse: 10, elevation: [-6, 14], calibre: 75, length: 4.2, pen: 145, reload: 6, shell: 75 },
     armour: { front: 28, side: 14, rear: 10 }, hook: [-2.68, 0.46],
   },
   freighter: {
