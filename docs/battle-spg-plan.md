@@ -1,7 +1,7 @@
 # Battle mode: guns without a turret
 
 A plan for the first faction's tank destroyer and assault gun, written 2026-12-23. The coordinator's pick while the owner works on the second faction.
-**Both are in the game since 2026-12-24: rules and parts fitted to the final drawings, and measured (section 6). The destroyer has a loader since the owner's decision of 2026-12-24. No commander uses them yet. Battles show them as drawn.** The drawings are `destroyer.js` and `assault.js`; what they are is in [battle-factions.md](battle-factions.md).
+**Both are in the game since 2026-12-24: rules and parts fitted to the final drawings, and measured (section 6). The destroyer has a loader since the owner's decision of 2026-12-24. No scripted commander uses them yet; AI commanders are told how they aim (section 7). Battles show them as drawn.** The drawings are `destroyer.js` and `assault.js`; what they are is in [battle-factions.md](battle-factions.md).
 
 ## 1. What a trial showed
 
@@ -154,7 +154,7 @@ with two assault guns (120 mm in front) 35% +- 9, which is 37 +- 11 points less.
 - **Fixed:** between two enemies the hull swung back and forth and the gun never fired; it turned its side to a known gun for men that it could not hit; a destroyer on its way took out its AP for men and drove on before the HE was in;
   the new catalog fields were not checked; the parts list claimed a machine gun for every tank; several tests would have passed with the rule broken. All numbers for these vehicles in the tables are from after these fixes.
 - **Left, small:** within 25 m of men, or with a 20 or 37 mm gun, they can do nothing to them (now in the contract). Rocket squads that stalk one think that its gun comes round more slowly than it does (`stalk.py`, `longest`).
-- **Left for stage 3:** while it gives orders an AI commander is not told that these guns only point ahead, and "move: drive there firing on the way" is not true of them.
+- **Mended in stage 3 (section 7):** while it gave orders an AI commander was not told that these guns only point ahead, and "move: drive there firing on the way" is not true of them.
 - **An old flaw in tanks:** a medium tank between two weaker enemies can also waver without firing, at some angles. Curing it changes the fixed battles, so it is a task of its own.
 
 ### The viewer (built 2026-12-24)
@@ -178,3 +178,49 @@ Both are drawn in battles from their drawings, with crew, hit marks, damage and 
 | When do the parts go into `main`? | When both drawings are done, not before. Merged on 2026-12-24, with the owner's yes to how both look in battle |
 
 8 degrees down for the destroyer's gun was not taken up: it changed nothing.
+
+## 7. What AI commanders are told, and what they did with them (2026-12-24)
+
+### The words
+
+The build rules already said that such a gun points only a few degrees to each side. The orders are asked for in calls of their own, which knew nothing of it.
+Now a line stands below the machines of a side that has one in the fight. For two destroyers (a3, a4) and an assault gun (a5), a4 with a broken track:
+
+> No turret: a3, a4 (gun points at most 12 degrees to each side, no machine gun), a5 (gun points at most 10 degrees to each side, no machine gun). To aim further the
+> whole machine has to stand and turn. It does that by itself where it holds, and on its way only with "attack"; on its way with any other order it fires only at what
+> lies ahead. With no enemy in sight it faces where "face" says. On its way a3 or a4 hardly ever stops for a squad that is not its "target". Cannot turn any more: a4.
+
+- Any other side is told word for word what it was told before: a test holds that, and 98 texts of four scripted battles were compared with the old code.
+- The last sentence but one came from a fresh review: a destroyer sent to a place drives past infantry, because AP is in the gun. The review tried the other statements in small battles and found them true.
+- `play.py --casemates` gives a model a set force: two medium tanks, two destroyers with the long 75 mm, an assault gun with 80 mm in front (974 points).
+
+### Nobody buys them
+
+None of the four local models brought one in 8 battles, nor in 40 builds asked for without a battle (10 each). `gemma4:e4b` drew up an assault gun in two of those, but none took the field.
+Perhaps this is because the build text shows neither among its examples and says nothing of how they did in test battles, as it does of tanks, cars and squads. That was not tried.
+
+### With a force that has them
+
+16 battles, each model on both sides against `hunter` and `steady` on one battlefield (seed 5002). That is enough to see what they do, not how good they are.
+
+| Model | Won | Destroyers lost | Time a destroyer was ahead of every tank |
+|---|---|---|---|
+| `qwen3.5:9b` | 3 of 4 | 5 of 8 | 53% |
+| `gemma4:e4b` | 2 of 4 | 3 of 8 | 0% |
+| `nemotron-3.5-bolt:e4b` | 2 of 4 | 3 of 8 | 13% |
+| `gemma4:12b` | 0 of 4 | 7 of 8 | 63% |
+
+- **No order was refused**, of 372, and no answer was missed.
+- **Destroyers are led differently from tanks.** Of their orders 42% were "hold", mostly with "face", and 33% "attack"; of the tanks' 18% and 68%. Only 7% were "move". Two models keep them behind to cover
+  the hill, as their plans say; the other two send them ahead, and lost 12 of 16 against 6 of 16.
+- **They seldom stand turned the wrong way.** Of the time a destroyer that could still turn stood with an enemy machine in sight, the nearest one was more than 12 degrees off its nose for 19%, and more than 60 degrees off for 1% (assault gun: 20% and 4%).
+  Of 86 orders to hold with a "face", 76 faced within 45 degrees of the nearest enemy machine.
+- **Attacks by name** went mostly at squads: 23 of 31 for destroyers, 32 of 37 for the assault gun.
+- **What they put out for each point they cost:** destroyers 1.01, the tanks beside them 0.38, the assault gun 0.26. It fired 29 shots in 16 battles.
+
+### Still weak
+
+- No model buys one of its own accord. An example of each in the build text, or a sentence on what was measured, would be the next thing to try.
+- Nobody played the same battles without the new line, so what they do well may not be due to it.
+- Destroyers that could no longer drive were sent somewhere four times, though the text says twice that they cannot.
+- One battlefield, two opponents, and a force without squads.
