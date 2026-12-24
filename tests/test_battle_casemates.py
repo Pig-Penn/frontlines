@@ -108,6 +108,39 @@ def test_a_model_is_told_what_they_cannot_do():
     assert "Only for the tank_destroyer. No roof" in text and "Only for the mount\n" in text
 
 
+def told(world, side="a"):
+    world.arena.places = [{"id": "hill", "kind": "hill", **world.arena.hill}]
+    return briefing.orders_text(sim.view_of(world, side))
+
+
+def test_a_model_is_told_in_every_round_how_they_aim():
+    world = make_world([(design, 300, 420 + 40 * i, 0) for i, design in enumerate((DESTROYER, DESTROYER, TANK, ASSAULT))], [(TANK, 700, 500, math.pi)])
+    text = told(world)
+    line = next(line for line in text.splitlines() if line.startswith("No turret: "))
+    assert "a1, a2 (gun points at most 12 degrees to each side, no machine gun), a4 (gun points at most 10 degrees" in line
+    assert "a3" not in line and "on its way only with \"attack\"" in line and "Cannot turn" not in line
+    world.machines["a2"].parts["track_l"] = "out"
+    assert "Cannot turn any more: a2." in told(world)
+    for uid in ("a1", "a2"):
+        world.machines[uid].status = DESTROYED
+    assert "No turret: a4 (gun" in told(world) and "Cannot turn" not in told(world)
+
+
+def test_a_side_without_them_is_told_nothing_of_it(monkeypatch):
+    """Not a word differs from what it was told before there was such a line: not when the enemy has them, nor when its own are gone."""
+    def field_of(ours, theirs):
+        world = make_mixed(*([(d, x, 420 + 40 * i, way) for i, d in enumerate((*group, MEN))] for group, x, way in ((ours, 400, 0), (theirs, 600, math.pi))))
+        run(world, 1)
+        return world
+    world, lost = field_of([TANK, GUN], [DESTROYER, ASSAULT, TANK]), field_of([TANK, DESTROYER], [ASSAULT])
+    lost.machines["a2"].status = DESTROYED
+    assert "tank destroyer, in sight" in told(world) and "assault gun, in sight" in told(lost)
+    theirs, texts = told(world, "b"), [told(world), told(lost)]
+    monkeypatch.setattr(briefing, "_turretless", lambda view, machines: [])
+    assert [told(world), told(lost)] == texts and not any("No turret" in text for text in texts)
+    assert told(world, "b") != theirs
+
+
 # -- aiming --------------------------------------------------------------------------
 
 @pytest.mark.parametrize("design", BOTH, ids=lambda d: d["name"])

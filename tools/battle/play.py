@@ -1,7 +1,7 @@
 """Many battles of AI commanders against scripted ones, one after the other.
 
     python tools/battle/play.py OUT_DIR --models qwen3.5:9b,gemma4:e4b --foes hunter,ambusher,steady
-        --seeds 2001-2004 [--no-cars] [--no-infantry]
+        --seeds 2001-2004 [--no-cars] [--no-infantry] [--casemates]
 
 Every model meets every scripted commander on every seed, once from each side.
 ``--no-cars`` takes the hulls on wheels and their tyres out of the parts on offer
@@ -12,8 +12,13 @@ what is not on offer, and ``combined`` with ``--no-infantry``, for three tanks a
 it has without. The other four then bring their machines alone (824 to 871 of 1000
 points), a weaker enemy than with infantry. Local models only, so nothing is spent.
 
+``--casemates`` gives the model a force instead of asking for one, two medium tanks, two tank
+destroyers and an assault gun (974 points), so that it has guns without a turret to command. Only
+the orders are the model's then: its build counts as one call that took no time.
+
 A run's name is MODEL-KIND-FOE-SIDE-SEED, where KIND is ``cars`` or ``tanks`` without
-infantry and ``cars-foot`` or ``tanks-foot`` with it, so one folder can hold both.
+infantry and ``cars-foot`` or ``tanks-foot`` with it, so one folder can hold both. ``-set`` is
+added to it with ``--casemates``.
 
 Battles that are there already are not played again, and one that was
 interrupted is taken up, so a batch can be stopped and started. A battle in which
@@ -25,6 +30,7 @@ stops there. The numbers:
 from __future__ import annotations
 
 import argparse
+import copy
 import shutil
 import sys
 import tempfile
@@ -37,10 +43,16 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from frontlines.battle import parts, runner  # noqa: E402
+from frontlines.battle.commanders import DESIGNS, _plates, _tank  # noqa: E402
 from frontlines.cli import parse_leader_spec  # noqa: E402
 from frontlines.storage import atomic_write_json, read_json  # noqa: E402
 
 SERVER = "http://127.0.0.1:11434"
+_FORCE = {"Tank": (DESIGNS["hunter"][0], 2),
+          "Destroyer": (_tank("Destroyer", "tank_destroyer", "e200", "standard", "open_casemate", "75l", _plates((25, 12, 10), (25, 12, 10))), 2),
+          "Assault": (_tank("Assault", "assault_gun", "e300", "standard", "closed_casemate", "105s", _plates((80, 30, 20), (80, 30, 20))), 1)}
+CASEMATES = {"plan": "A force it was given.", "designs": [{**design, "name": name} for name, (design, _) in _FORCE.items()],
+             "force": [{"design": name, "count": count, "at": "start"} for name, (_, count) in _FORCE.items()]}
 
 
 def without_cars(raw: dict) -> dict:
@@ -64,9 +76,20 @@ def seeds_of(text: str) -> list[int]:
     return list(range(int(first), int(last or first) + 1))
 
 
-def play(out: Path, run_id: str, seed: int, specs: dict) -> dict:
+def with_force(commander, raw: dict) -> None:
+    """The commander brings this force and is not asked for one."""
+    def build(catalog, arena, side) -> dict:
+        commander.skip(None, build=True)
+        commander.log.update(calls=1, attempts=[{"raw": copy.deepcopy(raw), "missed": None, "rejections": []}])
+        return copy.deepcopy(raw)
+    commander.build = build
+
+
+def play(out: Path, run_id: str, seed: int, specs: dict, force: dict | None = None) -> dict:
     run = out / run_id
     commanders = runner.make_commanders(specs)
+    if force is not None:
+        with_force(next(commanders[side] for side in specs if specs[side]["kind"] != "scripted"), force)
     if not (run / "run.json").exists():
         if (run / "rounds").is_dir():               # killed while a model was building
             (run / "rounds").rmdir()
@@ -90,6 +113,7 @@ def main() -> None:
     parser.add_argument("--seeds", required=True, help="one seed, or FIRST-LAST")
     parser.add_argument("--no-cars", action="store_true")
     parser.add_argument("--no-infantry", action="store_true")
+    parser.add_argument("--casemates", action="store_true")
     args = parser.parse_args()
     if args.no_cars and "raider" in args.foes.split(","):
         sys.exit("the raider brings cars, so it cannot play with --no-cars")
@@ -109,7 +133,7 @@ def main() -> None:
             short = Path(folder) / "battle.json"
             atomic_write_json(short, raw)
             parts.DATA = short
-        kind = kind_of(args.no_cars, args.no_infantry)
+        kind = kind_of(args.no_cars, args.no_infantry) + ("-set" if args.casemates else "")
         for model in args.models.split(","):        # one model at a time: they do not fit in memory together
             for seed in seeds_of(args.seeds):
                 for foe in args.foes.split(","):
@@ -119,7 +143,7 @@ def main() -> None:
                         specs = {side: parse_leader_spec(f"ollama:{model}"),
                                  "b" if side == "a" else "a": parse_leader_spec(f"scripted:{foe}")}
                         begun = time.monotonic()
-                        manifest = play(args.out, run_id, seed, specs)
+                        manifest = play(args.out, run_id, seed, specs, CASEMATES if args.casemates else None)
                         why = failure(args.out / run_id, side)
                         if why:
                             shutil.rmtree(args.out / run_id)
