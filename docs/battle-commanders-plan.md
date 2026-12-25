@@ -279,3 +279,105 @@ these two, or where `hunter` leads a random force, are byte-identical.
 
 For whoever goes on: AI commanders that play `ambusher` or `hunter` now meet other enemies, so earlier numbers against those two are not to be compared with new ones. The build text's sentence on the destroyers
 ("won 4 in 10 with either") is about the older force and still true of it.
+
+## 8. Field works for the scripted commanders (2026-12-25)
+
+Trenches, bunkers and sandbags lie on every new battlefield ([battle-works-contracts.md](battle-works-contracts.md)), and no commander knows of them: squads are in one by chance, in 7% of their rounds in the tests of field works and in 10.9% in the 300 battles of `old` below.
+
+### Fixed before anything was measured
+
+- **What changes:** only orders and starting places, no force. A commander knows where the works lie, as the map shows them, and who holds one from what its side has seen.
+- **Arms:** `old` is all five as today, `new` all five changed, on the same battlefields with works, all 20 pairs of two different commanders. For tuning also one changed commander against the other four as today.
+- **Seeds:** tuning on 56001 to 56015: 300 battles of `old`, and 120 for each changed commander. The final test on 57001 to 57015, once: 300 of `old` and 300 of `new`, 120 for each commander.
+- **At most two rounds of tuning.**
+- **It passes** if in the final test
+  1. squads are in works in at least 15% of all their rounds, and what they do there is sensible to look at;
+  2. no commander wins more than 65%, unless its margin reaches below that and `old` has it as high;
+  3. none wins less than today by more than the margin of the difference, battle by battle;
+  4. draws stay within 3 in 100, battles ended by time within 8 in 100, and the mean battle grows by no more than 30 s.
+- Hoped for, not asked: more wins for `hunter` and `steady`.
+
+| Round 1 | What its squads do with works |
+|---|---|
+| `hunter` | Beats the ground as before; once the tanks come, one squad holds a work of the hill. Whoever stops the enemy's clock does it from a work |
+| `ambusher` | Starts squads by works near its destroyers where there are any (one in ten), or sends them there; a pit counts as a place for a destroyer |
+| `steady` | AT rifles hold a work of the hill that looks at the enemy, instead of lying beside the hill |
+| `raider` | Rockets also consider works by the hill when they choose their ambush; so do those of `ambusher`, `steady` and `combined` |
+| `combined` | The same, and one squad with rifles holds a work once the hill is taken |
+| All | Rifles leave men in a trench to the tanks and go round to the door of a bunker; tanks go for men in works up to 150 m from the hill |
+
+### Round 1: each changed commander alone against the other four as today
+
+120 battles each on 56001 to 56015. "Battle by battle" is the difference on the same battlefield, side and opponent.
+
+| | Today | Changed | Battle by battle | Its squads in works |
+|---|---|---|---|---|
+| `hunter` | 45% | 45% | 0 ± 12 | 9 → 29% |
+| `ambusher` | 51% | 59% | +8 ± 12 | 7 → 17% |
+| `steady` | 42% | 53% | +11 ± 11 | 11 → 23% |
+| `raider` | 52% | 55% | +2 ± 11 | 12 → 28% |
+| `combined` | 59% | 73% | +14 ± 10 | 16 → 26% |
+
+`combined` is too strong, and 12 of the 120 battles of `ambusher` ended by time.
+
+| Round 2, the last | What changes |
+|---|---|
+| `hunter` | One squad goes into a work of the hill from the beginning, not only once the tanks come |
+| `ambusher` | Guards who come out late, and know of nobody to go for, hold the hill from a work |
+| `combined` | No squad stays on the hill once it is taken; one goes there only while the enemy's clock runs, as before |
+| `steady`, `raider` | Nothing |
+
+Played on the same seeds: 300 battles with all five changed, and `hunter` and `combined` alone, 120 each.
+
+### Round 2, and the choice for the final test
+
+| | Today | Alone against today's four | All five changed | Battle by battle, all five |
+|---|---|---|---|---|
+| `hunter` | 45% | 44% | 25% | -20 ± 12 |
+| `ambusher` | 51% | (round 1: 59%) | 57% | +5 ± 12 |
+| `steady` | 42% | (round 1: 53%) | 48% | +5 ± 12 |
+| `raider` | 52% | (round 1: 55%) | 54% | +2 ± 13 |
+| `combined` | 59% | 74% | 67% | +8 ± 11 |
+
+With all five changed, squads were in works in 21.5% of their rounds (10.9% today), 14 of 300 battles ended by time (15), 2 were draws (3), and the mean battle took 264 s (278 s). But this version fails the rule: `hunter` falls by more than the margin, and `combined` wins more than 65%, which it does not today.
+
+Both rounds of tuning are used, so nothing new was tried. What was left was to choose among orders already measured:
+
+- **`hunter` keeps today's orders.** Against the changed commanders it wins about 38% with them and 25% with the new ones (30 battles for each opponent; `combined` as in round 2).
+- **`combined` keeps today's orders.** It is the strongest already, and its own way puts it in works in 16% of its rounds.
+- **`ambusher`, `steady` and `raider` keep the changes** of round 2.
+
+This choice was made after looking at the tuning battles, and this mix was never played as a whole; the final test on fresh seeds judges it, by the rule above. What it gives up: rifles of `hunter` and `combined` still run at men in a trench or bunker, and `hunter` gets nothing that suits it.
+
+### What the review found, mended before the final test
+
+A review of the code found faults, not matters of tuning; no number was changed. In 60 battles on seeds 58001 to 58010:
+
+- **Two squads were sent into one work** in 39 rounds, all of `steady`: rockets and AT rifles kept each other out. Now in none.
+- **Squads were sent into works where the enemy was known to be**: rockets into trenches, and anybody behind sandbags. Now a squad only stays in one that it already holds.
+- **A squad walked to and fro** between a work that it could not use and a place 100 m off. Now it stays where it is.
+- **Guards were sent to a work by another gun**, up to 287 m away. Now only to one by the gun nearest to them.
+- In rarer cases nobody looked for whoever stopped the clock, and men ran at the slit of a bunker when they had last seen its garrison more than 75 s ago.
+
+Most of the new behaviour had no test. Now it has: each of 17 pieces, taken out alone, makes a test fail.
+
+### The final test: it fails one of the four conditions
+
+300 battles of `old` and 300 of `new` on 57001 to 57015, played once, after the faults above were mended.
+
+| | Today | Changed | Battle by battle | Its squads in works |
+|---|---|---|---|---|
+| `hunter` (orders as today) | 33 ± 8% | 37 ± 9% | +4 ± 9 | 9 → 7% |
+| `ambusher` | 51 ± 9% | 57 ± 9% | +6 ± 12 | 7 → 17% |
+| `steady` | 50 ± 9% | 46 ± 9% | -5 ± 12 | 13 → 31% |
+| `raider` | 49 ± 9% | 57 ± 9% | +8 ± 12 | 9 → 29% |
+| `combined` (orders as today) | 66 ± 8% | 53 ± 9% | **-13 ± 9** | 19 → 14% |
+
+1. **Passes:** squads are in works in 18.3% of their rounds (11.3% today; 15% asked). In the four battles traced or watched it was sensible: rockets hold the trench of the hill and stop tanks from there.
+2. **Passes:** nobody wins more than 57%.
+3. **Fails:** `combined` wins less than today by more than the margin. Its own orders are the same; `ambusher`, `raider` and `steady` do better against it.
+4. **Passes:** 3 draws (7), 16 battles ended by time (16), mean 275 s (283 s).
+
+The rule had no exception for a commander that is too strong today, so this stays a failure. One may still want the change: the five now lie between 37 and 57%, where they lay between 33 and 66%. It was not tuned further. The coordinator, to whom the owner has left such choices, merged it for that reason on 2026-12-25.
+
+What was hoped for did not come. `hunter` stays the weakest and has nothing new, and the gain of `steady` in round 1 (+11 ± 11) did not show again. No single gain of the three is larger than its margin: works change what the battles look like, not clearly who wins.

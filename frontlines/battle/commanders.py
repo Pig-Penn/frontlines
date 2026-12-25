@@ -17,6 +17,11 @@ of its own (docs/battle-contracts.md section 8).
 In a battle with planes (section 14.1) ``hunter`` brings a ground attack plane for its light tank and ``raider`` a fighter for its
 car; ``ambusher`` and ``combined`` bring an anti-aircraft gun for one squad with rockets; ``steady`` stays as it is, and has none.
 
+``ambusher``, ``steady`` and ``raider`` know where the field works lie (section 13), as the map shows them, and who holds one only
+from what their side has seen: they put squads into works; rifles leave a trench with the enemy in it to the tanks while there are any, and
+come to a bunker from behind. ``hunter`` and ``combined`` fight as if there were none: knowing of them made the first weaker and the second,
+already the strongest, stronger still (docs/battle-commanders-plan.md, section 8).
+
 Where no squads are on offer they bring their machines alone, and the points for the men are not spent.
 A commander remembers nothing: its orders follow from the ``View`` alone, so a
 battle taken up from any round goes on the same.
@@ -24,10 +29,13 @@ battle taken up from any round goes on the same.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from .damage import can_move, can_shoot
-from .maths import length2
+from .maths import length2, sin_cos
 from .model import FIGHTING, Arena, Machine, Squad, View, World
 from .sight import clear_line
+from .works import SHELTERS, beside, lie, places as stands, start
 
 STYLES = ("hunter", "ambusher", "steady", "raider", "combined")
 FRESH_S = 75.0              # an enemy seen this lately is worth going after
@@ -88,7 +96,15 @@ AIR = {                     # with planes: the design that is left out, and what
     "combined": (ROCKETS, {"name": "Flak truck", "hull": "flak_truck", "engine": "e100", "tracks": "tyres", **_FLAK}),
 }
 
+DIGGERS = ("ambusher", "steady", "raider")     # those that know of field works
 FIXED = ("mount", "flak_gun")       # hulls that never move and have their men in the open
+
+
+def _field(catalog: dict, arena: Arena) -> World:
+    """The battlefield as the map shows it: nobody on it, and its works whole."""
+    world = World(0, catalog, arena, {}, {})
+    start(world)
+    return world
 
 
 class ScriptedCommander:
@@ -101,6 +117,7 @@ class ScriptedCommander:
         self.air = True         # whether it brings planes or an anti-aircraft gun where there are any
 
     def build(self, catalog: dict, arena: Arena, side: str) -> dict:
+        arena = self._map(arena)
         ahead, low = 1 if side == "a" else -1, _low_side(arena)
         x = arena.zones[side][1] - 100 if side == "a" else arena.zones[side][0] + 100
         y, guns = arena.hill["y"], []
@@ -131,7 +148,12 @@ class ScriptedCommander:
         return {"designs": designs, "plan": plan,
                 "force": [{"design": name, "at": [round(at[0], 1), round(at[1], 1)]} for name, at in force]}
 
+    def _map(self, arena: Arena) -> Arena:
+        """The battlefield as this commander reads it: with its works only if it knows what to do with them."""
+        return arena if self.name in DIGGERS or not arena.works else replace(arena, works=[])
+
     def command(self, view: View) -> dict:
+        view = replace(view, arena=self._map(view.arena))
         staff = _Staff(view, lurks=self.name == "ambusher")
         if self.name == "combined":
             orders = _combined(staff, self.waits, self.ambush)
@@ -177,7 +199,7 @@ def _men_of(name: str, catalog: dict, arena: Arena, side: str, x: float, y: floa
 def _guard_spots(catalog: dict, arena: Arena, side: str, guns: list, count: int) -> list[list[float]]:
     """Where squads lie to keep others from the guns: a little ahead of them and to their sides, in a
     wood or where the hill does not look."""
-    field, hill, ahead = World(0, catalog, arena, {}, {}), arena.hill, 1 if side == "a" else -1
+    field, hill, ahead = _field(catalog, arena), arena.hill, 1 if side == "a" else -1
     top = [hill["x"], hill["y"], arena.height(hill["x"], hill["y"]) + 2.5]
     found = []
     for gx, gy in guns:
@@ -189,6 +211,10 @@ def _guard_spots(catalog: dict, arena: Arena, side: str, guns: list, count: int)
                     continue
                 hidden = not clear_line(field, top, [x, y, arena.height(x, y) + 0.7])
                 found.append((0.5 * abs(near - 45) - 60 * arena.in_wood(x, y) - 40 * hidden - 0.2 * (x - gx) * ahead, x, y))
+    for work, x, y in _beside_works(field, side, [hill["x"], hill["y"]]):
+        near = min(length2(work["x"] - a, work["y"] - b) for a, b in guns)
+        if near < GUARDED:                                  # better than a wood that the hill does not look into
+            found.append((0.2 * near - 130, x, y))
     found.sort()
     spots: list[list[float]] = []
     for apart in (70, 40, 20, 0):
@@ -214,7 +240,7 @@ def _low_side(arena: Arena) -> int:
 def _gun_spots(catalog: dict, arena: Arena, side: str, count: int) -> list[list[float]]:
     """Places in the side's zone from where a gun sees the hill and is hard to see:
     at the edge of a wood if there is one, 40 m or more apart."""
-    field = World(0, catalog, arena, {}, {})
+    field = _field(catalog, arena)
     low, high = arena.zones[side]
     hill = arena.hill
     found = []
@@ -233,6 +259,12 @@ def _gun_spots(catalog: dict, arena: Arena, side: str, count: int) -> list[list[
                 views += clear_line(field, eye, [a, b, arena.height(a, b) + 1.5])
             if views >= 3:
                 found.append((far - 25 * views - (180 if arena.in_wood(x, y) else 0), x, y))
+    for work in arena.works if field.works else ():         # behind the sandbags of a gun pit
+        x, y = work["x"] - BEHIND * (1 if side == "a" else -1), work["y"]
+        far = length2(x - hill["x"], y - hill["y"])
+        if work.get("pit") and low <= x <= high and far < 430 and clear_line(
+                field, [x, y, arena.height(x, y) + 1.6], [hill["x"], hill["y"], arena.height(hill["x"], hill["y"]) + 1.5]):
+            found.append((far - 125 - 80, x, y))
     found.sort()
     spots: list[list[float]] = []
     for _, x, y in found:
@@ -247,7 +279,7 @@ def _gun_spots(catalog: dict, arena: Arena, side: str, count: int) -> list[list[
 def _start_spots(catalog: dict, arena: Arena, side: str, count: int) -> list[list[float]]:
     """Where squads wait for the battle to begin: well ahead of the zone, two on each side
     of the hill, in a wood or in a hollow that the hill does not look into."""
-    field, hill, ahead = World(0, catalog, arena, {}, {}), arena.hill, 1 if side == "a" else -1
+    field, hill, ahead = _field(catalog, arena), arena.hill, 1 if side == "a" else -1
     edge, reach = arena.zones[side][1 if side == "a" else 0], catalog["squads"]["ahead"]
     top = [hill["x"], hill["y"], arena.height(hill["x"], hill["y"]) + 2.5]
     found = []
@@ -266,6 +298,87 @@ def _start_spots(catalog: dict, arena: Arena, side: str, count: int) -> list[lis
                     and len([b for _, b in spots if (b > hill["y"]) == (y > hill["y"])]) < most:
                 spots.append([x, y])
     return spots
+
+
+# -- field works (section 13) -----------------------------------------------------------
+
+GUARDED = 110.0             # metres from a gun or destroyer at which a squad in a work still guards it
+BEHIND = 8.0                # and behind the place for the gun in a pit at which a destroyer stands
+TAKES = {"bunker": 0.0, "trench": 10.0, "wall": 25.0}       # metres that a squad rather walks than take the worse one
+
+
+def _looks(work: dict, face: list) -> bool:
+    """Whether a work is of use against somebody at ``face``: the slit of a bunker looks one way (60 degrees to either
+    side), the others serve on both."""
+    if work["kind"] != "bunker":
+        return True
+    s, c = sin_cos(work["heading"])
+    dx, dy = face[0] - work["x"], face[1] - work["y"]
+    return dx * c + dy * s > 0.5 * length2(dx, dy)
+
+
+def _beside_works(field: World, side: str, face: list) -> list[tuple]:
+    """The works in reach of the start line that look to ``face``, each with a place close behind it: squads start there and
+    go in as the battle begins."""
+    out, arena = [], field.arena
+    ahead, reach = 1 if side == "a" else -1, field.catalog["squads"]["ahead"] if "squads" in field.catalog else 0.0
+    for work in arena.works if field.works else ():
+        x = work["x"] - (work["size"][0] / 2 + 5.0) * ahead
+        deep = x if side == "a" else arena.size - x
+        if work["kind"] in SHELTERS and not work.get("pit") and deep < arena.zones["a"][1] + reach - 5 and _looks(work, face):
+            out.append((work, x, work["y"]))
+    return out
+
+
+def _dig_in(staff: _Staff, s: Squad, around: list, reach: float, face: list) -> dict | None:
+    """The order that sends a squad into the best free work within ``reach`` of a place that is of use against somebody at
+    ``face``; None if there is none. Nobody goes where an enemy is known to be, nor at once back to one that he found
+    to be no use: it is broken, or the enemy has come from elsewhere."""
+    best = None
+    if not staff.field.works:
+        return None
+    for work in staff.view.arena.works:
+        spot, wid = [work["x"], work["y"]], work["id"]
+        if work["kind"] not in SHELTERS or work.get("pit") or wid in staff.given \
+                or length2(spot[0] - around[0], spot[1] - around[1]) > reach \
+                or not _looks(work, _nearest_to(staff, spot) or face):
+            continue
+        there, sent = s.mind.get("post", {}).get("work") == wid, s.order.get("to") == spot
+        if wid in staff.taken or any(o is not s and o.status == FIGHTING and o.mind.get("post", {}).get("work") == wid for o in staff.view.squads) \
+                or sent and "done" in s.mind and not there:
+            continue
+        cost = length2(s.at()[0] - spot[0], s.at()[1] - spot[1]) + TAKES[work["kind"]] - 40 * (there or sent)
+        if best is None or cost < best[0]:
+            best = (cost, wid, spot)
+    if best is None:
+        return None
+    staff.given.add(best[1])
+    return {"units": [s.id], "action": "cover", "to": best[2], "face": face}
+
+
+def _nearest_to(staff: _Staff, spot: list) -> list | None:
+    """Where the nearest enemy lately seen near a place is: whoever goes there has him to deal with."""
+    close = sorted((length2(e["pos"][0] - spot[0], e["pos"][1] - spot[1]), uid, e["pos"]) for uid, e in (*staff.foes.items(), *staff.men.items()))
+    return close[0][2] if close and close[0][0] < 200 else None
+
+
+def _garrison(staff: _Staff, s: Squad) -> dict | None:
+    """Into a bunker, a trench or behind sandbags on the hill, looking at the enemy."""
+    return _dig_in(staff, s, [staff.hill["x"], staff.hill["y"]], staff.hill["r"] - 5, staff.at_hill(300))
+
+
+def _go_for(staff: _Staff, s: Squad, uid: str) -> dict:
+    """A squad attacks: those in a bunker from behind, where its door is: from before it first to its side."""
+    work = staff.work_of(staff.view.known[uid])             # however long ago that was: he sits there until seen elsewhere
+    if work is not None and work["kind"] == "bunker":
+        part = lie(staff.field).works[work["id"]][0]
+        ahead, left = part.local(*s.at())
+        if -ahead < staff.view.catalog["works"]["bunker"]["door_cos"] * length2(ahead, left):
+            x, y = part.at(0.0, 60.0 if left > 0 else -60.0) if ahead > 0.3 * abs(left) else part.at(-45.0, 0.0)
+            most = staff.view.arena.size - 20
+            return {"units": [s.id], "action": "move", "to": [round(min(max(v, 20.0), most), 1) for v in (x, y)],
+                    "face": [work["x"], work["y"]]}
+    return {"units": [s.id], "action": "attack", "target": uid}
 
 
 # -- orders ----------------------------------------------------------------------------
@@ -297,15 +410,47 @@ class _Staff:
                      if e["status"] == FIGHTING and (e["seen"] or view.t - e["t"] < FRESH_S)}
         self.ahead = 1 if view.side == "a" else -1
         self.hill = view.arena.hill
+        self.field = _field(view.catalog, view.arena)
+        self.given: set[str] = set()        # works that somebody has been sent to
+        self.dug = self._dug()
+        self.taken = self._taken()
         men = {uid: e for uid, e in self.foes.items() if e["hull"] == "squad"}
         self.foes = {uid: e for uid, e in self.foes.items() if uid not in men}
         self.men = men
         self.armour = list(self.tanks)      # those that ``against`` sends at squads too: they are not lost
         self.sweep = self.against(men) if men or "stopped" in view.hill else []
 
+    def _dug(self) -> dict[str, dict]:
+        """The enemy squads that were lately seen in a trench or bunker, and in which."""
+        out = {}
+        for uid, e in self.foes.items() if self.field.works else ():
+            work = self.work_of(e) if e["hull"] == "squad" else None
+            if work is not None:
+                out[uid] = work
+        return out
+
+    def work_of(self, e: dict) -> dict | None:
+        """The trench or bunker in which somebody known was seen."""
+        for work in self.view.arena.works if self.field.works else ():
+            if work["kind"] in ("trench", "bunker") and any(
+                    part.holds(e["pos"][0], e["pos"][1], 1.0) for part in lie(self.field).works[work["id"]]):
+                return work
+        return None
+
+    def _taken(self) -> set[str]:
+        """The works, sandbags too, at which an enemy squad was lately seen, but for those that a squad of theirs is in."""
+        own = {s.mind.get("post", {}).get("work") for s in self.view.squads if s.status == FIGHTING}
+        at = [e["pos"] for e in self.foes.values() if e["hull"] == "squad"]
+        return {work["id"] for work in self.view.arena.works if self.field.works and work["kind"] in SHELTERS and work["id"] not in own
+                and any(part.away(x, y) < 4.0 for part in lie(self.field).works[work["id"]] for x, y, *_ in at)}
+
+    def in_reach(self, men: dict) -> dict:
+        """Those that rifles can do something about: not men in a trench."""
+        return {uid: e for uid, e in men.items() if uid not in self.dug or self.dug[uid]["kind"] != "trench"}
+
     def against(self, men: dict) -> list[dict]:
         """Orders for the tanks that deal with infantry. Machines come first: while some
-        are known at most half of the tanks do, and only for squads on the hill or near
+        are known at most half of the tanks do, and only for squads on the hill, in a work beside it or near
         one of the guns; the others are not worth the way. If somebody unseen stops the
         clock, one tank looks for him. These tanks are then no longer in ``tanks``."""
         guns = [m.pos for m in self.view.machines if m.status == FIGHTING and self.view.specs[m.spec[2:]].fixed]
@@ -316,7 +461,8 @@ class _Staff:
 
         def far(uid: str, at) -> float:
             return length2(men[uid]["pos"][0] - at[0], men[uid]["pos"][1] - at[1])
-        urgent = sorted((far(uid, (self.hill["x"], self.hill["y"])) > self.hill["r"] + 10, uid) for uid in men)
+        urgent = sorted((far(uid, (self.hill["x"], self.hill["y"])) > (BESIDE if uid in self.dug else self.hill["r"] + 10), uid)
+                        for uid in men)
         for away, uid in urgent:
             free = [m for m in self.tanks if not self.foes and far(uid, m.pos) < 250] if away and not any(
                 far(uid, at) < 220 for at in guns) else self.tanks
@@ -325,7 +471,7 @@ class _Staff:
                 self.tanks = [other for other in self.tanks if other is not m]
                 orders.append({"units": [m.id], "action": "attack", "target": uid})
         if "stopped" in self.view.hill and self.view.hill["side"] == self.view.side and self.tanks \
-                and (not urgent or urgent[0][0]):           # nobody known is on the hill
+                and all(far(uid, (self.hill["x"], self.hill["y"])) > self.hill["r"] + 10 for uid in men):    # nobody known is on the hill
             m = min(self.tanks, key=lambda m: (not self.near_hill(m, self.hill["r"]), m.id))
             self.tanks = [other for other in self.tanks if other is not m]
             around = ((40, 0), (0, 40), (-40, 0), (0, -40))[_beat(self.view) % 4]
@@ -468,6 +614,7 @@ def _loneliest(tanks: list[Machine], foes: dict) -> str:
 LATEST = 3                  # half minutes after which the tanks come, whatever the squads have done
 PATIENCE = 9                # and after which they no longer wait behind the crest
 ASTRAY = 220.0              # metres from the hill at which an enemy behind it is no business of the tanks
+BESIDE = 150.0              # and up to which men in a trench or bunker are their business
 STALK = 170.0               # and from a rocket squad at which it goes for a machine that stands
 
 
@@ -522,7 +669,7 @@ def _behind_the_crest(staff: _Staff, guns: dict, tanks: list[Machine] | None = N
     more than places where one may stand."""
     view, arena, hill = staff.view, staff.view.arena, staff.hill
     tanks = staff.tanks if tanks is None else tanks
-    field = World(0, view.catalog, arena, {}, {})
+    field = _field(view.catalog, arena)
     eyes = [(1.0, [e["pos"][0], e["pos"][1], e["pos"][2] + 1.0]) for e in guns.values()]
     eyes += [(0.3 / (1 + len(guns)), [x, y, arena.height(x, y) + 1.2]) for x, y in _likely(view)]
     found = []
@@ -531,6 +678,8 @@ def _behind_the_crest(staff: _Staff, guns: dict, tanks: list[Machine] | None = N
             if length2(16 * i, 16 * j) > hill["r"] - 10:
                 continue
             x, y = staff.at_hill(16 * i, 16 * j)
+            if field.works and any(part.kind not in ("wall", "wire") and part.away(x, y) < 4.5 for part in beside(field, x, y)):
+                continue
             cost, z = 0.002 * length2(16 * i + 25, 16 * j), arena.height(x, y)
             for much, eye in eyes:                          # its turret shows, or its hull too
                 cost += much * (0.6 * clear_line(field, eye, [x, y, z + 2.3]) + 0.4 * clear_line(field, eye, [x, y, z + 1.0]))
@@ -600,7 +749,7 @@ def _likely(view: View) -> list[list[float]]:
     """Where an enemy would put guns against the hill, from south to north: the edges of
     woods in his zone that look at it, and else ground at the front of the zone that does."""
     arena, hill = view.arena, view.arena.hill
-    field, (low, high) = World(0, view.catalog, arena, {}, {}), arena.zones["b" if view.side == "a" else "a"]
+    field, (low, high) = _field(view.catalog, arena), arena.zones["b" if view.side == "a" else "a"]
     top, spots = [hill["x"], hill["y"], arena.height(hill["x"], hill["y"]) + 1.5], []
     front = low + 25 if view.side == "a" else high - 25
     found = []
@@ -608,6 +757,7 @@ def _likely(view: View) -> list[list[float]]:
         dx, dy = hill["x"] - w["x"], hill["y"] - w["y"]
         edge = (w["r"] - 6) / max(length2(dx, dy), 1.0)
         found.append((w["x"] + dx * edge, w["y"] + dy * edge))
+    found += [(work["x"], work["y"]) for work in arena.works if work.get("pit")]
     for x, y in found + [(front, hill["y"] + dy) for dy in (-60, 60, -180, 180, -300, 300)]:
         if low <= x <= high and length2(x - hill["x"], y - hill["y"]) < 450 \
                 and all(length2(x - a, y - b) > 60 for a, b in spots) \
@@ -624,7 +774,9 @@ def _rockets(staff: _Staff, squads: list[Squad], guns: dict, alone: bool) -> lis
     a while if they have not got at it. Those without rockets still stop the enemy's clock."""
     if not squads:
         return []
-    view, orders, left = staff.view, [], _ambushes(staff.view)
+    view, orders = staff.view, []
+    shut = staff.taken | staff.given | {o.mind.get("post", {}).get("work") for o in view.squads if o.status == FIGHTING and all(o is not s for s in squads)}
+    left = _ambushes(view, shut=shut)
     late = alone or _beat(view) > 5
     for s in sorted(squads, key=lambda s: s.id):
         x, y = s.at()
@@ -640,22 +792,27 @@ def _rockets(staff: _Staff, squads: list[Squad], guns: dict, alone: bool) -> lis
                 car = "axles" in view.catalog["hulls"][e["hull"]]       # gone before they are there
                 prey.append((far + 200 * car - 60 * (s.order.get("target") == uid), uid))
         if s.rockets == 0 and "flash" in s.mind:            # it has fired them; one that never had any goes on
-            order = {"units": [s.id], "action": "cover", "to": staff.at_hill(-20, 30 * side)}
+            order = _garrison(staff, s) or {"units": [s.id], "action": "cover", "to": staff.at_hill(-20, 30 * side)}
         elif prey:
             turn = _beat(view) // 3 % min(3, len(prey)) if late else 0
             order = {"units": [s.id], "action": "attack", "target": sorted(prey)[turn][1]}
         elif late and not guns:
             order = {"units": [s.id], "action": "attack", "to": staff.at_hill(40, 40 * side)}
+        staff.given.update(work["id"] for work in view.arena.works if order.get("to") == [work["x"], work["y"]])
         orders.append(order)
     return orders
 
 
-def _ambushes(view: View, side: str | None = None) -> list[list[float]]:
+SNUG = {"bunker": 0.5, "trench": 1.0, "wall": 0.0}         # what a work is worth to them, as a wood is 1.5
+
+
+def _ambushes(view: View, side: str | None = None, shut: set | None = None) -> list[list[float]]:
     """The best place on each side of the hill to wait with rockets for tanks that come on to
     it: from where many spots that tanks drive over are in reach, best from the side, and that
-    few places further off look into. ``side``: where another side would have them."""
+    few places further off look into. ``side``: where another side would have them;
+    ``shut``: works that somebody else has."""
     arena, hill, ahead = view.arena, view.arena.hill, 1 if (side or view.side) == "a" else -1
-    field, best = World(0, view.catalog, arena, {}, {}), {}
+    field, best = _field(view.catalog, arena), {}
     good = view.catalog["small_arms"]["rocket"]["far"] + 10
 
     def at(forward: float, left: float, up: float) -> list[float]:
@@ -679,7 +836,24 @@ def _ambushes(view: View, side: str | None = None) -> list[list[float]]:
                 worth -= clear_line(field, eye, [x, y, z - 0.4])
             if (j > 0) not in best or worth > best[j > 0][0]:
                 best[j > 0] = (worth, x, y)
-    return [[round(x, 1), round(y, 1)] for _, x, y in (best[side] for side in sorted(best))]
+    beyond = [hill["x"] + 300 * ahead, hill["y"]]
+    for work in arena.works if field.works else ():
+        x, y = work["x"], work["y"]
+        if work["kind"] not in SHELTERS or work.get("pit") or not 20 < length2(x - hill["x"], y - hill["y"]) < 140 \
+                or not _looks(work, beyond) or work["id"] in (shut or ()):
+            continue
+        worth, left = SNUG[work["kind"]], (y - hill["y"]) * ahead > 0
+        men = stands(field, work, 3, beyond)
+        for mark in marks:
+            far = length2(mark[0] - x, mark[1] - y)
+            if far < good:
+                seen = len([1 for a, b in men if clear_line(field, [a, b, arena.height(a, b) + 1.0], mark)]) / 3
+                ahead_of_it = (mark[0] - x) * ahead / max(far, 1.0) > 0.6
+                worth += seen * (0.3 if ahead_of_it else 1.0) * (1.0 if far > 45 else 0.6)
+        if left not in best or worth > best[left][0]:
+            best[left] = (worth, x, y)
+    fine = 2 if field.works else 1                          # a work is named by its very middle
+    return [[round(x, fine), round(y, fine)] for _, x, y in (best[side] for side in sorted(best))]
 
 
 # -- the four older commanders ----------------------------------------------------------
@@ -710,7 +884,8 @@ def _stopper(staff: _Staff, squads: list[Squad]) -> tuple[list[Squad], list[dict
     if staff.view.hill["side"] in (None, staff.view.side) or not squads:
         return squads, []
     one = min(squads, key=lambda s: (length2(s.at()[0] - hill["x"], s.at()[1] - hill["y"]), s.id))
-    return [s for s in squads if s is not one], [{"units": [one.id], "action": "cover", "to": staff.at_hill(-20, 0)}]
+    return [s for s in squads if s is not one], [
+        _garrison(staff, one) or {"units": [one.id], "action": "cover", "to": staff.at_hill(-20, 0)}]
 
 
 def _last_men(staff: _Staff) -> list[dict] | None:
@@ -742,7 +917,7 @@ def _last_men(staff: _Staff) -> list[dict] | None:
     for i, s in enumerate(armed + others):
         prey = tanks if s in armed else rest
         if prey:
-            orders.append({"units": [s.id], "action": "attack", "target": _nearest_foe(s, prey)})
+            orders.append(_go_for(staff, s, _nearest_foe(s, prey)))
         else:                                               # nobody is known: the hill, then where he may have guns
             to = places[(_beat(view) // 2 + i) % len(places)] if _beat(view) % 6 > 1 else staff.at_hill(20, 40 * (i - 1))
             orders.append({"units": [s.id], "action": "attack", "to": to})
@@ -825,7 +1000,7 @@ def _hunter(staff: _Staff) -> list[dict]:
 
 def _steady(staff: _Staff) -> list[dict]:
     """The tanks take the hill, stay behind its crest and let them come. Rockets lie beside it, and AT
-    rifles look after the side where cars come round."""
+    rifles hold a work on it or look after the side where cars come round."""
     men = _rockets(staff, _with(staff, ROCKETS), _guns(staff), not staff.armour) + _at_rifles(staff, _with(staff, AT_RIFLES))
     waiting = _form_up(staff, [(-90, 30 * (i - 1)) for i in range(3)])
     if waiting is not None:
@@ -841,13 +1016,17 @@ def _steady(staff: _Staff) -> list[dict]:
 
 
 def _at_rifles(staff: _Staff, squads: list[Squad]) -> list[dict]:
-    """They lie beside the hill on the low side, whence they see who comes round, and go for cars near by."""
+    """They hold a work of the hill, or lie beside it on the low side, whence they see who comes round, and go for cars near by.
+    Who could not get into a work that he came to stays there: he does not walk to and fro."""
     orders, low = [], _low_side(staff.view.arena) * staff.ahead
     for i, s in enumerate(squads):
         x, y = s.at()
         cars = {uid: e for uid, e in staff.foes.items() if "axles" in staff.view.catalog["hulls"][e["hull"]]
                 and length2(e["pos"][0] - x, e["pos"][1] - y) < staff.view.catalog["small_arms"]["at_rifle"]["reach"]}
-        orders.append({"units": [s.id], "action": "attack", "target": _nearest_foe(s, cars)} if cars else
+        stays = None
+        if s.order.get("action") == "cover" and "done" in s.mind and staff.field.works:       # only sent to works, or told to stay
+            stays = {"units": [s.id], "action": "cover", "to": [round(x, 1), round(y, 1)], "face": staff.at_hill(300)}
+        orders.append({"units": [s.id], "action": "attack", "target": _nearest_foe(s, cars)} if cars else _garrison(staff, s) or stays or
                       {"units": [s.id], "action": "move", "to": staff.at_hill(-50, 100 * low * (1 - 2 * (i % 2))),
                        "face": staff.at_hill(150, 200 * low * (1 - 2 * (i % 2)))})
     return orders
@@ -867,20 +1046,31 @@ def _guards(staff: _Staff, squads: list[Squad]) -> list[dict]:
     """They lie by the guns or the destroyers and go for the men who come near those."""
     guns = _posts(staff.view)
     late = _beat(staff.view) >= PATIENCE                    # then they come out: nobody is coming any more
-    prey = {uid: e for uid, e in staff.men.items()
+    prey = {uid: e for uid, e in staff.in_reach(staff.men).items()
             if late or any(length2(e["pos"][0] - at[0], e["pos"][1] - at[1]) < 220 for at in guns)}
     orders = []
     for s in squads:
         x, y = s.at()
+        out = _garrison(staff, s) if late and not prey else None        # the hill decides it then
         if prey:
-            order = {"action": "attack", "target": _nearest_foe(s, prey)}
+            order = _go_for(staff, s, _nearest_foe(s, prey))
+        elif out is not None:
+            order = out
         elif guns and all(length2(x - at[0], y - at[1]) > 120 for at in guns):      # it has been elsewhere
             at = min(guns, key=lambda at: (length2(x - at[0], y - at[1]), at[1]))
             order = {"action": "move", "to": [round(at[0] + 40 * staff.ahead, 1), round(at[1] + 20, 1)], "face": "hill"}
         else:
-            order = {"action": "hold", "face": "hill"}
+            order = _post(staff, s, guns) or {"action": "hold", "face": "hill"}
         orders.append({"units": [s.id], **order})
     return orders
+
+
+def _post(staff: _Staff, s: Squad, guns: list) -> dict | None:
+    """A guard who lies in no work goes into one from which he still guards the gun nearest to him."""
+    if "work" in s.mind.get("post", {}) or not guns:
+        return None
+    at = min(guns, key=lambda at: (length2(s.at()[0] - at[0], s.at()[1] - at[1]), at[1]))
+    return _dig_in(staff, s, at, GUARDED, [staff.hill["x"], staff.hill["y"]])
 
 
 LAIRS = 8                   # places among which the destroyers move about
