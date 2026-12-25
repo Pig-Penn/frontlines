@@ -111,12 +111,14 @@ def count(run: Path, manifest: dict, side: str) -> dict:
     guns = {m.id for m in last.machines.values() if last.spec(m).turret.get("sky")}
     row = {"win": None if out["winner"] is None else out["winner"] == side, "end": out["type"], "t": out["t"], "outs": 0, "by_plane": 0, "worth": 0, "own": 0,
            "by_gun": 0, "drops": 0, "tracers": 0, "plane_lost": 0, "plane_hurt": 0, "plane_by": None, "gun_out": 0, "guns": len(guns)}
+    out_already: set[str] = set()
     for n in range(1, manifest["latest_turn"] + 1):
         for e in read_json(runner.round_path(run, n))["events"]:
             if e["type"] == "status" and e["unit"] in planes:
                 row["plane_lost"] += 1
                 row["plane_by"] = "gun" if e["by"] in guns else "small arms" if e["by"] else "ground"
-            elif e["type"] == "status":
+            elif e["type"] == "status" and e["unit"] not in out_already:        # an abandoned one may still burn out
+                out_already.add(e["unit"])
                 enemy = e["unit"][0] == foe
                 row["outs"] += enemy
                 row["gun_out"] += e["unit"] in guns

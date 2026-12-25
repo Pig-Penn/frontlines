@@ -236,7 +236,7 @@ def test_a_tank_is_knocked_out_by_strikes_now_and_then():
 def test_cannon_fire_real_shells_and_run_out():
     world, events = struck(FIGHTER, TANK)
     shots = of(events, "shot")
-    assert shots and all(s["arm"] == "cannon20" for s in shots) and world.planes["a2"].rounds == 140 - len(shots)
+    assert shots and all(s["arm"] == "cannon20" for s in shots) and world.planes["a2"].rounds == RULE["planes"]["fighter"]["rounds"] - len(shots)
 
 
 def test_nothing_is_dropped_on_what_nobody_sees_or_beside_his_own():
