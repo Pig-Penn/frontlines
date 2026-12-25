@@ -305,3 +305,26 @@ Trenches, bunkers and sandbags lie on every new battlefield ([battle-works-contr
 | `raider` | Rockets also consider works by the hill when they choose their ambush |
 | `combined` | The same, and one squad with rifles holds a work once the hill is taken |
 | All | Rifles leave men in a trench to the tanks and go round to the door of a bunker; tanks go for men in works up to 150 m from the hill |
+
+### Round 1: each changed commander alone against the other four as today
+
+120 battles each on 56001 to 56015. "Battle by battle" is the difference on the same battlefield, side and opponent.
+
+| | Today | Changed | Battle by battle | Its squads in works |
+|---|---|---|---|---|
+| `hunter` | 45% | 45% | 0 ± 12 | 9 → 29% |
+| `ambusher` | 51% | 59% | +8 ± 12 | 7 → 17% |
+| `steady` | 42% | 53% | +11 ± 11 | 11 → 23% |
+| `raider` | 52% | 55% | +2 ± 11 | 12 → 28% |
+| `combined` | 59% | 73% | +14 ± 10 | 16 → 26% |
+
+`combined` is too strong, and 12 of the 120 battles of `ambusher` ended by time.
+
+| Round 2, the last | What changes |
+|---|---|
+| `hunter` | One squad goes into a work of the hill from the beginning, not only once the tanks come |
+| `ambusher` | Guards who come out late, and know of nobody to go for, hold the hill from a work |
+| `combined` | No squad stays on the hill once it is taken; one goes there only while the enemy's clock runs, as before |
+| `steady`, `raider` | Nothing |
+
+Played on the same seeds: 300 battles with all five changed, and `hunter` and `combined` alone, 120 each.

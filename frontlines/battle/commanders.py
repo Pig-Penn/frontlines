@@ -458,10 +458,6 @@ class _Staff:
         """A point by the hill: metres towards the enemy, and to the left of that."""
         return [round(self.hill["x"] + forward * self.ahead, 1), round(self.hill["y"] + left * self.ahead, 1)]
 
-    def holds(self) -> bool:
-        """Whether the hill is theirs and there are works to hold it from."""
-        return bool(self.field.works) and self.view.hill["side"] == self.view.side
-
     def near_hill(self, m: Machine, r: float) -> bool:
         return length2(m.pos[0] - self.hill["x"], m.pos[1] - self.hill["y"]) < r
 
@@ -620,7 +616,7 @@ def _combined(staff: _Staff, waits: bool, ambush: bool = False) -> list[dict]:
                  if length2(e["pos"][0] - hill["x"], e["pos"][1] - hill["y"]) < ASTRAY}
     # Three tanks and no gun seen: no ambush. Rifles cannot hurt those, but stop their clock.
     army = not guns and len([e for e in view.known.values() if e["hull"] not in ("squad", *FIXED)]) > 2
-    orders = _rifles(staff, squads, guns, others, len(squads) if army else 1 if held or staff.holds() else 0) + staff.withdraw()
+    orders = _rifles(staff, squads, guns, others, len(squads) if army else 1 if held else 0) + staff.withdraw()
     if hunters:
         orders += _rockets(staff, hunters, guns, not staff.tanks)
     busy = [uid for uid in guns if any(
@@ -830,7 +826,7 @@ def _ambushes(view: View, side: str | None = None) -> list[list[float]]:
         for mark in marks:
             far = length2(mark[0] - x, mark[1] - y)
             if far < good:
-                seen = sum(clear_line(field, [a, b, arena.height(a, b) + 1.0], mark) for a, b in men) / 3
+                seen = len([1 for a, b in men if clear_line(field, [a, b, arena.height(a, b) + 1.0], mark)]) / 3
                 ahead_of_it = (mark[0] - x) * ahead / max(far, 1.0) > 0.6
                 worth += seen * (0.3 if ahead_of_it else 1.0) * (1.0 if far > 45 else 0.6)
         if left not in best or worth > best[left][0]:
@@ -926,7 +922,7 @@ def _beaters(staff: _Staff, squads: list[Squad]) -> list[dict]:
         return []
     view, hill = staff.view, staff.hill
     squads, orders = _stopper(staff, squads)
-    if squads and not orders and _beat(view) >= BEATERS:    # one holds the hill for the tanks
+    if squads and not orders:                               # one holds the hill for the tanks, from the beginning
         one = min(squads, key=lambda s: (length2(s.at()[0] - hill["x"], s.at()[1] - hill["y"]), s.id))
         order = _garrison(staff, one)
         if order is not None:
@@ -1036,8 +1032,11 @@ def _guards(staff: _Staff, squads: list[Squad]) -> list[dict]:
     orders = []
     for s in squads:
         x, y = s.at()
+        out = _garrison(staff, s) if late and not prey else None        # the hill decides it then
         if prey:
             order = _go_for(staff, s, _nearest_foe(s, prey))
+        elif out is not None:
+            order = out
         elif guns and all(length2(x - at[0], y - at[1]) > 120 for at in guns):      # it has been elsewhere
             at = min(guns, key=lambda at: (length2(x - at[0], y - at[1]), at[1]))
             order = {"action": "move", "to": [round(at[0] + 40 * staff.ahead, 1), round(at[1] + 20, 1)], "face": "hill"}
