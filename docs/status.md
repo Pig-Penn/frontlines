@@ -8,14 +8,13 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 - **Battle mode:** infantry is done, for scripted commanders and for AI commanders ([battle-infantry-ai-plan.md](battle-infantry-ai-plan.md)).
   A rule of at least two tanks before any squad was looked at and not built (section 8 there).
 - **The second faction** is on hold while the owner works on it. The plan to make it playable is ready ([battle-factions-plan.md](battle-factions-plan.md)). No code yet.
-- **Guns without a turret**, the first faction's tank destroyer and assault gun, are in the game, rules and looks ([battle-spg-plan.md](battle-spg-plan.md)). AI commanders are told how they aim and see an example of each when they build; the local models still seldom buy one (on the field in 6 of 80 builds, before the examples in 3; not a settled difference). No scripted commander uses them yet.
+- **Guns without a turret**, the first faction's tank destroyer and assault gun, are in the game, rules and looks ([battle-spg-plan.md](battle-spg-plan.md)). AI commanders are told how they aim and see an example of each when they build; the local models still seldom buy one (on the field in 6 of 80 builds, before the examples in 3; not a settled difference). When every vehicle or squad of a design is dropped over the points or the eight units, the game names a force that would fit: 25 of 26 such builds then had the whole force on the field, against 1 of 27 without it. Whether it makes them win more is not known. No scripted commander uses them yet.
   The assault gun is level with a medium tank or a little better against guns and squads, and weak against tanks. With destroyers `ambusher` wins about as often as with its fixed guns.
 
 ## Waiting on a branch, or being built
 
 The coordinator picks the next steps for now, and may merge changes to how battles play once the whole suite and the fixed battles pass (the owner, 2026-12-24). Each is a merge of its own, so that any one can be undone.
 
-- **"This force would fit"** (`claude/force-fit`), being built: when every machine of a design is dropped over the points or the eight units, the game names a force that would have fitted, as it does for squads.
 - **Scripted commanders with guns without a turret** (a branch of its own), being built: `ambusher` with destroyers, and an assault gun for `hunter` or whoever suits it better. Chosen because nobody brings these vehicles to a battle yet and these two commanders are the weakest.
 
 ## Next
