@@ -5,6 +5,7 @@
     python tools/battle/models/look.py OUT_DIR KIND --beside KIND...   in one row, from six sides
     python tools/battle/models/look.py OUT_DIR KIND --beside KIND... --view behind   from this side only, larger
     python tools/battle/models/look.py OUT_DIR KIND... --grass    on the grass of a battle, 60 m away
+    python tools/battle/models/look.py OUT_DIR BOAT... --coast    boats at sea and on the beach of a battlefield, from near, from 60 m and from afar, and what the sea costs
     python tools/battle/models/look.py OUT_DIR KIND... --before [COMMIT]   as committed, over what it is now
     python tools/battle/models/look.py OUT_DIR KIND --at X,Y,Z [--from YAW,PITCH] [--far M] [--turret D] [--gun D] [--steer D] [--used]
 
@@ -22,6 +23,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import math
 import re
 import subprocess
 import sys
@@ -86,6 +88,8 @@ class Page(SimpleHTTPRequestHandler):
             server.out.mkdir(parents=True, exist_ok=True)
             (server.out / name).write_bytes(base64.b64decode(data.partition(b",")[2]))
             print(server.out / name, flush=True)
+        elif url.path == "/say":
+            print(data.decode("utf-8", "replace"), flush=True)
         elif url.path == "/done":
             server.error = server.error or query.get("error", [""])[0]
             server.over.set()
@@ -125,6 +129,30 @@ def draw(job: dict, out: Path, limit: float = 180, older: Path | None = None, ru
     return server.error
 
 
+def put_to_sea(path: Path) -> None:
+    """Give a battlefield a coast along its low side, only to look at: a bed that falls away, a beach, and nothing standing in the water."""
+    arena = json.loads(path.read_text(encoding="utf-8"))
+    size, cell, rows = arena["size"], arena["cell"], arena["heights"]
+
+    def shore(x: float) -> float:
+        return size * 0.27 + 26 * math.sin(x / 130) + 11 * math.sin(x / 47 + 2)
+
+    level = 4.0
+    for j, row in enumerate(rows):
+        for i, h in enumerate(row):
+            inland = j * cell - shore(i * cell)
+            beach = level + (min(inland * 0.045, 3.0) if inland > 0 else max(inland * 0.04, -7.0))
+            land = min(1.0, max(0.0, (inland - 35) / 90))
+            row[i] = round(beach + (max(h, level + 1.5) - beach) * land * land * (3 - 2 * land), 2)
+    dry = lambda x, y: y - shore(x) > 45  # noqa: E731
+    arena["sea"] = {"level": level}
+    arena["trees"] = [t for t in arena["trees"] if dry(t[0], t[1])]
+    for name in ("houses", "woods"):
+        arena[name] = [o for o in arena[name] if dry(o["x"], o["y"])]
+    arena["works"] = [w for w in arena.get("works", []) if all(dry(p[0], p[1]) for p in w["parts"])]
+    path.write_text(json.dumps(arena), encoding="utf-8")
+
+
 def of_the_game(wanted: set[str]) -> dict:
     """What a job needs to draw those of `wanted` that are designs of the game, with the first tracks and engine that fit if none are named."""
     catalog, found = parts.load_catalog(), {}
@@ -155,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--beside", nargs="+", default=[], metavar="KIND", help="KIND and these in one row")
     ap.add_argument("--view", action="append", default=[], choices=("front", "ahead", "rear", "behind", "side", "above"), help="with --beside: only from here; may be given several times")
     ap.add_argument("--grass", action="store_true", help="all KINDs, red and blue, on the grass at 60 m")
+    ap.add_argument("--coast", action="store_true", help="a battlefield with a sea (viewer/battle/water.js), boats, splashes and a wreck on it; KINDs are boats")
     ap.add_argument("--before", nargs="?", const="HEAD", metavar="COMMIT", help="as it was in COMMIT (default HEAD) over what it is now")
     ap.add_argument("--at", type=numbers(3), action="append", metavar="X,Y,Z", help="a picture of this point, in metres")
     ap.add_argument("--from", type=numbers(2), action="append", dest="side", metavar="YAW,PITCH", help="with --at: where from, in degrees (default 35,20)")
@@ -177,6 +206,8 @@ def main(argv: list[str] | None = None) -> int:
     if out.is_relative_to(ROOT):
         ap.error("OUT_DIR must be outside the repository")
     game = of_the_game({what for what in [*args.kinds, *args.beside]})
+    if args.coast and not {what.partition(":")[0] for what in args.kinds} <= set(kinds_of(file="boats.js", name="BOATS")):
+        ap.error("--coast is for boats")
     known = {**kinds_of(), **kinds_of(file="fortifications.js", name="WORKS"), **kinds_of(file="planes.js", name="PLANES"), **kinds_of(file="boats.js", name="BOATS"), **{name: ["standard"] for name in game.get("machines", {})}}
     for what in [*args.kinds, *args.beside]:
         kind, _, version = what.partition(":")
@@ -188,10 +219,10 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--view goes with --beside")
     if not browser.find():
         ap.error(browser.NONE)
-    jobs = [{"look": look, "kinds": args.kinds} for look in ("close", "grass", "before") if getattr(args, look)]
+    jobs = [{"look": look, "kinds": args.kinds} for look in ("close", "grass", "coast", "before") if getattr(args, look)]
     if args.beside:
         jobs.append({"look": "beside", "kinds": [*args.kinds, *args.beside], "sides": list(dict.fromkeys(args.view))})
-    if args.at:
+    if args.at and not args.coast:
         sides = args.side or [[35, 20]]
         if len(args.at) != len(sides) and 1 not in (len(args.at), len(sides)):
             ap.error("give one --at or one --from, or as many of each")
@@ -201,18 +232,24 @@ def main(argv: list[str] | None = None) -> int:
                      "pose": {"turret": args.turret, "gun": args.gun, "steer": args.steer}})
     if args.nine or not jobs:
         jobs.insert(0, {"look": "nine", "kinds": args.kinds})
+    if args.coast and args.at:           # places on the battlefield instead of the usual pictures
+        for job in jobs:
+            if job["look"] == "coast":
+                job.update(shots=list(zip(args.at, (args.side or [[35, 20]]) * len(args.at))), far=args.far)
     status = 0
     with tempfile.TemporaryDirectory(prefix="frontlines-look-") as tmp:
         for job in jobs:
             more = {}
             if job["look"] == "before":
                 more["older"] = viewer_at(args.before, Path(tmp) / "before")
-            if job["look"] == "grass":
+            if job["look"] in ("grass", "coast"):
                 # A short battle of scripted commanders, only for its field.
-                more["runs"] = Path(tmp) / "runs"
+                more["runs"] = Path(tmp) / f"runs-{job['look']}"
                 subprocess.run([sys.executable, "-m", "frontlines", "battle", "--seed", "42", "--a", "scripted:hunter", "--b", "scripted:steady",
                                 "--rounds", "1", "--runs-dir", str(more["runs"])], cwd=ROOT, check=True, capture_output=True)
                 next(more["runs"].iterdir()).rename(more["runs"] / "grass")
+                if job["look"] == "coast":
+                    put_to_sea(more["runs"] / "grass" / "arena.json")
             error = draw({**job, **game, "men": args.men, "state": args.state, "still": args.still}, out, args.limit, **more)
             if error:
                 print(f"{job['look']} failed: {error}", file=sys.stderr)

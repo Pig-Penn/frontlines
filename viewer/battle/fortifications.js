@@ -132,10 +132,11 @@ const placed = (x, y, z, rx, ry, rz, sx = 1, sy = 1, sz = 1) => M.compose(P.set(
 
 // ---- sandbags -------------------------------------------------------------------------
 
-/** A full bag of size 1, its mouth tied at one end; it lies along x. */
-const bag = () => shared('bag', () => {
-  const rings = [[-0.5, 0.4, 0.42], [-0.41, 0.76, 0.76], [-0.12, 1, 1], [0.26, 0.98, 1], [0.42, 0.68, 0.7], [0.5, 0.6, 0.16]].map(([x, w, h]) => Array.from({ length: 8 }, (_, i) => {
-    const a = (i + 0.5) * Math.PI / 4, round = (v) => Math.sign(v) * Math.abs(v) ** 0.72;
+/** A full bag of size 1, its mouth tied at one end; it lies along x. `plain`: with a fifth of the triangles, for the distance. */
+const bag = (plain = false) => shared(plain ? 'plain bag' : 'bag', () => {
+  const shape = plain ? [[-0.47, 0.72, 0.72], [-0.1, 1.12, 1.12], [0.47, 0.72, 0.6]] : [[-0.5, 0.4, 0.42], [-0.41, 0.76, 0.76], [-0.12, 1, 1], [0.26, 0.98, 1], [0.42, 0.68, 0.7], [0.5, 0.6, 0.16]], sides = plain ? 4 : 8;
+  const rings = shape.map(([x, w, h]) => Array.from({ length: sides }, (_, i) => {
+    const a = (i + 0.5) * 2 * Math.PI / sides, round = (v) => Math.sign(v) * Math.abs(v) ** 0.72;
     return [x, 0.5 * w * round(Math.cos(a)), 0.5 * h * round(Math.sin(a)) * (Math.sin(a) < 0 ? 0.92 : 1)];
   }));
   const g = skin(rings), n = g.attributes.position.count;
@@ -149,7 +150,7 @@ const heap = () => shared('heap', () => {
   return g;
 });
 
-const COURSE = 0.186, LONG = 0.62, BROAD = 0.35;
+const COURSE = 0.186, LONG = 0.62, BROAD = 0.35, PLAIN_FROM = 45;          // metres from the camera
 
 export function sandbagWall({ at: place, heading = 0, length = 6, bend = 0, seed = 1 }, ground) {
   const { root, level, world } = site({ at: place, heading }, ground), k = bend / length, any = lots(seed), courses = 6, bags = [];
@@ -164,9 +165,10 @@ export function sandbagWall({ at: place, heading = 0, length = 6, bend = 0, seed
       bags.push({ s, out, c, turn: (heads ? (row < 0 ? -1 : 1) * Math.PI / 2 : i % 2 ? Math.PI : 0) + (any() - 0.5) * 0.16, tip: (any() - 0.5) * 0.16, up: (any() - 0.5) * 0.035, l: (length / n) / step * LONG * (0.96 + any() * 0.08), w: (heads ? BROAD * (length / n) / step : BROAD) * (0.98 + any() * 0.08), low: any(), far: any(), spin: any(), burst: any() });
     }
   }
-  const mine = mesh(bag(), 'sack', root, bags.length), sand = mesh(heap(), 'earth', root, Math.ceil(length / 0.55)), color = new THREE.Color();
-  mine.name = 'bags'; sand.name = 'sand';
+  const near = new THREE.LOD(), mine = mesh(bag(), 'sack', near, bags.length), far_ = mesh(bag(true), 'sack', near, bags.length), sand = mesh(heap(), 'earth', root, Math.ceil(length / 0.55)), color = new THREE.Color();
+  mine.name = 'bags'; far_.name = 'bags from afar'; sand.name = 'sand'; near.addLevel(mine, 0); near.addLevel(far_, PLAIN_FROM); far_.visible = false; root.add(near);
   bags.forEach((b, i) => mine.setColorAt(i, color.set(SACK).multiplyScalar(0.62 + 0.42 * any() + b.c * 0.025)));
+  far_.instanceMatrix = mine.instanceMatrix; far_.instanceColor = mine.instanceColor;          // the same bags in the same places
   for (let i = 0; i < sand.count; i++) sand.setColorAt(i, color.set('#93805a').multiplyScalar(0.8 + 0.3 * any()));
   function show({ flat = 0, way = heading - Math.PI / 2, gaps = null } = {}) {
     const wx = Math.cos(way - heading), wy = Math.sin(way - heading);
@@ -182,6 +184,7 @@ export function sandbagWall({ at: place, heading = 0, length = 6, bend = 0, seed
       sand.setMatrixAt(i, placed(dx, dy, level(dx, dy) - 0.05, 0, 0, i, 0.02 + (0.75 + 0.4 * noise(i, seed)) * f, 0.02 + (0.7 + 0.3 * noise(i, seed + 1)) * f, 0.01 + 0.2 * f));
     }
     for (const m of [mine, sand]) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); m.computeBoundingBox(); }
+    far_.boundingSphere = mine.boundingSphere; far_.boundingBox = mine.boundingBox;
     sand.visible = flat > 0;
   }
   show();
