@@ -268,8 +268,8 @@ def known_events(events: list[dict], side: str, known: dict, seen: dict | None =
         def name(u):
             return u if u is None or u.startswith(side) or u in known else None
 
-        if "by" in told:
-            told["by"] = name(told["by"])
+        if "by" in told:                                    # who broke a work is not to be seen on it afterwards
+            told["by"] = name(told["by"]) if kind != "work" or (told["by"] or "").startswith(side) else None
         if "stopped" in told:                               # the squad on the hill
             told["stopped"] = name(told["stopped"])
         if "units" in told:

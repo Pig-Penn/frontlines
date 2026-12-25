@@ -594,19 +594,34 @@ def shelter(world: World, squad: Squad, x: float, y: float, far: float, threat) 
         away = length2(work["x"] - x, work["y"] - y)
         if away > far or (best is not None and away >= best[0] + 12):
             continue
-        found, safe = places(world, work, 3, threat), 0.0
-        if work["kind"] == "bunker" and found:
-            part = lie(world).works[work["id"]][0]
-            if _faces(world.catalog["works"]["bunker"], *part.local(threat[0], threat[1])) != "slit":
-                continue                                    # safe there, and of no use
-        for px, py in found:
-            safe += cover(world, px, py, threat) / len(found)
-        if safe < 0.75 or held_by(world, work["id"], squad):
+        if not serves(world, work, threat) or held_by(world, work["id"], squad):
             continue
         cost = away + {"bunker": 0.0, "trench": 4.0, "wall": 12.0}[work["kind"]]
         if best is None or cost < best[0]:
             best = (cost, work)
     return None if best is None else best[1]
+
+
+def serves(world: World, work: dict, threat) -> bool:
+    """Whether a work, as it stands, protects men in it against ``threat`` and lets them fire that way."""
+    found, safe = places(world, work, 3, threat), 0.0
+    if work["kind"] == "bunker" and found:
+        part = lie(world).works[work["id"]][0]
+        if _faces(world.catalog["works"]["bunker"], *part.local(threat[0], threat[1])) != "slit":
+            return False                                    # safe there, and of no use
+    for px, py in found:
+        safe += cover(world, px, py, threat) / len(found)
+    return safe >= 0.75
+
+
+def as_known(catalog: dict, arena, broken: dict[str, set]) -> World:
+    """A world with nothing in it but works, whole but for the parts a side knows to be broken: to ask ``serves`` of it."""
+    world = World(0, catalog, arena, {}, {})
+    start(world)
+    for wid, parts in broken.items():
+        for n in parts:
+            world.works[wid][n] = 0.0
+    return world
 
 
 def places(world: World, work: dict, count: int, threat) -> list[tuple[float, float]]:
@@ -636,22 +651,17 @@ def shelters(arena) -> list[dict]:
     return [work for work in arena.works if work["kind"] in SHELTERS and not work.get("pit")]
 
 
-def holding(arena, x: float, y: float, gun: bool = False) -> dict | None:
+def holding(arena, x: float, y: float, gun: bool = False, pad: float = 2.0) -> dict | None:
     """The shelter that a squad with its middle at (x, y) is in or behind, as whoever sees it there would say; for a
-    fixed gun the pit it stands in."""
+    fixed gun the pit it stands in. ``pad``: how far outside still counts"""
     for work in arena.works if gun else shelters(arena):
         if gun:
             if work.get("pit") and length2(work["x"] - x, work["y"] - y) < 3:
                 return work
         elif length2(work["x"] - x, work["y"] - y) < 40 \
-                and any(Part(arena, work, n).holds(x, y, 0.0 if work["kind"] == "bunker" else 2.0) for n in range(len(work["parts"]))):
+                and any(Part(arena, work, n).holds(x, y, pad) for n in range(len(work["parts"]))):
             return work
     return None
-
-
-def looks(catalog: dict, arena, work: dict, x: float, y: float) -> bool:
-    """Whether the slit of a bunker looks towards (x, y); of the other shelters every side is of use."""
-    return work["kind"] != "bunker" or _faces(catalog["works"]["bunker"], *Part(arena, work, 0).local(x, y)) == "slit"
 
 
 def pits(arena, side: str) -> list[dict]:

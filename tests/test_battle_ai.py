@@ -1184,7 +1184,39 @@ def test_the_nearest_free_works_are_named_those_on_the_hill_first():
     assert west and not any(line.startswith(f"- {west[0]['name']} at") for line in rows)     # its slit looks the wrong way
     world.squads["a2"].mind["post"] = {"work": trench["id"]}
     text = briefing.orders_text(sim.view_of(world, "a"))
-    assert f"HAS TAKEN UP {trench['name']}" in text and "Field works free" not in text
+    assert f"is going into {trench['name']}" in text and "Field works free" not in text
+    for man in world.squads["a2"].men:
+        man.x, man.y = trench["x"], trench["y"]
+    assert f"HAS TAKEN UP {trench['name']}" in briefing.orders_text(sim.view_of(world, "a"))
+
+
+def test_only_works_that_a_squad_would_take_up_are_called_free():
+    """By the engine's own rules, asked of what the side knows: not one that gives no cover from there, nor one
+    that another squad is on its way to, nor one that is broken."""
+    from test_battle_foot import know
+    arena = dug_arena()
+    trench = shelter_of(arena, "trench")
+    s, c = briefing.sin_cos(trench["heading"])
+
+    def listed(world, last=None):
+        return f"- {trench['name']} at" in briefing.orders_text(sim.view_of(world, "a", last))
+    west = (trench["x"] - 60, trench["y"])
+    assert listed(works_world(west))
+    for far, side, there in ((150, 0, True), (0, 150, False)):              # ahead of it, and off its end
+        world = works_world(west, foes=[("m", trench["x"] + far * c - side * s, trench["y"] + far * s + side * c)])
+        know(world, "a", "b2")
+        world.known["a"]["b2"].update(men=8, weapon="rifles", t=-100.0)
+        assert listed(world) == there
+    world = works_world(west, (trench["x"] - 70, trench["y"] + 40))
+    world.squads["a3"].mind["go"] = {"goal": [trench["x"], trench["y"]]}
+    assert not listed(world)
+    wall, world = shelter_of(arena, "wall"), works_world(west)
+    events = [{"type": "work", "t": 3.0, "work": wall["id"], "part": n, "state": "broken", "by": "a1", "how": "tracks", "pos": [0, 0, 0]}
+              for n in range(3)]
+    world.works[wall["id"]], given = [0.0] * 3, {"round": 1, "orders": {"a": {"accepted": {}, "rejections": [], "plan": ""}}}
+    world.squads["a2"].mind["post"] = {"work": wall["id"]}
+    text = briefing.orders_text(sim.view_of(world, "a", {**given, "events": events}))
+    assert f"Broken: {wall['name']}" in text and f"- {wall['name']} at" not in text and "TAKEN UP" not in text
 
 
 def test_who_is_known_to_hold_a_work_is_told_and_nobody_else():
@@ -1197,9 +1229,12 @@ def test_who_is_known_to_hold_a_work_is_told_and_nobody_else():
     know(world, "a", "b2")
     world.known["a"]["b2"].update(men=8, weapon="rifles")
     text = briefing.orders_text(sim.view_of(world, "a"))
-    assert f"IN {trench['name']}" in text and f"- {trench['name']} at" not in text
-    world.known["a"]["b2"]["vel"] = [2.0, 0.0, 0.0]                          # only crossing it
-    assert f"IN {trench['name']}" not in briefing.orders_text(sim.view_of(world, "a"))
+    assert f", in {trench['name']}" in text and f"- {trench['name']} at" not in text
+    world.known["a"]["b2"]["seen"] = True
+    assert f"IN {trench['name']}" in briefing.orders_text(sim.view_of(world, "a"))
+    world.known["a"]["b2"].update(vel=[2.0, 0.0, 0.0], seen=True)            # only crossing it, and the others keep out
+    text = briefing.orders_text(sim.view_of(world, "a"))
+    assert f"IN {trench['name']}" not in text and f"- {trench['name']} at" not in text
 
 
 def test_damage_is_told_only_as_long_as_it_is_seen():
@@ -1217,8 +1252,8 @@ def test_damage_is_told_only_as_long_as_it_is_seen():
                 {"type": "work", "t": 3.0, "work": bunker["id"], "part": 0, "state": word, "by": "b1", "how": "shell", "pos": [0, 0, 0]}]})
             assert view.works == ({bunker["id"]: [left]} if seen else {})
             text = briefing.orders_text(view)
-            assert (f"In sight and {word}: {bunker['name']}." in text) == seen
-            assert (f"{bunker['name']} was {word} by an unseen enemy" in text) == seen
+            assert (f"{word.capitalize()}: {bunker['name']}." in text) == seen
+            assert (f"{bunker['name']} was {word}\n" in text) == seen and " by b1" not in text
 
 
 def test_what_a_side_did_to_a_work_it_is_told():

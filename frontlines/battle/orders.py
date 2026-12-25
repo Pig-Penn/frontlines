@@ -249,7 +249,7 @@ def orders_schema(units: list[str] | None = None, targets: list[str] | None = No
     field works by name; without ``fitted`` everybody may."""
     unit = {"type": "string", "maxLength": 4} if units is None else {"type": "string", "enum": units}
     names = [p["name"] for p in arena.places] if arena else None
-    dug = [work["name"] for work in works.shelters(arena)] if arena else []
+    dug = [work["name"] for work in works.shelters(arena)] if arena and squads != [] else []
     where = _place_or_point(names if fitted or names is None else names + dug)
     order = {"units": {"type": "array", "items": unit, "minItems": 1, "maxItems": 8},
              "action": {"type": "string", "enum": list(ACTIONS)}, "to": where}

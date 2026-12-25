@@ -764,10 +764,11 @@ is particular to a side or a round is in the second text.
 - **Field works** (section 13) are spoken of only on a battlefield that has any; without them every text and schema is as before, word for word.
   Both rules texts say in one section what trenches, bunkers and sandbags are for, what gets men out of them, what wire and obstacles do, and which shelters lie on the hill
   and which way they face; the orders rules also how a squad takes one up, and that bunkers and sandbags block sight too. The build text names the shelters in the side's own half and the gun pits in its zone.
-  The orders text says of an own squad, and of an enemy squad that stands still or a fixed gun where it was last seen, which work it is in. Below the squads it names up to `WORKS_MOST` shelters that are free
-  as far as the side knows, those on the hill first, with the way to the squads near them (`WORKS_M`; to the hill `WORKS_HILL_M`), none that is further from the hill than the squad; a bunker only if it looks towards the enemy. It says which are broken or cracked, but only
-  what one of the side's units sees at that moment (`View.works`): what was seen earlier and is out of sight again is not told. When a squad should stop the enemy's clock, it names a free shelter on the hill.
-  Of `work` events it tells those of bunkers and sandbags, if one of the side's units did it or sees the part now.
+  The orders text says of an own squad, and of an enemy squad (unless it runs while in sight) or a fixed gun where it was last seen, which work it is in. Below the squads it names up to `WORKS_MOST` shelters that are free
+  as far as the side knows, those on the hill first, with the way to the squads near them (`WORKS_M`; to the hill `WORKS_HILL_M`), none that is further from the hill than the squad; free and of use by the
+  engine's own rules for a squad that is sent there (13.5: `works.serves`, `held_by`), asked of what the side knows. It says which are broken or cracked: what one of the side's units sees at that moment
+  (`View.works`) and what the last round's events told. What was seen earlier and is out of sight again is not told. When a squad should stop the enemy's clock, it names a free shelter on the hill.
+  Of `work` events it tells those of bunkers and sandbags, if one of the side's units did it or sees the part now; who did it only if it was its own.
 - **Orders text**, from the `View` alone: time and rounds played and left; the
   hill; own machines with place, condition, ammunition, standing order and
   distance to the nearest enemy; known enemies, in sight or last seen; what
