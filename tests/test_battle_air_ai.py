@@ -57,7 +57,7 @@ def test_planes_are_spoken_of_only_where_there_are_any():
     for hid, kind in CATALOG["air"]["planes"].items():
         assert f"- {hid} (cost {kind['cost']})" in rules and all(f'"{load}"' in rules for load in kind["stores"])
     assert "flak_gun and flak_truck are ANTI-AIRCRAFT GUNS" in rules and "flak_truck + e100 + tyres" in rules
-    assert "Think about a plane" in briefing.build_text(CATALOG, ARENA, "a") and "plane" not in briefing.build_text(PLAIN, ARENA, "a")
+    assert "Think about a plane with weapons (fighter, attack_plane) or" in briefing.build_text(CATALOG, ARENA, "a") and "plane" not in briefing.build_text(PLAIN, ARENA, "a")
     told = briefing.orders_rules(CATALOG, ARENA)
     assert "- strike with" in told and "- patrol with" in told and "ANTI-AIRCRAFT GUN" in told
 

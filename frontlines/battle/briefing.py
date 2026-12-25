@@ -401,7 +401,8 @@ def _planes_offered(catalog: dict) -> list[str]:
     lines = ["", "PLANES (a design with only a \"name\" and a plane's \"hull\", and for one that has a choice \"stores\")"]
     for hid, kind in kinds.items():
         if kind["gun"] is None:
-            use = "no weapon. It sees far, and shows your side what is there"
+            use = ("no weapon. It sees far, and shows your side what is there, but puts nobody out of the fight: take one only for points that buy "
+                   "nothing else, never in the place of a squad or a tank")
         else:
             use = f"{air['arms'][kind['gun']]['name']} against fixed guns and thin sides"
             if kind["stores"]:
@@ -550,8 +551,9 @@ def _about_planes(catalog: dict) -> list[str]:
     if not _planes(catalog):
         return []
     guns = [hid for hid in catalog["hulls"] if is_flak(catalog, hid)]
-    return [f"There can be planes in this battle, the enemy's too. Think about a plane of your own ({', '.join(_planes(catalog))}) or an anti-aircraft gun "
-            f"({', '.join(guns)}); one is enough."]
+    armed = [hid for hid, kind in _planes(catalog).items() if kind["gun"] is not None]
+    return [f"There can be planes in this battle, the enemy's too. Think about a plane with weapons ({', '.join(armed)}) or an anti-aircraft gun "
+            f"({', '.join(guns)}); one is enough. Spend all the other points on tanks and squads as you would without it: they win the battle."]
 
 
 def _forward(catalog: dict, arena: Arena, side: str) -> list[str]:
