@@ -147,7 +147,7 @@ The bench was measured again with that (the only change: a tank gets a squad out
 - Scripted commanders do not know of works. Squads find them only near where they are sent, bunkers in the halves are hardly used.
 - A squad that hunts somebody from inside a bunker and is struck walks out to its door and in again (steady against raider, seed 24002, 5:08).
 - Few guns get a pit, because commanders put them in woods or behind them.
-- AI commanders are told nothing yet: their rules say that hills, woods and houses block sight, and not that sandbags and bunkers do.
+- AI commanders were told nothing of works when this was measured; since then they are: section 7.
   Names of works are understood in orders. No crash in the texts of 195 rounds for both sides.
 - `play.py`, `arms.py` and `casemates.py` in `tools/battle/` now play with works, as all new battles do; numbers from before are without.
 
@@ -171,3 +171,41 @@ section. A model builds its own force. Everything is counted from the round file
 **It passes if** (1) the share of time in works is at least twice that of the old arm, and the difference, battle by battle, is beyond its 95% margin; (2) at least half of the squads sent to a work get in;
 (3) refused orders and missed answers are each at most two in a hundred more than in the old arm; (4) the share of men lost is not higher beyond the margin, and no more than four battles fewer are won. With fewer than 20 orders to works in the new arm (2) is not decided.
 At most two rounds of wording; a second one is played on seeds 5311 to 5316, in both arms.
+
+**It passed, in the second round of wording.** The first round did not: too few of the squads sent to a work got in.
+
+| Model's side, all 24 battles | Round 1, old | Round 1, new | Round 2, old | Round 2, new |
+|---|---|---|---|---|
+| Squads sent to a work (battles) | 0 | 122 (21) | 0 | 95 (22) |
+| of these in it, lost ones left out | – | 35 of 108, 32% | – | 45 of 81, 56% |
+| lost on the way | – | 14 | – | 14 |
+| Time of squads in works | 12.7% | 39.3% | 17.3% | 42.9% |
+| the same for the scripted enemy | 12.2% | 14.5% | 12.7% | 6.9% |
+| Orders refused | 2 of 513 | 0 of 868 | 0 of 689 | 0 of 846 |
+| Answers missed | 0 of 149 | 0 of 205 | 0 of 205 | 0 of 197 |
+| Men lost | 22.9% | 27.0% | 32.0% | 30.9% |
+| Squads brought | 57 | 60 | 54 | 56 |
+| Battles won | 5 | 10 | 8 | 9 |
+
+New less old, battle by battle (19 pairs in each round, 95% margins): time in works +26.5 ± 13.8 points, then +21.3 ± 12.4; men lost +10.0 ± 15.1, then +3.6 ± 13.4. So works are used,
+and it is not shown that this saves men or wins battles. The margin on (2) is thin: 45 of 81, where 41 were needed. By model in round 2: `gemma4:12b` 19 of 27, `gemma4:e4b` 8 of 13, `nemotron` 12 of 25, `qwen3.5:9b` 6 of 16.
+
+**What was wrong in round 1.** Models gave squads on their way a new order nearly every round: 60 of 122 were sent on before they got in, about half of them to another work, for the text offered them the others each round.
+Others arrived and stood beside the work, because the nearest enemy was off its end or behind it, or somebody else had it: the engine keeps a squad out of those. The second wording offers no work to a squad that is on its way to one, says how far it still is and that it goes on by itself,
+says that one order is enough and that a second squad stays outside, and points to the works called free that round. In round 2 still 30 of 95 were sent on.
+
+**What it costs in length**, characters, mean of the 24 battles of round 2: orders rules 1530, build rules 880, build text 370, orders text 170 a round (at most 480) of about 1780 without it. A battlefield without works has every text and schema as before, checked over whole battles.
+
+**Two reviews** by a fresh pair of eyes, one of each wording, and all findings were mended before the battles of round 2. Those that mattered: works were called free that the engine would not let a squad take; it was told who damaged a work out of sight; squads that hunt or fall back were said to be on their
+way to a work; of two works close together both were offered, though squads keep apart. A squad sent to a work that is called free now gets in in 139 of 146 tries (scripted battles; lost squads and battles that ended left out).
+
+**Chosen here:** works are named up to four at a time, those on the hill first; what a side saw of damage is told while it sees it and in the round after an event, not remembered longer; wire and obstacles are explained, not listed.
+
+**Known flaws, not mended:**
+
+- A named work is not always taken: `foot.apart` sends a squad 27 m aside if another of its side stands within 25 m, and squads with rockets look no further than 25 m for shelter. The text leaves such works out. (Engine.)
+- The same order again does nothing for a squad that stands beside a work it did not take up, even when the enemy has moved and it would now have cover there. (Engine.)
+- A squad put on `hold` in a trench was seen to step out of it and back a round or two later. (Engine.)
+- `qwen3.5:9b` still orders its squads anew nearly every round, and hardly gets into works.
+
+Runs, scripts and the frozen code of each arm are kept outside the repository, in the notes of the session (`spg-ai/works-ai`: `old1`, `new1`, `old2`, `new2`).
