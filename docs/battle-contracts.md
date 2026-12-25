@@ -767,7 +767,7 @@ is particular to a side or a round is in the second text.
   The orders text says of an own squad, and of an enemy squad (unless it runs while in sight) or a fixed gun where it was last seen, which work it is in. Below the squads it names up to `WORKS_MOST` shelters that are free
   as far as the side knows, those on the hill first, with the way to the squads near them (`WORKS_M`; to the hill `WORKS_HILL_M`), none that is further from the hill than the squad; free and of use by the
   engine's own rules for a squad that is sent there (13.5: `works.serves`, `held_by`), asked of what the side knows. A squad that is already on its way to one is not offered another: a line of its own says where it goes, how far it still is
-  and that it needs no new order. The text says which are broken or cracked: what one of the side's units sees at that moment
+  and that it needs no new order. Nor is a squad offered the one it was sent to and did not take up, and of two nearer to each other than `WORKS_APART_M` only one is named. The text says which are broken or cracked: what one of the side's units sees at that moment
   (`View.works`) and what the last round's events told. What was seen earlier and is out of sight again is not told. When a squad should stop the enemy's clock, it names a free shelter on the hill.
   Of `work` events it tells those of bunkers and sandbags, if one of the side's units did it or sees the part now; who did it only if it was its own.
 - **Orders text**, from the `View` alone: time and rounds played and left; the
