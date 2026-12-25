@@ -328,6 +328,8 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
     for m in machines:
         m.mind.pop("errors", None)
         m.mind.pop("sky", None)
+        if "torpedo" in m.mind:
+            m.mind["torpedo"].pop("wrong", None)
         if m.hit_by is not None and m.hit_by not in known and world.unit(m.hit_by).side != side:
             m.hit_by = None
     squads = [copied(s) for s in world.squads.values() if s.side == side]

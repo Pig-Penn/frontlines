@@ -40,6 +40,8 @@ class CoastCommander(ScriptedCommander):
     def build(self, catalog: dict, arena: Arena, side: str) -> dict:
         build = super().build(catalog, arena, side)
         gone, boat = BOATS[self.name]
+        if boat is _FLAKBOAT and "air" in catalog:          # it has an anti-aircraft gun on land, and no points for another
+            boat = _GUNBOAT
         last = max((i for i, entry in enumerate(build["force"]) if entry["design"] == gone), default=None)
         if not self.sea or "sea" not in catalog or last is None:
             return build
@@ -54,8 +56,18 @@ class CoastCommander(ScriptedCommander):
         ashore = replace(view, machines=[m for m in view.machines if m not in boats],
                          known={uid: e for uid, e in view.known.items() if not floats(view, e["hull"])})
         out = super().command(ashore)
-        out["orders"] = out["orders"] + [_boat(view, m) for m in boats if m.status == FIGHTING]
+        out["orders"] = out["orders"] + [_boat(view, m) for m in boats if m.status == FIGHTING] + _bombers(view)
         return out
+
+
+def _bombers(view: View) -> list[dict]:
+    """Planes that still have bombs or rockets go for a boat while one is in sight: nothing on land costs as much and lies as open."""
+    seen = [(e["seen"], e["t"], uid) for uid, e in view.known.items()
+            if floats(view, e["hull"]) and e["status"] == FIGHTING and view.t - e["t"] < FRESH_S]
+    armed = [p.id for p in view.planes if p.status == FIGHTING and p.stores > 0 and (p.on or p.back is not None)]
+    if not seen or not armed:
+        return []
+    return [{"units": armed, "action": "strike", "target": max(seen)[2]}]
 
 
 def _boat(view: View, m: Machine) -> dict:

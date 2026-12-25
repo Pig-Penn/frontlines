@@ -355,7 +355,7 @@
         "boat": {"draught": 0.8, "eye": [1.75, 0.0, 3.1], "accel": 0.55, "astern": 0.5, "circle": 80.0, "twist": 0.12, "floods": 26.0, "pump": 0.3, "plug_s": 14.0, "steady": 5.0, "torpedoes": 0,
           "min_plate": 8, "deck": 8, "cost_per_tonne": 2.0, "mounts": [{"x": 5.0, "arc": 140}, {"x": -6.2, "arc": 131}],
           "bridge": {"at": [1.8, 0.0, 1.8], "size": [2.8, 2.2, 1.6], "inside": {"driver": [0.35, 0.0, 0.0, 0.18, 0.3, 0.9]}}}},
-      "torpedo_boat": {"name": "Torpedo boat", "fixed": false, "mass": 22000, "max_mass": 60000, "cost": 60, "length": 20.0, "width": 5.0, "height": 2.26, "clearance": 0.0, "hull_up": -0.07, "top_speed": 17.0,
+      "torpedo_boat": {"name": "Torpedo boat", "fixed": false, "mass": 22000, "max_mass": 60000, "cost": 90, "length": 20.0, "width": 5.0, "height": 2.26, "clearance": 0.0, "hull_up": -0.07, "top_speed": 17.0,
         "max_ring": 1, "max_engine": 0, "ammo": 260, "turret_x": -6.9, "max_plate": 3, "blind": [9, 16], "slope": {"front": 30, "side": 0, "rear": 0},
         "inside": {"engine": [-0.36, 0.0, -0.1, 0.16, 0.5, 0.6], "fuel": [-0.62, 0.0, -0.2, 0.08, 0.5, 0.4], "pump": [-0.14, -0.5, -0.4, 0.03, 0.2, 0.3], "ammo": [-0.8, 0.0, -0.3, 0.06, 0.3, 0.4], "rudder": [-0.95, 0.0, -0.5, 0.04, 0.5, 0.4]},
         "boat": {"draught": 1.2, "eye": [0.15, -0.4, 3.1], "accel": 1.5, "astern": 0.35, "circle": 90.0, "twist": 0.16, "floods": 14.0, "pump": 0.2, "plug_s": 14.0, "steady": 7.0, "torpedoes": 2,

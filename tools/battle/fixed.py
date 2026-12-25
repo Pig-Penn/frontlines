@@ -144,7 +144,8 @@ def main() -> None:
     parser.add_argument("--some", type=int, default=130, help="play about this many, spread over the list")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) * 2 // 3))
     args = parser.parse_args()
-    todo = battles()[::max(1, 124 // args.some)]
+    todo = battles()
+    todo = todo[::max(1, len(todo) // args.some)]
     with ProcessPoolExecutor(args.workers) as pool:
         found = dict(pool.map(_one, todo))
     if args.record:

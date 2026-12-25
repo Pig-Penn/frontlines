@@ -166,7 +166,8 @@ def _ends(catalog: dict, arena: Arena) -> list[str]:
 
 def _field(arena: Arena) -> list[str]:
     a, b = arena.zones["a"], arena.zones["b"]
-    sea = [f"The sea lies along the whole {arena.sea['side']} side, about 200 m wide; machines and men cannot cross it."] if arena.sea else []
+    sea = [f"The sea lies along the whole {arena.sea['side']} side, about 200 m wide; machines and men cannot cross it. "
+           "Boats on it, if there are any, hold no hill, and need not be out of the fight for you to win."] if arena.sea else []
     return [
         f"The battlefield is {arena.name}, {arena.size:.0f} m by {arena.size:.0f} m. x runs from west (0) to east, "
         "y from south (0) to north.",

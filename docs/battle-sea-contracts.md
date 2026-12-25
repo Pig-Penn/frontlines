@@ -58,13 +58,13 @@ Boats meet each other, wrecks and machines by the rules of section 5; a ram open
 - A shell through the hull leaves a **hole**, the bigger the wider the shell; high explosive tears a bigger one. A bomb or shell that bursts in the water beside a boat (`near` times its blast) may spring a small leak.
 - Each second a hole lets in water by its size and how deep it lies; those above the water take in a little. The **pump** throws out so much a second (half when damaged), and the crew closes one hole after another, in `plug_s` seconds each.
 - Water makes it lie deeper, slower, and lean to the side and end where it came in. With `floods` tonnes in it **sinks**: `status` `destroyed`, reason `sunk`. It goes down to the bottom within some seconds and stays there.
-- Fire, magazine and crew are as in section 6. Abandoned boats drift, nobody pumps, and one that burns for `burns_s` seconds sinks.
+- Fire, magazine and crew are as in section 6. Abandoned boats drift, nobody pumps, and one that has burned for `burns_s` seconds takes in water (`burnt` tonnes a second), so it soon sinks.
 - The crew gives a boat up when nobody is left, or neither the engine nor any gun works, or the fire is not out after `fire.bail_s`.
 
 ## 15.7 Torpedoes
 
 They run straight at `speed` through water at least `depth` deep, for `range` metres, a danger to every boat but the one that fired, for the first 10 m to nobody. They pass machines and men. One that meets a boat tears a hole of `hole` and harms what is beside it;
-one that meets the shallows or has run out is gone. A torpedo is seen: skippers turn away from one that comes at them.
+one that meets the shallows or has run out is gone. A torpedo is seen: skippers turn away from one that comes at them. Through one side's eyes the viewer draws its own, and those of boats it saw fire.
 
 `state.torpedoes`: `[{"id", "by", "pos", "way", "run"}]`, only if there are any.
 
@@ -75,13 +75,16 @@ Boats take the orders of machines. They go only where there is water; a place on
 - **move**: there, by the shortest deep way, and stay. **retreat**: to the water of their own zone. **cover**: as `move`, or `retreat` without `to`. **scout**: as `move`, and fire back only. **hold**: stay.
 - **attack a target**: a boat with guns goes to the nearest water with a free line to it at `near` to `far` metres and lies so that both turrets bear; it steams up and down there while it is fired at. **Attack a place**: the same for that place.
 - **Crews on land** think a boat `ashore` (0.3) times as worth shooting at as a machine that is as dangerous and as easy to hit: they fire at one when nothing near them matters more.
-- **Torpedo boats** go for the boat they are sent at, or for any known when they attack a place: at full speed to within `fires` metres of where it will be, one torpedo, and away; then again with the other. Without torpedoes or boats to fire at they do what gunboats do.
+- **Torpedo boats** go for the boat they are sent at, or for any known when they attack a place, or that is within `hopes` metres when they attack something else, and only if they may fire: at full speed to within `fires` metres of where it will be, one torpedo, and away; then again with the other. Without torpedoes or boats to fire at they do what gunboats do.
 - Each turret has its own gunner. The first follows the order's target if it can, the second whatever it can reach. The anti-aircraft gun takes planes first.
 - Gunners do not wait for the boat to lie still, as long as it goes slower than `steady` metres a second.
 
 ## 15.9 The end of a battle
 
 Boats hold no hill and stop no clock. A side whose machines on land and squads are all out has lost, whatever floats. Otherwise boats count with their price. Only what can drive on land keeps a battle from being called off as stranded.
+
+**Scripted commanders** (`admirals.CoastCommander`): each of the five leaves one machine at home for a boat; the table `BOATS` says which. `ambusher`, `steady` and `combined` bring a gunboat (that of `combined` has the anti-aircraft gun astern, unless planes
+are allowed and that gun is ashore), `hunter` and `raider` a torpedo boat, or where planes are allowed a plane and no boat. Planes go for an enemy boat in sight before anything on land.
 
 ## 15.10 Files
 

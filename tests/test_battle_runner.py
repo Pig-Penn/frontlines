@@ -294,7 +294,7 @@ def test_a_real_battle(tmp_path):
     (ScriptedCommander, ("combined", "steady"), False, False, "land", "1c5515ae89e0a743cf48d833d1f53ab0023f7b34e6c8c1fae6339b6b5d3c1c46"),    # squads of all kinds
     (ScriptedCommander, ("steady", "combined"), True, False, "land", "a7792ef8e8b35dc26a7e2298c8a21c7b755e800e2f0ad976c2ab6751f3aa9ed6"),      # with field works
     (ScriptedCommander, ("hunter", "ambusher"), True, True, "land", "ad3bf2b3f6d51f1f881adb60a314f8e3c97e70cf642b21326059f388a0c1a34c"),     # with planes and a gun against them
-    (CoastCommander, ("raider", "ambusher"), True, False, "coast", "24a5508573e4c81bd2b720a5c087e053cdf9798b2e4d2ae1fe5ae5bbc22bf955"),     # by the sea, with a torpedo boat and a gunboat
+    (CoastCommander, ("raider", "ambusher"), True, False, "coast", "cb8a1af5a6b0f268338a3244e764a7c8a1013da53daaa01ab148986ba85fb651"),     # by the sea, with a torpedo boat and a gunboat
 ])
 def test_the_same_on_every_machine(tmp_path, commander, styles, works, planes, field, fingerprint):
     """The fingerprint of a whole battle. CI plays it on Windows and Linux and on

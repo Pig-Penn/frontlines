@@ -206,3 +206,54 @@ and the fighter got 90 rounds instead of 140 that go through 27 mm instead of 34
 - Bombs that fall near a tank break only its tracks and hurt men outside.
 - The truck cannot fire straight ahead below 5 degrees, where its cab is.
 - Wrecks of planes are in nobody's way. A plane shot down beyond the edge crashes out of sight, and the camera stops following one that has left the field.
+
+## 8. The coast, gunboats and torpedo boats: what was built and measured
+
+Built 2026-12-25, off by default: `battle --field coast`. Formats and rules: `docs/battle-sea-contracts.md`. Measured with `tools/battle/sea.py`, scripted commanders only.
+
+**Battles.** Each of the five commanders against each other, from both sides of the field, seeds 28001 to 28006: 120 battles an arm. The rules are those of the commit; no seed was used for tuning.
+
+| | west wins | draws | length | hill / destroyed / stranded / time | seconds of engine a minute |
+|---|---|---|---|---|---|
+| ordinary field | 51% ± 9 | 1 | 280 ± 17 s | 54 / 56 / 3 / 7 | 1.66 |
+| coast, no boats | 60% ± 9 | 1 | 256 ± 15 s | 55 / 54 / 8 / 3 | 1.85 |
+| a boat for one side | 52% ± 9 | 4 | 260 ± 15 s | 58 / 52 / 7 / 3 | 1.94 |
+| a boat for both | 54% ± 9 | 2 | 264 ± 16 s | 52 / 51 / 12 / 5 | 2.02 |
+| the same, with planes | 52% ± 9 | 1 | 257 ± 15 s | 70 / 37 / 10 / 3 | 2.03 |
+
+| | lost | to tanks, boats, others | puts out, worth of its points |
+|---|---|---|---|
+| gunboat (243 points), no enemy boat | 62% | 45, 0, 0 | 0.53 units, 101 ± 44 |
+| gunboat, boats on both sides | 70% | 58, 43, 0 | 0.81 units, 156 ± 30 |
+| gunboat, planes too | 59% | 66, 18, 1 plane | 0.43 units, 96 ± 27 |
+| torpedo boat (141), no enemy boat | 65% | 31, 0, 0 | 0.40 units, 83 ± 40 |
+| torpedo boat, boats on both sides | 93% | 23, 61, 5 squads | 0.34 units, 71 ± 23 |
+
+- **What a boat is worth**, in place of the machine that stays at home, on the same seeds: +1% ± 13 wins. The seeds of the second measurement, with the torpedo boat still at 111 points, gave +19 ± 11.
+  By commander the numbers are too few to tell apart (margins of 24 to 32); `ambusher` is the only one who looks worse with one (-25 ± 32).
+- 27 torpedoes were fired in 120 battles with boats on both sides, and 6 struck.
+- All 124 fixed battles without a coast are byte for byte what they were. Six by the sea were added.
+
+**Against the pass rule.** A gunboat is worth about its points: yes. Sunk in a fair share of battles: yes by tanks and boats; by planes only once in 85 lost gunboats, and three times in the measurement before.
+The hill decides 43 to 48% of battles, as on land (45%), and is still the most frequent end. Neither side wins more than 60%: met. Draws and length: met. Engine time: 9% more than the same coast without boats, 22% more than the ordinary field.
+
+**Two rounds of tuning.** First, boats drew the fire of everything on land and were lost in nearly every battle: crews on land now think a boat 0.3 times as worth shooting at as a machine. Second, the torpedo boat's hull went from 60 to 90 points,
+as it was the better buy of the two; planes were sent at boats; and `combined` got a boat it can pay for when it also has a gun against planes. A review by a fresh reader came after that. It found that a boat sent to the islet ran onto it, that the second gun
+did not return fire, that torpedo boats attacked when told to hold, that one with a jammed turret lay still and silent, and a sentence that told models they must sink boats to win. All are mended, with tests, and the numbers above are from after it.
+
+**Choices**
+
+- The sea lies along the south or north side, so both sides are equally far from it. Water is wherever the ground is below one level; nothing else marks it.
+- A boat is a machine that floats: crew, parts, plates, guns and shells are the ones there are. New are only water in the hull, list and trim, the second gun, torpedoes and the skipper.
+- The water is flat and has no waves or current in the rules. Holes are points through which water comes by their depth, the crew closes them one after the other.
+- Torpedoes run straight, in deep water, at boats alone.
+- Boats hold no hill, and a side with only boats left has lost.
+- AI commanders are offered no boats. On a coast they are told where the sea is, that nothing of theirs crosses it, and that boats hold no hill and need not be beaten.
+- Through one side's eyes the viewer shows its own torpedoes and those of boats it saw fire.
+
+**Known flaws**
+
+- Planes seldom sink a boat: a gunboat takes several hits, and anti-aircraft guns are on many of them.
+- The torpedo boat rarely gets to fire its torpedoes, and seldom hits. It lives about a minute against a gunboat.
+- `combined` won 77% ± 12 of the battles with boats on both sides, and `steady` 28% ± 13; on the ordinary field they won 66% and 44% on the same seeds.
+- Boats touch the ground about once in three battles of a boat; nearly always they come off by themselves.

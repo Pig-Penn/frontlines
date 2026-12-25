@@ -1134,7 +1134,8 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
 
     if not any(not isinstance(spec, PlaneSpec) and not is_afloat(spec) for _, spec, _ in kept):       # planes and boats alone have lost before they start
         if allow_default:
-            return _default_force(catalog, arena, side, f"No valid {unit}s were left.", raw, rejs)
+            return _default_force(catalog, arena, side, "Boats and planes alone cannot win: nothing for the land was left."
+                                  if kept else f"No valid {unit}s were left.", raw, rejs)
         raise ValueError("the default force has no machines")
 
     infantry = catalog["squads"] if squadded else {}

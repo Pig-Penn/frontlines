@@ -137,7 +137,7 @@ def test_a_wrong_boat_is_refused_with_a_reason(design, word):
 
 def test_prices_follow_what_is_on_it():
     cost = {d["name"]: parts.make_boat(CATALOG, d)[0].cost for d in (GUNBOAT, FLAKBOAT, MONITOR, RAIDER)}
-    assert cost["Monitor"] < cost["Flak boat"] < cost["Gunboat"] and 90 < cost["Raider"] < 130 and 150 < cost["Gunboat"] < 260
+    assert cost["Monitor"] < cost["Flak boat"] < cost["Gunboat"] and 130 < cost["Raider"] < 145 and 150 < cost["Gunboat"] < 260
 
 
 def test_a_force_of_boats_alone_is_none_and_boats_start_afloat():
@@ -267,6 +267,51 @@ def test_a_shell_bounces_off_the_second_gun_and_does_not_meet_the_boat_again():
                 assert any(abs(v) > h for v, h in zip(at, half))
         assert events
     assert told
+
+
+@pytest.mark.parametrize("planes", (False, True))
+def test_every_commander_can_pay_for_what_it_brings_to_a_coast(planes):
+    catalog = parts.load_catalog(planes=planes, sea=True)
+    for name in ("hunter", "ambusher", "steady", "raider", "combined"):
+        for side in "ab":
+            arena = generate_coast(5)
+            force = parts.check_force(catalog, arena, side, CoastCommander(name).build(catalog, arena, side))
+            assert not force.rejections
+            assert planes and name in ("hunter", "raider") or any(parts.is_afloat(force.specs[m["design"]]) for m in force.machines)
+
+
+@pytest.mark.parametrize("seed", (1, 2, 3, 5))
+def test_a_boat_sent_to_the_islet_or_behind_it_lies_in_water(seed):
+    arena = generate_coast(seed)
+    islet = next(p for p in arena.places if p["kind"] == "islet")
+    for dy in (-40, -20, 0, 20, 40):
+        for dx in (-30, 0, 30):
+            x, y = water.afloat(arena, islet["x"] + dx, islet["y"] + dy, 11.5, 1.7)
+            assert water.floats(arena, x, y, 11.5, 1.7) and length2(x - islet["x"], y - islet["y"]) < 160
+
+
+def test_both_guns_return_fire_and_neither_begins():
+    for shot_at in (False, True):
+        world = world_of([(GUNBOAT, 400, 80)], [(MONITOR, 520, 80)])
+        a = world.machines["a1"]
+        if shot_at:
+            a.hit_at = 0.0
+        told = play(world, 20, a1={"action": "hold", "fire": "return"}, b1={"action": "hold", "fire": "hold"})
+        shots = [e for e in of(told, "shot") if e["unit"] == "a1"]
+        assert shot_at == bool([e for e in shots if e.get("aft")]) == bool([e for e in shots if not e.get("aft")])
+
+
+def test_a_torpedo_boat_stays_when_it_is_told_to():
+    for order in ({"action": "hold"}, {"action": "move", "to": [400.0, 80.0]}, {"action": "attack", "target": "b1", "fire": "return"}):
+        world = world_of([(RAIDER, 400, 80)], [(MONITOR, 620, 80)])
+        assert not of(play(world, 20, a1=order, b1={"action": "hold", "fire": "hold"}), "sea", "torpedo")
+
+
+def test_a_boat_turns_for_a_jammed_turret():
+    world = world_of([(MONITOR, 400, 80)], [(MONITOR, 560, 110)])
+    world.machines["a1"].parts["ring"] = "out"
+    told = play(world, 30, a1={"action": "hold"}, b1={"action": "hold", "fire": "hold"})
+    assert [e for e in of(told, "shot") if e["unit"] == "a1"]
 
 
 def test_a_boat_far_down_goes_home_and_a_burning_wreck_sinks():
@@ -400,7 +445,7 @@ def test_a_model_is_offered_no_boats_and_told_nothing_false(battle):
     offered = parts.without_air(parts.without_sea(CATALOG))
     arena = generate_coast(5)
     rules = briefing.build_rules(offered, arena)
-    assert "sea lies" in rules and "boat" not in rules + briefing.build_text(offered, arena, "a") + briefing.orders_rules(offered, arena)
+    assert "sea lies" in rules and "need not be out" in rules and "boat" not in briefing.build_text(offered, arena, "a") + briefing.orders_rules(offered, arena)
     world, last = runner.load_world(battle, 2), read_json(runner.round_path(battle, 2))
     for side in "ab":
         view = sim.view_of(world, side, last)

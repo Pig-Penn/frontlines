@@ -80,7 +80,9 @@ def _lies(world: World, m: Machine, boat: Boat, spec: Spec) -> None:
     aft = boat.aft
     if aft is not None:
         aft.pos, aft.vel, aft.spin, aft.rot = list(m.pos), list(m.vel), list(m.spin), quat_unit(quat_mul(m.rot, HALF_TURN))
-        aft.status, aft.order = m.status, m.order
+        aft.status, aft.order, aft.hit_at = m.status, m.order, m.hit_at         # (its gunner returns fire too)
+        if "under" in m.mind:
+            aft.mind["under"] = m.mind["under"]
 
 
 def share(world: World, uid: str) -> float:

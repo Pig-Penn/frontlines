@@ -49,12 +49,24 @@ def floats(arena: Arena, x: float, y: float, r: float, need: float) -> bool:
 
 
 def afloat(arena: Arena, x: float, y: float, r: float, need: float) -> tuple[float, float]:
-    """The place itself if a boat floats there, else the nearest such water straight out."""
+    """The place itself if a boat floats there, else the nearest such water straight out; and where there is none, as
+    behind the islet, the nearest of all."""
     x, y = min(max(x, RIM), arena.size - RIM), min(max(y, RIM), arena.size - RIM)
-    way = _out(arena)
-    while not floats(arena, x, y, r, need) and RIM <= y + 4 * way <= arena.size - RIM:
+    way, own = _out(arena), y
+    while not floats(arena, x, y, r, need):
+        if not RIM <= y + 4 * way <= arena.size - RIM:
+            break
         y += 4 * way
-    return x, y
+    else:
+        return x, y
+    best, count = None, int((arena.size - 2 * RIM) / 8)
+    for j in range(count + 1):
+        for i in range(count + 1):
+            px, py = RIM + 8.0 * i, RIM + 8.0 * j
+            far = length2(px - x, py - own)
+            if (best is None or far < best[0]) and floats(arena, px, py, r, need):
+                best = far, px, py
+    return (x, own) if best is None else best[1:]
 
 
 def shallow(world: World, x: float, y: float) -> float:

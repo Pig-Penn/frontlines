@@ -10,7 +10,7 @@ import { burnAt, lookAt } from './wrecks.js';
 const UP = new THREE.Vector3(0, 0, 1), ACROSS = new THREE.Vector3(0, 1, 0), lying = new THREE.Quaternion();
 const RUDDER = 0.55;                          // radians at full rudder
 const STILL = Object.freeze({ list: 0, trim: 0, up: 0 });
-const TRACK_S = 14, TORPEDOES = 8;            // how long the track of a torpedo stays, and how many are drawn at once at most
+const TRACK_S = 14, TORPEDOES = 16;            // how long the track of a torpedo stays, and how many are drawn at once at most
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const headingOf = ([w, x, y, z]) => Math.atan2(2 * (x * y + w * z), 1 - 2 * (y * y + z * z));
 
@@ -151,15 +151,18 @@ export class Fleet {
     for (const own of sea.boats) own.sunk = own.model.unit.sunk;
     for (; this.runs < replay.torpedoes.length; this.runs++) {
       const run = replay.torpedoes[this.runs];
-      sea.torpedoes.push({ t: run.t, at: (t) => replay.torpedoAt(run, t), get end() { return run.end; } });
+      sea.torpedoes.push({ t: run.t, at: (t) => (this._sees(run) ? replay.torpedoAt(run, t) : null), get end() { return run.end; } });
     }
   }
+
+  /** Whether this view has a torpedo: every one, or those of its own side and of boats it saw fire. */
+  _sees(run) { return this.view === 'both' || String(run.by).startsWith(this.view) || this.replay.drawn(this.view, run.by, run.t); }
 
   /** After the boats have been updated for this picture. */
   update(t, camera) {
     let n = 0;
     for (const run of this.replay.torpedoes) {
-      const at = n < TORPEDOES ? this.replay.torpedoAt(run, t) : null;
+      const at = n < TORPEDOES && this._sees(run) ? this.replay.torpedoAt(run, t) : null;
       if (!at) continue;
       const mesh = this.meshes[n++], since = t - run.t;                 // it leaves its rail above the water and dives in
       mesh.position.set(at[0], at[1], this.sea.level + clamp(0.9 - since * 2.4, -0.55, 0.9)); mesh.rotation.set(0, since < 0.6 ? 0.15 : 0, at[2], 'ZYX'); mesh.visible = true;

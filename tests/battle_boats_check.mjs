@@ -25,6 +25,7 @@ for (const [kind, hull] of Object.entries(hulls)) {
   const size = BOATS[kind];
   assert.ok(Math.abs(hull.length - size.length) < 0.01 && Math.abs(hull.width - size.width) < 0.01 && Math.abs(hull.boat.draught - size.draught) < 0.01, `${kind}: not the size it is drawn`);
   assert.deepEqual(hull.boat.mounts.map((m) => m.x), size.mounts.map((m) => m.x), `${kind}: where its guns stand`);
+  hull.boat.mounts.forEach((m, i) => { const arc = m.arc > 6.3 ? m.arc * Math.PI / 180 : m.arc; assert.ok(Math.abs(arc - size.mounts[i].arc) < 0.02, `${kind}: how far gun ${i + 1} turns`); });
 }
 
 // The guns are drawn where the engine fires from; what has happened to a boat is seen, forward and back.

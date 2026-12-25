@@ -192,7 +192,8 @@ class Skipper(_Gunners):
         m.brake = 0.0
 
     def rest(self, spot: list | None = None) -> None:
-        """Lie still, with the side to a place so that every gun bears, or ready to go for a boat."""
+        """Lie still, with the side to a place so that every gun bears, or ready to go for a boat. If the turret is
+        jammed the boat turns for it."""
         m = self.m
         m.drive, m.brake, m.steer = 0.0, 1.0, 0.0
         bearing = self.threat() if spot is None else atan2(spot[1] - m.pos[1], spot[0] - m.pos[0])
@@ -200,6 +201,11 @@ class Skipper(_Gunners):
             foes = [e["pos"] for uid, e in self.known.items() if uid in self.world.boats and e["status"] == FIGHTING and self.t - e["t"] < 40]
             at = min(foes, key=lambda p: length2(p[0] - m.pos[0], p[1] - m.pos[1])) if foes else self.middle()
             turns, bearing = (0.0,), atan2(at[1] - m.pos[1], at[0] - m.pos[0])
+        elif m.parts.get("ring") == "out" and m.mind.get("aim") is not None:
+            off = wrap(m.want_turret - m.turret)
+            if self.going < 2 and abs(off) > 0.001:
+                m.steer = max(-1.0, min(1.0, 4.0 * off - 3.0 * m.spin[2]))
+            return
         else:
             turns = (HALF_PI, -HALF_PI)
             if self.boat.aft is None:
@@ -286,7 +292,7 @@ class Skipper(_Gunners):
     def prey(self) -> str | None:
         """The boat to go for: the one it was sent at, else the nearest known, unless it was sent somewhere else."""
         order, best = self.m.order, None
-        if order["action"] in ("retreat", "cover", "scout") or order.get("fire") == "hold":
+        if order["action"] != "attack" or not self.may_fire():
             return None
         for uid, entry in self.known.items():
             if uid not in self.world.boats or entry["status"] != FIGHTING or self.t - entry["t"] > 20:
