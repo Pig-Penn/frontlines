@@ -173,7 +173,7 @@ where you left them; what is weak in it. Say what is weak even if nobody would n
 
 ## 8. Field works, planes and boats
 
-Drawn for [battle-fields-plan.md](battle-fields-plan.md), section 5. The field works, the planes and the anti-aircraft guns are in the game, the boats are not yet. `look.py` takes them by the names in their lists;
+Drawn for [battle-fields-plan.md](battle-fields-plan.md), section 5. Field works, planes and anti-aircraft guns are in the game, and boats too (`battle --field coast`). `look.py` takes them by the names in their lists;
 `check.py` knows only `SIZES`, so `tests/battle_fields_check.mjs` holds their sizes, that they move as they should and come back to what they were.
 
 **Field works**, `viewer/battle/fortifications.js`, listed in `WORKS`: `sandbag_wall`, `trench`, `bunker`, `barbed_wire`, `hedgehog`, `tooth`; in the showroom, `--only works`.
@@ -215,4 +215,5 @@ in the showroom, `--only boats`; `look.py` puts them in a pond, or on dry land w
 - `list` leans to the right, `trim` dips the bow, `low` sinks it; `stores` is how many torpedoes are left (`torpedoMesh()` is one by itself), `ramp` 1 lowers the ramp, `wind` turns the flag.
 - `at(name)`: `bow`, `stern`, `bridge`, `engine`, `magazine`, `exhaust left`, `exhaust right`, `screw left`, `screw right`, `store 1`, `muzzle 1` and so on.
 - `hold` and `places` of the landing craft say what fits. The versions `squad` and `car` are for pictures: in a battle its passengers are drawn by themselves.
+- In a battle `viewer/battle/fleet.js` shows them after the files, with their torpedoes, tracks, holes and end, in a plain blue sea. The gunboat's arcs in `battle.json` are the ones of `size.mounts`, and a test holds the two equal.
 - Weak: there is no water, wash or bow wave with them; a hull is shut, so no water is seen in it as it sinks; the men in the landing craft are gunners without weapons.

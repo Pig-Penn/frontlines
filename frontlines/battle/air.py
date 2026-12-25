@@ -11,6 +11,7 @@ from . import foot, pilots
 from .flight import fly, frame, ground_below, turned
 from .maths import add, axes, dot, norm, scale, sub, to_world, unit
 from .model import DESTROYED, FIGHTING, SIDES, Force, Impact, Plane, Shell, World, munition
+from .water import depth, surface
 from .physics import ray_box, ray_boxes, ray_houses
 
 PARTS = ("engine", "tank", "pilot", "wing_l", "wing_r", "control")
@@ -109,7 +110,7 @@ def step(world: World, dt: float) -> tuple[list[Impact], list[dict]]:
 def _meets(world: World, plane: Plane, before: list) -> Impact | None:
     """What a low plane flies into."""
     arena, at = world.arena, plane.pos
-    ground = arena.height(at[0], at[1])
+    ground = surface(arena, at[0], at[1])
     if at[2] > ground + 25:
         return None
     what, unit_id, box, face, pos = None, None, None, None, None
@@ -121,7 +122,7 @@ def _meets(world: World, plane: Plane, before: list) -> Impact | None:
         what, pos = "house", list(before)
     elif at[2] < ground + 0.6 or (at[2] < ground + 7 and 0 < at[0] < arena.size and 0 < at[1] < arena.size
                                   and arena.in_wood(at[0], at[1])):
-        what, pos = "ground", [at[0], at[1], ground]
+        what, pos = "ground" if depth(arena, at[0], at[1]) <= 0 else "water", [at[0], at[1], ground]
     if what is None:
         return None
     shell = Shell(id=world.next_shell, by=plane.id, ammo="he", gun="crash", pos=pos, vel=list(plane.vel), muzzle=1.0)

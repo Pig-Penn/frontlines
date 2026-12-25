@@ -11,6 +11,7 @@ from math import sqrt
 
 from .maths import add, atan2, cross, dot, norm, quat_unit, scale, sin_cos, unit, wrap
 from .model import FIGHTING, Plane, World
+from .water import surface
 
 BANK_LEAST = 3.0            # m/s²: with less lift than this either way there is little to turn with, and it levels its wings
 
@@ -95,7 +96,7 @@ def turned(plane: Plane) -> list[float]:
 def ground_below(world: World, x: float, y: float) -> float:
     """How high the ground and the trees on it are, and a house near by."""
     rule, arena = world.catalog["air"]["flight"], world.arena
-    top = arena.height(x, y)
+    top = surface(arena, x, y)
     if 0 < x < arena.size and 0 < y < arena.size:
         if arena.in_wood(x, y):
             return top + rule["wood"]

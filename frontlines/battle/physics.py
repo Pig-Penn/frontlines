@@ -26,9 +26,10 @@ from __future__ import annotations
 
 from math import floor, sqrt
 
-from . import works
+from . import sea, works
 from .maths import (add, axes, cross, dot, norm, quat_unit, scale, sin_cos, sub, to_body,
                     to_world, unit, wrap)
+from .water import holds
 from .model import DT, FIGHTING, Bump, Impact, Machine, Shell, Spec, World, munition
 
 OWN_S = 0.1                  # a shell cannot hit its own machine for this long
@@ -57,7 +58,7 @@ class _Body:
         self.mass, self.inertia = spec.mass, spec.inertia
         # an immovable machine takes part in collisions with no give at all
         self.inv_mass = 0.0 if self.fixed else 1 / spec.mass
-        self.inv = (0.0, 0.0, 0.0) if self.fixed else (1 / ix, 1 / iy, 1 / iz)
+        self.inv = (0.0, 0.0, 0.0) if self.fixed else (0.0, 0.0, 1 / iz) if "boat" in hull else (1 / ix, 1 / iy, 1 / iz)
         self.travel = sus["travel"]
         self.ground = belly - hull["clearance"]              # z of the ground when parked
         self.low = self.ground - sus["sag"] * sus["travel"]  # z of an unloaded contact
@@ -164,14 +165,16 @@ def step(world: World, dt: float = DT) -> list[Impact | Bump]:
     field = _field(world)
     machines = list(world.machines.values())
     bodies = [_body(world, world.specs[m.spec]) for m in machines]
-    awake = []
+    awake, boats = [], world.boats
     for m, body in zip(machines, bodies):
         if m.turret != m.want_turret or m.gun != m.want_gun:
             _aim(world, m, body.spec, dt)
-        awake.append(not body.fixed and _speeds(world, field, m, body, dt))
+        awake.append(sea.speeds(world, m, dt) if m.id in boats else not body.fixed and _speeds(world, field, m, body, dt))
     out = _bumps(world, field, machines, bodies, awake)
     for m, body, moves in zip(machines, bodies, awake):
-        if moves:
+        if m.id in boats:
+            sea.advance(world, m, dt)
+        elif moves:
             _advance(m, body.rule, dt)
     if world.shells:
         _shells(world, field, dt, out)
@@ -236,6 +239,9 @@ def _speeds(world: World, field: _Field, m: Machine, body: _Body, dt: float) -> 
     if not (edge < x0 < size - edge and edge < y0 < size - edge):
         vx += _wall(x0, vx, size, rule) * dt
         vy += _wall(y0, vy, size, rule) * dt
+    if field.arena.sea is not None and "sea" in world.catalog:
+        ax, ay = holds(world, x0, y0, vx, vy)
+        vx, vy = vx + ax * dt, vy + ay * dt
     # velocity in the hull frame; everything below is in that frame
     bx = vx * fx + vy * fy + vz * fz
     by = vx * lx + vy * ly + vz * lz
@@ -993,13 +999,18 @@ def _solid_shot(world: World, shell: Shell) -> bool:
 
 def first_hit(world: World, start, end, ignore: tuple = (), solid: bool = False, leaves: bool = False):
     """The first thing on the line from ``start`` to ``end``: ``(t, what, unit,
-    box, face)`` with t from 0 to 1 and what "machine", "house", "work" or "ground", or
+    box, face)`` with t from 0 to 1 and what "machine", "house", "work", "ground" or "water", or
     None. ``ignore`` holds machine ids. Of a work, unit is its id and box the number of its part;
     ``solid`` and ``leaves`` are as in ``works.ray``."""
     best = None
     t = ray_ground(world.arena, start, end)
     if t is not None:
         best = (t, "ground", None, None, None)
+    level = None if world.arena.sea is None else world.arena.sea["level"]
+    if level is not None and end[2] < level <= start[2]:
+        t = (start[2] - level) / (start[2] - end[2])
+        if (best is None or t <= best[0]) and world.arena.height(start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t) < level:
+            best = (t, "water", None, None, None)
     t = ray_houses(world, start, end)
     if t is not None and (best is None or t < best[0]):
         best = (t, "house", None, None, None)
@@ -1055,9 +1066,10 @@ def ray_houses(world: World, start, end) -> float | None:
     return best
 
 
-def boxes(world: World, machine: Machine) -> list[tuple[str, list, tuple, tuple]]:
+def boxes(world: World, machine: Machine, whole: bool = True) -> list[tuple[str, list, tuple, tuple]]:
     """A machine's boxes in the world: ``(name, centre, axes, half sizes)`` for
-    hull, turret, track_l, track_r (or each wheel) and barrel, as far as it has them."""
+    hull, turret, track_l, track_r (or each wheel) and barrel, as far as it has them; of a ``whole``
+    boat also its bridge and its second gun."""
     spec, pos = world.spec(machine), machine.pos
     frame = axes(machine.rot)
     f, l, u = frame
@@ -1084,7 +1096,7 @@ def boxes(world: World, machine: Machine) -> list[tuple[str, list, tuple, tuple]
         thick, half = spec.gun["calibre"] / 1000, spec.gun["length"] / 2
         out.append(("barrel", add(root, scale(way, half)), (way, around[1], cross(way, around[1])),
                     (half, thick, thick)))
-    return out
+    return out + sea.extra_boxes(world, machine) if whole and machine.id in world.boats else out
 
 
 def ray_box(start, d, centre, frame, half) -> tuple[float, str] | None:

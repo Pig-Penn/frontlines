@@ -9,6 +9,7 @@ import { Field } from './field.js';
 import { Machine3D } from './machines.js';
 import { SKY_GUNS, SkyGun3D } from './skyguns.js';
 import { Aircraft } from './aircraft.js';
+import { BoatShown, Fleet } from './fleet.js';
 import { Squads3D } from './squads.js';
 import { Works3D } from './works.js';
 import { Effects } from './effects.js';
@@ -50,6 +51,8 @@ class Battle {
     this.view = ['a', 'b'].includes(params.get('view')) ? params.get('view') : 'both';     // whose eyes (contracts 9.3)
     this.colors = { a: safeColor(this.replay.sides.a.nation.color, '#b5483a'), b: safeColor(this.replay.sides.b.nation.color, '#3a6ea5') };
     this.ground = new Ground(store.arena);
+    const level = store.arena.sea ? store.arena.sea.level : -Infinity;
+    this.top = { size: this.ground.size, height: (x, y) => Math.max(level, this.ground.height(x, y)) };       // of the ground, or of the water over it
     this.poses = new Map();
     this.use = {};
     this.loaded = 0;                     // frames the field and effects know of
@@ -66,17 +69,17 @@ class Battle {
     this.renderer.toneMappingExposure = 1.05;
     box.appendChild(this.renderer.domElement);
     this.scene = new THREE.Scene();
-    this.camera = new Camera(this.renderer.domElement, this.ground);
+    this.camera = new Camera(this.renderer.domElement, this.top);
     this.field = new Field(this.scene, this.store.arena, this.ground, this.colors);
     this.machines = new Map();
     for (const u of this.replay.units.values()) {
       const land = { ground: this.ground, suspension: this.replay.parts.suspension };
-      const m = SKY_GUNS[u.spec.hull_id] ? new SkyGun3D(u, this.colors[u.side], land) : new Machine3D(u, this.colors[u.side], land);
+      const m = u.boat ? new BoatShown(u, this.colors[u.side], this.replay) : SKY_GUNS[u.spec.hull_id] ? new SkyGun3D(u, this.colors[u.side], land) : new Machine3D(u, this.colors[u.side], land);
       this.scene.add(m.root); this.machines.set(u.id, m);
       this.poses.set(u.id, { pos: [0, 0, 0], rot: [1, 0, 0, 0] });
       u.marked = 0;
       // Until a frame is loaded, a machine stands on the ground where its force put it.
-      u.start[2] = this.ground.height(u.start[0], u.start[1]) + (u.spec.hull.fixed ? 0.25 : u.spec.hull.height / 2 - u.spec.hull.hull_up + u.spec.hull.clearance);
+      u.start[2] = u.boat ? this.store.arena.sea.level : this.ground.height(u.start[0], u.start[1]) + (u.spec.hull.fixed ? 0.25 : u.spec.hull.height / 2 - u.spec.hull.hull_up + u.spec.hull.clearance);
     }
     this.squadView = new Squads3D(this.scene, this.replay, this.ground, this.colors);
     this.aircraft = new Aircraft(this.scene, this.replay, this.ground, this.colors);
@@ -84,6 +87,7 @@ class Battle {
     this.works = new Works3D(this.scene, this.replay, this.ground, this.store.arena, this.field.land);
     this.effects = new Effects(this.scene, this.replay, this.ground, this.machines);
     this.effects.view = this.field.view = this.view;
+    if (this.store.arena.sea) { this.fleet = new Fleet(this.scene, this.replay, this.store.arena, this.machines); this.fleet.view = this.view; this.effects.level = this.store.arena.sea.level; }
     this.ring = new Ribbon(49, '#e8c987', 0.95); this.line = new Ribbon(60, '#e8c987', 0.55);
     this.ring.mesh.visible = this.line.mesh.visible = false;
     this.scene.add(this.ring.mesh, this.line.mesh);
@@ -121,7 +125,7 @@ class Battle {
       const el = h('span', { class: `place ${p.kind === 'hill' ? 'hill' : ''}` }, p.name);
       const up = p.kind === 'wood' ? 14 : p.kind === 'house' ? 11 : 5;
       labels.prepend(el);
-      return { el, at: new THREE.Vector3(p.x, p.y, this.ground.height(p.x, p.y) + up) };
+      return { el, at: new THREE.Vector3(p.x, p.y, this.top.height(p.x, p.y) + up) };
     });
   }
 
@@ -176,6 +180,7 @@ class Battle {
   setView(view) {
     view = view === 'a' || view === 'b' ? view : 'both';
     this.view = this.effects.view = view;
+    if (this.fleet) this.fleet.view = view;
     this.field.setView(view, this.replay);
     for (const r of this.radios) r.checked = r.value === view;
     if (this.selected && !this.knows(this.selected)) this.select(null);
@@ -195,7 +200,7 @@ class Battle {
     this.select(id);
     if (!this.selected || !this.replay.drawn(this.view, id, this.t)) return;           // what is not in sight cannot be followed
     this.camera.follow = id;
-    this.camera.wantDistance = this.replay.planes.has(id) ? Math.max(CLOSE, Math.min(this.camera.wantDistance, CLOSE_PLANE)) : Math.min(this.camera.wantDistance, CLOSE);
+    this.camera.wantDistance = this.replay.planes.has(id) ? Math.max(CLOSE, Math.min(this.camera.wantDistance, CLOSE_PLANE)) : Math.min(this.camera.wantDistance, this.replay.units.get(id)?.boat ? CLOSE_PLANE : CLOSE);
     this.camera.wantPitch = Math.min(this.camera.wantPitch, 0.42);
   }
 
@@ -256,6 +261,7 @@ class Battle {
       }
     }
     this.effects.sync();
+    if (this.fleet) this.fleet.sync();
     renderOutcome($('outcome'), replay, this.colors);
     this._marks();
     $('slider').max = String(replay.end);
@@ -269,6 +275,7 @@ class Battle {
     for (const r of replay.rounds) if (r.t > 0) line(r.t, 0, 20, 'rd');
     for (const e of replay.events) {
       if (e.type === 'shot' && replay.shown(view, e.unit, e.t)) line(e.t, 13, 20, 'sh');
+      else if (e.type === 'sea' && e.what === 'torpedo' && replay.shown(view, e.unit, e.t)) line(e.t, 10, 20, 'sh');
       else if (e.type === 'status' && replay.who(e.unit) && (!one || replay.who(e.unit).side === view)) line(e.t, 2, 18, 'kl', this.colors[replay.who(e.unit).side]);
     }
     if (one) {       // an enemy is out when it is known to be, which may be after it was
@@ -326,6 +333,7 @@ class Battle {
     this.field.aim(camera.target, camera.distance);
     this.field.update(t, replay);
     this.works.update(t);
+    if (this.fleet) this.fleet.update(t, camera.view);
     this.effects.update(t, camera.view, camera.distance);
     this._pointers();
     this.renderer.render(this.scene, camera.view);
@@ -350,7 +358,7 @@ class Battle {
       r += wide;
     } else r = (u.plane ? u.spec.kind.span : u.spec.hull.length) * 0.5 + 1.3 + wide;
     const { pos } = this.poses.get(id);
-    const over = (x, y) => [x, y, this.ground.height(x, y) + 0.15];
+    const over = (x, y) => [x, y, this.top.height(x, y) + 0.15];
     ring.lay((i) => { const a = i / 48 * Math.PI * 2; return over(pos[0] + r * Math.cos(a), pos[1] + r * Math.sin(a)); }, wide, true);
     const given = this.replay.order(id, this.t), order = given && given.order;
     if (!order || this.replay.condition(id, this.t).status !== 'fighting' || !this.replay.open(this.view, u.side, this.t)) return;
@@ -387,7 +395,7 @@ class Battle {
       const squad = this.replay.squads.has(id), c = this.replay.condition(id, this.t), hit = squad ? null : hitWord(this.replay.who(id), this.t);
       if (squad) { const p = this.replay.pose(id, this.t, this.poses.get(id)).pos; p[2] = this.ground.height(p[0], p[1]); }
       const { pos } = this.poses.get(id);
-      v.set(pos[0], pos[1], pos[2] + (squad ? 3 : this.replay.planes.has(id) ? 3.6 : 2.7));
+      v.set(pos[0], pos[1], pos[2] + (squad ? 3 : this.replay.planes.has(id) ? 3.6 : this.replay.units.get(id).boat ? 5.5 : 2.7));
       const symbol = squad ? this._mark(mark, id, view.position.distanceTo(v), c.pinned) : 0;      // with names off the symbols stay
       if (!this.names && !hit && !symbol) { tag.hidden = true; continue; }
       place(tag, v);

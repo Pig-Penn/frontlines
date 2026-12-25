@@ -439,7 +439,7 @@ def crush(world: World) -> list[dict]:
     events: list[dict] = []
     for m in world.machines.values():
         spec = world.spec(m)
-        if spec.fixed or spec.wheels or m.vel[0] * m.vel[0] + m.vel[1] * m.vel[1] < 0.25:
+        if spec.tracks is None or spec.wheels or m.vel[0] * m.vel[0] + m.vel[1] * m.vel[1] < 0.25:
             continue
         box = None
         for part in beside(world, m.pos[0], m.pos[1]):

@@ -400,7 +400,8 @@ async function planes() {
   }, 760, 480);
 }
 
-// ---- boats, not in the game either: viewer/battle/boats.js --------------------------
+// ---- boats: viewer/battle/boats.js --------------------------------------------------
+Boat3D.vehicle = Vehicle3D;
 
 /** What is shown of each: afloat, with its ramp down or a torpedo gone and hit, and burnt out and leaning. */
 const AFLOAT = [['afloat', {}, {}], ['hit', { ramp: 1, steer: 0.5 }, { stores: 1, holes: 0.6, wear: 0.6, list: 0.12 }], ['burnt out and sinking', {}, { stores: 0, holes: 1, burn: 1, crew: false, wear: 1, list: 0.4, trim: 0.05, low: 0.3 }]];

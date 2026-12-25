@@ -76,7 +76,16 @@ class Grid:
         self.houses += works.blocks(arena, wheels, men)
         self.hinders = works.hinders(arena, wheels, men)    # trenches for tracks, wire for men
         self.woods = [(wood["x"], wood["y"], wood["r"]) for wood in arena.woods]
+        self.deep = self.wet = None         # on a coast: how low the ground may lie, and what is under water
+        self.wade = self.dear = 0.0
         self.ways = _Ways(self)
+
+    def shore(self, wade: float, dear: float) -> "Grid":
+        """The same with the sea (section 15.3): no way through water deeper than ``wade``, and what is
+        shallower costs ``dear`` times as much."""
+        self.wet = self.arena.sea["level"]
+        self.deep, self.wade, self.dear = self.wet - wade, wade, dear
+        return self
 
     def at(self, node: int) -> tuple[float, float]:
         return node % self.n * STEP, node // self.n * STEP
@@ -103,11 +112,12 @@ class Grid:
             x, y = ax + dx * k / pieces, ay + dy * k / pieces
             here = height(x, y)
             slope = abs(here - before) * pieces / far
-            if slope > steep:
+            if slope > steep or (self.wet is not None and here < self.deep):
                 return None
             lean = abs(height(x - aside_x, y + aside_y) - here) / 2
             total += (1 + climbs * slope + leans * lean) * (
-                self.wood if wooded and arena.in_wood(x, y) else self.open)
+                self.wood if wooded and arena.in_wood(x, y) else self.open) * (
+                self.dear if self.wet is not None and here < self.wet else 1.0)
             before = here
         total = total * far / pieces
         for part, more in self.hinders:
@@ -116,8 +126,10 @@ class Grid:
         return total
 
     def house_on(self, ax, ay, bx, by, pad: float = PAD) -> bool:
-        """Whether a house stands within ``pad`` of the straight line."""
+        """Whether a house stands within ``pad`` of the straight line, or either end lies in water that is too deep."""
         dx, dy = bx - ax, by - ay
+        if self.wet is not None and (self.arena.height(ax, ay) < self.deep or self.arena.height(bx, by) < self.deep):
+            return True
         left, right = (ax, bx) if ax < bx else (bx, ax)
         low, high = (ay, by) if ay < by else (by, ay)
         for x, y, c, s, w, d, r in self.houses:
@@ -279,6 +291,8 @@ def grid(world: World, wheels: bool = False, men: bool = False) -> Grid:
         rule = world.catalog["squads"]["move"]["route"] if men else (
             world.catalog["wheels"]["route"] if wheels else TRACKS)
         held = world.physics[name] = Grid(world.arena, rule, wheels, men)
+        if world.arena.sea is not None and "sea" in world.catalog:
+            held.shore(world.catalog["sea"]["men_wade" if men else "wade"], world.catalog["sea"]["wet"])
     return held
 
 
@@ -287,6 +301,9 @@ def find_on_foot(world: World, start, goal, eyes: list[tuple]) -> list[list[floa
     ``Watched``). What one eye sees follows from the eye alone, so it may be forgotten
     between rounds and found out again."""
     ground = grid(world, men=True)
+    if ground.wet is not None:
+        from .water import ashore
+        goal = ashore(world.arena, goal[0], goal[1], ground.wade)
     if length2(goal[0] - start[0], goal[1] - start[1]) < SHORT and not ground.house_on(*start, *goal, ground.by):
         return [[goal[0], goal[1]]]
     if eyes:
@@ -300,6 +317,9 @@ def find(world: World, start, goal, standing=(), wheels: bool = False, feared=()
     ``standing`` is what to go round: ``(x, y, radius)``; ``feared`` are the places ``(x, y)``
     of enemies with rockets, which it goes round if that is not much longer."""
     ground = grid(world, wheels)
+    if ground.wet is not None:
+        from .water import ashore
+        goal = ashore(world.arena, goal[0], goal[1], ground.wade)
     if feared:
         rule = world.catalog["small_arms"]["chase"]
         ground = Feared(ground, list(feared), rule["fear"], rule["dread"])

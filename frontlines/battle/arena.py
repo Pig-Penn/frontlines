@@ -184,6 +184,14 @@ def _in_house(houses: list, x: float, y: float, pad: float) -> bool:
     return False
 
 
+def _wet(arena: Arena, x: float, y: float, r: float) -> bool:
+    """Whether the ground within ``r`` of a point is less than a metre above the sea, on a coast."""
+    if arena.sea is None:
+        return False
+    level = arena.sea["level"] + 1.0
+    return any(arena.height(x + r * a, y + r * b) < level for a, b in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)))
+
+
 def _place_woods(rng, arena: Arena, hill: dict, count: int) -> list[dict]:
     woods: list[dict] = []
     for _ in range(count):
@@ -194,7 +202,7 @@ def _place_woods(rng, arena: Arena, hill: dict, count: int) -> list[dict]:
                 continue
             if any(length2(x - w["x"], y - w["y"]) < w["r"] + r + 14 for w in woods):
                 continue
-            if _slope_at(arena, x, y) > 0.3:
+            if _slope_at(arena, x, y) > 0.3 or _wet(arena, x, y, r):
                 continue
             woods.append({"x": round(x, 1), "y": round(y, 1), "r": round(r, 1)})
             break
@@ -215,7 +223,7 @@ def _place_houses(rng, arena: Arena, hill: dict, woods: list, count: int) -> lis
                 continue
             if any(length2(x - o["x"], y - o["y"]) < o["r"] + reach for o in woods):
                 continue
-            if _slope_at(arena, x, y) > 0.14:
+            if _slope_at(arena, x, y) > 0.14 or _wet(arena, x, y, reach + 5):
                 continue
             houses.append({"x": round(x, 1), "y": round(y, 1), "w": round(w, 1), "d": round(d, 1),
                            "h": round(h, 1), "heading": round(heading, 3)})
@@ -241,7 +249,7 @@ def _trees(rng, arena: Arena, hill: dict) -> list[list[float]]:
     for _ in range(rng.randrange(20, 41)):
         for _try in range(20):
             x, y = rng.uniform(10, SIZE - 10), rng.uniform(10, SIZE - 10)
-            if arena.in_wood(x, y) or _in_house(arena.houses, x, y, 5.0):
+            if arena.in_wood(x, y) or _in_house(arena.houses, x, y, 5.0) or _wet(arena, x, y, 2.0):
                 continue
             if length2(x - hill["x"], y - hill["y"]) < hill["r"] + 8:
                 continue
@@ -334,12 +342,14 @@ def _wood_name(namer: _Namer, wood: dict, directions: list) -> str:
 
 # -- the whole arena ---------------------------------------------------------
 
-def _attempt(seed: int, rng) -> Arena | None:
+def _attempt(seed: int, rng, shore=None) -> Arena | None:
+    """``shore`` turns the ground into a coast: it returns the heights and ``Arena.sea``."""
     heights, hill, ridges, hollows = _terrain(rng)
+    heights, sea = shore(heights, hill) if shore is not None else (heights, None)
     if steepest(heights) > MAX_SLOPE:
         return None
     arena = Arena(seed=seed, name="", size=SIZE, cell=CELL, n=N, heights=heights, woods=[], trees=[],
-                  houses=[], hill=dict(hill), zones={"a": [0.0, ZONE], "b": [SIZE - ZONE, SIZE]}, places=[])
+                  houses=[], hill=dict(hill), zones={"a": [0.0, ZONE], "b": [SIZE - ZONE, SIZE]}, places=[], sea=sea)
     top = arena.height(hill["x"], hill["y"])
     if top - _mean(heights) < HILL_RISE:
         return None

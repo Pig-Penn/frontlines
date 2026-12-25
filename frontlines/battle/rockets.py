@@ -120,7 +120,8 @@ def aims(world: World, at, target: Machine, kind: str) -> list[tuple[str, bool, 
     if damage.can_move(target):
         gear = [(length2(centre[0] - at[0], centre[1] - at[1]), name) for name, centre, _, _
                 in physics.boxes(world, target) if target.parts.get(name) != "out" and name.startswith(("track_", "wheel_"))]
-        out.append((min(gear)[1], True, damage.break_odds(world.catalog, spec, gun, False)))
+        if gear:                                            # a boat has none
+            out.append((min(gear)[1], True, damage.break_odds(world.catalog, spec, gun, False)))
     return out
 
 

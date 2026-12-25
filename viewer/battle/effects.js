@@ -103,6 +103,7 @@ export class Effects {
     this.smoke = new Puffs(scene, 6000, false);
     this.glow = new Puffs(scene, 2500, true);
     this.read = 0;                       // events taken in so far
+    this.level = -Infinity;              // of the sea, if there is one
     this.view = 'both';                  // whose eyes: 'a', 'b' or both (contracts 9.3)
     this.bursts = [];                    // {t, who, draw(age)}, in order of time; `who` are the machines it is of
     this.shells = [];                    // in order of time
@@ -167,11 +168,13 @@ export class Effects {
     const mine = [e.unit];          // a shot, a hit and a blast are told only where their machine is drawn; a shell's landing always is
     const small = shell && shell.kind && shell.kind !== 'rocket';        // an anti-tank rifle's shot
     if (e.type === 'air') { this._airEvent(e, seed, add); return; }
+    if (e.type === 'impact' && e.what === 'water') return;           // fleet.js has the sea splash
+    if (e.type === 'sea') { if (e.what === 'struck' && ok) add(this._burst(e.pos, 2.2, seed, true, [0.75, 0.78, 0.76])); return; }
     if (shell && shell.air && this._fromAbove(e, shell, seed, add)) return;
     if (e.type === 'shot' && ok && Array.isArray(e.vel)) {
       const way = norm(e.vel);
       // A gun in a casemate is drawn a little beside the engine's: its flash comes out of the muzzle that is seen.
-      const drawn = this.machines.get(e.unit)?.muzzleAt(this.replay.pose(e.unit, e.t));
+      const drawn = this.machines.get(e.unit)?.muzzleAt(this.replay.pose(e.unit, e.t), !!e.aft);
       add(shell && shell.kind === 'rocket' ? this._backblast(e.pos, way, seed) : small ? this._puff(e.pos, way, seed) : this._muzzle(drawn || e.pos, way, size, seed), mine);
     } else if (e.type === 'impact' && ok && e.what === 'gone' && shell && shell.ammo === 'he' && this.replay.units.get(shell.by)?.spec.turret.sky) {
       add(this._airburst(e.pos, 1, seed));
@@ -189,7 +192,7 @@ export class Effects {
     } else if (e.type === 'explode' && ok) { this._scar(e, 5.5, mine); add(this._explosion(e, seed), mine); if (unit && e.turret !== null) this._throw(unit, e, seed); }
     else if (e.type === 'ram' && ok) add(this._burst(e.pos, Math.min(1, (e.speed || 3) / 8), seed, false, [0.45, 0.4, 0.3]), Array.isArray(e.units) ? e.units : null);
     else if (e.type === 'part' && unit && e.state === 'out' && /^(track_[lr]|wheel_[lr]\d+)$/.test(e.part)) this._shed(unit, e);
-    else if (e.type === 'status' && unit && e.status === 'abandoned') this._bail(unit, e, seed);
+    else if (e.type === 'status' && unit && !unit.boat && e.status === 'abandoned') this._bail(unit, e, seed);
     else if (e.type === 'burst' && Array.isArray(e.pos) && Array.isArray(e.to) && [...e.pos.slice(0, 2), ...e.to.slice(0, 2)].every(Number.isFinite)) this.volleys.push(e);
   }
 
@@ -286,7 +289,7 @@ export class Effects {
 
   _scar(e, size, who) {
     const [x, y] = e.pos, n = this.scarList.length;
-    if (n >= 700) return;
+    if (n >= 700 || this.ground.height(x, y) < this.level) return;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...this.ground.normal(x, y)));
     q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), noise(n, 8) * 6.28));
     this.scarList.push({ t: e.t, who, m: m.compose(new THREE.Vector3(x, y, this.ground.height(x, y) + 0.06), q, new THREE.Vector3(size, size, 1)) });
@@ -653,7 +656,7 @@ export class Effects {
       if (s.kind) { this._squadShell(s, age, i, line, distance); continue; }
       const stop = s.end ? s.end.t - s.t : 6, now = Math.min(age, stop), k = Math.max(0.5, s.calibre / 75), v = Math.hypot(...s.vel);
       // From a gun in a casemate the tracer leaves the muzzle that is drawn, and is on the file's line 25 m on.
-      const muzzle = s.bounced ? null : this.machines.get(s.by)?.muzzleAt(this.replay.pose(s.by, s.t));
+      const muzzle = s.bounced ? null : this.machines.get(s.by)?.muzzleAt(this.replay.pose(s.by, s.t), !!s.aft);
       const path = !muzzle ? (at) => this.replay.path(s, at) : (at) => {
         const p = this.replay.path(s, at), near = Math.max(0, 1 - Math.hypot(...p.map((c, i) => c - s.pos[i])) / 25);
         return p.map((c, i) => c + (muzzle[i] - s.pos[i]) * near);
@@ -724,7 +727,7 @@ export class Effects {
     const shot = (begin, from, spread, heavy) => {
       const seed = e.index * 31 + out.length;
       const x = goal[0] + (noise(seed, 2) - 0.5) * spread, y = goal[1] + (noise(seed, 3) - 0.5) * spread;
-      const to = [x, y, ground.height(x, y) + 0.1], length = Math.hypot(x - from[0], y - from[1], to[2] - from[2]);
+      const to = [x, y, Math.max(this.level, ground.height(x, y)) + 0.1], length = Math.hypot(x - from[0], y - from[1], to[2] - from[2]);
       out.push({ begin, from, to, mg: heavy, seed, flight: Math.min(0.45, Math.max(0.06, length / 380)) });
     };
     if (q && q.n && !mg) {
@@ -744,7 +747,7 @@ export class Effects {
         const begin = (k + noise(e.index, k) * 0.5) / count * 0.9;
         const from = [e.pos[0], e.pos[1], Number.isFinite(e.pos[2]) ? e.pos[2] : ground.height(e.pos[0], e.pos[1]) + 1.1];
         if (unit && replay.condition(unit.id, e.t + begin).status !== 'fighting') break;        // lost during the burst
-        if (unit) this._atMuzzle(unit, e, begin, from, goal);
+        if (unit && !unit.boat) this._atMuzzle(unit, e, begin, from, goal);
         shot(begin, from, 7, mg);
       }
     }
@@ -788,7 +791,8 @@ export class Effects {
         if (land > 0 && land < 1.3 && !s.sky) {          // dust kicked up where it lands
           const f = 1 - land / 1.3, n = noise(seed, 5);
           if (land < 0.07) this.glow.add(to[0], to[1], to[2], 0.28, seed, 1, 0.85, 0.5, 1 - land / 0.07);
-          this.smoke.add(to[0] + WIND[0] * land * 0.5, to[1] + WIND[1] * land * 0.5, to[2] + 0.12 + land * 0.55, 0.18 + grown(land, 2.5) * (mg ? 0.8 : 0.55), n * 6.28, 0.64, 0.56, 0.43, 0.55 * f * f);
+          const wet = this.ground.height(to[0], to[1]) < this.level ? 0.9 : 0;
+          this.smoke.add(to[0] + WIND[0] * land * 0.5, to[1] + WIND[1] * land * 0.5, to[2] + 0.12 + land * 0.55, 0.18 + grown(land, 2.5) * (mg ? 0.8 : 0.55), n * 6.28, wet || 0.64, wet || 0.56, wet || 0.43, 0.55 * f * f);
         }
       }
     }

@@ -46,6 +46,7 @@ class Spec:
     inertia: tuple[float, float, float]     # about hull x, y, z
     cost: int
     ammo: dict                              # {"ap": rounds, "he": rounds} when full
+    aft: dict | None = None                 # a boat's second gun (section 15.4): its turret, gun, armour and ammo
 
     @property
     def fixed(self) -> bool:
@@ -103,7 +104,7 @@ class Spec:
     @property
     def seats(self) -> tuple[str, ...]:
         """The crew this machine has, in the order of ``CREW``."""
-        inside = set(self.hull["inside"]) | set(self.turret["inside"])
+        inside = set(self.hull["inside"]) | set(self.turret["inside"]) | set(self.hull.get("boat", {}).get("bridge", {}).get("inside", ()))
         return tuple(name for name in CREW if name in inside)
 
     @property
@@ -274,6 +275,22 @@ class Plane:
 
 
 @dataclass
+class Boat:
+    """What a boat has besides being a machine (contracts section 15). Places are in its own frame."""
+    id: str
+    yaw: float
+    water: float = 0.0           # tonnes in it
+    side: float = 0.0            # where that lies: tonnes times metres to the left,
+    trim: float = 0.0            # and ahead
+    holes: list[list[float]] = field(default_factory=list)       # [x, y, z, size], the one being closed first
+    closing: float = 0.0         # seconds the crew has worked on that one
+    torpedoes: int = 0
+    aft: Machine | None = None   # its second gun: a machine that is carried, turned to astern
+    sunk: float | None = None    # seconds since it went under
+    aground: bool = False
+
+
+@dataclass
 class Shell:
     id: int
     by: str                      # machine or squad id
@@ -303,7 +320,7 @@ class Impact:
     shell: Shell
     pos: list[float]
     vel: list[float]
-    what: str                    # "machine" | "ground" | "house" | "work" | "plane" | "gone"
+    what: str                    # "machine" | "ground" | "house" | "work" | "plane" | "water" | "gone"
     unit: str | None = None      # of a work: its id, and in ``box`` the number of its part
     box: str | None = None
     face: str | None = None
@@ -334,6 +351,7 @@ class Arena:
     zones: dict[str, list[float]]
     places: list[dict]
     works: list[dict] = field(default_factory=list)       # field works (section 13): where each part lies
+    sea: dict | None = None      # on a coast (section 15): {"level", "side"}; there is water where the ground is lower
 
     def height(self, x: float, y: float) -> float:
         top = self.n - 1
@@ -372,8 +390,9 @@ class Arena:
 
     def to_dict(self) -> dict:
         out = {"format": "frontlines-battle-arena", "version": 1, **asdict(self)}
-        if not self.works:                                  # as before there were any
-            del out["works"]
+        for name in ("works", "sea"):                       # as before there were any
+            if not out[name]:
+                del out[name]
         return out
 
     @classmethod
@@ -405,6 +424,8 @@ class World:
     works: dict[str, list[float]] = field(default_factory=dict)     # what is left of each part of a field work, 0 if gone
     plane_specs: dict[str, PlaneSpec] = field(default_factory=dict)
     planes: dict[str, Plane] = field(default_factory=dict)
+    boats: dict[str, Boat] = field(default_factory=dict)        # by the id of its machine
+    torpedoes: list[dict] = field(default_factory=list)         # {"id", "by", "pos", "way", "run"}
     sky: dict[str, dict] = field(default_factory=lambda: {"a": {}, "b": {}})      # what each side knows of the enemy's planes, as ``known``
 
     @property
@@ -452,6 +473,8 @@ class World:
             **({"works": {wid: list(parts) for wid, parts in self.works.items()}} if self.works else {}),
             **({"planes": [asdict(p) for p in self.planes.values()],
                 "sky": {side: {uid: dict(entry) for uid, entry in self.sky[side].items()} for side in SIDES}} if self.planes else {}),
+            **({"boats": [asdict(b) for b in self.boats.values()]} if self.boats else {}),
+            **({"torpedoes": [dict(t) for t in self.torpedoes]} if self.torpedoes else {}),
         }
 
     def forget(self) -> None:
@@ -474,6 +497,8 @@ class World:
         self.stranded = data.get("stranded")
         self.works = {wid: list(parts) for wid, parts in data.get("works", {}).items()}
         self.planes = {p["id"]: Plane(**p) for p in data.get("planes", [])}
+        self.boats = {b["id"]: Boat(**{**b, "aft": b["aft"] and Machine(**b["aft"])}) for b in data.get("boats", [])}
+        self.torpedoes = [dict(t) for t in data.get("torpedoes", [])]
         self.sky = {side: {uid: dict(e) for uid, e in data.get("sky", {}).get(side, {}).items()} for side in SIDES}
 
 
@@ -484,6 +509,7 @@ class RoundResult:
     events: list[dict]
     men: dict | None = None      # the frames of men (12.8), only if there is a squad
     planes: dict | None = None   # the frames of planes (14.2), only if there is one
+    boats: dict | None = None    # what the frames leave out of boats (15.10), only if there is one
 
 
 @dataclass
@@ -505,4 +531,5 @@ class View:
     squads: list[Squad] = field(default_factory=list)                   # its own, whole
     plane_specs: dict[str, PlaneSpec] = field(default_factory=dict)     # its own
     planes: list[Plane] = field(default_factory=list)                   # its own, whole
+    boats: list[Boat] = field(default_factory=list)                     # its own, as ``machines`` has them
     sky: dict[str, dict] = field(default_factory=dict)                  # the enemy's planes, as World.sky[side]

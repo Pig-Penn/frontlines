@@ -21,6 +21,7 @@ from .damage import chance_from
 from .flight import frame, ground_below, must_pull_out
 from .maths import add, cross, dot, length2, norm, scale, sin_cos, sub, unit
 from .model import FIGHTING, Plane, Shell, World
+from .water import surface
 
 SEEN_S = 1.5                # only what was in sight this lately is chosen as a target
 
@@ -189,7 +190,7 @@ class _Pilot:
             self.circle()
             return
         x, y, vel = spot
-        z = self.world.arena.height(x, y) + 1.0
+        z = surface(self.world.arena, x, y) + 1.0
         dx, dy, high = x - p.pos[0], y - p.pos[1], p.pos[2] - z
         far, way = length2(dx, dy), flat(dx, dy)
         heads = flat(self.ahead[0], self.ahead[1])

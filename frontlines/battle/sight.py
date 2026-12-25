@@ -13,7 +13,7 @@ from math import sqrt
 from .maths import add, axes, scale, sub, to_world
 from .model import FIGHTING, SIDES, Arena, Machine, World
 from .physics import boxes, ray_box, ray_houses
-from . import works
+from . import sea, works
 
 STEP = 8.0                  # metres between looks at the ground along a line: one grid cell
 SQUAD_LOOKS = 3             # squads look, and are looked for, only every third time, one after the other
@@ -98,6 +98,8 @@ def _keen(world: World, m: Machine) -> float:
 
 def eye(world: World, m: Machine) -> list[float]:
     """Where the commander looks from: ``eye`` metres above the turret's floor."""
+    if m.id in world.boats:
+        return sea.eye(world, m)
     turret = world.spec(m).turret
     x, y, z = world.spec(m).turret_at
     return add(m.pos, to_world(axes(m.rot), (x, y, z - turret["height"] / 2 + turret["eye"])))

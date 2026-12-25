@@ -15,7 +15,7 @@ that runs and is fun to watch matters more than polish.
 | File formats, turn resolution, pinned Python interfaces | `docs/contracts.md` |
 | How work is run: delegation, model and effort per kind of work, owner checkpoints, notes on this machine | `docs/coordinator.md` |
 | The war game's finished phases | `docs/phase<N>-plan.md`, `docs/geography-plan.md`, `docs/naval-plan.md` |
-| Battle mode: formats, rules and interfaces | `docs/battle-contracts.md`; its section 12, infantry, is `docs/battle-infantry-contracts.md`; its section 13, field works, is `docs/battle-works-contracts.md`; its section 14, planes, is `docs/battle-air-contracts.md` |
+| Battle mode: formats, rules and interfaces | `docs/battle-contracts.md`; its section 12, infantry, is `docs/battle-infantry-contracts.md`; its section 13, field works, is `docs/battle-works-contracts.md`; its section 14, planes, is `docs/battle-air-contracts.md`; its section 15, coast and boats, is `docs/battle-sea-contracts.md` |
 | Battle mode: what each faction has, and the second faction | `docs/battle-factions.md` |
 | Battle mode: how vehicles are drawn, looked at and checked | `docs/battle-models.md` |
 | Battle mode: plans and findings | `docs/battle-plan.md`, `docs/battle-cars-plan.md`, `docs/battle-infantry-plan.md`, `docs/battle-infantry-ai-plan.md`, `docs/battle-factions-plan.md`, `docs/battle-spg-plan.md`, `docs/battle-fields-plan.md` (field works, planes, boats) |
@@ -60,7 +60,8 @@ empty (a session older than that file), write the path out instead.
 
 # A free battle between scripted commanders (hunter, ambusher, steady, raider, who
 # also brings cars, and combined; all five bring squads; --round-seconds 5 to 60, default 30, is the time between orders; --rounds N ends it early;
-# trenches, bunkers and other field works lie on the field unless --no-works; --planes allows planes and anti-aircraft guns)
+# trenches, bunkers and other field works lie on the field unless --no-works; --planes allows planes and anti-aircraft guns;
+# --field coast has the sea along one side, with gunboats and torpedo boats)
 & $env:FRONTLINES_PY -m frontlines battle --seed 42 --a scripted:hunter --b scripted:ambusher
 
 # A free battle between local models, a few minutes long (Ollama must be running;
@@ -119,7 +120,9 @@ frontlines/            Python package, run as `python -m frontlines`
                        tools.py (the memory tools and ToolSession, phase 3)
   battle/              battle mode, a separate game (docs/battle-contracts.md): maths.py (exact arithmetic),
                        model.py, parts.py (designs), arena.py, works.py (what trenches, bunkers and the like do), digging.py (where they lie),
-                       air.py (planes: hits, sight, coming and going), flight.py (how they fly), pilots.py (what pilots do), flak.py (anti-aircraft guns), physics.py (tracks and wheels), damage.py, sight.py, route.py,
+                       air.py (planes: hits, sight, coming and going), flight.py (how they fly), pilots.py (what pilots do), flak.py (anti-aircraft guns),
+                       coast.py (a battlefield by the sea), water.py (where it is deep), sea.py (boats: floating, holes, torpedoes), helm.py (their crews),
+                       admirals.py (scripted commanders by the sea), physics.py (tracks and wheels), damage.py, sight.py, route.py,
                        foot.py (squads: moving, cover, nerves), smallarms.py (rifles, machine guns, bursts on men),
                        rockets.py (rocket launchers, AT rifles and the two men at each), stalk.py (how such a squad goes for a tank),
                        crew.py (drivers and gunners), orders.py, sim.py (rounds, and what a side knows),
@@ -140,10 +143,10 @@ viewer/                browser viewer: plain ES modules, no build step, no packa
                        weather.js (dirt, wear, soot and rust), wrecks.js (what a lost machine looks like), field.js,
                        fortifications.js (sandbags, trenches, bunkers, wire, tank obstacles), works.js (places them and shows what is left of them),
                        planes.js (planes as drawn), aircraft.js (planes in a battle), flak.js (the anti-aircraft gun, also on a truck), skyguns.js (the same in a battle), skin.js (what planes and boats share),
+                       boats.js (boats as drawn), fleet.js (boats in a battle),
                        drawn.js (what the drawn vehicles share), trucks.js (utility truck and car), effects.js, camera.js, panels.js, main.js;
                        drawn but not in the game yet: vehicles.js (the list, and their sizes in SIZES),
-                       hauler.js (heavy truck), tractor.js (prime mover), tankettes.js, infantrytank.js, infantrygun.js, teams.js (mortar and machine gun teams), towed.js (a field gun on tow),
-                       boats.js;
+                       hauler.js (heavy truck), tractor.js (prime mover), tankettes.js, infantrytank.js, infantrygun.js, teams.js (mortar and machine gun teams), towed.js (a field gun on tow);
                        of the second faction: men2.js (its men, as men.js), riveted.js (its shared parts),
                        landship.js (its heavy tank), frigate.js (its medium tank), sloop.js (its light tank), cutter.js (its tankette),
                        barge.js (its truck), skiff.js (its light car, closed or with a machine gun), monitor.js (its armoured car),
@@ -165,7 +168,8 @@ tools/battle/          play.py OUT_DIR --models M,M --seeds N-M [--no-cars] [--n
                        casemates.py play|attack|duel|table OUT.jsonl: whether the tank destroyer and the assault gun do their job;
                        works.py: whether field works do their job, scripted commanders only;
                        air.py bench|play|table: whether planes and anti-aircraft guns do theirs, scripted commanders only;
-                       fixed.py: 108 battles, 72 of them with squads, 8 with field works and 8 with planes, against fixed.json, byte for byte (about 3 minutes);
+                       sea.py: what boats are worth on the coast, scripted commanders only;
+                       fixed.py: 108 battles, 72 of them with squads, 8 with field works, 8 with planes and 6 by the sea, against fixed.json, byte for byte (about 3 minutes);
                        --record after a change that is meant;
                        models/: look.py OUT_DIR KIND... (pictures of a vehicle), check.py [KIND...] (sizes, touching and loose parts, clear
                        angles, what differs from a commit; uses sweep.mjs), accepted.json (touches looked at and accepted);

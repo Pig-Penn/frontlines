@@ -5,6 +5,8 @@
 
 const FIELDS = 9;            // x, y, z, quaternion w x y z, turret, gun
 const PLANE = 8;             // of a plane: x, y, z, quaternion w x y z, and whether it is over the field (contracts 14.2)
+const BOAT = 5;              // of a boat besides: its second turret and that one's gun, rudder, screws, and how full of water it is (contracts 15.10)
+const SCREWS = 38;           // radians a second its screws turn at full speed
 const GRAVITY = 9.81;
 const SHELL_LIFE = 6, BOMB_LIFE = 14;
 const STAND = 0.8, MAX_STEER = 0.7;    // m/s below which a car's wheels are left as they were; about 40 degrees
@@ -13,6 +15,9 @@ const DIRTY = 280, SOOTY = 8;          // metres driven, and shots fired, that b
 const WEAR = { through: 0.2, stopped: 0.16, ricochet: 0.14, track: 0.1, wheel: 0.1, barrel: 0.1, blast: 0.14, rifles: 0.01, mg: 0.02, shot: 0.01 };
 export const CREW = ['driver', 'commander', 'gunner', 'loader'];
 export const POSES = ['stand', 'run', 'kneel', 'lie', 'down'];     // a man's pose is its index (contracts 12.8); a lying man who moves crawls
+/** A part or a seat of a boat's second gun is called as on its first, with this before it. */
+export const AFT = 'aft_';
+export const isSeat = (name) => CREW.includes(name.startsWith(AFT) ? name.slice(AFT.length) : name);
 const MEN_GAP = 0.45;      // seconds: frames of men further apart than this are not drawn between
 const BLEND_S = 0.35;      // seconds a man takes to change his pose
 const LIE_S = 0.55;        // and to lie down or get up from it
@@ -69,6 +74,7 @@ export class Replay {
     this.hill = [{ t: -1, side: null, clock: 0, stopped: null }];
     this.squads = new Map();            // id -> squad; its id is in the same series as the machines' (contracts 12)
     this.planes = new Map();            // id -> plane; its id is in that series too (contracts 14)
+    this.torpedoes = [];                // {id, by, t, pos, vel, end, struck (whom)}, in the order of their launch
     this.bombs = [];                    // the shells that are bombs
     this.mtimes = [];                   // of every frame of men (0.2 s apart, and only in rounds that have them)
     this._buf = null;
@@ -107,6 +113,11 @@ export class Replay {
       for (const name of Object.keys(table(group))) (CREW.includes(name) ? crew : parts)[name] = 'ok';
     }
     parts.barrel = 'ok';
+    const boat = table(spec.hull).boat;
+    if (boat) {
+      crew.driver = 'ok';                // on the bridge
+      if (spec.aft) for (const name of [...Object.keys(table(table(spec.aft.turret).inside)), 'barrel']) (CREW.includes(name) ? crew : parts)[AFT + name] = 'ok';
+    }
     const axles = list(table(spec.hull).axles);
     if (spec.tracks && axles.length) axles.forEach((_, i) => { parts[`wheel_l${i + 1}`] = 'ok'; parts[`wheel_r${i + 1}`] = 'ok'; });
     else if (spec.tracks) { parts.track_l = 'ok'; parts.track_r = 'ok'; }
@@ -119,6 +130,7 @@ export class Replay {
       gauge: spec.tracks ? spec.hull.width + spec.tracks.width : 0,
       states: [{ t: -1, parts, crew, status: 'fighting', reason: '', by: null, since: 0, fire: null, turretOff: false }],
       hits: [], shots: [], fires: [], kills: [], blasts: [], orders: [], falls: [], arrivals: [], bursts: [], ducks: [],
+      ...(boat ? { boat, sea: new Float32Array(0), spun: new Float32Array(0), afloat: 0, holes: [], stores: [], sunk: null } : {}),       // `holes`: {t, n}, how many are open from then on
       knocks: [],          // what has worn its paint: {t, sum}, the sum of it so far
     });
     this.sides[side].units.push(m.id);
@@ -294,6 +306,7 @@ export class Replay {
     for (const u of this.units.values()) this._frames(u, ids.indexOf(u.id), poses, before);
     if (this.squads.size) this._men(table(round.men));
     if (this.planes.size) this._planeFrames(table(round.planes));
+    this._boatFrames(table(round.boats));
     this.rounds.push({ n: round.round, t: start, end: this.end, orders: table(round.orders), count: this.times.length });
     for (const [side, given] of Object.entries(table(round.orders))) {
       for (const [id, order] of Object.entries(table(table(given).accepted))) {
@@ -306,7 +319,100 @@ export class Replay {
     this._settleSquads(table(round.state));
     this._settleWorks(table(round.state));
     this._settlePlanes(table(round.state));
+    this._settleBoats(table(round.state));
     this._known(table(round.state).known);
+  }
+
+  // ---- boats (contracts 15.10) -----------------------------------------------------
+
+  _boatFrames(boats) {
+    const poses = list(boats.poses), ids = list(boats.ids), upTo = this.times.length;
+    for (const u of this.units.values()) {
+      if (!u.boat) continue;
+      const at = ids.indexOf(u.id), need = upTo * BOAT, from = u.afloat;
+      if (u.sea.length < need) {
+        const wider = new Float32Array(Math.max(need, u.sea.length * 2)), spun = new Float32Array(wider.length / BOAT);
+        wider.set(u.sea); spun.set(u.spun); u.sea = wider; u.spun = spun;
+      }
+      for (let n = from; n < upTo; n++) {
+        const row = list(poses[n - from]), known = at >= 0 && row.length >= (at + 1) * BOAT;
+        for (let k = 0; k < BOAT; k++) u.sea[n * BOAT + k] = known ? row[at * BOAT + k] : n ? u.sea[(n - 1) * BOAT + k] : 0;
+        const drive = u.sea[n * BOAT + 3];
+        u.spun[n] = n ? u.spun[n - 1] + Math.sign(drive) * Math.sqrt(Math.abs(drive)) * SCREWS * (this.times[n] - this.times[n - 1]) : 0;
+      }
+      u.afloat = upTo;
+    }
+  }
+
+  /** What a boat has besides, for its pose: the second gun (`aft`, `aftGun`, from its rest astern), rudder, screws, and how full it is. */
+  _boatPose(u, i, j, s, out) {
+    if (!u.afloat) { out.aft = out.aftGun = out.rudder = out.screws = out.water = 0; return; }
+    const f = u.sea, last = u.afloat - 1, I = Math.min(i, last), J = Math.min(j, last), mid = (k) => f[I * BOAT + k] + (f[J * BOAT + k] - f[I * BOAT + k]) * s;
+    let turn = f[J * BOAT] - f[I * BOAT];
+    if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI;
+    out.aft = f[I * BOAT] + turn * s; out.aftGun = mid(1); out.rudder = mid(2); out.water = mid(4);
+    out.screws = u.spun[I] + (u.spun[J] - u.spun[I]) * s;
+  }
+
+  _seaEvent(e) {
+    const u = this.units.get(e.unit), t = e.t;
+    if (!u || !u.boat) return;
+    const open = u.holes.length ? u.holes[u.holes.length - 1].n : 0;
+    if (e.what === 'hole') u.holes.push({ t, n: open + 1 });
+    else if (e.what === 'closed') u.holes.push({ t, n: Math.max(0, open - 1) });
+    else if (e.what === 'sinks') {
+      u.sunk = t;
+      const burning = u.fires[u.fires.length - 1];        // the water puts it out, without a word
+      if (burning && burning.end === null) burning.end = t;
+      this._change(u, t, (s) => { s.fire = null; });
+    }
+    else if (e.what === 'torpedo' && isPoint(e.pos) && isPoint(e.vel)) {
+      this.torpedoes.push({ id: e.shell, by: e.unit, t, pos: e.pos, vel: e.vel, end: null, struck: null });
+      if (Number.isFinite(e.left)) u.stores.push({ t, n: e.left });
+    } else if (e.what === 'struck' || e.what === 'spent') {
+      const run = this.torpedoes.find((p) => p.id === e.shell);
+      if (run) { run.end = t; run.struck = e.what === 'struck' ? e.unit : null; }
+      if (e.what === 'struck' && isPoint(e.pos)) this._blast(e.pos, t, 16, WEAR.blast, null);
+    }
+  }
+
+  _settleBoats(state) {
+    for (const b of list(state.boats)) {
+      const u = b && this.units.get(b.id);
+      if (!u || !u.boat) continue;
+      const aft = table(b.aft), last = u.states[u.states.length - 1], named = (x) => Object.fromEntries(Object.entries(table(x)).map(([k, v]) => [AFT + k, v]));
+      const parts = named(aft.parts), crew = named(aft.crew), n = list(b.holes).length;
+      if (Object.entries(parts).some(([k, v]) => last.parts[k] !== v) || Object.entries(crew).some(([k, v]) => last.crew[k] !== v)) {
+        this._change(u, this.end, (s) => { Object.assign(s.parts, parts); Object.assign(s.crew, crew); });
+      }
+      if (n !== this.holesOpen(b.id, this.end)) u.holes.push({ t: this.end, n });
+    }
+  }
+
+  /** How many holes of a boat are open at t. */
+  holesOpen(id, t) { const { holes } = this.units.get(id), i = lastAt(holes, t); return i < 0 ? 0 : holes[i].n; }
+
+  /** How many holes it has had by t. */
+  holesMade(id, t) {
+    let made = 0, was = 0;
+    for (const h of this.units.get(id).holes) { if (h.t > t) break; made += Math.max(0, h.n - was); was = h.n; }
+    return made;
+  }
+
+  /** The torpedoes a boat has left at t. */
+  torpedoesLeft(id, t) { const u = this.units.get(id), i = lastAt(u.stores, t); return i < 0 ? Number(u.boat.torpedoes) || 0 : u.stores[i].n; }
+
+  /** Where a torpedo is at t, [x, y, heading], or null before its launch and after its end. */
+  torpedoAt(run, t) {
+    const age = t - run.t;
+    return age < 0 || (run.end !== null && t > run.end) ? null : [run.pos[0] + run.vel[0] * age, run.pos[1] + run.vel[1] * age, Math.atan2(run.vel[1], run.vel[0])];
+  }
+
+  /** The last shot by t of a boat's first gun, or of its second, or undefined. */
+  lastShot(id, aft, t) {
+    const { shots } = this.units.get(id);
+    for (let i = lastAt(shots, t); i >= 0; i--) if (!!shots[i].aft === aft) return shots[i];
+    return undefined;
   }
 
   _frames(u, at, poses, before) {
@@ -361,12 +467,14 @@ export class Replay {
     this.events.push(e);
     const u = this.units.get(e.unit), t = e.t, any = u || this.squads.get(e.unit) || this.planes.get(e.unit);
     if (e.type === 'air') { this._airEvent(e); return; }
+    if (e.type === 'sea') { this._seaEvent(e); return; }
     if (e.type === 'shot' && isPoint(e.pos) && isPoint(e.vel)) {
       const squad = u ? null : this.squads.get(e.unit), plane = u || squad ? null : this.planes.get(e.unit);
       // A squad's shell has no machine's gun: a rocket, or what the man who fired carries (`small_arms`).
       const kind = u || plane ? null : e.ammo === 'rocket' ? 'rocket' : squad ? this.gunAt(squad, Number(e.man) - 1, t) : null;
-      const gun = u ? table(u.spec.gun) : plane ? table(table(table(this.parts.air).arms)[e.arm]) : table(table(this.parts.small_arms)[kind]);
+      const gun = u ? table(e.aft ? table(u.spec.aft).gun : u.spec.gun) : plane ? table(table(table(this.parts.air).arms)[e.arm]) : table(table(this.parts.small_arms)[kind]);
       this.shells.set(e.shell, { id: e.shell, by: e.unit, ammo: e.ammo, kind, man: Number(e.man) || 0, calibre: gun.calibre || (kind ? 20 : 50), drag: gun.drag || 0.0002, t, pos: e.pos, vel: e.vel, end: null, last: null });
+      if (e.aft) this.shells.get(e.shell).aft = true;
       if (plane) Object.assign(this.shells.get(e.shell), { air: true, arm: String(e.arm) });
       if (any) any.shots.push(e);
       if (u) this._knock(u, t, WEAR.shot);
@@ -382,7 +490,7 @@ export class Replay {
       if (shell) this._stop(shell, e);
       if (shell && shell.ammo === 'he') this._blast(e.pos, t, 10, WEAR.blast * Math.min(1.5, shell.calibre / 75), null);
     } else if (e.type === 'part' && u) {
-      this._change(u, t, (s) => { (CREW.includes(e.part) ? s.crew : s.parts)[e.part] = e.state; });
+      this._change(u, t, (s) => { (isSeat(String(e.part)) ? s.crew : s.parts)[e.part] = e.state; });
     } else if (e.type === 'fire' && u) {
       const burning = u.fires[u.fires.length - 1];
       if (e.state === 'started') { if (!burning || burning.end !== null) u.fires.push({ t, end: null }); } else if (burning && burning.end === null) burning.end = t;
@@ -764,6 +872,7 @@ export class Replay {
       for (let k = 0; k < 3; k++) out.pos[k] = s[k];
       for (let k = 0; k < 4; k++) out.rot[k] = s[3 + k];
       out.turret = out.gun = out.left = out.right = out.speed = out.steer = 0;
+      if (u && u.boat) this._boatPose(u, 0, 0, 0, out);
       return out;
     }
     const f = u.frames, last = u.count - 1;
@@ -794,6 +903,7 @@ export class Replay {
     out.steer = u.axles.length > 1 ? u.steer[i] + (u.steer[j] - u.steer[i]) * s : 0;
     const dx = f[J] - f[I], dy = f[J + 1] - f[I + 1], dz = f[J + 2] - f[I + 2];
     out.speed = span > 0 ? Math.sqrt(dx * dx + dy * dy + dz * dz) / span : 0;
+    if (u.boat) this._boatPose(u, i, j, s, out);
     return out;
   }
 
