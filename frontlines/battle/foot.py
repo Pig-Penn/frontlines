@@ -193,10 +193,10 @@ def shown(world: World, squad: Squad) -> float:
     return far * rule["in_wood"] if 2 * hidden >= max(1, len(men)) else far
 
 
-def poses(world: World) -> list[float]:
-    """One frame of all men: x, y and what each is doing."""
+def poses(world: World, squads: list[Squad] | None = None) -> list[float]:
+    """One frame of all men, or of those of ``squads``: x, y and what each is doing."""
     out: list[float] = []
-    for squad in world.squads.values():
+    for squad in world.squads.values() if squads is None else squads:
         for man in squad.men:
             out += [round(man.x, 1), round(man.y, 1), POSES.index(man.pose)]
     return out
@@ -280,7 +280,7 @@ def _solid(world: World, x: float, y: float, reach: float = 60.0) -> list[tuple]
     if world.works:
         out += works.walls(world, x, y, reach)
     for m in world.machines.values():
-        if abs(m.pos[0] - x) < reach and abs(m.pos[1] - y) < reach and not _moves(m):
+        if abs(m.pos[0] - x) < reach and abs(m.pos[1] - y) < reach and not _moves(m) and not (m.id in world.boats and world.boats[m.id].ramp > 0 and m.status == FIGHTING):
             out.append(_footprint(world, m))
     return out
 
@@ -357,7 +357,7 @@ def _free(world: World, solid: list, x: float, y: float, pad: float = 1.0) -> tu
             x, y = _out(box, pad + 0.1, x, y)
     size = world.arena.size
     x, y = min(max(x, EDGE), size - EDGE), min(max(y, EDGE), size - EDGE)
-    return x, y if world.arena.sea is None else water.ashore(world.arena, x, y, world.catalog["sea"]["men_wade"])[1]
+    return (x, y) if world.arena.sea is None else water.near(world.arena, x, y, world.catalog["sea"]["men_wade"])
 
 
 def _rounded(world: World, x: float, y: float) -> list[float]:
@@ -1419,6 +1419,12 @@ class _Leader:
         if far < 0.02:
             self.rest(man, "lie" if crawls else "kneel")
             return
+        if self.arena.sea is not None:                      # the way there may lead through the sea, from the islet to the land
+            step = min(1.0, 1.5 / far)
+            deep = water.depth(self.arena, x + dx * step, y + dy * step)
+            if deep > self.world.catalog["sea"]["men_wade"] + 0.05 and deep > water.depth(self.arena, x, y):
+                self.rest(man, "kneel")
+                return
         man.pose = "lie" if crawls else "run"
         if far <= speed * STEP_S:                           # there with the next steps
             man.vx, man.vy = dx / STEP_S, dy / STEP_S

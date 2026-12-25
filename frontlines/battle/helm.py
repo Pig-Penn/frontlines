@@ -20,7 +20,7 @@ from .crew import NEVER, _Crew, _draw
 from .damage import can_move
 from .maths import HALF_PI, PI, atan2, dot, length2, sin_cos, wrap
 from .model import FIGHTING, Machine, World
-from .sea import launch
+from .sea import launch, release
 from .sight import clear_line
 
 ROOM = 0.4                  # metres of water it wants under its keel on its way,
@@ -31,6 +31,10 @@ def berth(world: World, m: Machine, to: list) -> list[float]:
     """The water nearest to a place in which this boat can lie."""
     spec = world.spec(m)
     return [*water.afloat(world.arena, to[0], to[1], 0.5 * spec.hull["length"], spec.hull["boat"]["draught"] + MORE)]
+
+
+def m_even(m: Machine) -> bool:
+    return m.id[-1] in "02468"
 
 
 class _Gunners(_Crew):
@@ -83,6 +87,9 @@ class Skipper(_Gunners):
 
     def move(self) -> None:
         m = self.m
+        if self.boat.ramp > 0:                              # first those aboard get off, whatever else there is
+            self.land()
+            return
         if self.pace("driver") == 0 or not can_move(m):
             m.drive = m.steer = 0.0
             m.brake = 1.0
@@ -105,6 +112,15 @@ class Skipper(_Gunners):
         if self.boat.torpedoes > 0 or "torpedo" in m.mind:
             if self.torpedoes():
                 return
+        if self.t < m.mind.get("astern", NEVER):            # off the beach again
+            m.drive, m.brake, m.steer = -1.0, 0.0, 0.0
+            return
+        if m.order["action"] == "land":
+            if self.boat.cargo is not None and self.boat.cargo.status == FIGHTING:
+                self.land()
+            else:
+                self.follow(self.home(), 1.0)
+            return
         order = m.order
         most = 0.3 if order.get("speed") == "careful" else 1.0
         if order["action"] == "attack":
@@ -113,6 +129,63 @@ class Skipper(_Gunners):
             self.rest()
         else:
             self.follow(order["to"] if "to" in order else self.home(), most)
+
+    # -- landing (15.11)
+
+    def beach(self, to: list) -> dict:
+        """Where it puts its bow for a place on land: straight out from there, clear of the other boats."""
+        arena, rule = self.world.arena, self.world.catalog["sea"]["landing"]
+        out = -1.0 if arena.sea["side"] == "south" else 1.0
+        x, half = min(max(to[0], 40.0), arena.size - 40.0), 0.5 * self.spec.hull["length"]
+        if any(abs(x - bx) < 14 for _, bx, _, vx, vy, _ in self.near if vx * vx + vy * vy < 9):
+            x += 16.0 if m_even(self.m) else -16.0
+        y = 0.5 * arena.size                                # from inland, so that it is the beach and not the islet
+        while water.depth(arena, x, y) < self.hull["bow"] and 30 < y < arena.size - 30:
+            y += out
+        return {"at": [x, y + out * half], "off": [x, y + out * (half + rule["off"])], "way": -out * HALF_PI, "t": self.t}
+
+    def land(self) -> None:
+        """Along the shore to off the beach, straight onto it, the ramp down, those aboard out, the ramp up, and away."""
+        m, boat, rule = self.m, self.boat, self.world.catalog["sea"]["landing"]
+        if boat.ramp > 0:
+            m.drive = m.steer = 0.0
+            m.brake, step = 1.0, 0.1 / rule["ramp_s"]
+            if boat.cargo is None:                          # up again
+                boat.ramp = max(0.0, boat.ramp - step)
+                if boat.ramp == 0:
+                    m.mind["astern"] = self.t + rule["astern_s"]
+                    if m.order["action"] == "land":         # (it may have a new order already)
+                        m.order = {"action": "retreat", "fire": "free", "speed": "full"}
+                    for note in ("landing", "nav", "mark"):
+                        m.mind.pop(note, None)
+            elif boat.ramp < 1:
+                boat.ramp = min(1.0, boat.ramp + step)
+            else:
+                boat.out += 0.1 * rule["walks"]
+                if boat.out >= rule["ashore"]:
+                    self.events.append(release(self.world, m, boat))
+            return
+        note = m.mind.get("landing")
+        if note is None or length2(note["of"][0] - m.order["to"][0], note["of"][1] - m.order["to"][1]) > 5:
+            note = m.mind["landing"] = {**self.beach(m.order["to"]), "of": list(m.order["to"]), "in": False}
+            m.mind.pop("nav", None)
+        if not note["in"]:
+            if length2(note["off"][0] - m.pos[0], note["off"][1] - m.pos[1]) < 14:
+                note.update({"in": True, "t": self.t})
+            else:
+                self.follow(note["off"], 1.0, True)
+                return
+        s, c = sin_cos(self.yaw)
+        reach = 0.42 * self.spec.hull["length"]
+        if boat.aground and self.going < 1.5 and water.depth(self.world.arena, m.pos[0] + reach * c, m.pos[1] + reach * s) < rule["beach"]:
+            boat.ramp, boat.out = 0.01, 0.0
+            return
+        if self.t - note["t"] > rule["again_s"]:            # that was nothing: once more
+            m.mind.pop("landing")
+            m.mind["astern"] = self.t + rule["astern_s"]
+            return
+        at = [note["at"][0], note["at"][1]]
+        self.head(atan2(at[1] - m.pos[1], at[0] - m.pos[0]) if length2(at[0] - m.pos[0], at[1] - m.pos[1]) > 12 else note["way"], 0.5)
 
     def home(self) -> list[float]:
         """The water of its own zone, straight back."""

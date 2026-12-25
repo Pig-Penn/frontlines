@@ -61,7 +61,8 @@ empty (a session older than that file), write the path out instead.
 # A free battle between scripted commanders (hunter, ambusher, steady, raider, who
 # also brings cars, and combined; all five bring squads; --round-seconds 5 to 60, default 30, is the time between orders; --rounds N ends it early;
 # trenches, bunkers and other field works lie on the field unless --no-works; --planes allows planes and anti-aircraft guns;
-# --field coast has the sea along one side, with gunboats and torpedo boats)
+# --field coast has the sea along one side, with gunboats and torpedo boats,
+# and there scripted:marine lands men from landing craft)
 & $env:FRONTLINES_PY -m frontlines battle --seed 42 --a scripted:hunter --b scripted:ambusher
 
 # A free battle between local models, a few minutes long (Ollama must be running;
@@ -169,7 +170,7 @@ tools/battle/          play.py OUT_DIR --models M,M --seeds N-M [--no-cars] [--n
                        works.py: whether field works do their job, scripted commanders only;
                        air.py bench|play|table: whether planes and anti-aircraft guns do theirs, scripted commanders only;
                        sea.py: what boats are worth on the coast, scripted commanders only;
-                       fixed.py: 108 battles, 72 of them with squads, 8 with field works, 8 with planes and 6 by the sea, against fixed.json, byte for byte (about 3 minutes);
+                       fixed.py: 108 battles, 72 of them with squads, 8 with field works, 8 with planes and 8 by the sea, against fixed.json, byte for byte (about 3 minutes);
                        --record after a change that is meant;
                        models/: look.py OUT_DIR KIND... (pictures of a vehicle), check.py [KIND...] (sizes, touching and loose parts, clear
                        angles, what differs from a commit; uses sweep.mjs), accepted.json (touches looked at and accepted);

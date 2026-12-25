@@ -360,16 +360,23 @@
         "inside": {"engine": [-0.36, 0.0, -0.1, 0.16, 0.5, 0.6], "fuel": [-0.62, 0.0, -0.2, 0.08, 0.5, 0.4], "pump": [-0.14, -0.5, -0.4, 0.03, 0.2, 0.3], "ammo": [-0.8, 0.0, -0.3, 0.06, 0.3, 0.4], "rudder": [-0.95, 0.0, -0.5, 0.04, 0.5, 0.4]},
         "boat": {"draught": 1.2, "eye": [0.15, -0.4, 3.1], "accel": 1.5, "astern": 0.35, "circle": 90.0, "twist": 0.16, "floods": 14.0, "pump": 0.2, "plug_s": 14.0, "steady": 7.0, "torpedoes": 2,
           "min_plate": 3, "deck": 3, "cost_per_tonne": 2.0, "mounts": [{"x": -6.9, "arc": 180}],
-          "bridge": {"at": [0.4, 0.0, 1.85], "size": [2.6, 2.4, 1.4], "inside": {"driver": [0.0, 0.35, 0.1, 0.2, 0.25, 0.9]}}}}
+          "bridge": {"at": [0.4, 0.0, 1.85], "size": [2.6, 2.4, 1.4], "inside": {"driver": [0.0, 0.35, 0.1, 0.2, 0.25, 0.9]}}}},
+      "landing_craft": {"name": "Landing craft", "fixed": false, "mass": 9000, "max_mass": 30000, "cost": 40, "length": 13.0, "width": 3.6, "height": 1.9, "clearance": 0.0, "hull_up": 0.25, "top_speed": 9.0,
+        "max_ring": 0, "max_engine": 0, "ammo": 0, "turret_x": -5.4, "max_plate": 10, "slope": {"front": 30, "side": 0, "rear": 0},
+        "inside": {"engine": [-0.72, 0.0, -0.1, 0.12, 0.5, 0.6], "fuel": [-0.9, 0.0, -0.2, 0.05, 0.4, 0.4], "pump": [-0.5, -0.5, -0.4, 0.03, 0.2, 0.3], "rudder": [-0.96, 0.0, -0.4, 0.03, 0.4, 0.4]},
+        "boat": {"draught": 0.7, "bow": 0.4, "eye": [-3.65, 0.78, 2.6], "accel": 0.8, "astern": 0.6, "circle": 50.0, "twist": 0.16, "floods": 9.0, "pump": 0.15, "plug_s": 14.0, "steady": 5.0, "torpedoes": 0,
+          "min_plate": 8, "deck": 5, "cost_per_tonne": 2.0, "mounts": [], "hold": {"from": -2.65, "to": 5.6, "wide": 2.7, "floor": 0.12},
+          "bridge": {"at": [-3.65, 0.78, 1.7], "size": [0.9, 0.9, 1.1], "inside": {"driver": [0.0, 0.0, 0.0, 0.5, 0.5, 0.9]}}}}
     },
-    "sizes": {"armoured_gunboat": 1.2, "torpedo_boat": 1.0},
+    "sizes": {"armoured_gunboat": 1.2, "torpedo_boat": 1.0, "landing_craft": 0.75},
     "max_designs": 5,
     "wade": 0.9, "men_wade": 1.1, "wet": 2.5, "drag": 4.0, "men_pace": 0.45,
     "float": {"side": 1.2, "rudder_s": 1.2, "deep": 0.4, "rubs": 1.6, "pushes": 1.2, "heel": 0.022, "dips": 0.0015, "slow": 0.5, "sinks": 0.35},
     "hole": {"mm": 0.002, "he": 2.0, "ram": 0.12, "near": 0.5, "leak": 0.25, "odds": 0.6, "burns_s": 25, "burnt": 1.5, "blown": 6.0},
     "fire": {"put_out": 0.14, "hurt": 0.03, "reach_ammo": 0.008, "bail_s": 20},
     "torpedo": {"speed": 17.0, "range": 420.0, "depth": 1.4, "arms": 10.0, "hole": 5.0, "reload_s": 6.0, "sees": 160.0, "harms": {"engine": 0.5, "rudder": 0.4, "pump": 0.5, "ammo": 0.1, "crew": 0.3}},
-    "helm": {"near": 130.0, "far": 420.0, "station": 25.0, "hit_s": 20.0, "beat": 45.0, "fires": 190.0, "hopes": 230.0, "off": 0.03, "wrong": 0.35, "away": 170.0, "again_s": 5.0, "ashore": 0.3}
+    "helm": {"near": 130.0, "far": 420.0, "station": 25.0, "hit_s": 20.0, "beat": 45.0, "fires": 190.0, "hopes": 230.0, "off": 0.03, "wrong": 0.35, "away": 170.0, "again_s": 5.0, "ashore": 0.3},
+    "landing": {"off": 34.0, "beach": 0.55, "ramp_s": 3.0, "walks": 2.4, "ashore": 13.0, "astern_s": 7.0, "again_s": 30.0, "swims": 50.0, "carries": 8000, "ap": 0.1, "he": 0.3, "car": 0.35}
   },
   "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "quiet_s": 60, "stranded_s": 90, "draw_share": 0.05},
   "default_force": {

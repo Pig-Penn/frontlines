@@ -18,6 +18,7 @@ ACTIONS = ("move", "attack", "hold", "cover", "retreat", "scout")
 FIRE = ("free", "return", "hold")
 SPEED = ("full", "careful")
 AIR_ACTIONS = ("strike", "patrol")      # of planes (section 14.5), which do nothing else but ``hold``
+SEA_ACTIONS = ("land",)                 # of boats that have somebody aboard (section 15.11)
 MAX_ORDERS = 16
 PLAN_MAX = 300              # characters; longer plans are cut when read
 
@@ -63,6 +64,9 @@ def check_orders(world: World, side: str, raw: object) -> tuple[dict, list[dict]
             if flies and order["action"] == "strike" and world.unit_spec(uid).kind["gun"] is None:
                 reject(f"{path}.units", f"{uid} has nothing to strike with: it can only patrol or hold")
                 continue
+            if order["action"] == "land" and (uid not in world.boats or world.boats[uid].cargo is None or world.boats[uid].cargo.status != FIGHTING):
+                reject(f"{path}.units", f"{uid} has nobody aboard to land")
+                continue
             accepted[uid] = {k: list(v) if isinstance(v, list) else v for k, v in order.items()}
     return accepted, few(rejections)
 
@@ -78,6 +82,9 @@ def _number(uid: str) -> int:
 def _units(world: World, side: str, named: object, path: str, reject) -> list[str]:
     own = [m.id for m in world.fighting(side)]
     mine = [s.id for s in world.squads_of(side)]
+    aboard = {uid: u for uid, u in world.aboard.items() if u.side == side} if world.boats else {}
+    if aboard:
+        mine += [uid for uid, u in aboard.items() if u.status == FIGHTING]
     squads = any(u.side == side for u in (*world.squads.values(), *world.planes.values()))
     if world.planes:
         mine += [p.id for p in world.planes.values() if p.side == side and p.status == FIGHTING]
@@ -94,7 +101,7 @@ def _units(world: World, side: str, named: object, path: str, reject) -> list[st
     units = []
     for name in named[:32]:
         uid = _word(name)
-        machine = (world.machines.get(uid) or world.squads.get(uid) or world.planes.get(uid)) if uid else None
+        machine = (world.machines.get(uid) or world.squads.get(uid) or world.planes.get(uid) or aboard.get(uid)) if uid else None
         if machine is None or machine.side != side:
             shown = f"'{uid[:20]}'" if uid else "that"
             reject(f"{path}.units", f"{shown} is not one of your {word}: {', '.join(own)}")
@@ -108,6 +115,8 @@ def _units(world: World, side: str, named: object, path: str, reject) -> list[st
 def _order(world: World, side: str, entry: dict, path: str, reject) -> dict | None:
     action = _word(entry.get("action"))
     actions = ACTIONS + AIR_ACTIONS if any(p.side == side for p in world.planes.values()) else ACTIONS
+    if any(boat.cargo is not None and boat.cargo.side == side for boat in world.boats.values()):
+        actions += SEA_ACTIONS
     if action not in actions or action == "scout" and "scout" not in world.catalog:     # (an older battle)
         reject(f"{path}.action", f"must be one of: {', '.join(actions)}")
         return None
@@ -143,7 +152,7 @@ def _order(world: World, side: str, entry: dict, path: str, reject) -> dict | No
         order["to"] = spot
         if isinstance(to, str):
             order["place"] = world.arena.place(to)["name"]
-    if action in ("move", "scout", "patrol") and "to" not in order:
+    if action in ("move", "scout", "patrol", "land") and "to" not in order:
         reject(f"{path}.to", f"a {action} needs \"to\": a place or [x, y]")
         return None
     if action in ("attack", "strike") and "to" not in order and "target" not in order:

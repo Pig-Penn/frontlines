@@ -49,7 +49,7 @@ for (const [name, { spec, muzzles }] of Object.entries(designs)) {
   assert.equal(boat.mounts[1]?.turret.visible ?? false, !!spec.aft);
 }
 
-const happened = { torpedoes: 0, holes: 0, closed: 0, sunk: 0, water: 0, second: 0, splashes: 0 };
+const happened = { ramps: 0, landed: 0, aboard: 0, torpedoes: 0, holes: 0, closed: 0, sunk: 0, water: 0, second: 0, splashes: 0 };
 for (const run of runs) {
   const read = (name) => JSON.parse(readFileSync(join(run, name), 'utf8')), arena = read('arena.json');
   const replay = new Replay(read('run.json'), read('forces.json'), read('parts.json')), rounds = [];
@@ -61,7 +61,7 @@ for (const run of runs) {
     const { t0, dt, ids, poses } = round.boats;
     for (let i = 3; i < poses.length; i += 7) ids.forEach((id, k) => {
       const want = poses[i].slice(k * 5, k * 5 + 5), pose = replay.pose(id, t0 + i * dt + 1e-7);
-      for (const [n, name] of [[0, 'aft'], [1, 'aftGun'], [2, 'rudder'], [4, 'water']]) assert.ok(Math.abs(pose[name] - want[n]) < 0.01, `${id}: ${name} at ${t0 + i * dt}`);
+      for (const [n, name] of [[0, replay.units.get(id).boat.hold ? 'ramp' : 'aft'], [1, 'aftGun'], [2, 'rudder'], [4, 'water']]) assert.ok(Math.abs(pose[name] - want[n]) < 0.01, `${id}: ${name} at ${t0 + i * dt}`);
     });
     const end = replay.rounds.find((r) => r.n === round.round).end;
     for (const b of round.state.boats) {
@@ -106,6 +106,20 @@ for (const run of runs) {
     assert.equal(replay.torpedoAt(run_, run_.t - 0.1), null);
     const [x, y] = replay.torpedoAt(run_, run_.t + 0.5); assert.ok(ground.height(x, y) < arena.sea.level, 'a torpedo on land');
     if (run_.end !== null) { assert.equal(replay.torpedoAt(run_, run_.end + 0.1), null); assert.ok(replay.torpedoAt(run_, run_.end)); }
+  }
+  // Men stand in their boat until they come ashore, and nobody else does.
+  for (const u of boats.filter((b) => b.boat.hold)) {
+    for (const t of times) happened.ramps += replay.pose(u.id, t).ramp > 0.99;
+    const who = replay.aboard(u.id, 0), q = replay.squads.get(who), land = u.lands[0];
+    assert.ok(q, `${u.id} has nobody aboard`);
+    assert.equal(replay.shown(u.side === 'a' ? 'b' : 'a', who, 0), false);
+    for (const t of times.filter((_, i) => i % 9 === 0)) {
+      if (land && t > land.t - 8) break;
+      picture(t, 'both'); happened.aboard += 1;
+      const at = replay.pose(who, t).pos, deck = fleet.deck(at[0], at[1], t), floor = replay.pose(u.id, t).pos[2] + BOATS.landing_craft.hold.floor;
+      assert.ok(deck !== null && Math.abs(deck - floor) < 1e-6, `${who} is not in ${u.id} at ${t}`);
+    }
+    if (land) { happened.landed += 1; assert.equal(replay.aboard(u.id, land.t), null); assert.ok(story(replay, land.t + 0.1, 40, 'both').some((n) => n.text === `${who} comes ashore from ${u.id}`)); }
   }
   happened.splashes += fleet.sea.splashes.length;
   for (const t of times.filter((_, i) => i % 25 === 0)) for (const view of ['both', 'a', 'b']) assert.ok(story(replay, t, 12, view).every((n) => n.text && !/undefined|null|NaN/.test(n.text)));

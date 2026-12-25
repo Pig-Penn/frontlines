@@ -383,7 +383,10 @@ export class Squads3D extends Rig {
       this.tilt.setFromUnitVectors(this.up, p.set(-dx * lying, -dy * lying, 1).normalize());
       quat.copy(this.tilt).multiply(this.yaw);
     } else quat.copy(this.yaw);
-    const z = ground.floor(x, y) + bob;
+    let z = ground.floor(x, y);
+    const deck = this.deck ? this.deck(x, y, t) : null;                 // in a boat, or on its ramp: down from its floor to the beach
+    if (deck !== null) z = Array.isArray(deck) ? Math.max(z, deck[0] + (z - deck[0]) * deck[1]) : Math.max(z, deck);
+    z += bob;
     if (team && !down && team.assistant === m) this._load(q, team, men, m, t);
     root.compose(p.set(x, y, z), quat, s.setScalar(big * (0.965 + 0.07 * noise(m + 3, seed + 4))));       // some are taller
 

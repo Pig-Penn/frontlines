@@ -19,15 +19,15 @@ export class BoatShown extends Boat3D {
   constructor(unit, color, replay) {
     const { spec } = unit, kind = spec.hull_id, second = spec.aft;
     super(kind, color, {
-      id: unit.id, version: kind === 'armoured_gunboat' && second && second.turret.sky ? 'one turret' : undefined,
+      id: unit.id, version: kind === 'landing_craft' ? 'empty' : kind === 'armoured_gunboat' && second && second.turret.sky ? 'one turret' : undefined,
       turrets: [{ turret: spec.turret, gun: spec.gun, armour: spec.armour }, ...(second ? [{ turret: second.turret, gun: second.gun, armour: { turret: second.armour } }] : [])],
     });
     const { length, width, points } = this.size;
     for (const m of this.mounts) m.home = m.turret.position.clone();
     if (this.mounts[1] && !second) this.mounts[1].turret.visible = false;          // its place is left empty
     // What the effects ask of a machine.
-    this.turret = this.mounts[0].turret;
-    this.turretAt = this.mounts[0].home.toArray(); this.turretHalf = [spec.turret.length / 2, spec.turret.width / 2, spec.turret.height / 2];
+    this.turret = this.mounts[0] ? this.mounts[0].turret : new THREE.Group();        // a landing craft has none
+    this.turretAt = this.mounts[0] ? this.mounts[0].home.toArray() : [0, 0, 1]; this.turretHalf = [spec.turret.length / 2, spec.turret.width / 2, spec.turret.height / 2];
     this.enginePlace = points.engine; this.blastPlace = points.magazine;
     this.handle = new THREE.Mesh(new THREE.BoxGeometry(length + 2, width + 3, 6), new THREE.MeshBasicMaterial({ visible: false }));
     this.handle.position.z = 1.5; this.handle.userData.unit = unit.id; this.root.add(this.handle);
@@ -44,6 +44,7 @@ export class BoatShown extends Boat3D {
 
   /** Where a muzzle is drawn, in the world, at a pose. */
   muzzleAt(pose, aft = false) {
+    if (!this.mounts.length) return pose.pos;
     const i = aft ? 1 : 0, m = this.mounts[i], { turn, rise } = this._turns(pose)[i];
     const p = new THREE.Vector3(m.long - m.gun.position.x, 0, 0).applyAxisAngle(ACROSS, -rise).add(m.gun.position).applyAxisAngle(UP, turn).add(m.home)
       .applyQuaternion(lying.set(pose.rot[1], pose.rot[2], pose.rot[3], pose.rot[0]));
@@ -57,7 +58,7 @@ export class BoatShown extends Boat3D {
     // One that only filled up and sank is not black, unless it burned.
     const plain = state.reason === 'sunk' && !unit.blasts.some((e) => e.t <= t), burn = burnAt(unit, plain ? { ...state, status: 'abandoned', turretOff: false } : state, t);
     this.look = lookAt(state, burn);
-    if (this.turret.parent !== this.frame) { this.frame.add(this.turret); this.turret.position.copy(this.mounts[0].home); this.turret.rotation.set(0, 0, 0); }
+    if (this.mounts[0] && this.turret.parent !== this.frame) { this.frame.add(this.turret); this.turret.position.copy(this.mounts[0].home); this.turret.rotation.set(0, 0, 0); }
     const turrets = this._turns(pose).map(({ turn, rise }, i) => {
       const shot = replay.lastShot(unit.id, i > 0, t), since = shot ? t - shot.t : 99, drop = out ? Math.min(1, Math.max(0, gone) / 1.2) : 0;
       const kick = since < 0.06 ? since / 0.06 : Math.max(0, 1 - (since - 0.06) / 0.6);
@@ -66,7 +67,7 @@ export class BoatShown extends Boat3D {
     super.update({ pos: [pose.pos[0], pose.pos[1], pose.pos[2] + sway.up], rot: pose.rot, steer: (pose.rudder || 0) * RUDDER, prop: pose.screws || 0, turrets, ramp: pose.ramp || 0, wind: this._wind(pose) },
       { list: sway.list, trim: sway.trim, stores: replay.torpedoesLeft(unit.id, t), holes: 1 - Math.exp(-replay.holesMade(unit.id, t) / 5), burn, crew: !out, flag: !out, wear: use ? use.wear : 0 });
     if (!out) this._men(state);
-    if (!flown) return;
+    if (!flown || !this.mounts[0]) return;
     this.root.parent.add(this.turret);
     this.turret.position.copy(flown.pos); this.turret.quaternion.copy(flown.rot);
   }
@@ -102,6 +103,20 @@ export class Fleet {
     if (t < 0 || t > this.replay.end || !this.replay.drawn(this.view, id, t)) return null;
     const { pos, rot } = this.replay.pose(id, t, this.then);
     return [pos[0], pos[1], headingOf(rot)];
+  }
+
+  /** How high somebody stands at a place who may be in a landing craft or on its ramp at t, or null if there is none. */
+  deck(x, y, t) {
+    for (const { model } of this.sea.boats) {
+      const { hold } = model.size;
+      if (!hold || !model.shown) continue;
+      const { pos: at, rot } = this.replay.pose(model.unit.id, t, this.then), way = headingOf(rot), c = Math.cos(way), s = Math.sin(way);
+      const along = (x - at[0]) * c + (y - at[1]) * s, across = Math.abs((y - at[1]) * c - (x - at[0]) * s);
+      if (across > hold.wide / 2 + 0.2 || along < hold.from || along > hold.to + 2) continue;
+      const floor = at[2] + hold.floor;
+      return along <= hold.to ? floor : [floor, (along - hold.to) / 2];
+    }
+    return null;
   }
 
   /** Read what has been loaded since the last call. */

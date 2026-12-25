@@ -624,7 +624,7 @@ export class Effects {
         const born = k / rate, age = t - born;
         if (!this.sees([u.id], born)) continue;
         this.replay.pose(u.id, born, pose);
-        if (pose.speed < 1.2) continue;
+        if (pose.speed < 1.2 || this.replay.carried(u, born) || this.ground.height(pose.pos[0], pose.pos[1]) < this.level) continue;
         const [w, , , z] = pose.rot, h = 2 * Math.atan2(z, w), c = Math.cos(h), s = Math.sin(h), f = 1 - age / life;
         for (const side of [1, -1]) {
           const n = noise(k, side + 5), b = side * u.gauge / 2, x = pose.pos[0] - c * u.spec.hull.length * 0.45 - s * b, y = pose.pos[1] - s * u.spec.hull.length * 0.45 + c * b;

@@ -51,6 +51,7 @@ VERSION = 1
 FIELDS = ("land", "coast")
 
 STRATEGIES = ("hunter", "ambusher", "steady", "raider", "combined")
+COASTAL = ("marine",)       # and of a battle on a coast
 NATIONS = {"a": ("Red", "#b5483a"), "b": ("Blue", "#3a6ea5")}
 
 
@@ -146,11 +147,12 @@ def make_commanders(specs: dict[str, dict], deadline_s: float | None = None, fie
             continue
         if kind != "scripted":
             raise ValueError(f"no usable commander given for side {side}")
-        if spec.get("strategy") not in STRATEGIES:
+        names = STRATEGIES + COASTAL if field == "coast" else STRATEGIES
+        if spec.get("strategy") not in names:
             raise ValueError(f"unknown scripted commander {spec.get('strategy')!r}; choose one of "
-                             f"{', '.join(STRATEGIES)}")
+                             f"{', '.join(names)}" + (" (marine only with --field coast)" if spec.get("strategy") in COASTAL else ""))
         if field == "coast":
-            from .admirals import CoastCommander as ScriptedCommander
+            from .admirals import commander as ScriptedCommander
         else:
             from .commanders import ScriptedCommander
         made[side] = ScriptedCommander(spec["strategy"])

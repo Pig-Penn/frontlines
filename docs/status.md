@@ -1,6 +1,6 @@
 # Where Frontlines stands
 
-Last updated 2026-12-24. Keep this to one page. A finished stage changes a few lines here;
+Last updated 2026-12-25. Keep this to one page. A finished stage changes a few lines here;
 its details stay in its own plan. Older history: [findings.md](findings.md).
 
 ## Now
@@ -21,18 +21,18 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 
 - **A battlefield with a coast, gunboats and torpedo boats** are in the game behind `battle --field coast`, rules and looks ([battle-fields-plan.md](battle-fields-plan.md), section 8). A gunboat is worth about its points, and 6 to 7 in 10 are lost, mostly to tanks and other boats.
   Boats hold no hill, and a side with only boats left has lost. AI commanders are told where the sea is, but are not offered boats.
+- **Landing craft** put a squad or a light car ashore on that battlefield (section 9 there). `scripted:marine`, only there, uses two: half of the craft put their men ashore, and `marine` wins 36% +- 9. Nobody guards the beach on purpose.
 
 ## Waiting on a branch, or being built
 
 The coordinator picks the next steps for now, and may merge changes to how battles play once the whole suite and the fixed battles pass (the owner, 2026-12-24). Each is a merge of its own, so that any one can be undone.
 
-- **Landing craft** that put squads or a light car ashore, for the battlefield with a coast.
 - **Scripted commanders that know of field works** and use those away from the hill.
 - **AI commanders and field works**: what they are told of trenches, bunkers and the rest, tried with local models.
 
 ## Next
 
-1. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Field works are in the game, but for the texts for AI commanders; planes and boats work behind switches; landing craft are next.
+1. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Field works are in the game, but for the texts for AI commanders; planes, boats and landing craft work behind switches; next, AI commanders get to buy them.
 2. **A second faction**, on hold, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
 3. Later: larger battles. Not planned yet.
 
@@ -44,7 +44,7 @@ Any of them can be changed by the owner.
 - **Planes are fixed types, like squads**, not built from parts, and take one of the eight places.
 - **Water only on a battlefield that is asked for** (`--field coast`), with boats of up to about 25 m that carry the tank turrets we have. Big ships at sea stay in the war game, whose navy is finished.
 - **The fixed battles were recorded anew on 2026-12-24** for the new force and behaviour of `ambusher` and the thicker tanks of `hunter`: 52 of the 108, each brought or led by one of these two. The other 56 are unchanged.
-- **The 108 fixed battles are played without the new things**; battles with them are added beside these, eight with field works, eight with planes and six by the sea so far.
+- **The 108 fixed battles are played without the new things**; battles with them are added beside these, eight with field works, eight with planes and eight by the sea, two of them landings, so far.
 - **Planes stay behind `--planes` until AI commanders can buy them too.** Then they become the default.
 
 ## What works
@@ -56,7 +56,7 @@ Any of them can be changed by the owner.
 | **Battle engine** | Tanks, guns without a turret, fixed guns and cars; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
 | **Scripted battle commanders** | Five, all with squads that have a measured job ([battle-commanders-plan.md](battle-commanders-plan.md)). A battle ends 90 s after the last machine that could drive is lost. |
 | **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars, field guns, crews, infantry and field works. |
-| **Drawn, not in the game** | A landing craft. Two trucks, prime mover, utility car, two tankettes, an infantry tank, infantry gun, mortar and machine gun teams; of a second faction, a heavy, a medium and a light tank, a tankette, a truck, a light car, an armoured car, three half-tracks, an assault gun, a tank destroyer, a heavy truck, and infantry and crews in a dress of their own ([battle-factions.md](battle-factions.md)). |
+| **Drawn, not in the game** | Two trucks, prime mover, utility car, two tankettes, an infantry tank, infantry gun, mortar and machine gun teams; of a second faction, a heavy, a medium and a light tank, a tankette, a truck, a light car, an armoured car, three half-tracks, an assault gun, a tank destroyer, a heavy truck, and infantry and crews in a dress of their own ([battle-factions.md](battle-factions.md)). |
 | **AI battle commanders** | Local models and Claude build and order tanks, guns, cars and squads. Rifle squads go for guns. |
 | **Claude without an API key** | `claude-code:` plays on the owner's Claude plan, in wars (with `--no-memory`) and battles. |
 
@@ -67,7 +67,7 @@ Any of them can be changed by the owner.
 - `hunter` is the weakest scripted commander, 38% +- 9 against the other four; `steady` wins 45%, `raider` 48%, `combined` 58% (it was 69%), `ambusher` 61% (it was 41%).
 - The anti-aircraft gun is strong: eight planes of ten that meet one are lost or go home for good. The bomber is worth a little more than its 150 points.
 - Machines and squads in the open do not take cover from planes.
-- By the sea with boats on both sides `combined` wins 77% +- 12 and `steady` 28% +- 13. Planes seldom sink a boat, and torpedo boats seldom hit with their torpedoes.
+- By the sea `combined` wins 65%, as on land, and `steady` 28% +- 13 with boats on both sides. Battles of `marine` take about half as much engine time again for each minute as others by the sea. Planes seldom sink a boat, and torpedo boats seldom hit with their torpedoes.
 - Scripted commanders do not know of field works; their squads find them only near where they are sent, so the bunkers away from the hill are hardly used.
 - A squad that hunts from inside a bunker and is struck can walk out and in again.
 - Destroyers of `ambusher` sometimes go back to the place they just left, and go forward like tanks when no tank is left that drives and shoots.

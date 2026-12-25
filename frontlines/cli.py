@@ -1186,7 +1186,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="a battlefield without trenches, bunkers, sandbags, wire and tank obstacles")
     battle.add_argument("--field", choices=["land", "coast"], default="land",
                         help="coast: a battlefield by the sea, with gunboats and torpedo boats; each scripted commander "
-                             "brings one, models are not offered any (default: land)")
+                             "brings one, and scripted:marine lands men from boats behind the hill; models are "
+                             "not offered any (default: land)")
     battle.add_argument("--planes", action="store_true",
                         help="offer planes and anti-aircraft guns; hunter and raider bring a plane, "
                              "ambusher and combined a gun (AI commanders are not offered them yet)")

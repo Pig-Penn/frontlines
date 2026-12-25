@@ -229,12 +229,12 @@ Built 2026-12-25, off by default: `battle --field coast`. Formats and rules: `do
 | torpedo boat (141), no enemy boat | 65% | 31, 0, 0 | 0.40 units, 83 ± 40 |
 | torpedo boat, boats on both sides | 93% | 23, 61, 5 squads | 0.34 units, 71 ± 23 |
 
-- **What a boat is worth**, in place of the machine that stays at home, on the same seeds: +1% ± 13 wins. The seeds of the second measurement, with the torpedo boat still at 111 points, gave +19 ± 11.
-  By commander the numbers are too few to tell apart (margins of 24 to 32); `ambusher` is the only one who looks worse with one (-25 ± 32).
+- **What a boat is worth**, in place of the machine that stays at home, on the same seeds: +1% ± 13 wins. The same again with stage 2 (seeds 33001 to 33006) gave +24% ± 11; both together +13% ± 9: a gunboat +6% ± 11, a torpedo boat +22% ± 13. The seeds of the second measurement, with the torpedo boat still at 111 points, gave +19 ± 11.
+  `ambusher` is the only one who does no better with one (-14 ± 20 over both).
 - 27 torpedoes were fired in 120 battles with boats on both sides, and 6 struck.
 - All 124 fixed battles without a coast are byte for byte what they were. Six by the sea were added.
 
-**Against the pass rule.** A gunboat is worth about its points: yes. Sunk in a fair share of battles: yes by tanks and boats; by planes only once in 85 lost gunboats, and three times in the measurement before.
+**Against the pass rule.** A gunboat is worth about its points: yes; the torpedo boat is a good buy rather than a fair one. Sunk in a fair share of battles: yes by tanks and boats; by planes only once in 85 lost gunboats, and three times in the measurement before.
 The hill decides 43 to 48% of battles, as on land (45%), and is still the most frequent end. Neither side wins more than 60%: met. Draws and length: met. Engine time: 9% more than the same coast without boats, 22% more than the ordinary field.
 
 **Two rounds of tuning.** First, boats drew the fire of everything on land and were lost in nearly every battle: crews on land now think a boat 0.3 times as worth shooting at as a machine. Second, the torpedo boat's hull went from 60 to 90 points,
@@ -254,6 +254,49 @@ did not return fire, that torpedo boats attacked when told to hold, that one wit
 **Known flaws**
 
 - Planes seldom sink a boat: a gunboat takes several hits, and anti-aircraft guns are on many of them.
-- The torpedo boat rarely gets to fire its torpedoes, and seldom hits. It lives about a minute against a gunboat.
-- `combined` won 77% ± 12 of the battles with boats on both sides, and `steady` 28% ± 13; on the ordinary field they won 66% and 44% on the same seeds.
+- The torpedo boat rarely gets to fire its torpedoes, and seldom hits. It lives about a minute against a gunboat. Firing from 300 m instead of 190 was tried: 59 torpedoes and 6 hits in 200 battles, for 47 and 10 before. It went back to 190.
+- `combined` won 77% ± 12 of the battles with boats on both sides; over four sets of seeds it is 65%, and 65% on the ordinary field over two. It is strong on land, and boats are not the cause. `steady` won 28% ± 13, and 44% on the ordinary field.
 - Boats touch the ground about once in three battles of a boat; nearly always they come off by themselves.
+
+## 9. Landing craft and landings: what was built and measured
+
+Built 2026-12-25, part of `battle --field coast`. Rules: `docs/battle-sea-contracts.md`, 15.11. The commander who lands is `scripted:marine`. Measured with `tools/battle/sea.py`, scripted commanders only.
+
+**The bench** (`sea.py land`, seeds 101 to 130, rifles and rockets, 60 landings each): one craft goes for the beach beside the hill.
+
+| on the beach | boat lost first | ashore and still fighting half a minute later |
+|---|---|---|
+| nobody | 0 | 60 of 60 |
+| a rifle squad | 0 | 1 of 60 |
+| a rifle squad and a tank | 57 of 60 | 0 of 60 |
+
+**Battles**: `marine` (two medium tanks, a gunboat, two craft with rockets and rifles) against each of the five, who bring their boats, from both sides, seeds 34001 to 34012: 120 battles.
+
+- Of 240 craft 121 put their men ashore, 95 were lost with men aboard, 24 were still at sea at the end. The men land about two minutes into the battle.
+- `marine` won 36% ± 9. The hill decided 78 battles, 36 ended with a side destroyed, 5 stranded, 1 by time; no draw; 219 ± 15 s. West won 48% ± 9.
+- Engine time, the same eight battles one after the other: 1.14 s for a minute on the ordinary field, 1.20 on the coast, 1.25 with boats on both sides, 1.78 with `marine`.
+
+**Against the pass rule.** Landings get ashore more often than not when nobody guards the beach, and fail when somebody does: yes. The hill decides most battles, neither side wins more than 60%, draws and length: met.
+Engine time by the minute is 48% more than on a coast without boats, over the quarter that was allowed. The landing itself takes under a hundredth of it: these battles are shorter and have more going on at once, squads with rockets looking for tanks above all.
+By the battle the difference is small: some 7 s each, as with boats on both sides.
+
+**Tuning.** None of the rules needed any. Eight other forces and plans of `marine` were tried on 40 to 60 battles each, among them tanks that wait for the men, a third tank for the gunboat, four craft, and three craft with a torpedo boat.
+They won 8 to 23% where the first won 8% of 40. The first won 26% and 36% in the two measurements of 120, and a larger share of its craft got ashore than in any other, so it stayed.
+
+**A review** by a fresh reader, with 204 random battles, found no crash and no difference after a resume, but ten faults, all mended, with tests for those in the rules. The main ones: men stayed aboard a boat that filled while the ramp was down; one pushed aside at the islet
+landed across the channel, 140 m away, or walked over the sea bed; a car stayed in the wreck for good; an order given while the ramp was down was lost; models were told nobody can cross the sea; the viewer named enemies a side had not seen. Another 174 random battles found nothing more.
+
+**Choices**
+
+- Those aboard are in no list of the field until they are ashore, so nobody sees them, aims at them or counts them on the hill, and no other rule had to learn of them.
+- One squad or one light car to a boat. No loading in battle: who starts aboard gets off once.
+- The way down the ramp takes some seconds, in which only hits on the boat harm them.
+- Men of a lost boat swim, by a single draw each; a car goes down unless the bow is on the beach.
+- Crews on land shoot at landing craft like at a machine, not less, as at other boats.
+
+**Known flaws**
+
+- `marine` is the weakest commander: two craft and a gunboat cost 355 of its 1000 points, and its two tanks meet three until the men are ashore.
+- Two craft of five are lost with men aboard, most to boats. Nobody guards the beach on purpose: the other five do not know of landings.
+- Men who are saved on the islet stay there until the end.
+- Landing cars works and is tested, but no commander brings one.
