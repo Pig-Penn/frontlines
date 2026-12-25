@@ -1,5 +1,5 @@
 // The light anti-aircraft gun of the first faction, on its mount and on the back of the utility truck: `flak` and `flak_truck`
-// in vehicles.js, where their sizes and the places of the crew are. Drawn, and not in the game yet.
+// in vehicles.js, where their sizes and the places of the crew are. A battle shows them by skyguns.js.
 //
 // m.turret is the whole upper mount, which goes all the way round with two gunners and the loader on it; m.gun is what rises,
 // from 5 degrees down to 85 up; m.barrel is what recoils in it: its position.x from 0 back to -0.16. All turn about points
