@@ -279,3 +279,29 @@ these two, or where `hunter` leads a random force, are byte-identical.
 
 For whoever goes on: AI commanders that play `ambusher` or `hunter` now meet other enemies, so earlier numbers against those two are not to be compared with new ones. The build text's sentence on the destroyers
 ("won 4 in 10 with either") is about the older force and still true of it.
+
+## 8. Field works for the scripted commanders (2026-12-25)
+
+Trenches, bunkers and sandbags lie on every new battlefield ([battle-works-contracts.md](battle-works-contracts.md)), and no commander knows of them: 7% of all squads are in one at any time, by chance.
+
+### Fixed before anything was measured
+
+- **What changes:** only orders and starting places, no force. A commander knows where the works lie, as the map shows them, and who holds one from what its side has seen.
+- **Arms:** `old` is all five as today, `new` all five changed, on the same battlefields with works, all 20 pairs of two different commanders. For tuning also one changed commander against the other four as today.
+- **Seeds:** tuning on 56001 to 56015: 300 battles of `old`, and 120 for each changed commander. The final test on 57001 to 57015, once: 300 of `old` and 300 of `new`, 120 for each commander.
+- **At most two rounds of tuning.**
+- **It passes** if in the final test
+  1. squads are in works in at least 15% of all their rounds, and what they do there is sensible to look at;
+  2. no commander wins more than 65%, unless its margin reaches below that and `old` has it as high;
+  3. none wins less than today by more than the margin of the difference, battle by battle;
+  4. draws stay within 3 in 100, battles ended by time within 8 in 100, and the mean battle grows by no more than 30 s.
+- Hoped for, not asked: more wins for `hunter` and `steady`.
+
+| Round 1 | What its squads do with works |
+|---|---|
+| `hunter` | Beats the ground as before; once the tanks come, one squad holds a work of the hill. Whoever stops the enemy's clock does it from a work |
+| `ambusher` | Starts squads by works near its destroyers, or sends them there; a pit counts as a place for a destroyer |
+| `steady` | AT rifles hold a work of the hill that looks at the enemy, instead of lying beside the hill |
+| `raider` | Rockets also consider works by the hill when they choose their ambush |
+| `combined` | The same, and one squad with rifles holds a work once the hill is taken |
+| All | Rifles leave men in a trench to the tanks and go round to the door of a bunker; tanks go for men in works up to 150 m from the hill |
