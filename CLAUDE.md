@@ -13,7 +13,7 @@ that runs and is fun to watch matters more than polish.
 | Design intent, each phase's rules, build order | `Project Brainstormings.md` |
 | What the war game's playtests showed, and the decisions on them | `docs/findings.md` |
 | File formats, turn resolution, pinned Python interfaces | `docs/contracts.md` |
-| How work is run: delegation, model and effort per kind of work, owner checkpoints, notes on this machine | `docs/coordinator.md` |
+| How work is run: delegation, model and effort per kind of work, owner checkpoints, notes on this machine | `docs/coordinator.md`; for the next coordinator of battle mode, `docs/handover.md` |
 | The war game's finished phases | `docs/phase<N>-plan.md`, `docs/geography-plan.md`, `docs/naval-plan.md` |
 | Battle mode: formats, rules and interfaces | `docs/battle-contracts.md`; its section 12, infantry, is `docs/battle-infantry-contracts.md`; its section 13, field works, is `docs/battle-works-contracts.md`; its section 14, planes, is `docs/battle-air-contracts.md`; its section 15, coast and boats, is `docs/battle-sea-contracts.md` |
 | Battle mode: what each faction has, and the second faction | `docs/battle-factions.md` |

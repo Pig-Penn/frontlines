@@ -34,7 +34,8 @@ Nothing at the moment. What comes next, and what was learned on the way: [handov
 
 1. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Field works are in the game, for AI commanders too; planes, boats and landing craft work behind switches. AI commanders can buy planes, but not boats.
 2. **A second faction**, on hold, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
-3. Later: larger battles. Not planned yet.
+3. **Redraws of the first faction's light tank, scout car and armoured car**, asked for by the owner. The order of all that is open: [handover.md](handover.md).
+4. Later: larger battles. Not planned yet.
 
 ## Choices the coordinator made
 
