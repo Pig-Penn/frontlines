@@ -282,7 +282,7 @@ For whoever goes on: AI commanders that play `ambusher` or `hunter` now meet oth
 
 ## 8. Field works for the scripted commanders (2026-12-25)
 
-Trenches, bunkers and sandbags lie on every new battlefield ([battle-works-contracts.md](battle-works-contracts.md)), and no commander knows of them: 7% of all squads are in one at any time, by chance.
+Trenches, bunkers and sandbags lie on every new battlefield ([battle-works-contracts.md](battle-works-contracts.md)), and no commander knows of them: squads are in one by chance, in 7% of their rounds in the tests of field works and in 10.9% in the 300 battles of `old` below.
 
 ### Fixed before anything was measured
 
@@ -300,9 +300,9 @@ Trenches, bunkers and sandbags lie on every new battlefield ([battle-works-contr
 | Round 1 | What its squads do with works |
 |---|---|
 | `hunter` | Beats the ground as before; once the tanks come, one squad holds a work of the hill. Whoever stops the enemy's clock does it from a work |
-| `ambusher` | Starts squads by works near its destroyers, or sends them there; a pit counts as a place for a destroyer |
+| `ambusher` | Starts squads by works near its destroyers where there are any (one in ten), or sends them there; a pit counts as a place for a destroyer |
 | `steady` | AT rifles hold a work of the hill that looks at the enemy, instead of lying beside the hill |
-| `raider` | Rockets also consider works by the hill when they choose their ambush |
+| `raider` | Rockets also consider works by the hill when they choose their ambush; so do those of `ambusher`, `steady` and `combined` |
 | `combined` | The same, and one squad with rifles holds a work once the hill is taken |
 | All | Rifles leave men in a trench to the tanks and go round to the door of a bunker; tanks go for men in works up to 150 m from the hill |
 
@@ -348,3 +348,15 @@ Both rounds of tuning are used, so nothing new was tried. What was left was to c
 - **`ambusher`, `steady` and `raider` keep the changes** of round 2.
 
 This choice was made after looking at the tuning battles, and this mix was never played as a whole; the final test on fresh seeds judges it, by the rule above. What it gives up: rifles of `hunter` and `combined` still run at men in a trench or bunker, and `hunter` gets nothing that suits it.
+
+### What the review found, mended before the final test
+
+A review of the code found faults, not matters of tuning; no number was changed. In 60 battles on seeds 58001 to 58010:
+
+- **Two squads were sent into one work** in 39 rounds, all of `steady`: rockets and AT rifles kept each other out. Now in none.
+- **Squads were sent into works where the enemy was known to be**: rockets into trenches, and anybody behind sandbags. Now a squad only stays in one that it already holds.
+- **A squad walked to and fro** between a work that it could not use and a place 100 m off. Now it stays where it is.
+- **Guards were sent to a work by another gun**, up to 287 m away. Now only to one by the gun nearest to them.
+- In rarer cases nobody looked for whoever stopped the clock, and men ran at the slit of a bunker when they had last seen its garrison more than 75 s ago.
+
+Most of the new behaviour had no test. Now it has: each of 17 pieces, taken out alone, makes a test fail.
