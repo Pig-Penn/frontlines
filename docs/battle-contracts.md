@@ -810,3 +810,7 @@ call in order; `raw` beside `model` is the one that counted (null if none).
 ## 12. Infantry
 
 In [battle-infantry-contracts.md](battle-infantry-contracts.md), with its numbers 12.1 to 12.12.
+
+## 13. Field works
+
+Trenches, bunkers, sandbags, wire and tank obstacles: in [battle-works-contracts.md](battle-works-contracts.md).
