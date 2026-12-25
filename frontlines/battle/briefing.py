@@ -498,8 +498,8 @@ def _best_fit(specs: dict, wanted: dict[str, int], budget: int, most: int) -> tu
 def force_cut(catalog: dict, tried: Force) -> tuple[int, list[str]] | None:
     """When a whole design a side asked for is not on the field, because the list was too dear or too
     long: the cost of a force that would fit, 0 if there is none, and what to tell the side. None
-    otherwise: a side that got some of a design has it, and its points are spent. Squads count as one
-    design here: a side with rifles and no rockets has infantry."""
+    otherwise: a side that got some of a design has it, and its points are spent. Squads that were
+    dropped are not enough while others came: a side with rifles and no rockets has infantry."""
     specs = {name.lower(): spec for name, spec in {**tried.specs, **tried.squad_specs}.items()}
     raw = tried.raw.get("force") if isinstance(tried.raw, dict) else None
     wanted: dict[str, int] = {}

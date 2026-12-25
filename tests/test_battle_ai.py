@@ -580,6 +580,35 @@ def test_the_force_that_is_named_has_what_was_dropped():
     assert who.build({**CATALOG, "budget": 2 * big + 5}, ARENA, "a")["force"][0]["design"] == "Heavy"      # much less than was named
 
 
+def test_a_side_that_took_the_force_it_was_offered_does_not_lose_it_again():
+    """The offer may leave enough to be asked once more; a third list that is too long again does not win over it."""
+    big, small, gun = cost_of(HEAVY), cost_of(TANK), cost_of(GUN)
+    catalog = {**CATALOG, "budget": 2 * big + gun - 5}
+    greedy, taken = listed(("Heavy", 2), ("Gun", 1)), listed(("Heavy", 1), ("Gun", 1))
+    again = listed(("Heavy", 2), ("Tank", 1), ("Gun", 2))
+    assert ai.again(catalog, check_force(catalog, ARENA, "a", taken))
+    assert cut(catalog, greedy)[0] == big + gun < cut(catalog, again)[0] - 1 and big + small + gun < catalog["budget"]
+    who, _ = commander(greedy, taken, again)
+    assert who.build(catalog, ARENA, "a") == taken and who.log["calls"] == 3
+
+
+def test_a_force_that_was_cut_counts_no_more_than_it_fields():
+    big, small, gun = cost_of(HEAVY), cost_of(TANK), cost_of(GUN)
+    catalog = {**CATALOG, "budget": small + 2 * big - 5}
+    first, more = listed(("Tank", 1), ("Heavy", 2), ("Gun", 1)), listed(("Tank", 1), ("Heavy", 1), ("Rifles", 1))
+    assert cut(catalog, first)[0] == small + big + gun > small + big + 55 + 1
+    who, _ = commander(first, more, more)                   # less than it was offered, and more than it had
+    assert who.build(catalog, ARENA, "a") == more
+
+
+def test_all_that_was_dropped_is_named_and_a_design_listed_twice_is_added_up():
+    twice = {**listed(("Rifles", 2), ("Tank", 1), ("Heavy", 1), ("Gun", 1)), "force": [
+        {"design": "Rifles", "count": 2}, "Tank", {"design": " rifles", "count": 5}, {"design": "Heavy"}, {"design": "GUN"}]}
+    lines = cut(CATALOG, twice)[1]
+    assert "You asked for 7 x Rifles, 1 x Tank, 1 x Heavy, 1 x Gun:" in lines[0] and "10 units" in lines[0]
+    assert "take the field: Heavy, Gun." in lines[0] and "and Heavy and Gun first in the list" in lines[-1]
+
+
 def test_a_squad_is_pointed_to_the_hill_when_the_enemy_holds_it():
     *_, (world, last) = played(CATALOG, "combined", "steady", 2)
     world.hill = {"side": "b", "clock": 0.0}

@@ -85,6 +85,7 @@ class ModelCommander:
         self._start()
         self.log["attempts"] = attempts = []
         best, most, tried, said, missed = None, -1, None, "", None
+        named = catalog["budget"] + 1           # the cheapest force it was told would fit
         for _ in range(BUILD_CALLS):
             if attempts and self.allowance is not None and self.log["cost_usd"] >= self.allowance:
                 missed = "cost limit reached"
@@ -103,8 +104,9 @@ class ModelCommander:
             attempts.append({"raw": raw, "missed": None, "rejections": tried.rejections})
             worth = 0 if briefing.is_standard(tried) else briefing.spent(tried)
             cut = briefing.force_cut(catalog, tried) if worth else None
-            if cut is not None:                 # it lost a whole design: the force it is offered instead counts for more
-                worth = max(1, min(worth, cut[0] - 1))
+            if cut is not None:                 # it lost a whole design: a force it was offered instead, now or before, counts for more
+                named = min(named, cut[0])
+                worth = max(1, min(worth, named - 1))
             if worth >= most:
                 best, most = raw, worth
             if not again(catalog, tried):
