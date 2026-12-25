@@ -1219,6 +1219,28 @@ def test_only_works_that_a_squad_would_take_up_are_called_free():
     assert f"Broken: {wall['name']}" in text and f"- {wall['name']} at" not in text and "TAKEN UP" not in text
 
 
+def test_a_squad_on_its_way_to_a_work_is_told_to_go_on_and_offered_no_other():
+    """Local models gave such a squad a new order nearly every round, and it never got in."""
+    arena = dug_arena()
+    trench = shelter_of(arena, "trench")
+    assert "order it once" in briefing.orders_rules(CATALOG, arena)
+    world = works_world((trench["x"] - 90, trench["y"]))
+    squad, seen = world.squads["a2"], lambda last=None: briefing.orders_text(sim.view_of(world, "a", last))
+    assert "On the way to a field work" not in seen()
+    squad.mind["go"] = {"goal": [trench["x"], trench["y"]]}
+    assert f"On the way to a field work: a2 to {trench['name']}, 90 m to go, about 36 s. They go on without a new order" in seen()
+    assert "Field works free" not in seen()                                 # there is no other squad
+    world.hill = {"side": "b", "clock": 5.0}
+    assert "a2 is nearest" in seen() and f"It is on its way there, to {trench['name']}." in seen() and "Move it there" not in seen()
+    squad.pinned = True
+    assert "90 m to go, pinned down now." in seen()
+    squad.pinned = False
+    events = [{"type": "work", "t": 3.0, "work": trench["id"], "part": n, "state": "broken", "by": "a1", "how": "tracks", "pos": [0, 0, 0]}
+              for n in range(len(trench["parts"]))]
+    last = {"round": 1, "orders": {"a": {"accepted": {}, "rejections": [], "plan": ""}}, "events": events}
+    assert "On the way to a field work" not in seen(last)
+
+
 def test_who_is_known_to_hold_a_work_is_told_and_nobody_else():
     from test_battle_foot import know
     arena = dug_arena()
