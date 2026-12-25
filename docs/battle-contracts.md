@@ -789,8 +789,8 @@ is particular to a side or a round is in the second text.
   a squad design that was dropped while other squads came, unless a machine's design was dropped too: then all that were dropped are named.
   It is then told what the list came to, which designs were dropped, and the dearest force that would fit, with no more of any design than it wanted and at least one
   of each. If that cannot be, one design is left out: never one that was dropped, and never the only one that is not a squad. If that does not fit either, no force is named. The try that puts the most cost on the field counts, the
-  later one if equal; one that lost a whole design counts one point less than the cheapest force it has been offered instead so far, if it does not cost less anyway, and 1 if none could be
-  named. So a later try can win that costs a little less, even one that gave the dropped design up. With no try that can be used, the default force plays.
+  later one if equal; one that lost a whole design counts one point less than the cheapest force offered up to and with that try, if it does not cost less anyway, and 1 if none could be
+  named. So a later try can win that costs somewhat less, even one that gave the dropped design up. With no try that can be used, the default force plays.
 - **Orders:** one call a round. What was rejected is told in the next briefing, with the
   reason; a bad `face` does not cost the order. The same order again changes
   nothing (`crew.new_order`), so a machine that stopped short is told it needs another.

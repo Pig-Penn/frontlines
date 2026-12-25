@@ -316,7 +316,7 @@ and squads (`force_cut` in `briefing.py`, before `squads_cut`); the rule is in [
 | ... that lost a tank destroyer or an assault gun | 0 of 6 | 9 of 9 |
 | Final forces that still lack a whole design, of 80 | 26 | 3 |
 | Points used a force, all 80 | 882 | 926 (+44 +- 30) |
-| Forces without tank, tank destroyer or assault gun | 1 | 3 (none of the three was told of a force) |
+| Forces without tank, tank destroyer or assault gun | 1 | 3 (none of the three lost a design in its first answer) |
 | Final answers with only legal designs | 79 | 78 |
 | Calls a build | 1.41 | 1.64 (+0.23 +- 0.20) |
 | Seconds a build | 24 | 29 (+5 +- 3) |
@@ -324,11 +324,12 @@ and squads (`force_cut` in `briefing.py`, before `squads_cut`); the rule is in [
 **All four conditions are met.** The words were not changed after the first try.
 
 - **Five of the 26 had lost only squads**, which the old rule for squads covers too. The arm without the hint happened to have none of those, so the row for vehicles is the fair one.
-- **23 of the 26 sent just the force that was named.** So what the hint names is what plays: the dearest force that fits, not one the model weighed. Replayed on the saved first answers of section 8, both texts, it speaks
+- **23 of the 26 sent just the force that was named**, one of them with a design under another name. So what the hint names is what plays: the dearest force that fits, not one the model weighed. Replayed on the saved first answers of section 8, both texts, it speaks
   in 40 of 160 and could always name a force.
 - **What had to go:** over all 80 forces nothing clearly: tanks 2.46 and 2.40, squads 2.73 and 2.70, cars 0.96 and 0.99 a force. Among the 26, 9 ended with fewer tanks than their first try put on the field and 9 with fewer squads; none lost all
   its tanks or all its squads. They used 959 points, their first tries 869. Five used 4 to 56 points less than their first try.
 - **Tank destroyers and assault guns** stood in 14 of the 80 forces, against 6. The first answers asked for them more often by chance as well, but none that asked for one in the end was without; before that were 5.
+- **Of the 3 final forces that still lack a design**, one is the 26th, below. In the other two (`gemma4:e4b`, 5106 a and 5110 b) a try with nothing dropped was there, but one that was cut put more points on the field and counted more.
 - **The one that did not get everything back**, `gemma4:e4b`, sent wrong counts twice more with the right ones in front of it.
 
 ### 24 battles: nothing broken
@@ -349,6 +350,7 @@ were lost there, and the other held it alone until the clock ran out.
 
 - **Changed:** a side that took the named force can be asked a third time, if more than 150 points are left, and could then lose the design again and play that. A try that was cut now counts less than the cheapest force the side was offered so far, not only
   its own. This was changed after the 80 builds and before the battles; it picks the same try in every one of the 240 saved builds.
-- **Left as it is:** a later try can win that gave the dropped design up and costs up to about 200 points less. It did not happen in the 80 builds.
+- **Left as it is:** a later try can win that gave the dropped design up and costs less, by up to 224 points in made-up lists, seldom over 100. It did not happen in the 80 builds.
+- **Left as it is:** a cut try can win over a legal one with fewer points that was sent before any force was named, or over a named force that is cheaper than the one named first. The first happened in 2 of the 80 builds (above), the second in none.
 - **Left as it is:** if a design was refused as well (3 of 96 tries), the sums in the hint leave it out and the hint does not say again to correct it; the reason stands above it. Changing it would have meant words that were not measured.
-- Whether forces chosen this way win more is not known. A nearly full force (975 points) is also asked again when one scout car was dropped, and gives up a tank or a squad for it. That follows from the rule and was not measured by itself.
+- Whether forces chosen this way win more is not known. A nearly full force (975 points) is also asked again when one scout car was dropped, and would give up a squad or a tank for it. That follows from the rule and was not measured by itself.
