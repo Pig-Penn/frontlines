@@ -360,3 +360,24 @@ A review of the code found faults, not matters of tuning; no number was changed.
 - In rarer cases nobody looked for whoever stopped the clock, and men ran at the slit of a bunker when they had last seen its garrison more than 75 s ago.
 
 Most of the new behaviour had no test. Now it has: each of 17 pieces, taken out alone, makes a test fail.
+
+### The final test: it fails one of the four conditions
+
+300 battles of `old` and 300 of `new` on 57001 to 57015, played once, after the faults above were mended.
+
+| | Today | Changed | Battle by battle | Its squads in works |
+|---|---|---|---|---|
+| `hunter` (orders as today) | 33 ± 8% | 37 ± 9% | +4 ± 9 | 9 → 7% |
+| `ambusher` | 51 ± 9% | 57 ± 9% | +6 ± 12 | 7 → 17% |
+| `steady` | 50 ± 9% | 46 ± 9% | -5 ± 12 | 13 → 31% |
+| `raider` | 49 ± 9% | 57 ± 9% | +8 ± 12 | 9 → 29% |
+| `combined` (orders as today) | 66 ± 8% | 53 ± 9% | **-13 ± 9** | 19 → 14% |
+
+1. **Passes:** squads are in works in 18.3% of their rounds (11.3% today; 15% asked). In the four battles traced or watched it was sensible: rockets hold the trench of the hill and stop tanks from there.
+2. **Passes:** nobody wins more than 57%.
+3. **Fails:** `combined` wins less than today by more than the margin. Its own orders are the same; `ambusher`, `raider` and `steady` do better against it.
+4. **Passes:** 3 draws (7), 16 battles ended by time (16), mean 275 s (283 s).
+
+The rule had no exception for a commander that is too strong today, so this stays a failure. One may still want the change: the five now lie between 37 and 57%, where they lay between 33 and 66%. That is for the owner to say, and it was not tuned further.
+
+What was hoped for did not come. `hunter` stays the weakest and has nothing new, and the gain of `steady` in round 1 (+11 ± 11) did not show again. No single gain of the three is larger than its margin: works change what the battles look like, not clearly who wins.

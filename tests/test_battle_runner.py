@@ -291,8 +291,8 @@ def test_a_real_battle(tmp_path):
 @pytest.mark.parametrize("commander, styles, works, planes, fingerprint", [
     (Machines, ("hunter", "steady"), False, False, "cdf20160ab5ed2dff52bd74b992d2e7845a240a2362b93b682b36eaff000a671"),
     (ScriptedCommander, ("combined", "steady"), False, False, "1c5515ae89e0a743cf48d833d1f53ab0023f7b34e6c8c1fae6339b6b5d3c1c46"),    # squads of all kinds
-    (ScriptedCommander, ("steady", "combined"), True, False, "a7792ef8e8b35dc26a7e2298c8a21c7b755e800e2f0ad976c2ab6751f3aa9ed6"),      # with field works
-    (ScriptedCommander, ("hunter", "ambusher"), True, True, "ad3bf2b3f6d51f1f881adb60a314f8e3c97e70cf642b21326059f388a0c1a34c"),     # with planes and a gun against them
+    (ScriptedCommander, ("steady", "combined"), True, False, "2c81156198294006c2fe174cadb4fc342735c427b83d45c8bac9c32d5e4eb213"),      # with field works
+    (ScriptedCommander, ("hunter", "ambusher"), True, True, "a882c1b97e406183cae6284c3603dbea7c49948ed6847c9e119dfed08a0b6860"),     # with planes and a gun against them
 ])
 def test_the_same_on_every_machine(tmp_path, commander, styles, works, planes, fingerprint):
     """The fingerprint of a whole battle. CI plays it on Windows and Linux and on
