@@ -13,12 +13,15 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 
 ## Waiting on a branch, or being built
 
-- **"This force would fit"**: when an AI commander's vehicles are dropped over the points or the eight units, the game tells it a force that would have fitted, as it does for squads. Approved by the owner to build and test on a branch (2026-12-24); not in `main`.
+The coordinator picks the next steps for now (the owner, 2026-12-24). What changes how battles play stays on its branch until the owner has seen it.
+
+- **"This force would fit"** (`claude/force-fit`), being built: when every machine of a design is dropped over the points or the eight units, the game names a force that would have fitted, as it does for squads.
+- **Scripted commanders with guns without a turret** (a branch of its own), being built: `ambusher` with destroyers, and an assault gun for `hunter` or whoever suits it better. Chosen because nobody brings these vehicles to a battle yet and these two commanders are the weakest.
 
 ## Next
 
-1. **Guns without a turret**, what is left: see whether `ambusher` gains by the destroyer ([battle-spg-plan.md](battle-spg-plan.md), section 6).
-2. **A second faction**, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
+1. The two pieces of work above.
+2. **A second faction**, on hold, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
 3. Later: planes and larger battles. Not planned yet.
 
 ## What works
