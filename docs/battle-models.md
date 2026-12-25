@@ -25,6 +25,7 @@ the reasons for its looks, is in [battle-factions.md](battle-factions.md). Vehic
 & $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR sloop --at 1,0,1.5 --from 40,25 --from 180,30 --far 4   # one spot, twice
 & $env:FRONTLINES_PY tools/battle/models/check.py sloop                           # sizes, touches, clear angles, triangles
 & $env:FRONTLINES_PY tools/battle/models/check.py                                 # every vehicle, a minute
+& $env:FRONTLINES_PY tools/battle/models/look.py OUT_DIR trench:line bunker --grass --men   # field works, planes and boats: section 8
 & $env:FRONTLINES_PY tools/battle/showroom/serve.py OUT_DIR --headless --only faction2-tanks   # the showroom's sheets
 ```
 
@@ -169,3 +170,20 @@ where you left them; what is weak in it. Say what is weak even if nobody would n
 - **Guns that cannot point as low as `SIZES` says:** second faction: light car 4 of 5 ahead,
   gun carrier 2 of 3 at 15 degrees left, light tank 5 of 8 straight behind; the heavy tank's small turret meets its own track side at 37 degrees right.
 - **Parts that hang in the air by more than 4 cm**, hard to see: dashboards and steering columns of the second faction's light car, armoured car, truck and gun tractor.
+
+## 8. Field works, planes and boats
+
+Drawn for [battle-fields-plan.md](battle-fields-plan.md), section 5, and not in the game yet. `look.py` takes them by the names in their lists;
+`check.py` knows only `SIZES`, so `tests/battle_fields_check.mjs` holds their sizes, that they move as they should and come back to what they were.
+
+**Field works**, `viewer/battle/fortifications.js`, listed in `WORKS`: `sandbag_wall`, `trench`, `bunker`, `barbed_wire`, `hedgehog`, `tooth`; in the showroom, `--only works`.
+The top of the file has every option.
+
+- Each is made with the ground, anything with `height(x, y)`, and lies on it. What is long runs along x with its front on +y; a bunker looks along +x.
+- `show(...)` gives a work its state, from what it is told alone, so a replay may run backwards. A trench has no states.
+- `spots` are the places men stand at: x, y, the ground under their boots, the way they face.
+- **A trench is a real hole.** The land would cover it, so once the field is built, one line opens it:
+  `field.land.geometry = openGround(field.land.geometry, works.flatMap((w) => w.mouths))`. Only the land drawn changes, not the heights the game reckons with.
+- Shapes and paint are shared by all works: take a work's `root` out of the scene, but never dispose of its geometry or material.
+- Weak: a wall has 15,000 triangles, so thirty of them on screen want a plainer one for the distance; ruts drawn on the land would lie over a trench's mouth;
+  the barbed wire is thin at 60 m, as wire is.
