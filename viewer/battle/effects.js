@@ -166,11 +166,15 @@ export class Effects {
     const ok = Array.isArray(e.pos), unit = this.replay.units.get(e.unit);
     const mine = [e.unit];          // a shot, a hit and a blast are told only where their machine is drawn; a shell's landing always is
     const small = shell && shell.kind && shell.kind !== 'rocket';        // an anti-tank rifle's shot
+    if (e.type === 'air') { this._airEvent(e, seed, add); return; }
+    if (shell && shell.air && this._fromAbove(e, shell, seed, add)) return;
     if (e.type === 'shot' && ok && Array.isArray(e.vel)) {
       const way = norm(e.vel);
       // A gun in a casemate is drawn a little beside the engine's: its flash comes out of the muzzle that is seen.
       const drawn = this.machines.get(e.unit)?.muzzleAt(this.replay.pose(e.unit, e.t));
       add(shell && shell.kind === 'rocket' ? this._backblast(e.pos, way, seed) : small ? this._puff(e.pos, way, seed) : this._muzzle(drawn || e.pos, way, size, seed), mine);
+    } else if (e.type === 'impact' && ok && e.what === 'gone' && shell && shell.ammo === 'he' && this.replay.units.get(shell.by)?.spec.turret.sky) {
+      add(this._airburst(e.pos, 1, seed));
     } else if (e.type === 'impact' && ok && e.what !== 'gone' && shell && shell.kind === 'rocket') {
       this._scar(e, 1.4, null); add(this._burst(e.pos, 0.95, seed, true, e.what === 'house' || e.what === 'work' ? [0.62, 0.52, 0.42] : [0.36, 0.3, 0.21]));
     } else if (e.type === 'impact' && ok && e.what !== 'gone') {
@@ -187,6 +191,97 @@ export class Effects {
     else if (e.type === 'part' && unit && e.state === 'out' && /^(track_[lr]|wheel_[lr]\d+)$/.test(e.part)) this._shed(unit, e);
     else if (e.type === 'status' && unit && e.status === 'abandoned') this._bail(unit, e, seed);
     else if (e.type === 'burst' && Array.isArray(e.pos) && Array.isArray(e.to) && [...e.pos.slice(0, 2), ...e.to.slice(0, 2)].every(Number.isFinite)) this.volleys.push(e);
+  }
+
+  /** What planes do among themselves and what is fired at them (contracts 14.2). */
+  _airEvent(e, seed, add) {
+    const ok = Array.isArray(e.pos) && e.pos.every(Number.isFinite);
+    if (e.what === 'drop' && ok && e.arm === 'rocket' && Array.isArray(e.vel)) add(this._backblast(e.pos, norm(e.vel), seed), [e.unit]);
+    else if (e.what === 'hit' && ok) add(this._airburst(e.pos, (this.replay.shells.get(e.shell)?.calibre || 37) < 30 ? 0.38 : 1.15, seed), [e.unit]);
+    else if (e.what === 'crash' && ok) { this._scar(e, 6, [e.unit]); add(this._explosion(e, seed), [e.unit]); add(this._burst(e.pos, 1.8, seed + 1, true, [0.36, 0.3, 0.21]), [e.unit]); }
+    else if (e.what === 'tracer' && ok && Array.isArray(e.to)) this.volleys.push({ ...e, sky: true, with: 'mg' });
+  }
+
+  /** Bombs, rockets and cannon of planes. False for what is drawn as any other shell. */
+  _fromAbove(e, shell, seed, add) {
+    if (!Array.isArray(e.pos) || e.what === 'gone') return true;
+    const mine = [e.unit], cannon = shell.arm.startsWith('cannon');
+    if (e.type === 'shot') { const p = e.pos; add((age) => { if (age < 0.06) this.glow.add(p[0], p[1], p[2], 0.9, seed, 1, 0.75, 0.35, 1.2 - age * 16); }, mine); return true; }
+    if (cannon || !['impact', 'hit'].includes(e.type)) {
+      if (e.type === 'impact') { add(this._burst(e.pos, 0.42, seed, shell.ammo === 'he', [0.5, 0.43, 0.32])); return true; }
+      return false;
+    }
+    const k = shell.arm === 'bomb' ? 3.1 : 1.5;
+    this._scar(e, k * 1.9, e.type === 'hit' ? mine : null);
+    add(this._burst(e.pos, k, seed, true, [0.34, 0.29, 0.21]), e.type === 'hit' ? mine : null);
+    if (shell.arm === 'bomb') add(this._ring(e.pos, seed), e.type === 'hit' ? mine : null);
+    return true;
+  }
+
+  /** The dust that the blast of a bomb drives out over the ground, and earth that stands in the air. */
+  _ring(p, seed) {
+    return (age) => {
+      if (age > 6) return;
+      const f = 1 - age / 6, r = 3 + grown(age, 2.2) * 15;
+      for (let i = 0; i < 26; i++) {
+        const a = i * 0.2417, n = noise(seed, i + 70), x = p[0] + Math.cos(a) * r * (0.8 + 0.4 * n), y = p[1] + Math.sin(a) * r * (0.8 + 0.4 * n);
+        this.smoke.add(x + WIND[0] * age, y + WIND[1] * age, this.ground.height(x, y) + 0.7 + age * 0.3, 1.3 + grown(age, 0.9) * 3, a, 0.58, 0.51, 0.39, 0.42 * f * f);
+      }
+      for (let i = 0; i < 22; i++) {
+        const n = noise(seed, i + 110), a = noise(seed, i + 140) * 6.28, up = 26 * n * (1 - Math.exp(-age * 2.6)) - 1.1 * age * age, out = (1 - n * 0.6) * grown(age, 2) * 4.5;
+        if (up > 0) this.smoke.add(p[0] + Math.cos(a) * out + WIND[0] * age, p[1] + Math.sin(a) * out + WIND[1] * age, p[2] + up, 1 + grown(age, 1) * 2.4, a, 0.2 + 0.12 * n, 0.17 + 0.1 * n, 0.12 + 0.08 * n, 0.72 * f * f);
+      }
+    };
+  }
+
+  /** A small shell that bursts in the air: a flash and a dark puff that hangs there. */
+  _airburst(p, k, seed) {
+    return (age) => {
+      if (age < 0.09) this.glow.add(...p, 2.2 * k, seed, 1, 0.8, 0.45, 1.4 - age * 12);
+      if (age > 7) return;
+      const f = 1 - age / 7;
+      for (let i = 0; i < 7; i++) {
+        const n = noise(seed, i), a = noise(seed, i + 12) * 6.28, r = grown(age, 5) * (0.5 + n) * k;
+        this.smoke.add(p[0] + Math.cos(a) * r + WIND[0] * age, p[1] + Math.sin(a) * r + WIND[1] * age, p[2] + (n - 0.5) * 2 * r, (0.7 + grown(age, 2.4) * 1.5) * k, a, 0.2, 0.19, 0.18, 0.7 * f * f);
+      }
+    };
+  }
+
+  /** Behind a plane: thin smoke from a hurt engine, a leak from a tank, black smoke and flames from a fire; of a wreck, a fire that dies. */
+  _trails(t) {
+    const { replay } = this, pose = this.pose, spot = (u, at) => { const [w, x, y, z] = pose.rot, [a, b, c] = at, p = 2 * (y * c - z * b), q = 2 * (z * a - x * c), r = 2 * (x * b - y * a); return [pose.pos[0] + a + w * p + y * r - z * q, pose.pos[1] + b + w * q + z * p - x * r, pose.pos[2] + c + w * r + x * q - y * p]; };
+    for (const u of replay.planes.values()) {
+      if (!u.hurtAt && u.crashed === null) continue;
+      if (u.crashed !== null && t >= u.crashed) { this._pyre(u, t); if (t - u.crashed > 9) continue; }
+      const life = 9, rate = 48;
+      for (let k = Math.max(0, Math.ceil((t - life) * rate)); k <= t * rate; k++) {
+        const born = k / rate, age = t - born;
+        if (born < (u.hurtAt ?? Infinity) || (u.crashed !== null && born >= u.crashed) || !this.sees([u.id], born) || !replay.aloft(u.id, born)) continue;
+        const c = replay.condition(u.id, born), fire = c.fire !== null && c.fire !== undefined, down = c.status !== 'fighting';
+        const heavy = fire || (down && c.parts.engine === 'out') ? 1 : c.parts.engine === 'out' ? 0.75 : c.parts.engine === 'damaged' ? 0.4 : c.parts.tank !== 'ok' ? 0.22 : down ? 0.35 : 0;
+        if (!heavy) continue;
+        replay.pose(u.id, born, pose);
+        const leak = !fire && c.parts.engine === 'ok' && c.parts.tank !== 'ok', p = spot(u, leak || fire ? [0, 1.3, -0.2] : [u.spec.kind.nose * 0.6, 0, 0]), n = noise(k, 5), m = noise(k, 6), f = 1 - age / life;
+        const dark = leak ? 0.82 : fire ? 0.07 + age * 0.012 : 0.24 + age * 0.02;
+        this.smoke.add(p[0] + WIND[0] * age + (n - 0.5) * age * 0.7, p[1] + WIND[1] * age + (m - 0.5) * age * 0.7, p[2] + age * 0.35, (0.95 + grown(age, 0.6) * 2.9) * (0.55 + heavy * 0.6), n * 6.28, dark, dark * 0.97, dark * 0.94, (0.16 + 0.42 * heavy) * f * f * Math.min(1, age * 8 + 0.3));
+        if (fire && age < 0.32) { const g = 1 - age / 0.32; this.glow.add(p[0], p[1], p[2], 0.9 * g + 0.3, n * 6, 1, 0.35 + 0.3 * g, 0.08, g); }
+      }
+    }
+  }
+
+  /** The fire of a wreck. */
+  _pyre(u, t) {
+    if (!this.sees([u.id], t)) return;
+    const since = t - u.crashed, at = this.replay.pose(u.id, u.crashed + 0.2, this.pose).pos, weak = 1 - 0.75 * Math.min(1, since / FIRE_FADE), seed = Math.round(u.crashed * 60);
+    for (let k = Math.floor(t * 20) - 12; k <= t * 20; k++) {
+      const age = t - k / 20, f = 1 - age / 0.6, a = noise(k, seed) * 6.28, r = noise(k, seed + 1) * 1.6 * weak;
+      if (f > 0 && f <= 1 && k / 20 >= u.crashed) this.glow.add(at[0] + Math.cos(a) * r, at[1] + Math.sin(a) * r, at[2] + 0.2 + age * 3.5 * weak, (0.4 + 0.6 * f) * weak, a, 1, 0.3 + 0.35 * f, 0.07, 0.75 * f);
+    }
+    for (let k = Math.floor((t - 11) * 4); k <= t * 4; k++) {
+      const born = k / 4, age = t - born, n = noise(k, seed + 2), f = 1 - age / 11, c = 0.09 + age * 0.016 + n * 0.05;
+      if (age < 0 || born < u.crashed) continue;
+      this.smoke.add(at[0] + WIND[0] * age * (0.7 + age * 0.05), at[1] + WIND[1] * age * (0.7 + age * 0.05), at[2] + 0.5 + grown(age, 0.22) * 15 * (0.5 + 0.5 * weak), (0.7 + grown(age, 0.35) * 3.6) * (0.5 + 0.5 * weak), n * 6.28, c, c * 0.97, c * 0.94, 0.62 * f * weak * Math.min(1, age * 3));
+    }
   }
 
   _scar(e, size, who) {
@@ -450,9 +545,10 @@ export class Effects {
   _lose(unit, e) {
     const machine = this.machines.get(unit.id), tyre = (machine.tyres || []).find((w) => w.part === e.part);
     if (!tyre) return;
+    const own = tyre.geometry;         // of a truck: it has its size already
     const n = this.belts.length, [x, y] = this.replay.toWorld(unit.id, e.t, [tyre.pivot.position.x - (noise(n, 1) - 0.3) * 2.5, tyre.y * (1.5 + noise(n, 2) * 1.5), 0]);
-    const w = unit.spec.tracks.width, mesh = new THREE.Mesh(machine.rims[0], weatheredMaterial({ ...machine.grime, uBurn: { value: 0 }, uDull: { value: 0 } }));
-    mesh.scale.set(tyre.r, w, tyre.r);
+    const w = unit.spec.tracks.width, mesh = new THREE.Mesh(own || machine.rims[0], weatheredMaterial({ ...machine.grime, uBurn: { value: 0 }, uDull: { value: 0 } }));
+    if (!own) mesh.scale.set(tyre.r, w, tyre.r);
     mesh.rotation.set(Math.PI / 2 + (noise(n, 3) - 0.5) * 0.2, 0, noise(n, 4) * 6.28);
     mesh.position.set(x, y, this.ground.height(x, y) + w / 2 + 0.03);
     mesh.castShadow = mesh.receiveShadow = true; mesh.visible = false;
@@ -477,6 +573,7 @@ export class Effects {
     for (const l of this.lamps) l.intensity = 0;
     this.chunks.count = 0;
     for (let i = lastAt(this.bursts, t); i >= 0; i--) { const b = this.bursts[i]; if (this.sees(b.who, b.t)) b.draw(t - b.t); }
+    if (replay.planes.size) this._trails(t);
     this._fires(t); this._dust(t); this._tracers(t, camera, distance); this._men(t);
     for (const b of this.belts) b.mesh.visible = t >= b.t && this.sees([b.unit], t);
     let n = 0;
@@ -552,6 +649,7 @@ export class Effects {
       const s = this.shells[i], age = t - s.t;
       if (age > 7.5) break;
       if (!this.sees([s.by], s.t)) continue;           // from an unseen gun it shows only where it lands
+      if (s.kind === 'bomb') continue;                 // aircraft.js lets it fall
       if (s.kind) { this._squadShell(s, age, i, line, distance); continue; }
       const stop = s.end ? s.end.t - s.t : 6, now = Math.min(age, stop), k = Math.max(0.5, s.calibre / 75), v = Math.hypot(...s.vel);
       // From a gun in a casemate the tracer leaves the muzzle that is drawn, and is on the file's line 25 m on.
@@ -610,6 +708,16 @@ export class Effects {
   _rounds(e) {
     let out = this.rounds.get(e);
     if (out) return out;
+    if (e.sky) {          // at a plane, past it, a little wide
+      out = [];
+      for (let k = 0; k < 7; k++) {
+        const seed = e.t * 60 + k * 7 + e.unit.length, aside = (j) => (noise(seed, j) - 0.5) * 9, far = 1.25;
+        const to = e.to.map((c, j) => e.pos[j] + (c - e.pos[j]) * far + aside(j + 1));
+        out.push({ begin: k * 0.12, from: e.pos, to, mg: true, seed, flight: Math.hypot(...to.map((c, j) => c - e.pos[j])) / 700, sky: true });
+      }
+      this.rounds.set(e, out);
+      return out;
+    }
     const { replay, ground } = this, q = replay.squads.get(e.unit);
     const mg = e.with === 'mg', goal = [e.to[0], e.to[1], Number.isFinite(e.to[2]) ? e.to[2] : ground.height(e.to[0], e.to[1]) + 0.5];
     out = [];
@@ -677,7 +785,7 @@ export class Effects {
           this.glow.add(b.x, b.y, b.z, Math.max(mg ? 0.17 : 0.12, distance * (mg ? 0.002 : 0.0014)), seed, 1, mg ? 0.7 : 0.85, 0.35, 0.8);      // a bright head, so that it shows from afar
         }
         const land = since - flight;
-        if (land > 0 && land < 1.3) {          // dust kicked up where it lands
+        if (land > 0 && land < 1.3 && !s.sky) {          // dust kicked up where it lands
           const f = 1 - land / 1.3, n = noise(seed, 5);
           if (land < 0.07) this.glow.add(to[0], to[1], to[2], 0.28, seed, 1, 0.85, 0.5, 1 - land / 0.07);
           this.smoke.add(to[0] + WIND[0] * land * 0.5, to[1] + WIND[1] * land * 0.5, to[2] + 0.12 + land * 0.55, 0.18 + grown(land, 2.5) * (mg ? 0.8 : 0.55), n * 6.28, 0.64, 0.56, 0.43, 0.55 * f * f);

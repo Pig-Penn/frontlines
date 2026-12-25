@@ -173,7 +173,7 @@ where you left them; what is weak in it. Say what is weak even if nobody would n
 
 ## 8. Field works, planes and boats
 
-Drawn for [battle-fields-plan.md](battle-fields-plan.md), section 5. The field works are in the game (`viewer/battle/works.js` puts them in place), the rest is not yet. `look.py` takes them by the names in their lists;
+Drawn for [battle-fields-plan.md](battle-fields-plan.md), section 5. The field works, the planes and the anti-aircraft guns are in the game, the boats are not yet. `look.py` takes them by the names in their lists;
 `check.py` knows only `SIZES`, so `tests/battle_fields_check.mjs` holds their sizes, that they move as they should and come back to what they were.
 
 **Field works**, `viewer/battle/fortifications.js`, listed in `WORKS`: `sandbag_wall`, `trench`, `bunker`, `barbed_wire`, `hedgehog`, `tooth`; in the showroom, `--only works`.
@@ -196,10 +196,13 @@ The top of the file has every option.
 - `prop` is the propeller's angle, `spin` above 0.5 shows it as a disc. `aileron` 1 rolls to the right, `elevator` 1 lifts the nose, `rudder` 1 turns the nose left.
 - `stores` is how many bombs or rockets are left, or a list of yes and no; `storeMesh(kind)` is one of them falling. `holes`, `tips`, `bent` and `burn` show damage.
 - `at(name)` gives a named point in the world: `engine`, `tank left`, `tank right`, `tail`, `tip left`, `tip right`. Smoke and fire start there.
+- In a battle `viewer/battle/aircraft.js` moves them after the files and adds the shadow, the falling bombs and what the pointer finds.
 - `skin.js` holds what planes and boats share: a skin over rings, glass over a cockpit, holes, and surfaces on hinges.
 
 **The anti-aircraft gun**, `viewer/battle/flak.js`, is in `SIZES` as `flak` and `flak_truck`, so `check.py` knows it. The turret pose turns the mount with its three men,
 the gun pose raises the gun, `barrel.position.x` is its recoil. On the truck the cab is in the way below 5 degrees up, 25 degrees to each side of ahead.
+In a battle `viewer/battle/skyguns.js` shows the two, with their losses and their fire; it has their sizes a second time, so that a battle need not load the whole list of `vehicles.js`,
+and a test holds the two equal. What both use of the drawn vehicles (`Drawn3D`, wheels, crew) is in `viewer/battle/drawn.js`.
 Weak: the truck has 34,000 triangles, over the aim of 25,000.
 
 **Boats**, `viewer/battle/boats.js`, listed in `BOATS`: `armoured_gunboat` (`two turrets`, or `one turret` and the anti-aircraft gun), `torpedo_boat`, `landing_craft`;

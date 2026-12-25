@@ -9,7 +9,7 @@ import copy
 import pickle
 
 from ..model import rng_for
-from . import crew, damage, foot, physics, rockets, sight, smallarms, works
+from . import air, crew, damage, foot, physics, pilots, rockets, sight, smallarms, works
 from .maths import length2
 from .model import DT, FIGHTING, SIDES, TICKS_PER_S, Bump, Force, Machine, RoundResult, View, World
 
@@ -46,6 +46,7 @@ def new_world(catalog: dict, arena, forces: dict[str, Force], seed: int) -> Worl
         for entry in forces[side].squads:
             world.squads[entry["id"]] = foot.place(world, entry["id"], side, f"{side}:{entry['design']}",
                                                    entry["x"], entry["y"], entry["heading"])
+    air.start(world, forces)
     return world
 
 
@@ -57,7 +58,9 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
     number = world.round + 1
     for side in SIDES:
         for uid, order in orders.get(side, {}).items():
-            if uid in world.squads:
+            if uid in world.planes:
+                pilots.new_order(world.planes[uid], copy.deepcopy(order))
+            elif uid in world.squads:
                 foot.new_order(world.squads[uid], copy.deepcopy(order))
             else:
                 crew.new_order(world.machines[uid], copy.deepcopy(order))
@@ -67,6 +70,7 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
     men = launchers = None
     if any(rockets.heavy(world, squad) for squad in world.squads.values()):
         launchers = rng_for(world.seed, number, "battle:rockets")
+    flies = rng_for(world.seed, number, "battle:air") if world.planes else None
     digs = rng_for(world.seed, number, "battle:works") if world.works else None
     if world.squads:
         walks, fight = (rng_for(world.seed, number, f"battle:{stream}") for stream in ("foot", "fire"))
@@ -77,10 +81,15 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
     first = world.tick == 0                     # the battle's first frame shows it at rest
     poses = [_pose(world)] if first else []
     start = world.tick + (0 if first else FRAME_TICKS)
+    aloft = [air.pose(world)] if world.planes and first else []
     for _ in range(int(world.catalog["end"]["round_s"] * TICKS_PER_S)):
         if world.tick % 12 == 0:
             events += sight.update(world)
+            if world.planes:
+                air.look(world)
         if world.tick % 6 == 0:
+            if world.planes:
+                events += air.think(world, flies)
             events += crew.think(world, think)
             if world.squads:
                 events += foot.think(world, walks)
@@ -88,11 +97,18 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
                 events += rockets.think(world, launchers)
             if world.works:
                 events += works.crush(world)
-        found = physics.step(world, DT)
+        crashes: list = []
+        if world.planes:
+            crashes, told = air.step(world, DT)
+            events += told
+        found = physics.step(world, DT) + crashes
         world.tick += 1
         for thing in found:
             if isinstance(thing, Bump):
                 events += damage.ram(world, thing, harm)
+                continue
+            if thing.what == "plane":
+                events += air.hit(world, thing, flies)
                 continue
             if thing.what != "machine":
                 events.append({"type": "impact", "t": round(world.t, 3), "shell": thing.shell.id,
@@ -110,12 +126,16 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
             if world.squads:
                 events += smallarms.volley(world, fight)
             events += damage.burn(world, fires)
+            if world.planes:
+                events += air.second(world, flies)
             events += _hill(world)
             if world.squads:
                 _strand(world)
             world.outcome = _outcome(world, number)
         if world.tick % FRAME_TICKS == 0:
             poses.append(_pose(world))
+            if world.planes:
+                aloft.append(air.pose(world))
         if men is not None and world.tick % MEN_TICKS == 0:
             men["poses"].append(foot.poses(world))
         if world.outcome is not None:
@@ -124,7 +144,8 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
     world.round = number
     frames = {"t0": round(start / TICKS_PER_S, 3), "dt": FRAME_TICKS / TICKS_PER_S,
               "ids": list(world.machines), "poses": poses}
-    return RoundResult(number, frames, events, men)
+    planes = {**frames, "ids": list(world.planes), "poses": aloft} if world.planes else None
+    return RoundResult(number, frames, events, men, planes)
 
 
 def _pose(world: World) -> list[float]:
@@ -207,7 +228,14 @@ def _stand_off(world: World, quiet: float) -> bool:
     """Nothing left that can drive or walk, and nobody has fired for a while."""
     if any(squad.status == FIGHTING for squad in world.squads.values()):
         return False
-    return not _drives(world) and world.t - max(0.0, *(m.fired_at for m in world.machines.values())) >= quiet
+    return not _drives(world) and world.t - max(0.0, *(air.fired_down(m) for m in world.machines.values())) >= quiet
+
+
+def _with_planes(world: World, left: dict) -> dict:
+    """Living planes count too, but only for a side that still has something on the ground."""
+    for side in SIDES:
+        left[side] += air.cost(world, side) if left[side] else 0
+    return left
 
 
 def _outcome(world: World, number: int) -> dict | None:
@@ -217,14 +245,16 @@ def _outcome(world: World, number: int) -> dict | None:
     if not (left["a"] and left["b"]):
         how = "destroyed"
         winner = next((side for side in SIDES if left[side]), None)
+        _with_planes(world, left)
     elif world.hill["side"] is not None and world.hill["clock"] >= rule["hill_s"]:
         how, winner = "hill", world.hill["side"]
+        _with_planes(world, left)
     elif world.tick >= rule["rounds"] * rule["round_s"] * TICKS_PER_S:
-        how, winner = "time", _stronger(world, left)
+        how, winner = "time", _stronger(world, _with_planes(world, left))
     elif world.stranded is not None and world.t - world.stranded >= rule.get("stranded_s", float("inf")):
-        how, winner = "stranded", _stronger(world, left)    # a battle begun before the rule has no such number
+        how, winner = "stranded", _stronger(world, _with_planes(world, left))    # a battle begun before the rule has no such number
     elif _stand_off(world, rule["quiet_s"]):
-        how, winner = "stalemate", _stronger(world, left)
+        how, winner = "stalemate", _stronger(world, _with_planes(world, left))
     else:
         return None
     return {"type": how, "winner": winner, "turn": number, "t": round(world.t, 3), "left": left}
@@ -286,6 +316,7 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
     machines = [copied(m) for m in world.machines.values() if m.side == side]
     for m in machines:
         m.mind.pop("errors", None)
+        m.mind.pop("sky", None)
         if m.hit_by is not None and m.hit_by not in known and world.unit(m.hit_by).side != side:
             m.hit_by = None
     squads = [copied(s) for s in world.squads.values() if s.side == side]
@@ -294,6 +325,11 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
             man.mind.pop("errors", None)
         if squad.hit_by is not None and squad.hit_by not in known and world.unit(squad.hit_by).side != side:
             squad.hit_by = None
+    planes = [copied(p) for p in world.planes.values() if p.side == side]
+    for plane in planes:
+        plane.mind.pop("wrong", None)
+        if plane.hit_by is not None and plane.hit_by not in known and world.unit(plane.hit_by).side != side:
+            plane.hit_by = None
     hill = dict(world.hill)
     if hill.get("stopped") is not None and hill["stopped"] not in known and world.unit(hill["stopped"]).side != side:
         hill["stopped"] = None
@@ -302,7 +338,9 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
                        if key.startswith(f"{side}:")},
                 machines=machines, known=known, hill=hill, last=_last(last, side, world.known[side]),
                 squad_specs={key[2:]: copied(spec) for key, spec in world.squad_specs.items()
-                             if key.startswith(f"{side}:")}, squads=squads)
+                             if key.startswith(f"{side}:")}, squads=squads,
+                plane_specs={key[2:]: copied(spec) for key, spec in world.plane_specs.items() if key.startswith(f"{side}:")},
+                planes=planes, sky=copied(world.sky[side]))
 
 
 def _last(data: dict | None, side: str, known: dict) -> dict | None:

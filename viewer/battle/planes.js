@@ -1,4 +1,4 @@
-// Planes of the first faction: a fighter, a ground attack plane and a scout. Drawn, and not in the game yet.
+// Planes of the first faction: a fighter, a ground attack plane and a scout. A battle shows them by aircraft.js.
 //
 //   const p = new Plane3D(kind, color, { id = 'a1', version, empty });   scene.add(p.root);   p.update(pose, state);
 //
@@ -27,7 +27,7 @@ import { noise } from './replay.js';
 import { DARK, RUBBER, STEEL } from './tanks.js';
 import { GLASS, RUST, SOOTY, pipe, seat, slab } from './coachwork.js';
 import { GUN, HULL, grime, weatheredMaterial } from './weather.js';
-import { Drawn3D } from './vehicles.js';
+import { Drawn3D } from './drawn.js';
 import { between, canopy, foil, hinged, holesIn, hoop, painted, skin, tub } from './skin.js';
 
 /** What there is: metres; `width` is the span. `seats` as in SIZES of vehicles.js, z of the floor. */

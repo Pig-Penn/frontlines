@@ -116,7 +116,7 @@ def _sort(world: World, uid: str, dx: float, dy: float, far: float) -> str:
     if uid in world.squads:
         return "squad"
     m = world.machines[uid]
-    if not world.spec(m).fixed:
+    if not world.spec(m).shielded:
         return "open"
     f = _box(world.spec(m), m, "turret")[0][0]
     return "front" if dx * f[0] + dy * f[1] > 0.77 * far else "gun"
@@ -257,9 +257,9 @@ class _Fire:
             for seat in seats:
                 b = spec.turret["inside"][seat]
                 to = sub([b[i] * half[i] for i in range(3)], p)
-                span = _span(p, to, (0.0, 0.0, 0.0), half) if spec.fixed else None
+                span = _span(p, to, (0.0, 0.0, 0.0), half) if spec.shielded else None
                 if span is None or _face(span[2], to) != "front":
-                    bare[seat] += hits * rule["harm"]["crew" if spec.fixed else "walls"]
+                    bare[seat] += hits * rule["harm"]["crew" if spec.shielded else "walls"]
         if rng.random() < rule["duck"]["odds"] * self.total()[0]:
             if not ducks(world, m) and "duck" not in m.mind:
                 events.append(_duck(world, m, "on", self.by))

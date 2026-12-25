@@ -15,16 +15,22 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
   ([battle-fields-plan.md](battle-fields-plan.md), section 6). A squad in a trench or bunker holds out against rifles about ten times as long as in the open; high explosive gets it out in one to two minutes, and a bunker falls to men at its door.
   AI commanders are told nothing of them yet.
 
+- **Planes and anti-aircraft guns** are in the game behind `battle --planes`, rules and looks ([battle-fields-plan.md](battle-fields-plan.md), section 7): a fighter, a ground attack plane with bombs or rockets, a scout, and a
+  37 mm gun on the ground or on a truck. With the switch `hunter` brings a bomber, `raider` a fighter, `ambusher` and `combined` a gun. Against a force without a gun a plane wins its side 8 points more battles (+- 10), against one with a gun 7 fewer (+- 11).
+  AI commanders are not offered planes yet.
+
 ## Waiting on a branch, or being built
 
 The coordinator picks the next steps for now, and may merge changes to how battles play once the whole suite and the fixed battles pass (the owner, 2026-12-24). Each is a merge of its own, so that any one can be undone.
 
-- **Planes**: the rules, with the finished models. Texts for AI commanders come after them.
+- **Boats**, and a battlefield with a coast to use them on: the rules, with the finished models.
+- **How the sea looks**: water, beach, wash, splashes and sinking, drawn for the battlefield with a coast.
+- **Scripted commanders that know of field works** and use those away from the hill.
 - **AI commanders and field works**: what they are told of trenches, bunkers and the rest, tried with local models.
 
 ## Next
 
-1. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Field works are in the game, but for the texts for AI commanders; planes are next.
+1. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Field works are in the game, but for the texts for AI commanders; planes work behind a switch; boats are next.
 2. **A second faction**, on hold, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
 3. Later: larger battles. Not planned yet.
 
@@ -36,7 +42,8 @@ Any of them can be changed by the owner.
 - **Planes are fixed types, like squads**, not built from parts, and take one of the eight places.
 - **Water only on a battlefield that is asked for** (`--field coast`), with boats of up to about 25 m that carry the tank turrets we have. Big ships at sea stay in the war game, whose navy is finished.
 - **The fixed battles were recorded anew on 2026-12-24** for the new force and behaviour of `ambusher` and the thicker tanks of `hunter`: 52 of the 108, each brought or led by one of these two. The other 56 are unchanged.
-- **The 108 fixed battles are played without the new things**; battles with them are added beside these, eight with field works so far.
+- **The 108 fixed battles are played without the new things**; battles with them are added beside these, eight with field works and eight with planes so far.
+- **Planes stay behind `--planes` until AI commanders can buy them too.** Then they become the default.
 
 ## What works
 
@@ -47,7 +54,7 @@ Any of them can be changed by the owner.
 | **Battle engine** | Tanks, guns without a turret, fixed guns and cars; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
 | **Scripted battle commanders** | Five, all with squads that have a measured job ([battle-commanders-plan.md](battle-commanders-plan.md)). A battle ends 90 s after the last machine that could drive is lost. |
 | **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars, field guns, crews, infantry and field works. |
-| **Drawn, not in the game** | A fighter, a ground attack plane and a scout plane, a light anti-aircraft gun and the same on a truck; an armoured gunboat, a torpedo boat and a landing craft. Two trucks, prime mover, utility car, two tankettes, an infantry tank, infantry gun, mortar and machine gun teams; of a second faction, a heavy, a medium and a light tank, a tankette, a truck, a light car, an armoured car, three half-tracks, an assault gun, a tank destroyer, a heavy truck, and infantry and crews in a dress of their own ([battle-factions.md](battle-factions.md)). |
+| **Drawn, not in the game** | An armoured gunboat, a torpedo boat and a landing craft. Two trucks, prime mover, utility car, two tankettes, an infantry tank, infantry gun, mortar and machine gun teams; of a second faction, a heavy, a medium and a light tank, a tankette, a truck, a light car, an armoured car, three half-tracks, an assault gun, a tank destroyer, a heavy truck, and infantry and crews in a dress of their own ([battle-factions.md](battle-factions.md)). |
 | **AI battle commanders** | Local models and Claude build and order tanks, guns, cars and squads. Rifle squads go for guns. |
 | **Claude without an API key** | `claude-code:` plays on the owner's Claude plan, in wars (with `--no-memory`) and battles. |
 
@@ -56,6 +63,8 @@ Any of them can be changed by the owner.
 **Battle mode**
 
 - `hunter` is the weakest scripted commander, 38% +- 9 against the other four; `steady` wins 45%, `raider` 48%, `combined` 58% (it was 69%), `ambusher` 61% (it was 41%).
+- The anti-aircraft gun is strong: eight planes of ten that meet one are lost or go home for good. The bomber is worth a little more than its 150 points.
+- Machines and squads in the open do not take cover from planes.
 - Scripted commanders do not know of field works; their squads find them only near where they are sent, so the bunkers away from the hill are hardly used.
 - A squad that hunts from inside a bunker and is struck can walk out and in again.
 - Destroyers of `ambusher` sometimes go back to the place they just left, and go forward like tanks when no tank is left that drives and shoots.

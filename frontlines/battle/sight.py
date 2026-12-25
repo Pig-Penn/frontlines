@@ -36,6 +36,9 @@ def update(world: World) -> list[dict]:
         watchers = [(m.id, m.pos, eye(world, m), _keen(world, m)) for m in world.fighting(side)]
         watchers += [(s.id, foot.middle(world, s), foot.eye(world, s) if due[s.id] else None, 1.0)
                      for s in world.squads_of(side)]
+        if world.planes:
+            from . import air               # which itself asks for clear lines
+            watchers += air.eyes(world, side)
         known = world.known[side]
         for foe in [*world.machines.values(), *world.squads.values()]:
             if foe.side == side:
@@ -134,7 +137,11 @@ def clear_line(world: World, a: list, b: list, ignore: tuple = ()) -> bool:
 
 
 def _open(world: World, a, b) -> bool:
-    return (over_ground(world.arena, a, b) and wood_between(world.arena, a, b) <= world.catalog["sight"]["wood_depth"]
+    low = (a, b)
+    if world.planes:                        # one flies over woods, and looks over them
+        from .air import low_end
+        low = low_end(world, a, b)
+    return (over_ground(world.arena, a, b) and wood_between(world.arena, *low) <= world.catalog["sight"]["wood_depth"]
             and ray_houses(world, a, b) is None and (not world.works or works.open_line(world, a, b)))
 
 

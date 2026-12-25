@@ -51,7 +51,7 @@ from __future__ import annotations
 
 from math import sqrt
 
-from . import foot, physics, rockets, route, works
+from . import flak, foot, physics, rockets, route, works
 from .damage import can_move, can_shoot, chance, plate_odds, wheels_out
 from .maths import (HALF_PI, PI, add, atan2, axes, cos, cross, dot, length2, norm, scale, sin_cos, sub,
                     to_body, to_world, unit, wrap)
@@ -216,6 +216,9 @@ class _Crew:
         """``fresh`` is when the gunner takes another look at all there is to shoot at."""
         gunner = self.pace("gunner" if "gunner" in self.m.crew else "commander")
         self.load(gunner)
+        if self.world.planes and self.spec.turret.get("sky") and flak.engage(self, gunner):
+            self.move()
+            return
         self.look(fresh, gunner)
         self.move()
         self.lay(gunner)
@@ -530,6 +533,8 @@ class _Crew:
         low, high = turret["elevation"]
         if not low <= gun <= high or (turret["arc"] < 3.14 and abs(side) > turret["arc"] and not self.swings()):
             return False
+        if flak.blind(self.spec, side, gun):            # its own cab is in the way
+            return False
         if self.m.parts.get("ring") == "out" and abs(wrap(side - self.m.turret)) > 0.002 \
                 and (self.pace("driver") == 0 or not can_move(self.m)):
             return False                                # neither turret nor hull can turn to it
@@ -606,7 +611,7 @@ class _Crew:
         d = [d[i] + (vel[i] * (1 + lead) - m.vel[i]) * time for i in range(3)]
         d = [d[0] - d[1] * left, d[1] + d[0] * left, d[2] + drop + far * high]
         x, y, z = to_body(self.frame, d)
-        turret, gun = atan2(y, x), atan2(z, max(0.1, length2(x, y) - spec.turret["length"] / 2))
+        turret, gun = atan2(y, x), atan2(z, max(0.1, length2(x, y) - spec.turret.get("out", spec.turret["length"] / 2)))
         (s, c), (up, flat) = sin_cos(turret), sin_cos(gun)
         return turret, gun, to_world(self.frame, (c * flat, s * flat, up)), far
 

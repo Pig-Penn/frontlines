@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import works
 from .maths import PI, TAU, cos, length2, sin_cos
-from .model import Arena, Force, Spec, SquadSpec
+from .model import Arena, Force, PlaneSpec, Spec, SquadSpec
 
 DATA = Path(__file__).resolve().parent.parent / "data" / "battle.json"
 FACES = ("front", "side", "rear", "top", "bottom")
@@ -65,10 +65,36 @@ def _is_number(v: object) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def load_catalog() -> dict:
+def load_catalog(planes: bool = False) -> dict:
     """The parts catalog, ready to use. A fresh copy every call."""
+    return ready(battle_json(planes))
+
+
+AIR_PARTS = ("hulls", "turrets", "guns")            # what the table ``air`` adds to the parts
+
+
+def battle_json(planes: bool = False) -> dict:
+    """``battle.json`` as a battle takes it, not yet ``ready``: without planes it has no table ``air``, with
+    them the anti-aircraft guns of that table are among the parts (contracts 14.1)."""
     with open(DATA, encoding="utf-8") as handle:
-        return ready(json.load(handle))
+        cat = json.load(handle)
+    air = cat.pop("air", None)
+    if planes and air is not None:
+        for key in AIR_PARTS:
+            cat[key].update(air.pop(key))
+        cat["sight"]["size"].update(air.pop("sizes"))
+        cat["air"] = air
+    return cat
+
+
+def without_air(catalog: dict) -> dict:
+    """The catalog without planes and the guns against them, as for a commander who is not offered any."""
+    if "air" not in catalog:
+        return catalog
+    guns = {gid: gun for gid, gun in catalog["guns"].items() if "in" not in gun}
+    turrets = {tid: turret for tid, turret in catalog["turrets"].items() if not turret.get("sky")}
+    hulls = {hid: hull for hid, hull in catalog["hulls"].items() if all(tid in turrets for tid in hull.get("turrets", ()))}
+    return {**{key: value for key, value in catalog.items() if key != "air"}, "hulls": hulls, "turrets": turrets, "guns": guns}
 
 
 def ready(cat: dict) -> dict:
@@ -148,7 +174,57 @@ def ready(cat: dict) -> dict:
         raise _bad("default_force", "must be an object")
     _ready_infantry(cat)
     _ready_works(cat)
+    _ready_air(cat)
     return cat
+
+
+_AIR = {        # what the rules of planes need (contracts section 14)
+    "flight": ("follow_s", "push_down", "lift_drag", "clear", "react_s", "wood", "house", "look_s"),
+    "visits": ("first_s", "turns_s", "stays_s", "from", "gone"),
+    "pilot": ("dive", "opens", "closes", "out", "release", "about", "guard", "lost_s", "chase", "fear"),
+    "sight": ("seen", "forget_s"),
+    "flak": ("reach", "react_s", "afresh_s", "lead_error", "lay_error", "off"),
+    "small_arms": ("reach", "odds", "gunner", "behind"),
+    "hits": ("calibre", "out", "damaged", "tank_fire", "puts_out", "burns_s", "size"),
+}
+_PLANE = ("cost", "length", "span", "nose", "top", "cruise", "stall", "g", "roll", "push", "height", "keen", "armour", "rounds")
+_ARM = ("calibre", "shell", "velocity", "pen", "drag", "length", "spread")
+
+
+def _ready_air(cat: dict) -> None:
+    """Check the optional table of planes. As it stands in ``battle.json``, with parts of its own, it is no
+    battle's table: that catalog has no planes."""
+    air = cat.get("air")
+    if air is None:
+        return
+    if not isinstance(air, dict):
+        raise _bad("air", "must be an object")
+    if "hulls" in air:
+        del cat["air"]
+        return
+    for table, keys in _AIR.items():
+        for key in keys:
+            if not _is_number((air.get(table) or {}).get(key)):
+                raise _bad(f"air.{table}.{key}", "must be a number")
+    for table, keys in (("planes", _PLANE), ("arms", _ARM)):
+        if not isinstance(air.get(table), dict) or not air[table]:
+            raise _bad(f"air.{table}", "is missing")
+        for kid, entry in air[table].items():
+            for key in keys:
+                if not _is_number(entry.get(key)):
+                    raise _bad(f"air.{table}.{kid}.{key}", "must be a number")
+    for kid, kind in air["planes"].items():
+        if kind["gun"] is not None and kind["gun"] not in air["arms"]:
+            raise _bad(f"air.planes.{kid}.gun", "must be one of its arms or null")
+        for name, load in kind["stores"].items():
+            if not (isinstance(load, list) and len(load) == 3 and load[0] in air["arms"] and name in air["pilot"]["miss"]):
+                raise _bad(f"air.planes.{kid}.stores.{name}", "must be [arm, how many, how many at once]")
+        if not _is_number(air["pilot"]["circle"].get(kid)):
+            raise _bad(f"air.pilot.circle.{kid}", "must be a number")
+    air["pilot"]["dive"] = _radians(air["pilot"]["dive"])
+    for hull in cat["hulls"].values():
+        if "blind" in hull:
+            hull["blind"] = [_radians(v) for v in hull["blind"]]
 
 
 def _ready_works(cat: dict) -> None:
@@ -322,7 +398,8 @@ def fitting_engines(catalog: dict, hull: dict) -> list[str]:
 
 def fitting_guns(catalog: dict, turret: dict) -> list[str]:
     return [g for g, entry in catalog["guns"].items()
-            if entry["calibre"] <= turret["max_calibre"] and g in turret.get("guns", (g,))]
+            if entry["calibre"] <= turret["max_calibre"] and g in turret.get("guns", (g,))
+            and ("in" not in entry or any(catalog["turrets"].get(t) is turret for t in entry["in"]))]
 
 
 def thickest(catalog: dict, hull: dict | None) -> int:
@@ -414,7 +491,7 @@ def make_spec(catalog: dict, design: object) -> tuple[Spec | None, list[dict]]:
     turret_id = None
     wanted = design.get("turret")
     if fixed and wanted is None:
-        turret_id = "shield"
+        turret_id = hull.get("turrets", ["shield"])[0]
     else:
         turret_id = _lookup(turrets, wanted)
         fits = [t for t in turrets if turrets[t]["ring"] > 0] if hull is None else fitting_turrets(catalog, hull)
@@ -470,9 +547,10 @@ def make_spec(catalog: dict, design: object) -> tuple[Spec | None, list[dict]]:
         if not isinstance(faces, dict):
             reject(f"armour.{part}", "must be {\"front\": mm, \"side\": mm, \"rear\": mm}")
             continue
-        allowed = ("front",) if fixed and part == "turret" else () if fixed else CHOSEN
+        bare = fixed or bool(part == "turret" and turret and turret.get("shield"))
+        allowed = ("front",) if bare and part == "turret" else () if fixed else CHOSEN
         for face in faces:
-            if fixed and face in FACES and face not in allowed:
+            if bare and face in FACES and face not in allowed:
                 continue                   # a mount has no other plates: ignored
             path = f"armour.{part}.{face}" if isinstance(face, str) else f"armour.{part}"
             if face not in allowed:
@@ -501,10 +579,10 @@ def make_spec(catalog: dict, design: object) -> tuple[Spec | None, list[dict]]:
         else:
             plates["hull"][face] = roof
         if face in CHOSEN:
-            thin = fixed and face != "front"
+            thin = (fixed or turret.get("shield", False)) and face != "front"
             plates["turret"][face] = 0 if thin else chosen["turret"].get(face, low)
         else:
-            plates["turret"][face] = 0 if fixed or (turret["open"] and face == "top") else roof
+            plates["turret"][face] = 0 if fixed or turret.get("shield") or (turret["open"] and face == "top") else roof
 
     density = arm["density"]
     armour_kg = (_box_mass(hull, hull["slope"], plates["hull"], density)
@@ -581,6 +659,31 @@ def make_squad(catalog: dict, design: object) -> tuple[SquadSpec | None, list[di
     accepted = {"name": name, "hull": "squad", "weapon": weapon_id}
     return SquadSpec(name=name, design=accepted, weapon=weapon_id, kind=kind,
                      cost=int(ceil(kind["cost"]))), []
+
+
+def is_plane(catalog: dict, design: object) -> bool:
+    """Whether a design asks for a plane, and the catalog has any."""
+    return "air" in catalog and isinstance(design, dict) and _lookup(catalog["air"]["planes"], design.get("hull")) is not None
+
+
+def make_plane(catalog: dict, design: dict) -> tuple[PlaneSpec | None, list[dict]]:
+    """Build one plane, ``{"name", "hull", "stores"}``. As ``make_spec``."""
+    rejs: list[dict] = []
+    name = design.get("name")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 24:
+        rejs.append({"path": "name", "reason": "must be text of 1 to 24 characters"})
+        name = ""
+    kind_id = _lookup(catalog["air"]["planes"], design["hull"])
+    kind = catalog["air"]["planes"][kind_id]
+    stores, sent = next(iter(kind["stores"]), None), design.get("stores")
+    if kind["stores"] and sent is not None:
+        stores = _lookup(kind["stores"], sent)
+        if stores is None:
+            rejs.append({"path": "stores", "reason": f"must be one of: {_name_list(list(kind['stores']))}"})
+    if rejs:
+        return None, rejs
+    accepted = {"name": name.strip(), "hull": kind_id, **({"stores": stores} if stores else {})}
+    return PlaneSpec(name=name.strip(), design=accepted, kind_id=kind_id, kind=kind, stores=stores, cost=int(ceil(kind["cost"]))), []
 
 
 # -- placing machines --------------------------------------------------------
@@ -794,7 +897,8 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
         if len(designs_in) > limit:
             rejs.append({"path": "designs", "reason": f"at most {limit} designs; the rest are dropped"})
         for i, design in enumerate(designs_in[:limit]):
-            spec, found = (make_squad if is_squad(catalog, design) else make_spec)(catalog, design)
+            make = make_squad if is_squad(catalog, design) else make_plane if is_plane(catalog, design) else make_spec
+            spec, found = make(catalog, design)
             for rej in found:
                 rejs.append({"path": f"designs[{i}]" + ("." + rej["path"] if rej["path"] else ""),
                              "reason": rej["reason"]})
@@ -814,7 +918,7 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
                                                    f"{catalog['max_designs']} designs"})
 
     squadded = isinstance(designs_in, list) and any(is_squad(catalog, d) for d in designs_in)
-    unit = "unit" if squadded else "machine"                  # what a force is made of, in the words said
+    unit = "unit" if squadded or isinstance(designs_in, list) and any(is_plane(catalog, d) for d in designs_in) else "machine"                  # what a force is made of, in the words said
     entries: list[tuple[int, Spec | SquadSpec, object]] = []
     if isinstance(force_in, list):
         for i, entry in enumerate(force_in):
@@ -843,7 +947,7 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
     elif data_ok:
         rejs.append({"path": "force", "reason": "must be a list of machines, each {\"design\": name, \"at\": place}"})
 
-    kept: list[tuple[int, Spec | SquadSpec, object]] = []
+    kept: list[tuple[int, Spec | SquadSpec | PlaneSpec, object]] = []
     spent = 0
     cap, budget = int(catalog["max_machines"]), int(catalog["budget"])
     for i, spec, at in entries:
@@ -857,7 +961,7 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
         spent += spec.cost
         kept.append((i, spec, at))
 
-    if not kept:
+    if not any(not isinstance(spec, PlaneSpec) for _, spec, _ in kept):       # planes alone have lost before they start
         if allow_default:
             return _default_force(catalog, arena, side, f"No valid {unit}s were left.", raw, rejs)
         raise ValueError("the default force has no machines")
@@ -865,6 +969,7 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
     infantry = catalog["squads"] if squadded else {}
     ahead = float(infantry.get("ahead", 0.0))
     wants: list[tuple[float, float] | None] = []
+    order, kept = kept, [entry for entry in kept if not isinstance(entry[1], PlaneSpec)]
     for i in dict.fromkeys(i for i, _, _ in kept):          # each entry's machines in a row about its spot
         group = [at for n, _, at in kept if n == i]
         foot = isinstance(next(spec for n, spec, _ in kept if n == i), SquadSpec)
@@ -877,8 +982,13 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
         for n, k in enumerate(starts):
             wants[k] = lines[n]
     taken: list[tuple[float, float, float]] = []
-    machines, squads = [], []
-    for (i, spec, _), want in zip(kept, wants):
+    machines, squads, planes = [], [], []
+    wants = iter(wants)
+    for i, spec, at in order:
+        if isinstance(spec, PlaneSpec):
+            planes.append(_plane_entry(arena, side, spec, at, f"force[{i}].at", rejs, len(machines) + len(squads) + len(planes)))
+            continue
+        want = next(wants)
         foot = isinstance(spec, SquadSpec)
         r = float(infantry["room"]) if foot else footprint(spec)
         pit = _in_pit(catalog, arena, side, r, want, taken) if arena.works and "works" in catalog and not foot and spec.fixed \
@@ -890,7 +1000,7 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
             continue
         taken.append((spot[0], spot[1], r))
         (squads if foot else machines).append({
-            "id": f"{side}{len(machines) + len(squads) + 1}", "design": spec.name,
+            "id": f"{side}{len(machines) + len(squads) + len(planes) + 1}", "design": spec.name,
             "x": round(spot[0], 2), "y": round(spot[1], 2),
             "heading": heading_for(side) if pit is None else pit[2]})
     if not machines and not squads:
@@ -899,4 +1009,21 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
         raise ValueError("the default force could not be placed")
     return Force(side=side, specs={n: s for n, s in specs.items() if isinstance(s, Spec)}, machines=machines,
                  rejections=rejs, plan=plan, raw=_safe_raw(raw),
-                 squad_specs={n: s for n, s in specs.items() if isinstance(s, SquadSpec)}, squads=squads)
+                 squad_specs={n: s for n, s in specs.items() if isinstance(s, SquadSpec)}, squads=squads,
+                 plane_specs={n: s for n, s in specs.items() if isinstance(s, PlaneSpec)}, planes=planes)
+
+
+def _plane_entry(arena: Arena, side: str, spec: PlaneSpec, at: object, path: str, rejs: list[dict], before: int) -> dict:
+    """Where a plane comes in: over its own edge, as far north as was asked for, else level with the hill."""
+    y = None
+    if isinstance(at, str) and at.strip().lower() != "start":
+        place = arena.place(at)
+        if place is None:
+            rejs.append({"path": path, "reason": f"unknown place '{at[:30]}'; it comes in level with the hill"})
+        else:
+            y = place["y"]
+    elif isinstance(at, (list, tuple)) and len(at) == 2 and all(_is_number(v) and -1e9 < v < 1e9 for v in at):
+        y = float(at[1])
+    y = arena.hill["y"] if y is None else max(60.0, min(arena.size - 60.0, y))
+    return {"id": f"{side}{before + 1}", "design": spec.name, "x": 0.0 if side == "a" else arena.size, "y": round(y, 2),
+            "heading": heading_for(side)}

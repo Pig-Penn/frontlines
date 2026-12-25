@@ -1,11 +1,12 @@
-"""The fixed point of battle mode: 116 battles and their fingerprints.
+"""The fixed point of battle mode: 124 battles and their fingerprints.
 
     python tools/battle/fixed.py                     compare with fixed.json
     python tools/battle/fixed.py --some 12           only every ninth battle, to be quick
     python tools/battle/fixed.py --record FILE       write the fingerprints of this code
 
 72 battles between the scripted commanders, with squads on both sides, and 36 with random
-builds and no squads; in half of those the orders are random too; none of these 108 has field works, the last eight have.
+builds and no squads; in half of those the orders are random too; none of these 108 has field works, the next eight have,
+and the last eight have planes and anti-aircraft guns as well.
 A fingerprint covers every
 file of a run but ``parts.json``, and ``run.json`` without its clock time. It guards against
 changes nobody meant (docs/battle-infantry-contracts.md section 12.1): one that is meant to
@@ -86,7 +87,7 @@ class RandomCommander:
 
 
 def battles() -> list[dict]:
-    """The 116: what each is called, its seed and who plays."""
+    """The 124: what each is called, its seed and who plays."""
     out = []
     for i in range(72):
         a, b = STYLES[i % 5], STYLES[(i // 5) % 5]
@@ -97,6 +98,9 @@ def battles() -> list[dict]:
     for i in range(8):                                      # with field works, all the others without
         out.append({"name": f"works-{9201 + i}", "seed": 9201 + i, "styles": (STYLES[i % 5], STYLES[(3 * i + 1) % 5]),
                     "random": False, "works": True})
+    for i in range(8):                                      # hunter and raider fly, ambusher and combined shoot at planes
+        out.append({"name": f"planes-{9301 + i}", "seed": 9301 + i, "styles": (("hunter", "raider")[i % 2], STYLES[(2 * i + 1) % 5])[::1 if i < 4 else -1],
+                    "random": False, "works": True, "planes": True})
     return out
 
 
@@ -108,7 +112,7 @@ def play(battle: dict, root: Path) -> str:
         if not battle["random"] else {
         side: RandomCommander(battle["seed"], side, style) for side, style in zip(("a", "b"), battle["styles"])}
     run = runner.create_battle(root, battle["name"], battle["seed"], specs, commanders,
-                               works=battle.get("works", False))
+                               works=battle.get("works", False), planes=battle.get("planes", False))
     runner.play_battle(run, commanders)
     return fingerprint(run)
 
@@ -132,10 +136,10 @@ def _one(battle: dict) -> tuple[str, str]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--record", type=Path)
-    parser.add_argument("--some", type=int, default=116, help="play about this many, spread over the list")
+    parser.add_argument("--some", type=int, default=124, help="play about this many, spread over the list")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) * 2 // 3))
     args = parser.parse_args()
-    todo = battles()[::max(1, 116 // args.some)]
+    todo = battles()[::max(1, 124 // args.some)]
     with ProcessPoolExecutor(args.workers) as pool:
         found = dict(pool.map(_one, todo))
     if args.record:

@@ -303,6 +303,50 @@
     "teeth": {"name": "Concrete teeth", "size": [1.2, 1.2, 1.0], "count": 6, "apart": 2.9, "cover": 0.4},
     "use": {"near": 70.0, "beside": 25.0, "gun": 70.0, "shows": 0.7}
   },
+  "air": {
+    "hulls": {
+      "flak_gun": {"name": "Anti-aircraft gun on the ground (fixed)", "fixed": true, "turrets": ["flak_mount"], "mass": 700, "max_mass": 8000, "cost": 25, "length": 2.8, "width": 1.8, "height": 0.3, "clearance": 0.0, "hull_up": 0.0,
+        "top_speed": 0.0, "max_ring": 0, "max_engine": 0, "ammo": 240, "slope": {"front": 0, "side": 0, "rear": 0},
+        "inside": {"ammo": [-0.75, 0.6, 0.0, 0.2, 0.3, 0.8]}},
+      "flak_truck": {"name": "Truck with an anti-aircraft gun (6 wheels)", "fixed": false, "turrets": ["flak_mount"], "turret_x": -1.65, "blind": [5, 25], "mass": 3000, "max_mass": 8500, "cost": 25, "length": 6.2, "width": 1.5, "height": 0.7, "clearance": 0.5, "hull_up": -0.15,
+        "top_speed": 16.7, "max_ring": 1, "max_engine": 2, "ammo": 200, "axles": [2.07, -1.12, -2.16], "wheel": 0.48, "circle": 14.0, "max_plate": 10,
+        "slope": {"front": 0, "side": 0, "rear": 0},
+        "inside": {"driver": [0.26, 0.5, 0.3, 0.12, 0.35, 0.7], "engine": [0.7, 0.0, 0.1, 0.2, 0.5, 0.8], "fuel": [-0.05, -0.8, -0.2, 0.12, 0.2, 0.6], "ammo": [-0.15, 0.5, 0.6, 0.12, 0.3, 0.3]}}
+    },
+    "turrets": {
+      "flak_mount": {"name": "Anti-aircraft mount (3 men, open)", "ring": 1, "guns": ["37aa"], "shield": true, "sky": true, "mg": false, "max_calibre": 37, "mass": 500, "cost": 5, "length": 1.8, "width": 1.7, "height": 1.9, "x": 0.0, "out": 0.14,
+        "traverse": 1.2, "elevate": 0.9, "elevation": [-5, 85], "arc": 180, "open": true, "eye": 1.4, "slope": {"front": 7, "side": 0, "rear": 0},
+        "inside": {"gunner": [-0.2, 0.6, -0.25, 0.2, 0.25, 0.55], "commander": [-0.2, -0.6, -0.25, 0.2, 0.25, 0.55], "loader": [-0.8, -0.5, -0.1, 0.18, 0.22, 0.75], "breech": [-0.15, 0.0, 0.05, 0.4, 0.13, 0.15]}}
+    },
+    "guns": {
+      "37aa": {"name": "37 mm anti-aircraft gun", "in": ["flak_mount"], "calibre": 37, "mass": 500, "cost": 30, "length": 1.76, "velocity": 820, "shell": 0.7, "pen": 50, "drag": 0.00042, "reload": 0.5, "aim_s": 1.0, "spread": 0.0018,
+        "ap_share": 0.3, "fuse_s": 3.5, "he": {"pen": 9, "blast": 2.0, "velocity": 800}}
+    },
+    "sizes": {"flak_gun": 0.75, "flak_truck": 0.85},
+    "planes": {
+      "fighter": {"name": "Fighter", "cost": 110, "length": 9.0, "span": 10.5, "nose": 3.0, "top": 125, "cruise": 105, "stall": 38, "g": 6.0, "roll": 3.2, "push": 6.5, "height": 220, "keen": 1.6, "armour": 0,
+        "stores": {}, "gun": "cannon20", "rounds": 90},
+      "attack_plane": {"name": "Ground attack plane", "cost": 150, "length": 11.5, "span": 14.0, "nose": 3.9, "top": 100, "cruise": 85, "stall": 34, "g": 4.5, "roll": 2.2, "push": 5.0, "height": 210, "keen": 1.6, "armour": 9,
+        "stores": {"bombs": ["bomb", 4, 1], "rockets": ["rocket", 8, 2]}, "gun": "cannon23", "rounds": 100, "gunner": true},
+      "scout_plane": {"name": "Scout plane", "cost": 40, "length": 8.5, "span": 13.0, "nose": 2.6, "top": 50, "cruise": 38, "stall": 16, "g": 3.5, "roll": 1.8, "push": 3.0, "height": 160, "keen": 2.4, "armour": 0,
+        "stores": {}, "gun": null, "rounds": 0}
+    },
+    "arms": {
+      "cannon20": {"name": "20 mm cannon", "calibre": 20, "shell": 0.13, "velocity": 850, "pen": 27, "drag": 0.0008, "length": 0, "spread": 0.004, "he": {"pen": 6, "blast": 1.0, "velocity": 850}},
+      "cannon23": {"name": "23 mm cannon", "calibre": 23, "shell": 0.2, "velocity": 880, "pen": 42, "drag": 0.0007, "length": 0, "spread": 0.004, "he": {"pen": 8, "blast": 1.2, "velocity": 880}},
+      "bomb": {"name": "100 kg bomb", "calibre": 250, "shell": 100, "velocity": 0.001, "pen": 60, "drag": 0.00003, "length": 0, "spread": 0, "he": {"pen": 60, "blast": 16.0, "velocity": 0.001}},
+      "rocket": {"name": "82 mm rocket", "calibre": 82, "shell": 7, "velocity": 260, "pen": 32, "drag": 0.0001, "length": 0, "spread": 0.008, "he": {"pen": 32, "blast": 8.0, "velocity": 260}},
+      "crash": {"name": "crashing plane", "calibre": 100, "shell": 100, "velocity": 0.001, "pen": 25, "drag": 0, "length": 0, "spread": 0, "he": {"pen": 25, "blast": 8.0, "velocity": 0.001}}
+    },
+    "flight": {"follow_s": 0.4, "push_down": 1.5, "lift_drag": 0.25, "clear": 14.0, "react_s": 0.5, "wood": 12.0, "house": 9.0, "look_s": 4.0},
+    "visits": {"first_s": 12, "turns_s": 80, "stays_s": 100, "from": 350, "gone": 330},
+    "pilot": {"dive": 27, "opens": 420, "closes": 170, "out": 480, "release": 110, "about": 170, "guard": 700, "lost_s": 25, "mercy": {"gun": 10, "bombs": 32, "rockets": 20},
+      "miss": {"gun": 2.0, "bombs": 9.0, "rockets": 5.0}, "circle": {"fighter": 260, "attack_plane": 260, "scout_plane": 190}, "chase": 320, "fear": 260},
+    "sight": {"seen": 900, "forget_s": 2.0},
+    "flak": {"reach": 850, "react_s": 1.0, "afresh_s": 1.2, "lead_error": 0.4, "lay_error": 0.04, "off": 0.02},
+    "small_arms": {"reach": 300, "odds": 0.0025, "gunner": 0.05, "behind": 0.8},
+    "hits": {"calibre": 37, "out": 0.2, "damaged": 0.45, "tank_fire": 0.35, "puts_out": 0.12, "burns_s": 9, "size": 1.15}
+  },
   "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "quiet_s": 60, "stranded_s": 90, "draw_share": 0.05},
   "default_force": {
     "designs": [

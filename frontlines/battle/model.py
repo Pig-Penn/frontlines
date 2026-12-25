@@ -58,6 +58,11 @@ class Spec:
         return self.turret["ring"] == 0 and not self.fixed
 
     @property
+    def shielded(self) -> bool:
+        """Whether its crew has a plate in front of it and nothing at its sides and back."""
+        return self.fixed or bool(self.turret.get("shield"))
+
+    @property
     def mg(self) -> bool:
         """Whether it has a machine gun beside its gun."""
         return not self.fixed and self.turret.get("mg", True)
@@ -93,7 +98,7 @@ class Spec:
         vertical line through this point. The barrel starts at the middle of the
         turret's front face and is ``gun["length"]`` long."""
         up = self.hull["hull_up"] + self.hull["height"] / 2 + self.turret["height"] / 2
-        return (self.turret["x"], 0.0, up)
+        return (self.hull.get("turret_x", self.turret["x"]), 0.0, up)
 
     @property
     def seats(self) -> tuple[str, ...]:
@@ -124,6 +129,23 @@ class SquadSpec:
     fixed: bool = False
 
 
+@dataclass(frozen=True)
+class PlaneSpec:
+    """One design of plane (contracts section 14). ``kind`` is its entry in the catalog's
+    ``air.planes``, ``stores`` what hangs under it: "bombs", "rockets" or None."""
+    name: str
+    design: dict                 # as accepted: {"name", "hull"} and for some "stores"
+    kind_id: str
+    kind: dict
+    stores: str | None
+    cost: int
+    fixed: bool = False
+
+    @property
+    def hull_id(self) -> str:
+        return self.kind_id
+
+
 @dataclass
 class Force:
     """What a side brings: checked designs and where its machines start."""
@@ -135,6 +157,8 @@ class Force:
     raw: object = None
     squad_specs: dict[str, SquadSpec] = field(default_factory=dict)
     squads: list[dict] = field(default_factory=list)      # as ``machines``; the ids of both are one series
+    plane_specs: dict[str, PlaneSpec] = field(default_factory=dict)
+    planes: list[dict] = field(default_factory=list)      # as ``machines``, and of the same series
 
 
 @dataclass
@@ -224,6 +248,32 @@ class Squad:
 
 
 @dataclass
+class Plane:
+    """A plane and its pilot (contracts section 14). It flies where its nose points: that is
+    ``vel``, and ``bank`` how far it leans to the right."""
+    id: str
+    side: str
+    spec: str                    # key into World.plane_specs: "<side>:<design name>"
+    pos: list[float]
+    vel: list[float]
+    bank: float = 0.0
+    status: str = FIGHTING       # or DESTROYED, from when nobody can save it
+    on: bool = False             # over the field, or on its way there or home; else away
+    back: float | None = 0.0     # when it comes in next; None: it stays at home
+    parts: dict[str, str] = field(default_factory=dict)       # name -> ok, damaged, out
+    stores: int = 0              # bombs or rockets left
+    rounds: int = 0              # for its cannon
+    fire: float = 0.0            # seconds it has burned
+    # controls, set by the pilot
+    aim: list[float] = field(default_factory=lambda: [1.0, 0.0, 0.0])      # the way he wants to fly
+    push: float = 1.0
+    order: dict = field(default_factory=dict)
+    mind: dict = field(default_factory=dict)                  # the pilot's notes; JSON only
+    hit_by: str | None = None
+    fired_at: float = -1000.0
+
+
+@dataclass
 class Shell:
     id: int
     by: str                      # machine or squad id
@@ -238,8 +288,12 @@ class Shell:
 
 def munition(catalog: dict, shell: Shell) -> dict:
     """The entry that says what a shell is: its gun's, or for what men fire the one in
-    ``small_arms``. Both have the same keys."""
-    return catalog["guns"][shell.gun] if shell.ammo in ("ap", "he") else catalog["small_arms"][shell.gun]
+    ``small_arms``, for what planes fire and drop the one in ``air.arms``. All have the same keys."""
+    if shell.ammo not in ("ap", "he"):                      # men, and planes, have something called "rocket"
+        return catalog["small_arms"][shell.gun]
+    if "air" in catalog and shell.gun in catalog["air"]["arms"]:
+        return catalog["air"]["arms"][shell.gun]
+    return catalog["guns"][shell.gun]
 
 
 @dataclass
@@ -249,7 +303,7 @@ class Impact:
     shell: Shell
     pos: list[float]
     vel: list[float]
-    what: str                    # "machine" | "ground" | "house" | "work" | "gone"
+    what: str                    # "machine" | "ground" | "house" | "work" | "plane" | "gone"
     unit: str | None = None      # of a work: its id, and in ``box`` the number of its part
     box: str | None = None
     face: str | None = None
@@ -349,6 +403,9 @@ class World:
     squads: dict[str, Squad] = field(default_factory=dict)      # by side and then number, as the machines
     stranded: float | None = None            # since when no machine can drive, in a battle with squads (12.7)
     works: dict[str, list[float]] = field(default_factory=dict)     # what is left of each part of a field work, 0 if gone
+    plane_specs: dict[str, PlaneSpec] = field(default_factory=dict)
+    planes: dict[str, Plane] = field(default_factory=dict)
+    sky: dict[str, dict] = field(default_factory=lambda: {"a": {}, "b": {}})      # what each side knows of the enemy's planes, as ``known``
 
     @property
     def t(self) -> float:
@@ -364,11 +421,19 @@ class World:
         """The squads of a side that still fight."""
         return [s for s in self.squads.values() if s.side == side and s.status == FIGHTING]
 
-    def unit(self, uid: str) -> Machine | Squad:
-        """A machine or a squad by its id."""
+    def unit(self, uid: str) -> Machine | Squad | Plane:
+        """A machine, a squad or a plane by its id."""
+        if uid in self.planes:
+            return self.planes[uid]
         return self.machines[uid] if uid in self.machines else self.squads[uid]
 
-    def unit_spec(self, uid: str) -> Spec | SquadSpec:
+    def flying(self, side: str | None = None) -> list[Plane]:
+        """The planes over the field, of one side or both, that somebody still flies."""
+        return [p for p in self.planes.values() if p.on and p.status == FIGHTING and side in (None, p.side)]
+
+    def unit_spec(self, uid: str) -> Spec | SquadSpec | PlaneSpec:
+        if uid in self.planes:
+            return self.plane_specs[self.planes[uid].spec]
         return self.specs[self.machines[uid].spec] if uid in self.machines \
             else self.squad_specs[self.squads[uid].spec]
 
@@ -385,6 +450,8 @@ class World:
             **({"squads": [asdict(s) for s in self.squads.values()]} if self.squads else {}),
             **({"stranded": self.stranded} if self.stranded is not None else {}),
             **({"works": {wid: list(parts) for wid, parts in self.works.items()}} if self.works else {}),
+            **({"planes": [asdict(p) for p in self.planes.values()],
+                "sky": {side: {uid: dict(entry) for uid, entry in self.sky[side].items()} for side in SIDES}} if self.planes else {}),
         }
 
     def forget(self) -> None:
@@ -406,6 +473,8 @@ class World:
         self.hill, self.outcome = dict(data["hill"]), data["outcome"]
         self.stranded = data.get("stranded")
         self.works = {wid: list(parts) for wid, parts in data.get("works", {}).items()}
+        self.planes = {p["id"]: Plane(**p) for p in data.get("planes", [])}
+        self.sky = {side: {uid: dict(e) for uid, e in data.get("sky", {}).get(side, {}).items()} for side in SIDES}
 
 
 @dataclass
@@ -414,6 +483,7 @@ class RoundResult:
     frames: dict                 # contracts section 9
     events: list[dict]
     men: dict | None = None      # the frames of men (12.8), only if there is a squad
+    planes: dict | None = None   # the frames of planes (14.2), only if there is one
 
 
 @dataclass
@@ -433,3 +503,6 @@ class View:
     #                              plan, missed, events
     squad_specs: dict[str, SquadSpec] = field(default_factory=dict)     # its own
     squads: list[Squad] = field(default_factory=list)                   # its own, whole
+    plane_specs: dict[str, PlaneSpec] = field(default_factory=dict)     # its own
+    planes: list[Plane] = field(default_factory=list)                   # its own, whole
+    sky: dict[str, dict] = field(default_factory=dict)                  # the enemy's planes, as World.sky[side]

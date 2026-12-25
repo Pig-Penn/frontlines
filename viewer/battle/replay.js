@@ -4,8 +4,9 @@
 // graphics and no imports here: this file is tested with Node.
 
 const FIELDS = 9;            // x, y, z, quaternion w x y z, turret, gun
+const PLANE = 8;             // of a plane: x, y, z, quaternion w x y z, and whether it is over the field (contracts 14.2)
 const GRAVITY = 9.81;
-const SHELL_LIFE = 6;
+const SHELL_LIFE = 6, BOMB_LIFE = 14;
 const STAND = 0.8, MAX_STEER = 0.7;    // m/s below which a car's wheels are left as they were; about 40 degrees
 const DIRTY = 280, SOOTY = 8;          // metres driven, and shots fired, that bring a machine two thirds of the way to the dirtiest
 // How much one of each wears a machine's paint; the wear goes to 1 as the sum of them grows.
@@ -67,6 +68,8 @@ export class Replay {
     this.shells = new Map();            // id -> shell
     this.hill = [{ t: -1, side: null, clock: 0, stopped: null }];
     this.squads = new Map();            // id -> squad; its id is in the same series as the machines' (contracts 12)
+    this.planes = new Map();            // id -> plane; its id is in that series too (contracts 14)
+    this.bombs = [];                    // the shells that are bombs
     this.mtimes = [];                   // of every frame of men (0.2 s apart, and only in rounds that have them)
     this._buf = null;
     this.outcome = null;
@@ -79,7 +82,7 @@ export class Replay {
     for (const side of ['a', 'b']) {
       const force = table(table(forces)[side]);
       const nation = nations.find((n) => n && n.id === side) || {};
-      this.sides[side] = { id: side, nation, name: nation.name || side.toUpperCase(), plan: typeof force.plan === 'string' ? force.plan : '', units: [], rejections: list(force.rejections), model: force.model && typeof force.model === 'object' ? force.model : null, squads: [] };
+      this.sides[side] = { id: side, nation, name: nation.name || side.toUpperCase(), plan: typeof force.plan === 'string' ? force.plan : '', units: [], rejections: list(force.rejections), model: force.model && typeof force.model === 'object' ? force.model : null, squads: [], planes: [] };
       for (const m of list(force.machines)) {
         const spec = table(force.specs)[m.design];
         if (!spec) continue;
@@ -90,6 +93,10 @@ export class Replay {
         if (!q || typeof q.id !== 'string' || this.units.has(q.id) || this.squads.has(q.id)) continue;
         const spec = kinds[q.design] || kinds[`${side}:${q.design}`] || Object.values(kinds).find((k) => k && k.name === q.design);
         this._squad(q, side, table(spec));
+      }
+      for (const p of list(force.planes)) {
+        const spec = p && table(force.plane_specs)[p.design];
+        if (spec && typeof p.id === 'string' && !this.who(p.id)) this._plane(p, side, spec);
       }
     }
   }
@@ -137,6 +144,102 @@ export class Replay {
     this.sides[side].squads.push(q.id);
   }
 
+  /** A plane: it has frames of its own and keeps what a machine keeps. */
+  _plane(p, side, spec) {
+    const h = (Number(p.heading) || 0) / 2, kind = table(spec.kind), parts = { engine: 'ok', tank: 'ok', pilot: 'ok', wing_l: 'ok', wing_r: 'ok', control: 'ok' };
+    if (kind.gunner) parts.gunner = 'ok';
+    const full = list(table(kind.stores)[spec.stores])[1];
+    this.planes.set(p.id, {
+      id: p.id, side, spec: { ...spec, kind }, design: table(spec.design), designName: p.design, name: String(kind.name || p.design || 'plane'), cost: Number(spec.cost) || 0, plane: true,
+      start: [Number(p.x) || 0, Number(p.y) || 0, 0, Math.cos(h), 0, 0, Math.sin(h), 0], frames: new Float32Array(0), count: 0,
+      states: [{ t: -1, parts, crew: {}, status: 'fighting', reason: '', by: null, since: 0, fire: null, turretOff: false }],
+      full: Number(full) || 0,
+      loads: [],                             // {t, n}: the bombs or rockets it has from then on
+      visits: [],                            // `comes` and `goes`
+      drops: [], rear: [],                   // what it let fall, and its gunner's fire
+      hurtAt: null, crashed: null,           // when it was first harmed, and when it met the ground
+      hits: [], shots: [], fires: [], kills: [], blasts: [], orders: [], falls: [], arrivals: [], bursts: [], ducks: [],
+    });
+    this.sides[side].planes.push(p.id);
+  }
+
+  _planeFrames(planes) {
+    const poses = list(planes.poses), ids = list(planes.ids), from = this.times.length;
+    for (const u of this.planes.values()) {
+      const at = ids.indexOf(u.id), need = from * PLANE;
+      if (u.frames.length < need) { const wider = new Float32Array(Math.max(need, u.frames.length * 2)); wider.set(u.frames); u.frames = wider; }
+      const f = u.frames, first = this.rounds.length ? this.rounds[this.rounds.length - 1].count : 0;
+      for (let n = first; n < from; n++) {
+        const row = list(poses[n - first]), known = at >= 0 && row.length >= (at + 1) * PLANE;
+        for (let k = 0; k < PLANE; k++) f[n * PLANE + k] = known ? row[at * PLANE + k] : n ? f[(n - 1) * PLANE + k] : u.start[k];
+      }
+      u.count = from;
+    }
+  }
+
+  /** Whether a plane is over the field, or lies on it, at t. */
+  aloft(id, t) {
+    const u = this.planes.get(id);
+    return !!u && u.count > 0 && u.frames[Math.min(this.frameAt(t), u.count - 1) * PLANE + 7] > 0;
+  }
+
+  /** The bombs or rockets a plane has at t. */
+  storesLeft(id, t) {
+    const u = this.planes.get(id), i = u ? lastAt(u.loads, t) : -1;
+    return i < 0 ? (u ? u.full : 0) : u.loads[i].n;
+  }
+
+  /** The rounds its cannon has left at t. */
+  roundsLeft(id, t) {
+    const u = this.planes.get(id), v = u ? u.visits.filter((e) => e.what === 'comes' && e.t <= t) : [], from = v.length ? v[v.length - 1].t : -1;
+    return u ? Math.max(0, (Number(u.spec.kind.rounds) || 0) - (lastAt(u.shots, t) - lastAt(u.shots, from - 1e-6))) : 0;
+  }
+
+  /** How shot about a plane is by t, 0 to 1. */
+  holesAt(id, t) { const u = this.planes.get(id); return u ? 1 - Math.exp(-(lastAt(u.hits, t) + 1) / 2.5) : 0; }
+
+  /** What a plane is doing at t: 'away', 'gone' (it stays at home), 'here', 'leaving', 'falling' or 'down'. */
+  flying(id, t) {
+    const u = this.planes.get(id);
+    if (u.crashed !== null && t >= u.crashed) return 'down';
+    if (this.condition(id, t).status !== 'fighting') return 'falling';
+    const v = u.visits[lastAt(u.visits, t)], leaves = v && v.what === 'goes';
+    if (this.aloft(id, t)) return leaves ? 'leaving' : 'here';
+    return leaves && v.why === 'damaged' ? 'gone' : 'away';
+  }
+
+  _airEvent(e) {
+    const u = this.planes.get(e.unit), t = e.t;
+    if (e.what === 'tracer') { if (u && this.who(e.at)) u.rear.push(e); return; }
+    const shell = e.shell === undefined ? null : this.shells.get(e.shell);
+    if (!u) return;
+    if (e.what === 'comes') { u.visits.push(e); u.loads.push({ t, n: Number.isFinite(e.stores) ? e.stores : u.full }); }
+    else if (e.what === 'goes') u.visits.push(e);
+    else if (e.what === 'hit') { if (shell && isPoint(e.pos)) this._stop(shell, e); u.hits.push(e); }
+    else if (e.what === 'part') { if (u.hurtAt === null) u.hurtAt = t; this._change(u, t, (s) => { s.parts[e.part] = e.state; }); }
+    else if (e.what === 'fire') { if (u.hurtAt === null) u.hurtAt = t; this._change(u, t, (s) => { s.fire = e.state === 'started' ? t : null; }); }
+    else if (e.what === 'down') { if (u.hurtAt === null) u.hurtAt = t; } else if (e.what === 'crash') { if (u.hurtAt === null) u.hurtAt = t; u.crashed = t; this._blast(list(e.pos), t, 15, WEAR.blast, null); }
+    else if (e.what === 'drop' && isPoint(e.pos) && isPoint(e.vel)) {
+      const arm = table(table(table(this.parts.air).arms)[e.arm]), kind = e.arm === 'bomb' ? 'bomb' : 'rocket';
+      const falls = { id: e.shell, by: e.unit, ammo: 'he', kind, air: true, arm: String(e.arm), man: 0, calibre: arm.calibre || 100, drag: arm.drag || 0, t, pos: e.pos, vel: e.vel, end: null, last: null };
+      this.shells.set(e.shell, falls); u.drops.push(e);
+      if (kind === 'bomb') this.bombs.push(falls);
+      if (Number.isFinite(e.left)) u.loads.push({ t, n: e.left });
+    }
+  }
+
+  /** The round's state has the last word on planes too. */
+  _settlePlanes(state) {
+    for (const p of list(state.planes)) {
+      const u = p && this.planes.get(p.id);
+      if (!u) continue;
+      const last = u.states[u.states.length - 1], parts = table(p.parts);
+      if (Object.entries(parts).every(([k, v]) => last.parts[k] === v) && (typeof p.status !== 'string' || p.status === last.status)) continue;
+      if (u.hurtAt === null) u.hurtAt = this.end;
+      this._change(u, this.end, (s) => { Object.assign(s.parts, parts); if (typeof p.status === 'string' && s.status !== p.status) { s.status = p.status; s.since = this.end; s.reason = ''; s.by = null; } });
+    }
+  }
+
   /** What a man (from 0) has in his hands at t: an assistant who `takes` over his gunner's weapon exchanges with him. */
   gunAt(q, i, t) {
     const h = q.gunHist[i], k = h ? lastAt(h, t) : -1;
@@ -176,8 +279,8 @@ export class Replay {
     return i >= 0 && q.loads[i].stress !== null ? q.loads[i] : null;
   }
 
-  /** A machine or a squad: ids are one series. */
-  who(id) { return this.units.get(id) || this.squads.get(id) || null; }
+  /** A machine, a squad or a plane: ids are one series. */
+  who(id) { return this.units.get(id) || this.squads.get(id) || this.planes.get(id) || null; }
 
   get end() { return this.times.length ? this.times[this.times.length - 1] : 0; }
 
@@ -190,7 +293,8 @@ export class Replay {
     for (let i = 0; i < poses.length; i++) this.times.push(t0 + i * dt);
     for (const u of this.units.values()) this._frames(u, ids.indexOf(u.id), poses, before);
     if (this.squads.size) this._men(table(round.men));
-    this.rounds.push({ n: round.round, t: start, end: this.end, orders: table(round.orders) });
+    if (this.planes.size) this._planeFrames(table(round.planes));
+    this.rounds.push({ n: round.round, t: start, end: this.end, orders: table(round.orders), count: this.times.length });
     for (const [side, given] of Object.entries(table(round.orders))) {
       for (const [id, order] of Object.entries(table(table(given).accepted))) {
         const u = this.who(id);
@@ -201,6 +305,7 @@ export class Replay {
     this._settle(table(round.state));
     this._settleSquads(table(round.state));
     this._settleWorks(table(round.state));
+    this._settlePlanes(table(round.state));
     this._known(table(round.state).known);
   }
 
@@ -254,13 +359,15 @@ export class Replay {
   _event(e) {
     e = { ...e, index: this.events.length };
     this.events.push(e);
-    const u = this.units.get(e.unit), t = e.t, any = u || this.squads.get(e.unit);
+    const u = this.units.get(e.unit), t = e.t, any = u || this.squads.get(e.unit) || this.planes.get(e.unit);
+    if (e.type === 'air') { this._airEvent(e); return; }
     if (e.type === 'shot' && isPoint(e.pos) && isPoint(e.vel)) {
-      const squad = u ? null : this.squads.get(e.unit);
+      const squad = u ? null : this.squads.get(e.unit), plane = u || squad ? null : this.planes.get(e.unit);
       // A squad's shell has no machine's gun: a rocket, or what the man who fired carries (`small_arms`).
-      const kind = u ? null : e.ammo === 'rocket' ? 'rocket' : squad ? this.gunAt(squad, Number(e.man) - 1, t) : null;
-      const gun = u ? table(u.spec.gun) : table(table(this.parts.small_arms)[kind]);
+      const kind = u || plane ? null : e.ammo === 'rocket' ? 'rocket' : squad ? this.gunAt(squad, Number(e.man) - 1, t) : null;
+      const gun = u ? table(u.spec.gun) : plane ? table(table(table(this.parts.air).arms)[e.arm]) : table(table(this.parts.small_arms)[kind]);
       this.shells.set(e.shell, { id: e.shell, by: e.unit, ammo: e.ammo, kind, man: Number(e.man) || 0, calibre: gun.calibre || (kind ? 20 : 50), drag: gun.drag || 0.0002, t, pos: e.pos, vel: e.vel, end: null, last: null });
+      if (plane) Object.assign(this.shells.get(e.shell), { air: true, arm: String(e.arm) });
       if (any) any.shots.push(e);
       if (u) this._knock(u, t, WEAR.shot);
     } else if (e.type === 'hit' && isPoint(e.pos)) {
@@ -370,13 +477,24 @@ export class Replay {
     const u = this.who(id);
     if (!u) return UNKNOWN;
     if (u.side === side) return OWN;
+    if (u.plane) {            // nobody misses a plane over the field: it is seen while it is there
+      const c = this.condition(id, t);
+      return c.status !== 'fighting' ? { t: c.since, since: c.since, state: 'wreck', pos: null } : this.aloft(id, t) ? { t, since: t, state: 'seen', pos: null } : this._been(u, t);
+    }
     const list = this.sights[side] && this.sights[side].get(id);
     const i = list ? lastAt(list, t) : -1;
     return i < 0 ? UNKNOWN : list[i];
   }
 
+  /** A plane that is away, for the other side: 'lost', without a place, once it has been here. */
+  _been(u, t) {
+    const v = u.visits[lastAt(u.visits, t)];
+    return v ? { t: v.t, since: v.t, state: 'lost', pos: null } : UNKNOWN;
+  }
+
   /** Whether a view ('a', 'b', or anything else for both sides) draws a machine at t. */
   drawn(view, id, t) {
+    if (this.planes.has(id)) return this.aloft(id, t);
     if (view !== 'a' && view !== 'b') return true;
     const s = this.sight(view, id, t).state;
     return s === 'own' || s === 'seen' || s === 'wreck';
@@ -632,6 +750,7 @@ export class Replay {
   /** Where a machine is. `out` is filled and returned: {pos, rot, turret, gun, left, right, speed, steer}. */
   pose(id, t, out = { pos: [0, 0, 0], rot: [1, 0, 0, 0] }) {
     const u = this.units.get(id);
+    if (!u && this.planes.has(id)) return this._planePose(this.planes.get(id), t, out);
     if (!u && this.squads.has(id)) {        // a squad is where its men are: the middle, on level 0
       const [x, y] = this.middle(id, t);
       out.pos[0] = x; out.pos[1] = y; out.pos[2] = 0; out.rot[0] = 1; out.rot[1] = out.rot[2] = out.rot[3] = 0;
@@ -675,6 +794,28 @@ export class Replay {
     out.steer = u.axles.length > 1 ? u.steer[i] + (u.steer[j] - u.steer[i]) * s : 0;
     const dx = f[J] - f[I], dy = f[J + 1] - f[I + 1], dz = f[J + 2] - f[I + 2];
     out.speed = span > 0 ? Math.sqrt(dx * dx + dy * dy + dz * dz) / span : 0;
+    return out;
+  }
+
+  _planePose(u, t, out) {
+    out.turret = out.gun = out.left = out.right = out.speed = out.steer = 0;
+    const f = u.frames, last = u.count - 1;
+    if (last < 0) { for (let k = 0; k < 3; k++) out.pos[k] = u.start[k]; for (let k = 0; k < 4; k++) out.rot[k] = u.start[3 + k]; return out; }
+    const on = (n) => n >= 0 && n <= last && f[n * PLANE + 7] > 0, i = Math.min(this.frameAt(t), last), j = on(i) && on(i + 1) ? i + 1 : i;
+    const span = this.times[j] - this.times[i], s = span > 0 ? Math.min(1, Math.max(0, (t - this.times[i]) / span)) : 0;
+    // Smooth where the frames on both sides are of the same flight; not across the crash.
+    const h = on(i - 1) ? i - 1 : i, k = on(j + 1) ? j + 1 : j, landed = u.crashed !== null && t > u.crashed - 0.3, smooth = h < i && k > j && !landed;
+    let dot = 0, size = 0, fast = 0;
+    for (let n = 0; n < 3; n++) {
+      const a = f[h * PLANE + n], b = f[i * PLANE + n], c = f[j * PLANE + n], d = f[k * PLANE + n];
+      out.pos[n] = smooth ? b + 0.5 * s * (c - a + s * (2 * a - 5 * b + 4 * c - d + s * (3 * (b - c) + d - a))) : b + (c - b) * s;
+      fast += (c - b) ** 2;
+    }
+    for (let n = 3; n < 7; n++) dot += f[i * PLANE + n] * f[j * PLANE + n];
+    for (let n = 3; n < 7; n++) { const v = f[i * PLANE + n] * (1 - s) + (dot < 0 ? -1 : 1) * f[j * PLANE + n] * s; out.rot[n - 3] = v; size += v * v; }
+    size = Math.sqrt(size) || 1;
+    for (let n = 0; n < 4; n++) out.rot[n] /= size;
+    out.speed = span > 0 ? Math.sqrt(fast) / span : 0;
     return out;
   }
 
@@ -747,13 +888,17 @@ export class Replay {
       if (this.condition(id, t).status !== 'fighting') continue;
       count += 1; cost += this.squads.get(id).cost;
     }
+    for (const id of this.sides[side].planes) {
+      if (this.condition(id, t).status !== 'fighting') continue;
+      count += 1; cost += this.planes.get(id).cost;
+    }
     return { count, cost };
   }
 
   /** Where a shell is at t, or null when it is not in the air. */
   shellAt(shell, t) {
     const age = t - shell.t;
-    if (age < 0 || age > SHELL_LIFE || (shell.end && t > shell.end.t)) return null;
+    if (age < 0 || age > (shell.kind === 'bomb' ? BOMB_LIFE : SHELL_LIFE) || (shell.end && t > shell.end.t)) return null;
     return this.path(shell, age);
   }
 

@@ -150,3 +150,59 @@ The bench was measured again with that (the only change: a tank gets a squad out
 - AI commanders are told nothing yet: their rules say that hills, woods and houses block sight, and not that sandbags and bunkers do.
   Names of works are understood in orders. No crash in the texts of 195 rounds for both sides.
 - `play.py`, `arms.py` and `casemates.py` in `tools/battle/` now play with works, as all new battles do; numbers from before are without.
+
+## 7. Planes and anti-aircraft guns: what was built and measured
+
+Built 2026-12-25, off by default: `battle --planes`. Formats and rules: `docs/battle-air-contracts.md`. Measured with `tools/battle/air.py`, scripted commanders only.
+
+**The bench.** One plane against one target in the open for two minutes, 20 times: target out / plane lost / plane sent home damaged.
+
+| | tank | rifles | field gun | anti-aircraft gun | the same on a truck | tank with the gun beside it | with the truck |
+|---|---|---|---|---|---|---|---|
+| bombs (150 points) | 15 / 0 / 0 | 4 / 0 / 0 | 18 / 0 / 0 | 1 / 9 / 7 | 0 / 11 / 7 | 3 / 6 / 11 | 4 / 4 / 15 |
+| rockets (150) | 15 / 0 / 0 | 0 / 0 / 1 | 18 / 0 / 0 | 1 / 9 / 7 | 0 / 11 / 7 | 4 / 10 / 9 | 2 / 8 / 10 |
+| fighter (110) | 10 / 0 / 0 | 0 / 1 / 0 | 17 / 0 / 0 | 0 / 3 / 11 | 0 / 5 / 14 | 4 / 3 / 15 | 5 / 6 / 13 |
+
+**Battles.** `hunter` (a plane with bombs for its light tank) and `raider` (a fighter for its car) against `ambusher` (gun) and `combined` (truck), each for one squad with rockets, and against `steady`, who has
+nothing against planes. Both sides of the field, seeds 25001 to 25018: 216 battles an arm, 144 with the gun. "Wins" is the change for the side with the plane, on the same seeds.
+
+| | wins | length |
+|---|---|---|
+| a plane, no gun there | +8% ± 10 (bombs +19 ± 14, fighter -2 ± 13) | -3 ± 16 s |
+| the same, only against those who could have a gun | +7% ± 12 | +7 ± 20 s |
+| a plane, a gun there | -7% ± 11 | +8 ± 15 s |
+| a gun, and no plane comes | +7% ± 11 (so the gun costs its owner about 7) | -15 ± 18 s |
+
+- Without a gun a plane puts out 0.75 ± 0.10 units worth 167 ± 24 points; with one 0.07 ± 0.05, and it is lost in 28% and sent home for good in 55% of the battles. The gun puts out 0.24 units on the ground when no plane comes.
+- Draws: 2 of 216 without planes, 6 with, 3 of 144 with planes and guns. In 1 of 360 battles all that was put out was the plane's work. No plane hit its own side.
+- Engine time, the same 8 battles one after the other: 1.44 s for a minute of battle without, 1.64 with a plane (+13%), 1.36 with both. Without planes it takes no longer than before the change.
+
+**Against the pass rule.** A plane is worth about its points against a force without guns: yes for the fighter, the bomber is a good buy rather than a fair one. Clearly less with a gun: yes in what it does (0.07 units for 0.75);
+in wins the difference is 14 points, about as large as its margin. The gun is no wasted purchase: it costs a little when no plane comes, within the margin. Wins by planes alone: one.
+Length and engine time: met. Draws: 4 more in 216.
+
+**Two rounds of tuning.** The first measurement had a fault: squads' rockets were the planes' weak ones as soon as planes were allowed. A review found it; only the arm without planes was kept. In the same step the gun was made cheaper
+(93 to 68 points, the truck 111 to 91) and less certain (its aim about half as good, a hit harms a part in 45% instead of 70%), because no plane ever got through to a target. Then planes took 80 s instead of 55 to come back,
+and the fighter got 90 rounds instead of 140 that go through 27 mm instead of 34: it had put out as much as the bomber, once five units in one battle. What is measured above is from after both.
+
+**Choices**
+
+- One switch, off. `commanders.AIR` says who brings what; `steady` stays without either, as the one to compare with.
+- Planes are three fixed types, anti-aircraft guns are parts (two hulls, a mount, a gun), so they drive, are crewed, hit and drawn like other machines.
+- A plane is a point that flies where its nose points, and never on its back. That is enough for banking, climbing, stalling and pulling out, and cheap.
+- Bombs, rockets, cannon shells and the crash itself are shells like all others, so they hurt men, plates and field works by the rules there are.
+- One weapon and half the load in one pass. A damaged plane goes home for good, alive, and counts nothing at the end; nor does one kept on `hold`.
+- Fire from planes does not make crews turn their front to it. Pilots attack only what somebody of their side sees at that moment.
+- The viewer shows planes over the field in every view, as one hears them; their load, damage and end are told only to their own side.
+- Commanders do not dodge planes. They react by their guns, by squads and open turrets firing at low planes, and fighters that go for enemy planes first.
+- AI commanders are offered none of it. If one meets them, the texts name an unseen enemy as the one who fired, and an anti-aircraft gun by its hull; `is_soft` in `briefing.py` now counts that gun as something rifles can hurt.
+
+**Known flaws**
+
+- The gun is still strong: eight planes of ten that meet one are lost or go home for good.
+- The bomber is worth more than 150 points. 165 to 175 would be fairer, but `hunter` could then not pay for it.
+- The scout plane works and is tested, but no commander buys it, so its worth is not measured. Nor are rockets in whole battles.
+- Machines and squads in the open do not take cover from planes.
+- Bombs that fall near a tank break only its tracks and hurt men outside.
+- The truck cannot fire straight ahead below 5 degrees, where its cab is.
+- Wrecks of planes are in nobody's way. A plane shot down beyond the edge crashes out of sight, and the camera stops following one that has left the field.

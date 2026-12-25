@@ -38,7 +38,7 @@ from ..storage import MANIFEST_NAME, atomic_write_json, read_json
 from . import parts
 from .arena import generate_arena
 from .digging import dig
-from .model import SIDES, Arena, Force, Spec, SquadSpec, World
+from .model import SIDES, Arena, Force, PlaneSpec, Spec, SquadSpec, World
 
 RUN_FORMAT = "frontlines-battle-run"
 ARENA_FORMAT = "frontlines-battle-arena"
@@ -86,6 +86,10 @@ def _force_out(force: Force) -> dict:
         out["squad_specs"] = {name: asdict(spec) for name, spec in force.squad_specs.items()}
     if force.squads:
         out["squads"] = force.squads
+    if force.plane_specs:
+        out["plane_specs"] = {name: asdict(spec) for name, spec in force.plane_specs.items()}
+    if force.planes:
+        out["planes"] = force.planes
     return out
 
 
@@ -96,8 +100,11 @@ def _force_in(side: str, data: dict) -> Force:
         specs[name] = Spec(**{f.name: values[f.name] for f in fields(Spec)})
     squad_specs = {name: SquadSpec(**{f.name: saved[f.name] for f in fields(SquadSpec) if f.name in saved})
                    for name, saved in data.get("squad_specs", {}).items()}
+    plane_specs = {name: PlaneSpec(**{f.name: saved[f.name] for f in fields(PlaneSpec) if f.name in saved})
+                   for name, saved in data.get("plane_specs", {}).items()}
     return Force(side=side, specs=specs, machines=data["machines"], rejections=data["rejections"],
-                 plan=data["plan"], raw=data["raw"], squad_specs=squad_specs, squads=data.get("squads", []))
+                 plan=data["plan"], raw=data["raw"], squad_specs=squad_specs, squads=data.get("squads", []),
+                 plane_specs=plane_specs, planes=data.get("planes", []))
 
 
 def load_world(run_dir: Path, round_number: int) -> World:
@@ -146,12 +153,13 @@ def make_commanders(specs: dict[str, dict], deadline_s: float | None = None) -> 
 def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict],
                   commanders: dict, rounds: int | None = None,
                   round_s: int | None = None, deadline_s: float | None = None,
-                  max_cost_usd: float | None = None, works: bool = True) -> Path:
+                  max_cost_usd: float | None = None, works: bool = True, planes: bool = False) -> Path:
     """Draw the battlefield, let both commanders build, and write everything but
     the rounds. Returns the run's directory. ``round_s`` sets how many
     seconds pass between orders (the catalog's ``end.round_s`` if None); the
     battle's longest time stays the same, so the most rounds change with it.
-    ``rounds`` makes the battle shorter than that. ``works`` puts field works on the battlefield. Raises ValueError for an
+    ``rounds`` makes the battle shorter than that. ``works`` puts field works on the battlefield,
+    ``planes`` offers planes and the guns against them, though not to models. Raises ValueError for an
     unusable run id, round length or number of rounds and FileExistsError if the run exists, before writing anything."""
     if (not isinstance(run_id, str) or not run_id or run_id in (".", "..")
             or any(char in run_id for char in '/\\:')):
@@ -162,7 +170,7 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
 
     # parts.json is the raw battle.json, with its angles in degrees as people wrote
     # them, not the loaded catalog, whose angles are in radians.
-    raw_catalog = read_json(parts.DATA)
+    raw_catalog = parts.battle_json(planes)
     end = raw_catalog["end"]
     if round_s is not None:
         low, high = ROUND_S
@@ -183,8 +191,9 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
     forces, logs, cost = {}, {}, 0.0
     try:
         for side in SIDES:
-            raw, logs[side] = _ask(commanders[side], "build", cost, max_cost_usd, catalog, arena, side)
-            forces[side] = parts.check_force(catalog, arena, side, raw)
+            offered = parts.without_air(catalog) if _by_model(getattr(commanders[side], "kind", None)) else catalog
+            raw, logs[side] = _ask(commanders[side], "build", cost, max_cost_usd, offered, arena, side)
+            forces[side] = parts.check_force(offered, arena, side, raw)
             cost += _cost(logs[side])
     except BaseException:
         (run_dir / "rounds").rmdir()
@@ -207,6 +216,8 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
     }
     if works:
         manifest["settings"]["works"] = True
+    if planes:
+        manifest["settings"]["planes"] = True
     if any(_by_model(specs[side].get("kind")) for side in SIDES):
         from .ai import default_deadline
         manifest["settings"].update(deadline_s=default_deadline(specs) if deadline_s is None else deadline_s,
@@ -269,7 +280,9 @@ def _play_round(world: World, commanders: dict, last: dict | None, cost: float,
     data["frames"] = result.frames              # most of the file, and nobody plays on from them
     if result.men is not None:
         data["men"] = result.men
-    for key in ("frames", "men"):
+    if result.planes is not None:
+        data["planes"] = result.planes
+    for key in ("frames", "men", "planes"):
         if key in data and not all(all(map(isfinite, pose)) for pose in data[key]["poses"]):
             raise ValueError(f"the {key} of round {number} hold a number that is not finite")
     return data
@@ -323,9 +336,9 @@ def play_battle(run_dir: Path, commanders: dict,
 def run_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict],
                on_round: Callable[[dict], None] | None = None, rounds: int | None = None,
                round_s: int | None = None, deadline_s: float | None = None,
-               max_cost_usd: float | None = None, works: bool = True) -> dict:
+               max_cost_usd: float | None = None, works: bool = True, planes: bool = False) -> dict:
     """Play a whole battle and return its manifest."""
     commanders = make_commanders(specs, deadline_s)
     run_dir = create_battle(runs_root, run_id, seed, specs, commanders, rounds, round_s, deadline_s,
-                            max_cost_usd, works)
+                            max_cost_usd, works, planes)
     return play_battle(run_dir, commanders, on_round)

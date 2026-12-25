@@ -7,6 +7,8 @@ import { BattleStore } from './data.js';
 import { Ground, clock, lastAt } from './replay.js';
 import { Field } from './field.js';
 import { Machine3D } from './machines.js';
+import { SKY_GUNS, SkyGun3D } from './skyguns.js';
+import { Aircraft } from './aircraft.js';
 import { Squads3D } from './squads.js';
 import { Works3D } from './works.js';
 import { Effects } from './effects.js';
@@ -16,7 +18,7 @@ import { SidePanel, UnitPanel, hitWord, put, renderOutcome, squadKind, story } f
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-const POLL_MS = 2000, PAPER_MS = 100, HILL_S = 60, CLOSE = 26;
+const POLL_MS = 2000, PAPER_MS = 100, HILL_S = 60, CLOSE = 26, CLOSE_PLANE = 48;
 const MARK_FROM = 55, MARK_FULL = 110;      // metres from the camera: a squad's symbol fades in between them
 const GLYPHS = {      // what is on a squad's symbol: rifles a cross, rockets a pointed shell, an anti-tank rifle a long bar with its bipod
   rifles: ['M2 2L22 14', 'M22 2L2 14'],
@@ -32,6 +34,9 @@ function squadMark(kind) {
     s('rect', { class: 'of', x: 1, y: 18, height: 3, width: 22 }), bar, s('path', { class: 'struck', d: 'M-1 17L25 -1' }));
   return { svg, bar, key: '', fade: -1 };
 }
+
+/** Over a plane's name: one from above. */
+function planeMark() { return s('svg', { class: 'mk pl', viewBox: '0 0 24 18', width: 22, height: 16 }, s('path', { d: 'M12 0L13.6 6L24 10V12L13.6 10.5L13 15L16 17V18H8V17L11 15L10.4 10.5L0 12V10L10.4 6Z' })); }
 
 function showError(text) { $('error').hidden = !text; $('error').textContent = text || ''; }
 
@@ -65,7 +70,8 @@ class Battle {
     this.field = new Field(this.scene, this.store.arena, this.ground, this.colors);
     this.machines = new Map();
     for (const u of this.replay.units.values()) {
-      const m = new Machine3D(u, this.colors[u.side], { ground: this.ground, suspension: this.replay.parts.suspension });
+      const land = { ground: this.ground, suspension: this.replay.parts.suspension };
+      const m = SKY_GUNS[u.spec.hull_id] ? new SkyGun3D(u, this.colors[u.side], land) : new Machine3D(u, this.colors[u.side], land);
       this.scene.add(m.root); this.machines.set(u.id, m);
       this.poses.set(u.id, { pos: [0, 0, 0], rot: [1, 0, 0, 0] });
       u.marked = 0;
@@ -73,7 +79,8 @@ class Battle {
       u.start[2] = this.ground.height(u.start[0], u.start[1]) + (u.spec.hull.fixed ? 0.25 : u.spec.hull.height / 2 - u.spec.hull.hull_up + u.spec.hull.clearance);
     }
     this.squadView = new Squads3D(this.scene, this.replay, this.ground, this.colors);
-    for (const id of this.replay.squads.keys()) this.poses.set(id, { pos: [0, 0, 0], rot: [1, 0, 0, 0] });
+    this.aircraft = new Aircraft(this.scene, this.replay, this.ground, this.colors);
+    for (const id of [...this.replay.squads.keys(), ...this.replay.planes.keys()]) this.poses.set(id, { pos: [0, 0, 0], rot: [1, 0, 0, 0] });
     this.works = new Works3D(this.scene, this.replay, this.ground, this.store.arena, this.field.land);
     this.effects = new Effects(this.scene, this.replay, this.ground, this.machines);
     this.effects.view = this.field.view = this.view;
@@ -105,9 +112,9 @@ class Battle {
       close: () => this.select(null), follow: () => this.toggleFollow(), jump: (t) => { this.seek(t); if (this.selected) this.visit(this.selected); } });
     const labels = clear($('labels'));
     this.tags = new Map();
-    for (const u of [...replay.units.values(), ...replay.squads.values()]) {
+    for (const u of [...replay.units.values(), ...replay.squads.values(), ...replay.planes.values()]) {
       const mark = u.squad ? squadMark(squadKind(u)) : null;
-      const word = h('i'), tag = h('button', { type: 'button', class: 'tag', tabindex: '-1', style: { '--nc': this.colors[u.side] }, onclick: () => (u.squad ? this.visit(u.id) : this.select(u.id)) }, word, mark && mark.svg, h('b', null, u.id));
+      const word = h('i'), tag = h('button', { type: 'button', class: 'tag', tabindex: '-1', style: { '--nc': this.colors[u.side] }, onclick: () => (u.squad || u.plane ? this.visit(u.id) : this.select(u.id)) }, word, mark && mark.svg, u.plane && planeMark(), h('b', null, u.id));
       labels.appendChild(tag); this.tags.set(u.id, { tag, word, mark });
     }
     this.places = arena.places.map((p) => {
@@ -131,7 +138,7 @@ class Battle {
     $('names').onchange = blur((e) => { this.names = e.target.checked; });
     $('slider').addEventListener('input', (e) => this.seek(Number(e.target.value)));
     this.camera.onLetGo = () => this.paperNow();
-    this.camera.onClick = (e) => { const id = this._pick(e); if (id && this.replay.squads.has(id)) this.visit(id); else this.select(id); };       // a click on a man follows his squad
+    this.camera.onClick = (e) => { const id = this._pick(e); if (id && !this.replay.units.has(id)) this.visit(id); else this.select(id); };       // a click on a man follows his squad
     window.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || (e.target && /^(SELECT|TEXTAREA)$/.test(e.target.tagName))) return;
       if (e.target && e.target.type === 'radio' && /^Arrow/.test(e.key)) return;          // the view's own keys
@@ -150,7 +157,7 @@ class Battle {
   _pick(e) {
     const box = this.renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2((e.clientX - box.left) / box.width * 2 - 1, 1 - (e.clientY - box.top) / box.height * 2), this.camera.view);
-    const hit = ray.intersectObjects([...this.machines.values()].filter((m) => m.shown).map((m) => m.handle), false)[0];
+    const hit = ray.intersectObjects([...[...this.machines.values()].filter((m) => m.shown).map((m) => m.handle), ...this.aircraft.handles], false)[0];
     const man = ray.intersectObjects(['a', 'b'].map((side) => this.squadView.sides[side].body), false)[0];       // a man of a squad
     if (man && (!hit || man.distance < hit.distance)) { const o = this.squadView.owner(man.object === this.squadView.sides.a.body ? 'a' : 'b', man.instanceId); if (o) return o.squad; }
     return hit ? hit.object.userData.unit : null;
@@ -188,7 +195,7 @@ class Battle {
     this.select(id);
     if (!this.selected || !this.replay.drawn(this.view, id, this.t)) return;           // what is not in sight cannot be followed
     this.camera.follow = id;
-    this.camera.wantDistance = Math.min(this.camera.wantDistance, CLOSE);
+    this.camera.wantDistance = this.replay.planes.has(id) ? Math.max(CLOSE, Math.min(this.camera.wantDistance, CLOSE_PLANE)) : Math.min(this.camera.wantDistance, CLOSE);
     this.camera.wantPitch = Math.min(this.camera.wantPitch, 0.42);
   }
 
@@ -265,7 +272,7 @@ class Battle {
       else if (e.type === 'status' && replay.who(e.unit) && (!one || replay.who(e.unit).side === view)) line(e.t, 2, 18, 'kl', this.colors[replay.who(e.unit).side]);
     }
     if (one) {       // an enemy is out when it is known to be, which may be after it was
-      for (const u of [...replay.units.values(), ...replay.squads.values()]) {
+      for (const u of [...replay.units.values(), ...replay.squads.values(), ...replay.planes.values()]) {
         const k = u.side === view ? null : replay.sight(view, u.id, Infinity);
         if (k && k.state === 'wreck') line(k.since, 2, 18, 'kl', this.colors[u.side]);
       }
@@ -309,9 +316,13 @@ class Battle {
       if (m.shown) m.update(t, pose, replay.condition(id, t), shot ? t - shot.t : 99, this.effects.flight(id, t), !!replay.ducking(id, t), replay.use(id, t, this.use));
     }
     this.squadView.update(t, this.view, camera.distance);
-    if (camera.follow && !this._drawn(camera.follow)) camera.follow = null;       // out of sight: no following
+    this.aircraft.update(t, this.view, this.poses);
+    if (camera.follow && !this._drawn(camera.follow)) {       // out of sight: no following
+      if (replay.planes.has(camera.follow)) { const { x, y } = camera.want, edge = this.store.arena.size; camera.go(clamp(x, 0, edge), clamp(y, 0, edge), 260); }
+      camera.follow = null;
+    }
     if (camera.follow && replay.squads.has(camera.follow)) { const p = replay.pose(camera.follow, t, this.poses.get(camera.follow)).pos; p[2] = this.ground.height(p[0], p[1]); }
-    camera.update(dt, camera.follow ? this.poses.get(camera.follow).pos : null);
+    camera.update(dt, camera.follow ? this.poses.get(camera.follow).pos : null, replay.planes.has(camera.follow) ? 60 : 12);
     this.field.aim(camera.target, camera.distance);
     this.field.update(t, replay);
     this.works.update(t);
@@ -322,7 +333,7 @@ class Battle {
   }
 
   /** Whether a machine or a squad is drawn in the last picture. */
-  _drawn(id) { const m = this.machines.get(id); return m ? m.shown : this.squadView.shown(id); }
+  _drawn(id) { const m = this.machines.get(id); return m ? m.shown : this.replay.planes.has(id) ? this.aircraft.shown(id) : this.squadView.shown(id); }
 
   /** The ring round the selected machine or squad and the line to where its order sends it. */
   _pointers() {
@@ -337,7 +348,7 @@ class Battle {
       r = 3;
       for (let m = 0; m < men.n; m++) r = Math.max(r, Math.hypot(men.x[m] - pose.pos[0], men.y[m] - pose.pos[1]) + 2);
       r += wide;
-    } else r = u.spec.hull.length * 0.5 + 1.3 + wide;
+    } else r = (u.plane ? u.spec.kind.span : u.spec.hull.length) * 0.5 + 1.3 + wide;
     const { pos } = this.poses.get(id);
     const over = (x, y) => [x, y, this.ground.height(x, y) + 0.15];
     ring.lay((i) => { const a = i / 48 * Math.PI * 2; return over(pos[0] + r * Math.cos(a), pos[1] + r * Math.sin(a)); }, wide, true);
@@ -348,7 +359,7 @@ class Battle {
     const dx = goal[0] - pos[0], dy = goal[1] - pos[1], far = Math.hypot(dx, dy);
     if (far < r + 6) return;
     line.mesh.visible = true;
-    line.mesh.material.color.set(order.action === 'attack' ? '#e0563f' : '#e8c987');
+    line.mesh.material.color.set(order.action === 'attack' || order.action === 'strike' ? '#e0563f' : '#e8c987');
     const from = r / far, to = 1 - (order.target ? 6 : 1) / far;
     line.lay((i) => { const k = from + (to - from) * i / 59; return over(pos[0] + dx * k, pos[1] + dy * k); }, wide * 0.6);
   }
@@ -373,10 +384,10 @@ class Battle {
         put(word, `${Math.round(this.t - k.since)} s ago`); word.className = '';
         continue;
       }
-      const squad = this.replay.squads.has(id), c = this.replay.condition(id, this.t), hit = squad ? null : hitWord(this.replay.units.get(id), this.t);
+      const squad = this.replay.squads.has(id), c = this.replay.condition(id, this.t), hit = squad ? null : hitWord(this.replay.who(id), this.t);
       if (squad) { const p = this.replay.pose(id, this.t, this.poses.get(id)).pos; p[2] = this.ground.height(p[0], p[1]); }
       const { pos } = this.poses.get(id);
-      v.set(pos[0], pos[1], pos[2] + (squad ? 3 : 2.7));
+      v.set(pos[0], pos[1], pos[2] + (squad ? 3 : this.replay.planes.has(id) ? 3.6 : 2.7));
       const symbol = squad ? this._mark(mark, id, view.position.distanceTo(v), c.pinned) : 0;      // with names off the symbols stay
       if (!this.names && !hit && !symbol) { tag.hidden = true; continue; }
       place(tag, v);
