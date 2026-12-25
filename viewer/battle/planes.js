@@ -28,7 +28,7 @@ import { DARK, RUBBER, STEEL } from './tanks.js';
 import { GLASS, RUST, SOOTY, pipe, seat, slab } from './coachwork.js';
 import { GUN, HULL, grime, weatheredMaterial } from './weather.js';
 import { Drawn3D } from './vehicles.js';
-import { between, canopy, foil, hinged, hole, hoop, painted, skin, tub } from './skin.js';
+import { between, canopy, foil, hinged, holesIn, hoop, painted, skin, tub } from './skin.js';
 
 /** What there is: metres; `width` is the span. `seats` as in SIZES of vehicles.js, z of the floor. */
 export const PLANES = {
@@ -355,25 +355,12 @@ export class Plane3D extends Drawn3D {
     this.stores.forEach(({ at: p }, i) => { size.points[`store ${i + 1}`] = p; });
     this.body = this._mesh(kit, this.frame, HULL);
     const pane = new THREE.Mesh(panes.geometry(), glassMaterial()); pane.name = 'glass'; this.frame.add(pane);
-    this.holes = this._holes(HITS[kind]);
+    let n = 0; this.holes = holesIn(this, this.body, HITS[kind].map(([x, y, from, r]) => [[x, y, 0.18], from, r]), () => noise(97, n++));
     this.grime.uOpen.value[0].set(size.points.engine[0], 0, size.points.engine[2], 1.1); this.grime.uFloor.value = -50; this.grime.uLong.value = size.length;
     for (const { who, x, y, z, pose, dress, turn = 0 } of empty ? [] : size.seats) {
       const man = new THREE.Mesh(crewGeometry(color, pose, dress), this.material); man.position.set(x, y, z); man.rotation.z = turn; man.castShadow = true; man.name = 'man'; this.frame.add(man); this.crew.set(who, man);
     }
     this.update({ pos: [0, 0, size.up], rot: [1, 0, 0, 0] });
-  }
-
-  /** All its holes in one mesh, of which the first few are shown. */
-  _holes(hits) {
-    const kit = new Kit(), ends = [0], body = new THREE.Mesh(this.body.geometry, new THREE.MeshBasicMaterial()), ways = { up: [0, 0, 1], left: [0, 1, 0], right: [0, -1, 0] };
-    let i = 0; const lot = () => noise(97, i++);
-    for (const [x, y, from, r] of hits) {
-      const way = ways[from], start = new THREE.Vector3(x, y, 0.18).addScaledVector(new THREE.Vector3(...way), 9), [hit] = new THREE.Raycaster(start, new THREE.Vector3(...way).negate()).intersectObject(body, false);
-      if (hit) hole(kit, hit.point.toArray(), hit.face.normal.toArray(), r, lot);
-      ends.push(kit.pos.length / 3);
-    }
-    const mesh = this._mesh(kit, this.frame, HULL); mesh.castShadow = false; mesh.name = 'holes';
-    return { mesh, ends };
   }
 
   update({ pos, rot, prop = 0, spin = 0, aileron = 0, elevator = 0, rudder = 0, flaps = 0, rear = 0, rearUp = 0 }, { stores = this.stores.length, holes = 0, tips = '', bent = false, burn = 0, crew = true, wear = 0 } = {}) {
@@ -386,7 +373,7 @@ export class Plane3D extends Drawn3D {
     if (this.rear) { this.rear.turn.rotation.z = Math.PI + clamp(rear, -1.05, 1.05); this.rear.rise.rotation.y = -clamp(rearUp, -0.15, 1.1); }
     this.stores.forEach((s, i) => { s.mesh.visible = Array.isArray(stores) ? !!stores[i] : i >= this.stores.length - stores; });
     for (const [name] of SIDES) { const lost = tips === name || tips === 'both', t = this.tips[name]; t.group.visible = !lost; t.torn.visible = lost; }
-    this.holes.mesh.geometry.setDrawRange(0, this.holes.ends[Math.round(clamp(holes, 0, 1) * (this.holes.ends.length - 1))]); this.holes.mesh.visible = holes > 0;
+    this.holes.show(holes);
     for (const man of this.crew.values()) man.visible = crew;
     this.grime.uBurn.value = burn; this.grime.uDull.value = burn > 0.75 ? 1 : 0;
     this._use({ dirt: 0, wear, powder: 0 });

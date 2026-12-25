@@ -26,3 +26,8 @@ def test_look_knows_the_field_works():
 def test_look_knows_the_planes():
     planes = check.kinds_of(file="planes.js", name="PLANES")
     assert planes == {"fighter": ["standard"], "attack_plane": ["bombs", "rockets"], "scout_plane": ["standard"]}
+
+
+def test_look_knows_the_boats():
+    boats = check.kinds_of(file="boats.js", name="BOATS")
+    assert boats == {"armoured_gunboat": ["two turrets", "one turret"], "torpedo_boat": ["standard"], "landing_craft": ["empty", "squad", "car"]}

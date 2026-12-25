@@ -15,7 +15,7 @@ import { truck } from './trucks.js';
 import { GUN, TURRET } from './weather.js';
 
 /** What turns, on a floor at height `floor`: a column, two cheeks with the gun between them, seats, wheels, a shield in two halves. */
-function gun(m, floor) {
+export function gun(m, floor) {
   const { size: { gun: { at: [, , high], out, length, calibre } } } = m, c = (k) => m._shade(k), F = floor - high, kit = new Kit(), up = new Kit(), tube = new Kit();
   // z here counts from the trunnions; F is the floor.
   kit.post(0.34, 0.3, 0.12, c(0.75), at(0, 0, F + 0.09), 18).post(0.26, 0.24, 0.07, c(0.9), at(0, 0, F + 0.18), 14);

@@ -1,5 +1,6 @@
 // node battle_fields_check.mjs VIEWER: the field works, planes and boats, drawn but not in the game yet.
 
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -118,3 +119,54 @@ for (const [kind, size] of Object.entries(PLANES)) for (const version of size.ve
   for (const [name, [x, y, z]] of Object.entries(p.size.points)) assert.ok(p.at(name).distanceTo(new THREE.Vector3(10 - y, 20 + x, 30 + z)) < 1e-6, `${what}: ${name}`);
 }
 for (const kind of ['bomb', 'small bomb', 'rocket']) { const b = new THREE.Box3().setFromObject(storeMesh(kind)); assert.ok(b.max.x > 0.4 && b.min.x < -0.4 && b.max.y < 0.3); }
+
+// ---- boats ----------------------------------------------------------------------------
+const { BOATS, Boat3D, MEDIUM, boatOf, torpedoMesh } = await load('battle', 'boats.js');
+const parts = JSON.parse(readFileSync(new URL('../frontlines/data/battle.json', import.meta.url), 'utf8')), rad = Math.PI / 180;
+const specOf = (turret, gun) => { const t = parts.turrets[turret]; return { turret: { ...t, elevation: t.elevation.map((a) => a * rad), slope: Object.fromEntries(Object.entries(t.slope).map(([k, a]) => [k, a * rad])) }, gun: parts.guns[gun], armour: MEDIUM.armour }; };
+{ // Its own turret is the game's.
+  const { turret, gun } = specOf('medium', '75s');
+  for (const [k, v] of Object.entries(MEDIUM.turret)) if (k !== 'inside') assert.deepEqual(v, turret[k], `turret: ${k}`);
+  for (const [k, v] of Object.entries(MEDIUM.gun)) assert.equal(v, gun[k], `gun: ${k}`);
+}
+for (const kind of Object.keys(BOATS)) for (const version of BOATS[kind].versions) {
+  const size = boatOf(kind, version), b = new Boat3D(kind, RED, { version }), what = `${kind}, ${version}`, still = { pos: [0, 0, 0], rot: [1, 0, 0, 0] };
+  const deep = new THREE.Box3(), all = new THREE.Box3(); b.root.updateMatrixWorld(true); deep.setFromObject(b.body);
+  for (const o of seenOf(b.root)) if (o.name !== 'flag' && !b.mounts.some((m) => { let up = o.parent; while (up && up !== m.turret) up = up.parent; return up; })) all.union(new THREE.Box3().setFromObject(o));
+  near(all.max.x - all.min.x, size.length, 0.2, `${what}: length`); near(all.max.y - all.min.y, size.width, 0.12, `${what}: width`); near(all.min.z, -size.draught, 0.1, `${what}: draught`);
+  const n = triangles(b.root); assert.ok(n < 42500, `${what}: ${n} triangles`); console.log(what, n, 'triangles');
+  const states = [[{ ...still, steer: 0.4, prop: 1, ramp: 0.5, wind: 1, turrets: size.mounts.map((m) => ({ turn: m.face + 0.5, rise: 0.1, back: 0.1 })) }, {}], [still, { list: 0.3, trim: 0.1, low: 0.4, stores: 1, holes: 0.5 }], [still, { stores: 0, holes: 1, burn: 1, crew: false, wear: 1, flag: false }]];
+  b.update(still); const was = shown(b), once = states.map((s) => { b.update(...s); return shown(b); });
+  assert.equal(new Set([was, ...once]).size, 4); states.toReversed().forEach((s, i) => { b.update(...s); assert.equal(shown(b), once[2 - i], what); }); b.update(still); assert.equal(shown(b), was);
+  // It leans to the right and dips its bow; the rudders push the stern away from the turn.
+  const low = (state, p) => { b.update(still, state); return b.frame.localToWorld(new THREE.Vector3(...p)).z; };
+  b.root.updateMatrixWorld(true); assert.ok((b.update(still, { list: 0.3 }), b.root.updateMatrixWorld(true), low({ list: 0.3 }, [0, -2, 0])) < -0.5, `${what}: leans to the right`);
+  b.update(still, { trim: 0.1 }); b.root.updateMatrixWorld(true); assert.ok(b.at('bow').z < -0.4 && b.at('stern').z > 0.4, `${what}: bow down`);
+  b.update({ ...still, steer: 0.4 }); b.root.updateMatrixWorld(true); const blade = new THREE.Box3().setFromObject(b.rudders[0].mesh), foot = b.rudders[0].pivot.position; assert.ok(blade.max.y - foot.y > foot.y - blade.min.y, `${what}: rudders to turn left`);
+  assert.ok(b.holes.ends.every((e, i, list) => !i || e > list[i - 1]), `${what}: every shot hits it`);
+  for (let k = b.stores.length; k >= 0; k--) { b.update(still, { stores: k }); assert.equal(b.stores.filter((s) => s.mesh.visible).length, k); }
+  // Guns: as far as they may turn, nothing of the boat is before the muzzle, and they stop there.
+  const ray = new THREE.Raycaster(); ray.far = 12;
+  size.mounts.forEach((mount, i) => {
+    const m = b.mounts[i], turrets = (turn, rise) => size.mounts.map((_, k) => (k === i ? { turn, rise } : undefined));
+    b.update({ ...still, turrets: turrets(mount.face + mount.arc + 0.3, 0) }); if (mount.arc < 3) near(Math.abs(m.turret.rotation.z - mount.face), mount.arc, 1e-9, `${what}: gun ${i + 1} stops`);
+    for (let a = -mount.arc; a <= mount.arc && mount.what === 'tank'; a += 0.1) {
+      b.update({ ...still, turrets: turrets(mount.face + a, 0) }); b.root.updateMatrixWorld(true);
+      const from = m.gun.localToWorld(new THREE.Vector3(0.6, 0, 0)), to = b.at(`muzzle ${i + 1}`); ray.set(from, to.clone().sub(from).normalize());
+      assert.equal(ray.intersectObject(b.body, false).length, 0, `${what}: gun ${i + 1}, turned ${a.toFixed(1)}, points at its own boat`);
+    }
+  });
+  b.update({ pos: [10, 20, 30], rot: [Math.SQRT1_2, 0, 0, Math.SQRT1_2] });
+  for (const [name, [x, y, z]] of Object.entries(b.size.points)) assert.ok(b.at(name).distanceTo(new THREE.Vector3(10 - y, 20 + x, 30 + z)) < 1e-6, `${what}: ${name}`);
+}
+{ // The ramp comes down on a beach; ten men and the car find room between the walls.
+  const size = BOATS.landing_craft, b = new Boat3D('landing_craft', RED), top = () => new THREE.Box3().setFromObject(b.ramp.mesh);
+  assert.ok(top().max.z > 1.8); b.update({ pos: [0, 0, 0], rot: [1, 0, 0, 0], ramp: 1 }); b.root.updateMatrixWorld(true); assert.ok(top().max.z < 0.4 && top().min.z < -0.3 && top().max.x > 7.5);
+  for (const [x, y] of size.places) assert.ok(x < size.hold.to - 0.4 && x > size.hold.from + 0.4 && Math.abs(y) < size.hold.wide / 2 - 0.3);
+  const { SIZES } = await load('battle', 'vehicles.js'); assert.ok(SIZES.utility_car.width < size.hold.wide && SIZES.utility_car.length < size.hold.to - size.hold.from);
+}
+// It takes any turret of the game that fits its deck, open ones with their crews too.
+for (const [turret, gun] of [['small', '37'], ['open', '20'], ['medium', '75l'], ['large', '88'], ['large', '105s']]) {
+  const b = new Boat3D('armoured_gunboat', RED, { turrets: [specOf(turret, gun), specOf(turret, gun)] }); near(b.at('muzzle 1').x, 5.0 + parts.turrets[turret].length / 2 + parts.guns[gun].length, 1e-6, `${turret} turret`); assert.equal(b.mounts[0].crew.size, turret === 'open' ? 2 : 0);
+}
+{ const b = new THREE.Box3().setFromObject(torpedoMesh()); assert.ok(b.max.x > 3 && b.min.x < -2.9 && b.max.y < 0.35); }

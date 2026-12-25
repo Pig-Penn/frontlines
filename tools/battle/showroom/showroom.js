@@ -10,6 +10,7 @@ import { SIZES, Vehicle3D } from './viewer/battle/vehicles.js';
 import { Team3D } from './viewer/battle/teams.js';
 import { WORKS, bunker, barbedWire, obstacles, openGround, sandbagWall, trench, workOf } from './viewer/battle/fortifications.js';
 import { PLANES, Plane3D } from './viewer/battle/planes.js';
+import { BOATS, Boat3D } from './viewer/battle/boats.js';
 import { P_AT, loadOf, manGeometry, posture, settle } from './viewer/battle/squads.js';
 
 const asked = new URLSearchParams(location.search);
@@ -399,6 +400,21 @@ async function planes() {
   }, 760, 480);
 }
 
+// ---- boats, not in the game either: viewer/battle/boats.js --------------------------
+
+/** What is shown of each: afloat, with its ramp down or a torpedo gone and hit, and burnt out and leaning. */
+const AFLOAT = [['afloat', {}, {}], ['hit', { ramp: 1, steer: 0.5 }, { stores: 1, holes: 0.6, wear: 0.6, list: 0.12 }], ['burnt out and sinking', {}, { stores: 0, holes: 1, burn: 1, crew: false, wear: 1, list: 0.4, trim: 0.05, low: 0.3 }]];
+const POND = new THREE.MeshStandardMaterial({ color: '#3c5a5c', roughness: 0.25, transparent: true, opacity: 0.82 });
+async function boats() {
+  const rows = Object.entries(BOATS).flatMap(([kind, size]) => size.versions.flatMap((version, v) => AFLOAT.slice(0, v ? 1 : 3).map(([words, pose, state], i) => ({ kind, version, pose, state, color: COLORS[(i + v) % 2], label: `${size.name}${size.versions.length > 1 ? `, ${version}` : ''}, ${words}${i === 1 ? { torpedo_boat: ', one torpedo gone', landing_craft: ', the ramp down' }[kind] || '' : ''} - not in the game` }))));
+  return sheet('boats', 'Boats, not in the game', ['front', 'back', 'side', 'above', 'ahead'], rows, ({ kind, version, color, pose, state }) => {
+    const { length, draught } = BOATS[kind], b = new Boat3D(kind, color, { id: color === COLORS[0] ? 'a1' : 'b1', version }), up = draught + 0.3, d = length * 1.65;
+    b.update({ pos: [0, 0, up], rot: [1, 0, 0, 0], turrets: b.mounts.map((m, i) => ({ turn: m.face + (i ? -0.5 : 0.4), rise: 0.12 })), ...pose }, state);
+    const water = new THREE.Mesh(new THREE.CircleGeometry(length * 0.64, 48), POND); water.receiveShadow = true; b.root.add(water);
+    return dug([{ root: b.root, mouths: [], spots: [] }], flat, ground.geometry, color, false, (view) => shoot(view === 'ahead' ? 'front' : view, { far: { front: view === 'ahead' ? d * 0.75 : d, back: d, side: d * 1.05, above: d * 1.05 }, at: up + 1, turn: { side: { yaw: Math.PI / 2, pitch: 0.05 }, front: view === 'ahead' ? { yaw: 0.02, pitch: 0.1 } : { yaw: 0.6, pitch: 0.3 } } }), 18);
+  }, 760, 480);
+}
+
 async function main() {
   const list = await (await fetch('list.json')).json();
   const views = Object.keys(VIEWS);
@@ -460,6 +476,7 @@ async function main() {
   sheets += await notInTheGame(list);
   sheets += await fieldWorks();
   sheets += await planes();
+  sheets += await boats();
   const told = document.getElementById('told');
   told.textContent = `${list.machines.length} machines, ${list.squads.length} kinds of squad, ${sheets} sheets${asked.get('save') ? ' saved' : ''}.`
     + list.refused.map((r) => ` Not buildable: ${r.label} (${r.reason}).`).join('');

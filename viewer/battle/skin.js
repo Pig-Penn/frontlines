@@ -109,6 +109,35 @@ export function hole(kit, p, n, r, lot) {
   put(dark, '#0b0b0a'); put(bright, '#8d8c84');
 }
 
+/** Bullet and shell holes in `body`, all in one mesh on m.frame: `hits` are [a point it comes past, from which side, how large]. `ends` is how much of the mesh the first k need. */
+export function holesIn(m, body, hits, lot, group = 0) {
+  const kit = new Kit(), ends = [0], solid = new THREE.Mesh(body.geometry, new THREE.MeshBasicMaterial()), ways = { up: [0, 0, 1], left: [0, 1, 0], right: [0, -1, 0] };
+  for (const [p, from, r] of hits) {
+    const way = new THREE.Vector3(...ways[from]), [hit] = new THREE.Raycaster(new THREE.Vector3(...p).addScaledVector(way, 9), way.clone().negate()).intersectObject(solid, false);
+    if (hit) hole(kit, hit.point.toArray(), hit.face.normal.toArray(), r, lot);
+    ends.push(kit.pos.length / 3);
+  }
+  const mesh = m._mesh(kit, m.frame, group); mesh.castShadow = false; mesh.name = 'holes';
+  return { mesh, ends, show: (share) => { mesh.geometry.setDrawRange(0, ends[Math.round(Math.min(1, Math.max(0, share)) * (ends.length - 1))]); mesh.visible = share > 0; } };
+}
+
+/** The same skin with its faces cut along a level, so that each lies above or below it: where the colour changes. */
+export function levelled(geometry, z) {
+  const P = geometry.attributes.position.array, N = geometry.attributes.normal.array, pos = [], nor = [];
+  for (let i = 0; i < P.length; i += 9) {
+    const c = [0, 3, 6].map((k) => [...P.slice(i + k, i + k + 3), ...N.slice(i + k, i + k + 3)]), side = (v) => (Math.abs(v[2] - z) < 1e-5 ? 0 : Math.sign(v[2] - z));
+    for (const way of c.some((v) => side(v) < 0) ? [1, -1] : [1]) {
+      const out = [];
+      c.forEach((a, k) => {
+        const b = c[(k + 1) % 3]; if (side(a) !== -way) out.push(a);
+        if (side(a) * side(b) < 0) { const t = (z - a[2]) / (b[2] - a[2]); out.push(a.map((v, j) => mix(v, b[j], t))); }
+      });
+      if (out.length > 2 && (way < 0 || out.some((v) => side(v) > 0) || c.every((v) => side(v) === 0))) for (let k = 1; k + 1 < out.length; k++) for (const v of [out[0], out[k], out[k + 1]]) { pos.push(...v.slice(0, 3)); nor.push(...v.slice(3)); }
+    }
+  }
+  return surface(pos, nor);
+}
+
 /** Something that turns about a line through `a` along `axis`: what `draw(kit)` adds is in the axes of `parent`. */
 export function hinged(m, parent, a, axis, group, draw) {
   const kit = new Kit(), pivot = new THREE.Group(), way = new THREE.Vector3(...axis).normalize();
