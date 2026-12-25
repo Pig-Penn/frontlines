@@ -375,7 +375,7 @@
     "hole": {"mm": 0.002, "he": 2.0, "ram": 0.12, "near": 0.5, "leak": 0.25, "odds": 0.6, "burns_s": 25, "burnt": 1.5, "blown": 6.0},
     "fire": {"put_out": 0.14, "hurt": 0.03, "reach_ammo": 0.008, "bail_s": 20},
     "torpedo": {"speed": 17.0, "range": 420.0, "depth": 1.4, "arms": 10.0, "hole": 5.0, "reload_s": 6.0, "sees": 160.0, "harms": {"engine": 0.5, "rudder": 0.4, "pump": 0.5, "ammo": 0.1, "crew": 0.3}},
-    "helm": {"near": 130.0, "far": 420.0, "station": 25.0, "hit_s": 20.0, "beat": 45.0, "fires": 300.0, "hopes": 340.0, "off": 0.03, "wrong": 0.35, "away": 170.0, "again_s": 5.0, "ashore": 0.3},
+    "helm": {"near": 130.0, "far": 420.0, "station": 25.0, "hit_s": 20.0, "beat": 45.0, "fires": 190.0, "hopes": 230.0, "off": 0.03, "wrong": 0.35, "away": 170.0, "again_s": 5.0, "ashore": 0.3},
     "landing": {"off": 34.0, "beach": 0.55, "ramp_s": 3.0, "walks": 2.4, "ashore": 13.0, "astern_s": 7.0, "again_s": 30.0, "swims": 50.0, "carries": 8000, "ap": 0.1, "he": 0.3, "car": 0.35}
   },
   "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "quiet_s": 60, "stranded_s": 90, "draw_share": 0.05},
