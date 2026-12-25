@@ -1,7 +1,7 @@
 # Battle mode: guns without a turret
 
 A plan for the first faction's tank destroyer and assault gun, written 2026-12-23. The coordinator's pick while the owner works on the second faction.
-**Both are in the game since 2026-12-24: rules and parts fitted to the final drawings, and measured (section 6). The destroyer has a loader since the owner's decision of 2026-12-24. No scripted commander uses them yet; AI commanders are told how they aim (section 7) and shown one of each when they design (section 8). Battles show them as drawn.** The drawings are `destroyer.js` and `assault.js`; what they are is in [battle-factions.md](battle-factions.md).
+**Both are in the game since 2026-12-24: rules and parts fitted to the final drawings, and measured (section 6). The destroyer has a loader since the owner's decision of 2026-12-24. No scripted commander uses them yet; AI commanders are told how they aim (section 7) and shown one of each when they design (section 8), and told of a force that fits when theirs did not (section 9). Battles show them as drawn.** The drawings are `destroyer.js` and `assault.js`; what they are is in [battle-factions.md](battle-factions.md).
 
 ## 1. What a trial showed
 
@@ -305,3 +305,50 @@ and squads (`force_cut` in `briefing.py`, before `squads_cut`); the rule is in [
   are not more by over 4; (4) at least 76 final answers have only legal designs. Tanks, cars and squads a force, calls and seconds are reported.
 - **24 battles** with the hint, to see that nothing is broken: 12 as in section 8 (seeds 5201 to 5203, `hunter`, `ambusher`, `steady`), beside the 12 of that section without it, and 12 on seeds 5204 (`raider`), 5205 (`combined`) and 5206 (`hunter`). They do not decide who wins more.
 - At most two rounds of changes to the words.
+
+### Builds: what was dropped comes back
+
+| | Without the hint | With it |
+|---|---|---|
+| First answers that lost a whole design, of 80 | 27 | 26 |
+| ... with all of it on the field in the end | **1 of 27** (4%) | **25 of 26** (96%); +92 +- 10 points of a hundred |
+| ... counting only those that lost a vehicle | 1 of 27 | 20 of 21 |
+| ... that lost a tank destroyer or an assault gun | 0 of 6 | 9 of 9 |
+| Final forces that still lack a whole design, of 80 | 26 | 3 |
+| Points used a force, all 80 | 882 | 926 (+44 +- 30) |
+| Forces without tank, tank destroyer or assault gun | 1 | 3 (none of the three was told of a force) |
+| Final answers with only legal designs | 79 | 78 |
+| Calls a build | 1.41 | 1.64 (+0.23 +- 0.20) |
+| Seconds a build | 24 | 29 (+5 +- 3) |
+
+**All four conditions are met.** The words were not changed after the first try.
+
+- **Five of the 26 had lost only squads**, which the old rule for squads covers too. The arm without the hint happened to have none of those, so the row for vehicles is the fair one.
+- **23 of the 26 sent just the force that was named.** So what the hint names is what plays: the dearest force that fits, not one the model weighed. Replayed on the saved first answers of section 8, both texts, it speaks
+  in 40 of 160 and could always name a force.
+- **What had to go:** over all 80 forces nothing clearly: tanks 2.46 and 2.40, squads 2.73 and 2.70, cars 0.96 and 0.99 a force. Among the 26, 9 ended with fewer tanks than their first try put on the field and 9 with fewer squads; none lost all
+  its tanks or all its squads. They used 959 points, their first tries 869. Five used 4 to 56 points less than their first try.
+- **Tank destroyers and assault guns** stood in 14 of the 80 forces, against 6. The first answers asked for them more often by chance as well, but none that asked for one in the end was without; before that were 5.
+- **The one that did not get everything back**, `gemma4:e4b`, sent wrong counts twice more with the right ones in front of it.
+
+### 24 battles: nothing broken
+
+No answer missed, no order refused of 790. Ten of the 24 first answers lost a whole design; nine got it back.
+
+| The 12 battles of section 8 again | Without the hint | With it |
+|---|---|---|
+| Won | 2 of 12 | 3 of 12 (+8 +- 42 points of a hundred) |
+| Points left, less the enemy's | -354 | -485 (-132 +- 560) |
+
+Of the other 12 (`raider`, `combined`, `hunter`) two were won. That says nothing about who wins more often. The run stopped once, after 22 battles, because the Ollama server did not answer for some seconds; the last two were played after that.
+
+Worth watching: `gemma4-e4b-cars-foot-ambusher-b-5202`, 0:30 to 1:40. The first answer listed three heavy tanks and lost both assault guns. The second brought both, with one heavy tank. They drove onto the hill together, the heavy tank and one assault gun
+were lost there, and the other held it alone until the clock ran out.
+
+### What a review changed, and what is left
+
+- **Changed:** a side that took the named force can be asked a third time, if more than 150 points are left, and could then lose the design again and play that. A try that was cut now counts less than the cheapest force the side was offered so far, not only
+  its own. This was changed after the 80 builds and before the battles; it picks the same try in every one of the 240 saved builds.
+- **Left as it is:** a later try can win that gave the dropped design up and costs up to about 200 points less. It did not happen in the 80 builds.
+- **Left as it is:** if a design was refused as well (3 of 96 tries), the sums in the hint leave it out and the hint does not say again to correct it; the reason stands above it. Changing it would have meant words that were not measured.
+- Whether forces chosen this way win more is not known. A nearly full force (975 points) is also asked again when one scout car was dropped, and gives up a tank or a squad for it. That follows from the rule and was not measured by itself.
