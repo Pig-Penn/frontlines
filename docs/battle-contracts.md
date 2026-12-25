@@ -818,3 +818,7 @@ In [battle-infantry-contracts.md](battle-infantry-contracts.md), with its number
 ## 13. Field works
 
 Trenches, bunkers, sandbags, wire and tank obstacles: in [battle-works-contracts.md](battle-works-contracts.md).
+
+## 14. Planes and anti-aircraft guns
+
+Fighters, ground attack planes, scouts, and the guns against them: in [battle-air-contracts.md](battle-air-contracts.md).
