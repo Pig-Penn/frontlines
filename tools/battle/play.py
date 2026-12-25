@@ -9,7 +9,7 @@ Every model meets every scripted commander on every seed, once from each side.
 out, by giving the engine a shorter parts file: the battles' own ``parts.json`` then
 says so too. ``raider`` is refused as a foe with ``--no-cars``, for it brings
 what is not on offer, and ``combined`` with ``--no-infantry``, for three tanks are all
-it has without. The other four then bring their machines alone (824 to 871 of 1000
+it has without. The other four then bring their machines alone (764 to 871 of 1000
 points), a weaker enemy than with infantry. Local models only, so nothing is spent.
 
 ``--casemates`` gives the model a force instead of asking for one, two medium tanks, two tank
@@ -48,7 +48,7 @@ from frontlines.cli import parse_leader_spec  # noqa: E402
 from frontlines.storage import atomic_write_json, read_json  # noqa: E402
 
 SERVER = "http://127.0.0.1:11434"
-_FORCE = {"Tank": (DESIGNS["hunter"][0], 2),
+_FORCE = {"Tank": (DESIGNS["raider"][0], 2),
           "Destroyer": (_tank("Destroyer", "tank_destroyer", "e200", "standard", "open_casemate", "75l", _plates((25, 12, 10), (25, 12, 10))), 2),
           "Assault": (_tank("Assault", "assault_gun", "e300", "standard", "closed_casemate", "105s", _plates((80, 30, 20), (80, 30, 20))), 1)}
 CASEMATES = {"plan": "A force it was given.", "designs": [{**design, "name": name} for name, (design, _) in _FORCE.items()],

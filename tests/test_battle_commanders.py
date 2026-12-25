@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from battle_machines import Machines
+from battle_machines import Guns, Machines
 from frontlines.battle import orders, sim
 from frontlines.battle.arena import generate_arena
 from frontlines.battle.commanders import DESIGNS, STYLES, ScriptedCommander
@@ -18,10 +18,11 @@ CATALOG = load_catalog()
 
 
 def start(seed, a, b, alone=""):
-    """``alone``: the sides whose machines come without their squads."""
+    """``alone``: the sides whose machines come without their squads. ``guns``: ``ambusher`` with fixed guns."""
     arena, names = generate_arena(seed), {"a": a, "b": b}
     return sim.new_world(CATALOG, arena, {
-        side: check_force(CATALOG, arena, side, (Machines if side in alone else ScriptedCommander)(names[side]).build(CATALOG, arena, side))
+        side: check_force(CATALOG, arena, side, (
+            Guns(side in alone) if names[side] == "guns" else (Machines if side in alone else ScriptedCommander)(names[side])).build(CATALOG, arena, side))
         for side in SIDES}, seed)
 
 
@@ -57,7 +58,7 @@ def test_builds_are_accepted_whole(style):
             assert sorted(force.squad_specs[s["design"]].weapon for s in force.squads) == BROUGHT[style]
 
 
-BROUGHT = {"hunter": ["rifles", "rifles"], "ambusher": ["rifles", "rifles", "rockets"], "steady": ["at_rifles", "rockets"],
+BROUGHT = {"hunter": ["rifles", "rifles"], "ambusher": ["rifles", "rifles", "rifles", "rockets"], "steady": ["at_rifles", "rockets"],
            "raider": ["rockets", "rockets"], "combined": ["rifles", "rifles", "rockets", "rockets"]}
 
 
@@ -100,7 +101,7 @@ def test_tanks_that_chase_men_are_not_lost(style):
             know(world, "a", uid, [hill["x"] + 10 * i - 50, hill["y"]])
     said = ScriptedCommander(style).command(sim.view_of(world, "a"))
     chase = {u for o in said["orders"] if o.get("target") in world.squads for u in o["units"]} & set(world.machines)
-    assert chase == {m.id for m in world.fighting("a") if not world.spec(m).fixed}
+    assert chase == {m.id for m in world.fighting("a") if not world.spec(m).casemate}
     assert "alone" not in said["plan"] and "guns." not in said["plan"]
 
 
@@ -115,7 +116,7 @@ def test_the_styles_differ():
     assert len({json.dumps(DESIGNS[style]) for style in STYLES}) == 5
     world = start(2, "ambusher", "hunter", alone="ab")
     first = {style: command(world, "a", style) for style in STYLES}
-    assert {o["action"] for o in first["ambusher"].values()} == {"cover"}
+    assert {o["action"] for o in first["ambusher"].values()} == {"hold", "cover"}
     assert {o["action"] for o in first["hunter"].values()} == {"move"}         # on to the hill, with no men to wait for
     plans = {style: ScriptedCommander(style).command(sim.view_of(start(2, style, "hunter"), "a"))["plan"] for style in STYLES}
     assert len(set(plans.values())) == 5
@@ -206,7 +207,7 @@ def kinds(world):
 
 
 def test_the_rifles_go_for_guns_and_watch_them_while_tanks_are_about():
-    world = start(2, "combined", "ambusher")
+    world = start(2, "combined", "guns")
     first = command(world, "a", "combined")
     assert {first[u]["action"] for u in ("a1", "a2", "a3")} == {"cover"}
     low, high = world.arena.zones["b"]
@@ -232,7 +233,7 @@ def test_the_rifles_go_for_guns_and_watch_them_while_tanks_are_about():
 
 
 def test_a_gun_is_for_the_rifles_alone():
-    world = start(2, "combined", "ambusher")
+    world = start(2, "combined", "guns")
     world.round, world.tick, (rifles, rockets) = 3, 3 * 1800, kinds(world)
     x, y = world.squads[rockets[0]].at()
     know(world, "a", "b1", [x + 100, y])
@@ -242,7 +243,7 @@ def test_a_gun_is_for_the_rifles_alone():
 
 
 def test_the_tanks_come_at_once_when_every_known_gun_is_under_fire_or_they_are_told_not_to_wait():
-    world = start(2, "combined", "ambusher")
+    world = start(2, "combined", "guns")
     world.round, world.tick = 2, 2 * 1800
     know(world, "a", "b1", world.machines["b1"].pos[:2])
     assert command(world, "a", "combined")["a1"]["action"] == "cover"
@@ -383,3 +384,125 @@ def test_the_others_know_what_to_do_about_squads():
     assert "b4" in [o.get("target") for o in command(world, "a", "ambusher").values()]
     know(world, "a", "b4", [gun[0] - 60, 40.0])
     assert "b4" not in [o.get("target") for o in command(world, "a", "ambusher").values()]
+
+
+# -- the tank destroyers of ambusher ---------------------------------------------------
+
+def lurking(world, beat=2):
+    """The destroyers of a, in a battle that has gone on for a while."""
+    world.round, world.tick = beat, beat * 1800
+    low = [m for m in world.fighting("a") if world.spec(m).casemate]
+    assert [m.id for m in low] == ["a1", "a2"]
+    return low
+
+
+def test_a_destroyer_that_has_fired_moves_to_another_place_that_looks_at_the_hill():
+    for seed in range(1, 6):
+        world = start(seed, "ambusher", "hunter")
+        one, other = lurking(world)
+        assert {command(world, "a", "ambusher")[m.id]["action"] for m in (one, other)} == {"hold"}         # it has not fired
+        one.fired_at = world.t - 5
+        said, hill = command(world, "a", "ambusher"), world.arena.hill
+        to, (low, high) = said[one.id]["to"], world.arena.zones["a"]
+        assert said[one.id]["action"] == "move" and said[other.id]["action"] == "hold"
+        assert low <= to[0] <= high and all(length2(to[0] - m.pos[0], to[1] - m.pos[1]) > 30 for m in (one, other))
+        views = [clear_line(world, [*to, world.arena.height(*to) + 1.2], [hill["x"] + dx, hill["y"] + dy, world.arena.height(
+            hill["x"] + dx, hill["y"] + dy) + 1.5]) for dx, dy in ((0, 0), (30, 0), (-30, 0), (0, 30), (0, -30))]
+        assert sum(views) >= 3
+        other.fired_at = world.t - 5                        # both at once: not to one place
+        said = command(world, "a", "ambusher")
+        assert length2(said["a1"]["to"][0] - said["a2"]["to"][0], said["a1"]["to"][1] - said["a2"]["to"][1]) > 30
+        one.fired_at = world.t - 40                         # that was long ago
+        assert command(world, "a", "ambusher")[one.id]["action"] == "hold"
+
+
+def test_a_destroyer_goes_to_no_place_where_somebody_is_or_will_be():
+    world = start(1, "ambusher", "hunter")
+    one, other = lurking(world)
+    one.fired_at = world.t - 5
+    first = command(world, "a", "ambusher")[one.id]["to"]
+    tank = world.machines["a3"]
+    was, tank.status = list(tank.pos), ABANDONED            # a wreck lies there
+    tank.pos[0], tank.pos[1] = first
+    second = command(world, "a", "ambusher")[one.id]["to"]
+    assert length2(second[0] - first[0], second[1] - first[1]) > 30
+    tank.pos[:], tank.status = was, "fighting"
+    assert command(world, "a", "ambusher")[one.id]["to"] == first
+    other.order, other.mind["nav"] = {"action": "move", "to": first}, {"done": False}      # the other one is on its way there
+    assert command(world, "a", "ambusher")[one.id]["to"] == second
+
+
+def test_in_long_rounds_a_destroyer_still_moves_for_a_shot_early_in_the_round():
+    world = start(1, "ambusher", "hunter")
+    one, _ = lurking(world)
+    one.fired_at = world.t - 50
+    assert command(world, "a", "ambusher")[one.id]["action"] == "hold"
+    world.catalog = copy.deepcopy(world.catalog)
+    world.catalog["end"]["round_s"] = 60
+    assert command(world, "a", "ambusher")[one.id]["action"] == "move"
+
+
+def test_the_men_also_guard_a_destroyer_that_cannot_drive():
+    world = start(1, "ambusher", "combined")
+    one, other = lurking(world)
+    rifles = {u for u, q in world.squads.items() if q.spec == "a:Rifles"}
+    uid = next(u for u, q in world.squads.items() if q.spec == "b:Rifles")
+    know(world, "a", uid, [one.pos[0] + 60, one.pos[1] + 40])
+    other.status, one.parts["track_l"] = ABANDONED, "out"
+    said = command(world, "a", "ambusher")
+    assert one.id not in said and rifles <= {u for u, o in said.items() if o.get("target") == uid}
+    for m in ("a3", "a4"):                                  # and when no tank is left, with enemy tanks about
+        world.machines[m].status = ABANDONED
+    know(world, "a", "b1", [world.arena.hill["x"], world.arena.hill["y"]])
+    for u, q in world.squads.items():
+        if q.spec == "a:Rockets":
+            q.status = ABANDONED
+    assert {command(world, "a", "ambusher")[u]["action"] for u in rifles} == {"attack"}
+
+
+@pytest.mark.parametrize("style", ["hunter", "steady", "raider", "combined"])
+def test_the_others_lead_a_destroyer_like_a_tank(style):
+    world = start(1, "ambusher", "hunter")
+    assert {"a1", "a2"} <= set(command(world, "a", style))
+
+
+def test_a_destroyer_stays_while_it_has_an_enemy_before_its_gun_and_is_let_drive_when_on_its_way():
+    world = start(1, "ambusher", "hunter")
+    one, _ = lurking(world)
+    one.fired_at, one.mind["aim"] = world.t - 5, {"at": "b1", "clear": True}
+    assert command(world, "a", "ambusher")[one.id]["action"] == "hold"
+    one.mind["aim"]["clear"] = False
+    assert command(world, "a", "ambusher")[one.id]["action"] == "move"
+    one.mind["nav"] = {"done": False}
+    assert one.id not in command(world, "a", "ambusher")
+
+
+def test_without_a_tank_the_destroyers_do_what_tanks_would():
+    world = start(1, "ambusher", "hunter")
+    low = lurking(world)
+    world.hill = {"side": "b", "clock": 10.0}
+    assert {command(world, "a", "ambusher")[m.id]["action"] for m in low} == {"hold"}
+    for uid in ("a3", "a4"):
+        world.machines[uid].status = ABANDONED
+    hill, said = world.arena.hill, command(world, "a", "ambusher")
+    assert all(said[m.id]["action"] == "attack" and length2(said[m.id]["to"][0] - hill["x"], said[m.id]["to"][1] - hill["y"]) < 100
+               for m in low)
+
+
+def test_the_men_look_after_the_destroyers_and_the_tanks_after_the_hill():
+    world = start(1, "ambusher", "combined")
+    one, _ = lurking(world, 4)
+    hill, rifles = world.arena.hill, [u for u, q in world.squads.items() if q.spec == "a:Rifles"]
+    uid = next(u for u, q in world.squads.items() if q.spec == "b:Rifles")
+    know(world, "a", uid, [one.pos[0] + 60, one.pos[1] + 40])
+    for m in (world.machines["a3"], world.machines["a4"]):
+        m.pos[0], m.pos[1] = one.pos[0] + 100, one.pos[1] + 100
+
+    def after():
+        return {u for u, o in command(world, "a", "ambusher").items() if o.get("target") == uid}
+    assert after() >= {*rifles, "a3"}                       # it is near the tanks too, and no machine is about
+    world.hill = {"side": "b", "clock": 10.0}
+    assert after() and after() < set(rifles)                # one of them goes to stop the clock
+    assert {command(world, "a", "ambusher")[u]["action"] for u in ("a3", "a4")} == {"attack"}
+    know(world, "a", uid, [hill["x"], hill["y"]])
+    assert after() & {"a3", "a4"}
