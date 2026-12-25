@@ -3,14 +3,14 @@
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Boat3D, torpedoMesh } from './boats.js';
-import { Ribbon } from './shapes.js';
 import { AFT } from './replay.js';
+import { Sea } from './water.js';
 import { burnAt, lookAt } from './wrecks.js';
 
 const UP = new THREE.Vector3(0, 0, 1), ACROSS = new THREE.Vector3(0, 1, 0), lying = new THREE.Quaternion();
 const RUDDER = 0.55;                          // radians at full rudder
 const STILL = Object.freeze({ list: 0, trim: 0, up: 0 });
-const TRACK_S = 14, TORPEDOES = 16;            // how long the track of a torpedo stays, and how many are drawn at once at most
+const TORPEDOES = 16;                         // how many are drawn at once at most
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const headingOf = ([w, x, y, z]) => Math.atan2(2 * (x * y + w * z), 1 - 2 * (y * y + z * z));
 
@@ -84,44 +84,11 @@ export class BoatShown extends Boat3D {
   }
 }
 
-/** Plain blue water with plain splashes. It answers as Sea of water.js does, and may be put aside for it. */
-class Plain {
-  constructor(scene, arena) {
-    const size = arena.size * 6, m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({ color: '#3f6272', roughness: 0.35, transparent: true, opacity: 0.86 }));
-    m.position.set(arena.size / 2, arena.size / 2, arena.sea.level); m.receiveShadow = true; m.name = 'water';
-    this.columns = new THREE.InstancedMesh(new THREE.ConeGeometry(0.5, 1, 9).rotateX(Math.PI / 2).translate(0, 0, 0.5), new THREE.MeshStandardMaterial({ color: '#e4ece8', transparent: true, opacity: 0.75, roughness: 1 }), 120);
-    this.columns.frustumCulled = false; this.columns.count = 0;
-    Object.assign(this, { scene, level: arena.sea.level, boats: [], torpedoes: [], splashes: [], tracks: [] });
-    scene.add(m, this.columns);
-  }
-
-  splash(e) { this.splashes.push(e); }
-
-  sway() { return STILL; }
-
-  update(t) {
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), k = new THREE.Vector3();
-    let n = 0;
-    for (const s of this.splashes) {
-      const age = t - s.t, high = { bomb: 16, torpedo: 18 }[s.what] ?? 1 + (s.calibre || 50) * 0.07;
-      if (age < 0 || age > 2.2 || n >= 120) continue;
-      this.columns.setMatrixAt(n++, m.compose(p.set(s.pos[0], s.pos[1], this.level - 0.1), q, k.set(high * 0.3, high * 0.3, Math.max(0.02, high * (1 - (age / 1.1 - 1) ** 2)))));
-    }
-    this.columns.count = n; this.columns.instanceMatrix.needsUpdate = true;
-    this.torpedoes.forEach((run, i) => {
-      if (!this.tracks[i]) { this.tracks[i] = new Ribbon(12, '#e8f0ec', 0.5); this.tracks[i].mesh.material.depthTest = true; this.scene.add(this.tracks[i].mesh); }
-      const last = Math.min(t, run.end ?? t), from = Math.max(run.t, t - TRACK_S), a = last > from ? run.at(last) : null, b = a && run.at(from), { mesh } = this.tracks[i];
-      mesh.visible = !!b;
-      if (b) this.tracks[i].lay((j) => [b[0] + (a[0] - b[0]) * j / 11, b[1] + (a[1] - b[1]) * j / 11, this.level + 0.05], 0.9);
-    });
-  }
-}
-
 /** The sea of a battle and what is on it. The boats are the BoatShown among the `machines`. */
 export class Fleet {
-  constructor(scene, replay, arena, machines) {
+  constructor(scene, replay, arena, ground, machines) {
     Object.assign(this, { replay, view: 'both', read: 0, runs: 0, then: { pos: [0, 0, 0], rot: [1, 0, 0, 0] } });
-    this.sea = new Plain(scene, arena);
+    this.sea = new Sea(scene, arena, ground);
     this.sea.boats = [...machines.values()].filter((m) => m instanceof BoatShown).map((model, seed) => {
       const own = { at: (t) => this._place(model.unit.id, t), size: model.size, model, sunk: null, seed };
       model.sway = (t) => (own.sunk !== null && t >= own.sunk ? STILL : this.sea.sway(own, t));          // on its way down it lies as the files have it

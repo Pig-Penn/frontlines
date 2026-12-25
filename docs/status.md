@@ -19,14 +19,14 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
   37 mm gun on the ground or on a truck. With the switch `hunter` brings a bomber, `raider` a fighter, `ambusher` and `combined` a gun. Against a force without a gun a plane wins its side 8 points more battles (+- 10), against one with a gun 7 fewer (+- 11).
   AI commanders are not offered planes yet.
 
-- **A battlefield with a coast, gunboats and torpedo boats** are in the game behind `battle --field coast` ([battle-fields-plan.md](battle-fields-plan.md), section 8). A gunboat is worth about its points, and 6 to 7 in 10 are lost, mostly to tanks and other boats.
+- **A battlefield with a coast, gunboats and torpedo boats** are in the game behind `battle --field coast`, rules and looks ([battle-fields-plan.md](battle-fields-plan.md), section 8). A gunboat is worth about its points, and 6 to 7 in 10 are lost, mostly to tanks and other boats.
   Boats hold no hill, and a side with only boats left has lost. AI commanders are told where the sea is, but are not offered boats.
 
 ## Waiting on a branch, or being built
 
 The coordinator picks the next steps for now, and may merge changes to how battles play once the whole suite and the fixed battles pass (the owner, 2026-12-24). Each is a merge of its own, so that any one can be undone.
 
-- **Landing craft** that put squads or a light car ashore, for the battlefield with a coast; and the finished sea (waves, beach, wash, splashes) in battles, which still show plain blue water on a beach that is already painted.
+- **Landing craft** that put squads or a light car ashore, for the battlefield with a coast.
 - **Scripted commanders that know of field works** and use those away from the hill.
 - **AI commanders and field works**: what they are told of trenches, bunkers and the rest, tried with local models.
 
@@ -56,7 +56,7 @@ Any of them can be changed by the owner.
 | **Battle engine** | Tanks, guns without a turret, fixed guns and cars; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
 | **Scripted battle commanders** | Five, all with squads that have a measured job ([battle-commanders-plan.md](battle-commanders-plan.md)). A battle ends 90 s after the last machine that could drive is lost. |
 | **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars, field guns, crews, infantry and field works. |
-| **Drawn, not in the game** | A landing craft and the finished sea. Two trucks, prime mover, utility car, two tankettes, an infantry tank, infantry gun, mortar and machine gun teams; of a second faction, a heavy, a medium and a light tank, a tankette, a truck, a light car, an armoured car, three half-tracks, an assault gun, a tank destroyer, a heavy truck, and infantry and crews in a dress of their own ([battle-factions.md](battle-factions.md)). |
+| **Drawn, not in the game** | A landing craft. Two trucks, prime mover, utility car, two tankettes, an infantry tank, infantry gun, mortar and machine gun teams; of a second faction, a heavy, a medium and a light tank, a tankette, a truck, a light car, an armoured car, three half-tracks, an assault gun, a tank destroyer, a heavy truck, and infantry and crews in a dress of their own ([battle-factions.md](battle-factions.md)). |
 | **AI battle commanders** | Local models and Claude build and order tanks, guns, cars and squads. Rifle squads go for guns. |
 | **Claude without an API key** | `claude-code:` plays on the owner's Claude plan, in wars (with `--no-memory`) and battles. |
 

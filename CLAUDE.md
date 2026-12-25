@@ -143,11 +143,10 @@ viewer/                browser viewer: plain ES modules, no build step, no packa
                        weather.js (dirt, wear, soot and rust), wrecks.js (what a lost machine looks like), field.js,
                        fortifications.js (sandbags, trenches, bunkers, wire, tank obstacles), works.js (places them and shows what is left of them),
                        planes.js (planes as drawn), aircraft.js (planes in a battle), flak.js (the anti-aircraft gun, also on a truck), skyguns.js (the same in a battle), skin.js (what planes and boats share),
-                       boats.js (boats as drawn), fleet.js (boats in a battle),
+                       boats.js (boats as drawn), fleet.js (boats in a battle), water.js (the sea, wash and splashes),
                        drawn.js (what the drawn vehicles share), trucks.js (utility truck and car), effects.js, camera.js, panels.js, main.js;
                        drawn but not in the game yet: vehicles.js (the list, and their sizes in SIZES),
-                       hauler.js (heavy truck), tractor.js (prime mover), tankettes.js, infantrytank.js, infantrygun.js, teams.js (mortar and machine gun teams), towed.js (a field gun on tow),
-                       water.js (the sea, wash and splashes);
+                       hauler.js (heavy truck), tractor.js (prime mover), tankettes.js, infantrytank.js, infantrygun.js, teams.js (mortar and machine gun teams), towed.js (a field gun on tow);
                        of the second faction: men2.js (its men, as men.js), riveted.js (its shared parts),
                        landship.js (its heavy tank), frigate.js (its medium tank), sloop.js (its light tank), cutter.js (its tankette),
                        barge.js (its truck), skiff.js (its light car, closed or with a machine gun), monitor.js (its armoured car),
