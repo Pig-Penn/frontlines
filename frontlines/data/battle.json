@@ -291,6 +291,18 @@
     "chase": {"stop": 180.0, "near": 45.0, "wood": 12.0, "worth_shell": 0.05, "pause_s": 8.0, "again_s": 45.0, "tires_s": 15.0,
       "rockets": 115.0, "sides": 3, "fear": 85.0, "dread": 3.0, "search_s": 30.0, "forget_s": 60.0}
   },
+  "works": {
+    "wall": {"name": "Sandbag wall", "size": [0.9, 6.0, 1.1], "count": 3, "strength": 20, "cover": 0.88, "calm": 0.7, "near": 2.7, "men": 0.4, "blast": 0.3},
+    "trench": {"name": "Trench", "size": [1.4, 8.0, 1.5], "count": 3, "bend": 12, "cover": 0.97, "along": 0.5, "along_from": 20, "above": 0.4, "steep": 0.3,
+      "calm": 0.35, "close": 8.0, "drag": 4.0, "pace": 4.0, "splinters": 0.05, "lip": 0.8, "within": 1.0, "crush": 0.03},
+    "bunker": {"name": "Bunker", "size": [5.0, 6.0, 2.2], "count": 1, "strength": 120, "safe": 12, "ap": 0.05, "calibre": 50, "charge": 10,
+      "slit": [2.4, 0.35, 1.3], "slit_odds": 0.15, "arc": 60, "door": 35, "cover": 0.98, "cracked": 0.9, "back": 0.3, "calm": 0.2,
+      "splinters": 0.02, "within": 0.7, "falls": 0.5, "shock": 1.2},
+    "wire": {"name": "Barbed wire", "size": [1.6, 8.0, 0.9], "count": 3, "men": 0.3},
+    "hedgehogs": {"name": "Steel hedgehogs", "size": [1.5, 1.5, 1.3], "count": 5, "apart": 3.2, "cover": 0.3, "safe": 20, "reach": 2.5, "odds": 0.6},
+    "teeth": {"name": "Concrete teeth", "size": [1.2, 1.2, 1.0], "count": 6, "apart": 2.9, "cover": 0.4},
+    "use": {"near": 70.0, "beside": 25.0, "gun": 70.0, "shows": 0.7}
+  },
   "end": {"round_s": 30, "rounds": 16, "hill_s": 60, "quiet_s": 60, "stranded_s": 90, "draw_share": 0.05},
   "default_force": {
     "designs": [

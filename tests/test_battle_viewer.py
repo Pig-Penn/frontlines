@@ -152,7 +152,7 @@ def test_the_guns_without_a_turret_are_drawn_from_their_drawings(tmp_path):
     (tmp_path / "specs.json").write_text(json.dumps(specs), encoding="utf-8")
     commanders = {side: Casemates("hunter") for side in "ab"}
     scripted = {side: {"kind": "scripted", "strategy": "hunter"} for side in "ab"}
-    run = runner.create_battle(tmp_path / "runs", "fight", 4, scripted, commanders, round_s=30)
+    run = runner.create_battle(tmp_path / "runs", "fight", 4, scripted, commanders, round_s=30, works=False)
     runner.play_battle(run, commanders)
     for check, args in (("battle_casemate_check.mjs", [tmp_path / "viewer", tmp_path / "specs.json", run]),
                         ("battle_replay_check.mjs", [tmp_path / "viewer" / "battle" / "replay.js", run])):

@@ -15,6 +15,7 @@ import pytest
 from battle_machines import Machines
 from frontlines.battle import parts, runner
 from frontlines.battle.arena import generate_arena
+from frontlines.battle.digging import dig
 from frontlines.battle.commanders import ScriptedCommander
 from frontlines.battle.model import (FIGHTING, SIDES, TICKS_PER_S, Machine, RoundResult, View,
                                      World)
@@ -133,12 +134,12 @@ def test_the_files_of_a_battle(tmp_path, fakes):
     assert manifest["format"] == "frontlines-battle-run" and manifest["version"] == 1
     assert (manifest["mode"], manifest["run_id"], manifest["seed"]) == ("battle", "x", 42)
     assert (manifest["status"], manifest["latest_turn"]) == ("finished", 3)
-    assert manifest["settings"] == {"max_turns": 3, "round_s": 30, "budget": 1000}
+    assert manifest["settings"] == {"max_turns": 3, "round_s": 30, "budget": 1000, "works": True}
     assert [(n["id"], n["leader"]) for n in manifest["nations"]] == list(SPECS.items())
     assert all(n["name"] and n["color"].startswith("#") for n in manifest["nations"])
     assert manifest["outcome"]["winner"] == "a"
 
-    assert read_json(run / "arena.json") == generate_arena(42).to_dict()
+    assert read_json(run / "arena.json") == dig(generate_arena(42), parts.load_catalog()).to_dict()
     raw = read_json(parts.DATA)
     raw["end"]["rounds"] = 3                             # the only change a short battle makes
     assert read_json(run / "parts.json") == raw          # degrees, as people wrote them
@@ -235,7 +236,7 @@ def test_load_world_gives_back_any_round(tmp_path, fakes):
     catalog["end"]["rounds"] = 3
     assert start.catalog == catalog
     force = parts.check_force(catalog, start.arena, "a", BUILD)
-    assert start.arena == generate_arena(42)
+    assert start.arena == dig(generate_arena(42), catalog)
     for name, spec in force.specs.items():
         assert start.specs[f"a:{name}"] == spec          # tuples and numbers whole
         assert asdict(start.specs[f"a:{name}"]) == asdict(spec)
@@ -287,17 +288,18 @@ def test_a_real_battle(tmp_path):
     assert {m["status"] for m in first["state"]["machines"]} <= {FIGHTING, "abandoned", "destroyed"}
 
 
-@pytest.mark.parametrize("commander, styles, fingerprint", [
-    (Machines, ("hunter", "steady"), "e0b1fb16df334aea85f2eb05ddd5b4bff9080bc40da94cb81ba47997a2702ea6"),
-    (ScriptedCommander, ("combined", "steady"), "1c5515ae89e0a743cf48d833d1f53ab0023f7b34e6c8c1fae6339b6b5d3c1c46"),    # squads of all kinds
+@pytest.mark.parametrize("commander, styles, works, fingerprint", [
+    (Machines, ("hunter", "steady"), False, "e0b1fb16df334aea85f2eb05ddd5b4bff9080bc40da94cb81ba47997a2702ea6"),
+    (ScriptedCommander, ("combined", "steady"), False, "1c5515ae89e0a743cf48d833d1f53ab0023f7b34e6c8c1fae6339b6b5d3c1c46"),    # squads of all kinds
+    (ScriptedCommander, ("steady", "combined"), True, "a7792ef8e8b35dc26a7e2298c8a21c7b755e800e2f0ad976c2ab6751f3aa9ed6"),      # with field works
 ])
-def test_the_same_on_every_machine(tmp_path, commander, styles, fingerprint):
+def test_the_same_on_every_machine(tmp_path, commander, styles, works, fingerprint):
     """The fingerprint of a whole battle. CI plays it on Windows and Linux and on
     two versions of Python. A change to the rules or to battle.json changes it:
     then put the new one here. If only one platform disagrees, that is a bug."""
     specs = {side: {"kind": "scripted", "strategy": style} for side, style in zip("ab", styles)}
     commanders = {side: commander(style) for side, style in zip("ab", styles)}
-    manifest = runner.play_battle(runner.create_battle(tmp_path, "x", 42, specs, commanders), commanders)
+    manifest = runner.play_battle(runner.create_battle(tmp_path, "x", 42, specs, commanders, works=works), commanders)
     run, digest = tmp_path / "x", hashlib.sha256()
     for path in ["arena.json", "forces.json"] + [f"rounds/round_{n + 1:04d}.json"
                                                  for n in range(manifest["latest_turn"])]:

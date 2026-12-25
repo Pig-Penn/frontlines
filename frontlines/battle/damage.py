@@ -18,6 +18,7 @@ from .maths import (PI, acos, add, axes, cos, cross, dot, norm, scale, sin_cos, 
                     to_world, unit)
 from .model import (ABANDONED, CREW, DESTROYED, DT, FIGHTING, Bump, Impact, Machine, Shell, Spec,
                     World, munition)
+from . import works
 from .physics import boxes
 
 DEGREES = 180 / PI
@@ -512,6 +513,8 @@ def _blast(blow: _Blow, impact: Impact) -> None:
                 if not spec.fixed:                      # they stand down in the hull: only the upper body is
                     to[2] = -p[2]                       # in the open, behind the turret's walls
                 near = 1 - norm(to) / reach
+                if near > 0 and world.works:                # sandbags before them
+                    near *= 1 - works.behind(world, at, m.pos[0], m.pos[1])
                 if near <= 0:
                     continue
                 span = _span(p, to, (0.0, 0.0, 0.0), half)
@@ -542,6 +545,8 @@ def _burst(blow: _Blow, impact: Impact) -> None:
             if not spec.fixed:                              # only their upper bodies are in the open, as in _blast
                 at[2] = 0.0
             near = 1 - norm(sub(at, p)) / he["blast"]
+            if world.works:
+                near *= 1 - works.behind(world, impact.pos, m.pos[0], m.pos[1])
             if near > 0 and not _behind(spec, half, p, at, he["pen"] * near) and rng.random() < near:
                 blow.harm(m, seat, rng.random() < near)
         blow.settle(m)

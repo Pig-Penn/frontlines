@@ -1,7 +1,7 @@
 """Ways across the arena (docs/battle-contracts.md section 7.2): A* on a 16 m
 grid that costs distance, slope and woods, keeps off houses, and goes round
 what stands in the way. There is one grid for tracks, one for wheels, which
-pay more for slopes and woods, and one for men, who pay for open ground and more
+pay more for slopes and woods and go round every field work, and one for men, who pay for open ground and more
 where known enemies look (section 12.3). The grids follow from the arena and the
 catalog alone and are kept in ``World.physics``; the ways from a node are worked out when a
 search first gets there. What changes in a battle is laid over a
@@ -13,6 +13,7 @@ from __future__ import annotations
 import heapq
 from math import sqrt
 
+from . import works
 from .maths import length2, sin_cos
 from .model import World
 
@@ -62,7 +63,7 @@ class _Ways(dict):
 
 
 class Grid:
-    def __init__(self, arena, rule: dict = TRACKS):
+    def __init__(self, arena, rule: dict = TRACKS, wheels: bool = False, men: bool = False):
         self.arena = arena
         self.steep, self.slope, self.lean, self.wood = (rule[key] for key in ("steep", "slope", "lean", "wood"))
         self.open, self.pad, self.by, self.guess = (rule.get(key, PLAIN[key]) for key in PLAIN)
@@ -72,6 +73,8 @@ class Grid:
             s, c = sin_cos(house["heading"])
             self.houses.append((house["x"], house["y"], c, s, house["w"] / 2, house["d"] / 2,
                                 length2(house["w"], house["d"]) / 2))
+        self.houses += works.blocks(arena, wheels, men)
+        self.hinders = works.hinders(arena, wheels, men)    # trenches for tracks, wire for men
         self.woods = [(wood["x"], wood["y"], wood["r"]) for wood in arena.woods]
         self.ways = _Ways(self)
 
@@ -106,7 +109,11 @@ class Grid:
             total += (1 + climbs * slope + leans * lean) * (
                 self.wood if wooded and arena.in_wood(x, y) else self.open)
             before = here
-        return total * far / pieces
+        total = total * far / pieces
+        for part, more in self.hinders:
+            if part.crossed(ax, ay, bx, by):
+                total += more
+        return total
 
     def house_on(self, ax, ay, bx, by, pad: float = PAD) -> bool:
         """Whether a house stands within ``pad`` of the straight line."""
@@ -271,7 +278,7 @@ def grid(world: World, wheels: bool = False, men: bool = False) -> Grid:
     if held is None or held.arena is not world.arena:
         rule = world.catalog["squads"]["move"]["route"] if men else (
             world.catalog["wheels"]["route"] if wheels else TRACKS)
-        held = world.physics[name] = Grid(world.arena, rule)
+        held = world.physics[name] = Grid(world.arena, rule, wheels, men)
     return held
 
 

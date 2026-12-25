@@ -944,7 +944,7 @@ def _cmd_battle(args: argparse.Namespace) -> int:
     try:
         commanders = battles.make_commanders(specs, args.deadline)
         run_dir = battles.create_battle(runs_dir, run_id, args.seed, specs, commanders, args.rounds,
-                                        args.round_seconds, args.deadline, args.max_cost)
+                                        args.round_seconds, args.deadline, args.max_cost, not args.no_works)
     except FileExistsError:
         raise CliError(f"run '{run_id}' already exists in {runs_dir}; "
                        f"choose another --run-id") from None
@@ -1180,6 +1180,8 @@ def build_parser() -> argparse.ArgumentParser:
     battle.add_argument("--max-cost", type=float, metavar="USD",
                         help="ask Claude no more once the battle has cost this much; its machines keep "
                              "their last orders")
+    battle.add_argument("--no-works", action="store_true",
+                        help="a battlefield without trenches, bunkers, sandbags, wire and tank obstacles")
     battle.add_argument("--run-id", metavar="NAME", help="name of the run directory")
     battle.add_argument("--runs-dir", default="runs", metavar="DIR",
                         help="where runs are kept (default runs)")

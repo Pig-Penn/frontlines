@@ -13,6 +13,7 @@ from math import sqrt
 from .maths import add, axes, scale, sub, to_world
 from .model import FIGHTING, SIDES, Arena, Machine, World
 from .physics import boxes, ray_box, ray_houses
+from . import works
 
 STEP = 8.0                  # metres between looks at the ground along a line: one grid cell
 SQUAD_LOOKS = 3             # squads look, and are looked for, only every third time, one after the other
@@ -134,7 +135,7 @@ def clear_line(world: World, a: list, b: list, ignore: tuple = ()) -> bool:
 
 def _open(world: World, a, b) -> bool:
     return (over_ground(world.arena, a, b) and wood_between(world.arena, a, b) <= world.catalog["sight"]["wood_depth"]
-            and ray_houses(world, a, b) is None)
+            and ray_houses(world, a, b) is None and (not world.works or works.open_line(world, a, b)))
 
 
 def over_ground(arena: Arena, a, b, sag: float = 0.0) -> bool:

@@ -40,7 +40,7 @@ FIXED = _fixed()
 
 @pytest.mark.parametrize("battle", FIXED.battles()[5::27], ids=lambda b: b["name"])
 def test_battles_are_as_they_were(battle, tmp_path):
-    """Four of the 108 recorded battles, three with squads and one without; all of them:
+    """Five of the 116 recorded battles, three with squads, one without and one with field works; all of them:
     python tools/battle/fixed.py. A change that is meant to alter them records them anew."""
     assert FIXED.play(battle, tmp_path) == json.loads(FIXED.RECORD.read_text(encoding="utf-8"))[battle["name"]]
 

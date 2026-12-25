@@ -12,6 +12,7 @@ import json
 from math import ceil, floor
 from pathlib import Path
 
+from . import works
 from .maths import PI, TAU, cos, length2, sin_cos
 from .model import Arena, Force, Spec, SquadSpec
 
@@ -37,6 +38,19 @@ _NUMBERS = {
 _TOP = ("budget", "max_machines", "max_designs", "armour", "ammo_share", "suspension", "physics",
         "ram", "track", "ricochet", "pen_spread", "spall", "hits", "fire", "crew", "sight",
         "gunnery", "end", "default_force")
+
+
+_WORKS = {      # what the rules of field works need of each kind (contracts section 13)
+    "wall": ("count", "strength", "cover", "calm", "near", "men", "blast"),
+    "trench": ("count", "bend", "cover", "along", "along_from", "above", "steep", "calm", "close", "drag", "pace", "splinters",
+               "lip", "within", "crush"),
+    "bunker": ("count", "strength", "safe", "ap", "calibre", "charge", "slit_odds", "arc", "door", "cover", "cracked", "back",
+               "calm", "splinters", "within", "falls", "shock"),
+    "wire": ("count", "men"),
+    "hedgehogs": ("count", "apart", "cover", "safe", "reach", "odds"),
+    "teeth": ("count", "apart", "cover"),
+    "use": ("near", "beside", "gun", "shows"),
+}
 
 
 def _radians(degrees: float) -> float:
@@ -133,7 +147,29 @@ def ready(cat: dict) -> dict:
     if not isinstance(cat["default_force"], dict):
         raise _bad("default_force", "must be an object")
     _ready_infantry(cat)
+    _ready_works(cat)
     return cat
+
+
+def _ready_works(cat: dict) -> None:
+    """Check the optional table of field works, and work out the cosines of its angles."""
+    table = cat.get("works")
+    if table is None:                                   # a catalog from before there were works
+        return
+    for kind, keys in _WORKS.items():
+        entry = table.get(kind) if isinstance(table, dict) else None
+        if not isinstance(entry, dict):
+            raise _bad(f"works.{kind}", "is missing")
+        for key in keys:
+            if not _is_number(entry.get(key)):
+                raise _bad(f"works.{kind}.{key}", "must be a number")
+        for key in ("size", "slit"):
+            if key == "size" and kind != "use" or key in entry:
+                if not (isinstance(entry.get(key), list) and len(entry[key]) == 3 and all(map(_is_number, entry[key]))):
+                    raise _bad(f"works.{kind}.{key}", "must be three numbers")
+    table["trench"]["along_cos"] = sin_cos(_radians(table["trench"]["along_from"]))[1]
+    for key in ("arc", "door"):
+        table["bunker"][f"{key}_cos"] = sin_cos(_radians(table["bunker"][key]))[1]
 
 
 def _known(part: dict, key: str, table: dict, path: str) -> None:
@@ -575,6 +611,28 @@ def _house_clear(arena: Arena, x: float, y: float, r: float) -> bool:
     return True
 
 
+def _works_clear(arena: Arena, x: float, y: float, r: float) -> bool:
+    """Nobody starts on field works."""
+    for work in arena.works:
+        if length2(x - work["x"], y - work["y"]) > 40 + r:
+            continue
+        reach = length2(work["size"][0], work["size"][1]) / 2 + r
+        if any(length2(x - px, y - py) < reach for px, py, _ in work["parts"]):
+            return False
+    return True
+
+
+def _in_pit(catalog: dict, arena: Arena, side: str, r: float, want: tuple, taken: list) -> tuple | None:
+    """The nearest free gun pit to where a gun was to stand, as (x, y, heading), if one is near."""
+    found = []
+    for work in works.pits(arena, side):
+        far = length2(work["x"] - want[0], work["y"] - want[1])
+        if far <= catalog["works"]["use"]["gun"] \
+                and not any(length2(work["x"] - tx, work["y"] - ty) < r + tr + GAP for tx, ty, tr in taken):
+            found.append((far, work["x"], work["y"], work["heading"]))
+    return min(found)[1:] if found else None
+
+
 def _spot_ok(arena: Arena, side: str, r: float, x: float, y: float, taken: list,
              ahead: float = 0.0, stand: float = STAND) -> bool:
     lo, hi = _zone(arena, side, ahead)
@@ -588,7 +646,7 @@ def _spot_ok(arena: Arena, side: str, r: float, x: float, y: float, taken: list,
         reach = r + orad + GAP
         if (x - ox) * (x - ox) + (y - oy) * (y - oy) < reach * reach:
             return False
-    return _house_clear(arena, x, y, r)
+    return _house_clear(arena, x, y, r) and _works_clear(arena, x, y, r)
 
 
 def free_spot(arena: Arena, side: str, r: float, x: float, y: float, taken: list,
@@ -823,7 +881,9 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
     for (i, spec, _), want in zip(kept, wants):
         foot = isinstance(spec, SquadSpec)
         r = float(infantry["room"]) if foot else footprint(spec)
-        spot = free_spot(arena, side, r, want[0], want[1], taken, *((ahead, infantry["move"]["route"]["steep"])
+        pit = _in_pit(catalog, arena, side, r, want, taken) if arena.works and "works" in catalog and not foot and spec.fixed \
+            else None
+        spot = pit[:2] if pit is not None else free_spot(arena, side, r, want[0], want[1], taken, *((ahead, infantry["move"]["route"]["steep"])
                                                                    if foot else ()))
         if spot is None:
             rejs.append({"path": f"force[{i}]", "reason": f"no free ground in your zone for this {unit}; dropped"})
@@ -831,7 +891,8 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
         taken.append((spot[0], spot[1], r))
         (squads if foot else machines).append({
             "id": f"{side}{len(machines) + len(squads) + 1}", "design": spec.name,
-            "x": round(spot[0], 2), "y": round(spot[1], 2), "heading": heading_for(side)})
+            "x": round(spot[0], 2), "y": round(spot[1], 2),
+            "heading": heading_for(side) if pit is None else pit[2]})
     if not machines and not squads:
         if allow_default:
             return _default_force(catalog, arena, side, f"No {unit} could be placed.", raw, rejs)

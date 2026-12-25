@@ -249,10 +249,11 @@ class Impact:
     shell: Shell
     pos: list[float]
     vel: list[float]
-    what: str                    # "machine" | "ground" | "house" | "gone"
-    unit: str | None = None
+    what: str                    # "machine" | "ground" | "house" | "work" | "gone"
+    unit: str | None = None      # of a work: its id, and in ``box`` the number of its part
     box: str | None = None
     face: str | None = None
+    into: list | None = None     # [work, part] if it bursts inside a trench or a bunker (section 13)
 
 
 @dataclass
@@ -278,6 +279,7 @@ class Arena:
     hill: dict
     zones: dict[str, list[float]]
     places: list[dict]
+    works: list[dict] = field(default_factory=list)       # field works (section 13): where each part lies
 
     def height(self, x: float, y: float) -> float:
         top = self.n - 1
@@ -309,17 +311,20 @@ class Arena:
         if not isinstance(name, str):
             return None
         wanted = name.strip().lower()
-        for place in self.places:
+        for place in self.places + self.works:
             if wanted in (place["id"].lower(), place["name"].lower()):
                 return place
         return None
 
     def to_dict(self) -> dict:
-        return {"format": "frontlines-battle-arena", "version": 1, **asdict(self)}
+        out = {"format": "frontlines-battle-arena", "version": 1, **asdict(self)}
+        if not self.works:                                  # as before there were any
+            del out["works"]
+        return out
 
     @classmethod
     def from_dict(cls, data: dict) -> "Arena":
-        return cls(**{f.name: data[f.name] for f in fields(cls)})
+        return cls(**{f.name: data[f.name] for f in fields(cls) if f.name in data})
 
 
 @dataclass
@@ -343,6 +348,7 @@ class World:
     squad_specs: dict[str, SquadSpec] = field(default_factory=dict)
     squads: dict[str, Squad] = field(default_factory=dict)      # by side and then number, as the machines
     stranded: float | None = None            # since when no machine can drive, in a battle with squads (12.7)
+    works: dict[str, list[float]] = field(default_factory=dict)     # what is left of each part of a field work, 0 if gone
 
     @property
     def t(self) -> float:
@@ -378,6 +384,7 @@ class World:
             "hill": dict(self.hill), "outcome": self.outcome,
             **({"squads": [asdict(s) for s in self.squads.values()]} if self.squads else {}),
             **({"stranded": self.stranded} if self.stranded is not None else {}),
+            **({"works": {wid: list(parts) for wid, parts in self.works.items()}} if self.works else {}),
         }
 
     def forget(self) -> None:
@@ -398,6 +405,7 @@ class World:
                       for side in SIDES}
         self.hill, self.outcome = dict(data["hill"]), data["outcome"]
         self.stranded = data.get("stranded")
+        self.works = {wid: list(parts) for wid, parts in data.get("works", {}).items()}
 
 
 @dataclass

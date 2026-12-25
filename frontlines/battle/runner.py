@@ -37,6 +37,7 @@ from ..runner import json_safe
 from ..storage import MANIFEST_NAME, atomic_write_json, read_json
 from . import parts
 from .arena import generate_arena
+from .digging import dig
 from .model import SIDES, Arena, Force, Spec, SquadSpec, World
 
 RUN_FORMAT = "frontlines-battle-run"
@@ -145,12 +146,12 @@ def make_commanders(specs: dict[str, dict], deadline_s: float | None = None) -> 
 def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict],
                   commanders: dict, rounds: int | None = None,
                   round_s: int | None = None, deadline_s: float | None = None,
-                  max_cost_usd: float | None = None) -> Path:
+                  max_cost_usd: float | None = None, works: bool = True) -> Path:
     """Draw the battlefield, let both commanders build, and write everything but
     the rounds. Returns the run's directory. ``round_s`` sets how many
     seconds pass between orders (the catalog's ``end.round_s`` if None); the
     battle's longest time stays the same, so the most rounds change with it.
-    ``rounds`` makes the battle shorter than that. Raises ValueError for an
+    ``rounds`` makes the battle shorter than that. ``works`` puts field works on the battlefield. Raises ValueError for an
     unusable run id, round length or number of rounds and FileExistsError if the run exists, before writing anything."""
     if (not isinstance(run_id, str) or not run_id or run_id in (".", "..")
             or any(char in run_id for char in '/\\:')):
@@ -175,6 +176,8 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
         end["rounds"] = rounds      # the simulation ends the battle by this number
     catalog = parts.ready(copy.deepcopy(raw_catalog))
     arena = generate_arena(seed)
+    if works:
+        dig(arena, catalog)
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "rounds").mkdir()        # the id is taken from here on: models build for minutes
     forces, logs, cost = {}, {}, 0.0
@@ -202,6 +205,8 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
                      "leader": json_safe(specs[side])} for side in SIDES],
         "outcome": None,
     }
+    if works:
+        manifest["settings"]["works"] = True
     if any(_by_model(specs[side].get("kind")) for side in SIDES):
         from .ai import default_deadline
         manifest["settings"].update(deadline_s=default_deadline(specs) if deadline_s is None else deadline_s,
@@ -318,9 +323,9 @@ def play_battle(run_dir: Path, commanders: dict,
 def run_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict],
                on_round: Callable[[dict], None] | None = None, rounds: int | None = None,
                round_s: int | None = None, deadline_s: float | None = None,
-               max_cost_usd: float | None = None) -> dict:
+               max_cost_usd: float | None = None, works: bool = True) -> dict:
     """Play a whole battle and return its manifest."""
     commanders = make_commanders(specs, deadline_s)
     run_dir = create_battle(runs_root, run_id, seed, specs, commanders, rounds, round_s, deadline_s,
-                            max_cost_usd)
+                            max_cost_usd, works)
     return play_battle(run_dir, commanders, on_round)

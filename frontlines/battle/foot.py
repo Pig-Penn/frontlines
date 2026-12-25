@@ -31,7 +31,7 @@ from __future__ import annotations
 from math import sqrt
 
 from ..model import rng_for
-from . import physics, rockets, route, stalk
+from . import physics, rockets, route, stalk, works
 from .maths import PI, TAU, atan2, axes, cos, length2, sin, sin_cos, wrap
 from .model import ABANDONED, FIGHTING, POSES, Machine, Man, Squad, World
 from .sight import clear_line, wood_between
@@ -134,28 +134,52 @@ def pace(squad: Squad) -> list[float]:
 
 def eye(world: World, squad: Squad) -> list[float]:
     """Where the squad looks from: its leader's eyes."""
-    man = squad.up()[0]
-    return [man.x, man.y, world.arena.height(man.x, man.y) + world.catalog["squads"]["sight"]["eyes"][man.pose]]
+    return eyes_of(world, squad.up()[0])
+
+
+def eyes_of(world: World, man: Man, pose: str | None = None) -> list[float]:
+    """Where a man has his eyes, or would have them in another pose."""
+    pose = pose or man.pose
+    up = works.height(world, man.x, man.y, pose, works.EYES) if world.works else None
+    return [man.x, man.y, world.arena.height(man.x, man.y)
+            + (world.catalog["squads"]["sight"]["eyes"][pose] if up is None else up)]
+
+
+def body_of(world: World, man: Man) -> list[float]:
+    """The middle of what there is to see and to hit of a man."""
+    up = works.height(world, man.x, man.y, man.pose, works.BODY) if world.works else None
+    body = world.catalog["squads"]["sight"]["body"]
+    return [man.x, man.y, world.arena.height(man.x, man.y) + (body.get(man.pose, body["lie"]) if up is None else up)]
+
+
+def firing(world: World, man: Man) -> str:
+    """The pose in which a man fires a heavy weapon where he is."""
+    return "stand" if world.works and works.hidden(world, man) else "kneel"
 
 
 def points(world: World, squad: Squad) -> list[list[float]]:
     """What there is to see of it: up to three of its men, the first, the last and one
     between them; of one with nobody up, where they lie."""
-    men, body = squad.up() or squad.men, world.catalog["squads"]["sight"]["body"]
+    men = squad.up() or squad.men
     if len(men) > 3:
         men = [men[0], men[len(men) // 2], men[-1]]
-    return [[man.x, man.y, world.arena.height(man.x, man.y) + body.get(man.pose, body["lie"])] for man in men]
+    return [body_of(world, man) for man in men]
 
 
 def shown(world: World, squad: Squad) -> float:
     """From how many metres a sharp eye makes this squad out. It counts as on its feet
     when a third of its men are, and as in a wood when half of them are."""
     rule, own = world.catalog["sight"], world.catalog["squads"]["sight"]
-    men, upright, hidden = squad.up(), 0, 0
+    men, upright, hidden, dug = squad.up(), 0, 0, 0
     for man in men:
+        if world.works and works.hidden(world, man):
+            dug += 1
+            continue
         upright += man.pose in ("stand", "run")
         hidden += world.arena.in_wood(man.x, man.y)
     far = rule["base"] * own["size"]
+    if 2 * dug >= max(1, len(men)):
+        far *= world.catalog["works"]["use"]["shows"]
     if 3 * upright >= max(1, len(men)):
         far *= own["upright"]
     if world.t - squad.fired_at < rule["fired_s"]:
@@ -219,6 +243,10 @@ def cover(world: World, x: float, y: float, threat) -> float:
     z = arena.height(x, y) + 0.3
     rise, deep = (threat[2] - z) / far, min(far, rule["deep"])
     best = rule["trees"] * wood_between(arena, (x, y), (x + dx * deep, y + dy * deep)) / rule["deep"]
+    if world.works:
+        best = max(best, works.cover(world, x, y, threat))
+        if works.inside(world, x, y) is not None:           # nothing nearer than what he is in
+            return best
     for out in (4.0, 8.0, 14.0, 22.0, 32.0):
         if out < far and arena.height(x + dx * out, y + dy * out) > z + rise * out:
             best = max(best, rule["ground"])
@@ -247,6 +275,8 @@ def _solid(world: World, x: float, y: float, reach: float = 60.0) -> list[tuple]
     for centre, frame, half, _ in physics._field(world).houses:
         if abs(centre[0] - x) < reach + 12 and abs(centre[1] - y) < reach + 12:
             out.append((centre[0], centre[1], frame[0][0], frame[0][1], half[0], half[1]))
+    if world.works:
+        out += works.walls(world, x, y, reach)
     for m in world.machines.values():
         if abs(m.pos[0] - x) < reach and abs(m.pos[1] - y) < reach and not _moves(m):
             out.append(_footprint(world, m))
@@ -419,7 +449,7 @@ class _Leader:
         """The fire does not stop: all of them crawl to where it does not reach, if there is
         such a place near enough and most have no good cover where they are."""
         squad, men = self.squad, self.squad.up()
-        if squad.hit_from is None or 2 * len([man for man in men if man.mind.get("snug")]) > len(men):
+        if squad.hit_from is None or 2 * len([man for man in men if man.mind.get("snug")]) > len(men) or self.dug_in():
             return
         threat = self.towards(squad.hit_from)
         x, y = self.hideaway(*self.mid, [threat])
@@ -434,6 +464,8 @@ class _Leader:
     def duck(self) -> None:
         """Pinned: every man stays where he is, or crawls to better cover a few metres
         away, and keeps to that place."""
+        if self.dug_in():
+            return
         threat, taken = self.threat(), []
         for man in self.squad.up():
             now = cover(self.world, man.x, man.y, threat)
@@ -488,7 +520,7 @@ class _Leader:
     def line_up(self) -> None:
         """Gunners who have no line to a target within reach go a few metres to where they have."""
         note = self.mind.get("tank")
-        if note is None or "go" in self.mind or note["odds"] < self.gun["fair"]:
+        if note is None or "go" in self.mind or note["odds"] < self.gun["fair"] or self.dug_in():
             return
         threat = self.aim_at(note["at"])
         for man in self.squad.up():
@@ -557,6 +589,8 @@ class _Leader:
         """Where the order sends the squad; None to stay."""
         order = self.squad.order
         action = order["action"]
+        if self.world.works and "to" in order and action != "hold" and works.named(self.world, *order["to"]) is not None:
+            return self.apart(*works.way_in(self.world, works.named(self.world, *order["to"]), *order["to"]))
         if action == "cover":
             return self.hideaway(*order.get("to", self.mid), self.eyes()[:3])
         if "to" in order and action != "hold":
@@ -603,8 +637,21 @@ class _Leader:
         """The best middle for a squad that wants cover near (x, y), at most ``far``
         metres away: the edge of a wood towards the threat, or a house; with rockets, one
         from where they reach the ground on which tanks come."""
+        own = self.shelter(x, y, self.threat())
+        if own is not None:
+            return own
         far = self.rule["post"]["near"] if far is None else far
         return self.covered(x, y, far) if self.gun is None else self.overlook(x, y, far)
+
+    def shelter(self, x: float, y: float, threat) -> tuple[float, float] | None:
+        """The middle of a free field work near (x, y). Men with rockets choose their ground by what they
+        reach from it, so they only take one that is there anyway, and so does who is to stay where he is."""
+        if not self.world.works:
+            return None
+        use, stays = self.world.catalog["works"]["use"], self.squad.order["action"] == "hold"
+        own = works.shelter(self.world, self.squad, x, y,
+                            use["beside" if stays or (self.gun is not None and "he" in self.gun) else "near"], threat)
+        return None if own is None else works.way_in(self.world, own["id"], own["x"], own["y"])
 
     def covered(self, x: float, y: float, far: float) -> tuple[float, float]:
         threat, wood = self.threat(), self.wood_at(x, y)
@@ -880,6 +927,8 @@ class _Leader:
         """Take up places around (x, y): each man where he is best covered from the threat
         and sees it, or, to ``hide``, where it cannot see him."""
         rule, world, men, threat = self.rule["post"], self.world, self.squad.up(), self.threat()
+        if world.works and self.dig_in(x, y, threat):
+            return
         solid = _solid(world, x, y, 40.0)
         found, turn = [], self.rng.uniform(0, TAU)
         marks = None if self.gun is None or hide else self.ground(x, y, threat)
@@ -892,6 +941,8 @@ class _Leader:
         for px, py, bonus in spots:
             if not self.inside(px, py, EDGE) or any(_inside(box, 0.9, px, py) for box in solid) \
                     or any(length2(px - a, py - b) < 3.5 for a, b in self.others):
+                continue
+            if world.works and works.slows(world, px, py) < 1:
                 continue
             safe = cover(world, px, py, threat)
             if marks is None:
@@ -922,11 +973,48 @@ class _Leader:
         self.pair_up(threat)
         self.mind["post"] = {"x": x, "y": y, "to": threat, "hide": hide, "t": self.t}
 
+    def dug_in(self) -> bool:
+        """Whether the squad has taken up a field work."""
+        return "work" in self.mind.get("post", {})
+
+    def dig_in(self, x: float, y: float, threat) -> bool:
+        """Take up the field work at (x, y), if there is a free one that is of use there: who is
+        hunting has to see from it whom he hunts."""
+        world, men = self.world, self.squad.up()
+        work = works.shelter(world, self.squad, x, y, world.catalog["works"]["use"]["beside"], threat)
+        if work is None:
+            return False
+        spots = works.places(world, work, len(men), threat)
+        if "hunt" in self.mind and not clear_line(world, eyes_of(world, Man(*spots[0], "rifle"), "stand"), threat):
+            return False
+        # whoever has the better weapon goes where one fires from, his mate beside him
+        order = sorted(range(len(men)), key=lambda i: (men[i].team or (0 if men[i].gun != "rifle" else 100), i))
+        if work["kind"] != "bunker":                        # nobody crosses the others: each to the nearest end
+            head = [spots[0][0] - spots[-1][0], spots[0][1] - spots[-1][1]]
+            order = sorted(range(len(men)), key=lambda i: (-self.along(men, men[i], head), men[i].team or 0, i))
+        for i, spot in zip(order, spots):
+            men[i].mind.update(to=list(spot), snug=True)
+            men[i].mind.pop("mark", None)
+        self.mind["post"] = {"x": work["x"], "y": work["y"], "to": threat, "hide": False, "t": self.t, "work": work["id"],
+                             "men": len(men)}
+        return True
+
+    def along(self, men: list[Man], man: Man, way: list) -> float:
+        """How far a man is this way; the two of a team are taken as one."""
+        pair = [other for other in men if other is man or (man.team and other.team == man.team)]
+        far = 0.0
+        for other in pair:
+            far += (other.x * way[0] + other.y * way[1]) / len(pair)
+        return far
+
     def keep_watch(self) -> None:
         """Stay, and turn to a threat that has gone somewhere else, but not at every hop."""
         note, rule = self.mind.get("post"), self.rule["post"]
         if note is None:
             self.post(*self.mid)
+            return
+        if "work" in note and note["men"] != len(self.squad.up()):      # close up
+            self.post(note["x"], note["y"])
             return
         if self.t - note["t"] < rule["every_s"]:
             return
@@ -1003,7 +1091,9 @@ class _Leader:
                        for man in self.squad.up() if rockets.works(self.world, man))
         men = self.squad.up()
         for man in (men[0], men[len(men) // 2], men[-1]):
-            free += clear_line(self.world, [man.x, man.y, self.arena.height(man.x, man.y) + 0.8], target, (uid,))
+            at = eyes_of(self.world, man, "stand") if self.world.works and works.hidden(self.world, man) \
+                else [man.x, man.y, self.arena.height(man.x, man.y) + 0.8]
+            free += clear_line(self.world, at, target, (uid,))
         return free >= 2
 
     def stalks(self, uid: str) -> bool:
@@ -1060,6 +1150,8 @@ class _Leader:
             if best is not None and cost >= best[0]:
                 break
             at = [x, y, arena.height(x, y) + 0.8]
+            if world.works:                                 # round to where they have no cover
+                cost += 150 * works.cover(world, target[0], target[1], at)
             cost += 40 * max(0.0, 1 - 2 * cover(world, x, y, target))
             if not clear_line(world, at, target, (uid,)):
                 cost += 400
@@ -1081,7 +1173,10 @@ class _Leader:
 
     def hideaway(self, x: float, y: float, eyes: list) -> tuple[float, float]:
         """The nearest spot to (x, y) that none of these eyes sees and that is no nearer to
-        the first of them, else straight away from that one."""
+        the first of them, else straight away from that one. A field work is as good."""
+        own = self.shelter(x, y, eyes[0])
+        if own is not None:
+            return own
         rule, ground = self.rule["away"], route.grid(self.world, men=True)
         dx, dy = x - eyes[0][0], y - eyes[0][1]
         far = max(length2(dx, dy), 0.1)
@@ -1106,13 +1201,17 @@ class _Leader:
         if squad.hit_from is None or self.t - squad.hit_at > rule["hit_s"] or "aim" in mind or "away" in mind \
                 or squad.order["action"] in ("retreat", "cover", "scout") or squad.hit_at <= mind.get("fled", NEVER) \
                 or self.t - mind.get("fled", NEVER) < rule["again_s"] \
-                or squad.stress < self.rule["nerves"]["free"] / 2:
+                or squad.stress < self.rule["nerves"]["free"] * (1.5 if self.dug_in() else 0.5):
             return False
         for _, far, uid in self.foes():
             if far < 300 and soft(self.world, uid) and sees(self.world, squad, uid):
                 return False
         if self.gun is not None and stalk.goes_on(self):
             return False
+        if self.dug_in():                                   # nowhere better than here, as long as it helps
+            own = works.shelter(self.world, squad, mind["post"]["x"], mind["post"]["y"], 1.0, self.towards(squad.hit_from))
+            if own is not None and own["id"] == mind["post"]["work"]:
+                return False
         rest, note = "done" in mind, mind.get("hunt")
         if note is not None and self.gun is not None and self.stalks(note["at"]):       # not that way again
             spot = mind["go"]["goal"] if "go" in mind else self.mid
@@ -1196,7 +1295,7 @@ class _Leader:
     def step(self, i: int, man: Man) -> None:
         """Three times a second a man looks where to go next, and how."""
         squad, go, rule = self.squad, self.mind.get("go"), self.rule["move"]
-        flee = self.dodge(man.x, man.y) if self.moving else None
+        flee = self.dodge(man.x, man.y) if self.moving and not (self.world.works and works.hidden(self.world, man)) else None
         if flee is not None:
             self.run(man, *flee, rule["run"] * (rule["hurt"] if man.state == "hurt" else 1.0), flees=True)
             return
@@ -1204,7 +1303,7 @@ class _Leader:
             self.to_place(man)
             return
         if self.shoots:
-            self.rest(man, "kneel" if rockets.works(self.world, man) else "lie")
+            self.rest(man, firing(self.world, man) if rockets.works(self.world, man) else "lie")
             return
         gunner = self.gunner(man)
         if gunner is not None:
@@ -1252,12 +1351,12 @@ class _Leader:
     def to_place(self, man: Man) -> None:
         """To his own place, and down there. Pinned men crawl."""
         rule, pinned = self.rule["move"], self.squad.pinned
-        works = self.gun is not None and rockets.works(self.world, man)
-        if self.shoots and works and man.mind.get("line"):  # he can do it from here
-            self.rest(man, "kneel")
+        armed = self.gun is not None and rockets.works(self.world, man)
+        if self.shoots and armed and man.mind.get("line"):  # he can do it from here
+            self.rest(man, firing(self.world, man))
             return
         fallen, near = self.gunner(man) if man.team else None, self.rule["team"]["near"] - 1 if man.team else 0.0
-        if fallen is not None and fallen.state == "down" and (
+        if fallen is not None and fallen.state == "down" and not self.dug_in() and (
                 "to" not in man.mind or length2(man.mind["to"][0] - fallen.x, man.mind["to"][1] - fallen.y) > near):
             to, snug = self.beside(man, fallen.x, fallen.y, self.threat())
             man.mind.update(to=to, snug=snug)
@@ -1270,6 +1369,8 @@ class _Leader:
             mark = man.mind.get("mark")
             if mark is None or length2(man.x - mark[0], man.y - mark[1]) > (0.5 if pinned else 1.5):
                 man.mind["mark"] = [man.x, man.y, self.t]
+            elif self.world.works and works.on_his_way(self.world, man, spot):      # through wire, or in at a door
+                man.mind["mark"] = [man.x, man.y, self.t]
             elif self.t - mark[2] > 3:                      # he does not get there: here, then
                 man.mind["to"] = [man.x, man.y]
                 man.mind.pop("mark")
@@ -1278,11 +1379,14 @@ class _Leader:
             speed = rule["crawl"] if pinned else self.speed(man.x, man.y) * man.mind["pace"]
             self.run(man, spot[0], spot[1], speed * (rule["hurt"] if man.state == "hurt" else 1.0), pinned)
             return
+        if self.world.works and works.hidden(self.world, man):
+            self.rest(man, "kneel" if pinned else "stand")
+            return
         for box in self.solid:                              # something has come to stand on him
             if _inside(box, 0.3, man.x, man.y):
                 man.mind["to"] = list(_out(box, 1.0, man.x, man.y))
         calm = man.mind.get("snug") and self.squad.stress < self.rule["nerves"]["free"] / 2
-        self.rest(man, "kneel" if calm and not (self.shoots and not works) else "lie")
+        self.rest(man, "kneel" if calm and not (self.shoots and not armed) else "lie")
 
     def rest(self, man: Man, pose: str) -> None:
         man.vx = man.vy = 0.0
@@ -1293,8 +1397,16 @@ class _Leader:
         """Set his course to a point, round what is in the way and not into his mates."""
         x, y = man.x, man.y
         ax, ay = min(max(ax, EDGE), self.arena.size - EDGE), min(max(ay, EDGE), self.arena.size - EDGE)
-        if self.solid:
-            ax, ay = self.way_round(x, y, ax, ay)
+        solid, through = self.solid, False
+        if self.world.works:
+            end = ax, ay
+            speed *= works.slows(self.world, x, y)
+            ax, ay, own = works.through_door(self.world, x, y, ax, ay)
+            if own is not None:                             # through its door, or about inside
+                solid = [box for box in solid if box != own.box()]
+            through = own is not None or ((ax, ay) != end and length2(ax - x, ay - y) < 6)
+        if solid:
+            ax, ay = self.way_round(x, y, ax, ay, solid)
         dx, dy = ax - x, ay - y
         far = length2(dx, dy)
         if far < 0.02:
@@ -1306,6 +1418,8 @@ class _Leader:
             return
         ux, uy = dx / far, dy / far
         near, push = 0.75 * self.rule["move"]["apart"], 0.0
+        if through:                                         # one after the other, close up
+            near = 0.0
         for a, b in [(o.x, o.y) for o in self.squad.men if o is not man and o.state != "down"
                      and (not man.team or o.team != man.team)] + self.others:
             ex, ey = x - a, y - b
@@ -1324,18 +1438,18 @@ class _Leader:
             return
         man.vx, man.vy = ux * speed, uy * speed
 
-    def way_round(self, x: float, y: float, ax: float, ay: float) -> tuple[float, float]:
+    def way_round(self, x: float, y: float, ax: float, ay: float, solid: list) -> tuple[float, float]:
         """Where to go first from (x, y) to get to (ax, ay) without going through a wall."""
-        for box in self.solid:
+        for box in solid:
             if _inside(box, 0.75, x, y):
                 return _out(box, 1.1, x, y)
             if _inside(box, 0.75, ax, ay):
                 ax, ay = _out(box, 1.0, ax, ay)
         for _ in range(2):
-            on = [box for box in self.solid if _crosses(box, 0.75, x, y, ax, ay)]
+            on = [box for box in solid if _crosses(box, 0.75, x, y, ax, ay)]
             if not on:
                 break
-            ax, ay = _round(min(on, key=lambda box: length2(box[0] - x, box[1] - y)), self.solid, x, y, ax, ay)
+            ax, ay = _round(min(on, key=lambda box: length2(box[0] - x, box[1] - y)), solid, x, y, ax, ay)
         return ax, ay
 
     # -- machines
@@ -1367,6 +1481,14 @@ class _Leader:
                     continue
                 box = box or _footprint(self.world, m)
                 if not _inside(box, 0.0, man.x, man.y):
+                    continue
+                if self.world.works and works.hidden(self.world, man):          # over his head
+                    if self.rng.random() < self.world.catalog["works"]["trench"]["crush"]:
+                        self.events += wound(self.world, squad, i, self.rng.random() < rule["down"], m.id)
+                        strain(self.world, squad, rule["stress"], (m.pos[0] - man.x, m.pos[1] - man.y, 0.0), m.id)
+                        self.events += settle(self.world, squad, m.id)
+                        if squad.status != FIGHTING:
+                            return
                     continue
                 if length2(m.vel[0], m.vel[1]) > rule["speed"]:
                     self.events += wound(self.world, squad, i, self.rng.random() < rule["down"], m.id)

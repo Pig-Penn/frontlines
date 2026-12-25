@@ -21,7 +21,7 @@ is in the table `works` of `frontlines/data/battle.json`. The rules are in `fron
   below half its strength is cracked.
 - **Events**: `{"type": "work", "t", "work", "part" (from 0), "state": "cracked" | "broken", "by" (unit or null), "how": "shell" | "tracks", "pos"}`.
   An `impact` may have `"what": "work"`, with `work` and `part`. A commander is not told of `work` events yet.
-- **`run.json`**: `settings.works` is `true` in a battle with works, and absent in one without.
+- **`run.json`**: `settings.works` is `true` if the switch was on, and absent if not.
 - **Switch**: `battle --no-works`; `runner.create_battle(..., works=True)`. On by default.
 
 ## 13.2 Where they lie
@@ -42,14 +42,14 @@ is in the table `works` of `frontlines/data/battle.json`. The rules are in `fron
 |---|---|---|---|---|---|
 | `wall` | Stops both unless one end is within `near` of it, who looks over it. `cover` for whoever is behind it, also for the crew of a gun | Bursting ones burst on it, solid ones go through | Flatten a part | Stopped | Climb it at `men` of their speed |
 | `trench` | A man in it has his eyes 0.5 m above the ground; pinned he is below it, and seen only from `close` by: a trench has bends. `cover`; `along` if fired at within `along_from` degrees of its line; `above` from steeper than `steep` | Fly over it | Cross at `pace`, with `drag` | `drag`; the route goes round | Walk in and out |
-| `bunker` | A wall, but for its slit (`arc` to either side) and its door (`door` to either side of straight behind). `cover` through the slit, `cracked` when it is, `back` through the door | Stops all | Stopped | Stopped | In and out by the door. Only the front row can fire |
+| `bunker` | A wall, but for its slit (`arc` to either side) and its door (`door` to either side of straight behind). `cover` through the slit, `cracked` when it is, `back` through the door | Stops all | Stopped | Stopped | In and out by the door. Of rifles and machine guns only the front row can fire |
 | `wire` | Nothing | Nothing | Flatten a part, with `drag` | `drag`; the route goes round | `men` of their speed; the route avoids it |
 | `hedgehogs`, `teeth` | A little `cover` | Teeth stop them, hedgehogs do not | Stopped | Stopped | Pass |
 
 - `cover` here is a share of the bullets that is stopped, put into `foot.cover`; the best of all covers counts, and in a trench or bunker nothing else but trees.
 - **Nerves**: men in a work feel the share `calm` of the fright of bullets, and of shells that do not burst in there with them.
 - **Bursts**: a shell that comes down in a trench or within `lip` of it bursts inside, and so does, at `slit_odds`, one that meets the slit of a bunker. Whoever is in there gets `within` of the
-  splinters; others in the trench or bunker get the share `splinters`. Behind sandbags their `cover` holds splinters off too.
+  splinters, nobody outside a bunker gets any; others in the trench or bunker get the share `splinters`. Behind sandbags their `cover` holds splinters off too.
 - **Vehicles** drive into `bunker`, `teeth` and `hedgehogs` as into a house; the machine is stopped and may lose a track as there.
   A machine that crosses a trench may hurt men below it (`crush`, ten times a second), and does not throw them aside.
 
@@ -69,13 +69,13 @@ A work is taken by one squad of a side at a time (`Squad.mind.post.work`), and n
 
 - **A squad** that looks for cover near a place (`haven`, `hideaway`: at the end of a march, for `cover` orders, when it falls back) takes the nearest free trench, bunker or wall
   within `use.near` that protects it from its threat by three quarters or more; a bunker only if its slit looks that way. Squads with rockets take one only within `use.beside`, because
-  they choose their ground by where tanks come.
-- **An order `to`** a point in a work, or its middle, means that work.
-- In a work the squad keeps to its places: along the trench or the wall, or in the bunker the best weapons in front. It falls back only when it is
-  thoroughly shaken, and closes up after losses. When the threat has moved to where the work is no use, it leaves.
+  they choose their ground by where tanks come, and so does a squad on `hold`, which is to stay where it is.
+- **An order `to`** a point in a work, or its middle, means that work; to a bunker they march to its door and go in one after the other.
+- In a work the squad keeps to its places: along the trench or the wall, or in the bunker the best weapons in front. It does not fall back from it as long as
+  it protects from whoever fires, nor leave it because an enemy comes close, and closes up after losses. When the threat has moved to where the work is no use, it leaves.
 - **A squad that attacks** men in a work pays for the cover they have when it chooses from where, so it goes round to an open end, or to the door.
-- **Guns** that would start within `use.gun` of a free gun pit of their side start in it. A gunner who fires at men in a bunker aims at its slit from the front, else at its middle.
-- **Drivers** slow down for a trench. The route finder knows the works as they were at the beginning; it does not use gaps made later.
+- **Guns** that would start within `use.gun` of a free gun pit of their side start in it. A gunner who fires at men in a bunker aims at its slit from the front, else at its middle, and one who was sent for them does so for a minute after anybody saw them.
+- **Drivers** slow down for a trench. The route finder knows the works as they were at the beginning, not gaps made later; tracks go round a trench or sandbags if that is not much longer.
 
 ## 13.6 Viewer
 
