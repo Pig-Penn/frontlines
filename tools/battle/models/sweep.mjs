@@ -18,7 +18,7 @@ const THREE = await load('vendor', 'three.module.min.js'), { Kit } = await load(
 
 /** Which functions are drawing, without lines (`key`, which stays when a file is edited) and with them (`line`). */
 function drawer() {
-  const calls = new Error().stack.split('\n').map((row) => row.match(/^\s*at (?:(?:new |Object\.|async )?([\w$]+)(?: \[as \w+\])? \()?.*battle[/\\](\w+)\.js:(\d+)/)).filter((m) => m && !['shapes', 'vehicles', 'machines'].includes(m[2]));
+  const calls = new Error().stack.split('\n').map((row) => row.match(/^\s*at (?:(?:new |Object\.|async )?([\w$]+)(?: \[as \w+\])? \()?.*battle[/\\](\w+)\.js:(\d+)/)).filter((m) => m && !['shapes', 'vehicles', 'drawn', 'machines'].includes(m[2]));
   return { key: [...new Set(calls.filter((m) => m[1]).map((m) => `${m[2]}.${m[1]}`))].join('<') || 'body', line: calls.slice(0, 3).map((m) => `${m[2]}.js:${m[3]}`).join(' < ') };
 }
 Error.stackTraceLimit = 30;

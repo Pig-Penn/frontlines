@@ -92,12 +92,12 @@ export class Camera {
     this.target.copy(this.want); this.distance = this.wantDistance; this.yaw = this.wantYaw; this.pitch = this.wantPitch;
   }
 
-  /** `at` is where the followed machine is now, if one is followed. */
-  update(dt, at) {
+  /** `at` is where the followed machine is now, if one is followed; `jump` is how far it may go between two pictures. */
+  update(dt, at, jump = 12) {
     if (this.follow && at) {
       const next = new THREE.Vector3(at[0], at[1], at[2] + 0.8);
       // Move with the machine, so that it does not slip out of the glide.
-      if (this.last && this.last.distanceTo(next) < 12) { this.target.add(next).sub(this.last); }
+      if (this.last && this.last.distanceTo(next) < jump) { this.target.add(next).sub(this.last); }
       this.last = next.clone(); this.want.copy(next);
     } else this.last = null;
     const step = Math.min(0.1, dt) * Math.max(20, this.distance) * 0.9, k = this.keys;
