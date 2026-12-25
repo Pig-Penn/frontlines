@@ -15,7 +15,7 @@ from dataclasses import replace
 
 from . import water
 from .maths import add, axes, length2, quat_axis, quat_mul, quat_unit, sin_cos, sub, to_body, to_world, wrap
-from .model import DESTROYED, FIGHTING, Boat, Force, Machine, Spec, World, munition
+from .model import DESTROYED, FIGHTING, Boat, Force, Machine, Spec, Squad, World, munition
 
 HALF_TURN = [0.0, 0.0, 0.0, 1.0]        # about the mast
 ALOFT = 0.012                           # how far it leans out of a turn: by speed and rate of turn
@@ -97,6 +97,9 @@ def speeds(world: World, m: Machine, dt: float) -> bool:
     """New velocity and spin. False if it lies still."""
     boat, spec, rule = world.boats[m.id], world.spec(m), world.catalog["sea"]["float"]
     hull, arena = spec.hull["boat"], world.arena
+    if boat.ramp > 0 and m.status == FIGHTING:              # it lies on the beach until the ramp is up again
+        m.vel, m.spin, boat.aground = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], True
+        return False
     if boat.aft is not None and (boat.aft.turret != boat.aft.want_turret or boat.aft.gun != boat.aft.want_gun):
         from .physics import _aim
         _aim(world, boat.aft, world.specs[boat.aft.spec], dt)
@@ -139,8 +142,9 @@ def _touches(world: World, m: Machine, boat: Boat, spec: Spec) -> bool:
     if boat.sunk is not None:
         return False
     s, c = sin_cos(boat.yaw)
-    most = m.pos[2] - spec.hull["boat"]["draught"]
-    return any(world.arena.height(m.pos[0] + x * c, m.pos[1] + x * s) > most for x in (0.0, 0.42 * spec.hull["length"], -0.42 * spec.hull["length"]))
+    deep = spec.hull["boat"]["draught"]
+    return any(world.arena.height(m.pos[0] + x * c, m.pos[1] + x * s) > m.pos[2] - keel
+               for x, keel in ((0.0, deep), (0.42 * spec.hull["length"], spec.hull["boat"].get("bow", deep)), (-0.42 * spec.hull["length"], deep)))
 
 
 def advance(world: World, m: Machine, dt: float) -> None:
@@ -229,7 +233,9 @@ def second(world: World, rng) -> list[dict]:
     for boat in world.boats.values():
         m = world.machines[boat.id]
         hull, boards = world.spec(m).hull["boat"], m.status == FIGHTING
-        if boat.aground and "aground" not in m.mind:
+        if boat.cargo is not None and m.status != FIGHTING:
+            events += overboard(world, m, boat, rng)
+        if boat.aground and "aground" not in m.mind and not hold(world, m.id):       # (a landing craft is made for it)
             m.mind["aground"] = world.t
             events.append(_tell(world, m, "aground", pos=_rounded(m.pos)))
         elif not boat.aground and world.t - m.mind.get("aground", world.t) > 10:
@@ -328,8 +334,10 @@ def _struck(world: World, torpedo: dict, m: Machine, rule: dict, rng) -> list[di
     if m.status == DESTROYED:
         return blow.events
     for part in ("engine", "rudder", "pump", "ammo"):
-        if rng.random() < rule["harms"][part]:
+        if rng.random() < rule["harms"][part] and part in m.parts:          # (a landing craft has no ammunition)
             blow.harm(m, part, True)
+    if world.boats[m.id].cargo is not None:
+        into_hold(blow, m, at, True, rng)
     aft = world.boats[m.id].aft
     for gun, name in ((m, ""), (aft, "aft_")):
         for seat in gun.crew if gun is not None else ():
@@ -341,6 +349,106 @@ def _struck(world: World, torpedo: dict, m: Machine, rule: dict, rng) -> list[di
     return blow.events
 
 
+# -- those aboard (15.11) -------------------------------------------------------------------------
+
+def hold(world: World, uid: str) -> dict | None:
+    """What a boat has room for others in, if it is one that carries."""
+    return world.spec(world.machines[uid]).hull["boat"].get("hold")
+
+
+def embark(world: World, forces: dict[str, Force]) -> None:
+    """Those who start aboard go there, after ``sim.new_world`` has made them."""
+    for force in forces.values():
+        for entry in (*force.machines, *force.squads):
+            if "aboard" in entry:
+                units = world.machines if entry["id"] in world.machines else world.squads
+                world.boats[entry["aboard"]].cargo = units.pop(entry["id"])
+    stow(world)
+
+
+def stow(world: World) -> None:
+    """Those aboard are where the boat is, as far on their way out as they have come."""
+    for boat in world.boats.values():
+        cargo = boat.cargo
+        if cargo is None:
+            continue
+        m = world.machines[boat.id]
+        s, c = sin_cos(boat.yaw)
+        room = hold(world, boat.id)
+        if isinstance(cargo, Squad):
+            for i, man in enumerate(cargo.men):             # two by two, the first at the ramp
+                x, y = room["to"] - 1.0 - 1.35 * (i // 2) + boat.out, 0.62 if i % 2 == 0 else -0.62
+                man.x, man.y = m.pos[0] + x * c - y * s, m.pos[1] + x * s + y * c
+                if man.state != "down":
+                    man.pose = "run" if 0 < boat.out else "kneel"
+            continue
+        spec = world.spec(cargo)
+        x = (room["from"] + room["to"]) / 2 + boat.out
+        cargo.pos = [m.pos[0] + x * c, m.pos[1] + x * s, m.pos[2] + room["floor"] + _stands(world, spec)]
+        cargo.rot = quat_unit(quat_axis([0.0, 0.0, 1.0], boat.yaw))
+        if x > room["to"]:                                  # down the ramp
+            share = min(1.0, (x - room["to"]) / 4)
+            ground = world.arena.height(cargo.pos[0], cargo.pos[1]) + _stands(world, spec)
+            cargo.pos[2] += (ground - cargo.pos[2]) * share
+
+
+def _stands(world: World, spec: Spec) -> float:
+    """How high above the ground the origin of a machine is."""
+    return spec.half[2] + spec.hull["clearance"] - spec.hull["hull_up"]
+
+
+def release(world: World, m: Machine, boat: Boat) -> dict:
+    """Those aboard are ashore, and units like all others from now on."""
+    from .physics import rest_pose
+    cargo = boat.cargo
+    if isinstance(cargo, Squad):
+        world.squads[cargo.id] = cargo
+    else:
+        cargo.pos, cargo.rot = rest_pose(world, world.spec(cargo), cargo.pos[0], cargo.pos[1], boat.yaw)
+        world.machines[cargo.id] = cargo
+    boat.cargo = None
+    return _tell(world, m, "ashore", cargo=cargo.id, pos=_rounded([*(cargo.at() if isinstance(cargo, Squad) else cargo.pos[:2]), m.pos[2]]))
+
+
+def overboard(world: World, m: Machine, boat: Boat, rng) -> list[dict]:
+    """The boat is lost: men swim to where they can stand, if that is not too far; a car goes down with it."""
+    from . import foot
+    from .damage import _Blow
+    rule, cargo, events = world.catalog["sea"], boat.cargo, []
+    if isinstance(cargo, Squad):
+        for i, man in enumerate(cargo.men):
+            x, y = water.ashore(world.arena, man.x, man.y, rule["men_wade"])
+            far = length2(x - man.x, y - man.y)
+            if man.state != "down" and rng.random() < far / rule["landing"]["swims"]:
+                events += foot.wound(world, cargo, i, True, m.hit_by)
+            elif man.state != "down":
+                man.x, man.y, man.pose = x, y, "lie"
+        events.append(release(world, m, boat))
+        return events + foot.settle(world, cargo, m.hit_by)
+    events.append(release(world, m, boat))
+    if water.depth(world.arena, cargo.pos[0], cargo.pos[1]) > rule["wade"]:
+        blow = _Blow(world, rng, m.hit_by)
+        blow.leave(cargo, DESTROYED, "sunk")
+        events += blow.events
+    return events
+
+
+def into_hold(blow, m: Machine, at: list, bursts: bool, rng) -> None:
+    """A shell went through the hull of a boat with others aboard."""
+    from . import foot
+    world, boat = blow.world, blow.world.boats[m.id]
+    cargo, room, rule = boat.cargo, hold(blow.world, m.id), blow.catalog["sea"]["landing"]
+    if cargo is None or not room["from"] - 1 < to_body(axes(m.rot), sub(at, m.pos))[0]:
+        return
+    if isinstance(cargo, Squad):
+        for i in range(len(cargo.men)):
+            if rng.random() < rule["he" if bursts else "ap"]:
+                blow.events += foot.wound(world, cargo, i, rng.random() < 0.6, blow.by)
+        blow.events += foot.settle(world, cargo, blow.by)
+    elif rng.random() < rule["car"]:
+        blow.harm(cargo, "engine", True)
+
+
 # -- for the files, and the end of a battle --------------------------------------------------------
 
 def pose(world: World) -> list[float]:
@@ -348,7 +456,7 @@ def pose(world: World) -> list[float]:
     out: list[float] = []
     for boat in world.boats.values():
         m, aft = world.machines[boat.id], boat.aft
-        out += (round(aft.turret, 3) if aft is not None else 0.0, round(aft.gun, 3) if aft is not None else 0.0,
+        out += (round(aft.turret, 3) if aft is not None else round(boat.ramp, 2), round(aft.gun, 3) if aft is not None else 0.0,
                 round(m.steer, 2), round(m.drive if m.status == FIGHTING else 0.0, 2), round(share(world, boat.id), 3))
     return out
 

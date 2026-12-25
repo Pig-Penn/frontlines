@@ -50,7 +50,7 @@ function orderWords(order, places) {
   if (!order) return 'Hold (no order yet)';
   const place = order.place || (Array.isArray(order.to) ? whereabouts(order.to, places) : '');
   const what = order.target || place;
-  const words = { attack: `Attack ${order.target || 'towards ' + (place || 'the enemy')}`, move: `Move to ${place}`, hold: 'Hold', cover: `Take cover${what ? ' near ' + what : ''}`, strike: `Strike ${order.target || 'at ' + (place || 'the enemy')}`, patrol: `Patrol over ${place || 'the field'}`, retreat: `Fall back${what ? ' to ' + what : ''}`, scout: `Scout ${place || 'ahead'}` };
+  const words = { attack: `Attack ${order.target || 'towards ' + (place || 'the enemy')}`, move: `Move to ${place}`, hold: 'Hold', cover: `Take cover${what ? ' near ' + what : ''}`, strike: `Strike ${order.target || 'at ' + (place || 'the enemy')}`, patrol: `Patrol over ${place || 'the field'}`, retreat: `Fall back${what ? ' to ' + what : ''}`, scout: `Scout ${place || 'ahead'}`, land: `Land at ${place || 'the beach'}` };
   const extra = [order.fire === 'return' ? 'fire only when shot at' : order.fire === 'hold' ? 'hold fire' : '', order.speed === 'careful' ? 'careful' : ''];
   return [words[order.action] || String(order.action), ...extra].filter(Boolean).join(', ');
 }
@@ -106,7 +106,7 @@ export function story(replay, t, count, view = 'both') {
     } else if (e.type === 'sea' && u) {
       const who = by && name(by.id, e.t);
       if (one && u.side !== view && !sees(u.id, e.t)) continue;
-      const text = { torpedo: `${u.id} fires a torpedo`, struck: `A torpedo${who ? ` of ${who}` : ''} strikes ${u.id}`, aground: `${u.id} runs aground`, sinks: `${u.id} goes down` }[e.what];
+      const text = { torpedo: `${u.id} fires a torpedo`, struck: `A torpedo${who ? ` of ${who}` : ''} strikes ${u.id}`, aground: `${u.id} runs aground`, sinks: `${u.id} goes down`, ashore: `${e.cargo} comes ashore from ${u.id}` }[e.what];
       if (text) out.push({ t: e.t, unit: u.id, side: e.what === 'struck' && who ? by.side : u.side, text });
     } else if (e.type === 'status' && u && u.squad) {
       if (one && u.side !== view && replay.sight(view, u.id, t).state !== 'wreck') continue;
@@ -480,7 +480,7 @@ export class UnitPanel {
   _floats(u, pose, t) {
     const { replay } = this, holes = replay.holesOpen(u.id, t), full = Number(u.boat.floods) || 0, tonnes = Math.round(pose.water * full), torpedoes = Number(u.boat.torpedoes) || 0;
     put(this.floats, u.sunk !== null && t >= u.sunk ? 'It has sunk' : [tonnes || holes ? `${tonnes} t of water in it, ${full} t sink it` : 'Dry inside',
-      holes ? `${plural(holes, 'hole')} open` : '', torpedoes ? `${plural(replay.torpedoesLeft(u.id, t), 'torpedo', 'torpedoes')} left` : ''].filter(Boolean).join(', '));
+      replay.aboard(u.id, t) ? `${replay.aboard(u.id, t)} is aboard` : '', holes ? `${plural(holes, 'hole')} open` : '', torpedoes ? `${plural(replay.torpedoesLeft(u.id, t), 'torpedo', 'torpedoes')} left` : ''].filter(Boolean).join(', '));
     if (this.after) this.after.setAttribute('transform', `translate(0 ${-u.boat.mounts[1].x}) rotate(${(180 - pose.aft * 180 / Math.PI).toFixed(1)})`);
   }
 
@@ -498,7 +498,7 @@ export class UnitPanel {
       h('p', { class: 'u-line dim' }, this.speed, ' · ', this.tally), ...(u.boat ? [this.floats] : []),
       h('div', { class: 'u-cut' }, this._cut(u, c, hits),
         h('div', { class: 'u-parts' }, h('h3', null, 'Crew'), h('ul', null, seats.map((seat) => chip(seat, c.crew[seat]))),
-          h('h3', null, 'Parts'), h('ul', null, Object.keys(c.parts).sort().map((p) => chip(p, c.parts[p]))))),
+          h('h3', null, 'Parts'), h('ul', null, Object.keys(c.parts).filter((p) => !(u.boat && u.boat.hold) || !['barrel', 'breech'].includes(p)).sort().map((p) => chip(p, c.parts[p]))))),
       h('button', { type: 'button', class: 'u-follow', 'aria-pressed': String(following), onclick: act.follow }, following ? 'Stop following' : 'Follow with the camera (F)'),
       h('details', { open: true }, h('summary', null, hits.length ? `Hits taken (${hits.length})` : 'No hits taken yet'),
         h('ol', { class: 'u-hits', reversed: true }, hits.map((e, i) => this._hit(e, i + 1, view)).reverse())),
@@ -525,7 +525,7 @@ export class UnitPanel {
       if (CREW.includes(p)) return s('g', { class: `cp crew ${state}` }, title, s('circle', { cx: -b[1] * half[1], cy: -b[0] * half[0], r: 0.27 }), s('text', { x: -b[1] * half[1], y: -b[0] * half[0] + 0.11 }, p[0].toUpperCase()));
       return box(b[0] * half[0], b[1] * half[1], b[3] * half[0] * 2, b[4] * half[1] * 2, { class: `cp ${p} ${state}` , rx: 0.05 });
     });
-    this.turret = s('g', { class: c.turretOff ? 'gone' : '' },
+    this.turret = hull.boat && hull.boat.hold ? null : s('g', { class: c.turretOff ? 'gone' : '' },
       box(turret.length / 2 + spec.gun.length / 2, 0, spec.gun.length, Math.max(0.12, spec.gun.calibre / 1000 * 1.8), { class: `cp barrel ${c.parts.barrel}` }),
       hull.fixed ? box(turret.length / 2, 0, 0.1, turret.width, { class: 'shell' }) : box(0, 0, turret.length, turret.width, { class: 'shell', rx: 0.3 }),
       inside(turret.inside, [turret.length / 2, turret.width / 2], true), inside(turret.inside, [turret.length / 2, turret.width / 2], false));
@@ -555,13 +555,13 @@ export class UnitPanel {
   }
 
   _design(u) {
-    const { spec } = u, a = spec.armour, deg = (r) => `${Math.round(r * 180 / Math.PI)}°`, row = (k, v) => [h('dt', null, k), h('dd', null, v)];
+    const { spec } = u, { hull } = spec, a = spec.armour, deg = (r) => `${Math.round(r * 180 / Math.PI)}°`, row = (k, v) => [h('dt', null, k), h('dd', null, v)];
     const plates = (box) => ['front', 'side', 'rear'].map((f) => h('td', null, `${a[box][f]}`, h('small', null, ` ${deg(spec[box].slope[f])}`)));
     return h('div', null, h('dl', null, row('Hull', spec.hull.name), spec.engine ? row('Engine', spec.engine.name) : null, spec.tracks ? row(spec.tracks.tyre ? 'Tyres' : 'Tracks', spec.tracks.name) : null,
-      row('Turret', spec.turret.name), row('Gun', spec.gun.name), spec.aft ? row('Second gun', spec.aft.gun.name) : null, u.boat && u.boat.torpedoes ? row('Torpedoes', String(u.boat.torpedoes)) : null, row('Goes through', `${spec.gun.pen} mm close by`), row('Reload', `${spec.gun.reload} s`),
+      ...(hull.boat && hull.boat.hold ? [row('Guns', 'none')] : [row('Turret', spec.turret.name), row('Gun', spec.gun.name)]), spec.aft ? row('Second gun', spec.aft.gun.name) : null, u.boat && u.boat.torpedoes ? row('Torpedoes', String(u.boat.torpedoes)) : null, ...(hull.boat && hull.boat.hold ? [] : [row('Goes through', `${spec.gun.pen} mm close by`), row('Reload', `${spec.gun.reload} s`)]),
       row('Weight', `${num(spec.mass / 1000, 1)} t`), spec.engine ? row('Power', `${num(spec.engine.power / spec.mass, 1)} kW a tonne`) : null, row('Cost', `${spec.cost}`)),
     h('table', null, h('thead', null, h('tr', null, h('th', null, 'Armour, mm'), h('th', null, 'Front'), h('th', null, 'Side'), h('th', null, 'Rear'))),
-      h('tbody', null, spec.hull.fixed ? null : h('tr', null, h('th', null, 'Hull'), plates('hull')), h('tr', null, h('th', null, spec.hull.fixed ? 'Shield' : 'Turret'), plates('turret')))));
+      h('tbody', null, spec.hull.fixed ? null : h('tr', null, h('th', null, 'Hull'), plates('hull')), hull.boat && hull.boat.hold ? null : h('tr', null, h('th', null, spec.hull.fixed ? 'Shield' : 'Turret'), plates('turret')))));
   }
 }
 

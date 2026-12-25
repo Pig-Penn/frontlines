@@ -193,10 +193,10 @@ def shown(world: World, squad: Squad) -> float:
     return far * rule["in_wood"] if 2 * hidden >= max(1, len(men)) else far
 
 
-def poses(world: World) -> list[float]:
-    """One frame of all men: x, y and what each is doing."""
+def poses(world: World, squads: list[Squad] | None = None) -> list[float]:
+    """One frame of all men, or of those of ``squads``: x, y and what each is doing."""
     out: list[float] = []
-    for squad in world.squads.values():
+    for squad in world.squads.values() if squads is None else squads:
         for man in squad.men:
             out += [round(man.x, 1), round(man.y, 1), POSES.index(man.pose)]
     return out
@@ -280,7 +280,7 @@ def _solid(world: World, x: float, y: float, reach: float = 60.0) -> list[tuple]
     if world.works:
         out += works.walls(world, x, y, reach)
     for m in world.machines.values():
-        if abs(m.pos[0] - x) < reach and abs(m.pos[1] - y) < reach and not _moves(m):
+        if abs(m.pos[0] - x) < reach and abs(m.pos[1] - y) < reach and not _moves(m) and not (m.id in world.boats and world.boats[m.id].ramp > 0):
             out.append(_footprint(world, m))
     return out
 

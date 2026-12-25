@@ -11,7 +11,7 @@ import pickle
 from ..model import rng_for
 from . import air, crew, damage, foot, physics, pilots, rockets, sea, sight, smallarms, works
 from .maths import length2
-from .model import DT, FIGHTING, SIDES, TICKS_PER_S, Bump, Force, Machine, RoundResult, View, World
+from .model import DT, FIGHTING, SIDES, TICKS_PER_S, Bump, Force, Machine, RoundResult, Squad, View, World
 
 FRAME_TICKS = 6
 MEN_TICKS = 12
@@ -48,6 +48,8 @@ def new_world(catalog: dict, arena, forces: dict[str, Force], seed: int) -> Worl
         for entry in forces[side].squads:
             world.squads[entry["id"]] = foot.place(world, entry["id"], side, f"{side}:{entry['design']}",
                                                    entry["x"], entry["y"], entry["heading"])
+    if world.boats:
+        sea.embark(world, forces)
     air.start(world, forces)
     return world
 
@@ -62,27 +64,31 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
         for uid, order in orders.get(side, {}).items():
             if uid in world.planes:
                 pilots.new_order(world.planes[uid], copy.deepcopy(order))
-            elif uid in world.squads:
-                foot.new_order(world.squads[uid], copy.deepcopy(order), world)
+            elif isinstance(world.unit(uid), Squad):
+                foot.new_order(world.unit(uid), copy.deepcopy(order), world)
             else:
-                crew.new_order(world.machines[uid], copy.deepcopy(order), world)
+                crew.new_order(world.unit(uid), copy.deepcopy(order), world)
     think, harm, fires = (rng_for(world.seed, number, f"battle:{stream}")
                           for stream in ("crew", "damage", "burn"))
     events: list[dict] = []
     men = launchers = None
-    if any(rockets.heavy(world, squad) for squad in world.squads.values()):
+    # those aboard have their places in the files from the start of the round, also if they come ashore in it
+    squads = [*world.squads.values(), *(u for u in world.aboard.values() if isinstance(u, Squad))]
+    machines = [*world.machines.values(), *(u for u in world.aboard.values() if not isinstance(u, Squad))]
+    crowd = (squads,) if world.boats else ()
+    if any(rockets.heavy(world, squad) for squad in squads):
         launchers = rng_for(world.seed, number, "battle:rockets")
     flies = rng_for(world.seed, number, "battle:air") if world.planes else None
     floods = rng_for(world.seed, number, "battle:sea") if world.boats else None
     digs = rng_for(world.seed, number, "battle:works") if world.works else None
-    if world.squads:
+    if squads:
         walks, fight = (rng_for(world.seed, number, f"battle:{stream}") for stream in ("foot", "fire"))
         men = {"t0": round(world.t if world.tick == 0 else (world.tick + MEN_TICKS) / TICKS_PER_S, 3),
                "dt": MEN_TICKS / TICKS_PER_S,
-               "ids": [f"{s.id}.{i + 1}" for s in world.squads.values() for i in range(len(s.men))],
-               "poses": [foot.poses(world)] if world.tick == 0 else []}
+               "ids": [f"{s.id}.{i + 1}" for s in squads for i in range(len(s.men))],
+               "poses": [foot.poses(world, *crowd)] if world.tick == 0 else []}
     first = world.tick == 0                     # the battle's first frame shows it at rest
-    poses = [_pose(world)] if first else []
+    poses = [_pose(machines)] if first else []
     start = world.tick + (0 if first else FRAME_TICKS)
     aloft = [air.pose(world)] if world.planes and first else []
     afloat = [sea.pose(world)] if world.boats and first else []
@@ -140,28 +146,30 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
             if world.squads:
                 _strand(world)
             world.outcome = _outcome(world, number)
+        if world.boats and world.tick % min(FRAME_TICKS, MEN_TICKS) == 0:
+            sea.stow(world)
         if world.tick % FRAME_TICKS == 0:
-            poses.append(_pose(world))
+            poses.append(_pose(machines))
             if world.planes:
                 aloft.append(air.pose(world))
             if world.boats:
                 afloat.append(sea.pose(world))
         if men is not None and world.tick % MEN_TICKS == 0:
-            men["poses"].append(foot.poses(world))
+            men["poses"].append(foot.poses(world, *crowd))
         if world.outcome is not None:
             events.append({"type": "end", "t": round(world.t, 3), "outcome": copy.deepcopy(world.outcome)})
             break
     world.round = number
     frames = {"t0": round(start / TICKS_PER_S, 3), "dt": FRAME_TICKS / TICKS_PER_S,
-              "ids": list(world.machines), "poses": poses}
+              "ids": [m.id for m in machines], "poses": poses}
     planes = {**frames, "ids": list(world.planes), "poses": aloft} if world.planes else None
     boats = {**frames, "ids": list(world.boats), "poses": afloat} if world.boats else None
     return RoundResult(number, frames, events, men, planes, boats)
 
 
-def _pose(world: World) -> list[float]:
+def _pose(machines: list[Machine]) -> list[float]:
     out: list[float] = []
-    for m in world.machines.values():
+    for m in machines:
         (x, y, z), (a, b, c, d) = m.pos, m.rot
         out += (round(x, 2), round(y, 2), round(z, 2), round(a, 4), round(b, 4), round(c, 4), round(d, 4),
                 round(m.turret, 3), round(m.gun, 3))
@@ -212,6 +220,8 @@ def strength(world: World, side: str) -> int:
         total += world.spec(m).cost if m.id not in world.boats else 0
     for squad in world.squads_of(side):
         total += world.unit_spec(squad.id).cost
+    for uid, unit in world.aboard.items():
+        total += world.unit_spec(uid).cost if unit.side == side and unit.status == FIGHTING else 0
     return total
 
 
@@ -222,7 +232,10 @@ def _stronger(world: World, left: dict) -> str | None:
 
 
 def _drives(world: World) -> bool:
-    """Whether any machine on land, of either side, can still drive and has somebody in the driver's seat."""
+    """Whether any machine on land, of either side, can still drive and has somebody in the driver's seat, or a boat brings somebody there."""
+    if any(boat.cargo is not None and boat.cargo.status == FIGHTING and world.machines[uid].status == FIGHTING and damage.can_move(world.machines[uid])
+           for uid, boat in world.boats.items()):
+        return True
     return any(m.status == FIGHTING and m.id not in world.boats and damage.can_move(m) and m.crew["driver"] != "lost"
                for m in world.machines.values())
 
@@ -324,7 +337,7 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
     known = copied(world.known[side])
     for uid, entry in known.items():
         entry["hull"] = world.unit_spec(uid).hull_id
-    machines = [copied(m) for m in world.machines.values() if m.side == side]
+    machines = [copied(m) for m in (*world.machines.values(), *world.aboard.values()) if m.side == side and isinstance(m, Machine)]
     for m in machines:
         m.mind.pop("errors", None)
         m.mind.pop("sky", None)
@@ -332,7 +345,7 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
             m.mind["torpedo"].pop("wrong", None)
         if m.hit_by is not None and m.hit_by not in known and world.unit(m.hit_by).side != side:
             m.hit_by = None
-    squads = [copied(s) for s in world.squads.values() if s.side == side]
+    squads = [copied(s) for s in (*world.squads.values(), *world.aboard.values()) if s.side == side and isinstance(s, Squad)]
     for squad in squads:
         for man in squad.men:
             man.mind.pop("errors", None)
@@ -345,6 +358,7 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
             plane.hit_by = None
     boats = [copied(b) for b in world.boats.values() if world.machines[b.id].side == side]
     for boat in boats:
+        boat.cargo = boat.cargo and next(u for u in (*machines, *squads) if u.id == boat.cargo.id)
         if boat.aft is not None:
             boat.aft.mind.pop("errors", None)
             boat.aft.mind.pop("sky", None)

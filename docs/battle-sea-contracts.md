@@ -40,6 +40,7 @@ The five designs of a coast, one more than on land, leave room for a boat. What 
 |---|---|
 | `{"name", "hull": "armoured_gunboat", "turret", "gun", "aft": {"turret", "gun"}, "armour": {"hull", "turret"}}` | `turret` is any turret with a ring but the anti-aircraft mount, `aft` a second one or the anti-aircraft mount, or left out; both take the same turret armour. The plates of its hull are at most `max_plate` thick |
 | `{"name", "hull": "torpedo_boat"}` | nothing to choose: two torpedoes and the anti-aircraft gun |
+| `{"name", "hull": "landing_craft"}` | nothing to choose: no gun, and room for one squad or one light car (15.11) |
 
 The engine belongs to the hull. `Spec.aft` is `{"turret", "gun", "armour", "ammo"}` or null, and is in `forces.json` only for boats that have one. `turret.arc` and `turret_x` are those of
 the place where a turret stands, so that no gun shoots through its own bridge; the second one's angles count from its own rest, which is astern.
@@ -89,8 +90,23 @@ are allowed and that gun is ashore), `hunter` and `raider` a torpedo boat, or wh
 ## 15.10 Files
 
 - **State**, only if there are boats: `state.boats`, a list of `Boat`: `id`, `yaw`, `water` (tonnes), `side`, `trim` (where it lies, tonnes times metres; left and ahead are positive), `holes` `[[x, y, z, size], ...]` in the boat's frame, `closing` (seconds of work on the first hole),
-  `torpedoes`, `aft` (the second gun, a `Machine` of which only what a turret needs has a meaning), `sunk` (seconds since it went under, or null), `aground`.
+  only of a boat with a hold `cargo` (who is aboard, whole: a `Squad` or a `Machine`; or null), `ramp` (0 shut to 1 down) and `out` (metres they have gone), `torpedoes`, `aft` (the second gun, a `Machine` of which only what a turret needs has a meaning), `sunk` (seconds since it went under, or null), `aground`.
 - **Frames**: a boat has its 9 numbers in `frames` like every machine: `z` is where its water line is (so it sinks as `z` falls), its attitude has list and trim. `boats` in a round's file, only if there are any:
-  `{"t0", "dt", "ids", "poses"}`, 5 numbers each: the second turret's angle and its gun's, rudder (-1 to 1, left positive), screws (-1 to 1), water in it as a share of `floods`.
+  `{"t0", "dt", "ids", "poses"}`, 5 numbers each: the second turret's angle and its gun's (of a landing craft its ramp, and 0), rudder (-1 to 1, left positive), screws (-1 to 1), water in it as a share of `floods`.
 - **Events**: `shot` and `hit` as always; a shot of the second gun has `"aft": true`. New: `{"type": "sea", "t", "unit", "what", ...}`, which older viewers and briefings leave out. `what`: `hole` (`pos`, `at` in the boat's frame, `size`, `by`), `closed` (`at`),
-  `aground`, `torpedo` (`shell`, `pos`, `vel`, `left`), `sinks` (`pos`), `struck` (a torpedo's end on a boat: `shell`, `by`, `pos`), `spent` (its end elsewhere: `shell`, `pos`).
+  `aground`, `torpedo` (`shell`, `pos`, `vel`, `left`), `sinks` (`pos`), `struck` (a torpedo's end on a boat: `shell`, `by`, `pos`), `spent` (its end elsewhere: `shell`, `pos`), `ashore` (`cargo`: whom the boat has put ashore, or who has swum from it; `pos`).
+- **`forces.json`**: a unit that starts aboard has `aboard`, the id of its boat. It has its places in the frames of machines or men all the time.
+
+## 15.11 Landing craft and landings
+
+A **landing craft** carries one squad, or one car with wheels of at most `carries` kg that fits its hold (8 by 2.7 m). In the force, a unit with `"at": "aboard"` starts in the first landing craft that still has room; if there is none,
+or it does not fit, it starts on land and that is said. The numbers are in the table `sea.landing`.
+
+- **Aboard**, a unit is in `Boat.cargo` and in neither `World.machines` nor `World.squads`: nobody sees it, shoots at it or counts it on the hill, and it does nothing. Its side knows it, may give it orders (it follows them once ashore), and it counts
+  for its side's strength. As long as a boat that can go has somebody aboard, a battle is not stranded.
+- **`land`** is an order for a boat with somebody aboard, with `to`, a place or a point: it goes to `off` metres off the beach nearest to that place, straight on until its bow is on the ground, lets the ramp down in `ramp_s` seconds, those aboard walk
+  `ashore` metres straight on at `walks` m/s, and from then on are units like all others (`ashore`). Then it shuts the ramp, backs off and goes home. If it is not on the beach after `again_s` seconds it tries once more. An `attack` or `move` lands nobody.
+- **Fire**: it has only thin plates. A shell through its hull wounds each man aboard with the odds `ap` or `he`, or stops the engine of a car with the odds `car`. Crews on land do not think less of it than of a machine, as they do of other boats (15.8). While those aboard walk down the ramp only
+  hits on the boat harm them; that is a simplification, of a few seconds.
+- **Lost with men aboard**: each swims to where he can stand; the odds that he drowns are the distance over `swims` metres. A car goes down with it unless it stands in water it can wade.
+- **`marine`** is a scripted commander of a coast alone (`--a scripted:marine`): two medium tanks, a gunboat that clears the way, and two landing craft that bring rifles and rockets ashore behind the hill, where no enemy is known.

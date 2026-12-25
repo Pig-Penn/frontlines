@@ -752,7 +752,7 @@ def make_boat(catalog: dict, design: dict) -> tuple[Spec | None, list[dict]]:
         return tid, gid
     armour = design.get("armour") if isinstance(design.get("armour"), dict) else {}
     plates: dict[str, dict] = {}
-    if len(boat["mounts"]) == 1:                        # a boat that is as it is
+    if len(boat["mounts"]) <= 1:                        # a boat that is as it is
         main, aft = (sky[0], fitting_guns(catalog, catalog["turrets"][sky[0]])[0]), None
         armour = {}
     else:
@@ -782,7 +782,7 @@ def make_boat(catalog: dict, design: dict) -> tuple[Spec | None, list[dict]]:
         rounds = int(hull["ammo"]) if turret.get("sky") else int(hull["ammo"]) // 2
         ap = min(rounds, int(floor(rounds * gun.get("ap_share", catalog["ammo_share"]["he"]) + 0.5)))     # mostly high explosive
         return {"turret": {**turret, "arc": min(turret["arc"], mount["arc"])}, "gun": gun, "armour": own, "ammo": {"ap": ap, "he": rounds - ap}}
-    guns = [built(main, boat["mounts"][0])] + ([built(aft, boat["mounts"][1])] if aft else [])
+    guns = [built(main, boat["mounts"][0])] + ([built(aft, boat["mounts"][1])] if aft else []) if boat["mounts"] else [_unarmed(catalog, main)]
     steel, cost = _box_mass(hull, hull["slope"], plates["hull"], density), hull["cost"]
     mass = hull["mass"]
     for entry in guns:
@@ -805,6 +805,39 @@ def make_boat(catalog: dict, design: dict) -> tuple[Spec | None, list[dict]]:
                         "bridge": {**{face: plates["hull"]["side"] for face in CHOSEN}, "top": int(boat["deck"]), "bottom": int(boat["deck"])}},
                 mass=mass, inertia=(k * (w * w + h * h), k * (l * l + h * h), k * (l * l + w * w)), cost=cost, ammo=first["ammo"],
                 aft=guns[1] if aft else None), []
+
+
+def _unarmed(catalog: dict, like: tuple[str, str]) -> dict:
+    """What stands for the turret and the gun of a boat without any: the rest of the game asks every machine for them."""
+    turret, gun = catalog["turrets"][like[0]], catalog["guns"][like[1]]
+    turret = {**{key: value for key, value in turret.items() if key not in ("sky", "shield")}, "mass": 0, "cost": 0, "length": 0.4, "width": 0.4,
+              "height": 0.2, "eye": 0.0, "open": False, "inside": {"breech": turret["inside"]["breech"]}}
+    return {"turret": turret, "gun": {**gun, "mass": 0, "cost": 0, "length": 0.1, "pen": 0.1, "he": {**gun["he"], "pen": 0.1}},
+            "armour": {**{face: 0 for face in CHOSEN}, "top": 0, "bottom": 0}, "ammo": {"ap": 0, "he": 0}}
+
+
+def _carried(catalog: dict, spec: Spec | SquadSpec, boat: Spec) -> bool:
+    """Whether a boat can take a unit aboard."""
+    room, rule = boat.hull["boat"].get("hold"), catalog["sea"].get("landing")
+    if room is None or rule is None or is_afloat(spec):
+        return False
+    return isinstance(spec, SquadSpec) or bool(spec.wheels) and spec.mass <= rule["carries"] and spec.hull["length"] <= room["to"] - room["from"] \
+        and spec.hull["width"] + 2 * spec.tracks["width"] <= room["wide"]
+
+
+def _aboard(catalog: dict, kept: list, rejs: list[dict]) -> dict[int, int]:
+    """Who of the force starts aboard which boat, by their numbers in ``kept``; those who asked and cannot start on land."""
+    taken: dict[int, int] = {}
+    for k, (i, spec, at) in enumerate(kept):
+        if not isinstance(at, str) or at.strip().lower() != "aboard":
+            continue
+        n = next((n for n, (_, boat, _) in enumerate(kept) if is_afloat(boat) and n not in taken.values() and _carried(catalog, spec, boat)), None)
+        if n is None:
+            rejs.append({"path": f"force[{i}].at", "reason": "no boat of yours has room for it; it starts on land"})
+            kept[k] = (i, spec, None)
+        else:
+            taken[k] = n
+    return taken
 
 
 def is_plane(catalog: dict, design: object) -> bool:
@@ -1142,10 +1175,14 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
     ahead = float(infantry.get("ahead", 0.0))
     wants: list[tuple[float, float] | None] = []
     order, kept = kept, [entry for entry in kept if not isinstance(entry[1], PlaneSpec)]
+    loads = _aboard(catalog, kept, rejs) if "sea" in catalog and arena.sea is not None else {}
+    if loads:                                               # (some may have been told that they start on land)
+        rest = iter(kept)
+        order = [entry if isinstance(entry[1], PlaneSpec) else next(rest) for entry in order]
     for i in dict.fromkeys(i for i, _, _ in kept):          # each entry's machines in a row about its spot
         group = [at for n, _, at in kept if n == i]
         foot = isinstance(next(spec for n, spec, _ in kept if n == i), SquadSpec)
-        spot = _at_spot(arena, side, group[0], f"force[{i}].at", rejs, ahead if foot else 0.0)
+        spot = _at_spot(arena, side, group[0], f"force[{i}].at", rejs, ahead if foot else 0.0) if not any(kept[k][0] == i for k in loads) else None
         wants += [spot and (spot[0], spot[1] + (k - (len(group) - 1) / 2) * APART) for k in range(len(group))]
     boats = 0
     for k, want in enumerate(wants):
@@ -1153,19 +1190,24 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
             wants[k], boats = sea_line(arena, side, boats), boats + 1
     for foot in (False, True):                              # machines and squads each have a start line
         starts = [k for k, want in enumerate(wants)
-                  if want is None and isinstance(kept[k][1], SquadSpec) == foot]
+                  if want is None and k not in loads and isinstance(kept[k][1], SquadSpec) == foot]
         lines = squad_spots(arena, side, len(starts), ahead) if foot else start_spots(arena, side, len(starts))
         for n, k in enumerate(starts):
             wants[k] = lines[n]
     taken: list[tuple[float, float, float]] = []
     machines, squads, planes = [], [], []
-    wants = iter(wants)
+    placed: dict[int, dict] = {}                            # by number in ``kept``
+    wants = iter(enumerate(wants))
     for i, spec, at in order:
         if isinstance(spec, PlaneSpec):
             planes.append(_plane_entry(arena, side, spec, at, f"force[{i}].at", rejs, len(machines) + len(squads) + len(planes)))
             continue
-        want = next(wants)
+        k, want = next(wants)
         foot = isinstance(spec, SquadSpec)
+        if k in loads:                                      # where that is, is said below
+            placed[k] = {"id": f"{side}{len(machines) + len(squads) + len(planes) + 1}", "design": spec.name}
+            (squads if foot else machines).append(placed[k])
+            continue
         r = float(infantry["room"]) if foot else footprint(spec)
         if is_afloat(spec):
             pit, spot = None, water_spot(arena, side, spec, want[0], want[1], taken) if arena.sea is not None else None
@@ -1173,8 +1215,9 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
                 rejs.append({"path": f"force[{i}]", "reason": "no free water in your zone for this boat; dropped"})
                 continue
             taken.append((spot[0], spot[1], r))
-            machines.append({"id": f"{side}{len(machines) + len(squads) + len(planes) + 1}", "design": spec.name,
-                             "x": round(spot[0], 2), "y": round(spot[1], 2), "heading": heading_for(side)})
+            placed[k] = {"id": f"{side}{len(machines) + len(squads) + len(planes) + 1}", "design": spec.name,
+                         "x": round(spot[0], 2), "y": round(spot[1], 2), "heading": heading_for(side)}
+            machines.append(placed[k])
             continue
         pit = _in_pit(catalog, arena, side, r, want, taken) if arena.works and "works" in catalog and not foot and spec.fixed \
             else None
@@ -1188,6 +1231,11 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
             "id": f"{side}{len(machines) + len(squads) + len(planes) + 1}", "design": spec.name,
             "x": round(spot[0], 2), "y": round(spot[1], 2),
             "heading": heading_for(side) if pit is None else pit[2]})
+    for k, n in loads.items():
+        if n in placed:
+            placed[k].update({key: placed[n][key] for key in ("x", "y", "heading")}, aboard=placed[n]["id"])
+        else:                                               # its boat found no water
+            machines, squads = [m for m in machines if m is not placed[k]], [q for q in squads if q is not placed[k]]
     if not squads and all(is_afloat(specs[m["design"]]) for m in machines):
         if allow_default:
             return _default_force(catalog, arena, side, f"No {unit} could be placed.", raw, rejs)

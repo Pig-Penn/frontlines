@@ -123,14 +123,14 @@ export class Replay {
     else if (spec.tracks) { parts.track_l = 'ok'; parts.track_r = 'ok'; }
     const h = (Number(m.heading) || 0) / 2;
     this.units.set(m.id, {
-      id: m.id, side, spec, design: design || {}, designName: m.design,
+      id: m.id, side, spec, design: design || {}, designName: m.design, aboard: m.aboard || null,
       start: [m.x, m.y, 0, Math.cos(h), 0, 0, Math.sin(h), 0, 0],
       frames: new Float32Array(0), roll: new Float32Array(0), steer: new Float32Array(0), run: new Float32Array(0), count: 0,
       axles: spec.tracks ? axles : [],
       gauge: spec.tracks ? spec.hull.width + spec.tracks.width : 0,
       states: [{ t: -1, parts, crew, status: 'fighting', reason: '', by: null, since: 0, fire: null, turretOff: false }],
       hits: [], shots: [], fires: [], kills: [], blasts: [], orders: [], falls: [], arrivals: [], bursts: [], ducks: [],
-      ...(boat ? { boat, sea: new Float32Array(0), spun: new Float32Array(0), afloat: 0, holes: [], stores: [], sunk: null } : {}),       // `holes`: {t, n}, how many are open from then on
+      ...(boat ? { boat, sea: new Float32Array(0), spun: new Float32Array(0), afloat: 0, holes: [], stores: [], lands: [], sunk: null } : {}),       // `holes`: {t, n}, how many are open from then on
       knocks: [],          // what has worn its paint: {t, sum}, the sum of it so far
     });
     this.sides[side].units.push(m.id);
@@ -142,7 +142,7 @@ export class Replay {
     const teams = list(kind.teams).filter((p) => Array.isArray(p) && p.length >= 2 && p.every((i) => Number.isInteger(i) && i >= 0)).map((p) => [p[0], p[1]]);
     const heading = Number.isFinite(q.heading) ? q.heading : side === 'a' ? 0 : Math.PI;
     this.squads.set(q.id, {
-      id: q.id, side, spec, design: table(spec.design), designName: q.design, name: String(spec.name || q.design || 'squad'), guns, n: guns.length,
+      id: q.id, side, spec, aboard: q.aboard || null, design: table(spec.design), designName: q.design, name: String(spec.name || q.design || 'squad'), guns, n: guns.length,
       cost: Number(spec.cost) || Number(kind.cost) || 0, squad: true, count: 0,
       start: [Number(q.x) || 0, Number(q.y) || 0, heading], mx: new Float32Array(0), my: new Float32Array(0), mp: new Uint8Array(0),
       mg: new Float32Array(0),               // strides since the start, for his gait
@@ -346,11 +346,12 @@ export class Replay {
 
   /** What a boat has besides, for its pose: the second gun (`aft`, `aftGun`, from its rest astern), rudder, screws, and how full it is. */
   _boatPose(u, i, j, s, out) {
-    if (!u.afloat) { out.aft = out.aftGun = out.rudder = out.screws = out.water = 0; return; }
+    if (!u.afloat) { out.aft = out.aftGun = out.rudder = out.screws = out.water = out.ramp = 0; return; }
     const f = u.sea, last = u.afloat - 1, I = Math.min(i, last), J = Math.min(j, last), mid = (k) => f[I * BOAT + k] + (f[J * BOAT + k] - f[I * BOAT + k]) * s;
     let turn = f[J * BOAT] - f[I * BOAT];
     if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI;
-    out.aft = f[I * BOAT] + turn * s; out.aftGun = mid(1); out.rudder = mid(2); out.water = mid(4);
+    out.ramp = u.boat.hold ? mid(0) : 0;                  // a landing craft has no second gun, and its ramp in that place
+    out.aft = u.boat.hold ? 0 : f[I * BOAT] + turn * s; out.aftGun = mid(1); out.rudder = mid(2); out.water = mid(4);
     out.screws = u.spun[I] + (u.spun[J] - u.spun[I]) * s;
   }
 
@@ -359,6 +360,7 @@ export class Replay {
     if (!u || !u.boat) return;
     const open = u.holes.length ? u.holes[u.holes.length - 1].n : 0;
     if (e.what === 'hole') u.holes.push({ t, n: open + 1 });
+    else if (e.what === 'ashore') u.lands.push({ t, unit: e.cargo });
     else if (e.what === 'closed') u.holes.push({ t, n: Math.max(0, open - 1) });
     else if (e.what === 'sinks') {
       u.sunk = t;
@@ -387,6 +389,14 @@ export class Replay {
       }
       if (n !== this.holesOpen(b.id, this.end)) u.holes.push({ t: this.end, n });
     }
+  }
+
+  /** Who is aboard a landing craft at t, or null. */
+  aboard(id, t) {
+    const u = this.units.get(id);
+    if (!u.boat || !u.boat.hold || u.lands.some((e) => e.t <= t)) return null;
+    for (const who of [...this.squads.values(), ...this.units.values()]) if (who.aboard === id) return who.id;
+    return null;
   }
 
   /** How many holes of a boat are open at t. */

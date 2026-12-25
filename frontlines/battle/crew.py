@@ -73,7 +73,7 @@ def think(world: World, rng) -> list[dict]:
     if world.squads:
         _passing(world)
     beat = world.tick // 6
-    for i, m in enumerate(world.machines.values()):
+    for i, m in enumerate(list(world.machines.values())):   # (a boat may put a car ashore)
         if m.status == FIGHTING:
             kind = helm.Skipper if m.id in world.boats else _Crew
             kind(world, m, around[m.side], rng, events, fear[m.side]).work((beat + i) % 5 == 0)
@@ -87,7 +87,7 @@ def new_order(m: Machine, order: dict, world: World | None = None) -> None:
         from . import helm
         if m.id not in world.boats:
             order["to"] = [*water.ashore(world.arena, *order["to"], world.catalog["sea"]["wade"])]
-        elif order["action"] != "attack":                   # a boat can attack a place on land
+        elif order["action"] not in ("attack", "land"):     # these two are about places on land
             order["to"] = helm.berth(world, m, order["to"])
     nav = m.mind.get("nav")
     if m.order == order and nav is not None and not nav.get("stuck"):
@@ -301,7 +301,7 @@ class _Crew:
             worth /= 1 + abs(wrap(turn)) / self.comes_round() / 5               # seconds to come round
             if old is not None and old["at"] == foe.id and old["clear"]:
                 worth *= self.rule["arc_keep"] if self.spec.casemate else 2     # its own turning changes who is a threat
-            if foe.id in world.boats and m.id not in world.boats:               # on land they have nearer cares
+            if foe.id in world.boats and m.id not in world.boats and "hold" not in world.spec(foe).hull["boat"]:       # on land they have nearer cares
                 worth *= world.catalog["sea"]["helm"]["ashore"]
             if wanted == foe.id and through > 0.1:
                 worth += 10

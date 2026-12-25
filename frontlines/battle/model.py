@@ -288,6 +288,9 @@ class Boat:
     aft: Machine | None = None   # its second gun: a machine that is carried, turned to astern
     sunk: float | None = None    # seconds since it went under
     aground: bool = False
+    cargo: Machine | Squad | None = None    # whom it has aboard (15.11): not in ``World.machines`` or ``squads`` until ashore
+    ramp: float = 0.0            # 1 when it is down
+    out: float = 0.0             # metres those aboard have gone towards the beach
 
 
 @dataclass
@@ -446,7 +449,12 @@ class World:
         """A machine, a squad or a plane by its id."""
         if uid in self.planes:
             return self.planes[uid]
-        return self.machines[uid] if uid in self.machines else self.squads[uid]
+        return self.machines[uid] if uid in self.machines else self.squads[uid] if uid in self.squads else self.aboard[uid]
+
+    @property
+    def aboard(self) -> dict[str, Machine | Squad]:
+        """Those who are carried by boats, by their ids."""
+        return {boat.cargo.id: boat.cargo for boat in self.boats.values() if boat.cargo is not None}
 
     def flying(self, side: str | None = None) -> list[Plane]:
         """The planes over the field, of one side or both, that somebody still flies."""
@@ -455,8 +463,8 @@ class World:
     def unit_spec(self, uid: str) -> Spec | SquadSpec | PlaneSpec:
         if uid in self.planes:
             return self.plane_specs[self.planes[uid].spec]
-        return self.specs[self.machines[uid].spec] if uid in self.machines \
-            else self.squad_specs[self.squads[uid].spec]
+        unit = self.unit(uid)
+        return self.squad_specs[unit.spec] if isinstance(unit, Squad) else self.specs[unit.spec]
 
     def to_dict(self) -> dict:
         """The changing state only: the seed, catalog, arena and specs are in the
@@ -473,9 +481,17 @@ class World:
             **({"works": {wid: list(parts) for wid, parts in self.works.items()}} if self.works else {}),
             **({"planes": [asdict(p) for p in self.planes.values()],
                 "sky": {side: {uid: dict(entry) for uid, entry in self.sky[side].items()} for side in SIDES}} if self.planes else {}),
-            **({"boats": [asdict(b) for b in self.boats.values()]} if self.boats else {}),
+            **({"boats": [self._boat(b) for b in self.boats.values()]} if self.boats else {}),
             **({"torpedoes": [dict(t) for t in self.torpedoes]} if self.torpedoes else {}),
         }
+
+    def _boat(self, boat: Boat) -> dict:
+        """As the files have it: who is aboard and the ramp only of one that carries."""
+        out = asdict(boat)
+        if "hold" not in self.spec(self.machines[boat.id]).hull["boat"]:
+            for name in ("cargo", "ramp", "out"):
+                del out[name]
+        return out
 
     def forget(self) -> None:
         """Empty the cache, but for the route finder's grids (names that begin with
@@ -497,9 +513,16 @@ class World:
         self.stranded = data.get("stranded")
         self.works = {wid: list(parts) for wid, parts in data.get("works", {}).items()}
         self.planes = {p["id"]: Plane(**p) for p in data.get("planes", [])}
-        self.boats = {b["id"]: Boat(**{**b, "aft": b["aft"] and Machine(**b["aft"])}) for b in data.get("boats", [])}
+        self.boats = {b["id"]: Boat(**{**b, "aft": b["aft"] and Machine(**b["aft"]), "cargo": _cargo(b.get("cargo"))})
+                      for b in data.get("boats", [])}
         self.torpedoes = [dict(t) for t in data.get("torpedoes", [])]
         self.sky = {side: {uid: dict(e) for uid, e in data.get("sky", {}).get(side, {}).items()} for side in SIDES}
+
+
+def _cargo(data: dict | None) -> Machine | Squad | None:
+    if data is None:
+        return None
+    return Squad(**{**data, "men": [Man(**man) for man in data["men"]]}) if "men" in data else Machine(**data)
 
 
 @dataclass

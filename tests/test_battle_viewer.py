@@ -221,7 +221,7 @@ def test_boats_are_drawn_from_the_files(tmp_path):
         designs[spec.name] = {"spec": {key: value for key, value in asdict(spec).items() if key != "design"}, "muzzles": muzzles}
     (tmp_path / "specs.json").write_text(json.dumps({"hulls": {key: hull for key, hull in cat["hulls"].items() if "boat" in hull}, "designs": designs}), encoding="utf-8")
     runs = []
-    for a, b, seed in (("raider", "combined", 5), ("hunter", "steady", 6)):
+    for a, b, seed in (("raider", "combined", 5), ("hunter", "steady", 6), ("marine", "ambusher", 6)):
         given = {"a": {"kind": "scripted", "strategy": a}, "b": {"kind": "scripted", "strategy": b}}
         commanders = runner.make_commanders(given, field="coast")
         runs.append(runner.create_battle(tmp_path / "runs", f"{a}-{b}", seed, given, commanders, field="coast"))

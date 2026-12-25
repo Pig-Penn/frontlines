@@ -418,6 +418,7 @@ def _strike(blow: _Blow, m: Machine, impact: Impact) -> None:
     report("through", c, mm, thick)
     if box == "hull" and m.id in world.boats:
         blow.events += sea.shot_through(world, m, at, gun, he or charge, shell.by)
+        sea.into_hold(blow, m, at, he or charge, rng)
     spall, count = catalog["spall"], 0
     if mm > 0:              # no plate, no fragments of it
         spare = 1.0 if he else min(1.0, pen / thick - 1)
