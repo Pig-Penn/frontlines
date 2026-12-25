@@ -75,4 +75,11 @@ if (process.argv[4]) {        // a battlefield without a sea is painted and line
   for (let i = 0; i < ix.length; i += 3) { const [a, b, c] = [ix[i], ix[i + 1], ix[i + 2]]; if (a === b) { left += 1; continue; } laid += 1; for (const [u, v] of [[a, b], [b, c], [c, a]]) for (const k of [0, 0.5]) assert.ok(Math.abs(p[u * 3] * (1 - k) + p[v * 3] * k - 60) > 0.7, 'over the trench'); }
   assert.ok(left >= 4 && left <= 16 && laid > 80, `${laid} laid, ${left} left out`);
 }
+{ // And none lie on the bed of the sea, where they would show on top of the water.
+  const { Field } = await load('battle', 'field.js'), heights = Array.from({ length: 17 }, () => Array.from({ length: 17 }, (_, i) => (i - 8) * 0.25)), low = { n: 17, cell: 8, size: 128, heights, sea: { level: 0 } };
+  const f = Object.assign(Object.create(Field.prototype), { scene: new THREE.Scene(), arena: low, ground: new Ground(low), ruts: new Map(), view: 'both' }), n = 60, frames = new Float32Array(n * 9); for (let i = 0; i < n; i++) frames.set([40 + i * 0.7, 60, 1, 1, 0, 0, 0, 0, 0], i * 9);
+  f._rut({ times: Array.from({ length: n }, (_, i) => i * 0.1) }, { id: 'a1', frames, count: n, gauge: 2, spec: { tracks: { width: 0.4 } } });
+  const { geometry: g } = f.ruts.get('a1'), p = g.attributes.position.array, ix = [...g.index.array], laid = ix.filter((v, i) => ix[i - i % 3] !== ix[i - i % 3 + 1]);
+  assert.ok(laid.length > 60 && laid.length < ix.length * 0.6 && laid.every((v) => p[v * 3] > 64), 'ruts under water');
+}
 console.log('the sea is well');

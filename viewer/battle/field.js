@@ -239,7 +239,9 @@ export class Field {
   _rut(replay, u) {
     const f = u.frames, w = u.spec.tracks.width * 0.46, out = u.gauge / 2, pos = [], index = [], upTo = new Uint32Array(u.count);
     let px = 0, py = 0, rows = 0;
-    const dug = this.ground.trenches?.length ? (x, y) => this.ground.floor(x, y) < this.ground.height(x, y) - 0.05 : null;       // nothing is pressed into the air over a trench
+    // Nothing is pressed into the air over a trench, and what is on the bed of the sea would show on top of the water.
+    const { ground } = this, wet = this.arena?.sea, sea = wet ? wet.level + 0.03 : -Infinity;
+    const dug = ground.trenches?.length || wet ? (x, y) => ground.height(x, y) < sea || (!!ground.trenches?.length && ground.floor(x, y) < ground.height(x, y) - 0.05) : null;
     const segs = [];            // the time of each stretch: twelve indices
     const row = (o) => {
       const qz = f[o + 6], qw = f[o + 3], qx = f[o + 4], qy = f[o + 5], h = Math.atan2(2 * (qx * qy + qw * qz), 1 - 2 * (qy * qy + qz * qz));
