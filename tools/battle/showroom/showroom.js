@@ -11,6 +11,8 @@ import { Team3D } from './viewer/battle/teams.js';
 import { WORKS, bunker, barbedWire, obstacles, openGround, sandbagWall, trench, workOf } from './viewer/battle/fortifications.js';
 import { PLANES, Plane3D } from './viewer/battle/planes.js';
 import { BOATS, Boat3D } from './viewer/battle/boats.js';
+import { Sea } from './viewer/battle/water.js';
+import { Ground } from './viewer/battle/replay.js';
 import { P_AT, loadOf, manGeometry, posture, settle } from './viewer/battle/squads.js';
 
 const asked = new URLSearchParams(location.search);
@@ -415,6 +417,31 @@ async function boats() {
   }, 760, 480);
 }
 
+/** The sea, viewer/battle/water.js, on a small coast of its own: boats under way and landing, one going down, and things that fall into the water. */
+async function atSea() {
+  if (!'sea sea-sinking sea-splashes'.includes(asked.get('only') || '')) return 0;
+  const n = 33, cell = 8, C = [128, 90], land = new Ground({ n, cell, size: (n - 1) * cell, heights: Array.from({ length: n }, (_, j) => Array.from({ length: n }, (_, i) => Math.max(-6, (j * cell - 150 + 5 * Math.sin(i / 3)) * 0.05))) });
+  const world = new THREE.Group(), g = new THREE.PlaneGeometry(256, 256, 64, 64).translate(128, 128, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, land.height(p.getX(i), p.getY(i))); g.computeVertexNormals();
+  const floor = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#a89565', roughness: 1 })); floor.receiveShadow = true;
+  const sea = new Sea(world, { sea: { level: 0 } }, land); sea.scene = scene; world.add(floor); let sheets = 0, t = 50;
+  const boat = (kind, color, at, more = {}) => { const model = new Boat3D(kind, color, { id: color === COLORS[0] ? 'a1' : 'b1', version: kind === 'landing_craft' ? 'squad' : undefined }), b = { at, size: model.size, model, sunk: null, seed: 1, ...more }; world.add(model.root); return b; };
+  const show = (view, far, up = 1) => {
+    for (const b of sea.boats) { const [x, y, a] = b.at(t), s = sea.sway(b, t), d = sea.sinking(b, t); b.model.update({ pos: [x, y, s.up], rot: [Math.cos(a / 2), 0, 0, Math.sin(a / 2)], prop: t * 20, ramp: b.ramp || 0, turrets: b.model.mounts.map((m) => ({ turn: m.face })) }, { list: s.list + d.list, trim: s.trim + d.trim, low: d.low, burn: d.done ? 1 : 0, holes: d.done ? 1 : 0, crew: !d.done }); }
+    const { yaw, pitch } = view; camera.position.set(C[0] + far * Math.cos(pitch) * Math.cos(yaw), C[1] + far * Math.cos(pitch) * Math.sin(yaw), up + far * Math.sin(pitch)); camera.lookAt(C[0], C[1], up); camera.updateMatrixWorld();
+    sea.update(t, camera); renderer.render(scene, camera); return renderer.domElement;
+  };
+  const set = (boats, splashes = []) => { for (const b of sea.boats) world.remove(b.model.root); sea.boats = boats; sea.dry(); splashes.forEach((s) => sea.splash(s)); };
+  const was = sun.position.clone(); ground.visible = false; scene.add(world, sun.target); sun.position.set(C[0] + 28, C[1] - 36, 60); sun.target.position.set(C[0], C[1], 0); Object.assign(sun.shadow.camera, { left: -26, right: 26, bottom: -26, top: 26, far: 160 }); sun.shadow.camera.updateProjectionMatrix();
+  const speeds = { armoured_gunboat: 5.5, torpedo_boat: 15, landing_craft: 3.6 }, line = (v) => (s) => [C[0] + v * (s - 50), C[1], 0], turn = (v, r) => (s) => { const a = (s - 50) * v / r; return [C[0] + r * Math.sin(a), C[1] + r * (1 - Math.cos(a)), a]; };
+  const rows = Object.entries(speeds).flatMap(([kind, v], i) => [{ label: `${BOATS[kind].name}, ${v} m/s`, kind, at: line(v), color: COLORS[i % 2] }, { label: `${BOATS[kind].name}, turning to the left`, kind, at: turn(v, 20 + v * 2.5), color: COLORS[i % 2] }]);
+  sheets += await sheet('sea', 'Boats at sea', ['front', 'back', 'side', 'above', 'ahead'], rows, (row) => { set([boat(row.kind, row.color, row.at)]); return { picture: (view) => show({ front: { yaw: 0.7, pitch: 0.2 }, back: { yaw: 2.6, pitch: 0.4 }, side: { yaw: Math.PI / 2, pitch: 0.06 }, above: { yaw: 2.2, pitch: 1.1 }, ahead: { yaw: 0.02, pitch: 0.1 } }[view], BOATS[row.kind].length * (view === 'above' ? 3 : 1.9)) }; }, 640, 420);
+  const times = (list) => list.map((s) => `${s} s`), later = (view, far, up) => (column) => { t = 50 + parseFloat(column); const c = show(view, far, up); t = 50; return c; };
+  sheets += await sheet('sea-sinking', 'Boats going down', times([1, 5, 10, 16, 24, 40]), Object.keys(speeds).map((kind, i) => ({ label: BOATS[kind].name, kind, color: COLORS[i % 2] })), ({ kind, color }) => { set([boat(kind, color, () => [...C, 0], { sunk: 50 })]); return { picture: later({ yaw: 0.9, pitch: 0.4 }, 48) }; }, 640, 420);
+  sheets += await sheet('sea-splashes', 'What falls into the water', times([0.15, 0.4, 0.8, 1.5, 2.5, 4, 7]), [{ label: 'machine gun', what: 'bullet', far: 9 }, { label: '37 mm', calibre: 37, far: 22 }, { label: '75 mm', calibre: 75, far: 34 }, { label: '105 mm', calibre: 105, far: 44 }, { label: 'bomb', what: 'bomb', far: 80 }, { label: 'torpedo that hits', what: 'torpedo', far: 80 }], ({ what, calibre, far }) => { set([], Array.from({ length: what === 'bullet' ? 5 : 1 }, (_, i) => ({ t: 50 + i * 0.06, pos: [C[0] + i * 0.9 - (what === 'bullet' ? 1.8 : 0), C[1]], what, calibre, seed: i + 3 }))); return { picture: later({ yaw: -0.6, pitch: 0.22 }, far, far * 0.15) }; }, 480, 420);
+  set([]); scene.remove(world, sun.target); sun.position.copy(was); sun.target.position.set(0, 0, 0); sun.target.updateMatrixWorld(); ground.visible = true; Object.assign(sun.shadow.camera, { left: -9, right: 9, bottom: -9, top: 9, far: 80 }); sun.shadow.camera.updateProjectionMatrix();
+  return sheets;
+}
+
 async function main() {
   const list = await (await fetch('list.json')).json();
   const views = Object.keys(VIEWS);
@@ -477,6 +504,7 @@ async function main() {
   sheets += await fieldWorks();
   sheets += await planes();
   sheets += await boats();
+  sheets += await atSea();
   const told = document.getElementById('told');
   told.textContent = `${list.machines.length} machines, ${list.squads.length} kinds of squad, ${sheets} sheets${asked.get('save') ? ' saved' : ''}.`
     + list.refused.map((r) => ` Not buildable: ${r.label} (${r.reason}).`).join('');

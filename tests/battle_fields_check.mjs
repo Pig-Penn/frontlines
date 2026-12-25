@@ -73,8 +73,12 @@ assert.ok(open.attributes.uv && open.attributes.normal && open.index.count / 3 <
 const inside = down(ditch.root.getObjectByName('earth').geometry, 4 - ditch.root.position.x, 1.5 - ditch.root.position.y);
 near(Math.min(...inside.map((h) => h.point.z)), TRENCH.floor - ditch.root.position.z, 0.01, 'the floor of the trench');
 
-const count = (work) => { let n = 0; work.root.traverse((o) => { if (o.isMesh) n += (o.geometry.index || o.geometry.attributes.position).count / 3 * (o.isInstancedMesh ? o.count : 1); }); return Math.round(n); };
+const count = (work) => { let n = 0; work.root.traverse((o) => { if (o.isMesh && o.name !== 'bags from afar') n += (o.geometry.index || o.geometry.attributes.position).count / 3 * (o.isInstancedMesh ? o.count : 1); }); return Math.round(n); };
 for (const [kind, { versions }] of Object.entries(WORKS)) { const n = count(workOf(kind, versions[0], {}, flat)); assert.ok(n < 16000, `${kind}: ${n} triangles`); console.log(kind, n, 'triangles'); }
+{ // From afar a wall has plain bags in the same places.
+  const w = workOf('sandbag_wall', 'flattened', {}, flat), plain = w.root.getObjectByName('bags from afar'); assert.ok(plain.geometry.attributes.position.count / 3 * plain.count < 4000 && plain.instanceMatrix === w.bags.instanceMatrix);
+  const lod = plain.parent, eye = new THREE.PerspectiveCamera(); for (const [far, seen] of [[10, false], [80, true], [10, false]]) { eye.position.set(0, far, 0); eye.updateMatrixWorld(); w.root.updateMatrixWorld(true); lod.update(eye); assert.equal(plain.visible, seen); assert.equal(w.bags.visible, !seen); }
+}
 
 // ---- planes ---------------------------------------------------------------------------
 globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => ({}), set: () => true }) }) };
