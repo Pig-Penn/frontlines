@@ -95,16 +95,6 @@ def battle_json(planes: bool = False, sea: bool = False) -> dict:
     return cat
 
 
-def without_air(catalog: dict) -> dict:
-    """The catalog without planes and the guns against them, as for a commander who is not offered any."""
-    if "air" not in catalog:
-        return catalog
-    guns = {gid: gun for gid, gun in catalog["guns"].items() if "in" not in gun}
-    turrets = {tid: turret for tid, turret in catalog["turrets"].items() if not turret.get("sky")}
-    hulls = {hid: hull for hid, hull in catalog["hulls"].items() if all(tid in turrets for tid in hull.get("turrets", ())) and "boat" not in hull}
-    return {**{key: value for key, value in catalog.items() if key != "air"}, "hulls": hulls, "turrets": turrets, "guns": guns}
-
-
 def without_sea(catalog: dict) -> dict:
     """The catalog without boats, as for a commander who is not offered any."""
     if "sea" not in catalog:

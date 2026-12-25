@@ -137,7 +137,9 @@ def _order(world: World, side: str, entry: dict, path: str, reject) -> dict | No
         known = world.known[side]
         alive = [e for e in known if known[e]["status"] == FIGHTING]
         if uid not in alive:
-            if uid in known:
+            if uid in world.sky[side]:
+                why = f"{uid} is a plane, and only a fighter on patrol goes for planes"
+            elif uid in known:
                 why = f"{uid} is already out of the fight"
             else:
                 why = "is not an enemy you know of"
@@ -217,7 +219,18 @@ def _fitted(catalog: dict, faces: dict) -> dict:
                 form["tracks"] = {"type": "string", "enum": fitting_tracks(catalog, hull)}
                 form["armour"] = _object({"hull": plates, "turret": plates}, ["hull", "turret"])
             forms.append(_object(form, list(form)))
-    return {"anyOf": forms + _squad_forms(catalog)}
+    return {"anyOf": forms + _squad_forms(catalog) + _plane_forms(catalog)}
+
+
+def _plane_forms(catalog: dict) -> list[dict]:
+    """A form for each kind of plane, with what it can carry if there is a choice. None without planes."""
+    forms = []
+    for hid, kind in catalog["air"]["planes"].items() if "air" in catalog else ():
+        form = {"name": {"type": "string", "minLength": 1, "maxLength": 24}, "hull": {"type": "string", "enum": [hid]}}
+        if kind["stores"]:
+            form["stores"] = {"type": "string", "enum": list(kind["stores"])}
+        forms.append(_object(form, list(form)))
+    return forms
 
 
 def _squad_forms(catalog: dict) -> list[dict]:
@@ -234,7 +247,7 @@ def build_schema(catalog: dict, arena: Arena | None = None, fitted: bool = False
     every design, also of a fixed gun, for which they are ignored: a model
     leaves them out of its tanks otherwise. ``fitted`` allows only parts that go
     together, a form for each hull and turret; what is too heavy is still possible.
-    A squad has a form of its own in both. With ``side`` its own gun pits are among the places."""
+    A squad has a form of its own in both, and so has each kind of plane. With ``side`` its own gun pits are among the places."""
     low, high = int(catalog["armour"]["min"]), int(catalog["armour"]["max"])
     faces = {face: {"type": "integer", "minimum": low, "maximum": high} for face in ("front", "side", "rear")}
     plates = _object(faces, list(faces))
@@ -243,8 +256,8 @@ def build_schema(catalog: dict, arena: Arena | None = None, fitted: bool = False
         table = catalog[key if key == "tracks" else f"{key}s"]
         design[key] = {"type": "string", "enum": list(table)}
     design["armour"] = _object({"hull": plates, "turret": plates}, ["hull", "turret"])
-    squads = _squad_forms(catalog)
-    general = {"anyOf": [_object(design, list(design)), *squads]} if squads else _object(design, list(design))
+    others = _squad_forms(catalog) + _plane_forms(catalog)
+    general = {"anyOf": [_object(design, list(design)), *others]} if others else _object(design, list(design))
     own = [w["name"] for w in works.pits(arena, side)] if arena and side is not None else []
     machine = {"design": {"type": "string", "maxLength": 24},
                "count": {"type": "integer", "minimum": 1, "maximum": int(catalog["max_machines"])},
@@ -260,20 +273,24 @@ def build_schema(catalog: dict, arena: Arena | None = None, fitted: bool = False
 
 def orders_schema(units: list[str] | None = None, targets: list[str] | None = None,
                   arena: Arena | None = None, fitted: bool = False, fixed: list[str] | None = None,
-                  light: list[str] | None = None, soft: list[str] | None = None, squads: list[str] | None = None) -> dict:
+                  light: list[str] | None = None, soft: list[str] | None = None, squads: list[str] | None = None,
+                  planes: list[str] | None = None, strikers: list[str] | None = None) -> dict:
     """What orders must look like; with lists, only these names are allowed.
     ``fitted`` has a form for each kind of order, with what it needs and nothing it
     cannot use: a move or a scout always says where to, and names no target.
     ``fixed`` are the units that are fixed guns, which only hold or attack a target.
     ``light`` are the squads with nothing but rifles, which are only offered the targets
     in ``soft``: men, and the crews of fixed guns. ``squads`` are the units that may be sent into
-    field works by name; without ``fitted`` everybody may."""
+    field works by name; without ``fitted`` everybody may. ``planes`` are the side's planes that take orders, which are
+    not among ``units``, and ``strikers`` those of them that have something to strike with: ``fitted`` has forms of
+    their own for them, else their actions are among the others."""
     unit = {"type": "string", "maxLength": 4} if units is None else {"type": "string", "enum": units}
     names = [p["name"] for p in arena.places] if arena else None
-    dug = [work["name"] for work in works.shelters(arena)] if arena and squads != [] else []
+    shelters = [work["name"] for work in works.shelters(arena)] if arena else []
+    dug = shelters if squads != [] else []
     where = _place_or_point(names if fitted or names is None else names + dug)
     order = {"units": {"type": "array", "items": unit, "minItems": 1, "maxItems": 8},
-             "action": {"type": "string", "enum": list(ACTIONS)}, "to": where}
+             "action": {"type": "string", "enum": list(ACTIONS + AIR_ACTIONS if planes else ACTIONS)}, "to": where}
     if targets != []:                       # with no enemy known there is nothing to name
         order["target"] = {"type": "string", "maxLength": 4} if targets is None \
             else {"type": "string", "enum": targets}
@@ -305,13 +322,26 @@ def orders_schema(units: list[str] | None = None, targets: list[str] | None = No
             *([] if drives == [] else [form(["attack", "move", "scout"], ["to"], extra),
                                        form(["cover", "retreat"], [], ["to", *extra])]),
             *([form(["move", "attack", "cover"], ["to"], extra, **inside)] if squads and dug else []),
-            form(["hold"], [], extra, False)]}
+            form(["hold"], [], extra, False),
+            *(_flying(form, order, planes, strikers or [], names, shelters) if planes else [])]}
     else:
         item = _object(order, ["units", "action"])
     return _object({
         "plan": {"type": "string", "maxLength": PLAN_MAX},
         "orders": {"type": "array", "maxItems": MAX_ORDERS, "items": item},
     }, ["plan", "orders"])
+
+
+def _flying(form, order: dict, planes: list[str], strikers: list[str], names: list[str] | None, dug: list[str]) -> list[dict]:
+    """The forms of the orders that planes take (section 14.5). They may strike at field works by name."""
+    def who(ids: list[str]) -> dict:
+        return {**order["units"], "items": {"type": "string", "enum": ids}}
+    out = []
+    if strikers and "target" in order:
+        out.append(form(["strike"], ["target"], [], units=who(strikers)))
+    if strikers:
+        out.append(form(["strike"], ["to"], [], units=who(strikers), to=_place_or_point(names and names + dug)))
+    return out + [form(["patrol"], ["to"], [], units=who(planes)), form(["hold"], [], [], units=who(planes))]
 
 
 BUILD_SCHEMA: dict = build_schema(load_catalog())

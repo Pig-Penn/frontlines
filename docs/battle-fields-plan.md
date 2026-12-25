@@ -195,7 +195,7 @@ and the fighter got 90 rounds instead of 140 that go through 27 mm instead of 34
 - Fire from planes does not make crews turn their front to it. Pilots attack only what somebody of their side sees at that moment.
 - The viewer shows planes over the field in every view, as one hears them; their load, damage and end are told only to their own side.
 - Commanders do not dodge planes. They react by their guns, by squads and open turrets firing at low planes, and fighters that go for enemy planes first.
-- AI commanders are offered none of it. If one meets them, the texts name an unseen enemy as the one who fired, and an anti-aircraft gun by its hull; `is_soft` in `briefing.py` now counts that gun as something rifles can hurt.
+- AI commanders were offered none of it when this was measured; since then they are: section 11. `is_soft` in `briefing.py` now counts that gun as something rifles can hurt.
 
 **Known flaws**
 
@@ -359,3 +359,67 @@ way to a work; of two works close together both were offered, though squads keep
 - `qwen3.5:9b` still orders its squads anew nearly every round, and hardly gets into works.
 
 Runs, scripts and the frozen code of each arm are kept outside the repository, in the notes of the session (`spg-ai/works-ai`: `old1`, `new1`, `old2`, `new2`).
+
+## 11. Planes and anti-aircraft guns: what AI commanders are told
+
+Begun 2026-12-25. What they are told: `docs/battle-contracts.md` 11.2 and 11.3.
+
+**The comparison, fixed before any battle of it was played.** Three arms of 24 battles, the same in each: `gemma4:e4b`, `nemotron-3.5-bolt:e4b`, `qwen3.5:9b` and `gemma4:12b` against the five scripted
+commanders and `hunter` once more, seeds 5401 to 5406, half of them on either side, with field works. A model builds its own force. `hunter` brings a bomber (two battles of six), `raider` a fighter, `ambusher` and
+`combined` an anti-aircraft gun, `steady` neither.
+
+- *old*: with `--planes`, and the code of commit `2c01586`: the enemy may bring them, the model is offered none and told nothing.
+- *new*: with `--planes`, and the code of this section.
+- *without*: no `--planes`, and the code of commit `2c01586`; that of this section says the same then, word for word. Only for the question whether planes should become the default.
+
+Before it, three battles (seeds 5491, 5492) and builds alone were tried on other seeds. With the parts and prices only nobody wanted a plane or a gun (3 battles), with two example forces one of 16 builds had one, and with a line
+beside the budget and the measured worth told more plainly 7 of 16, all of which reached the field. That is the first wording.
+The fresh review came before the first battle of the arm *new*, and what it found is mended in that wording: which weapon a plane uses on what, how near to own units it strikes,
+that it looks for itself, that `hold` keeps it at home, rifle squads against an anti-aircraft truck, and the reason told for a build of planes alone.
+
+Counted from the files, for the model's side:
+
+| Counted | How |
+|---|---|
+| wanted, and fielded | battles in which any of its builds lists a plane or an anti-aircraft gun of a legal design, and those of them in which at least one is in the force that plays |
+| orders to planes | entries that name a plane of its own, and those refused; for each plane that may still do something at the start of a round, whether its standing order after the answer is `strike`, `patrol` or `hold` |
+| orders refused, answers missed | of all orders and rounds |
+| battles won | a draw is half a win |
+| points | what is left of its own force less what is left of the enemy's at the end, in points, planes left out, battle by battle against the old arm |
+| told beside | planes lost and sent home, what planes and guns put out, how long a battle takes, length of the texts |
+
+**It passes if** (1) of the battles in which a plane or a gun is wanted, at least eight in ten field one; (2) at most one in twenty of the orders to planes is refused, and planes that could fly are on `hold` in at most one round in ten; (3) refused orders and missed answers
+are each at most two in a hundred more than in the old arm; (4) no more than four battles fewer are won than in the old arm, and points are not lower beyond the 95% margin. With fewer than six battles that want one, or fewer than 20 orders to planes, (1) or (2) is not decided.
+At most two rounds of wording; a second one is played on seeds 5411 to 5416, in the arms *old* and *new*.
+For the default: planes should stay off if with them (*new*) the models win five or more battles fewer than *without*, or their points are lower beyond the margin.
+
+### 11.1 Results: both rounds failed
+
+Played 2026-12-25 with commits `2c01586` (*old*, *without*), `81b6c46` (*new*, first round) and `e756294` (*new*, second round), 24 battles an arm. The enemy was the scripted commanders as they were **before** three of them learned to use field works
+(`docs/battle-commanders-plan.md`); against those of today the numbers are not known.
+
+| | old, 5401 | new, 5401 | without, 5401 | old, 5411 | new, 5411 |
+|---|---|---|---|---|---|
+| battles that want a plane or gun, and field one | – | 13, 13 | – | – | 12, 12 |
+| planes: attack plane, scout; anti-aircraft guns | – | 4, 8; 2 | – | – | 9, 0; 4 |
+| orders to planes, refused | – | 85, 0 | – | – | 53, 0 |
+| rounds of planes that could fly, on `hold` | – | 87, 0 | – | – | 53, 0 |
+| orders refused, answers missed | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+| **battles won** | 7.5 | **2.5** | 6.5 | 9.5 | **5** |
+| **points against old, a battle** | | **−244 ± 202** | −108 ± 311 | | **−359 ± 271** |
+| own planes lost, sent home for good | – | 2, 4 | – | – | 3, 3 |
+| put out by own planes, their worth | – | 3, 694 | – | – | 4, 1125 |
+| seconds a battle | 249 | 244 | 268 | 253 | 285 |
+
+- **Points 1 to 3 of the rule hold in both rounds, point 4 in neither.** Whoever wants a plane or a gun gets it, and gives it orders that are accepted; but the models fight worse than when they are told nothing.
+- The first round lost five battles more than *old*. Eight of its twelve planes were scouts, bought in the place of the squads with rockets, in forces that spent 106 points less than those of *old*. The second wording says that a scout is no substitute and
+  names only planes with weapons beside the budget. After it nobody bought a scout, and the points were spent, but the result was no better.
+- **Why is not settled.** Both rounds together, split afterwards and so only a hint: 25 battles with a plane or gun −370 ± 236 points and 6 battles fewer won; 23 battles in which none was bought −227 ± 243 and 3.5 fewer. `gemma4:12b` never bought one and
+  did worse too (−298 ± 382). So it may be the longer texts as well as the planes: the build rules grow by about 3000 characters and those for orders by about 1300. An arm that is offered planes in the build but reads short rules when it has none would tell the two apart.
+- An attack plane takes the place of a tank (150 of 1000 points) and put out about 140 points of enemies on average, less than its cost. The points leave planes out, which costs a side with an attack plane up to 150 points in this count; the battles won do not have that flaw.
+- `gemma4:12b` bought neither in 12 battles, `nemotron-3.5-bolt:e4b` one in every battle.
+
+**The default.** By the rule fixed above planes need not stay off (*new* won 4 battles fewer than *without*, the limit is 5; points −136 ± 324). But that is one battle from the limit, the wording that rule was meant for failed, and there is no arm *without* on the seeds of the second round.
+Recommended: **planes stay off by default.** Nothing speaks against them between scripted commanders. That only the enemy may bring them did the models no harm that can be seen (*old* against *without*: one battle more won, points +108 ± 311).
+
+Open, and for whoever goes on: whether `--planes` should offer them to models at all as it does now, or only on request; the arm named above; and the commanders of today as the enemy.

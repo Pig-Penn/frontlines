@@ -94,10 +94,6 @@ def test_without_the_switch_there_is_nothing_of_it():
     assert "air" not in plain and "air" not in told
     assert not {"flak_gun", "flak_truck"} & set(plain["hulls"]) and "flak_mount" not in plain["turrets"] and "37aa" not in plain["guns"]
     assert {"flak_gun", "flak_truck"} <= set(CATALOG["hulls"])
-    cut = parts.without_air(CATALOG)
-    for key in ("hulls", "turrets", "guns"):
-        assert set(cut[key]) == set(plain[key])
-    assert "air" not in cut and parts.without_air(plain) is plain
 
 
 def test_a_plane_has_a_fixed_price_and_takes_a_place():
@@ -577,16 +573,14 @@ def test_commanders_build_and_order_without_refusals(style):
     assert set(AIR) < set(STYLES)
 
 
-def test_a_model_is_offered_no_planes_and_told_nothing_false(battle):
+def test_what_a_model_is_told_in_a_whole_battle(battle):
     for n in (1, 2):
         world, last = runner.load_world(battle, n), read_json(runner.round_path(battle, n))
         view = sim.view_of(world, "b", last)
-        assert not any(e["type"] == "air" for e in view.last["events"]) and "a6" not in view.known and "a6" in view.sky
-        text = briefing.orders_text(view)
-        assert "a6" not in text and "plane" not in text
-        mine = sim.view_of(world, "a", last)
-        assert briefing.orders_text(mine)
-        assert all(e.get("by") not in world.planes for e in view.last["events"])
+        assert all(e["what"] == "hit" for e in view.last["events"] if e["type"] == "air") and "a6" not in view.known and "a6" in view.sky
+        text, mine = briefing.orders_text(view), briefing.orders_text(sim.view_of(world, "a", last))
+        assert "\nENEMY PLANES\n" in text and "YOUR PLANES" not in text and "bombs and" not in text
+        assert "\nYOUR PLANES\n" in mine and "ENEMY PLANES" not in mine
 
 
 def test_the_switch():
