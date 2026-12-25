@@ -1235,6 +1235,7 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
         if n in placed:
             placed[k].update({key: placed[n][key] for key in ("x", "y", "heading")}, aboard=placed[n]["id"])
         else:                                               # its boat found no water
+            rejs.append({"path": f"force[{kept[k][0]}]", "reason": "its boat found no free water, and it stays at home with it"})
             machines, squads = [m for m in machines if m is not placed[k]], [q for q in squads if q is not placed[k]]
     if not squads and all(is_afloat(specs[m["design"]]) for m in machines):
         if allow_default:

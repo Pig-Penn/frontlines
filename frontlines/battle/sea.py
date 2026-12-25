@@ -264,6 +264,8 @@ def second(world: World, rng) -> list[dict]:
                 blow = _Blow(world, rng, m.hit_by)
                 blow.leave(m, DESTROYED, "sunk")
                 events += blow.events
+            if boat.cargo is not None:
+                events += overboard(world, m, boat, rng)
             continue
         if boards and boat.holes and boat.holes[0][3] < 3:
             whole = len(m.crew) + (len(boat.aft.crew) if boat.aft is not None else 0)
@@ -417,7 +419,7 @@ def overboard(world: World, m: Machine, boat: Boat, rng) -> list[dict]:
     rule, cargo, events = world.catalog["sea"], boat.cargo, []
     if isinstance(cargo, Squad):
         for i, man in enumerate(cargo.men):
-            x, y = water.ashore(world.arena, man.x, man.y, rule["men_wade"])
+            x, y = water.near(world.arena, man.x, man.y, rule["men_wade"])
             far = length2(x - man.x, y - man.y)
             if man.state != "down" and rng.random() < far / rule["landing"]["swims"]:
                 events += foot.wound(world, cargo, i, True, m.hit_by)
@@ -425,8 +427,15 @@ def overboard(world: World, m: Machine, boat: Boat, rng) -> list[dict]:
                 man.x, man.y, man.pose = x, y, "lie"
         events.append(release(world, m, boat))
         return events + foot.settle(world, cargo, m.hit_by)
+    # If it lies on the beach the car gets out by the bow, or else it goes down where it stands.
+    s, c = sin_cos(boat.yaw)
+    out = max(0.5 * (world.spec(m).hull["length"] + world.spec(cargo).hull["length"]) + 0.8, (hold(world, m.id)["from"] + hold(world, m.id)["to"]) / 2 + boat.out)
+    x, y = m.pos[0] + out * c, m.pos[1] + out * s
+    dry = 5 < x < world.arena.size - 5 and 5 < y < world.arena.size - 5 and water.depth(world.arena, x, y) <= rule["wade"]
+    if dry:
+        cargo.pos = [x, y, cargo.pos[2]]
     events.append(release(world, m, boat))
-    if water.depth(world.arena, cargo.pos[0], cargo.pos[1]) > rule["wade"]:
+    if not dry:
         blow = _Blow(world, rng, m.hit_by)
         blow.leave(cargo, DESTROYED, "sunk")
         events += blow.events

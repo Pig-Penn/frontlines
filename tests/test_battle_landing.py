@@ -4,10 +4,11 @@ import json
 
 import pytest
 
-from frontlines.battle import parts, runner, sea, sim, water
+from frontlines.battle import crew, foot, parts, runner, sea, sim, water
 from frontlines.battle.admirals import BOATS, commander
 from frontlines.battle.coast import generate_coast
 from frontlines.battle.commanders import DESIGNS, STYLES
+from frontlines.battle.maths import length2
 from frontlines.battle.model import FIGHTING, Squad
 from frontlines.battle.orders import check_orders
 from frontlines.storage import read_json
@@ -141,3 +142,96 @@ def test_a_torpedo_strikes_a_landing_craft(cargo):
         told = run(world, 1, {"a": {}, "b": {}})
         assert [e for e in told if e.get("what") == "struck" and e["unit"] == "a2"]
         assert json.loads(json.dumps(world.to_dict())) and world.unit("a3")
+
+
+def step(world):
+    """A tenth of a second of a battle: a very short round."""
+    end = world.catalog["end"]
+    kept = dict(end)
+    end.update(round_s=0.1, rounds=99999)
+    try:
+        return sim.play_round(world, {"a": {}, "b": {}}).events
+    finally:
+        end.update(kept)
+
+
+def landing(cargo, seed=3, out=4.0):
+    """A craft on the beach, those aboard on their way off."""
+    world, _ = world_with(cargo, seed=seed)
+    crew.new_order(world.machines["a2"], {"action": "land", "to": [400.0, world.arena.hill["y"]], **USUAL}, world)
+    for _ in range(1500):
+        if world.boats["a2"].out >= out and world.boats["a2"].ramp > 0.3:
+            return world
+        step(world)
+    raise AssertionError("it never got there")
+
+
+def ends(world, seconds):
+    told = []
+    for _ in range(int(seconds * 10)):
+        told += step(world)
+    return told
+
+
+def test_they_get_off_a_boat_that_fills_and_a_new_order_holds_afterwards():
+    world = landing(RIFLES)
+    world.boats["a2"].water = 4.7
+    crew.new_order(world.machines["a2"], {"action": "hold", **USUAL}, world)
+    assert [e for e in ends(world, 6) if e.get("what") == "ashore"]
+    ends(world, 6)
+    assert world.boats["a2"].ramp == 0 and world.machines["a2"].order["action"] == "hold"
+
+
+@pytest.mark.parametrize("out", (0.0, 4.0, 10.0))
+@pytest.mark.parametrize("seed", (3, 5, 8))
+def test_a_car_gets_out_of_a_craft_that_is_lost_on_the_beach(seed, out):
+    world = landing(CAR, seed, out)
+    m = world.machines["a2"]
+    m.status = "abandoned"
+    ends(world, 2)
+    car = world.machines["a3"]
+    crew.new_order(car, {"action": "move", "to": [400.0, world.arena.hill["y"]], **USUAL}, world)
+    there = list(car.pos)
+    told = ends(world, 15)
+    assert car.status == FIGHTING and not [e for e in told if e["type"] == "stuck" and e["unit"] == "a3"]
+    assert length2(car.pos[0] - there[0], car.pos[1] - there[1]) > 30 and car.pos[2] - world.arena.height(*car.pos[:2]) < 1.8
+
+
+def test_nobody_is_left_in_a_boat_that_goes_down():
+    world, _ = world_with(RIFLES)
+    world.boats["a2"].water = 9.5
+    told = ends(world, 1.1)
+    assert world.boats["a2"].sunk is not None and world.boats["a2"].cargo is None and [e for e in told if e.get("what") == "ashore"]
+
+
+def test_men_on_the_islet_stay_there():
+    for seed in (3, 5):
+        world, _ = world_with(RIFLES, seed=seed)
+        islet = next(p for p in world.arena.places if p["kind"] == "islet")
+        m, squad = world.machines["a2"], world.boats["a2"].cargo
+        m.pos[:2] = [islet["x"], islet["y"]]
+        sea.stow(world)
+        m.pos[1], m.status = 40.0 if world.arena.sea["side"] == "south" else world.arena.size - 40.0, "abandoned"
+        ends(world, 1.1)
+        foot.new_order(squad, {"action": "attack", "to": [world.arena.hill["x"], world.arena.hill["y"]], **USUAL}, world)
+        for _ in range(60):
+            ends(world, 0.5)
+            assert all(water.depth(world.arena, man.x, man.y) < 1.4 for man in squad.up())
+            assert all(length2(man.x - islet["x"], man.y - islet["y"]) < 70 for man in squad.up())
+
+
+def test_the_islet_means_the_beach_before_it():
+    for seed in (3, 5, 8, 9):
+        world, _ = world_with(RIFLES, seed=seed)
+        islet = next(p for p in world.arena.places if p["kind"] == "islet")
+        told = run(world, 5, {"a": {"a2": {"action": "land", "to": [islet["x"], islet["y"]], **USUAL}}, "b": {}})
+        assert [e for e in told if e.get("what") == "ashore"]
+
+
+def test_a_second_try_begins_with_backing_off():
+    world, _ = world_with(RIFLES)
+    m = world.machines["a2"]
+    m.order = {"action": "land", "to": [400.0, world.arena.hill["y"]], **USUAL}
+    m.mind["astern"] = world.t + 3.0
+    ends(world, 1.0)
+    assert m.drive < 0

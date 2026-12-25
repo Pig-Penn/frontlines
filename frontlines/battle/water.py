@@ -8,7 +8,7 @@ water straight out: that is how a place on the wrong side of the edge is moved. 
 
 from __future__ import annotations
 
-from .maths import length2
+from .maths import PI, length2, sin_cos
 from .model import Arena, World
 from .route import TRACKS, Grid, _search
 
@@ -39,6 +39,19 @@ def ashore(arena: Arena, x: float, y: float, wade: float) -> tuple[float, float]
     while arena.height(x, y) < most and 0 < y - 2 * way < arena.size:
         y -= 2 * way
     return x, y
+
+
+def near(arena: Arena, x: float, y: float, wade: float) -> tuple[float, float]:
+    """The place itself, or the nearest one that is no deeper than ``wade``, whichever way that lies."""
+    if depth(arena, x, y) <= wade:
+        return x, y
+    for r in range(1, 41):
+        for k in range(16):
+            s, c = sin_cos(k * PI / 8)
+            px, py = x + r * c, y + r * s
+            if 0 < px < arena.size and 0 < py < arena.size and depth(arena, px, py) <= wade:
+                return px, py
+    return ashore(arena, x, y, wade)
 
 
 def floats(arena: Arena, x: float, y: float, r: float, need: float) -> bool:

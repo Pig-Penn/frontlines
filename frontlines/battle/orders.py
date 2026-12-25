@@ -64,7 +64,7 @@ def check_orders(world: World, side: str, raw: object) -> tuple[dict, list[dict]
             if flies and order["action"] == "strike" and world.unit_spec(uid).kind["gun"] is None:
                 reject(f"{path}.units", f"{uid} has nothing to strike with: it can only patrol or hold")
                 continue
-            if order["action"] == "land" and (uid not in world.boats or world.boats[uid].cargo is None):
+            if order["action"] == "land" and (uid not in world.boats or world.boats[uid].cargo is None or world.boats[uid].cargo.status != FIGHTING):
                 reject(f"{path}.units", f"{uid} has nobody aboard to land")
                 continue
             accepted[uid] = {k: list(v) if isinstance(v, list) else v for k, v in order.items()}

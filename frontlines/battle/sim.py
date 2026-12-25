@@ -250,7 +250,7 @@ def _strand(world: World) -> None:
 
 def _stand_off(world: World, quiet: float) -> bool:
     """Nothing left that can drive or walk, and nobody has fired for a while."""
-    if any(squad.status == FIGHTING for squad in world.squads.values()):
+    if any(unit.status == FIGHTING for unit in (*world.squads.values(), *world.aboard.values())):
         return False
     return not _drives(world) and world.t - max(0.0, *(air.fired_down(m) for m in world.machines.values() if m.id not in world.boats)) >= quiet
 

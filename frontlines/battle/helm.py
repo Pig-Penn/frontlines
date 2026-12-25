@@ -87,6 +87,9 @@ class Skipper(_Gunners):
 
     def move(self) -> None:
         m = self.m
+        if self.boat.ramp > 0:                              # first those aboard get off, whatever else there is
+            self.land()
+            return
         if self.pace("driver") == 0 or not can_move(m):
             m.drive = m.steer = 0.0
             m.brake = 1.0
@@ -109,11 +112,14 @@ class Skipper(_Gunners):
         if self.boat.torpedoes > 0 or "torpedo" in m.mind:
             if self.torpedoes():
                 return
-        if self.boat.ramp > 0 or m.order["action"] == "land" and self.boat.cargo is not None:
-            self.land()
-            return
         if self.t < m.mind.get("astern", NEVER):            # off the beach again
             m.drive, m.brake, m.steer = -1.0, 0.0, 0.0
+            return
+        if m.order["action"] == "land":
+            if self.boat.cargo is not None and self.boat.cargo.status == FIGHTING:
+                self.land()
+            else:
+                self.follow(self.home(), 1.0)
             return
         order = m.order
         most = 0.3 if order.get("speed") == "careful" else 1.0
@@ -133,7 +139,7 @@ class Skipper(_Gunners):
         x, half = min(max(to[0], 40.0), arena.size - 40.0), 0.5 * self.spec.hull["length"]
         if any(abs(x - bx) < 14 for _, bx, _, vx, vy, _ in self.near if vx * vx + vy * vy < 9):
             x += 16.0 if m_even(self.m) else -16.0
-        y = water.ashore(arena, x, min(max(to[1], 10.0), arena.size - 10.0), 0.0)[1]
+        y = 0.5 * arena.size                                # from inland, so that it is the beach and not the islet
         while water.depth(arena, x, y) < self.hull["bow"] and 30 < y < arena.size - 30:
             y += out
         return {"at": [x, y + out * half], "off": [x, y + out * (half + rule["off"])], "way": -out * HALF_PI, "t": self.t}
@@ -148,7 +154,8 @@ class Skipper(_Gunners):
                 boat.ramp = max(0.0, boat.ramp - step)
                 if boat.ramp == 0:
                     m.mind["astern"] = self.t + rule["astern_s"]
-                    m.order = {"action": "retreat", "fire": "free", "speed": "full"}
+                    if m.order["action"] == "land":         # (it may have a new order already)
+                        m.order = {"action": "retreat", "fire": "free", "speed": "full"}
                     for note in ("landing", "nav", "mark"):
                         m.mind.pop(note, None)
             elif boat.ramp < 1:

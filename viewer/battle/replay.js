@@ -391,6 +391,9 @@ export class Replay {
     }
   }
 
+  /** Whether a machine or a squad is still carried by a boat at t. */
+  carried(who, t) { return !!who.aboard && this.aboard(who.aboard, t) === who.id; }
+
   /** Who is aboard a landing craft at t, or null. */
   aboard(id, t) {
     const u = this.units.get(id);

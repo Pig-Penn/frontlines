@@ -92,6 +92,14 @@ function shellOf(replay, unit, by, t) {
   return '';
 }
 
+/** Who has left a landing craft, or what is left of them if the boat was lost; nothing if nobody is. */
+function landed(replay, boat, e, sees) {
+  const lost = replay.condition(boat.id, e.t).status !== 'fighting', after = replay.condition(e.cargo, e.t + 0.01);
+  if (after.status !== 'fighting') return '';
+  if (!sees(e.cargo, e.t)) return `${boat.id} puts somebody ashore`;
+  return lost ? `${e.cargo} gets ashore from the wreck of ${boat.id}` : `${e.cargo} comes ashore from ${boat.id}`;
+}
+
 /** What is worth telling, up to t, newest first: {t, text, side, unit}. Through one side's eyes
  * only what it saw, and an enemy's end once it is known to be out (contracts 9.3). */
 export function story(replay, t, count, view = 'both') {
@@ -106,7 +114,7 @@ export function story(replay, t, count, view = 'both') {
     } else if (e.type === 'sea' && u) {
       const who = by && name(by.id, e.t);
       if (one && u.side !== view && !sees(u.id, e.t)) continue;
-      const text = { torpedo: `${u.id} fires a torpedo`, struck: `A torpedo${who ? ` of ${who}` : ''} strikes ${u.id}`, aground: `${u.id} runs aground`, sinks: `${u.id} goes down`, ashore: `${e.cargo} comes ashore from ${u.id}` }[e.what];
+      const text = { torpedo: `${u.id} fires a torpedo`, struck: `A torpedo${who ? ` of ${who}` : ''} strikes ${u.id}`, aground: `${u.id} runs aground`, sinks: `${u.id} goes down`, ashore: e.what === 'ashore' && landed(replay, u, e, sees) }[e.what];
       if (text) out.push({ t: e.t, unit: u.id, side: e.what === 'struck' && who ? by.side : u.side, text });
     } else if (e.type === 'status' && u && u.squad) {
       if (one && u.side !== view && replay.sight(view, u.id, t).state !== 'wreck') continue;

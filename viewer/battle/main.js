@@ -328,7 +328,7 @@ class Battle {
       if (replay.planes.has(camera.follow)) { const { x, y } = camera.want, edge = this.store.arena.size; camera.go(clamp(x, 0, edge), clamp(y, 0, edge), 260); }
       camera.follow = null;
     }
-    if (camera.follow && replay.squads.has(camera.follow)) { const p = replay.pose(camera.follow, t, this.poses.get(camera.follow)).pos; p[2] = this.ground.height(p[0], p[1]); }
+    if (camera.follow && replay.squads.has(camera.follow)) { const p = replay.pose(camera.follow, t, this.poses.get(camera.follow)).pos; p[2] = this._floor(p[0], p[1]); }
     camera.update(dt, camera.follow ? this.poses.get(camera.follow).pos : null, replay.planes.has(camera.follow) ? 60 : 12);
     this.field.aim(camera.target, camera.distance);
     this.field.update(t, replay);
@@ -343,6 +343,9 @@ class Battle {
   /** Whether a machine or a squad is drawn in the last picture. */
   _drawn(id) { const m = this.machines.get(id); return m ? m.shown : this.replay.planes.has(id) ? this.aircraft.shown(id) : this.squadView.shown(id); }
 
+  /** What men stand on at a place: the ground, or the floor of the boat they are in. */
+  _floor(x, y) { const deck = this.fleet ? this.fleet.deck(x, y, this.t) : null; return deck === null ? this.ground.height(x, y) : Array.isArray(deck) ? deck[0] : deck; }
+
   /** The ring round the selected machine or squad and the line to where its order sends it. */
   _pointers() {
     const { selected: id, ring, line } = this;
@@ -352,7 +355,7 @@ class Battle {
     let r;
     if (u.squad) {              // round the men, who are spread out
       const pose = this.replay.pose(id, this.t, this.poses.get(id)), men = this.replay.menAt(id, this.t, this.squadMen ||= {});
-      pose.pos[2] = this.ground.height(pose.pos[0], pose.pos[1]);
+      pose.pos[2] = this._floor(pose.pos[0], pose.pos[1]);
       r = 3;
       for (let m = 0; m < men.n; m++) r = Math.max(r, Math.hypot(men.x[m] - pose.pos[0], men.y[m] - pose.pos[1]) + 2);
       r += wide;
@@ -393,7 +396,7 @@ class Battle {
         continue;
       }
       const squad = this.replay.squads.has(id), c = this.replay.condition(id, this.t), hit = squad ? null : hitWord(this.replay.who(id), this.t);
-      if (squad) { const p = this.replay.pose(id, this.t, this.poses.get(id)).pos; p[2] = this.ground.height(p[0], p[1]); }
+      if (squad) { const p = this.replay.pose(id, this.t, this.poses.get(id)).pos; p[2] = this._floor(p[0], p[1]); }
       const { pos } = this.poses.get(id);
       v.set(pos[0], pos[1], pos[2] + (squad ? 3 : this.replay.planes.has(id) ? 3.6 : this.replay.units.get(id).boat ? 5.5 : 2.7));
       const symbol = squad ? this._mark(mark, id, view.position.distanceTo(v), c.pinned) : 0;      // with names off the symbols stay
