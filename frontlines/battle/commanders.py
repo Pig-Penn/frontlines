@@ -17,9 +17,10 @@ of its own (docs/battle-contracts.md section 8).
 In a battle with planes (section 14.1) ``hunter`` brings a ground attack plane for its light tank and ``raider`` a fighter for its
 car; ``ambusher`` and ``combined`` bring an anti-aircraft gun for one squad with rockets; ``steady`` stays as it is, and has none.
 
-They know where the field works lie (section 13), as the map shows them, and who holds one only from what their side has seen.
-Whoever waits or takes the hill puts squads into works; rifles leave a trench with the enemy in it to the tanks, and come to a
-bunker from behind. Without works all is as if there were none.
+``ambusher``, ``steady`` and ``raider`` know where the field works lie (section 13), as the map shows them, and who holds one only
+from what their side has seen: they put squads into works; rifles leave a trench with the enemy in it to the tanks, and come to a
+bunker from behind. ``hunter`` and ``combined`` fight as if there were none: knowing of them made the first weaker and the second,
+already the strongest, stronger still (docs/battle-commanders-plan.md, section 8).
 
 Where no squads are on offer they bring their machines alone, and the points for the men are not spent.
 A commander remembers nothing: its orders follow from the ``View`` alone, so a
@@ -27,6 +28,8 @@ battle taken up from any round goes on the same.
 """
 
 from __future__ import annotations
+
+from dataclasses import replace
 
 from .damage import can_move, can_shoot
 from .maths import length2, sin_cos
@@ -93,6 +96,7 @@ AIR = {                     # with planes: the design that is left out, and what
     "combined": (ROCKETS, {"name": "Flak truck", "hull": "flak_truck", "engine": "e100", "tracks": "tyres", **_FLAK}),
 }
 
+DIGGERS = ("ambusher", "steady", "raider")     # those that know of field works
 FIXED = ("mount", "flak_gun")       # hulls that never move and have their men in the open
 
 
@@ -113,6 +117,7 @@ class ScriptedCommander:
         self.air = True         # whether it brings planes or an anti-aircraft gun where there are any
 
     def build(self, catalog: dict, arena: Arena, side: str) -> dict:
+        arena = self._map(arena)
         ahead, low = 1 if side == "a" else -1, _low_side(arena)
         x = arena.zones[side][1] - 100 if side == "a" else arena.zones[side][0] + 100
         y, guns = arena.hill["y"], []
@@ -143,7 +148,12 @@ class ScriptedCommander:
         return {"designs": designs, "plan": plan,
                 "force": [{"design": name, "at": [round(at[0], 1), round(at[1], 1)]} for name, at in force]}
 
+    def _map(self, arena: Arena) -> Arena:
+        """The battlefield as this commander reads it: with its works only if it knows what to do with them."""
+        return arena if self.name in DIGGERS or not arena.works else replace(arena, works=[])
+
     def command(self, view: View) -> dict:
+        view = replace(view, arena=self._map(view.arena))
         staff = _Staff(view, lurks=self.name == "ambusher")
         if self.name == "combined":
             orders = _combined(staff, self.waits, self.ambush)
@@ -690,14 +700,7 @@ def _rifles(staff: _Staff, squads: list[Squad], guns: dict, tanks: dict, sit: in
         sit = len(squads)
     squads = sorted(squads, key=lambda s: (length2(s.at()[0] - hill["x"], s.at()[1] - hill["y"]), s.id))
     spots = [staff.at_hill(-20, left) for left in (0, 30, -30, 60, -60, 90, -90, 120)]
-    lying = []
-    for s in sorted(squads[:sit], key=lambda s: s.id):      # those for whom there is a work on the hill go there
-        order = _garrison(staff, s)
-        if order is None:
-            lying.append(s)
-        else:
-            orders.append(order)
-    spots = spots[:len(lying)]
+    lying, spots = sorted(squads[:sit], key=lambda s: s.id), spots[:sit]
     kept = [s.order.get("to") for s in lying]               # nobody changes places who has one
     free = [p for p in spots if p not in kept]
     for i, s in enumerate(lying):
@@ -922,27 +925,21 @@ def _beaters(staff: _Staff, squads: list[Squad]) -> list[dict]:
         return []
     view, hill = staff.view, staff.hill
     squads, orders = _stopper(staff, squads)
-    if squads and not orders:                               # one holds the hill for the tanks, from the beginning
-        one = min(squads, key=lambda s: (length2(s.at()[0] - hill["x"], s.at()[1] - hill["y"]), s.id))
-        order = _garrison(staff, one)
-        if order is not None:
-            orders, squads = [order], [s for s in squads if s is not one]
-    prey = {uid: e for uid, e in staff.in_reach(staff.men).items() if length2(e["pos"][0] - hill["x"], e["pos"][1] - hill["y"]) < 260}
+    prey = {uid: e for uid, e in staff.men.items() if length2(e["pos"][0] - hill["x"], e["pos"][1] - hill["y"]) < 260}
     guns = _guns(staff)
     places = _ambushes(view, "b" if view.side == "a" else "a")
-    places = [p for p in places if all(length2(p[0] - w["x"], p[1] - w["y"]) > 40 for w in staff.dug.values())] or places
     for s in squads:
         x, y = s.at()
         close = {uid: e for uid, e in prey.items() if length2(e["pos"][0] - x, e["pos"][1] - y) < 250}
         if close:
-            orders.append(_go_for(staff, s, _nearest_foe(s, close)))
+            orders.append({"units": [s.id], "action": "attack", "target": _nearest_foe(s, close)})
         elif guns and _beat(view) > 1:
             orders += _rifles(staff, [s], guns, staff.foes, 0)
         else:
             to = s.order.get("to")
             if to not in places or "done" in s.mind:
                 left = [p for p in places if p != to]
-                to = min(left or places, key=lambda p: (length2(p[0] - x, p[1] - y), p))
+                to = min(left, key=lambda p: (length2(p[0] - x, p[1] - y), p))
             orders.append({"units": [s.id], "action": "attack", "to": to})
     return orders
 

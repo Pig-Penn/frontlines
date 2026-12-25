@@ -328,3 +328,23 @@ Trenches, bunkers and sandbags lie on every new battlefield ([battle-works-contr
 | `steady`, `raider` | Nothing |
 
 Played on the same seeds: 300 battles with all five changed, and `hunter` and `combined` alone, 120 each.
+
+### Round 2, and the choice for the final test
+
+| | Today | Alone against today's four | All five changed | Battle by battle, all five |
+|---|---|---|---|---|
+| `hunter` | 45% | 44% | 25% | -20 ± 12 |
+| `ambusher` | 51% | (round 1: 59%) | 57% | +5 ± 12 |
+| `steady` | 42% | (round 1: 53%) | 48% | +5 ± 12 |
+| `raider` | 52% | (round 1: 55%) | 54% | +2 ± 13 |
+| `combined` | 59% | 74% | 67% | +8 ± 11 |
+
+With all five changed, squads were in works in 21.5% of their rounds (10.9% today), 14 of 300 battles ended by time (15), 2 were draws (3), and the mean battle took 264 s (278 s). But this version fails the rule: `hunter` falls by more than the margin, and `combined` wins more than 65%, which it does not today.
+
+Both rounds of tuning are used, so nothing new was tried. What was left was to choose among orders already measured:
+
+- **`hunter` keeps today's orders.** Against the changed commanders it wins about 38% with them and 25% with the new ones (30 battles for each opponent; `combined` as in round 2).
+- **`combined` keeps today's orders.** It is the strongest already, and its own way puts it in works in 16% of its rounds.
+- **`ambusher`, `steady` and `raider` keep the changes** of round 2.
+
+This choice was made after looking at the tuning battles, and this mix was never played as a whole; the final test on fresh seeds judges it, by the rule above. What it gives up: rifles of `hunter` and `combined` still run at men in a trench or bunker, and `hunter` gets nothing that suits it.

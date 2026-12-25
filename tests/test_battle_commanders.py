@@ -2,11 +2,12 @@
 
 import copy
 import json
+import math
 
 import pytest
 
 from battle_machines import Guns, Machines
-from frontlines.battle import orders, sim
+from frontlines.battle import digging, orders, sim
 from frontlines.battle.arena import generate_arena
 from frontlines.battle.commanders import DESIGNS, STYLES, ScriptedCommander
 from frontlines.battle.maths import length2
@@ -506,3 +507,138 @@ def test_the_men_look_after_the_destroyers_and_the_tanks_after_the_hill():
     assert {command(world, "a", "ambusher")[u]["action"] for u in ("a3", "a4")} == {"attack"}
     know(world, "a", uid, [hill["x"], hill["y"]])
     assert after() & {"a3", "a4"}
+
+
+# -- field works (section 13) ------------------------------------------------------------
+
+def dug_start(seed, a, b, alone=""):
+    """A battle on a field with works."""
+    arena, names = digging.dig(generate_arena(seed), CATALOG), {"a": a, "b": b}
+    assert arena.works
+    return sim.new_world(CATALOG, arena, {
+        side: check_force(CATALOG, arena, side, ScriptedCommander(names[side]).build(CATALOG, arena, side)) for side in SIDES}, seed)
+
+
+def spot(work):
+    return [work["x"], work["y"]]
+
+
+def on_the_hill(world):
+    hill = world.arena.hill
+    return [w for w in world.arena.works if w["kind"] in ("bunker", "trench", "wall")
+            and length2(w["x"] - hill["x"], w["y"] - hill["y"]) < hill["r"]]
+
+
+def stand_at(squad, x, y):
+    for man in squad.men:
+        man.x, man.y = x, y
+
+
+@pytest.mark.parametrize("seed", range(1, 7))
+@pytest.mark.parametrize("style", STYLES)
+def test_builds_on_a_field_with_works_are_accepted_whole(style, seed):
+    arena = digging.dig(generate_arena(seed), CATALOG)
+    for side in SIDES:
+        build = ScriptedCommander(style).build(CATALOG, arena, side)
+        assert not check_force(CATALOG, arena, side, copy.deepcopy(build)).rejections
+
+
+@pytest.mark.parametrize("style", ["hunter", "combined"])
+def test_two_of_them_fight_as_if_there_were_no_works(style):
+    for seed in range(1, 6):
+        world = dug_start(seed, style, "steady")
+        for beat in (0, 4, 12):
+            world.round, world.tick = beat, beat * 1800
+            view = sim.view_of(world, "a")
+            blind = sim.view_of(world, "a")
+            blind.arena = generate_arena(seed)
+            assert ScriptedCommander(style).command(view) == ScriptedCommander(style).command(blind)
+            assert view.arena.works                             # what it was given stays as it was
+        assert ScriptedCommander(style).build(CATALOG, world.arena, "a") == ScriptedCommander(style).build(CATALOG, generate_arena(seed), "a")
+
+
+def test_a_squad_takes_no_bunker_that_looks_away_from_the_enemy():
+    for seed in range(1, 9):
+        for side in SIDES:
+            world = dug_start(seed, "steady", "steady")
+            at = {tuple(spot(w)): w for w in on_the_hill(world) if w["kind"] == "bunker"}
+            for order in command(world, side, "steady").values():
+                work = at.get(tuple(order.get("to") or ()) if isinstance(order.get("to"), list) else ())
+                assert work is None or math.cos(work["heading"]) * (1 if side == "a" else -1) > 0
+
+
+def test_no_two_squads_are_sent_into_one_work():
+    for seed in range(1, 6):
+        for style in STYLES:
+            world = dug_start(seed, style, "hunter")
+            world.hill["side"] = "b"
+            for beat in (0, 4, 12):
+                world.round, world.tick = beat, beat * 1800
+                to = [tuple(o["to"]) for u, o in command(world, "a", style).items() if u in world.squads and o["action"] == "cover"]
+                assert len(to) == len(set(to)), (seed, style, beat)
+
+
+def held_work(kind, style="ambusher"):
+    """A battle in which a squad of b is known to sit in a work of this kind near the hill, and nobody else is known."""
+    for seed in range(1, 30):
+        world = dug_start(seed, style, "steady")
+        hill = world.arena.hill
+        for work in world.arena.works:
+            if work["kind"] == kind and not work.get("pit") and length2(work["x"] - hill["x"], work["y"] - hill["y"]) < 150:
+                foe = next(iter(u for u, s in world.squads.items() if s.side == "b"))
+                know(world, "a", foe, spot(work))
+                return world, work, foe
+    raise AssertionError(kind)
+
+
+def test_men_in_a_trench_are_for_the_tanks():
+    world, _, foe = held_work("trench")
+    world.round, world.tick = 12, 12 * 1800                 # late: the guards go for all the men they know of
+    said = command(world, "a", "ambusher")
+    assert not [u for u, o in said.items() if u in world.squads and o.get("target") == foe]
+    assert [u for u, o in said.items() if u in world.machines and o.get("target") == foe]
+
+
+def test_rifles_go_round_to_the_door_of_a_bunker():
+    world, work, foe = held_work("bunker")
+    world.round, world.tick = 12, 12 * 1800
+    c, s = math.cos(work["heading"]), math.sin(work["heading"])
+    mine = [q for q in world.squads.values() if q.spec == "a:Rifles"]
+    for q in mine:                                          # before the slit
+        stand_at(q, work["x"] + 80 * c, work["y"] + 80 * s)
+    said = command(world, "a", "ambusher")
+    assert not [q for q in mine if said[q.id].get("target") == foe]
+    round_it = [said[q.id] for q in mine if said[q.id]["action"] == "move"]
+    assert round_it and all(abs((o["to"][0] - work["x"]) * -s + (o["to"][1] - work["y"]) * c) > 40 for o in round_it)
+    for q in mine:                                          # behind it
+        stand_at(q, work["x"] - 40 * c, work["y"] - 40 * s)
+    said = command(world, "a", "ambusher")
+    assert [q for q in mine if said[q.id].get("target") == foe]
+
+
+def test_who_is_in_a_work_is_known_only_from_what_was_seen():
+    world, _, foe = held_work("trench")
+    world.round, world.tick = 4, 4 * 1800
+    del world.known["a"][foe]
+    before = command(world, "a", "ambusher")
+    work = next(w for w in world.arena.works if w["kind"] == "trench")
+    stand_at(world.squads[foe], *spot(work))                # it is there, but nobody has seen it
+    assert command(world, "a", "ambusher") == before
+
+
+def test_late_guards_of_the_ambusher_come_out_and_hold_the_hill():
+    world = dug_start(3, "ambusher", "hunter")
+    rifles = [u for u, s in world.squads.items() if s.spec == "a:Rifles"]
+    hill = [spot(w) for w in on_the_hill(world)]
+    assert rifles and not [u for u in rifles if command(world, "a", "ambusher")[u].get("to") in hill]
+    world.round, world.tick = 20, 20 * 1800
+    said = command(world, "a", "ambusher")
+    assert [u for u in rifles if said[u].get("to") in hill]
+
+
+def test_the_at_rifles_of_steady_hold_a_work_of_the_hill():
+    world = dug_start(3, "steady", "hunter")
+    men = [u for u, s in world.squads.items() if s.side == "a" and s.spec == "a:AT rifles"]
+    hill = [spot(w) for w in on_the_hill(world)]
+    said = command(world, "a", "steady")
+    assert men and [u for u in men if said[u].get("to") in hill]
