@@ -187,3 +187,29 @@ The top of the file has every option.
 - Shapes and paint are shared by all works: take a work's `root` out of the scene, but never dispose of its geometry or material.
 - Weak: a wall has 15,000 triangles, so thirty of them on screen want a plainer one for the distance; ruts drawn on the land would lie over a trench's mouth;
   the barbed wire is thin at 60 m, as wire is.
+
+**Planes**, `viewer/battle/planes.js`, listed in `PLANES`: `fighter`, `attack_plane` (with `bombs` or `rockets`), `scout_plane`; in the showroom, `--only planes`.
+`new Plane3D(kind, color, { id, version })`, then `update(pose, state)`; the top of the file has every value of both.
+
+- Nose along +x, left wing +y, metres. The origin is on the body's middle line at the wing, not on the ground; `PLANES[kind].up` is its height when the plane stands
+  (the fighter lies on its belly, since its wheels are always in).
+- `prop` is the propeller's angle, `spin` above 0.5 shows it as a disc. `aileron` 1 rolls to the right, `elevator` 1 lifts the nose, `rudder` 1 turns the nose left.
+- `stores` is how many bombs or rockets are left, or a list of yes and no; `storeMesh(kind)` is one of them falling. `holes`, `tips`, `bent` and `burn` show damage.
+- `at(name)` gives a named point in the world: `engine`, `tank left`, `tank right`, `tail`, `tip left`, `tip right`. Smoke and fire start there.
+- `skin.js` holds what planes and boats share: a skin over rings, glass over a cockpit, holes, and surfaces on hinges.
+
+**The anti-aircraft gun**, `viewer/battle/flak.js`, is in `SIZES` as `flak` and `flak_truck`, so `check.py` knows it. The turret pose turns the mount with its three men,
+the gun pose raises the gun, `barrel.position.x` is its recoil. On the truck the cab is in the way below 5 degrees up, 25 degrees to each side of ahead.
+Weak: the truck has 34,000 triangles, over the aim of 25,000.
+
+**Boats**, `viewer/battle/boats.js`, listed in `BOATS`: `armoured_gunboat` (`two turrets`, or `one turret` and the anti-aircraft gun), `torpedo_boat`, `landing_craft`;
+in the showroom, `--only boats`; `look.py` puts them in a pond, or on dry land with `--still`. `new Boat3D(kind, color, { id, version, turrets })`, then `update(pose, state)`.
+
+- Bow along +x, left +y, metres. The origin is amidships on the water line, so `pos` z is the level of the water and the keel is at `-draught`.
+- The gunboat takes the game's own turrets and guns: `turrets: [{ turret, gun, armour }]` from a machine's spec. Without that it has the medium turret with the short 75 mm gun.
+- `turrets` in the pose are `{ turn, rise, back }`, `turn` counted from the bow. `size.mounts[i]` has `x`, `z`, `face` (where it points at rest) and `arc` (how far it turns from there,
+  either way): the rules need the same arcs, or a gun shoots through its own bridge.
+- `list` leans to the right, `trim` dips the bow, `low` sinks it; `stores` is how many torpedoes are left (`torpedoMesh()` is one by itself), `ramp` 1 lowers the ramp, `wind` turns the flag.
+- `at(name)`: `bow`, `stern`, `bridge`, `engine`, `magazine`, `exhaust left`, `exhaust right`, `screw left`, `screw right`, `store 1`, `muzzle 1` and so on.
+- `hold` and `places` of the landing craft say what fits. The versions `squad` and `car` are for pictures: in a battle its passengers are drawn by themselves.
+- Weak: there is no water, wash or bow wave with them; a hull is shut, so no water is seen in it as it sinks; the men in the landing craft are gunners without weapons.

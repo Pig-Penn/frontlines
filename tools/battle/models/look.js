@@ -18,8 +18,10 @@ const withGame = (from) => {
   }
   return from;
 };
-const now = withGame(await drawers('')), FIELD = await import('/viewer/battle/fortifications.js'), CREW = await import('/viewer/battle/crew.js'), USED = { dirt: 0.7, wear: 0.7, powder: 0.5 };
+const now = withGame(await drawers('')), FIELD = await import('/viewer/battle/fortifications.js'), CREW = await import('/viewer/battle/crew.js'), FLY = await import('/viewer/battle/planes.js'), FLOAT = await import('/viewer/battle/boats.js'), USED = { dirt: 0.7, wear: 0.7, powder: 0.5 };
 for (const [kind, size] of Object.entries(FIELD.WORKS)) now.SIZES[kind] = { ...size, work: true };
+for (const [kind, size] of Object.entries(FLY.PLANES)) now.SIZES[kind] = { ...size, plane: true };
+for (const [kind, size] of Object.entries(FLOAT.BOATS)) now.SIZES[kind] = { ...size, boat: true, gun: size.mounts.length ? { at: [size.mounts[0].x, 0, 1.5], traverse: 180, elevation: [-8, 20] } : undefined };
 /** A field work, with men at its places if the job asks for them. */
 function work({ kind, version }, { color, at, turn, ground, number }) {
   const o = FIELD.workOf(kind, version, { at, heading: turn, seed: number }, ground); o.update = () => {};
@@ -33,10 +35,32 @@ const save = async (name, canvas) => { const done = await fetch(`/save?name=${na
 const split = (what) => { const [kind, version] = what.split(':'); return { kind, version: version || now.SIZES[kind].versions[0] }; };
 const nameOf = ({ kind, version }) => (now.SIZES[kind].versions.length > 1 ? `${kind}, ${version}` : kind);
 
+/** A plane in the air, its propeller turning; `job.state` is what has happened to it. */
+function plane({ kind, version }, { color, at: [x, y], turn, ground, number, pose = {}, use }) {
+  const o = new FLY.Plane3D(kind, color, { id: `${color === RED ? 'a' : 'b'}${number}`, version }), show = o.update.bind(o), high = job.look === 'grass' ? 9 : 5, { gun = 0, turret = 0, steer = 0 } = pose;
+  o.update = (p, used) => show({ spin: job.still ? 0 : 1, prop: 0.5, aileron: turret, elevator: gun * 2, rudder: steer * 2, flaps: Math.max(0, turret), rear: turret, rearUp: gun, ...p }, { wear: used?.wear || 0, holes: used === USED ? 1 : 0, ...job.state });
+  o.update({ pos: [x, y, ground.height(x, y) + high], rot: [Math.cos(turn / 2), 0, 0, Math.sin(turn / 2)] }, use);
+  o.air = high;
+  if (high === 9) { const plain = o.update; o.update = (p, used) => plain({ pos: [p.pos[0], p.pos[1], p.pos[2] + high], rot: [Math.cos(turn / 2), 0, 0, Math.sin(turn / 2)] }, used); }
+  return o;
+}
+
+/** A boat afloat in a round pond above the ground, or without water with --still. */
+function boat({ kind, version }, { color, at: [x, y], turn, ground, number, pose = {}, use }) {
+  const o = new FLOAT.Boat3D(kind, color, { id: `${color === RED ? 'a' : 'b'}${number}`, version }), show = o.update.bind(o), high = o.size.draught + 0.25, { gun = 0, turret = 0, steer = 0 } = pose;
+  const rot = [Math.cos(turn / 2), 0, 0, Math.sin(turn / 2)], { ramp = 0, ...state } = job.state || {};
+  o.update = (p, used) => show({ steer, ramp, turrets: o.mounts.map((m) => ({ turn: m.face + turret, rise: gun })), pos: [p.pos[0], p.pos[1], ground.height(p.pos[0], p.pos[1]) + high], rot }, { wear: used?.wear || 0, holes: used === USED ? 1 : 0, ...state });
+  o.update({ pos: [x, y, 0] }, use); o.air = high;
+  if (!job.still) { const water = new THREE.Mesh(new THREE.CircleGeometry(o.size.length * 0.62, 48), new THREE.MeshStandardMaterial({ color: '#3c5a5c', roughness: 0.25, transparent: true, opacity: 0.8 })); water.name = 'water'; water.receiveShadow = true; o.root.add(water); }
+  return o;
+}
+
 /** One vehicle or team, posed. `pose` in radians. */
 function build({ kind, version }, { color = RED, number = 1, pose = {}, use, at = [0, 0], turn = 0, from = now, ground = { height: () => 0 } } = {}) {
   const { SIZES, Vehicle3D, Team3D, Machine3D } = from, { spec, foot } = SIZES[kind];
   if (SIZES[kind].work) return work({ kind, version }, { color, at, turn, ground, number });
+  if (SIZES[kind].plane) return plane({ kind, version }, { color, at, turn, ground, number, pose, use });
+  if (SIZES[kind].boat) return boat({ kind, version }, { color, at, turn, ground, number, pose, use });
   if (spec) {
     const m = new Machine3D({ id: `${color === RED ? 'a' : 'b'}${number}`, spec }, color, { ground, suspension: job.suspension }), draw = m.update.bind(m);
     m.up = foot; m.update = (at_, used) => draw(100, at_, { parts: {}, crew: {}, status: 'fighting', fire: null, since: 0 }, 99, null, false, used);
@@ -54,7 +78,7 @@ function boxOf(things) {
   for (const { root } of things) {
     root.updateMatrixWorld(true);
     root.traverse((o) => {
-      if (!o.isMesh || !o.material.visible) return;
+      if (!o.isMesh || !o.material.visible || o.name === 'water') return;
       const at = o.geometry.attributes.position, gone = (o.geometry.userData.parts || []).filter((part) => part.name === 'aerial');
       for (let n = 0; n < (o.isInstancedMesh ? o.count : 1); n++) {
         m.copy(o.matrixWorld); if (o.isInstancedMesh) { o.getMatrixAt(n, one); m.multiply(one); }
@@ -148,7 +172,7 @@ async function before({ shot, sheet }, kind, only) {
 /** Pictures from anywhere: `shots` of [at, in metres; from, yaw and pitch in degrees], `far` metres away. */
 async function one({ shot, sheet }, kind, only, { shots, far, pose, used }) {
   const version = only || now.SIZES[kind].versions[0], o = build({ kind, version }, { pose: rad(pose), use: used ? USED : undefined });
-  await sheet(`${file(only ? `${kind}:${only}` : kind)}-at`, Math.min(2, shots.length), 1200, 860, shots.map(([at, from]) => [`${nameOf({ kind, version })}: at ${at.join(', ')}, from ${from.join(', ')} degrees, ${far} m away`, (W, H) => shot([o], new THREE.Box3(new THREE.Vector3(...at), new THREE.Vector3(...at)), from.map((d) => d * RAD), W, H, far)]));
+  await sheet(`${file(only ? `${kind}:${only}` : kind)}-at`, Math.min(2, shots.length), 1200, 860, shots.map(([at, from]) => [`${nameOf({ kind, version })}: at ${at.join(', ')}, from ${from.join(', ')} degrees, ${far} m away`, (W, H) => shot([o], new THREE.Box3(new THREE.Vector3(...at), new THREE.Vector3(...at)).translate(new THREE.Vector3(0, 0, o.air || 0)), from.map((d) => d * RAD), W, H, far)]));
 }
 
 // ---- on the grass of a real battle ----------------------------------------------------

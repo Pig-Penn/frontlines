@@ -1,5 +1,6 @@
-// node battle_fields_check.mjs VIEWER: the field works of fortifications.js.
+// node battle_fields_check.mjs VIEWER: the field works, and the planes and boats that are drawn but not in the game yet.
 
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -74,3 +75,98 @@ near(Math.min(...inside.map((h) => h.point.z)), TRENCH.floor - ditch.root.positi
 
 const count = (work) => { let n = 0; work.root.traverse((o) => { if (o.isMesh) n += (o.geometry.index || o.geometry.attributes.position).count / 3 * (o.isInstancedMesh ? o.count : 1); }); return Math.round(n); };
 for (const [kind, { versions }] of Object.entries(WORKS)) { const n = count(workOf(kind, versions[0], {}, flat)); assert.ok(n < 16000, `${kind}: ${n} triangles`); console.log(kind, n, 'triangles'); }
+
+// ---- planes ---------------------------------------------------------------------------
+globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => ({}), set: () => true }) }) };
+const { PLANES, Plane3D, storeMesh } = await load('battle', 'planes.js');
+const RED = '#b5483a', level = (up) => ({ pos: [0, 0, up], rot: [1, 0, 0, 0] });
+/** All that can be seen of a thing: where each mesh is, how much of it is drawn, and its colour of fire. */
+function shown(thing) {
+  const out = []; thing.root.updateMatrixWorld(true);
+  const walk = (o) => { if (!o.visible) return; if (o.isMesh) out.push(...o.matrixWorld.elements.map((v) => Math.round(v * 1e6)), o.geometry.drawRange.count === Infinity ? -1 : o.geometry.drawRange.count); o.children.forEach(walk); };
+  walk(thing.root); return JSON.stringify([out, thing.grime.uBurn.value, thing.grime.uWear.value]);
+}
+const seenOf = (root) => { const list = []; root.updateMatrixWorld(true); const walk = (o) => { if (!o.visible || (o.name === 'blur')) return; if (o.isMesh) list.push(o); o.children.forEach(walk); }; walk(root); return list; };
+/** The box round what is seen of a thing, without its aerial. */
+function boxSeen(root) {
+  const b = new THREE.Box3(), p = new THREE.Vector3();
+  for (const o of seenOf(root)) { const at = o.geometry.attributes.position, gone = (o.geometry.userData.parts || []).filter((q) => q.name === 'aerial'); for (let i = 0; i < Math.min(at.count, o.geometry.drawRange.count); i++) { if (gone.some((q) => i >= q.from && i < q.to)) continue; p.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld); assert.ok(Number.isFinite(p.x + p.y + p.z)); b.expandByPoint(p); } }
+  return b;
+}
+const triangles = (root) => Math.round(seenOf(root).reduce((n, o) => n + o.geometry.attributes.position.count / 3, 0));
+/** The heights of the rear edges of what turns, by kind and side. */
+const edges = (p, kind, side, axis = 'z') => { p.root.updateMatrixWorld(true); const s = p.surfaces.find((q) => q.kind === kind && q.side === side), at = s.mesh.geometry.attributes.position, v = new THREE.Vector3(); let best = null; for (let i = 0; i < at.count; i++) { v.fromBufferAttribute(at, i).applyMatrix4(s.mesh.matrixWorld); if (!best || v.x < best.x) best = v.clone(); } return best[axis]; };
+
+for (const [kind, size] of Object.entries(PLANES)) for (const version of size.versions) {
+  const p = new Plane3D(kind, RED, { version }), what = `${kind}, ${version}`, still = level(size.up), box = boxSeen(p.root), long = box.getSize(new THREE.Vector3());
+  near(long.x, size.length, 0.12, `${what}: length`); near(long.y, size.width, 0.06, `${what}: span`); near(box.min.y, -box.max.y, 0.06, `${what}: the same on both sides`);
+  p.update({ ...still, spin: 1 }); near(boxSeen(p.root).min.z, 0, 0.05, `${what}: rests on the ground`); near(boxSeen(p.root).max.z, size.height, 0.1, `${what}: height`);
+  const n = triangles(p.root); assert.ok(n < 30000, `${what}: ${n} triangles`); console.log(what, n, 'triangles');
+  // What it does follows from what it is told alone.
+  const states = [[{ ...still, spin: 1, prop: 2, aileron: 1, elevator: 1, rudder: 1, flaps: 1, rear: 0.5, rearUp: 0.3 }, {}], [still, { stores: 1, holes: 0.5, tips: 'left' }], [still, { stores: 0, holes: 1, tips: 'both', bent: true, burn: 1, crew: false, wear: 1 }]];
+  p.update(still); const was = shown(p), once = states.map((s) => { p.update(...s); return shown(p); });
+  assert.equal(new Set([was, ...once]).size, 4); states.toReversed().forEach((s, i) => { p.update(...s); assert.equal(shown(p), once[2 - i], what); }); p.update(still); assert.equal(shown(p), was);
+  // Which way its controls go.
+  const rest = { l: edges(p, 'aileron', 1), r: edges(p, 'aileron', -1), e: edges(p, 'elevator', 1), f: edges(p, 'flap', 1), y: edges(p, 'rudder', 1, 'y') };
+  p.update({ ...still, aileron: 1, elevator: 1, rudder: 1, flaps: 1 });
+  assert.ok(edges(p, 'aileron', 1) < rest.l - 0.05 && edges(p, 'aileron', -1) > rest.r + 0.05, `${what}: to roll right the left aileron goes down`);
+  assert.ok(edges(p, 'elevator', 1) > rest.e + 0.1 && edges(p, 'flap', 1) < rest.f - 0.1 && edges(p, 'rudder', 1, 'y') > rest.y + 0.1, `${what}: elevator, flap and rudder`);
+  // Bombs go one by one, a lost tip makes it narrower, and its points are where they should be.
+  for (let k = p.stores.length; k >= 0; k--) { p.update(still, { stores: k }); assert.equal(p.stores.filter((s) => s.mesh.visible).length, k); }
+  p.update(still, { tips: 'left' }); const cut = boxSeen(p.root); assert.ok(cut.max.y < size.width / 2 - 0.6 && cut.min.y < -size.width / 2 + 0.06, `${what}: the left tip is gone`);
+  p.update(still, { holes: 1 }); assert.ok(p.holes.ends.every((e, i, all) => !i || e > all[i - 1]), `${what}: every shot hits it`);
+  p.update({ pos: [10, 20, 30], rot: [Math.SQRT1_2, 0, 0, Math.SQRT1_2] });
+  for (const [name, [x, y, z]] of Object.entries(p.size.points)) assert.ok(p.at(name).distanceTo(new THREE.Vector3(10 - y, 20 + x, 30 + z)) < 1e-6, `${what}: ${name}`);
+}
+for (const kind of ['bomb', 'small bomb', 'rocket']) { const b = new THREE.Box3().setFromObject(storeMesh(kind)); assert.ok(b.max.x > 0.4 && b.min.x < -0.4 && b.max.y < 0.3); }
+
+// ---- boats ----------------------------------------------------------------------------
+const { BOATS, Boat3D, MEDIUM, boatOf, torpedoMesh } = await load('battle', 'boats.js');
+const parts = JSON.parse(readFileSync(new URL('../frontlines/data/battle.json', import.meta.url), 'utf8')), rad = Math.PI / 180;
+const specOf = (turret, gun) => { const t = parts.turrets[turret]; return { turret: { ...t, elevation: t.elevation.map((a) => a * rad), slope: Object.fromEntries(Object.entries(t.slope).map(([k, a]) => [k, a * rad])) }, gun: parts.guns[gun], armour: MEDIUM.armour }; };
+{ // Its own turret is the game's.
+  const { turret, gun } = specOf('medium', '75s');
+  for (const [k, v] of Object.entries(MEDIUM.turret)) if (k !== 'inside') assert.deepEqual(v, turret[k], `turret: ${k}`);
+  for (const [k, v] of Object.entries(MEDIUM.gun)) assert.equal(v, gun[k], `gun: ${k}`);
+}
+for (const kind of Object.keys(BOATS)) for (const version of BOATS[kind].versions) {
+  const size = boatOf(kind, version), b = new Boat3D(kind, RED, { version }), what = `${kind}, ${version}`, still = { pos: [0, 0, 0], rot: [1, 0, 0, 0] };
+  const deep = new THREE.Box3(), all = new THREE.Box3(); b.root.updateMatrixWorld(true); deep.setFromObject(b.body);
+  for (const o of seenOf(b.root)) if (o.name !== 'flag' && !b.mounts.some((m) => { let up = o.parent; while (up && up !== m.turret) up = up.parent; return up; })) all.union(new THREE.Box3().setFromObject(o));
+  near(all.max.x - all.min.x, size.length, 0.2, `${what}: length`); near(all.max.y - all.min.y, size.width, 0.12, `${what}: width`); near(all.min.z, -size.draught, 0.1, `${what}: draught`);
+  const n = triangles(b.root); assert.ok(n < 42500, `${what}: ${n} triangles`); console.log(what, n, 'triangles');
+  const states = [[{ ...still, steer: 0.4, prop: 1, ramp: 0.5, wind: 1, turrets: size.mounts.map((m) => ({ turn: m.face + 0.5, rise: 0.1, back: 0.1 })) }, {}], [still, { list: 0.3, trim: 0.1, low: 0.4, stores: 1, holes: 0.5 }], [still, { stores: 0, holes: 1, burn: 1, crew: false, wear: 1, flag: false }]];
+  b.update(still); const was = shown(b), once = states.map((s) => { b.update(...s); return shown(b); });
+  assert.equal(new Set([was, ...once]).size, 4); states.toReversed().forEach((s, i) => { b.update(...s); assert.equal(shown(b), once[2 - i], what); }); b.update(still); assert.equal(shown(b), was);
+  // It leans to the right and dips its bow; the rudders push the stern away from the turn.
+  const low = (state, p) => { b.update(still, state); return b.frame.localToWorld(new THREE.Vector3(...p)).z; };
+  b.root.updateMatrixWorld(true); assert.ok((b.update(still, { list: 0.3 }), b.root.updateMatrixWorld(true), low({ list: 0.3 }, [0, -2, 0])) < -0.5, `${what}: leans to the right`);
+  b.update(still, { trim: 0.1 }); b.root.updateMatrixWorld(true); assert.ok(b.at('bow').z < -0.4 && b.at('stern').z > 0.4, `${what}: bow down`);
+  b.update({ ...still, steer: 0.4 }); b.root.updateMatrixWorld(true); const blade = new THREE.Box3().setFromObject(b.rudders[0].mesh), foot = b.rudders[0].pivot.position; assert.ok(blade.max.y - foot.y > foot.y - blade.min.y, `${what}: rudders to turn left`);
+  assert.ok(b.holes.ends.every((e, i, list) => !i || e > list[i - 1]), `${what}: every shot hits it`);
+  for (let k = b.stores.length; k >= 0; k--) { b.update(still, { stores: k }); assert.equal(b.stores.filter((s) => s.mesh.visible).length, k); }
+  // Guns: as far as they may turn, nothing of the boat is before the muzzle, and they stop there.
+  const ray = new THREE.Raycaster(); ray.far = 12;
+  size.mounts.forEach((mount, i) => {
+    const m = b.mounts[i], turrets = (turn, rise) => size.mounts.map((_, k) => (k === i ? { turn, rise } : undefined));
+    b.update({ ...still, turrets: turrets(mount.face + mount.arc + 0.3, 0) }); if (mount.arc < 3) near(Math.abs(m.turret.rotation.z - mount.face), mount.arc, 1e-9, `${what}: gun ${i + 1} stops`);
+    for (let a = -mount.arc; a <= mount.arc && mount.what === 'tank'; a += 0.1) {
+      b.update({ ...still, turrets: turrets(mount.face + a, 0) }); b.root.updateMatrixWorld(true);
+      const from = m.gun.localToWorld(new THREE.Vector3(0.6, 0, 0)), to = b.at(`muzzle ${i + 1}`); ray.set(from, to.clone().sub(from).normalize());
+      assert.equal(ray.intersectObject(b.body, false).length, 0, `${what}: gun ${i + 1}, turned ${a.toFixed(1)}, points at its own boat`);
+    }
+  });
+  b.update({ pos: [10, 20, 30], rot: [Math.SQRT1_2, 0, 0, Math.SQRT1_2] });
+  for (const [name, [x, y, z]] of Object.entries(b.size.points)) assert.ok(b.at(name).distanceTo(new THREE.Vector3(10 - y, 20 + x, 30 + z)) < 1e-6, `${what}: ${name}`);
+}
+{ // The ramp comes down on a beach; ten men and the car find room between the walls.
+  const size = BOATS.landing_craft, b = new Boat3D('landing_craft', RED), top = () => new THREE.Box3().setFromObject(b.ramp.mesh);
+  assert.ok(top().max.z > 1.8); b.update({ pos: [0, 0, 0], rot: [1, 0, 0, 0], ramp: 1 }); b.root.updateMatrixWorld(true); assert.ok(top().max.z < 0.4 && top().min.z < -0.3 && top().max.x > 7.5);
+  for (const [x, y] of size.places) assert.ok(x < size.hold.to - 0.4 && x > size.hold.from + 0.4 && Math.abs(y) < size.hold.wide / 2 - 0.3);
+  const { SIZES } = await load('battle', 'vehicles.js'); assert.ok(SIZES.utility_car.width < size.hold.wide && SIZES.utility_car.length < size.hold.to - size.hold.from);
+}
+// It takes any turret of the game that fits its deck, open ones with their crews too.
+for (const [turret, gun] of [['small', '37'], ['open', '20'], ['medium', '75l'], ['large', '88'], ['large', '105s']]) {
+  const b = new Boat3D('armoured_gunboat', RED, { turrets: [specOf(turret, gun), specOf(turret, gun)] }); near(b.at('muzzle 1').x, 5.0 + parts.turrets[turret].length / 2 + parts.guns[gun].length, 1e-6, `${turret} turret`); assert.equal(b.mounts[0].crew.size, turret === 'open' ? 2 : 0);
+}
+{ const b = new THREE.Box3().setFromObject(torpedoMesh()); assert.ok(b.max.x > 3 && b.min.x < -2.9 && b.max.y < 0.35); }

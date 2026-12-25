@@ -9,6 +9,8 @@ import { TowedGun3D } from './viewer/battle/towed.js';
 import { SIZES, Vehicle3D } from './viewer/battle/vehicles.js';
 import { Team3D } from './viewer/battle/teams.js';
 import { WORKS, bunker, barbedWire, obstacles, openGround, sandbagWall, trench, workOf } from './viewer/battle/fortifications.js';
+import { PLANES, Plane3D } from './viewer/battle/planes.js';
+import { BOATS, Boat3D } from './viewer/battle/boats.js';
 import { P_AT, loadOf, manGeometry, posture, settle } from './viewer/battle/squads.js';
 
 const asked = new URLSearchParams(location.search);
@@ -310,7 +312,7 @@ function towing({ spec, color }) {
 
 async function notInTheGame(list) {
   const middling = (hull, turret, gun) => list.machines.find((m) => m.hull === hull && m.turret === turret && m.gun === gun).spec, near = { front: 10.5, back: 10.5, side: 13, above: 13.5 };
-  const closer = { utility_car: [0.62, 0.8], heavy_truck: [1.2, 1.2], tankette: [0.5, 0.6], turret_tankette: [0.58, 0.8], infantry_gun: [0.46, 0.6], mortar: [0.42, 0.55], tripod_gun: [0.44, 0.5], cutter: [0.5, 0.85], barge: [0.95, 1.4], skiff: [0.62, 1.15], monitor: [0.76, 1.5], launch: [0.8, 1.3], gunboat: [0.8, 1.4], tug: [0.8, 1.3], bombard: [1, 1.5], culverin: [0.9, 1.3], freighter: [1.2, 1.4] };
+  const closer = { utility_car: [0.62, 0.8], heavy_truck: [1.2, 1.2], tankette: [0.5, 0.6], turret_tankette: [0.58, 0.8], infantry_gun: [0.46, 0.6], flak: [0.55, 0.9], flak_truck: [1, 1.4], mortar: [0.42, 0.55], tripod_gun: [0.44, 0.5], cutter: [0.5, 0.85], barge: [0.95, 1.4], skiff: [0.62, 1.15], monitor: [0.76, 1.5], launch: [0.8, 1.3], gunboat: [0.8, 1.4], tug: [0.8, 1.3], bombard: [1, 1.5], culverin: [0.9, 1.3], freighter: [1.2, 1.4] };
   const closeUps = (kinds) => NOT_YET.filter((row) => kinds.includes(row.kind)).flatMap((row) => COLORS.map((color, k) => ({ ...row, color, id: `${'ab'[k]}${k + 1}` })));
   const closeUp = (row) => {
     const team = SIZES[row.kind].team, [near_, up] = closer[row.kind] || [1, 1.1], k = row.version === 'carried' ? 0.58 : near_, thing = vehicle(row, { ...row, place: [row.version === 'carried' ? 0.7 : row.kind === 'infantry_gun' || team ? 0.5 : 0, 0, 0] });
@@ -385,6 +387,34 @@ async function fieldWorks() {
   return sheets;
 }
 
+// ---- planes, not in the game either: viewer/battle/planes.js -------------------------
+
+/** What is shown of each: flying, on the ground with the propeller still, and what a fight leaves of it. */
+const FLOWN = [['flying', { aileron: 0.4, elevator: 0.3, rudder: 0.3 }, {}], ['hit, without a wing tip, all but one of its bombs gone if it had any', { aileron: -0.6 }, { stores: 1, holes: 0.7, tips: 'left', wear: 0.6 }], ['crashed and burnt', {}, { stores: 0, holes: 1, tips: 'right', bent: true, burn: 1, crew: false, wear: 1 }]];
+async function planes() {
+  const rows = Object.entries(PLANES).flatMap(([kind, size]) => size.versions.flatMap((version, v) => FLOWN.slice(0, v ? 1 : 3).map(([words, pose, state], i) => ({ kind, version, pose, state, down: i === 2, color: COLORS[(i + v) % 2], label: `${size.name}${size.versions.length > 1 ? ` with ${version}` : ''}, ${words} - not in the game` }))));
+  return sheet('planes', 'Planes, not in the game', ['front', 'back', 'side', 'above', 'under'], rows, ({ kind, version, color, pose, state, down }) => {
+    const p = new Plane3D(kind, color, { id: color === COLORS[0] ? 'a1' : 'b1', version }), up = down ? p.size.up : 7, d = PLANES[kind].width * 2.05;
+    p.update({ pos: [1, 0, up], rot: [1, 0, 0, 0], spin: down ? 0 : 1, prop: 0.4, ...pose }, state);
+    return dug([{ root: p.root, mouths: [], spots: [] }], flat, ground.geometry, color, false, (view) => shoot(view === 'under' ? 'front' : view, { far: { front: d, back: d, side: d, above: d * 1.05 }, at: up, turn: { side: { yaw: Math.PI / 2, pitch: 0.05 }, front: view === 'under' ? { yaw: 0.7, pitch: down ? 0.08 : -0.3 } : { yaw: 0.6, pitch: 0.3 } } }), 14);
+  }, 760, 480);
+}
+
+// ---- boats, not in the game either: viewer/battle/boats.js --------------------------
+
+/** What is shown of each: afloat, with its ramp down or a torpedo gone and hit, and burnt out and leaning. */
+const AFLOAT = [['afloat', {}, {}], ['hit', { ramp: 1, steer: 0.5 }, { stores: 1, holes: 0.6, wear: 0.6, list: 0.12 }], ['burnt out and sinking', {}, { stores: 0, holes: 1, burn: 1, crew: false, wear: 1, list: 0.4, trim: 0.05, low: 0.3 }]];
+const POND = new THREE.MeshStandardMaterial({ color: '#3c5a5c', roughness: 0.25, transparent: true, opacity: 0.82 });
+async function boats() {
+  const rows = Object.entries(BOATS).flatMap(([kind, size]) => size.versions.flatMap((version, v) => AFLOAT.slice(0, v ? 1 : 3).map(([words, pose, state], i) => ({ kind, version, pose, state, color: COLORS[(i + v) % 2], label: `${size.name}${size.versions.length > 1 ? `, ${version}` : ''}, ${words}${i === 1 ? { torpedo_boat: ', one torpedo gone', landing_craft: ', the ramp down' }[kind] || '' : ''} - not in the game` }))));
+  return sheet('boats', 'Boats, not in the game', ['front', 'back', 'side', 'above', 'ahead'], rows, ({ kind, version, color, pose, state }) => {
+    const { length, draught } = BOATS[kind], b = new Boat3D(kind, color, { id: color === COLORS[0] ? 'a1' : 'b1', version }), up = draught + 0.3, d = length * 1.65;
+    b.update({ pos: [0, 0, up], rot: [1, 0, 0, 0], turrets: b.mounts.map((m, i) => ({ turn: m.face + (i ? -0.5 : 0.4), rise: 0.12 })), ...pose }, state);
+    const water = new THREE.Mesh(new THREE.CircleGeometry(length * 0.64, 48), POND); water.receiveShadow = true; b.root.add(water);
+    return dug([{ root: b.root, mouths: [], spots: [] }], flat, ground.geometry, color, false, (view) => shoot(view === 'ahead' ? 'front' : view, { far: { front: view === 'ahead' ? d * 0.75 : d, back: d, side: d * 1.05, above: d * 1.05 }, at: up + 1, turn: { side: { yaw: Math.PI / 2, pitch: 0.05 }, front: view === 'ahead' ? { yaw: 0.02, pitch: 0.1 } : { yaw: 0.6, pitch: 0.3 } } }), 18);
+  }, 760, 480);
+}
+
 async function main() {
   const list = await (await fetch('list.json')).json();
   const views = Object.keys(VIEWS);
@@ -445,6 +475,8 @@ async function main() {
   for (const squad of list.squads) sheets += await sheet(`faction2-squad-${squad.weapon}`, `The second faction: ${squad.name}`, views, posesOf(squad).map((row) => ({ ...row, dress: 'infantry 2' })), soldier);
   sheets += await notInTheGame(list);
   sheets += await fieldWorks();
+  sheets += await planes();
+  sheets += await boats();
   const told = document.getElementById('told');
   told.textContent = `${list.machines.length} machines, ${list.squads.length} kinds of squad, ${sheets} sheets${asked.get('save') ? ' saved' : ''}.`
     + list.refused.map((r) => ` Not buildable: ${r.label} (${r.reason}).`).join('');

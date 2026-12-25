@@ -103,7 +103,7 @@ const instances = (mesh) => Array.from({ length: mesh.count }, (_, i) => { const
 const told = [], closed = new Set(['turret_tankette', 'assault_gun', 'infantry_tank', 'landship', 'cutter', 'sloop', 'frigate', 'monitor', 'bombard']);         // men who stand in the hatch of a closed hull, whose inside is not drawn
 for (const [kind, size] of Object.entries(SIZES)) {
   if (size.team || (only.length && !only.includes(kind))) continue;
-  const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4, heavy_truck: size.height, tankette: 1.7, turret_tankette: 2.6, assault_gun: 2.75, infantry_tank: 3.5, infantry_gun: 1.9, landship: 4.0, cutter: 2.6, sloop: 2.6, frigate: 3.4, barge: 2.5, skiff: 1.95, monitor: 3.6, launch: 2.8, gunboat: 2.95, tug: 2.3, bombard: 3.1, culverin: 2.8, freighter: 2.9 };
+  const covered = { truck: size.height, light_destroyer: 2.3, utility_car: 2.3, prime_mover: 2.4, heavy_truck: size.height, tankette: 1.7, turret_tankette: 2.6, assault_gun: 2.75, infantry_tank: 3.5, infantry_gun: 1.9, landship: 4.0, cutter: 2.6, sloop: 2.6, frigate: 3.4, flak: 2.05, flak_truck: 3.05, barge: 2.5, skiff: 1.95, monitor: 3.6, launch: 2.8, gunboat: 2.95, tug: 2.3, bombard: 3.1, culverin: 2.8, freighter: 2.9 };
   for (const version of size.versions) {
     const size = sizeOf(kind, version);
     if (size.as?.[version]?.gun) covered[kind] = 2.6;
@@ -120,10 +120,10 @@ for (const [kind, size] of Object.entries(SIZES)) {
       assert.equal(v.crew.size, seats.length);
       for (const [who, man] of v.crew) {
         const { box: his } = boxOf(man);
-        const good = size.onFoot ? his.min.z > -0.05 && his.min.z < 0.04 && his.max.z > 0.95 && his.min.x > -2.9 : his.min.z > 0.05 && his.max.z > (kind === 'tankette' ? size.height + 0.2 : closed.has(kind) ? 1.3 : size.gun ? 1.45 : 1.2) && his.max.x < box.max.x && his.min.x > box.min.x;
+        const good = size.onFoot ? his.min.z > -0.05 && his.min.z < 0.04 && his.max.z > 0.95 && his.min.x > -2.9 : his.min.z > 0.05 && his.max.z > (kind === 'tankette' ? size.height + 0.2 : closed.has(kind) || size.still ? 1.3 : size.gun ? 1.45 : 1.2) && his.max.x < box.max.x && his.min.x > box.min.x;
         assert.ok(good, `${what}: its ${who} is not in his place`);
         const seat = seats.find((s) => s.who === who);
-        if (!size.onFoot) assert.ok(his.max.y < size.width / 2 && his.min.y > -size.width / 2, `${what}: its ${who} is outside`);
+        if (!size.onFoot) assert.ok(his.max.y < size.width / 2 + (size.still ? 0.06 : 0) && his.min.y > -size.width / 2 - (size.still ? 0.06 : 0), `${what}: its ${who} is outside`);
         assert.ok(his.max.z < covered[kind], `${what}: the head of its ${who} is too high`);
         assert.ok(his.min.z > seat.z - 0.06 && his.min.z < seat.z + 0.01, `${what}: the boots of its ${who} are ${(his.min.z - seat.z).toFixed(3)} m from the floor`);
       }
@@ -140,7 +140,7 @@ for (const [kind, size] of Object.entries(SIZES)) {
       const seen = () => { const out = []; v.root.updateMatrixWorld(true); v.root.traverse((o) => { out.push(...o.matrixWorld.elements); if (o.isInstancedMesh) out.push(...o.instanceMatrix.array); }); return JSON.stringify(out); };
       const before = seen(), wheels = v.belts && v.wheels.map(({ mesh }) => instances(mesh));
       v.update(pose(size.up, { left: 0.9, right: 0.7, steer: 0.4 }));
-      assert.notEqual(seen(), before, `${what}: nothing rolls`);
+      if (!size.still) assert.notEqual(seen(), before, `${what}: nothing rolls`);
       if (size.wheels) {
         const [first] = v.axles, last = v.axles[v.axles.length - 1], [l, r] = first.wheels;
         if (size.wheels.steer && last === first) assert.ok(l.pivot.rotation.z > r.pivot.rotation.z && r.pivot.rotation.z > 0.3, `${what}: the front wheels steer, the inner one more`);
@@ -157,7 +157,7 @@ for (const [kind, size] of Object.entries(SIZES)) {
           near(Math.min(...xs(instances(mesh)).map((x) => Math.abs(x - (a - run)))), 0, 1e-3, `${what}: how its links move`);
           near(turned(instances(v.toothed.mesh)[k], tooth), run / v.toothed.r, 1e-3, `${what}: how its toothed wheel turns`);
         });
-      } else if (!size.wheels) {
+      } else if (!size.wheels && !size.still) {
         // The left track by its own way and the right by its own, forwards, and the wheels with them.
         v.belts.forEach((belt, i) => near(belt.material.map.offset.y, ([0.9, 0.7][i] / LINK / scale) % 1, 1e-9, `${what}: how far a track runs`));
         v.wheels.forEach(({ mesh, list }, k) => instances(mesh).forEach((m, i) => {
@@ -199,6 +199,8 @@ for (const [kind, size] of Object.entries(SIZES)) {
       v.update(pose(size.up, { turret, gun }));
       for (const [who, man] of v.crew) for (const part of parts) {
         if (closed.has(kind) && man.parent === v.turret) continue;
+        // A man who sits at the wheel of a gun that carries him touches his seat, which turns with him.
+        if (man.parent === v.turret && part.parent === v.turret && size.seats.find((s) => s.who === who).pose === 'drive') continue;
         // Only his hands may touch it, on the grips of a machine gun.
         const { pose: how } = size.seats.find((s) => s.who === who), grips = v.gun.localToWorld(new THREE.Vector3(how === 'swing' ? size.gun.length - 1.03 : -0.41, 0, 0)), cut = crossings(man, part).filter((q) => !['grip', 'swing'].includes(how) || q.distanceTo(grips) > 0.2);
         assert.ok(!cut.length, `${kind}: its gun, at ${turret}, ${gun}, goes through its ${who} in ${cut.length} places`);
