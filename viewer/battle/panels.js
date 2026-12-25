@@ -3,7 +3,7 @@
 // through text nodes only.
 
 import { h, s, clear, num, plural, titleCase } from '../util.js';
-import { CREW, HEAVY, clock, lastAt } from './replay.js';
+import { AFT, CREW, HEAVY, clock, lastAt } from './replay.js';
 
 export const RESULT = {
   through: 'Went through', stopped: 'Stopped by the armour', ricochet: 'Bounced off', track: 'Hit the track', wheel: 'Hit a wheel',
@@ -24,7 +24,8 @@ const DRAWS = {
   stranded: 'no machine on either side could drive any more, and the sides were even',
 };
 const table = (x) => (x && typeof x === 'object' ? x : {});
-const partName = (p) => PART[p] || wheelName(p) || String(p);
+const BOXES = { bridge: 'bridge', aft: 'after turret' };
+const partName = (p) => (p.startsWith(AFT) ? `after ${partName(p.slice(AFT.length))}` : BOXES[p] || PART[p] || wheelName(p) || String(p));
 const wheelName = (p) => { const m = /^wheel_([lr])(\d+)$/.exec(p); return m ? `${m[1] === 'l' ? 'left' : 'right'} ${['front', 'second', 'third', 'fourth', 'fifth', 'sixth'][m[2] - 1] || `no. ${m[2]}`} wheel` : ''; };
 
 const COMPASS = ['east', 'north-east', 'north', 'north-west', 'west', 'south-west', 'south', 'south-east'];
@@ -102,6 +103,11 @@ export function story(replay, t, count, view = 'both') {
     if (u && u.plane && (e.type === 'air' || e.type === 'status')) {
       const told = planeNews(replay, u, by, e, name, !one || u.side === view);
       if (told && !out.some((o) => o.text === told && o.t - e.t < 3)) out.push({ t: e.t, unit: u.id, side: e.type === 'status' && by ? by.side : u.side, text: told });
+    } else if (e.type === 'sea' && u) {
+      const who = by && name(by.id, e.t);
+      if (one && u.side !== view && !sees(u.id, e.t)) continue;
+      const text = { torpedo: `${u.id} fires a torpedo`, struck: `A torpedo${who ? ` of ${who}` : ''} strikes ${u.id}`, aground: `${u.id} runs aground`, sinks: `${u.id} goes down` }[e.what];
+      if (text) out.push({ t: e.t, unit: u.id, side: e.what === 'struck' && who ? by.side : u.side, text });
     } else if (e.type === 'status' && u && u.squad) {
       if (one && u.side !== view && replay.sight(view, u.id, t).state !== 'wreck') continue;
       const who = by && by !== u && name(by.id, e.t);
@@ -117,7 +123,7 @@ export function story(replay, t, count, view = 'both') {
       const why = known && e.reason ? `: ${e.reason}` : '';
       const weapon = who && by.squad ? shellOf(replay, u.id, by.id, e.t) : '';
       const doer = weapon ? `${who}’s ${weapon}` : who;
-      out.push({ t: e.t, unit: u.id, side: by && who ? by.side : u.side, text: e.status === 'destroyed' ? `${u.id} blew up${weapon ? ` under ${doer}` : ''}` : `${who ? `${doer} knocked out ${u.id}` : `${u.id} is out`}${why}` });
+      out.push({ t: e.t, unit: u.id, side: by && who ? by.side : u.side, text: e.status === 'destroyed' && e.reason === 'sunk' ? `${who ? `${who} sank ${u.id}` : `${u.id} is sunk`}` : e.status === 'destroyed' ? `${u.id} blew up${weapon ? ` under ${doer}` : ''}` : `${who ? `${doer} knocked out ${u.id}` : `${u.id} is out`}${why}` });
     } else if (e.type === 'hit' && u && !u.squad && e.result !== 'blast' && by && by.squad && replay.shells.get(e.shell)?.kind && sees(u.id, e.t)) {
       const word = replay.shells.get(e.shell).kind === 'rocket' ? 'A rocket' : 'An anti-tank round', who = name(by.id, e.t), from = who ? ` from ${who}` : '';
       const what = { through: `went through the armour of ${u.id}`, stopped: `was stopped by the armour of ${u.id}`, ricochet: `bounced off ${u.id}`, track: `hit a track of ${u.id}`, wheel: `hit a wheel of ${u.id}`, barrel: `hit the gun of ${u.id}` }[e.result];
@@ -345,6 +351,7 @@ export class UnitPanel {
     const pose = replay.pose(id, t);
     if (this.turret) this.turret.setAttribute('transform', `translate(0 ${-u.spec.turret.x}) rotate(${(-pose.turret * 180 / Math.PI).toFixed(1)})`);
     put(this.speed, u.spec.hull.fixed ? 'Fixed in place' : `${Math.round(pose.speed * 3.6)} km/h`);
+    if (u.boat) this._floats(u, pose, t);
     const shots = lastAt(u.shots, t) + 1, kills = replay.kills(view, id, t);
     put(this.tally, `${plural(shots, 'shot')}, ${plural(kills, 'machine')} knocked out`);
   }
@@ -469,18 +476,26 @@ export class UnitPanel {
       ...(drawn ? [h('button', { type: 'button', class: 'u-follow', 'aria-pressed': String(following), onclick: act.follow }, following ? 'Stop following' : 'Follow with the camera (F)')] : []));
   }
 
+  /** How a boat floats, in a line, and where its second gun points. */
+  _floats(u, pose, t) {
+    const { replay } = this, holes = replay.holesOpen(u.id, t), full = Number(u.boat.floods) || 0, tonnes = Math.round(pose.water * full), torpedoes = Number(u.boat.torpedoes) || 0;
+    put(this.floats, u.sunk !== null && t >= u.sunk ? 'It has sunk' : [tonnes || holes ? `${tonnes} t of water in it, ${full} t sink it` : 'Dry inside',
+      holes ? `${plural(holes, 'hole')} open` : '', torpedoes ? `${plural(replay.torpedoesLeft(u.id, t), 'torpedo', 'torpedoes')} left` : ''].filter(Boolean).join(', '));
+    if (this.after) this.after.setAttribute('transform', `translate(0 ${-u.boat.mounts[1].x}) rotate(${(180 - pose.aft * 180 / Math.PI).toFixed(1)})`);
+  }
+
   _build(u, c, hits, order, following, t, falling, view) {
     const { spec } = u, act = this.actions, root = clear(this.root);
     root.style.setProperty('--nc', this.colors[u.side]);
-    this.speed = h('span'); this.tally = h('span');
+    this.speed = h('span'); this.tally = h('span'); this.after = null; this.floats = h('p', { class: 'u-line dim' });
     const chip = (name, state) => h('li', { class: `pt ${state}` }, h('i'), partName(name), h('span', null, { ok: '', damaged: 'damaged', out: 'broken', hurt: 'hurt', lost: 'lost' }[state] ?? String(state)));
-    const seats = CREW.filter((seat) => seat in c.crew);
+    const seats = [...CREW, ...CREW.map((seat) => AFT + seat)].filter((seat) => seat in c.crew);
     root.append(
       h('header', null, h('span', { class: 'sw' }), h('h2', null, u.id, ' ', h('span', null, u.designName)),
         h('button', { type: 'button', class: 'x', title: 'Close (Esc)', 'aria-label': 'Close', onclick: act.close }, '×')),
       h('p', { class: 'u-status', 'data-is': c.status !== 'fighting' || c.fire !== null ? 'out' : 'in' }, statusText(c)),
       h('p', { class: 'u-line' }, h('b', null, 'Order '), c.status === 'fighting' ? orderText(order && order.order, this.replay.places, falling) : 'none, it is out of the battle'),
-      h('p', { class: 'u-line dim' }, this.speed, ' · ', this.tally),
+      h('p', { class: 'u-line dim' }, this.speed, ' · ', this.tally), ...(u.boat ? [this.floats] : []),
       h('div', { class: 'u-cut' }, this._cut(u, c, hits),
         h('div', { class: 'u-parts' }, h('h3', null, 'Crew'), h('ul', null, seats.map((seat) => chip(seat, c.crew[seat]))),
           h('h3', null, 'Parts'), h('ul', null, Object.keys(c.parts).sort().map((p) => chip(p, c.parts[p]))))),
@@ -503,9 +518,9 @@ export class UnitPanel {
     const { spec } = u, { hull, turret } = spec, L = hull.length, W = hull.width, tw = spec.tracks ? spec.tracks.width : 0;
     const reach = Math.max(L / 2, turret.x + turret.length / 2 + spec.gun.length) + 0.5, wide = W / 2 + tw + 1.1, back = L / 2 + 1;
     const box = (x, y, l, w, attrs) => s('rect', { x: -y - w / 2, y: -x - l / 2, width: w, height: l, ...attrs });
-    const inside = (parts, half, ringOnly) => Object.entries(parts).filter(([p]) => (p === 'ring') === ringOnly).map(([p, b]) => {
-      const state = (CREW.includes(p) ? c.crew : c.parts)[p] || 'ok';
-      const title = s('title', null, `${partName(p)}: ${state}`);
+    const inside = (parts, half, ringOnly, of = '') => Object.entries(parts).filter(([p]) => (p === 'ring') === ringOnly).map(([p, b]) => {
+      const state = (CREW.includes(p) ? c.crew : c.parts)[of + p] || 'ok';
+      const title = s('title', null, `${partName(of + p)}: ${state}`);
       if (p === 'ring') return s('circle', { cx: 0, cy: 0, r: b[3] * half[1], class: `cp ring ${state}` }, title);
       if (CREW.includes(p)) return s('g', { class: `cp crew ${state}` }, title, s('circle', { cx: -b[1] * half[1], cy: -b[0] * half[0], r: 0.27 }), s('text', { x: -b[1] * half[1], y: -b[0] * half[0] + 0.11 }, p[0].toUpperCase()));
       return box(b[0] * half[0], b[1] * half[1], b[3] * half[0] * 2, b[4] * half[1] * 2, { class: `cp ${p} ${state}` , rx: 0.05 });
@@ -514,6 +529,7 @@ export class UnitPanel {
       box(turret.length / 2 + spec.gun.length / 2, 0, spec.gun.length, Math.max(0.12, spec.gun.calibre / 1000 * 1.8), { class: `cp barrel ${c.parts.barrel}` }),
       hull.fixed ? box(turret.length / 2, 0, 0.1, turret.width, { class: 'shell' }) : box(0, 0, turret.length, turret.width, { class: 'shell', rx: 0.3 }),
       inside(turret.inside, [turret.length / 2, turret.width / 2], true), inside(turret.inside, [turret.length / 2, turret.width / 2], false));
+    const boat = hull.boat ? this._above(u, c, box, inside) : [];
     const arrows = hits.slice(-6).map((e, i) => {
       const shell = this.replay.shells.get(e.shell), p = this.replay.toHull(u.id, e.t, e.pos), v = shell ? shell.vel : [0, 0, 0], size = Math.hypot(...v) || 1;
       const q = this.replay.toHull(u.id, e.t, e.pos.map((x, k) => x - v[k] / size)), dx = q[0] - p[0], dy = q[1] - p[1], far = 0.9 / (Math.hypot(dx, dy) || 1);
@@ -524,14 +540,25 @@ export class UnitPanel {
     return s('svg', { class: 'xray', viewBox: `${-wide} ${-reach} ${wide * 2} ${reach + back}`, role: 'img', 'aria-label': 'The machine from above with its parts and hits' },
       [1, -1].map((k) => (!spec.tracks ? null : hull.axles && hull.axles.length ? hull.axles.map((x, i) => box(x, k * (W + tw) / 2, hull.wheel * 2, tw, { class: `cp track ${c.parts[`wheel_${k > 0 ? 'l' : 'r'}${i + 1}`]}`, rx: 0.1 }))
         : box(0, k * (W + tw) / 2, L, tw, { class: `cp track ${c.parts[k > 0 ? 'track_l' : 'track_r']}` }))),
-      box(0, 0, L, W, { class: 'shell', rx: 0.12 }), inside(hull.inside, [L / 2, W / 2], false), this.turret, arrows);
+      box(0, 0, L, W, { class: 'shell', rx: 0.12 }), inside(hull.inside, [L / 2, W / 2], false), boat, this.turret, arrows);
+  }
+
+  /** What a boat has above its deck besides: the bridge with its helmsman, and the second gun. */
+  _above(u, c, box, inside) {
+    const { bridge, mounts } = u.spec.hull.boat, second = u.spec.aft;
+    const out = [s('g', { transform: `translate(0 ${-bridge.at[0]})` }, box(0, 0, bridge.size[0], bridge.size[1], { class: 'shell', rx: 0.2 }), inside(table(bridge.inside), [bridge.size[0] / 2, bridge.size[1] / 2], false))];
+    if (!second) return out;
+    const { turret, gun } = second, half = [turret.length / 2, turret.width / 2];
+    this.after = s('g', { transform: `translate(0 ${-mounts[1].x}) rotate(180)` }, box(turret.length / 2 + gun.length / 2, 0, gun.length, Math.max(0.12, gun.calibre / 1000 * 1.8), { class: `cp barrel ${c.parts.aft_barrel}` }),
+      box(0, 0, turret.length, turret.width, { class: 'shell', rx: 0.3 }), inside(turret.inside, half, true, AFT), inside(turret.inside, half, false, AFT));
+    return [...out, this.after];
   }
 
   _design(u) {
     const { spec } = u, a = spec.armour, deg = (r) => `${Math.round(r * 180 / Math.PI)}°`, row = (k, v) => [h('dt', null, k), h('dd', null, v)];
     const plates = (box) => ['front', 'side', 'rear'].map((f) => h('td', null, `${a[box][f]}`, h('small', null, ` ${deg(spec[box].slope[f])}`)));
     return h('div', null, h('dl', null, row('Hull', spec.hull.name), spec.engine ? row('Engine', spec.engine.name) : null, spec.tracks ? row(spec.tracks.tyre ? 'Tyres' : 'Tracks', spec.tracks.name) : null,
-      row('Turret', spec.turret.name), row('Gun', spec.gun.name), row('Goes through', `${spec.gun.pen} mm close by`), row('Reload', `${spec.gun.reload} s`),
+      row('Turret', spec.turret.name), row('Gun', spec.gun.name), spec.aft ? row('Second gun', spec.aft.gun.name) : null, u.boat && u.boat.torpedoes ? row('Torpedoes', String(u.boat.torpedoes)) : null, row('Goes through', `${spec.gun.pen} mm close by`), row('Reload', `${spec.gun.reload} s`),
       row('Weight', `${num(spec.mass / 1000, 1)} t`), spec.engine ? row('Power', `${num(spec.engine.power / spec.mass, 1)} kW a tonne`) : null, row('Cost', `${spec.cost}`)),
     h('table', null, h('thead', null, h('tr', null, h('th', null, 'Armour, mm'), h('th', null, 'Front'), h('th', null, 'Side'), h('th', null, 'Rear'))),
       h('tbody', null, spec.hull.fixed ? null : h('tr', null, h('th', null, 'Hull'), plates('hull')), h('tr', null, h('th', null, spec.hull.fixed ? 'Shield' : 'Turret'), plates('turret')))));

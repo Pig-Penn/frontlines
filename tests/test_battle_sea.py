@@ -18,7 +18,7 @@ from frontlines.battle.model import DESTROYED, FIGHTING, Force, Impact, Shell
 from frontlines.model import rng_for
 from frontlines.cli import build_parser
 from frontlines.storage import read_json
-from test_battle_ai import FULL, SPEC, FakeLeader, advance, install
+from test_battle_ai import FULL, SPEC, FakeLeader, install
 from test_battle_foot import MEN, TANK, field
 
 CATALOG = parts.load_catalog(sea=True)
@@ -393,7 +393,8 @@ def test_a_model_is_offered_no_boats_and_told_nothing_false(battle):
 
 
 def test_a_model_plays_on_a_coast(tmp_path, monkeypatch):
-    install(monkeypatch, a=FakeLeader(FULL, advance("a")), b=FakeLeader(FULL, advance("b")))
+    middle = {side: {"plan": "On.", "orders": [{"units": [f"{side}1"], "action": "attack", "to": [512, 512]}]} for side in "ab"}
+    install(monkeypatch, a=FakeLeader(FULL, middle["a"]), b=FakeLeader(FULL, middle["b"]))
     runner.run_battle(tmp_path, "x", 3, {"a": SPEC, "b": SPEC}, rounds=2, field="coast")
     data = read_json(runner.round_path(tmp_path / "x", 2))
     assert "boats" not in data and all(data["orders"][side]["accepted"] and not data["orders"][side]["rejections"] for side in "ab")

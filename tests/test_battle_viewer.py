@@ -15,6 +15,7 @@ import pytest
 from battle_machines import Machines
 from frontlines.battle import parts, physics, runner, sim
 from frontlines.battle.arena import generate_arena
+from frontlines.battle.coast import generate_coast
 from frontlines.battle.commanders import ScriptedCommander
 from frontlines.battle.model import Force
 
@@ -196,6 +197,43 @@ def test_planes_and_the_guns_against_them_are_drawn_from_the_files(tmp_path):
 
 
 @pytest.mark.skipif(NODE is None, reason="needs Node")
+def test_boats_are_drawn_from_the_files(tmp_path):
+    """Contracts 15: sizes and muzzles as the engine has them, battles with both boats forward and back, news and words."""
+    shutil.copytree(VIEWER, tmp_path / "viewer")
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    cat, designs = parts.load_catalog(sea=True), {}
+    plate = {"hull": {"front": 20, "side": 20, "rear": 10}, "turret": {"front": 30, "side": 20, "rear": 20}}
+    gunboat = {"hull": "armoured_gunboat", "turret": "medium", "gun": "75s", "armour": plate}
+    for design in ({**gunboat, "name": "Two", "aft": {"turret": "small", "gun": "37"}}, {**gunboat, "name": "Flak", "aft": {"turret": "flak_mount", "gun": "37aa"}},
+                   {**gunboat, "name": "One", "aft": None}, {"name": "Torpedoes", "hull": "torpedo_boat"}):
+        spec, rejected = parts.make_boat(cat, design)
+        assert spec, rejected
+        world = sim.new_world(cat, generate_coast(1), {"a": Force("a", {spec.name: spec}, [{"id": "a1", "design": spec.name, "x": 100.0, "y": 100.0, "heading": 0.0}], []),
+                                                       "b": Force("b", {}, [], [])}, 1)
+        machine, aft, muzzles = world.machines["a1"], world.boats["a1"].aft, []
+        machine.pos, machine.rot = [0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]
+        for gun, turns in ((machine, ((0.0, 0.0), (1.2, 0.2))), (aft, ((0.0, 0.0), (-1.2, 0.2)))):
+            if gun is not None:
+                for gun.turret, gun.gun in turns:
+                    if gun is aft:
+                        gun.pos, gun.rot = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]
+                    muzzles.append({"aft": gun is aft, "turret": gun.turret, "gun": gun.gun, "at": physics.muzzle(world, gun)[0]})
+        designs[spec.name] = {"spec": {key: value for key, value in asdict(spec).items() if key != "design"}, "muzzles": muzzles}
+    (tmp_path / "specs.json").write_text(json.dumps({"hulls": {key: hull for key, hull in cat["hulls"].items() if "boat" in hull}, "designs": designs}), encoding="utf-8")
+    runs = []
+    for a, b, seed in (("raider", "combined", 5), ("hunter", "steady", 6)):
+        given = {"a": {"kind": "scripted", "strategy": a}, "b": {"kind": "scripted", "strategy": b}}
+        commanders = runner.make_commanders(given, field="coast")
+        runs.append(runner.create_battle(tmp_path / "runs", f"{a}-{b}", seed, given, commanders, field="coast"))
+        runner.play_battle(runs[-1], commanders)
+    for check, args in (("battle_boats_check.mjs", [tmp_path / "viewer", tmp_path / "specs.json", *runs]),
+                        ("battle_replay_check.mjs", [tmp_path / "viewer" / "battle" / "replay.js", runs[0]])):
+        done = subprocess.run([NODE, str(ROOT / "tests" / check), *map(str, args)], capture_output=True, text=True, encoding="utf-8", timeout=240)
+        assert done.returncode == 0, done.stderr[-3000:]
+        assert done.stdout.startswith("ok"), done.stdout
+
+
+@pytest.mark.skipif(NODE is None, reason="needs Node")
 def test_squads_are_drawn_and_told_from_the_files(tmp_path):
     """Infantry (contracts 12.8, 12.10): the check gives a real battle made-up squads, as the contract's files have them."""
     shutil.copytree(VIEWER, tmp_path / "viewer")
@@ -250,7 +288,7 @@ def loads(text):
 def test_no_battle_loads_the_vehicles_that_are_not_in_the_game_yet():
     theirs = {"vehicles.js", "tractor.js", "towed.js",
               "hauler.js", "tankettes.js", "infantrygun.js", "infantrytank.js", "teams.js",
-              "riveted.js", "landship.js", "cutter.js", "halftrack.js", "launch.js", "gunboat.js", "tug.js", "bombard.js", "culverin.js", "freighter.js", "sloop.js", "frigate.js", "barge.js", "skiff.js", "monitor.js", "boats.js"}
+              "riveted.js", "landship.js", "cutter.js", "halftrack.js", "launch.js", "gunboat.js", "tug.js", "bombard.js", "culverin.js", "freighter.js", "sloop.js", "frigate.js", "barge.js", "skiff.js", "monitor.js"}
     for path in (VIEWER / "battle").glob("*.js"):
         if path.name not in theirs:
             assert not theirs & loads(path.read_text(encoding="utf-8")), path

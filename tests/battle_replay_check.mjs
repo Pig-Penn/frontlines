@@ -107,7 +107,8 @@ for (const id of replay.units.keys()) {
   const p = [500, 400, 12], back = replay.toWorld(id, 20, replay.toHull(id, 20, p));
   back.forEach((v, k) => near(v, p[k], 1e-6, 'frames'));
   const at = replay.pose(id, 20).pos;
-  assert.ok(Math.abs(at[2] - ground.height(at[0], at[1])) < 3, `${id} is off the ground`);
+  const { boat } = replay.units.get(id);
+  assert.ok(Math.abs(at[2] - (boat ? arena.sea.level : ground.height(at[0], at[1]))) < (boat ? 5 : 3), `${id} is off the ground`);
 }
 near(ground.height(0, 8), arena.heights[1][0], 1e-3, 'a row runs west to east');
 near(ground.height(8, 0), arena.heights[0][1], 1e-3, 'rows go south to north');

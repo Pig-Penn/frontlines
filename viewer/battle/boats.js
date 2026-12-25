@@ -1,4 +1,4 @@
-// The boats of the first faction, drawn and not in the game yet: an armoured gunboat, a torpedo boat and a landing craft (BOATS).
+// The boats of the first faction: an armoured gunboat, a torpedo boat and a landing craft (BOATS). fleet.js shows those of a battle.
 //
 //   const b = new Boat3D('armoured_gunboat', color, { id: 'a1', version: 'two turrets' });   scene.add(b.root);   b.update(pose, state);
 //
@@ -30,7 +30,8 @@ import { gunBarrel } from './guns.js';
 import { gun as flakGun } from './flak.js';
 import { Machine3D } from './machines.js';
 import { noise } from './replay.js';
-import { Drawn3D, SIZES, Vehicle3D } from './vehicles.js';
+import { Drawn3D } from './drawn.js';
+import { SKY_GUNS } from './skyguns.js';
 import { hinged, holesIn, levelled, painted, skin } from './skin.js';
 
 const RAD = Math.PI / 180, UNDER = '#4b352c', DECK = '#5f625c', ROPE = '#8b7b58', BARE = '#8d8c84', BRASS = '#a5874a', FLOOR = '#6b5d43', ACROSS = Math.PI / 2;
@@ -216,7 +217,7 @@ function tankMount(boat, kit, { x, z }, { turret, gun, armour }) {
 }
 /** The light anti-aircraft gun, with its three men. */
 function flakMount(boat, kit, { x, z }, empty) {
-  const size = SIZES.flak, high = size.gun.at[2] - 0.2, m = carrier(boat, { size });
+  const size = SKY_GUNS.flak_gun.size, high = size.gun.at[2] - 0.2, m = carrier(boat, { size });
   flakGun(m, 0.2); m.turret.position.set(x, 0, z + 0.05 + high); m.gun.position.x = size.gun.out; m.long = size.gun.out + size.gun.length; [m.low, m.high] = size.gun.elevation.map((a) => a * RAD);
   kit.post(1.0, 1.0, 0.09, m._shade(0.8), at(x, 0, z + 0.005), 28);
   for (const { who, x: sx, y, z: sz, pose, dress, turn = 0 } of empty ? [] : size.seats) {
@@ -374,6 +375,9 @@ const HITS = {
 };
 
 export class Boat3D extends Drawn3D {
+  /** Vehicle3D of vehicles.js, for pictures of a craft with a car in it: a battle does not load that list. */
+  static vehicle = null;
+
   /** `kind` and `version` are of BOATS; `empty` leaves the men out; `turrets` as said at the top. */
   constructor(kind, color, { id = 'a1', version = BOATS[kind].versions[0], empty = false, turrets = [] } = {}) {
     const size = boatOf(kind, version); size.points = { ...size.points };
@@ -393,7 +397,7 @@ export class Boat3D extends Drawn3D {
     if (!empty) for (const { who, x, y, z, pose, dress, turn } of size.seats) man(who, pose, dress, [x, y, z], turn);
     // Something to carry, for pictures: in a battle its passengers are drawn by themselves.
     if (version === 'squad') size.places.forEach(([x, y, z, turn], i) => man(`passenger ${i + 1}`, 'watch', 'gunner', [x, y, z], turn));
-    if (version === 'car') { this.cargo = new Vehicle3D('utility_car', color, { id: `${id[0]}7` }); this.cargo.update({ pos: [1.3, 0, size.hold.floor + this.cargo.up], rot: [1, 0, 0, 0], turret: 0, gun: 0, left: 0, right: 0, steer: 0 }); this.frame.add(this.cargo.root); }
+    if (version === 'car' && Boat3D.vehicle) { this.cargo = new Boat3D.vehicle('utility_car', color, { id: `${id[0]}7` }); this.cargo.update({ pos: [1.3, 0, size.hold.floor + this.cargo.up], rot: [1, 0, 0, 0], turret: 0, gun: 0, left: 0, right: 0, steer: 0 }); this.frame.add(this.cargo.root); }
     this.update({ pos: [0, 0, 0], rot: [1, 0, 0, 0] });
   }
 
