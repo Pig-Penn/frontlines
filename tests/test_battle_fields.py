@@ -1,0 +1,23 @@
+"""Drawings for field works, planes and boats (viewer/battle), none of which is in the game yet."""
+
+from __future__ import annotations
+
+import shutil
+
+import pytest
+
+from tools.battle.models import check
+
+ROOT = check.ROOT
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
+def test_field_works_lie_on_the_ground_and_open_it(tmp_path):
+    said = check.node(ROOT / "tests" / "battle_fields_check.mjs", check.copy_of(ROOT / "viewer", tmp_path))
+    assert "trench" in said
+
+
+def test_look_knows_the_field_works():
+    works = check.kinds_of(file="fortifications.js", name="WORKS")
+    assert works["bunker"] == ["whole", "cracked", "ruined"] and len(works) == 6
+    assert not set(works) & set(check.kinds_of())

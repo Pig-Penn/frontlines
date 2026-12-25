@@ -18,7 +18,17 @@ const withGame = (from) => {
   }
   return from;
 };
-const now = withGame(await drawers('')), USED = { dirt: 0.7, wear: 0.7, powder: 0.5 };
+const now = withGame(await drawers('')), FIELD = await import('/viewer/battle/fortifications.js'), CREW = await import('/viewer/battle/crew.js'), USED = { dirt: 0.7, wear: 0.7, powder: 0.5 };
+for (const [kind, size] of Object.entries(FIELD.WORKS)) now.SIZES[kind] = { ...size, work: true };
+/** A field work, with men at its places if the job asks for them. */
+function work({ kind, version }, { color, at, turn, ground, number }) {
+  const o = FIELD.workOf(kind, version, { at, heading: turn, seed: number }, ground); o.update = () => {};
+  if (job.men) o.spots.forEach(([x, y, z, way], i) => {
+    const man = new THREE.Mesh(CREW.crewGeometry(color, 'watch', 'gunner'), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })); man.castShadow = true;
+    if (i % 3 === 0) { man.position.set(x, y, z).sub(o.root.position).applyAxisAngle(new THREE.Vector3(0, 0, 1), -o.root.rotation.z); man.rotation.z = way - o.root.rotation.z; o.root.add(man); }
+  });
+  return o;
+}
 const save = async (name, canvas) => { const done = await fetch(`/save?name=${name}.png`, { method: 'POST', body: canvas.toDataURL('image/png') }); if (!done.ok) throw new Error(`${name} was not saved: ${done.status}`); };
 const split = (what) => { const [kind, version] = what.split(':'); return { kind, version: version || now.SIZES[kind].versions[0] }; };
 const nameOf = ({ kind, version }) => (now.SIZES[kind].versions.length > 1 ? `${kind}, ${version}` : kind);
@@ -26,6 +36,7 @@ const nameOf = ({ kind, version }) => (now.SIZES[kind].versions.length > 1 ? `${
 /** One vehicle or team, posed. `pose` in radians. */
 function build({ kind, version }, { color = RED, number = 1, pose = {}, use, at = [0, 0], turn = 0, from = now, ground = { height: () => 0 } } = {}) {
   const { SIZES, Vehicle3D, Team3D, Machine3D } = from, { spec, foot } = SIZES[kind];
+  if (SIZES[kind].work) return work({ kind, version }, { color, at, turn, ground, number });
   if (spec) {
     const m = new Machine3D({ id: `${color === RED ? 'a' : 'b'}${number}`, spec }, color, { ground, suspension: job.suspension }), draw = m.update.bind(m);
     m.up = foot; m.update = (at_, used) => draw(100, at_, { parts: {}, crew: {}, status: 'fighting', fire: null, since: 0 }, 99, null, false, used);
@@ -61,7 +72,7 @@ function studio() {
   r.shadowMap.enabled = true; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05; scene.background = new THREE.Color('#aab4ac'); cam.up.set(0, 0, 1);
   const sun = new THREE.DirectionalLight('#ffe9c4', 3.1), ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: '#8a8460', roughness: 1 }));
   sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; ground.receiveShadow = true;
-  const lamp = new THREE.DirectionalLight('#ffffff', 0.7);          // at the camera, so that no side is too dark to judge
+  const plain = ground.geometry, lamp = new THREE.DirectionalLight('#ffffff', 0.7);          // at the camera, so that no side is too dark to judge
   scene.add(new THREE.HemisphereLight('#cfdcea', '#7d7552', 1.9), sun, sun.target, lamp, lamp.target, ground);
 
   /** Things as seen from yaw and pitch, so near that `box` fills the picture; or `far` metres from the middle of `box`. */
@@ -74,7 +85,7 @@ function studio() {
     let d = far || 0;
     if (!far) for (let i = 0; i < 8; i++) { const q = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(at); d = Math.max(d, q.dot(back) + Math.max(Math.abs(q.dot(right)) / wide, Math.abs(q.dot(up)) / high)); }
     cam.aspect = W / H; cam.updateProjectionMatrix(); cam.position.copy(at).addScaledVector(back, d); cam.lookAt(at); lamp.position.copy(cam.position); lamp.target.position.copy(at);
-    r.setSize(W, H, false); for (const o of things) scene.add(o.root); r.render(scene, cam); for (const o of things) scene.remove(o.root);
+    r.setSize(W, H, false); ground.geometry = FIELD.openGround(plain, things.flatMap((o) => o.mouths || [])); for (const o of things) scene.add(o.root); r.render(scene, cam); for (const o of things) scene.remove(o.root);
     return r.domElement;
   }
   /** Pictures in rows of `cols`, each drawn by its own function, with a few words in the corner. */
@@ -161,12 +172,13 @@ async function grass(list) {
   for (const [color, dy, turn] of [[RED, 7.5, -1.1], [BLUE, -7, 2.0]]) {
     let x = px - whole / 2;
     list.forEach((what, i) => {
-      x += gap[i] / 2; const y = py + dy, o = build(what, { color, number: i + 1, ground: g, use: { dirt: 0.3, wear: 0.25, powder: 0.3 } });
+      x += gap[i] / 2; const y = py + dy, o = build(what, { color, number: i + 1, ground: g, at: [x, y], turn, use: { dirt: 0.3, wear: 0.25, powder: 0.3 } });
       const tilt = new Q().setFromUnitVectors(new T(0, 0, 1), new T(...g.normal(x, y))).multiply(new Q(0, 0, Math.sin(turn / 2), Math.cos(turn / 2)));
       o.update({ pos: [x, y, g.height(x, y) + o.up], rot: [tilt.w, tilt.x, tilt.y, tilt.z], turret: 0, gun: 0, left: 3, right: 3, steer: 0.1 }, { dirt: 0.3, wear: 0.25, powder: 0.3 });
       o.label = nameOf(what); o.at = new T(x, y, g.height(x, y)); b.scene.add(o.root); put.push(o); x += gap[i] / 2;
     });
   }
+  b.field.land.geometry = FIELD.openGround(b.field.land.geometry, put.flatMap((o) => o.mouths || []));
   cam.follow = null; cam.target.set(px, py, pz); cam.want.copy(cam.target); cam.distance = cam.wantDistance = FAR; b.draw(0);
   for (const m of b.machines.values()) m.root.visible = false; b.ring.mesh.visible = b.line.mesh.visible = false;
   const pitch = 0.5; v.position.set(px, py - FAR * Math.cos(pitch), pz + FAR * Math.sin(pitch)); v.up.set(0, 0, 1); v.lookAt(px, py, pz); v.updateMatrixWorld();

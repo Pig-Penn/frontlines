@@ -8,6 +8,7 @@ import { DRESSES, DRESSES2 } from './viewer/battle/men.js';
 import { TowedGun3D } from './viewer/battle/towed.js';
 import { SIZES, Vehicle3D } from './viewer/battle/vehicles.js';
 import { Team3D } from './viewer/battle/teams.js';
+import { WORKS, bunker, barbedWire, obstacles, openGround, sandbagWall, trench, workOf } from './viewer/battle/fortifications.js';
 import { P_AT, loadOf, manGeometry, posture, settle } from './viewer/battle/squads.js';
 
 const asked = new URLSearchParams(location.search);
@@ -340,6 +341,50 @@ async function notInTheGame(list) {
   return sheets;
 }
 
+// ---- field works, not in the game either: viewer/battle/fortifications.js ------------
+
+/** Works on a ground, with men where they stand, if there are to be any. The ground is opened where they need it. */
+function dug(works, land, geometry, color, men, picture, reach) {
+  const things = works.map((w) => ({ root: w.root, turret: new THREE.Group() })), was = ground.geometry;
+  if (men) for (const [i, [x, y, z, way]] of works.flatMap((w) => w.spots).entries()) {
+    if (i % 2) continue;
+    const mesh = new THREE.Mesh(manGeometry(color, manRow({ gun: 'rifle', pose: i % 3 ? 0 : 2, extra: { aim: i % 3 ? 1 : 0 } }), { gun: 'rifle', load: 'light' }), cloth), root = new THREE.Group();
+    mesh.castShadow = true; mesh.rotation.z = way; root.position.set(x, y, z); root.add(mesh); things.push({ root, turret: new THREE.Group() });
+  }
+  ground.geometry = openGround(geometry, works.flatMap((w) => w.mouths));
+  for (const { root } of things) scene.add(root);
+  Object.assign(sun.shadow.camera, { left: -reach, right: reach, bottom: -reach, top: reach }); sun.shadow.camera.updateProjectionMatrix();
+  // Shapes and paint are shared by all works, so nothing is thrown away here.
+  return { picture, clear() { for (const { root } of things) scene.remove(root); ground.geometry = was; Object.assign(sun.shadow.camera, { left: -9, right: 9, bottom: -9, top: 9 }); sun.shadow.camera.updateProjectionMatrix(); } };
+}
+
+const hills = { height: (x, y) => 1.1 * Math.sin(x / 9) + 0.7 * Math.cos(y / 7) + 0.05 * x - 0.7 };
+/** A position on uneven ground: trench, bunker, walls, wire and what stops a tank; `after` the fight. */
+function position({ color, after }) {
+  const g = new THREE.PlaneGeometry(200, 200, 100, 100), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setZ(i, hills.height(p.getX(i), p.getY(i)));
+  g.computeVertexNormals();
+  const works = [trench({ points: [[-7, 15], [-1, 10.5], [-1, 4.5], [-6, 0.5], [-1.5, -5], [-6, -11]], step: -1 }, hills), bunker({ at: [-2, -16], heading: 0.1 }, hills),
+    sandbagWall({ at: [3.4, 7.6], heading: -Math.PI / 2, bend: 1.5 }, hills), sandbagWall({ at: [1.5, -10.5], heading: -Math.PI / 2 }, hills), ...[14, 6, -2, -10].map((y, i) => barbedWire({ at: [11 + (i % 2) * 0.8, y], heading: -Math.PI / 2, seed: i + 2 }, hills)),
+    obstacles({ kind: 'hedgehog', places: [[17, 13, 0.3], [17.5, 9.8, 1], [16.6, 6.6, 2], [17.2, 3.4, 0.7]] }, hills), obstacles({ kind: 'tooth', places: [[17, 0, 0], [18.4, -1.6, 0.2], [17, -3.2, 0], [18.4, -4.8, 0.1], [17, -6.4, 0], [18.4, -8, 0.3]] }, hills)];
+  if (after) {
+    works[1].show({ state: 'ruined' }); works[2].show({ flat: 1, way: Math.PI, gaps: [[-3.2, 0.4]] }); works[3].show({ flat: 1, way: Math.PI });
+    works[5].show({ flat: 1, way: Math.PI, gaps: [[-2.5, 1.2]] }); works[6].show({ flat: 1, way: Math.PI });
+    works[8].show([null, { k: 1, way: 2.5, far: 2 }, { k: 1, way: 3.6, far: 2.4 }]); works[9].show([null, null, { k: 1, way: 2.7, far: 1.5 }]);
+  }
+  const looks = { front: { yaw: 0.5, pitch: 0.3 }, back: { yaw: Math.PI - 0.6, pitch: 0.42 }, above: { yaw: 0.01, pitch: 1.25 } };
+  return dug(works, hills, g, color, !after, (view) => shoot(view, { far: { front: 52, back: 48, above: 68 }, at: 0, turn: looks }), 32);
+}
+
+async function fieldWorks() {
+  const rows = Object.entries(WORKS).flatMap(([kind, size]) => size.versions.map((version, i) => ({ kind, version, color: COLORS[i % 2], label: `${size.name}, ${version} - not in the game` }))), plain = ground.geometry;
+  const far = { sandbag_wall: 11, trench: 17, bunker: 14, barbed_wire: 13, hedgehog: 10, tooth: 9 };
+  let sheets = await sheet('works-close', 'Field works, not in the game', ['front', 'back', 'side', 'above'], rows, (row) => { const d = far[row.kind] * (row.version === 'line' ? 1.8 : 1); return dug([workOf(row.kind, row.version, {}, flat)], flat, plain, row.color, row.version === WORKS[row.kind].versions[0] && row.kind !== 'bunker',
+    (view) => shoot(view, { far: { front: d, back: d, side: d, above: d }, at: 0.4, turn: { front: { yaw: 1.0, pitch: 0.36 }, side: { yaw: Math.PI / 2, pitch: 0.14 } } }), 10 * (row.version === 'line' ? 2 : 1)); }, 720, 440);
+  sheets += await sheet('works-position', 'A position on uneven ground, before and after the fight, not in the game', ['front', 'back', 'above'], [{ label: 'before', color: COLORS[0] }, { label: 'after', color: COLORS[1], after: true }], position, 1300, 760);
+  return sheets;
+}
+
 async function main() {
   const list = await (await fetch('list.json')).json();
   const views = Object.keys(VIEWS);
@@ -399,6 +444,7 @@ async function main() {
   sheets += await sheet('faction2-crew', 'The second faction: crews, and those who run', views, Object.entries(CREW_POSES).flatMap(([dress, poses]) => poses.map((pose) => ({ label: `${dress}, ${pose}`, dress: `${dress} 2`, pose }))), (row) => figure(crewGeometry(SIDE, row.pose, row.dress)));
   for (const squad of list.squads) sheets += await sheet(`faction2-squad-${squad.weapon}`, `The second faction: ${squad.name}`, views, posesOf(squad).map((row) => ({ ...row, dress: 'infantry 2' })), soldier);
   sheets += await notInTheGame(list);
+  sheets += await fieldWorks();
   const told = document.getElementById('told');
   told.textContent = `${list.machines.length} machines, ${list.squads.length} kinds of squad, ${sheets} sheets${asked.get('save') ? ' saved' : ''}.`
     + list.refused.map((r) => ` Not buildable: ${r.label} (${r.reason}).`).join('');
