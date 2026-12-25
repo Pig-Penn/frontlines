@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from frontlines.battle import briefing, crew, damage, parts, physics, runner, sim
+from frontlines.battle.arena import generate_arena
 from frontlines.battle.maths import atan2, axes, wrap
 from frontlines.battle.model import DESTROYED, FIGHTING
 from frontlines.battle.parts import fitting_guns, fitting_turrets, load_catalog, make_spec
@@ -99,13 +100,48 @@ def test_the_lists_of_the_catalog_are_checked():
 
 
 def test_a_model_is_told_what_they_cannot_do():
-    from frontlines.battle.arena import generate_arena
     text = briefing.build_rules(CATALOG, generate_arena(3))
     line = next(line for line in text.splitlines() if line.startswith("- assault_gun"))
     assert "- open_casemate (cost 6, 3 men): guns" in text
     assert "at most 10 degrees" in line and "no machine gun" in line and "closed_casemate" in line
     assert "fixed guns, tank destroyers and assault guns have none" in text
     assert "Only for the tank_destroyer. No roof" in text and "Only for the mount\n" in text
+
+
+def test_the_build_text_shows_the_two_that_were_measured_and_how_they_did(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools" / "battle"))
+    from casemates import ASSAULT as THICK, LURKER
+    shown = {row[1]: row for row in briefing.EXAMPLES}
+    for design, cost in ((LURKER, 136), (THICK, 245)):
+        _, *others, body, top = shown[design["hull"]]
+        assert others == [design[key] for key in ("hull", "engine", "tracks", "turret", "gun")]
+        assert [body, top] == [tuple(design["armour"][box][face] for face in ("front", "side", "rear")) for box in ("hull", "turret")]
+        assert make_spec(CATALOG, design)[0].cost == cost
+        (line,) = [line for line in briefing._examples(CATALOG) if f": {design['hull']} + " in line]
+        assert f"costs {cost}," in line
+    destroyer, assault = briefing._mixing_casemates(CATALOG)
+    assert destroyer == (                   # word for word: the numbers are those of docs/battle-spg-plan.md, sections 6 and 8
+        "In test battles 2 tank destroyers like the one above, beside 2 medium tanks and infantry, lay in wait and moved to another place "
+        "after firing. They put out at least as much of the enemy for their points as 3 fixed guns in their place, and that side won 4 in 10 "
+        "with either. They are thin and open: more than half of them were lost, against 1 in 5 of the guns.")
+    assert assault == (
+        "In test battles 3 assault guns like the one above with 4 rifle squads won 8 in 10 against a smaller force of fixed guns and squads "
+        "that stayed where it was and had no tanks. 3 medium tanks in their place won 7 in 10, and assault guns with thinner plates "
+        "(80/30/20) no more than those. Against forces with tanks even the thick ones are weak: without squads on either side, 2 of them and "
+        "2 medium tanks won 1 in 3; 4 medium tanks and no assault gun won 7 in 10.")
+    rules = briefing.build_rules(CATALOG, generate_arena(3)).splitlines()
+    assert destroyer in rules and assault in rules
+
+
+def test_the_build_text_says_nothing_of_what_is_not_on_offer():
+    bare = parts.without_squads(CATALOG)
+    (line,) = briefing._mixing_casemates(bare)                 # the only battles without infantry
+    assert line.startswith("Against forces with tanks assault guns like the one above are weak: in test battles 2 of them and 2 medium") and "squad" not in line and "infantry" not in line
+    for hid, word in (("tank_destroyer", "tank destroyer"), ("assault_gun", "assault gun")):
+        less = copy.deepcopy(CATALOG)
+        del less["hulls"][hid]
+        rules = briefing.build_rules(less, generate_arena(3))
+        assert word not in rules and hid not in rules and len(briefing._mixing_casemates(less)) == 1
 
 
 def told(world, side="a"):

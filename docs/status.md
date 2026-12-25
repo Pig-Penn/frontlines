@@ -8,12 +8,16 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 - **Battle mode:** infantry is done, for scripted commanders and for AI commanders ([battle-infantry-ai-plan.md](battle-infantry-ai-plan.md)).
   A rule of at least two tanks before any squad was looked at and not built (section 8 there).
 - **The second faction** is on hold while the owner works on it. The plan to make it playable is ready ([battle-factions-plan.md](battle-factions-plan.md)). No code yet.
-- **Guns without a turret**, the first faction's tank destroyer and assault gun, are in the game, rules and looks ([battle-spg-plan.md](battle-spg-plan.md)). AI commanders can buy them and are told how they aim; the local models lead them sensibly, but none buys one of its own accord. No scripted commander uses them yet.
+- **Guns without a turret**, the first faction's tank destroyer and assault gun, are in the game, rules and looks ([battle-spg-plan.md](battle-spg-plan.md)). AI commanders are told how they aim and see an example of each when they build; the local models still seldom buy one (on the field in 6 of 80 builds, before the examples in 3; not a settled difference). No scripted commander uses them yet.
   The assault gun is level with a medium tank or a little better against guns and squads, and weak against tanks. With destroyers `ambusher` wins about as often as with its fixed guns.
+
+## Waiting on a branch, or being built
+
+- **"This force would fit"**: when an AI commander's vehicles are dropped over the points or the eight units, the game tells it a force that would have fitted, as it does for squads. Approved by the owner to build and test on a branch (2026-12-24); not in `main`.
 
 ## Next
 
-1. **Guns without a turret**, what is left: an example of each in the build text, so that AI commanders buy them, tested on a branch; and see whether `ambusher` gains by the destroyer ([battle-spg-plan.md](battle-spg-plan.md), sections 6 and 7).
+1. **Guns without a turret**, what is left: see whether `ambusher` gains by the destroyer ([battle-spg-plan.md](battle-spg-plan.md), section 6).
 2. **A second faction**, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
 3. Later: planes and larger battles. Not planned yet.
 
