@@ -739,7 +739,7 @@ is particular to a side or a round is in the second text.
   speed (from `make_spec`), what cars are worth beside tanks as measured in test
   battles, and the battlefield with its places.
 - **Build text:** the side, its zone and the places in it; after a failed try
-  the last answer, what was wrong with it, each design's cost, and what is unspent.
+  the last answer, what was wrong with it, each design's cost, and what is unspent, or, if a whole design was dropped, a force that would fit (11.3).
 - **Orders rules:** the aim, the actions, what crews do by themselves, sight,
   how a battle ends, when scouting pays, how to come at an enemy's side, and the
   places.
@@ -784,9 +784,11 @@ is particular to a side or a round is in the second text.
   design (a moved start place, a design listed twice or a last machine there was no
   money left for is not worth a call), when the reply
   was broken, or when more than `UNSPENT` of the budget is left and there is room
-  for another machine. It is also asked again when it asked for squads and got none, because the list was too dear or too long; it is then told what
-  the list came to and the dearest force that would fit, with no more of any design than it wanted and at least one of each (if that cannot be, without one of the tanks). The try that puts the most cost on the field counts, the
-  later one if equal; one that lost all its squads so counts less than the force it was offered instead. With none, the default force plays.
+  for another machine. It is also asked again when a **whole design was dropped** because the list was too dear or too long (`force_cut`): a legal design of
+  a machine, a fixed gun included, with none on the field, or squads asked for and not one of any kind there. A design of which some came is left alone.
+  It is then told what the list came to, which designs were dropped, and the dearest force that would fit, with no more of any design than it wanted and at least one
+  of each. If that cannot be, one design is left out: never one that was dropped, and never the only one that is not a squad. If that does not fit either, no force is named. The try that puts the most cost on the field counts, the
+  later one if equal; one that lost a whole design so counts less than the force it was offered instead. With none, the default force plays.
 - **Orders:** one call a round. What was rejected is told in the next briefing, with the
   reason; a bad `face` does not cost the order. The same order again changes
   nothing (`crew.new_order`), so a machine that stopped short is told it needs another.

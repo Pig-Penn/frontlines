@@ -460,7 +460,7 @@ def _verdict(catalog: dict, tried: Force) -> list[str]:
     fits = [(min(room, left // spec.cost), name) for name, spec in designs.items() if spec.cost <= left]
     lines.append(f"As it is, {_many(units, 'unit' if tried.squads else 'machine')} would take the field, for {spent(tried)} of "
                  f"{catalog['budget']} points. The other {left} would be lost.")
-    cut = squads_cut(catalog, tried)
+    cut = force_cut(catalog, tried)
     if cut is not None:
         return lines + cut[1]
     if fits and room > 0:
@@ -495,10 +495,11 @@ def _best_fit(specs: dict, wanted: dict[str, int], budget: int, most: int) -> tu
     return best
 
 
-def squads_cut(catalog: dict, tried: Force) -> tuple[int, list[str]] | None:
-    """When a side asked for squads and got none, because the whole list was too dear or too long:
-    the cost of a force that would fit, 0 if there is none, and what to tell the side. None otherwise:
-    a side that got some of its squads has them, and its points are spent."""
+def force_cut(catalog: dict, tried: Force) -> tuple[int, list[str]] | None:
+    """When a whole design a side asked for is not on the field, because the list was too dear or too
+    long: the cost of a force that would fit, 0 if there is none, and what to tell the side. None
+    otherwise: a side that got some of a design has it, and its points are spent. Squads count as one
+    design here: a side with rifles and no rockets has infantry."""
     specs = {name.lower(): spec for name, spec in {**tried.specs, **tried.squad_specs}.items()}
     raw = tried.raw.get("force") if isinstance(tried.raw, dict) else None
     wanted: dict[str, int] = {}
@@ -508,27 +509,37 @@ def squads_cut(catalog: dict, tried: Force) -> tuple[int, list[str]] | None:
         if key in specs:
             good = isinstance(count, (int, float)) and not isinstance(count, bool) and count >= 1
             wanted[key] = wanted.get(key, 0) + (int(min(count, 99)) if good else 1)
-    if tried.squads or is_standard(tried) or not any(isinstance(specs[key], SquadSpec) for key in wanted):
-        return None
     budget, most, whole, number = int(catalog["budget"]), int(catalog["max_machines"]), 0, 0
     for key, count in wanted.items():
         whole, number = whole + count * specs[key].cost, number + count
+    if is_standard(tried) or (whole <= budget and number <= most):
+        return None
+    came = {unit["design"].lower() for unit in [*tried.machines, *tried.squads]}
+    dropped = [key for key in wanted if key not in came]
+    foot = [key for key in dropped if isinstance(specs[key], SquadSpec)]
+    if not dropped or (tried.squads and len(foot) == len(dropped)):
+        return None
 
     def told(counts: dict[str, int]) -> str:
         return ", ".join(f"{count} x {specs[key].name}" for key, count in counts.items())
     fit = _best_fit(specs, wanted, budget, most)
-    if fit is None:                                         # not even one of each: without one of the machines
+    if fit is None:                                         # not even one of each: without one that did come
         for out in wanted:
             less = {key: count for key, count in wanted.items() if key != out}
-            alone = isinstance(specs[out], SquadSpec) or all(isinstance(specs[key], SquadSpec) for key in less)
+            alone = out in dropped or all(isinstance(specs[key], SquadSpec) for key in less)
             other = None if alone else _best_fit(specs, less, budget, most)
             if other is not None and (fit is None or other[0] > fit[0]):
                 fit = other
-    lines = [f"You asked for {told(wanted)}: {whole} points and {number} units, but you have "
-             f"{budget} points and may bring {most}. So the squads you asked for were dropped."]
+    if len(foot) == len(dropped):
+        lost, first = "So the squads you asked for were dropped.", "the squads"
+    else:
+        names = [specs[key].name for key in dropped]
+        lost, first = f"So none of these would take the field: {', '.join(names)}.", " and ".join(names)
+    lines = [f"You asked for {told(wanted)}: {whole} points and {number} {'units' if tried.squad_specs else 'machines'}, but you "
+             f"have {budget} points and may bring {most}. {lost}"]
     if fit is not None:
         lines.append(f"This would fit, for {fit[0]} points: {told(fit[1])}.")
-    lines.append("Send the whole build again with counts that fit, and the squads first in the list.")
+    lines.append(f"Send the whole build again with counts that fit, and {first} first in the list.")
     return (fit[0] if fit is not None else 0), lines
 
 

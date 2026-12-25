@@ -287,3 +287,21 @@ at the hill alone as the last of its five cars was lost. Two tanks put it out at
   three of the six were asked again, and `nemotron-3.5-bolt:e4b` twice made the same mistake three times. Squads have a rule that names a force that would fit (`squads_cut`); these vehicles have none.
 - The models do not follow the numbers closely: destroyers were bought beside scout cars alone, and assault guns beside rocket squads without rifles, which nobody measured.
 - The new lines make the build text about 1200 characters longer, an eighth more than before.
+
+## 9. A force that would fit, for vehicles too (2026-12-24)
+
+### What was built
+
+A side that asks for a vehicle and gets none of it, because its list is over 1000 points or 8 units, is now told as a side that lost its squads always was: what it asked for and what that adds up to,
+which designs would not take the field, and the dearest force that would fit with at least one of each. It is asked again for that alone, within the same three calls. One function does it for vehicles
+and squads (`force_cut` in `briefing.py`, before `squads_cut`); the rule is in [battle-contracts.md](battle-contracts.md), 11.3. What a side reads that lost only its squads is the same word for word.
+
+### Fixed before anything was played
+
+- **Arms:** 80 builds with the hint on seeds 5101 to 5110, both sides, four local models. Without it: the 80 builds with the new text of section 8. Every Python file of the game in that copy is the same as in `main` at `e699009`,
+  so a model's first question is the same in both arms.
+- **Main number:** of the builds whose first answer lost a whole design (the ones `force_cut` speaks of), how many have every design it lost on the field in the end. A design counts by its name, or by its kind if the first force had none of that kind.
+- **It passes if** (1) at least half of them do, and the gain over the arm without the hint is larger than its margin; (2) over all 80 builds the points used are not lower by more than 50 a force; (3) forces without any tank, tank destroyer or assault gun
+  are not more by over 4; (4) at least 76 final answers have only legal designs. Tanks, cars and squads a force, calls and seconds are reported.
+- **24 battles** with the hint, to see that nothing is broken: 12 as in section 8 (seeds 5201 to 5203, `hunter`, `ambusher`, `steady`), beside the 12 of that section without it, and 12 on seeds 5204 (`raider`), 5205 (`combined`) and 5206 (`hunter`). They do not decide who wins more.
+- At most two rounds of changes to the words.

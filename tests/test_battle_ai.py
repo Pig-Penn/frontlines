@@ -481,7 +481,7 @@ def test_squads_that_did_not_fit_are_asked_about_again():
 
 
 def cut(catalog, tried):
-    return briefing.squads_cut(catalog, check_force(catalog, ARENA, "a", tried))
+    return briefing.force_cut(catalog, check_force(catalog, ARENA, "a", tried))
 
 
 def test_a_force_that_got_some_of_its_squads_is_left_alone():
@@ -509,6 +509,75 @@ def test_the_force_a_side_is_offered_instead_fits_and_is_the_dearest():
     assert cut({**CATALOG, "budget": small}, {**raw, "force": [{"design": "Tank"}, {"design": "Rifles"}]})[0] == 0
     who, _ = commander(ones, {**ones, "force": [{"design": "Rifles"}, {"design": "Heavy"}]})
     assert who.build(tight, ARENA, "a")["force"][0] == {"design": "Rifles"}
+
+
+GUN = {"name": "Gun", "hull": "mount", "turret": "shield", "gun": "75s", "armour": {
+    "hull": {"front": 10, "side": 10, "rear": 10}, "turret": {"front": 10, "side": 10, "rear": 10}}}
+HEAVY = {**TANK, "name": "Heavy", "hull": "heavy", "engine": "e500", "tracks": "wide"}
+
+
+def listed(*force, designs=(TANK, HEAVY, GUN, RIFLES, ROCKETS)):
+    """A build with every design and (design, count) for its list."""
+    names = {name for name, _ in force}
+    return {"plan": "", "designs": [d for d in designs if d["name"] in names],
+            "force": [{"design": name, "count": count} for name, count in force]}
+
+
+def test_a_vehicle_that_did_not_fit_is_asked_about_again():
+    """As with squads: what is over the budget falls off the end, a fixed gun as well as a tank."""
+    tank, gun = cost_of(TANK), cost_of(GUN)
+    catalog = {**CATALOG, "budget": 3 * tank + 10}
+    greedy, good = listed(("Tank", 3), ("Gun", 1)), listed(("Gun", 1), ("Tank", 2))
+    assert gun < tank and not check_force(catalog, ARENA, "a", good).rejections
+    who, leader = commander(greedy, good)
+    assert who.build(catalog, ARENA, "a") == good and who.log["calls"] == 2         # although it costs less
+    told = leader.asked[1].situation_text()
+    assert (f"You asked for 3 x Tank, 1 x Gun: {3 * tank + gun} points and 4 machines, but you have {3 * tank + 10} points and may "
+            f"bring 8. So none of these would take the field: Gun.\nThis would fit, for {2 * tank + gun} points: 2 x Tank, 1 x Gun.\n"
+            "Send the whole build again with counts that fit, and Gun first in the list.") in told
+    assert "raise the counts" not in told and "would still buy" not in told
+    who, _ = commander(greedy, greedy, greedy)              # it learns nothing: three calls, and the force as it was
+    assert who.build(catalog, ARENA, "a") == greedy and who.log["calls"] == ai.BUILD_CALLS
+    long = listed(("Rifles", 8), ("Tank", 1))               # too long, not too dear
+    cost, lines = cut(CATALOG, long)
+    assert "may bring 8. So none of these would take the field: Tank." in lines[0] and "7 x Rifles, 1 x Tank." in lines[1]
+
+
+def test_the_last_of_several_vehicles_is_not_asked_about():
+    short = {**CATALOG, "budget": 2 * cost_of(TANK) + cost_of(GUN) + 10}
+    for force in (listed(("Gun", 1), ("Tank", 3)), listed(("Tank", 1), ("Gun", 1), ("Tank", 2))):
+        tried = check_force(short, ARENA, "a", force)
+        assert tried.rejections and briefing.force_cut(short, tried) is None and not ai.again(short, tried)
+    fits = check_force(CATALOG, ARENA, "a", listed(("Tank", 1), ("Gun", 1)))
+    fits.machines.pop()                                     # as if there had been no ground for it: the list is not to blame
+    assert briefing.force_cut(CATALOG, fits) is None
+    assert briefing.force_cut(CATALOG, check_force(CATALOG, ARENA, "a", {**listed(("Tank", 1)), "designs": []})) is None
+
+
+def test_what_a_side_is_told_when_only_its_squads_were_dropped_is_as_it_was():
+    tank = cost_of(TANK)
+    catalog = {**CATALOG, "budget": 3 * tank + 10}
+    assert cut(catalog, listed(("Tank", 3), ("Rifles", 1), ("Rockets", 1)))[1] == [
+        f"You asked for 3 x Tank, 1 x Rifles, 1 x Rockets: {3 * tank + 120} points and 5 units, but you have {3 * tank + 10} points "
+        "and may bring 8. So the squads you asked for were dropped.",
+        f"This would fit, for {2 * tank + 120} points: 2 x Tank, 1 x Rifles, 1 x Rockets.",
+        "Send the whole build again with counts that fit, and the squads first in the list."]
+    assert cut({**CATALOG, "budget": tank + 60}, listed(("Rifles", 1), ("Tank", 1), ("Rockets", 1))) is None       # it has infantry
+    assert "take the field: Gun, Rifles." in cut(catalog, listed(("Tank", 3), ("Gun", 1), ("Rifles", 1)))[1][0]
+
+
+def test_the_force_that_is_named_has_what_was_dropped():
+    big, small, gun = cost_of(HEAVY), cost_of(TANK), cost_of(GUN)
+    ones = listed(("Heavy", 1), ("Tank", 1), ("Gun", 1))
+    tight = {**CATALOG, "budget": big + small}              # one of each is too dear: it does without one that came
+    cost, lines = cut(tight, ones)
+    assert cost == max(big, small) + gun and "1 x Gun" in lines[1]
+    cost, lines = cut({**CATALOG, "budget": big + 5}, listed(("Heavy", 1), ("Gun", 1), ("Rifles", 1)))
+    assert cost == gun + 55 and lines[1].endswith(": 1 x Gun, 1 x Rifles.")
+    cost, lines = cut({**CATALOG, "budget": big - 5}, listed(("Tank", 1), ("Heavy", 1)))
+    assert cost == 0 and len(lines) == 2                    # too dear by itself: no force can be named
+    who, _ = commander(listed(("Heavy", 2), ("Tank", 1), ("Gun", 1)), listed(("Gun", 1), ("Heavy", 1)))
+    assert who.build({**CATALOG, "budget": 2 * big + 5}, ARENA, "a")["force"][0]["design"] == "Heavy"      # much less than was named
 
 
 def test_a_squad_is_pointed_to_the_hill_when_the_enemy_holds_it():

@@ -102,8 +102,8 @@ class ModelCommander:
             tried, said = check_force(catalog, arena, side, raw), json.dumps(raw, ensure_ascii=False)
             attempts.append({"raw": raw, "missed": None, "rejections": tried.rejections})
             worth = 0 if briefing.is_standard(tried) else briefing.spent(tried)
-            cut = briefing.squads_cut(catalog, tried) if worth else None
-            if cut is not None:                 # it asked for squads and got none: the force it is offered instead counts for more
+            cut = briefing.force_cut(catalog, tried) if worth else None
+            if cut is not None:                 # it lost a whole design: the force it is offered instead counts for more
                 worth = max(1, min(worth, cut[0] - 1))
             if worth >= most:
                 best, most = raw, worth
@@ -137,10 +137,10 @@ class ModelCommander:
 
 def again(catalog: dict, force: Force) -> bool:
     """Whether a build is worth another call: machines had no usable design, or
-    much of the budget lies unused, or it asked for squads and none did fit. One design too many, a start place that was
-    moved, or a last machine there was no money left for is not worth it."""
+    much of the budget lies unused, or a whole design of its list did not fit. One design too many, a start place that was
+    moved, or the last of several machines there was no money left for is not worth it."""
     if any(r["path"].startswith("force") and r["path"].endswith(".design") for r in force.rejections) \
-            or briefing.is_standard(force) or briefing.squads_cut(catalog, force) is not None:
+            or briefing.is_standard(force) or briefing.force_cut(catalog, force) is not None:
         return True
     return len(force.machines) + len(force.squads) < catalog["max_machines"] \
         and catalog["budget"] - briefing.spent(force) > briefing.UNSPENT
