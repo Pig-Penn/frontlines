@@ -8,6 +8,7 @@ import { Ground, clock, lastAt } from './replay.js';
 import { Field } from './field.js';
 import { Machine3D } from './machines.js';
 import { Squads3D } from './squads.js';
+import { Works3D } from './works.js';
 import { Effects } from './effects.js';
 import { Camera } from './camera.js';
 import { Ribbon } from './shapes.js';
@@ -39,6 +40,7 @@ class Battle {
     this.store = store;
     this.replay = store.replay;
     this.replay.places = store.arena.places;
+    this.replay.works = store.arena.works || [];
     this.t = 0; this.playing = false; this.selected = null; this.names = true;
     this.view = ['a', 'b'].includes(params.get('view')) ? params.get('view') : 'both';     // whose eyes (contracts 9.3)
     this.colors = { a: safeColor(this.replay.sides.a.nation.color, '#b5483a'), b: safeColor(this.replay.sides.b.nation.color, '#3a6ea5') };
@@ -72,6 +74,7 @@ class Battle {
     }
     this.squadView = new Squads3D(this.scene, this.replay, this.ground, this.colors);
     for (const id of this.replay.squads.keys()) this.poses.set(id, { pos: [0, 0, 0], rot: [1, 0, 0, 0] });
+    this.works = new Works3D(this.scene, this.replay, this.ground, this.store.arena);
     this.effects = new Effects(this.scene, this.replay, this.ground, this.machines);
     this.effects.view = this.field.view = this.view;
     this.ring = new Ribbon(49, '#e8c987', 0.95); this.line = new Ribbon(60, '#e8c987', 0.55);
@@ -311,6 +314,7 @@ class Battle {
     camera.update(dt, camera.follow ? this.poses.get(camera.follow).pos : null);
     this.field.aim(camera.target, camera.distance);
     this.field.update(t, replay);
+    this.works.update(t);
     this.effects.update(t, camera.view, camera.distance);
     this._pointers();
     this.renderer.render(this.scene, camera.view);

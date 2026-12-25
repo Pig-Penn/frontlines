@@ -172,10 +172,10 @@ export class Effects {
       const drawn = this.machines.get(e.unit)?.muzzleAt(this.replay.pose(e.unit, e.t));
       add(shell && shell.kind === 'rocket' ? this._backblast(e.pos, way, seed) : small ? this._puff(e.pos, way, seed) : this._muzzle(drawn || e.pos, way, size, seed), mine);
     } else if (e.type === 'impact' && ok && e.what !== 'gone' && shell && shell.kind === 'rocket') {
-      this._scar(e, 1.4, null); add(this._burst(e.pos, 0.95, seed, true, e.what === 'house' ? [0.62, 0.52, 0.42] : [0.36, 0.3, 0.21]));
+      this._scar(e, 1.4, null); add(this._burst(e.pos, 0.95, seed, true, e.what === 'house' || e.what === 'work' ? [0.62, 0.52, 0.42] : [0.36, 0.3, 0.21]));
     } else if (e.type === 'impact' && ok && e.what !== 'gone') {
       const he = shell && shell.ammo === 'he';
-      if (e.what === 'house') add(this._burst(e.pos, he ? size * 1.3 : size * 0.7, seed, he, [0.62, 0.52, 0.42]));
+      if (e.what === 'house' || e.what === 'work') add(this._burst(e.pos, he ? size * 1.3 : size * 0.7, seed, he, [0.62, 0.52, 0.42]));
       else { this._scar(e, he ? size * 2.4 : 0.8, null); add(this._burst(e.pos, he ? size * 1.4 : size * 0.75, seed, he, [0.36, 0.3, 0.21])); }
     } else if (e.type === 'hit' && ok) {
       const he = e.result === 'blast' || (shell && shell.ammo === 'he');
@@ -625,7 +625,7 @@ export class Effects {
         const gun = replay.gunAt(q, m, e.t), pose = men.pose[m];
         if (men.state[m] === 2 || pose === 1 || pose === 4 || men.speed[m] > 1.2 || HEAVY.includes(gun)) continue;
         const ahead = MUZZLE_AHEAD[pose], x = men.x[m] + Math.cos(men.face[m]) * ahead, y = men.y[m] + Math.sin(men.face[m]) * ahead;
-        const from = [x, y, ground.height(x, y) + MUZZLE_UP[pose]], begin = shotDelay(e.index, m);
+        const from = [x, y, ground.floor(x, y) + MUZZLE_UP[pose]], begin = shotDelay(e.index, m);
         if (gun === 'mg') for (let k = 0; k < MG_SHOTS; k++) shot(begin * 0.5 + k * 0.11, from, 6, true);
         else shot(begin, from, 6, false);
       }

@@ -118,6 +118,12 @@ export function story(replay, t, count, view = 'both') {
       if (first && e.units.some((id) => sees(id, e.t))) out.push({ t: e.t, unit: first.id, side: first.side, text: `${e.units.filter((id) => id && sees(id, e.t)).join(' and ')} collided` });
     } else if ((e.type === 'falls_back' || e.type === 'backs_off') && u && sees(u.id, e.t)) {
       out.push({ t: e.t, unit: u.id, side: u.side, text: e.type === 'backs_off' ? `${u.id} was noticed and backs out of sight` : `${u.id} falls back out of the fire` });
+    } else if (e.type === 'work' && (e.state === 'broken' || e.state === 'cracked')) {
+      const work = replay.works.find((w) => w && w.id === e.work), who = name(e.by, e.t);
+      if (!work || (one && !who)) continue;
+      const word = work.kind === 'bunker' ? (e.state === 'cracked' ? 'cracks' : 'breaks open') : e.how === 'tracks' ? 'drives over' : 'breaks';
+      const text = `${who || 'A shell'} ${word} the ${work.name}`;
+      if (!out.some((o) => o.text === text && o.t - e.t < 3)) out.push({ t: e.t, unit: who, side: by ? by.side : null, text });
     } else if (e.type === 'hill') {
       const was = replay.hill[Math.max(0, lastAt(replay.hill, e.t) - 1)], same = !!e.side && was.side === e.side && e.t > was.t;       // the same holder, with the clock stopped or running on
       const who = name(e.stopped, e.t);
