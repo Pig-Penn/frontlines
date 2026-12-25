@@ -13,7 +13,7 @@ falls off more slowly.
 
 from __future__ import annotations
 
-from . import foot, rockets
+from . import foot, rockets, works
 from .damage import _Blow, _box, _face, _span, charged
 from .maths import add, axes, length2, norm, scale, sub, to_body, to_world, unit
 from .model import FIGHTING, Impact, Machine, Man, Squad, World, munition
@@ -169,7 +169,7 @@ class _Fire:
 
     def load(self, squad: Squad) -> bool:
         """Fill ``guns`` with the men who can fire. False if nobody has a free line."""
-        world, foe, eyes = self.world, self.foe, self.world.catalog["squads"]["sight"]["eyes"]
+        world, foe = self.world, self.foe
         if isinstance(foe, Squad):
             marks = foot.points(world, foe)
         else:
@@ -180,9 +180,9 @@ class _Fire:
         line = False
         if not men:
             return False
-        steady = [man for man in men if foot.can_fire(man)]
+        steady = [man for man in men if foot.can_fire(man) and (not world.works or works.at_slit(world, man))]
         for i, man in enumerate(steady or [men[0], men[len(men) // 2], men[-1]]):
-            at = [man.x, man.y, world.arena.height(man.x, man.y) + eyes[man.pose]]
+            at = foot.eyes_of(world, man)
             mark = next((mark for mark in marks[i % len(marks):] + marks[:i % len(marks)]
                          if clear_line(world, at, mark, (self.at,))), None)
             if mark is None:
@@ -223,17 +223,19 @@ class _Fire:
         """Every man is hit by chance: by how he stands and what he has before him."""
         world, squad, rule = self.world, self.foe, self.rule["harm"]
         at, (hits, scares) = self.middle(), self.total()
-        body, up, bare, near, struck = world.catalog["squads"]["sight"]["body"], squad.up(), 0.0, 0.0, []
+        up, bare, near, struck = squad.up(), 0.0, 0.0, []
         for i, man in enumerate(squad.men):
             if man.state == "down":
                 continue
-            open_ = _open(world, at, man, body) * rule["pose"][man.pose]
+            open_ = _open(world, at, man) * rule["pose"][man.pose]
             bare += open_ / len(up)
             near += (1.0 if open_ > 0 else rule["past"]) / len(up)      # or it only passes over him
             roll, bad = rng.random(), rng.random()
             if roll < rule["each"] * hits * open_:
                 struck.append((i, bad < rule["down"]))
         fright = scares * rule["fright"] * (rule["least"] * near + (1 - rule["least"]) * bare) + rule["loss"] * len(struck)
+        if world.works:
+            fright *= works.steady(world, squad)
         x, y, z = foot.middle(world, squad)
         foot.strain(world, squad, fright, unit([at[0] - x, at[1] - y, at[2] - z]), self.by)
         for i, down in struck:
@@ -250,6 +252,8 @@ class _Fire:
         bare = {seat: 0.0 for seat in seats}
         for at, hits, _, _ in self.guns:
             p = to_body(frame, sub(at, centre))
+            if world.works:                                 # sandbags beside the shield
+                hits *= 1 - works.crews_shelter(world, m, at)
             for seat in seats:
                 b = spec.turret["inside"][seat]
                 to = sub([b[i] * half[i] for i in range(3)], p)
@@ -273,9 +277,9 @@ class _Fire:
         events += blow.events
 
 
-def _open(world: World, at, man: Man, body: dict) -> float:
+def _open(world: World, at, man: Man) -> float:
     """What share of the fire from ``at`` can reach a man."""
-    if not clear_line(world, at, [man.x, man.y, world.arena.height(man.x, man.y) + body[man.pose]]):
+    if not clear_line(world, at, foot.body_of(world, man)):
         return 0.0
     return 1 - foot.cover(world, man.x, man.y, at)
 
@@ -292,7 +296,7 @@ def blast(world: World, impact: Impact, rng) -> list[dict]:
     rule, size = world.catalog["small_arms"]["burst"], kind["he"]["blast"]
     reach, noise = size * rule["reach"], size * rule["shakes"]
     at = [impact.pos[0], impact.pos[1], impact.pos[2] + 0.5]
-    body, way = world.catalog["squads"]["sight"]["body"], scale(unit(impact.vel), -1)
+    way = scale(unit(impact.vel), -1)
     for squad in world.squads.values():
         if squad.status != FIGHTING:
             continue
@@ -306,13 +310,16 @@ def blast(world: World, impact: Impact, rng) -> list[dict]:
                 continue
             roll, bad, share = rng.random(), rng.random(), 1 - far / reach
             z = world.arena.height(man.x, man.y)
+            if world.works:
+                share *= works.splinters(world, impact, man)
             if roll < share * rule["odds"] * (rule["lying"] if man.pose == "lie" else 1.0) \
                     * (rule["trees"] if world.arena.in_wood(man.x, man.y) else 1.0) \
                     and norm([man.x - at[0], man.y - at[1], z - impact.pos[2]]) < reach \
-                    and clear_line(world, at, [man.x, man.y, z + body[man.pose]], (impact.unit,)):
+                    and (works.among(world, impact, man) or clear_line(world, at, foot.body_of(world, man), (impact.unit,))):
                 struck.append((i, bad < share + rule["down"]))
         if near < noise:
-            foot.strain(world, squad, rule["fright"] * (1 - near / noise)
+            calm = works.steady(world, squad) if world.works and impact.into is None else 1.0
+            foot.strain(world, squad, rule["fright"] * (1 - near / noise) * calm
                         + world.catalog["small_arms"]["harm"]["loss"] * len(struck), way, shell.by)
             for i, down in struck:
                 events += foot.wound(world, squad, i, down, shell.by)

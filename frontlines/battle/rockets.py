@@ -353,8 +353,7 @@ class _Gunners:
 
     def eye(self, man: Man) -> list[float]:
         """Where a man who kneels has the sights of his weapon."""
-        eyes = self.world.catalog["squads"]["sight"]["eyes"]
-        return [man.x, man.y, self.world.arena.height(man.x, man.y) + eyes["kneel"]]
+        return foot.eyes_of(self.world, man, foot.firing(self.world, man))
 
     def marks(self, m: Machine, part: str | None = None) -> list[list[float]]:
         """What to aim at: the middle of what shows, or its turret when only that does. An AT
@@ -379,7 +378,7 @@ class _Gunners:
     def lay(self, i: int, man: Man, note: dict | None) -> None:
         """Aim, for as long as he is still and the shot is worth it, and fire. He can aim while
         his mate is still loading."""
-        if note is None or not note["on"] or self.squad.pinned or not man.mind.get("line") or man.pose != "kneel" \
+        if note is None or not note["on"] or self.squad.pinned or not man.mind.get("line") or man.pose != foot.firing(self.world, man) \
                 or not foot.can_fire(man):
             man.mind.pop("lays", None)
             return
@@ -421,7 +420,7 @@ class _Gunners:
                 share = k / (pieces - 1)
                 here = add(mouth, scale(d, share))
                 here[2] += (fall - low) * share * (1 - share)
-                met = physics.first_hit(world, before, here, (m.id,))     # it may itself be on the move
+                met = physics.first_hit(world, before, here, (m.id,), "he" not in gun, k == 0)     # it may itself be on the move
                 if met is not None:
                     break
                 before = here

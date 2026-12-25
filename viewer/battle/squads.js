@@ -383,7 +383,7 @@ export class Squads3D extends Rig {
       this.tilt.setFromUnitVectors(this.up, p.set(-dx * lying, -dy * lying, 1).normalize());
       quat.copy(this.tilt).multiply(this.yaw);
     } else quat.copy(this.yaw);
-    const z = ground.height(x, y) + bob;
+    const z = ground.floor(x, y) + bob;
     if (team && !down && team.assistant === m) this._load(q, team, men, m, t);
     root.compose(p.set(x, y, z), quat, s.setScalar(big * (0.965 + 0.07 * noise(m + 3, seed + 4))));       // some are taller
 

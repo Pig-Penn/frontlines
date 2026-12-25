@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from math import floor, sqrt
 
+from . import works
 from .maths import (add, axes, cross, dot, norm, quat_unit, scale, sin_cos, sub, to_body,
                     to_world, unit, wrap)
 from .model import DT, FIGHTING, Bump, Impact, Machine, Shell, Spec, World, munition
@@ -168,7 +169,7 @@ def step(world: World, dt: float = DT) -> list[Impact | Bump]:
         if m.turret != m.want_turret or m.gun != m.want_gun:
             _aim(world, m, body.spec, dt)
         awake.append(not body.fixed and _speeds(world, field, m, body, dt))
-    out = _bumps(field, machines, bodies, awake)
+    out = _bumps(world, field, machines, bodies, awake)
     for m, body, moves in zip(machines, bodies, awake):
         if moves:
             _advance(m, body.rule, dt)
@@ -308,7 +309,8 @@ def _speeds(world: World, field: _Field, m: Machine, body: _Body, dt: float) -> 
     if loads and body.wheels:
         woods = field.near.get((int(x0) >> 5, int(y0) >> 5), NOTHING)[1]
         b, w = [bx, by, bz], [wx, wy, wz]
-        powered = _roll(world, m, body, loads, b, w, asked, brake, driver, uz, _wooded(woods, x0, y0), dt)
+        powered = _roll(world, m, body, loads, b, w, asked, brake, driver, uz,
+                        _wooded(woods, x0, y0) or (bool(world.works) and works.drags(world, x0, y0)), dt)
         bx, by, bz = b
         wx, wy, wz = w
     elif loads:
@@ -325,6 +327,8 @@ def _speeds(world: World, field: _Field, m: Machine, body: _Body, dt: float) -> 
                     # the wood holds back what drives through it, not what turns on the spot
                     rolling *= 1 + (rule["wood_drag"] - 1) * min(1.0, abs(px) / 2)
                     break
+            if world.works and works.drags(world, x0, y0):
+                rolling *= 1 + (world.catalog["works"]["trench"]["drag"] - 1) * min(1.0, abs(px) / 2)
             if m.parts.get("track_l", "ok") == "out":
                 drag_l = rule["broken_drag"]
             if m.parts.get("track_r", "ok") == "out":
@@ -700,8 +704,8 @@ def _advance(m: Machine, rule: dict, dt: float) -> None:
 
 # -- collisions --------------------------------------------------------------------
 
-def _bumps(field: _Field, machines: list, bodies: list, awake: list) -> list[Bump]:
-    """Machines against each other and against houses. ``awake`` gains the ones
+def _bumps(world: World, field: _Field, machines: list, bodies: list, awake: list) -> list[Bump]:
+    """Machines against each other, houses and field works. ``awake`` gains the ones
     that were at rest and are struck, or have lost their peace to a neighbour."""
     out: list[Bump] = []
     if True not in awake:
@@ -733,7 +737,10 @@ def _bumps(field: _Field, machines: list, bodies: list, awake: list) -> list[Bum
             if speed[0] > bodies[i].ram:
                 out.append(Bump(a.id, b.id, speed[1], speed[0]))
         if awake[i]:
-            for house in field.near.get((int(x) >> 5, int(y) >> 5), NOTHING)[0]:
+            solid = field.near.get((int(x) >> 5, int(y) >> 5), NOTHING)[0]
+            if world.works:
+                solid = solid + works.solids(world, x, y, bool(bodies[i].wheels))
+            for house in solid:
                 dx, dy, reach = house[0][0] - x, house[0][1] - y, r + house[3]
                 if dx * dx + dy * dy < reach * reach:
                     speed = _meet(a, bodies[i], None, None, house)
@@ -954,7 +961,8 @@ def _shells(world: World, field: _Field, dt: float, out: list) -> None:
         if shell.age == 0:          # nothing stands between the turret and the muzzle, either
             start = sub(start, scale(unit(shell.vel), munition(world.catalog, shell)["length"]))
         own = (shell.by,) if shell.age < OWN_S - 1e-9 else ()
-        found = first_hit(world, start, end, own)
+        found = first_hit(world, start, end, own, _solid_shot(world, shell), shell.age == 0) if world.works \
+            else first_hit(world, start, end, own)
         shell.age += dt
         if found is not None:
             t, what, unit_id, box, face = found
@@ -972,10 +980,16 @@ def _shells(world: World, field: _Field, dt: float, out: list) -> None:
 
 # -- lines through the world ---------------------------------------------------------
 
-def first_hit(world: World, start, end, ignore: tuple = ()):
+def _solid_shot(world: World, shell: Shell) -> bool:
+    """Whether it goes through sandbags: it does not burst."""
+    return shell.ammo == "ap" or (shell.ammo != "he" and "he" not in munition(world.catalog, shell))
+
+
+def first_hit(world: World, start, end, ignore: tuple = (), solid: bool = False, leaves: bool = False):
     """The first thing on the line from ``start`` to ``end``: ``(t, what, unit,
-    box, face)`` with t from 0 to 1 and what "machine", "house" or "ground", or
-    None. ``ignore`` holds machine ids."""
+    box, face)`` with t from 0 to 1 and what "machine", "house", "work" or "ground", or
+    None. ``ignore`` holds machine ids. Of a work, unit is its id and box the number of its part;
+    ``solid`` and ``leaves`` are as in ``works.ray``."""
     best = None
     t = ray_ground(world.arena, start, end)
     if t is not None:
@@ -983,6 +997,10 @@ def first_hit(world: World, start, end, ignore: tuple = ()):
     t = ray_houses(world, start, end)
     if t is not None and (best is None or t < best[0]):
         best = (t, "house", None, None, None)
+    if world.works:
+        met = works.ray(world, start, end, solid, leaves)
+        if met is not None and (best is None or met[0] < best[0]):
+            best = (met[0], "work", met[1].id, str(met[1].n), met[2])
     found = ray_boxes(world, start, end, ignore)
     if found is not None and (best is None or found[0] <= best[0]):
         best = (found[0], "machine", *found[1:])

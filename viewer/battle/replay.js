@@ -53,6 +53,7 @@ const isPoint = (p) => Array.isArray(p) && p.length >= 3 && p.every(Number.isFin
 const isSpot = (p) => Array.isArray(p) && p.length >= 2 && p.slice(0, 2).every(Number.isFinite);
 const UNKNOWN = Object.freeze({ t: -1, since: 0, state: 'unknown', pos: null });
 const OWN = Object.freeze({ t: -1, since: 0, state: 'own', pos: null });
+const WHOLE = Object.freeze({ t: -1, state: 'whole', by: null });
 const GRACE = 0.25;        // a look is taken five times a second: a shot just before the sighting is told too
 const SIDES = ['a', 'b'];
 
@@ -71,6 +72,8 @@ export class Replay {
     this.outcome = null;
     this.sides = {};
     this.places = [];                   // the arena's, for putting orders into words
+    this.works = [];                    // the arena's field works, for the same
+    this.workLog = new Map();           // "id part" -> [{t, state, by}]: a part not in it is whole
     this.sights = { a: new Map(), b: new Map() };     // observer -> enemy id -> [{t, since, state, pos}]
     const nations = list(manifest && manifest.nations);
     for (const side of ['a', 'b']) {
@@ -197,6 +200,7 @@ export class Replay {
     for (const e of list(round.events)) if (e && Number.isFinite(e.t)) this._event(e);
     this._settle(table(round.state));
     this._settleSquads(table(round.state));
+    this._settleWorks(table(round.state));
     this._known(table(round.state).known);
   }
 
@@ -309,7 +313,28 @@ export class Replay {
     } else if (e.type === 'pinned' && any && any.squad) this._change(any, t, (s) => { s.pinned = e.state === 'on'; });
     else if (e.type === 'duck' && u) u.ducks.push({ t, on: e.state === 'on', by: e.by || null });
     else if (e.type === 'hill') this.hill.push({ t, side: e.side || null, clock: Number.isFinite(e.clock) ? e.clock : 0, stopped: this.squads.has(e.stopped) ? e.stopped : null });
+    else if (e.type === 'work' && ['cracked', 'broken'].includes(e.state)) this._work(e.work, Number(e.part), t, e.state, e.by || null);
     else if (e.type === 'end') this.outcome = { ...table(e.outcome), t };
+  }
+
+  // ---- field works (contracts 13) ------------------------------------------------
+
+  _work(id, part, t, state, by) {
+    const key = `${id} ${part}`, log = this.workLog.get(key) || [];
+    log.push({ t, state, by }); this.workLog.set(key, log);
+  }
+
+  /** What has become of a part of a field work by t: {t, state: 'whole'|'cracked'|'broken', by}. */
+  workAt(id, part, t) {
+    const log = this.workLog.get(`${id} ${part}`), i = log ? lastAt(log, t) : -1;
+    return i < 0 ? WHOLE : log[i];
+  }
+
+  /** The round's state has the last word: a part with no strength left is broken. */
+  _settleWorks(state) {
+    for (const [id, parts] of Object.entries(table(state.works))) {
+      list(parts).forEach((left, i) => { if (left === 0 && this.workAt(id, i, this.end).state !== 'broken') this._work(id, i, this.end, 'broken', null); });
+    }
   }
 
   // ---- fog: what a side knows of an enemy, and when (contracts 9.3) -------------
@@ -780,6 +805,18 @@ export class Ground {
     this.cell = arena.cell; this.n = arena.n; this.size = arena.size;
     this.h = new Float32Array(arena.n * arena.n);
     arena.heights.forEach((row, j) => this.h.set(row, j * arena.n));
+    this.trenches = list(arena.works).filter((w) => w && w.kind === 'trench').flatMap((w) => list(w.parts).map(([x, y, a]) => (
+      { x, y, c: Math.cos(a), s: Math.sin(a), deep: w.size[0] / 2 + 0.15, long: w.size[1] / 2 + 0.15 })));
+  }
+
+  /** Where a man's boots are: on the ground, or in a trench on the step at its front, 1.02 m down, or on its floor, 1.47 m; heights as in fortifications.js. */
+  floor(x, y) {
+    let down = 0;
+    for (const p of this.trenches) {
+      const dx = x - p.x, dy = y - p.y, ahead = dx * p.c + dy * p.s, u = p.deep - Math.abs(ahead), v = p.long - Math.abs(dy * p.c - dx * p.s);
+      if (u > 0 && v > 0) down = Math.max(down, Math.min(1, u / 0.4, v / 0.4) * (1.47 - 0.45 * Math.min(1, Math.max(0, (ahead - 0.1) / 0.15))));
+    }
+    return this.height(x, y) - down;
   }
 
   height(x, y) {

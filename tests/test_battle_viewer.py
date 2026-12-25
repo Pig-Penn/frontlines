@@ -152,7 +152,7 @@ def test_the_guns_without_a_turret_are_drawn_from_their_drawings(tmp_path):
     (tmp_path / "specs.json").write_text(json.dumps(specs), encoding="utf-8")
     commanders = {side: Casemates("hunter") for side in "ab"}
     scripted = {side: {"kind": "scripted", "strategy": "hunter"} for side in "ab"}
-    run = runner.create_battle(tmp_path / "runs", "fight", 4, scripted, commanders, round_s=30)
+    run = runner.create_battle(tmp_path / "runs", "fight", 4, scripted, commanders, round_s=30, works=False)
     runner.play_battle(run, commanders)
     for check, args in (("battle_casemate_check.mjs", [tmp_path / "viewer", tmp_path / "specs.json", run]),
                         ("battle_replay_check.mjs", [tmp_path / "viewer" / "battle" / "replay.js", run])):
@@ -217,7 +217,7 @@ def loads(text):
 def test_no_battle_loads_the_vehicles_that_are_not_in_the_game_yet():
     theirs = {"vehicles.js", "trucks.js", "tractor.js", "towed.js",
               "hauler.js", "tankettes.js", "infantrygun.js", "infantrytank.js", "teams.js",
-              "riveted.js", "landship.js", "cutter.js", "halftrack.js", "launch.js", "gunboat.js", "tug.js", "bombard.js", "culverin.js", "freighter.js", "sloop.js", "frigate.js", "barge.js", "skiff.js", "monitor.js", "fortifications.js"}
+              "riveted.js", "landship.js", "cutter.js", "halftrack.js", "launch.js", "gunboat.js", "tug.js", "bombard.js", "culverin.js", "freighter.js", "sloop.js", "frigate.js", "barge.js", "skiff.js", "monitor.js"}
     for path in (VIEWER / "battle").glob("*.js"):
         if path.name not in theirs:
             assert not theirs & loads(path.read_text(encoding="utf-8")), path

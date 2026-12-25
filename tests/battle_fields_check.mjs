@@ -1,4 +1,4 @@
-// node battle_fields_check.mjs VIEWER: the field works of fortifications.js, drawn but not in the game yet.
+// node battle_fields_check.mjs VIEWER: the field works of fortifications.js.
 
 import assert from 'node:assert/strict';
 import { join } from 'node:path';

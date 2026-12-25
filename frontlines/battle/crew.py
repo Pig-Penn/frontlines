@@ -51,7 +51,7 @@ from __future__ import annotations
 
 from math import sqrt
 
-from . import foot, physics, rockets, route
+from . import foot, physics, rockets, route, works
 from .damage import can_move, can_shoot, chance, plate_odds, wheels_out
 from .maths import (HALF_PI, PI, add, atan2, axes, cos, cross, dot, length2, norm, scale, sin_cos, sub,
                     to_body, to_world, unit, wrap)
@@ -381,6 +381,10 @@ class _Crew:
                         seen = self.t
                 if near and "rocket" in m.mind:             # others saw where it came from
                     seen = max(seen, entry["t"])
+            if world.works and m.order.get("target") == squad.id and self.t - entry["t"] < 60:
+                part = works.inside(world, entry["pos"][0], entry["pos"][1])
+                if part is not None and part.kind == "bunker":      # it shows nobody, and is where they are
+                    seen = self.t
             if self.t - seen > keep or not (rocketeers or still_there(world, squad.id, entry)):
                 continue
             x, y = entry["pos"][0], entry["pos"][1]
@@ -466,6 +470,8 @@ class _Crew:
         m, rule = self.m, self.world.catalog["small_arms"]
         gun, he = rule["turret_mg"], men["with"] == "he"
         spot = [men["spot"][0], men["spot"][1], self.world.arena.height(men["spot"][0], men["spot"][1])]
+        if self.world.works:
+            spot = works.mark(self.world, spot, m.pos)
         wrong = [rule["he"]["care"] * off for off in self.judged(men["at"], men["spot"])] if he else EXACT
         m.want_turret, m.want_gun, way, far = self.solve(spot, EXACT, "he", wrong)
         m.want_turret -= m.spin[2] * THINK_S
@@ -530,7 +536,12 @@ class _Crew:
         root = add(self.m.pos, to_world(self.frame, self.spec.turret_at))
         time, _ = flight(self.spec.gun, kind, far, self.gravity)
         return (over_ground(self.world.arena, root, at, self.gravity * time * time / 8)
+                and (not self.world.works or works.reaches(self.world, root, at, kind == "ap", self.room(kind)))
                 and physics.ray_houses(self.world, root, at) is None and not self.friend_near(root, at))
+
+    def room(self, kind: str) -> float:
+        """How near to its target a shell may strike sandbags or concrete and still do something."""
+        return 0.75 * self.spec.gun["he"]["blast"] if kind == "he" else 0.0
 
     def friend_near(self, start, end) -> bool:
         d = sub(end, start)
@@ -666,7 +677,9 @@ class _Crew:
     def free(self, at, foe: Machine, part: str, kind: str) -> bool:
         """Whether a shell that flies as it should meets the target first."""
         end = self.spot(foe, part)
-        met, _ = self.meets(at, end, kind)
+        met, where = self.meets(at, end, kind)
+        if met is not None and met[1] == "work" and norm(sub(where, end)) < self.room(kind):
+            met = None
         if met is not None:
             struck = self.world.machines.get(met[2]) if met[1] == "machine" else None
             return struck is not None and struck.side != self.m.side and struck.status == FIGHTING
@@ -681,7 +694,7 @@ class _Crew:
             t = k / pieces
             here = add(at, scale(d, t))
             here[2] += self.gravity * time * time / 2 * t * (1 - t)
-            met = physics.first_hit(self.world, before, here, (self.m.id,))
+            met = physics.first_hit(self.world, before, here, (self.m.id,), kind == "ap", k == 1)
             if met is not None:
                 return met, add(before, scale(sub(here, before), met[0]))
             before = here
@@ -1469,6 +1482,8 @@ class _Crew:
             return want
         s, c = sin_cos(way)
         x, y, high = self.m.pos[0], self.m.pos[1], self.world.arena.height
+        if self.world.works and works.trench_ahead(self.world, x, y, way):
+            want = min(want, self.world.catalog["works"]["trench"]["pace"])
         a, b, d = high(x + 4 * c, y + 4 * s), high(x + 12 * c, y + 12 * s), high(x + 20 * c, y + 20 * s)
         jolt = abs((d - b) - (b - a)) / 8
         return want if jolt < 0.12 else max(4.0, want * (1 - 2.5 * (jolt - 0.12)))

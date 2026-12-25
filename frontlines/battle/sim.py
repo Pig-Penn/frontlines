@@ -9,7 +9,7 @@ import copy
 import pickle
 
 from ..model import rng_for
-from . import crew, damage, foot, physics, rockets, sight, smallarms
+from . import crew, damage, foot, physics, rockets, sight, smallarms, works
 from .maths import length2
 from .model import DT, FIGHTING, SIDES, TICKS_PER_S, Bump, Force, Machine, RoundResult, View, World
 
@@ -26,6 +26,7 @@ def copied(thing):
 def new_world(catalog: dict, arena, forces: dict[str, Force], seed: int) -> World:
     specs = {f"{side}:{name}": spec for side in SIDES for name, spec in sorted(forces[side].specs.items())}
     world = World(seed, catalog, arena, specs, {})
+    works.start(world)
     for side in SIDES:
         for entry in forces[side].machines:
             key = f"{side}:{entry['design']}"
@@ -66,6 +67,7 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
     men = launchers = None
     if any(rockets.heavy(world, squad) for squad in world.squads.values()):
         launchers = rng_for(world.seed, number, "battle:rockets")
+    digs = rng_for(world.seed, number, "battle:works") if world.works else None
     if world.squads:
         walks, fight = (rng_for(world.seed, number, f"battle:{stream}") for stream in ("foot", "fire"))
         men = {"t0": round(world.t if world.tick == 0 else (world.tick + MEN_TICKS) / TICKS_PER_S, 3),
@@ -84,6 +86,8 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
                 events += foot.think(world, walks)
             if launchers is not None:
                 events += rockets.think(world, launchers)
+            if world.works:
+                events += works.crush(world)
         found = physics.step(world, DT)
         world.tick += 1
         for thing in found:
@@ -92,11 +96,16 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
                 continue
             if thing.what != "machine":
                 events.append({"type": "impact", "t": round(world.t, 3), "shell": thing.shell.id,
-                               "pos": [round(v, 2) for v in thing.pos], "what": thing.what})
+                               "pos": [round(v, 2) for v in thing.pos], "what": thing.what,
+                               **({"work": thing.unit, "part": int(thing.box)} if thing.what == "work" else {})})
+            if world.works:
+                works.enters(world, thing, digs)
             crew.splash(world, thing)
             events += damage.hit(world, thing, harm)
             if world.squads:
                 events += smallarms.blast(world, thing, fight)
+            if world.works:                                 # last: what breaks now still kept this burst off
+                events += works.struck(world, thing, digs)
         if world.tick % TICKS_PER_S == 0:
             if world.squads:
                 events += smallarms.volley(world, fight)
