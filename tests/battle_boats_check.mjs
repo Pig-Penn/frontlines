@@ -119,7 +119,11 @@ for (const run of runs) {
       const at = replay.pose(who, t).pos, deck = fleet.deck(at[0], at[1], t), floor = replay.pose(u.id, t).pos[2] + BOATS.landing_craft.hold.floor;
       assert.ok(deck !== null && Math.abs(deck - floor) < 1e-6, `${who} is not in ${u.id} at ${t}`);
     }
-    if (land) { happened.landed += 1; assert.equal(replay.aboard(u.id, land.t), null); assert.ok(story(replay, land.t + 0.1, 40, 'both').some((n) => n.text === `${who} comes ashore from ${u.id}`)); }
+    if (land) { happened.landed += 1; assert.equal(replay.aboard(u.id, land.t), null);
+      const lost = replay.condition(u.id, land.t).status !== 'fighting', told = story(replay, land.t + 0.1, 40, 'both').map((n) => n.text);
+      const words = lost ? `${who} gets ashore from the wreck of ${u.id}` : `${who} comes ashore from ${u.id}`;
+      assert.equal(told.includes(words), replay.condition(who, land.t + 0.01).status === 'fighting', `${words}: ${told}`);      // nothing of those who gave up on the way
+    }
   }
   happened.splashes += fleet.sea.splashes.length;
   for (const t of times.filter((_, i) => i % 25 === 0)) for (const view of ['both', 'a', 'b']) assert.ok(story(replay, t, 12, view).every((n) => n.text && !/undefined|null|NaN/.test(n.text)));

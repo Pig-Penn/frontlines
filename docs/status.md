@@ -13,6 +13,7 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 
 - **Field works** are in the game, rules and looks: trenches, bunkers, sandbags, barbed wire and tank obstacles lie on every new battlefield unless `--no-works`, and squads and guns near them use them
   ([battle-fields-plan.md](battle-fields-plan.md), section 6). A squad in a trench or bunker holds out against rifles about ten times as long as in the open; high explosive gets it out in one to two minutes, and a bunker falls to men at its door.
+  `ambusher`, `steady` and `raider` use them on purpose since 2026-12-25; `hunter` and `combined` do not ([battle-commanders-plan.md](battle-commanders-plan.md), section 8).
   AI commanders are told of them since 2026-12-25 (section 10 there). In 24 battles against scripted commanders the squads of local models spent 43% of their time in works, against 17% without the texts, and 45 of 81 squads sent to one got in. That it saves men or wins battles is not shown.
 
 - **Planes and anti-aircraft guns** are in the game behind `battle --planes`, rules and looks ([battle-fields-plan.md](battle-fields-plan.md), section 7): a fighter, a ground attack plane with bombs or rockets, a scout, and a
@@ -27,7 +28,6 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 
 The coordinator picks the next steps for now, and may merge changes to how battles play once the whole suite and the fixed battles pass (the owner, 2026-12-24). Each is a merge of its own, so that any one can be undone.
 
-- **Scripted commanders that know of field works** and use those away from the hill.
 - **AI commanders and planes**: what they are told of planes and anti-aircraft guns, so that they can buy them. Boats after that.
 
 ## Next
@@ -44,6 +44,8 @@ Any of them can be changed by the owner.
 - **Planes are fixed types, like squads**, not built from parts, and take one of the eight places.
 - **Water only on a battlefield that is asked for** (`--field coast`), with boats of up to about 25 m that carry the tank turrets we have. Big ships at sea stay in the war game, whose navy is finished.
 - **The fixed battles were recorded anew on 2026-12-24** for the new force and behaviour of `ambusher` and the thicker tanks of `hunter`: 52 of the 108, each brought or led by one of these two. The other 56 are unchanged.
+- **Three commanders use field works although their test missed one of its four conditions** (2026-12-25): `combined`, whose orders are the same, wins 13 +- 9 points less. It was the strongest at 66%; the five now lie between 37 and 57% instead of 33 and 66%, so it was merged. No commander gained more than its margin.
+- **19 fixed battles were recorded anew on 2026-12-25** for it: seven with works, six with planes, five on the coast and one landing, each with one of these three. The other 113 are unchanged, among them all 108 without works.
 - **The 108 fixed battles are played without the new things**; battles with them are added beside these, eight with field works, eight with planes and eight by the sea, two of them landings, so far.
 - **Planes stay behind `--planes` until AI commanders can buy them too.** Then they become the default.
 
@@ -64,11 +66,12 @@ Any of them can be changed by the owner.
 
 **Battle mode**
 
-- `hunter` is the weakest scripted commander, 38% +- 9 against the other four; `steady` wins 45%, `raider` 48%, `combined` 58% (it was 69%), `ambusher` 61% (it was 41%).
+- `hunter` is the weakest scripted commander, 37% +- 9 against the other four; `steady` wins 46%, `combined` 53%, `ambusher` and `raider` 57%.
+- The viewer can show a machine as a wreck through one side's eyes when that side has not learned of it yet (1 of 30 battles tried), and one battle with planes fails the check on where shells fly (`raider` against `hunter`, seed 3; cause unknown).
 - The anti-aircraft gun is strong: eight planes of ten that meet one are lost or go home for good. The bomber is worth a little more than its 150 points.
 - Machines and squads in the open do not take cover from planes.
 - By the sea `combined` wins 65%, as on land, and `steady` 28% +- 13 with boats on both sides. Battles of `marine` take about half as much engine time again for each minute as others by the sea. Planes seldom sink a boat, and torpedo boats seldom hit with their torpedoes.
-- Scripted commanders do not know of field works; their squads find them only near where they are sent, so the bunkers away from the hill are hardly used.
+- Rifles of `hunter` and `combined` still run at men in a trench or bunker.
 - A squad that hunts from inside a bunker and is struck can walk out and in again.
 - Destroyers of `ambusher` sometimes go back to the place they just left, and go forward like tanks when no tank is left that drives and shoots.
 - 5.3% +- 2.5 of the battles between scripted commanders end by time (the aim is 5%).
