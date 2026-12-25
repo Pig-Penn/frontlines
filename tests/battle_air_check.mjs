@@ -55,7 +55,7 @@ for (const [name, spec] of Object.entries(guns)) {
   assert.ok(!seen.get('blown').includes('true') && !seen.get('left').includes('true') && seen.get('lost').includes('true'), `${name}: who is seen`);
 }
 
-const happened = { drops: 0, bombsDown: 0, hits: 0, crashes: 0, hurt: 0, tracers: 0 };
+const happened = { drops: 0, bombsDown: 0, hits: 0, crashes: 0, hurt: 0, tracers: 0, airbursts: 0 };
 for (const run of runs) {
   const read = (name) => JSON.parse(readFileSync(join(run, name), 'utf8')), arena = read('arena.json');
   const replay = new Replay(read('run.json'), read('forces.json'), read('parts.json')), rounds = [];
@@ -82,6 +82,8 @@ for (const run of runs) {
     return [u.id, SKY_GUNS[u.spec.hull_id] ? new SkyGun3D(u, '#3a6ea5', land) : new Machine3D(u, '#3a6ea5', land)];
   }));
   const effects = new Effects(scene, replay, ground, machines);
+  const drawAir = effects._airburst;
+  effects._airburst = (...given) => { happened.airbursts += given[1] === 1; return drawAir.apply(effects, given); };
   effects.sync();
   const camera = new THREE.PerspectiveCamera(); camera.position.set(500, 300, 100); camera.updateMatrixWorld();
   const picture = (t, view) => {

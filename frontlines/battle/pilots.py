@@ -158,19 +158,21 @@ class _Pilot:
         return best[1]
 
     def chase(self, uid: str) -> None:
-        p, foe, arm = self.p, self.world.planes[uid], self.arms[self.kind["gun"]]
+        p, foe, arm = self.p, self.world.sky[self.p.side][uid], self.arms[self.kind["gun"]]
+        seen, gone = bool(foe["by"]), self.t - foe["t"]     # what nobody sees he follows to where it should be by now
+        there, vel = (self.world.planes[uid].pos, self.world.planes[uid].vel) if seen else (add(foe["pos"], scale(foe["vel"], gone)), foe["vel"])
         p.mind.pop("pass", None)
-        to = sub(foe.pos, p.pos)
+        to = sub(there, p.pos)
         far = norm(to)
         time = far / (arm["velocity"] + self.speed)
-        lead = add(to, scale(foe.vel, time))
+        lead = add(to, scale(vel, time))
         lead[2] += self.g * time * time / 2
-        p.push = 1.0 if far > 180 or self.speed < norm(foe.vel) else 0.2
+        p.push = 1.0 if far > 180 or self.speed < norm(vel) else 0.2
         if far < 70 and dot(self.ahead, to) > 0:            # too close: over him
             p.aim = unit(add(self.ahead, scale(frame(p)[2], 0.6)))
             return
         way = self.onto(lead)
-        if far < self.rule["chase"] and dot(self.ahead, way) > 0.9992 and uid in self.world.sky[p.side]:
+        if seen and far < self.rule["chase"] and dot(self.ahead, way) > 0.9992:
             self.fire("he")
 
     # -- the ground
@@ -215,7 +217,7 @@ class _Pilot:
     def take_aim(self) -> None:
         """What he uses in this dive, and how wrong he is."""
         p, mind = self.p, self.p.mind
-        mind["arm"] = arm = self.spec.stores if p.stores > 0 and self.worth_a_bomb() else "gun"
+        mind["arm"] = arm = self.spec.stores if p.stores > 0 and (p.rounds <= 0 or self.worth_a_bomb()) else "gun"
         wide = self.rule["miss"][arm] * (1.6 if p.parts["pilot"] != "ok" else 1.0)
         mind["wrong"] = [wide * _draw(self.rng), wide * _draw(self.rng)]
         mind["left"] = 0 if arm == "gun" else min(p.stores, max(1, self.kind["stores"][arm][1] // 2))
@@ -290,6 +292,8 @@ class _Pilot:
 
     def fire(self, ammo: str) -> None:
         p, name = self.p, self.kind["gun"]
+        if p.rounds <= 0:
+            return
         entry = self.arms[name]
         f, left, up = frame(p)
         side = 0.8 if p.rounds % 2 else -0.8

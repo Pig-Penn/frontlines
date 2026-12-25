@@ -173,7 +173,7 @@ export class Effects {
       // A gun in a casemate is drawn a little beside the engine's: its flash comes out of the muzzle that is seen.
       const drawn = this.machines.get(e.unit)?.muzzleAt(this.replay.pose(e.unit, e.t));
       add(shell && shell.kind === 'rocket' ? this._backblast(e.pos, way, seed) : small ? this._puff(e.pos, way, seed) : this._muzzle(drawn || e.pos, way, size, seed), mine);
-    } else if (e.type === 'impact' && ok && e.what === 'gone' && shell && shell.ammo === 'he' && unit && unit.spec.turret.sky) {
+    } else if (e.type === 'impact' && ok && e.what === 'gone' && shell && shell.ammo === 'he' && this.replay.units.get(shell.by)?.spec.turret.sky) {
       add(this._airburst(e.pos, 1, seed));
     } else if (e.type === 'impact' && ok && e.what !== 'gone' && shell && shell.kind === 'rocket') {
       this._scar(e, 1.4, null); add(this._burst(e.pos, 0.95, seed, true, e.what === 'house' || e.what === 'work' ? [0.62, 0.52, 0.42] : [0.36, 0.3, 0.21]));

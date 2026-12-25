@@ -6,6 +6,7 @@ and ``until`` when.
 
 from __future__ import annotations
 
+from .air import fired_down
 from .damage import can_shoot
 from .maths import add, atan2, axes, length2, norm, scale, sin_cos, sub, to_body, to_world, wrap
 from .model import FIGHTING
@@ -39,7 +40,9 @@ def engage(crew, gunner: float) -> bool:
         if m.loaded != "he" and m.ammo["he"] > 0:
             crew.unload("he")
             return True
+        before = fired_down(m)
         crew.fire(m.loaded, barrel, crew.spec.gun["spread"], uid)
+        m.mind["up"] = [m.fired_at, before]
         m.mind["shots"].pop(str(world.next_shell - 1))      # nobody corrects by where these come down
         if m.ammo["he"] > 0:
             m.mind["next"] = "he"

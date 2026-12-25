@@ -27,8 +27,9 @@ Section 14 of `docs/battle-contracts.md`. The purpose is in `docs/battle-fields-
   `on` is 0 while it is away. A wreck stays where it fell, with `on` 1 if that is on the field.
 - **Events**: all of planes themselves are `{"type": "air", "t", "unit", "what", ...}`, which older viewers and all briefings leave out. `what`:
   `comes`, `goes` (with `why`: `empty`, `time`, `damaged`, `order`), `part` (`part`, `state`, `by`), `fire` (`state`: started, out), `hit` (`by`, `shell`, `pos`, `box`),
-  `drop` (a bomb or rocket: `shell`, `arm`, `pos`, `vel`, `left`), `down` (it falls: `by`), `crash` (`pos`), `burst` (a shell that ends in the air: `shell`, `pos`),
+  `drop` (a bomb or rocket: `shell`, `arm`, `pos`, `vel`, `left`), `down` (it falls: `by`), `crash` (`pos`),
   `tracer` (small arms at a plane, or a rear gunner: `at`, `pos`, `to`; `unit` fires).
+  An anti-aircraft shell that bursts by itself is an `impact` with `what` `gone`, as any shell that ends in the air or beyond the field.
   Cannon of planes make `shot` events as guns do, with `"arm"`. What a plane does to others makes the events there are, `by` its id. A lost plane has a `status` event, when it is doomed.
 
 ## 14.3 Flight
@@ -48,6 +49,7 @@ A plane comes in from beyond its own edge, `first_s` after the start, and leaves
 ## 14.5 Orders
 
 `strike` (`target`, a known enemy, or `to`), `patrol` (`to`), `hold` (stay away, or go home). Only planes take `strike` and `patrol`, and planes take nothing else; `fire` and `speed` are ignored. A new plane patrols the hill.
+A side with no planes is never told of the two orders.
 
 - **strike a target**: passes at it until it is out of the fight, or was not seen for `lost_s`; then as at a place, where it was last.
 - **strike a place**: whatever enemy he sees within `about` of it, the most rewarding first; with nobody there, a field work at that very place; else he looks on.
@@ -64,7 +66,9 @@ Bombs, rockets and cannon shells are shells like any other (`arms` in the table,
 ## 14.7 Sight
 
 - **From above**: a plane sees what is on the ground by the rules of section 7.3, with `keen` of its kind and its pilot's eyes. A wood hides only along the part of the line that is lower than its trees. Works hide as they do from the ground.
-- **Planes are seen** from `seen` metres by whoever has a clear line, on the ground or in the air, and are known to the whole side for as long.
+- **Planes are seen** from `seen` metres by whoever has a clear line, on the ground or in the air, and are known to the whole side for as long, and `forget_s` longer. What a fighter chases and
+  nobody sees, he follows to where it should be, and does not fire. Who hit a plane is told its commander only if his side knows that enemy.
+- The viewer is simpler: planes over the field are shown in every view, as one hears them come. In the enemy's view it tells neither their load nor their damage, nor why one was lost.
 
 ## 14.8 Fire at planes
 
@@ -90,4 +94,5 @@ Any damage sends it home. A fire goes out by chance or burns through in `burns_s
 
 ## 14.10 The end of a battle
 
-Planes hold no hill, stop no clock and do not keep a battle going. A side whose machines and squads are all out has lost, whatever flies. Otherwise, living planes count with their price when a battle is decided by strength.
+Planes hold no hill, stop no clock and do not keep a battle going. A side whose machines and squads are all out has lost, whatever flies. Otherwise planes count with their price when a battle is decided by strength,
+as long as they may still do something: over the field or on their way back to it, and not on `hold`. Shots at planes do not count as fighting for the clock of a stalemate.

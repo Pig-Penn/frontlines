@@ -212,7 +212,6 @@ export class Replay {
     const u = this.planes.get(e.unit), t = e.t;
     if (e.what === 'tracer') { if (u && this.who(e.at)) u.rear.push(e); return; }
     const shell = e.shell === undefined ? null : this.shells.get(e.shell);
-    if (e.what === 'burst') { if (shell && isPoint(e.pos)) this._stop(shell, e); return; }
     if (!u) return;
     if (e.what === 'comes') { u.visits.push(e); u.loads.push({ t, n: Number.isFinite(e.stores) ? e.stores : u.full }); }
     else if (e.what === 'goes') u.visits.push(e);

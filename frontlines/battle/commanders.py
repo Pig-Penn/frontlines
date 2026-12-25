@@ -15,7 +15,7 @@ of its own (docs/battle-contracts.md section 8).
   the guns are busy or the enemy is on the hill.
 
 In a battle with planes (section 14.1) ``hunter`` brings a ground attack plane for its light tank and ``raider`` a fighter for its
-car; ``ambusher`` and ``combined`` bring an anti-aircraft gun for two squads; ``steady`` stays as it is, and has none.
+car; ``ambusher`` and ``combined`` bring an anti-aircraft gun for one squad with rockets; ``steady`` stays as it is, and has none.
 
 Where no squads are on offer they bring their machines alone, and the points for the men are not spent.
 A commander remembers nothing: its orders follow from the ``View`` alone, so a
@@ -81,12 +81,14 @@ SQUADS = {                  # what each brings, in this order; ``combined`` plac
 
 
 _FLAK = {"turret": "flak_mount", "gun": "37aa", "armour": {"turret": {"front": 10}}}
-AIR = {                     # with planes: the design that is left out, and what comes for it
+AIR = {                     # with planes: the design that is left out, and what comes for one of it
     "hunter": ("Hound", {"name": "Hammer", "hull": "attack_plane", "stores": "bombs"}),
     "raider": ("Raider", {"name": "Falcon", "hull": "fighter"}),
     "ambusher": (ROCKETS, {"name": "Flak", "hull": "flak_gun", **_FLAK}),
-    "combined": (None, {"name": "Flak truck", "hull": "flak_truck", "engine": "e100", "tracks": "tyres", **_FLAK}),
+    "combined": (ROCKETS, {"name": "Flak truck", "hull": "flak_truck", "engine": "e100", "tracks": "tyres", **_FLAK}),
 }
+
+FIXED = ("mount", "flak_gun")       # hulls that never move and have their men in the open
 
 
 class ScriptedCommander:
@@ -143,12 +145,9 @@ class ScriptedCommander:
 def _with_air(name: str, designs: list[dict], force: list[tuple], at: list[float]) -> tuple[list, list]:
     """The force with its plane, or with its anti-aircraft gun, behind the middle, instead of what that costs."""
     gone, new = AIR[name]
-    force, count = [entry for entry in force if entry[0] != gone], len(force)
-    for design in (RIFLES, ROCKETS) if gone is None else (RIFLES,) if name == "ambusher" else ():
-        last = max((i for i, entry in enumerate(force) if entry[0] == design), default=None)
-        if last is not None and len(force) + 1 >= count:            # two squads for one gun
-            force.pop(last)
-    return [d for d in designs if d["name"] != gone] + [new], force + [(new["name"], at)]
+    last = max((i for i, entry in enumerate(force) if entry[0] == gone), default=None)
+    force = [entry for i, entry in enumerate(force) if i != last]
+    return [d for d in designs if any(entry[0] == d["name"] for entry in force)] + [new], force + [(new["name"], at)]
 
 
 def _men_of_combined(catalog: dict, arena: Arena, side: str, x: float, y: float) -> list[tuple]:
@@ -482,7 +481,7 @@ def _combined(staff: _Staff, waits: bool, ambush: bool = False) -> list[dict]:
     squads = [s for s in view.squads if s.status == FIGHTING and s.spec[2:] != ROCKETS]
     hunters = [s for s in view.squads if s.status == FIGHTING and s.spec[2:] == ROCKETS]
     ambush = ambush or any(s.spec[2:] == ROCKETS for s in view.squads)  # even when they are lost: one plan for a battle
-    guns = {uid: e for uid, e in view.known.items() if e["hull"] == "mount" and e["status"] == FIGHTING}
+    guns = {uid: e for uid, e in view.known.items() if e["hull"] in FIXED and e["status"] == FIGHTING}
     others = {uid: e for uid, e in staff.foes.items() if uid not in guns}
     held = view.hill["side"] not in (None, view.side)
     # On the hill they let the enemy's tanks come over the crest: beyond it are the guns.
@@ -493,7 +492,7 @@ def _combined(staff: _Staff, waits: bool, ambush: bool = False) -> list[dict]:
         close = {uid: e for uid, e in close.items()
                  if length2(e["pos"][0] - hill["x"], e["pos"][1] - hill["y"]) < ASTRAY}
     # Three tanks and no gun seen: no ambush. Rifles cannot hurt those, but stop their clock.
-    army = not guns and len([e for e in view.known.values() if e["hull"] not in ("mount", "squad")]) > 2
+    army = not guns and len([e for e in view.known.values() if e["hull"] not in ("squad", *FIXED)]) > 2
     orders = _rifles(staff, squads, guns, others, len(squads) if army else 1 if held else 0) + staff.withdraw()
     if hunters:
         orders += _rockets(staff, hunters, guns, not staff.tanks)
@@ -636,7 +635,7 @@ def _rockets(staff: _Staff, squads: list[Squad], guns: dict, alone: bool) -> lis
         prey = []
         for uid, e in view.known.items():
             far = length2(e["pos"][0] - x, e["pos"][1] - y)
-            if e["status"] == FIGHTING and e["hull"] not in ("squad", "mount") and (late or (
+            if e["status"] == FIGHTING and e["hull"] not in ("squad", *FIXED) and (late or (
                     view.t - e["t"] < 20 and far < STALK and length2(e["vel"][0], e["vel"][1]) < 1.5)):
                 car = "axles" in view.catalog["hulls"][e["hull"]]       # gone before they are there
                 prey.append((far + 200 * car - 60 * (s.order.get("target") == uid), uid))
@@ -694,7 +693,7 @@ def _with(staff: _Staff, design: str) -> list[Squad]:
 
 
 def _guns(staff: _Staff) -> dict:
-    return {uid: e for uid, e in staff.view.known.items() if e["hull"] == "mount" and e["status"] == FIGHTING}
+    return {uid: e for uid, e in staff.view.known.items() if e["hull"] in FIXED and e["status"] == FIGHTING}
 
 
 def _nearest_foe(s: Squad, foes: dict) -> str:
@@ -724,7 +723,7 @@ def _last_men(staff: _Staff) -> list[dict] | None:
     if staff.armour or not squads:
         return None
     foes = {uid: e for uid, e in view.known.items() if e["status"] == FIGHTING}
-    tanks = {uid: e for uid, e in foes.items() if e["hull"] not in ("mount", "squad")}
+    tanks = {uid: e for uid, e in foes.items() if e["hull"] not in ("squad", *FIXED)}
     armed = [s for s in squads if s.rockets]
     others = [s for s in squads if not s.rockets]
     staff.plan, orders = "The men go on alone.", []
@@ -793,7 +792,7 @@ def _near(staff: _Staff, reach: float) -> dict:
     hill, found = staff.hill, {}
     for uid, e in staff.foes.items():
         far = length2(e["pos"][0] - hill["x"], e["pos"][1] - hill["y"])
-        if e["hull"] != "mount" and (far < hill["r"] + 10 or far < reach and (e["pos"][0] - hill["x"]) * staff.ahead < 40):
+        if e["hull"] not in FIXED and (far < hill["r"] + 10 or far < reach and (e["pos"][0] - hill["x"]) * staff.ahead < 40):
             found[uid] = e
     return found
 

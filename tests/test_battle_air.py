@@ -4,19 +4,16 @@ import copy
 import json
 import math
 import random
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from frontlines.battle import air, briefing, flak, flight, orders, parts, runner, sight, sim
+from frontlines.battle import air, briefing, flak, orders, parts, pilots, runner, sight, sim
 from frontlines.battle.arena import generate_arena
 from frontlines.battle.commanders import AIR, STYLES, ScriptedCommander
-from frontlines.battle.maths import norm, sub
-from frontlines.battle.model import DESTROYED, FIGHTING, Force, Impact, Shell
+from frontlines.battle.model import DESTROYED, FIGHTING, Force, Impact, Shell, munition
 from frontlines.cli import build_parser
-from frontlines.storage import atomic_write_json, read_json
+from frontlines.storage import read_json
 from test_battle_foot import MEN, TANK, field
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -199,10 +196,8 @@ def test_too_low_it_meets_the_ground_and_bursts_there():
 def test_a_plane_without_its_engine_glides_down():
     world, plane = in_the_air()
     plane.parts["engine"] = "out"
-    speed = []
     for _ in range(12):
         sim.play_round(world, {"a": {}, "b": {}})
-        speed.append(norm(plane.vel))
     assert plane.status == DESTROYED or not plane.on
 
 
@@ -366,10 +361,11 @@ def test_the_truck_does_not_fire_through_its_cab():
 def test_rifles_fire_at_low_planes_only_and_seldom_hit():
     low, plane = in_the_air(others=[(MEN, 560, 540)], pos=(500.0, 500.0, 120.0))
     assert of(play(low, 10), "air", "tracer")
-    high, plane = in_the_air(others=[(MEN, 560, 540)], pos=(500.0, 500.0, 200.0 + RULE["small_arms"]["reach"]), visits={"gone": 330})
-    assert not of(play(high, 10)[:0], "air", "tracer")
-    arms = RULE["small_arms"]
-    assert arms["odds"] * 10 < 0.05
+    assert plane.parts["engine"] == "ok" or plane.status == FIGHTING
+    high, plane = in_the_air(others=[(MEN, 560, 540)], pos=(500.0, 500.0, 320.0), small_arms={"reach": 200})
+    events = [e for _ in range(4) for e in air.second(high, random.Random(1))]
+    air.look(high)
+    assert high.sky["b"]["a1"]["by"] and not of(events + air.second(high, random.Random(1)), "air", "tracer")
 
 
 def test_a_fighter_goes_for_a_bomber():
@@ -443,6 +439,88 @@ def test_planes_count_when_time_runs_out_and_hold_no_hill():
     play(world, 20)
     assert world.outcome["type"] == "time" and world.outcome["winner"] == "a"
     assert world.outcome["left"]["a"] - world.outcome["left"]["b"] == RULE["planes"]["fighter"]["cost"]
+    held = world_of([(TANK, 100, 60), (FIGHTER, 0, 500)], [(TANK, 900, 60)])        # one that is kept at home is worth nothing
+    held.catalog["end"]["rounds"] = 2
+    play(held, 20, a2={"action": "hold"})
+    assert held.outcome["type"] == "time" and held.outcome["winner"] is None
+
+
+def test_planes_do_not_keep_a_battle_going():
+    """Two fixed guns out of each other's sight, one of them firing at a scout that circles."""
+    world = world_of([({"name": "Gun", "hull": "mount", "turret": "shield", "gun": "50", "armour": {}}, 100, 60), (SCOUT, 0, 500)], [(FLAK, 700, 960)],
+                     arena=field(woods=[(400.0, 500.0, 120.0)]), visits={"stays_s": 1000}, flak={"lead_error": 3.0})
+    world.catalog["end"]["quiet_s"] = 60
+    shots = of(play(world, 60, a2={"action": "patrol", "to": [700.0, 700.0]}), "shot")
+    assert any(s["unit"] == "b1" for s in shots) and world.outcome["type"] == "stalemate" and world.outcome["t"] <= 61
+
+
+# -- found by the review -----------------------------------------------------------------
+
+def test_a_squads_rocket_is_the_same_with_planes_about():
+    """Men and planes both have something called ``rocket``."""
+    plain, launched = parts.load_catalog(), Shell(id=1, by="a1", ammo="rocket", gun="rocket", pos=[0, 0, 0], vel=[1, 0, 0], muzzle=1.0)
+    assert munition(CATALOG, launched) == munition(plain, launched) == plain["small_arms"]["rocket"]
+    launched.ammo = "he"
+    assert munition(CATALOG, launched) is RULE["arms"]["rocket"]
+    at_rifle = Shell(id=1, by="a1", ammo="at_rifle", gun="at_rifle", pos=[0, 0, 0], vel=[1, 0, 0], muzzle=1.0)
+    assert munition(CATALOG, at_rifle) == plain["small_arms"]["at_rifle"]
+
+
+def test_he_uses_his_bombs_when_the_cannon_is_empty_and_then_goes_home():
+    world = world_of([(MEN, 100, 60), (BOMBER, 0, 500)], [(FLAK, 800, 500), (TANK, 980, 60)], visits={"stays_s": 300}, flak={"reach": 1})
+    plane = world.planes["a2"]
+    quiet = {"action": "hold", "fire": "hold"}
+    play(world, 10, a2={"action": "strike", "to": [800.0, 500.0]}, a1=quiet, b1=quiet, b2=quiet)
+    plane.rounds, events = 0, []
+    for _ in range(12):
+        events += play(world, 10)
+        assert plane.rounds >= 0
+        if of(events, "air", "goes"):
+            break
+    assert of(events, "air", "drop") and of(events, "air", "goes")[0]["why"] == "empty"
+
+
+def test_a_fighter_does_not_fire_at_what_nobody_sees():
+    world, plane = in_the_air(others=[(BOMBER, 0, 0)])
+    foe = world.planes["b2"]
+    world.sky["a"]["b2"] = {"seen": True, "t": world.t, "pos": [600.0, 500.0, 200.0], "vel": [0.0, 0.0, 0.0], "status": FIGHTING, "kind": "attack_plane", "by": []}
+    foe.pos, plane.order = [500.0, 900.0, 200.0], {"action": "patrol", "to": [600.0, 500.0]}
+    pilot, before = pilots._Pilot(world, plane, random.Random(1)), plane.rounds
+    pilot.chase("b2")
+    assert plane.rounds == before and plane.aim[0] > 0.9          # on to where it was
+    world.sky["a"]["b2"]["by"], foe.pos = ["a1"], [600.0, 500.0, 200.2]
+    pilot.chase("b2")
+    assert plane.rounds == before - 1
+
+
+def test_a_commander_is_not_told_who_hit_his_plane():
+    world, plane = in_the_air(others=[(FLAK, 700, 960)])
+    plane.hit_by, plane.mind["wrong"], world.known["a"] = "b2", [3.0, 4.0], {}
+    view = sim.view_of(world, "a")
+    assert view.planes[0].hit_by is None and "wrong" not in view.planes[0].mind and plane.hit_by == "b2"
+
+
+def test_a_side_without_planes_does_not_hear_of_them():
+    world = world_of([(TANK, 100, 60)], [(TANK, 900, 60), (SCOUT, 0, 500)])
+    good, bad = orders.check_orders(world, "a", {"orders": [{"units": ["a1"], "action": "fly"}], "plan": ""})[:2]
+    assert not good and all("patrol" not in r["reason"] for r in bad)
+
+
+def test_the_rear_gunner_fires_back():
+    world, plane = in_the_air(BOMBER, [(FIGHTER, 0, 0)])
+    foe = world.planes["b2"]
+    foe.on, foe.pos, foe.vel, foe.back = True, [400.0, 500.0, 200.0], [90.0, 0.0, 0.0], None
+    air.look(world)
+    assert any(e["unit"] == "a1" and e["at"] == "b2" for e in of(air.second(world, random.Random(1)), "air", "tracer"))
+    foe.pos = [600.0, 500.0, 200.0]                               # ahead of him there is nobody to fire
+    assert not any(e["unit"] == "a1" for e in of(air.second(world, random.Random(1)), "air", "tracer"))
+
+
+def test_a_plane_that_falls_on_a_machine_hurts_it():
+    world, plane = in_the_air(others=[({**TANK, "hull": "light", "engine": "e100", "turret": "open", "gun": "37", "armour": {}}, 560, 500)])
+    plane.pos, plane.vel = [536.0, 500.0, 18.0], [55.0, 0.0, -48.0]
+    events = play(world, 10)
+    assert of(events, "air", "crash") and any(e["unit"] == "b2" and e["by"] == "a1" for e in of(events, "hit"))
 
 
 # -- whole battles -----------------------------------------------------------------------

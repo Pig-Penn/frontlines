@@ -128,7 +128,7 @@ def bites(catalog: dict, squad: Squad, spec: SquadSpec) -> bool:
 
 def is_soft(hull: str) -> bool:
     """Whether rifles hurt an enemy of this hull: men, and the crews of fixed guns."""
-    return hull in ("squad", "mount")
+    return hull in ("squad", "mount", "flak_gun")
 
 
 def _movers(catalog: dict) -> str:

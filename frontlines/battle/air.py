@@ -253,7 +253,7 @@ def second(world: World, rng) -> list[dict]:
             if far >= arms["reach"]:
                 continue
             busy.add(uid)
-            world.unit(uid).fired_at = world.t
+            fired_up(world.unit(uid), world.t)
             events.append(_event(world, uid, "tracer", at=plane.id, pos=_rounded(at), to=_rounded(plane.pos)))
             events += _riddled(world, plane, arms["odds"] * weight * (1 - far / arms["reach"]), uid, rng)
     for plane in world.flying():
@@ -296,6 +296,18 @@ def _shooter(world: World, uid: str) -> tuple[list | None, float]:
     if not (spec.mg and spec.turret["open"]) or m.crew.get("commander", "ok") == "lost":
         return None, 0.0
     return add(m.pos, to_world(axes(m.rot), spec.turret_at)), world.catalog["small_arms"]["turret_mg"]["weight"]
+
+
+def fired_up(unit, t: float) -> None:
+    """A unit fires at a plane. Everybody notices, but it does not keep a battle going: the shot before is noted."""
+    unit.mind["up"] = [t, fired_down(unit)]
+    unit.fired_at = t
+
+
+def fired_down(unit) -> float:
+    """When it last fired at something on the ground."""
+    up = unit.mind.get("up")
+    return up[1] if up is not None and up[0] == unit.fired_at else unit.fired_at
 
 
 # -- who sees whom -----------------------------------------------------------------------
@@ -361,9 +373,9 @@ def pose(world: World) -> list[float]:
 
 
 def cost(world: World, side: str) -> int:
-    """What the living planes of a side cost."""
+    """What the planes of a side cost that may still do something: over the field, or on their way back to it, and not held back."""
     total = 0
     for plane in world.planes.values():
-        if plane.side == side and plane.status == FIGHTING:
+        if plane.side == side and plane.status == FIGHTING and (plane.on or plane.back is not None) and plane.order["action"] != "hold":
             total += world.plane_specs[plane.spec].cost
     return total

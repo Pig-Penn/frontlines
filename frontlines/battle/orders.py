@@ -107,7 +107,7 @@ def _units(world: World, side: str, named: object, path: str, reject) -> list[st
 
 def _order(world: World, side: str, entry: dict, path: str, reject) -> dict | None:
     action = _word(entry.get("action"))
-    actions = ACTIONS + AIR_ACTIONS if world.planes else ACTIONS
+    actions = ACTIONS + AIR_ACTIONS if any(p.side == side for p in world.planes.values()) else ACTIONS
     if action not in actions or action == "scout" and "scout" not in world.catalog:     # (an older battle)
         reject(f"{path}.action", f"must be one of: {', '.join(actions)}")
         return None

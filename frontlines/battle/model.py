@@ -289,9 +289,11 @@ class Shell:
 def munition(catalog: dict, shell: Shell) -> dict:
     """The entry that says what a shell is: its gun's, or for what men fire the one in
     ``small_arms``, for what planes fire and drop the one in ``air.arms``. All have the same keys."""
+    if shell.ammo not in ("ap", "he"):                      # men, and planes, have something called "rocket"
+        return catalog["small_arms"][shell.gun]
     if "air" in catalog and shell.gun in catalog["air"]["arms"]:
         return catalog["air"]["arms"][shell.gun]
-    return catalog["guns"][shell.gun] if shell.ammo in ("ap", "he") else catalog["small_arms"][shell.gun]
+    return catalog["guns"][shell.gun]
 
 
 @dataclass

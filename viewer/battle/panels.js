@@ -100,7 +100,7 @@ export function story(replay, t, count, view = 'both') {
   for (let i = lastAt(replay.events, t); i >= 0 && out.length < count; i--) {
     const e = replay.events[i], u = replay.who(e.unit), by = replay.who(e.by);
     if (u && u.plane && (e.type === 'air' || e.type === 'status')) {
-      const told = planeNews(replay, u, by, e, name);
+      const told = planeNews(replay, u, by, e, name, !one || u.side === view);
       if (told && !out.some((o) => o.text === told && o.t - e.t < 3)) out.push({ t: e.t, unit: u.id, side: e.type === 'status' && by ? by.side : u.side, text: told });
     } else if (e.type === 'status' && u && u.squad) {
       if (one && u.side !== view && replay.sight(view, u.id, t).state !== 'wreck') continue;
@@ -150,12 +150,13 @@ export function story(replay, t, count, view = 'both') {
 }
 
 /** The news of a plane, or ''. */
-function planeNews(replay, u, by, e, name) {
-  const stores = u.spec.stores === 'rockets' ? 'rockets' : 'bombs', who = by && by !== u && name(by.id, e.t);
-  if (e.type === 'status') return who ? `${who} shot down ${u.id}${e.reason ? `: ${e.reason}` : ''}` : `${u.id} is lost${e.reason ? `: ${e.reason}` : ''}`;
-  if (e.what === 'comes') return `${u.id} comes in${e.stores ? ` with ${e.stores} ${stores}` : ''}`;
+/** `all`: whether its own side reads it. The enemy is not told its load, its damage or why it was lost. */
+function planeNews(replay, u, by, e, name, all) {
+  const stores = u.spec.stores === 'rockets' ? 'rockets' : 'bombs', who = by && by !== u && name(by.id, e.t), why = all && e.reason ? `: ${e.reason}` : '';
+  if (e.type === 'status') return who ? `${who} shot down ${u.id}${why}` : `${u.id} is lost${why}`;
+  if (e.what === 'comes') return `${u.id} comes in${all && e.stores ? ` with ${e.stores} ${stores}` : ''}`;
   if (e.what === 'drop') return e.arm === 'bomb' ? `${u.id} drops its bombs` : `${u.id} fires rockets`;
-  if (e.what === 'goes' && e.why === 'damaged') return `${u.id} is damaged and turns for home`;
+  if (e.what === 'goes' && e.why === 'damaged' && all) return `${u.id} is damaged and turns for home`;
   return '';
 }
 

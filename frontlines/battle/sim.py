@@ -228,7 +228,7 @@ def _stand_off(world: World, quiet: float) -> bool:
     """Nothing left that can drive or walk, and nobody has fired for a while."""
     if any(squad.status == FIGHTING for squad in world.squads.values()):
         return False
-    return not _drives(world) and world.t - max(0.0, *(m.fired_at for m in world.machines.values())) >= quiet
+    return not _drives(world) and world.t - max(0.0, *(air.fired_down(m) for m in world.machines.values())) >= quiet
 
 
 def _with_planes(world: World, left: dict) -> dict:
@@ -316,6 +316,7 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
     machines = [copied(m) for m in world.machines.values() if m.side == side]
     for m in machines:
         m.mind.pop("errors", None)
+        m.mind.pop("sky", None)
         if m.hit_by is not None and m.hit_by not in known and world.unit(m.hit_by).side != side:
             m.hit_by = None
     squads = [copied(s) for s in world.squads.values() if s.side == side]
@@ -324,6 +325,11 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
             man.mind.pop("errors", None)
         if squad.hit_by is not None and squad.hit_by not in known and world.unit(squad.hit_by).side != side:
             squad.hit_by = None
+    planes = [copied(p) for p in world.planes.values() if p.side == side]
+    for plane in planes:
+        plane.mind.pop("wrong", None)
+        if plane.hit_by is not None and plane.hit_by not in known and world.unit(plane.hit_by).side != side:
+            plane.hit_by = None
     hill = dict(world.hill)
     if hill.get("stopped") is not None and hill["stopped"] not in known and world.unit(hill["stopped"]).side != side:
         hill["stopped"] = None
@@ -334,7 +340,7 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
                 squad_specs={key[2:]: copied(spec) for key, spec in world.squad_specs.items()
                              if key.startswith(f"{side}:")}, squads=squads,
                 plane_specs={key[2:]: copied(spec) for key, spec in world.plane_specs.items() if key.startswith(f"{side}:")},
-                planes=[copied(p) for p in world.planes.values() if p.side == side], sky=copied(world.sky[side]))
+                planes=planes, sky=copied(world.sky[side]))
 
 
 def _last(data: dict | None, side: str, known: dict) -> dict | None:
