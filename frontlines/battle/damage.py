@@ -458,7 +458,7 @@ def _bounce(world: World, m: Machine, impact: Impact, frame, face: str, normal) 
         path = add(path, scale(outward, 0.1 - away))
     path = unit(path)
     clear = 0.0
-    for _, centre, box, half in boxes(world, m):
+    for _, centre, box, half in boxes(world, world.machines[m.id]):         # of all of a boat, if it was her second gun
         span = _span(to_body(box, sub(impact.pos, centre)), to_body(box, path), (0.0, 0.0, 0.0), half)
         if span:
             clear = max(clear, span[1])

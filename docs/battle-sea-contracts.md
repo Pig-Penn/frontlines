@@ -74,6 +74,7 @@ Boats take the orders of machines. They go only where there is water; a place on
 
 - **move**: there, by the shortest deep way, and stay. **retreat**: to the water of their own zone. **cover**: as `move`, or `retreat` without `to`. **scout**: as `move`, and fire back only. **hold**: stay.
 - **attack a target**: a boat with guns goes to the nearest water with a free line to it at `near` to `far` metres and lies so that both turrets bear; it steams up and down there while it is fired at. **Attack a place**: the same for that place.
+- **Crews on land** think a boat `ashore` (0.3) times as worth shooting at as a machine that is as dangerous and as easy to hit: they fire at one when nothing near them matters more.
 - **Torpedo boats** go for the boat they are sent at, or for any known when they attack a place: at full speed to within `fires` metres of where it will be, one torpedo, and away; then again with the other. Without torpedoes or boats to fire at they do what gunboats do.
 - Each turret has its own gunner. The first follows the order's target if it can, the second whatever it can reach. The anti-aircraft gun takes planes first.
 - Gunners do not wait for the boat to lie still, as long as it goes slower than `steady` metres a second.

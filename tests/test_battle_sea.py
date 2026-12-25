@@ -253,6 +253,22 @@ def test_shells_through_the_hull_leave_holes_and_the_bridge_has_the_helmsman():
     assert m.crew["driver"] != "ok" or m.parts["engine"] in ("ok", "damaged", "out")
 
 
+def test_a_shell_bounces_off_the_second_gun_and_does_not_meet_the_boat_again():
+    told = []
+    for seed in range(12):
+        world = world_of([(GUNBOAT, 300, 80)])
+        shell = Shell(id=9, by="b1", ammo="ap", gun="37", pos=[295.0, 80.9, LEVEL + 1.8], vel=[-700.0, -90.0, 0.0], muzzle=740.0)
+        events = damage.hit(world, Impact(shell, shell.pos, shell.vel, "machine", "a1", "aft", "left"), rng_for(seed, 1, "test"))
+        if world.shells:
+            here = world.shells[-1]
+            told.append(here)
+            for _, centre, frame, half in physics.boxes(world, world.machines["a1"]):
+                at = to_body(frame, sub(here.pos, centre))
+                assert any(abs(v) > h for v, h in zip(at, half))
+        assert events
+    assert told
+
+
 def test_a_boat_far_down_goes_home_and_a_burning_wreck_sinks():
     world = world_of([(GUNBOAT, 500, 80)])
     m, boat = world.machines["a1"], world.boats["a1"]

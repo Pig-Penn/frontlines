@@ -301,6 +301,8 @@ class _Crew:
             worth /= 1 + abs(wrap(turn)) / self.comes_round() / 5               # seconds to come round
             if old is not None and old["at"] == foe.id and old["clear"]:
                 worth *= self.rule["arc_keep"] if self.spec.casemate else 2     # its own turning changes who is a threat
+            if foe.id in world.boats and m.id not in world.boats:               # on land they have nearer cares
+                worth *= world.catalog["sea"]["helm"]["ashore"]
             if wanted == foe.id and through > 0.1:
                 worth += 10
             found.append((worth, foe.id, kind, through, far))

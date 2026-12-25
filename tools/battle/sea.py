@@ -1,11 +1,11 @@
 """Whether boats are worth their points on a coast, and are sunk in their turn (docs/battle-fields-plan.md, section 8).
 
-    python tools/battle/sea.py play OUT.jsonl --seeds 27001-27006 [--arms none,one,both,planes] [--keep DIR]
+    python tools/battle/sea.py play OUT.jsonl --seeds 27001-27006 [--arms land,none,one,both,planes] [--keep DIR]
     python tools/battle/sea.py table OUT.jsonl
 
 ``play``: every scripted commander against every other on a coast, from both sides of the field, on every seed: with no boats
 (``none``), one only for the first of the two (``one``), for both (``both``), and for both with planes and anti-aircraft
-guns too (``planes``). What stays at home for a boat is in ``admirals.BOATS``. Battles already in OUT are not played again.
+guns too (``planes``); ``land`` is the same on the ordinary field. What stays at home for a boat is in ``admirals.BOATS``. Battles already in OUT are not played again.
 ``--keep`` leaves the runs in DIR.
 """
 
@@ -30,7 +30,7 @@ from frontlines.battle.admirals import CoastCommander  # noqa: E402
 from frontlines.battle.commanders import STYLES  # noqa: E402
 from frontlines.storage import read_json  # noqa: E402
 
-ARMS = {"none": (False, False), "one": (True, False), "both": (True, True), "planes": (True, True)}
+ARMS = {"land": (False, False), "none": (False, False), "one": (True, False), "both": (True, True), "planes": (True, True)}
 
 
 def play(job: dict) -> dict:
@@ -43,7 +43,7 @@ def play(job: dict) -> dict:
         root = Path(job.pop("keep", None) or folder)
         began = time.process_time()
         run = runner.create_battle(root, f"{specs['a']['strategy']}-{specs['b']['strategy']}-{job['seed']}-{job['arm']}{'-r' if side == 'b' else ''}", job["seed"],
-                                   specs, commanders, planes=job["arm"] == "planes", field="coast")
+                                   specs, commanders, planes=job["arm"] == "planes", field="land" if job["arm"] == "land" else "coast")
         manifest = runner.play_battle(run, commanders)
         took = time.process_time() - began
         return {**job, **count(run, manifest, side), "engine_s": round(took, 2)}
@@ -83,7 +83,7 @@ def count(run: Path, manifest: dict, side: str) -> dict:
                 boat["sunk"] |= e["what"] == "sinks"
                 if e["what"] == "struck":
                     boats[e["by"]]["struck"] += 1
-    return {"win": None if out["winner"] is None else out["winner"] == side, "end": out["type"], "t": out["t"], "south": last.arena.sea["side"] == "south",
+    return {"win": None if out["winner"] is None else out["winner"] == side, "end": out["type"], "t": out["t"], "south": last.arena.sea is not None and last.arena.sea["side"] == "south",
             "first": out["winner"], "splashes": splashes, "boats": list(boats.values())}
 
 
@@ -105,7 +105,7 @@ def table(path: Path) -> None:
         if not these:
             continue
         print(f"\n{arm}: {len(these)} battles, draws {sum(r['win'] is None for r in these)}, ends {dict(Counter(r['end'] for r in these))}, seconds {mean([r['t'] for r in these])},"
-              f" engine s per minute of battle {60 * sum(r['engine_s'] for r in these) / sum(r['t'] for r in these):.3g}")
+              f" engine s per minute of battle {60 * sum(r['engine_s'] for r in these if 'engine_s' in r) / max(1, sum(r['t'] for r in these if 'engine_s' in r)):.3g}")
         print("  west (a) wins", mean([{"a": 1.0, "b": 0.0, None: 0.5}[r["first"]] for r in these]), " by style:", "  ".join(
             f"{style} {mean([won(r) for r in these if r['one'] == style] + [1 - won(r) for r in these if r['two'] == style])}" for style in STYLES))
         for hull in ("armoured_gunboat", "torpedo_boat"):
@@ -149,7 +149,10 @@ def main() -> None:
                 jobs += [{"arm": arm, "seed": seed, "side": side, "one": one, "two": two, **({"keep": str(args.keep)} if args.keep else {})}
                          for arm in args.arms.split(",") if i != j and (arm, seed, side, one, two) not in done]
     with ProcessPoolExecutor(args.workers) as pool, args.out.open("a", encoding="utf-8", newline="\n") as out:
-        for future in as_completed([pool.submit(play, job) for job in jobs]):
+        for future in as_completed(futures := {pool.submit(play, job): job for job in jobs}):
+            if future.exception():
+                print("FAILED", futures[future], repr(future.exception()), flush=True)
+                continue
             out.write(json.dumps(future.result()) + "\n")
             out.flush()
 
