@@ -94,3 +94,56 @@ Metres, length x width x height. The rules use the same numbers.
 | Armoured gunboat | 23 x 4.2, 1.0 above the water at the side, draught 0.8, one or two tank turrets |
 | Torpedo boat | 20 x 5.0, draught 1.2 |
 | Landing craft | 13 x 3.6, draught 0.7, ramp at the bow |
+
+## 6. Field works: stage 1, what was built and measured
+
+Built 2026-12-24. Formats and rules: `docs/battle-works-contracts.md`. Measured with `tools/battle/works.py`, scripted commanders only.
+
+**The bench.** A rifle squad that does not shoot back, seen wherever it is, four minutes under the same fire, 24 battles a cell: men left of 8, and how long it held out.
+Rifles in front are three squads at 100 m, rifles behind two at 75 m, the tank has a short 75 mm gun and starts at 250 m.
+
+| | open | wood | sandbags | trench | bunker |
+|---|---|---|---|---|---|
+| rifles in front | 4.0, 11 s | 4.0, 29 s | 4.8, 154 s | 7.0, 240 s | 6.8, 240 s |
+| rifles behind | 4.0, 14 s | behind the wood: no line | 5.4, 210 s (it changes sides) | 7.0, 240 s | 4.0, 23 s |
+| tank with high explosive | 4.0, 45 s | 3.9, 68 s | 4.2, 146 s | 3.8, 111 s | 3.6, 68 s |
+
+So a trench and a bunker hold against rifles, a bunker falls to men at its door, and a tank gets a squad out of either in one to two minutes. Rifles alone do not get anybody out of a trench,
+from the front or from behind: that takes high explosive, a tank over it or fire along it (the last two not measured).
+
+**Battles.** All 25 pairs of commanders on seeds 24001 to 24005, 125 an arm, the same seeds with and without works.
+
+| | without | with |
+|---|---|---|
+| won by the western side | 52% ± 9 | 48% ± 9 |
+| draws | 3 | 5 |
+| length | 267 s | 264 s (difference -3 ± 20) |
+| men down | 11.5 ± 0.8 | 12.1 ± 0.8 |
+| units stuck | 1 | 0 |
+| engine time for a minute of battle | 1.19 s | 1.45 s (+22%; +15% and +17% in the two runs before) |
+
+In 91 of 125 battles a squad was in a work at the end of some round; 7% of all squads at any such time. Of 150 field guns 20 started in a gun pit. Tracks broke 88 stretches of wire and 88 of
+sandbags; shells broke 6 walls, cracked 4 bunkers and broke 1. No commander is favoured beyond the margin (± 15).
+
+**Two rounds of tuning.** First the bunker: 60 to 120 strength, half to 15% of the shells at its slit get in, and their splinters hurt less (1.2 to 0.7). Then squads looked for works
+70 m around instead of 45, and guns for pits likewise, and routes of tracked machines avoid sandbags: squad rounds in works rose from 5% to 10%, tracks broke 87 walls instead of 124. A review then corrected
+faults in the rules (men left outside the door, splinters through concrete, a garrison that walked out before the enemy); the numbers above are from after it, and 7% is what is left with squads
+on `hold` staying nearer.
+
+**Choices**
+
+- The hill has two bunkers, one looking west and one east, besides the trench and the sandbags. With works only in the halves, squads seldom came by one.
+- One squad to a work, and no moving about in it: simpler than sharing by length.
+- A trench is not in the ground's heights: tracks feel it as drag and a slower pace, not as a jolt.
+- Ruins of a bunker are nobody's cover, and gaps in wire and walls are not used by the route finder: the grid is made once, which keeps it fast.
+- Guns may start in a pit; they do not move to one.
+- Squads fall back from a work only when it does not protect them from that fire.
+
+**Known flaws**
+
+- Scripted commanders do not know of works. Squads find them only near where they are sent, bunkers in the halves are hardly used.
+- A squad that hunts somebody from inside a bunker and is struck walks out to its door and in again (steady against raider, seed 24002, 5:08).
+- Few guns get a pit, because commanders put them in woods or behind them.
+- AI commanders are told nothing yet: their rules say that hills, woods and houses block sight, and not that sandbags and bunkers do.
+  Names of works are understood in orders. No crash in the texts of 195 rounds for both sides.
+- `play.py`, `arms.py` and `casemates.py` in `tools/battle/` now play with works, as all new battles do; numbers from before are without.
