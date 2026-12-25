@@ -65,7 +65,7 @@ AI commanders and the owner saw a new unit last. Since then:
   Runs are throwaway: an old one need not go on under new rules, but it must still open in the viewer.
 - **Drawings that are not in the game** get a quick look at pictures and the light test. The full review comes when they join the game.
 - **Drawings, docs and tests go into `main` without asking the owner**, once the suite passes and the coordinator has looked at
-  them. The drawing session does this for its own drawings ([battle-models.md](battle-models.md), "Where the work goes"). What changes how a battle or a war plays still goes to the owner first.
+  them. The drawing session does this for its own drawings ([battle-models.md](battle-models.md), "Where the work goes"). What changes how a battle or a war plays goes to the owner first, except where [status.md](status.md) says that the owner has left it to the coordinator.
 - **What stays:** a fresh review of every stage that changes the rules or the engine, and determinism.
 - **Tell the owner results, problems and decisions**, not every step.
 

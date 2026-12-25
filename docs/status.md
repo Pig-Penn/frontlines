@@ -13,7 +13,7 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 
 ## Waiting on a branch, or being built
 
-The coordinator picks the next steps for now (the owner, 2026-12-24). What changes how battles play stays on its branch until the owner has seen it.
+The coordinator picks the next steps for now, and may merge changes to how battles play once the whole suite and the fixed battles pass (the owner, 2026-12-24). Each is a merge of its own, so that any one can be undone.
 
 - **"This force would fit"** (`claude/force-fit`), being built: when every machine of a design is dropped over the points or the eight units, the game names a force that would have fitted, as it does for squads.
 - **Scripted commanders with guns without a turret** (a branch of its own), being built: `ambusher` with destroyers, and an assault gun for `hunter` or whoever suits it better. Chosen because nobody brings these vehicles to a battle yet and these two commanders are the weakest.
@@ -21,8 +21,18 @@ The coordinator picks the next steps for now (the owner, 2026-12-24). What chang
 ## Next
 
 1. The two pieces of work above.
-2. **A second faction**, on hold, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
-3. Later: planes and larger battles. Not planned yet.
+2. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Rules of the field works and the drawings of all three come first.
+3. **A second faction**, on hold, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
+4. Later: larger battles. Not planned yet.
+
+## Choices the coordinator made
+
+Any of them can be changed by the owner.
+
+- **Field works belong to the map**; nobody buys them, and both sides may use them.
+- **Planes are fixed types, like squads**, not built from parts, and take one of the eight places.
+- **Water only on a battlefield that is asked for** (`--field coast`), with boats of up to about 25 m that carry the tank turrets we have. Big ships at sea stay in the war game, whose navy is finished.
+- **The 108 fixed battles are played without the new things**; battles with them are added beside these.
 
 ## What works
 

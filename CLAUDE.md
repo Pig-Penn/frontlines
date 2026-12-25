@@ -18,7 +18,7 @@ that runs and is fun to watch matters more than polish.
 | Battle mode: formats, rules and interfaces | `docs/battle-contracts.md`; its section 12, infantry, is `docs/battle-infantry-contracts.md` |
 | Battle mode: what each faction has, and the second faction | `docs/battle-factions.md` |
 | Battle mode: how vehicles are drawn, looked at and checked | `docs/battle-models.md` |
-| Battle mode: plans and findings | `docs/battle-plan.md`, `docs/battle-cars-plan.md`, `docs/battle-infantry-plan.md`, `docs/battle-infantry-ai-plan.md`, `docs/battle-factions-plan.md`, `docs/battle-spg-plan.md` |
+| Battle mode: plans and findings | `docs/battle-plan.md`, `docs/battle-cars-plan.md`, `docs/battle-infantry-plan.md`, `docs/battle-infantry-ai-plan.md`, `docs/battle-factions-plan.md`, `docs/battle-spg-plan.md`, `docs/battle-fields-plan.md` (field works, planes, boats) |
 
 This file does not restate them. Start with `docs/status.md`. A finished stage
 changes a few lines there and keeps its details in its own plan. When you delegate, take the model and
