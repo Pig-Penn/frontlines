@@ -13,7 +13,7 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 
 - **Field works** are in the game, rules and looks: trenches, bunkers, sandbags, barbed wire and tank obstacles lie on every new battlefield unless `--no-works`, and squads and guns near them use them
   ([battle-fields-plan.md](battle-fields-plan.md), section 6). A squad in a trench or bunker holds out against rifles about ten times as long as in the open; high explosive gets it out in one to two minutes, and a bunker falls to men at its door.
-  AI commanders are told nothing of them yet.
+  AI commanders are told of them since 2026-12-25 (section 10 there). In 24 battles against scripted commanders the squads of local models spent 43% of their time in works, against 17% without the texts, and 45 of 81 squads sent to one got in. That it saves men or wins battles is not shown.
 
 - **Planes and anti-aircraft guns** are in the game behind `battle --planes`, rules and looks ([battle-fields-plan.md](battle-fields-plan.md), section 7): a fighter, a ground attack plane with bombs or rockets, a scout, and a
   37 mm gun on the ground or on a truck. With the switch `hunter` brings a bomber, `raider` a fighter, `ambusher` and `combined` a gun. Against a force without a gun a plane wins its side 8 points more battles (+- 10), against one with a gun 7 fewer (+- 11).
@@ -28,11 +28,11 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 The coordinator picks the next steps for now, and may merge changes to how battles play once the whole suite and the fixed battles pass (the owner, 2026-12-24). Each is a merge of its own, so that any one can be undone.
 
 - **Scripted commanders that know of field works** and use those away from the hill.
-- **AI commanders and field works**: what they are told of trenches, bunkers and the rest, tried with local models.
+- **AI commanders and planes**: what they are told of planes and anti-aircraft guns, so that they can buy them. Boats after that.
 
 ## Next
 
-1. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Field works are in the game, but for the texts for AI commanders; planes, boats and landing craft work behind switches; next, AI commanders get to buy them.
+1. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Field works are in the game, for AI commanders too; planes, boats and landing craft work behind switches; next, AI commanders get to buy them.
 2. **A second faction**, on hold, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
 3. Later: larger battles. Not planned yet.
 
@@ -57,7 +57,7 @@ Any of them can be changed by the owner.
 | **Scripted battle commanders** | Five, all with squads that have a measured job ([battle-commanders-plan.md](battle-commanders-plan.md)). A battle ends 90 s after the last machine that could drive is lost. |
 | **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars, field guns, crews, infantry and field works. |
 | **Drawn, not in the game** | Two trucks, prime mover, utility car, two tankettes, an infantry tank, infantry gun, mortar and machine gun teams; of a second faction, a heavy, a medium and a light tank, a tankette, a truck, a light car, an armoured car, three half-tracks, an assault gun, a tank destroyer, a heavy truck, and infantry and crews in a dress of their own ([battle-factions.md](battle-factions.md)). |
-| **AI battle commanders** | Local models and Claude build and order tanks, guns, cars and squads. Rifle squads go for guns. |
+| **AI battle commanders** | Local models and Claude build and order tanks, guns, cars and squads. Rifle squads go for guns, and squads use trenches and bunkers. |
 | **Claude without an API key** | `claude-code:` plays on the owner's Claude plan, in wars (with `--no-memory`) and battles. |
 
 ## Known flaws
@@ -77,6 +77,7 @@ Any of them can be changed by the owner.
 - Attacking a standing tank without cover near it costs far more rocket squads than tanks.
 - Crews are still a little too timid towards rockets.
 - AT rifles hold their fire at a tank's side from more than about 110 m, the price of breaking fewer tracks.
+- A squad does not always take up the shelter it is sent to: if another squad of its side is within 25 m it goes aside, and the same order again does nothing. The smallest models give squads on their way a new order nearly every round.
 - AI commanders nearly always plan "attack the hill" and seldom flank. Cars did not make them win more.
 - Infantry did not make AI commanders win more either: 27 against 37 of 96 without it. The loss is that of the smallest local model, which buys squads instead of tanks.
 - Some weak bursts pass a fixed gun's shield. Mending it would change every old battle, so it was left.

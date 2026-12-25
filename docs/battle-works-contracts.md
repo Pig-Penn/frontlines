@@ -20,7 +20,7 @@ is in the table `works` of `frontlines/data/battle.json`. The rules are in `fron
 - **State** (`state.works` of a round, only if there are works): `{"wall1": [20.0, 0.0, 7.5]}`, the strength left of each part. 0 is broken. A bunker
   below half its strength is cracked.
 - **Events**: `{"type": "work", "t", "work", "part" (from 0), "state": "cracked" | "broken", "by" (unit or null), "how": "shell" | "tracks", "pos"}`.
-  An `impact` may have `"what": "work"`, with `work` and `part`. A commander is not told of `work` events yet.
+  An `impact` may have `"what": "work"`, with `work` and `part`. A side is told of a `work` event if one of its units did it or sees that part at the end of the round (11.2); an enemy's `by` is None then.
 - **`run.json`**: `settings.works` is `true` if the switch was on, and absent if not.
 - **Switch**: `battle --no-works`; `runner.create_battle(..., works=True)`. On by default.
 

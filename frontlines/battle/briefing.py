@@ -14,8 +14,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from . import works
 from .damage import can_move, can_shoot, effective
-from .maths import PI, atan2, cos, length2
+from .maths import PI, atan2, cos, length2, sin_cos
 from .model import CREW, FIGHTING, Arena, Force, Machine, Spec, Squad, SquadSpec, View
 from .parts import (HEAVY, fitting_engines, fitting_guns, fitting_tracks, fitting_turrets, hulls_of, make_spec, make_squad,
                     on_wheels, thickest)
@@ -24,6 +25,8 @@ NEWS_MAX = 24               # lines about the last round
 UNSPENT = 150               # points left over that are worth asking again for
 IDLE_M = 150.0         # a squad that holds farther than this from the hill's edge is told that it does nothing there
 COVER_M = 80.0              # cover this near a standing tank decides whether rockets get a shot at it, as measured
+WORKS_M, WORKS_HILL_M, WORKS_MOST = 200.0, 400.0, 4       # free field works this near a squad are named, those on the hill from further, so many at most
+WORKS_APART_M = 30.0        # of two that are nearer to each other only one is named: squads keep apart, and one of the two would not get in
 COMPASS = ("east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east")
 KINDS = {"hill": "the hill", "wood": "a wood", "house": "a house", "ridge": "high ground",
          "hollow": "low ground"}
@@ -177,6 +180,42 @@ def _field(arena: Arena) -> list[str]:
         f"({arena.hill['x']:.0f}, {arena.hill['y']:.0f}).", *sea]
 
 
+def _work(work: dict) -> str:
+    """``Orn Hill bunker 2 at (578, 541), faces east``."""
+    s, c = sin_cos(work["heading"])
+    return f"{work['name']} at ({work['x']:.0f}, {work['y']:.0f}), faces {_compass(c, s)}"
+
+
+def _on_hill(arena: Arena, work: dict) -> bool:
+    return length2(work["x"] - arena.hill["x"], work["y"] - arena.hill["y"]) <= arena.hill["r"]
+
+
+def _field_works(catalog: dict, arena: Arena, ordering: bool) -> list[str]:
+    """What the works on the field are for, and those on the hill. Nothing on a field without any."""
+    if not arena.works:
+        return []
+    kinds, hill, foot = {work["kind"] for work in arena.works}, [w for w in works.shelters(arena) if _on_hill(arena, w)], bool(_infantry(catalog))
+    lines = ["", "FIELD WORKS lie there from the start, for either side to use."]
+    if foot and "trench" in kinds:
+        lines.append("- trench: the best cover for a squad, from every side but along its length. Rifles hardly get men out of it, a tank's "
+                     "high explosive does.")
+    if foot and "bunker" in kinds:
+        lines.append(f"- bunker: as safe, but a squad in it sees and fires only {catalog['works']['bunker']['arc']:g} degrees to each side of the way it "
+                     "faces, and the door behind is its weak side. Big high-explosive shells break it.")
+    if "wall" in kinds:
+        lines.append(f"- sandbags: {'less cover' if foot else 'cover for the crew of a fixed gun'}, from the front or from behind. Tracks and high explosive flatten them.")
+    if kinds & {"wire", "hedgehogs", "teeth"}:
+        lines.append("- wire slows men down, and tracks flatten it; hedgehogs and teeth stop vehicles, not men. Your crews find their way round.")
+    if foot and ordering:
+        such = f", such as {hill[0]['name']}" if hill else ""
+        lines.append(f"One squad fits in each, a second one stays outside. To take one up, move a squad \"to\" its name{such}: it goes in, fires from there "
+                     "and stays while it has cover there. On foot that can take several rounds: order it once, then leave that squad out of your orders until it is in. It stays out of one that gives no cover from the nearest enemy, so choose from those called free that round. To get an enemy squad out, name it as the \"target\" of a tank; "
+                     "several squads can do it too if it is in a bunker or behind sandbags, for they go round to the weak side.")
+    if foot and hill:
+        lines.append(f"On the hill: {'; '.join(_work(w) for w in hill)}. A squad in there is pinned down less easily, so it can go on stopping the enemy's clock.")
+    return lines
+
+
 # -- the build -------------------------------------------------------------------------
 
 EXAMPLES = (
@@ -280,7 +319,7 @@ def build_rules(catalog: dict, arena: Arena) -> str:
               "through usually wrecks something inside; about two such hits put a tank out. Most shots hit the front.",
               "", "EXAMPLES of what things come to", *_examples(catalog), *_with_squads(catalog), *_mixing(catalog),
               *_mixing_squads(catalog), *_mixing_casemates(catalog),
-              "", "THE BATTLEFIELD", *_field(arena), "Places:", *_places(arena),
+              "", "THE BATTLEFIELD", *_field(arena), "Places:", *_places(arena), *_field_works(catalog, arena, False),
               "", "YOUR ANSWER",
               "- plan: one or two short sentences, 30 words at most: what force you want and how it will win.",
               "- designs: each different design once, with a short name of its own.",
@@ -429,7 +468,7 @@ def build_text(catalog: dict, arena: Arena, side: str, tried: Force | None = Non
         f"You are side {side}. Your zone is the {'west' if side == 'a' else 'east'}: x from {low:.0f} to {high:.0f}, "
         f"any y. The hill and the enemy are to the {'east' if side == 'a' else 'west'}.",
         f"\"start\" puts machines in a line near x {x:.0f}. Places in your zone: {', '.join(inside) or 'none'}.",
-        *_forward(catalog, arena, side),
+        *_forward(catalog, arena, side), *_own_works(catalog, arena, side),
         f"Budget: {catalog['budget']} points."]
     if missed is not None:
         lines += ["", f"Your last answer could not be used ({missed}). Answer again, shorter."]
@@ -446,6 +485,19 @@ def _forward(catalog: dict, arena: Arena, side: str) -> list[str]:
     low, high = (high, high + ahead) if side == "a" else (low - ahead, low)
     there = [f"{p['name']} ({KINDS.get(p['kind'], p['kind'])})" for p in arena.places if low < p["x"] < high]
     return [f"Squads may also start further forward, x from {low:.0f} to {high:.0f}. Places there: {', '.join(there) or 'none'}."]
+
+
+def _own_works(catalog: dict, arena: Arena, side: str) -> list[str]:
+    """The field works in a side's half that squads can take up, and the pits for its guns."""
+    half, lines = arena.size / 2, []
+    own = [w for w in works.shelters(arena) if (w["x"] < half) == (side == "a") and not _on_hill(arena, w)]
+    if own and _infantry(catalog):
+        lines.append(f"Field works in your half: {'; '.join(_work(w) for w in own)}. Nobody starts in one: start a squad near it and send it there "
+                     "with your first orders.")
+    pits = [w["name"] for w in works.pits(arena, side)]
+    if pits:
+        lines.append(f"Sandbags for a fixed gun: {', '.join(pits)}. Put a gun \"at\" one and it starts behind them.")
+    return lines
 
 
 def _verdict(catalog: dict, tried: Force) -> list[str]:
@@ -593,7 +645,8 @@ def orders_rules(catalog: dict, arena: Arena) -> str:
         f"- A tank is seen from about {sight['base']:.0f} m, from further when it moves or fires, and from only "
         f"{sight['in_wood'] * 100:.0f}% of that in a wood."
         + (" A car is seen from less far." if cars else "")
-        + " Hills, woods and houses block sight. You see only what your machines see.",
+        + (" Hills, woods, houses, bunkers and sandbags block sight, but who stands right behind sandbags looks over them."
+           if arena.works else " Hills, woods and houses block sight.") + " You see only what your machines see.",
         "- Scouting helps most against an enemy who comes to you: one or two machines scout beside the hill while the "
         "others wait in cover for what they find, then all attack it. Against an enemy who sits still it gained nothing "
         "in test battles, so do not wait long.",
@@ -608,7 +661,7 @@ def orders_rules(catalog: dict, arena: Arena) -> str:
         f"- A crew that stands still and is hit {crew['bear']} times with nobody to shoot at falls back out of sight by "
         "itself. It is told to you, so send it somewhere better.",
         "- Waiting at the start wins nothing unless the enemy comes. If you see nobody, go for the hill.",
-        "", "THE BATTLEFIELD", *_field(arena), "Places:", *_places(arena),
+        "", "THE BATTLEFIELD", *_field(arena), "Places:", *_places(arena), *_field_works(catalog, arena, True),
         "", "YOUR ANSWER",
         "- plan: one or two short sentences, 30 words at most: what you want to do this round and why.",
         "- orders: the orders that carry it out. Name machines, enemies and places exactly as they are given to you."]
@@ -743,8 +796,11 @@ def _own_squad(view: View, squad: Squad, foes: dict) -> str:
     if _heavy(view.catalog, spec.kind) is not None:
         parts.append(f"{_many(squad.rockets, 'shot')} left against machines" if armed else
                      "nothing left against machines, only rifles")
-    parts += [f"at {_where(view.arena, x, y)}" + (" (in a wood)" if view.arena.in_wood(x, y) else ""),
-              "PINNED DOWN by fire, cannot move now" if squad.pinned else "on the move" if "go" in squad.mind else "in place"]
+    taken = _taken_by(view, squad)
+    parts += [f"at {_where(view.arena, x, y)}" + (" (in a wood)" if view.arena.in_wood(x, y) else "")
+              + (f", {'HAS TAKEN UP' if _is_in(view, squad, taken) else 'is going into'} {taken['name']}" if taken is not None else ""),
+              "PINNED DOWN by fire, cannot move now" if squad.pinned else
+              "on the move" if "go" in squad.mind or (taken is not None and not _is_in(view, squad, taken)) else "in place"]
     if view.t - squad.hit_at < 60 and squad.hit_from is not None:
         parts.append(f"last fired on {view.t - squad.hit_at:.0f} s ago from the {_compass(squad.hit_from[0], squad.hit_from[1])}")
 
@@ -783,12 +839,161 @@ def _squads_to_move(view: View, squads: list[Squad], foes: dict) -> list[str]:
         lines.append(f"Fixed gun{'s' if len(guns) > 1 else ''} known: {', '.join(guns)}. Attack one by name with {', '.join(rifles)}"
                      f"{' together' if len(rifles) > 1 else ''}, and with a tank while its crew ducks.")
     if idle:
-        lines.append(f"Doing nothing: {', '.join(idle)}, on hold far from the hill and from any enemy you know of. Send them to a wood or house near the hill.")
+        lines.append(f"Doing nothing: {', '.join(idle)}, on hold far from the hill and from any enemy you know of. Send them to a wood"
+                     f"{', house or field work' if works.shelters(view.arena) else ' or house'} near the hill.")
     return lines
 
 
-def _nearest_to_hill(view: View, squads: list[Squad], left: float) -> str | None:
-    """The squad that is soonest on the hill, and when. None if none can be there in ``left`` seconds: they need about
+def _taken_by(view: View, squad: Squad) -> dict | None:
+    """The field work a squad of one's own has taken up or is about to, if it is not known to be broken."""
+    wid = squad.mind.get("post", {}).get("work")
+    return next((w for w in view.arena.works if w["id"] == wid and _worn(view, w) != "broken"), None)
+
+
+def _is_in(view: View, squad: Squad, work: dict) -> bool:
+    """Whether the middle of a squad is in a work or hard by it."""
+    return works.holding(view.arena, *squad.at(), pad=4.0) is work
+
+
+def _in_work(view: View, entry: dict) -> dict | None:
+    """The field work an enemy is in, or was in when he was last seen: a gun in its pit, a squad that does not run while
+    it is in sight. One that is broken is none."""
+    if not view.arena.works or entry["hull"] not in ("squad", "mount") or length2(entry["vel"][0], entry["vel"][1]) > 0.5:
+        return None
+    work = works.holding(view.arena, entry["pos"][0], entry["pos"][1], entry["hull"] == "mount")
+    return None if work is None or _worn(view, work) == "broken" else work
+
+
+def _broken(view: View) -> dict[str, set]:
+    """By field work, the parts that the side knows to be broken: it sees that, or was told of it last round."""
+    out: dict[str, set] = {}
+    for wid, held in view.works.items():
+        out[wid] = {n for n, left in enumerate(held) if left == 0}
+    for event in (view.last or {"events": []})["events"]:
+        if event["type"] == "work" and event["state"] == "broken":
+            out.setdefault(event["work"], set()).add(event["part"])
+    return out
+
+
+def _worn(view: View, work: dict) -> str:
+    """``broken`` or ``cracked`` if the side knows that a shelter is, else nothing."""
+    if len(_broken(view).get(work["id"], ())) == len(work["parts"]):
+        return "broken"
+    if work["kind"] != "bunker":
+        return ""
+    held = view.works.get(work["id"], [None])[0]
+    cracked = held is not None and held < view.catalog["works"]["bunker"]["strength"] / 2 \
+        or any(e["type"] == "work" and e["work"] == work["id"] for e in (view.last or {"events": []})["events"])
+    return "cracked" if cracked else ""
+
+
+def _goal(squad: Squad) -> tuple[float, float]:
+    """Where a squad is going, or is."""
+    return tuple(squad.mind["go"]["goal"]) if "go" in squad.mind else tuple(squad.at())
+
+
+def _foe_works(view: View, foes: dict) -> list[str]:
+    """The shelters that enemy squads are in, or were less than a minute ago, as far as the side knows."""
+    return [w["id"] for w in (works.holding(view.arena, e["pos"][0], e["pos"][1]) for e in foes.values()
+                              if e["hull"] == "squad" and (view.t - e["t"] < 60 or _in_work(view, e) is not None)) if w is not None]
+
+
+def _sent_to(squad: Squad) -> list | None:
+    """Where its order takes a squad that is not there yet. None if it stays, has given up, or does something else first:
+    goes after an enemy, falls back, scouts."""
+    order, mind = squad.order, squad.mind
+    if "stuck" in mind or order["action"] == "scout":
+        return None
+    if "go" in mind:
+        return mind["go"]["goal"] if mind["go"]["why"] == order["action"] else None
+    waits = order["action"] != "hold" and not any(note in mind for note in ("done", "hunt", "away"))
+    return order.get("to") if waits else None               # pinned down since it was given the order
+
+
+def _on_the_way(view: View, squads: list[Squad], foes: dict) -> dict[str, tuple[dict, float]]:
+    """By squad, the shelter its order takes it to and how far that still is: the nearest squad for each, if nobody is known
+    to have it and it is not known to be broken."""
+    if not works.shelters(view.arena):
+        return {}
+    held, going = {w["id"] for w in (_taken_by(view, s) for s in squads) if w is not None} | set(_foe_works(view, foes)), {}
+    ways = sorted((_far(s.at(), to), s.id, s, to) for s in squads for to in [_sent_to(s)] if to is not None)
+    for far, sid, squad, to in ways:
+        work = works.holding(view.arena, *to, pad=6.0)
+        if _taken_by(view, squad) is None and work is not None and work["id"] not in held and _worn(view, work) != "broken":
+            going[sid] = (work, far)
+            held.add(work["id"])
+    return going
+
+
+def _been_there(view: View, squad: Squad, work: dict) -> bool:
+    """Whether a squad has done with an order to go to this very work, and did not take it up. The same order again changes nothing."""
+    to = squad.order.get("to")
+    return "done" in squad.mind and to is not None and squad.order["action"] != "hold" \
+        and (_far(to, [work["x"], work["y"]]) < 3 or works.holding(view.arena, *to, pad=0.5) is work)
+
+
+def _free_works(view: View, squads: list[Squad], foes: dict) -> list[tuple[bool, float, dict, list]]:
+    """The shelters that are of use and free, as far as the side knows, by whether they are off the hill and by how far
+    they are from the nearest squad that has none and is not on its way to one: with those squads, the nearest first. The engine's own
+    rules for what a squad takes up (works.py), asked of what the side knows."""
+    if not works.shelters(view.arena):
+        return []
+    by = {s.id: s for s in squads}
+    arena, dug = view.arena, works.as_known(view.catalog, view.arena, _broken(view))
+    going = _on_the_way(view, squads, foes)
+    looking = [s for s in squads if _taken_by(view, s) is None and s.id not in going]
+    held = [w["id"] for w in (_taken_by(view, s) for s in squads) if w is not None]
+    held += [w["id"] for w in (works.holding(arena, *_goal(s), pad=6.0) for s in squads if "go" in s.mind) if w is not None]
+    held += _foe_works(view, foes) + [w["id"] for w, _ in going.values()]
+    found, mid = [], [arena.hill["x"], arena.hill["y"]]
+    for work in works.shelters(arena):
+        x, y, top = work["x"], work["y"], _on_hill(arena, work)
+        if work["id"] in held:
+            continue
+        near = min(foes, key=lambda u: (_far([x, y], foes[u]["pos"]), u), default=None)
+        if near is not None and _far([x, y], foes[near]["pos"]) < WORKS_HILL_M:
+            tx, ty = foes[near]["pos"][0], foes[near]["pos"][1]
+        elif _far([x, y], mid) >= 1.5 * arena.hill["r"]:
+            tx, ty = mid
+        else:
+            tx, ty = x + (300 if view.side == "a" else -300), y
+        if not works.serves(dug, work, [tx, ty, arena.height(tx, ty) + 1.5]):
+            continue
+        ways = sorted((_far(list(s.at()), [x, y]), s.id) for s in looking if (top or _far(s.at(), mid) >= _far([x, y], mid))
+                      and (view.squad_specs[s.spec[2:]].weapon == "rifles"          # the others keep apart, and look no further than that
+                           or not any(o is not s and _far(_goal(o), [x, y]) < 25 for o in squads)))
+        ways = [way for way in ways if way[0] <= (WORKS_HILL_M if top else WORKS_M) and not _been_there(view, by[way[1]], work)]
+        if ways:
+            found.append((not top, ways[0][0], work, ways))
+    return sorted(found, key=lambda f: (f[0], f[1], f[2]["id"]))
+
+
+def _works_now(view: View, squads: list[Squad], foes: dict) -> list[str]:
+    """The free shelters near the squads, and what the side knows of damage to any."""
+    if not view.arena.works:
+        return []
+    lines, going = [], _on_the_way(view, squads, foes)
+    told, by = [], {s.id: s for s in squads}
+    for _, _, work, ways in _free_works(view, squads, foes):
+        if len(told) == WORKS_MOST or any(_far([work["x"], work["y"]], [w["x"], w["y"]]) < WORKS_APART_M for w in told):
+            continue                                        # squads keep apart: of two so near only one would be taken
+        told.append(work)
+        lines.append(f"- {_work(work)}: " + ", ".join(f"{far:.0f} m from {uid}" for far, uid in ways[:3]))
+    if lines:
+        lines.insert(0, "Field works free, as far as you know (move one squad \"to\" each, by name):")
+    if going:
+        move, words = view.catalog["squads"]["move"], []
+        for sid, (work, far) in sorted(going.items()):
+            pace = move["walk" if by[sid].order.get("speed") == "careful" else "jog"]
+            words.append(f"{sid} to {work['name']}, {far:.0f} m to go, " + ("pinned down now" if by[sid].pinned else f"about {far / pace:.0f} s"))
+        lines.insert(0, f"On the way to a field work: {'; '.join(words)}. They go on without a new order; another order calls them off.")
+    worn = {what: [w["name"] for w in works.shelters(view.arena) if _worn(view, w) == what] for what in ("broken", "cracked")}
+    lines += [f"{what.capitalize()}: {', '.join(names)}." for what, names in worn.items() if names]
+    return lines
+
+
+def _nearest_to_hill(view: View, squads: list[Squad], left: float) -> tuple[str, str] | None:
+    """The squad that is soonest on the hill, and the words for when. None if none can be there in ``left`` seconds: they need about
     0.7 of the time told, because they run where it is open."""
     free = [s for s in squads if not s.pinned]
     if not free:
@@ -801,7 +1006,7 @@ def _nearest_to_hill(view: View, squads: list[Squad], left: float) -> str | None
     squad = min(free, key=lambda s: (way(s), s.id))
     if 0.7 * way(squad) / jog > left:
         return None
-    return f"{squad.id} is nearest, {way(squad):.0f} m from its edge, about {way(squad) / jog:.0f} s on foot"
+    return squad.id, f"{squad.id} is nearest, {way(squad):.0f} m from its edge, about {way(squad) / jog:.0f} s on foot"
 
 
 def _foe_word(view: View, entry: dict) -> str:
@@ -837,7 +1042,10 @@ def _far(a: list, b: list) -> float:
 
 
 def _enemy(view: View, uid: str, entry: dict) -> str:
-    where = _where(view.arena, entry["pos"][0], entry["pos"][1])
+    where, work = _where(view.arena, entry["pos"][0], entry["pos"][1]), _in_work(view, entry)
+    if work is not None:
+        within = "behind" if work["kind"] == "wall" else "IN" if entry["seen"] or entry["hull"] == "mount" else "in"
+        where += f", {within} {work['name']}"
     text = f"- {uid}, {_foe_word(view, entry)}, "
     if entry["hull"] == "squad" and _infantry(view.catalog):
         text += f"{entry['men']} {'man' if entry['men'] == 1 else 'men'} when last seen, "
@@ -862,9 +1070,9 @@ def _tally(results: list[str]) -> str:
     return ", ".join(f"{n} {RESULTS.get(r, r)}" for r, n in counts.items())
 
 
-def _news(events: list[dict], side: str, men: bool = False) -> list[str]:
+def _news(events: list[dict], side: str, men: bool = False, shelters: dict | None = None) -> list[str]:
     """What happened, most important first. With ``men`` there are enemy squads about, on
-    whom a shell can do harm that nobody reports."""
+    whom a shell can do harm that nobody reports. ``shelters`` are the names of field works by id."""
     shots: dict[str, int] = {}
     given: dict[tuple, list] = {}
     taken: dict[str, list] = {}
@@ -918,6 +1126,9 @@ def _news(events: list[dict], side: str, men: bool = False) -> list[str]:
             often.setdefault((uid, "was pinned down by fire"), []).append(at)
         elif kind == "duck" and e["state"] == "on":
             often.setdefault((uid, f"was under rifle fire from {e.get('by') or 'an unseen squad'}, which slows its crew"), []).append(at)
+        elif kind == "work" and e["work"] in (shelters or {}):
+            what = "was cracked" if e["state"] == "cracked" else "was broken" if e["how"] == "shell" else "was flattened in part"
+            often.setdefault((shelters[e["work"]], what + (f" by {e['by']}" if e.get("by") else "")), []).append(at)
         elif kind == "spotted":
             sights.append(uid)
         elif kind == "arrived":
@@ -977,16 +1188,23 @@ def orders_text(view: View) -> str:
                      if hill["side"] == side else
                      f"THE ENEMY holds the hill alone, for {hill['clock']:.0f} s. In {left:.0f} s you lose, unless one of "
                      f"your {_movers(view.catalog)} gets on to it or its machines there are put out.")
-        near = _nearest_to_hill(view, squads, left)
+        first, near = _nearest_to_hill(view, squads, left) or (None, None)
         if hill["side"] != side and "stopped" not in hill and near is not None:
-            lines.append(f"A squad on the hill STOPS that clock: {near}. Move it there.")
+            best = next((work["name"] for off, _, work, ways in _free_works(view, squads, foes)
+                         if not off and first in [uid for _, uid in ways]), None)
+            walker = next(s for s in squads if s.id == first)
+            there = _on_the_way(view, squads, foes).get(first, (None,))[0] or _taken_by(view, walker)
+            lines.append(f"A squad on the hill STOPS that clock: {near}. "
+                         + (f"It is on its way there, to {there['name']}." if there is not None and _on_hill(view.arena, there) and not _is_in(view, walker, there) else
+                            f"Move it there{f', best to {best}' if best else ''}."))
         if "stopped" in hill:
             lines.append(f"Your squad {hill['stopped']} on the hill stops that clock while it is not pinned down." if hill["side"] != side
                          else f"But the clock STANDS STILL: {'enemy squad ' + hill['stopped'] if hill['stopped'] else 'an enemy squad you have not seen'}"
                               " is on the hill. Attack it.")
     last = view.last
     if last is not None:
-        news = _news(last["events"], side, any(e["hull"] == "squad" for e in view.known.values()))
+        news = _news(last["events"], side, any(e["hull"] == "squad" for e in view.known.values()),
+                     {w["id"]: w["name"] for w in works.shelters(view.arena)})
         lines += ["", "LAST ROUND", *(news or ["- Nothing to report."])]
         if last["missed"]:
             lines.append(f"- You gave no usable answer ({last['missed']}), so the old orders stood.")
@@ -1000,7 +1218,7 @@ def orders_text(view: View) -> str:
         lines.append(f"Out of the fight: {', '.join(m.id for m in gone)}.")
     if view.squads:
         lines += ["", "YOUR SQUADS", *([_own_squad(view, s, foes) for s in squads] or ["- None left."])]
-        lines += _squads_to_move(view, squads, foes)
+        lines += _squads_to_move(view, squads, foes) + _works_now(view, squads, foes)
         beaten_squads = [s.id for s in view.squads if s.status != FIGHTING]
         if beaten_squads:
             lines.append(f"Out of the fight: {', '.join(beaten_squads)}.")

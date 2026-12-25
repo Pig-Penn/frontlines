@@ -11,10 +11,11 @@ import pytest
 
 from battle_machines import Guns, Machines
 from frontlines import cli
-from frontlines.battle import ai, briefing, orders, runner, sim
+from frontlines.battle import ai, briefing, orders, runner, sight, sim, works
 from frontlines.battle.arena import generate_arena
 from frontlines.battle.commanders import ScriptedCommander
-from frontlines.battle.model import FIGHTING, SIDES
+from frontlines.battle.digging import dig
+from frontlines.battle.model import FIGHTING, SIDES, Arena
 from frontlines.battle.parts import DATA, check_force, load_catalog, without_squads
 from frontlines.leaders.base import LeaderResult
 from frontlines.storage import atomic_write_json, read_json
@@ -1104,3 +1105,268 @@ def test_the_report_pairs_battles_with_and_without_infantry():
     more = report.paired({**battles, key(1, "a", "n"): {True: 0.0, False: 1.0}})
     assert [line.split(":")[0] for line in more] == ["m", "n", "all models"]
     assert "none from one by pair" in more[1] and report.paired({key(2, "b"): {True: 0.0}}) == []
+
+
+# -- field works --------------------------------------------------------------------
+
+def dug_arena():
+    return dig(generate_arena(3), CATALOG)
+
+
+def works_world(*own, foes=()):
+    """Squads of side a at these places on a battlefield with works, a tank of each side far off."""
+    from test_battle_foot import GUN, MEN, make_world
+    from test_battle_foot import TANK as FAR
+    world = make_world([(FAR, 60, 60, 0.0), *((MEN, x, y, 0.0) for x, y in own)],
+                       [(FAR, 960, 960, 3.14), *(({"m": MEN, "g": GUN}[what], x, y, 3.14) for what, x, y in foes)], arena=dug_arena())
+    for squad in world.squads.values():
+        for man in squad.men:
+            man.x, man.y = [(x, y) for x, y in (own if squad.side == "a" else [f[1:] for f in foes])][int(squad.id[1:]) - 2]
+    return world
+
+
+def shelter_of(arena, kind, hill=True):
+    return next(w for w in works.shelters(arena) if w["kind"] == kind and briefing._on_hill(arena, w) == hill)
+
+
+def test_works_are_told_only_where_there_are_any():
+    """Without them both rules texts, the build text and the schemas say no word of them."""
+    arena, bare = dug_arena(), generate_arena(3)
+    for text in (briefing.build_rules, briefing.orders_rules):
+        with_, without = text(CATALOG, arena), text(CATALOG, bare)
+        assert "FIELD WORKS" in with_ and not re.search(r"(?i)field works|trench|bunker|sandbag", without)
+        assert set(without.split("\n")) - set(with_.split("\n")) <= {
+            line for line in without.split("\n") if "Hills, woods and houses block sight" in line}
+        assert len(with_) - len(without) < 1700             # a model has little room
+        assert all(w["name"] in with_ for w in works.shelters(arena) if briefing._on_hill(arena, w))
+    assert "bunkers and sandbags block sight" in briefing.orders_rules(CATALOG, arena)
+    for side in SIDES:
+        text = briefing.build_text(CATALOG, arena, side)
+        assert all(w["name"] in text for w in works.pits(arena, side))
+        assert briefing.build_text(CATALOG, bare, side) == "\n".join(
+            line for line in text.split("\n") if not line.startswith(("Field works in your half", "Sandbags for a fixed gun")))
+        assert orders.build_schema(CATALOG, bare, True, side) == orders.build_schema(CATALOG, bare, True)
+    assert orders.orders_schema(["a1", "a2"], [], bare, True, squads=["a2"]) == orders.orders_schema(["a1", "a2"], [], bare, True)
+
+
+def test_a_catalog_without_infantry_is_told_of_no_trench():
+    catalog = without_squads(CATALOG)
+    text = briefing.orders_rules(catalog, dug_arena()) + briefing.build_text(catalog, dug_arena(), "a")
+    assert "FIELD WORKS" in text and "squad" not in text[text.index("FIELD WORKS"):] and "trench:" not in text
+
+
+def test_only_squads_are_offered_works_and_the_names_are_taken():
+    arena = dug_arena()
+    names = [w["name"] for w in works.shelters(arena)]
+    schema = orders.orders_schema(["a1", "a2"], ["b1"], arena, True, squads=["a2"])
+    forms = [f["properties"] for f in schema["properties"]["orders"]["items"]["anyOf"]]
+    inside = [f for f in forms if f.get("to", {}).get("enum") == names]
+    assert len(inside) == 1 and inside[0]["units"]["items"]["enum"] == ["a2"]
+    assert not any(set(names) & set(f["to"]["anyOf"][0]["enum"]) for f in forms if "anyOf" in f.get("to", {}))
+    world = works_world((300, 300))
+    for name in names:
+        given, refused = orders.check_orders(world, "a", {"orders": [{"units": ["a2"], "action": "move", "to": name}], "plan": ""})
+        assert not refused and given["a2"]["place"] == name
+    for side in SIDES:
+        at = orders.build_schema(CATALOG, arena, True, side)["properties"]["force"]["items"]["properties"]["at"]["anyOf"][0]["enum"]
+        assert [n for n in at if n.endswith("gun pit") or "gun pit " in n] == [w["name"] for w in works.pits(arena, side)] != []
+
+
+def test_the_nearest_free_works_are_named_those_on_the_hill_first():
+    arena = dug_arena()
+    trench = shelter_of(arena, "trench")
+    world = works_world((trench["x"] - 90, trench["y"]))
+    text = briefing.orders_text(sim.view_of(world, "a"))
+    assert "Field works free, as far as you know" in text and "m from a2" in text
+    rows = [line for line in text.split("\n") if line.startswith("- ") and ", faces " in line]
+    assert 1 <= len(rows) <= briefing.WORKS_MOST and any(line.startswith(f"- {trench['name']} at") for line in rows)
+    west = [w for w in arena.works if w["kind"] == "bunker" and briefing._on_hill(arena, w) and abs(w["heading"]) > 1.6]
+    assert west and not any(line.startswith(f"- {west[0]['name']} at") for line in rows)     # its slit looks the wrong way
+    world.squads["a2"].mind["post"] = {"work": trench["id"]}
+    text = briefing.orders_text(sim.view_of(world, "a"))
+    assert f"is going into {trench['name']}" in text and "Field works free" not in text
+    for man in world.squads["a2"].men:
+        man.x, man.y = trench["x"], trench["y"]
+    assert f"HAS TAKEN UP {trench['name']}" in briefing.orders_text(sim.view_of(world, "a"))
+
+
+def test_only_works_that_a_squad_would_take_up_are_called_free():
+    """By the engine's own rules, asked of what the side knows: not one that gives no cover from there, nor one
+    that another squad is on its way to, nor one that is broken."""
+    from test_battle_foot import know
+    arena = dug_arena()
+    trench = shelter_of(arena, "trench")
+    s, c = briefing.sin_cos(trench["heading"])
+
+    def listed(world, last=None):
+        return f"- {trench['name']} at" in briefing.orders_text(sim.view_of(world, "a", last))
+    west = (trench["x"] - 60, trench["y"])
+    assert listed(works_world(west))
+    for far, side, there in ((150, 0, True), (0, 150, False)):              # ahead of it, and off its end
+        world = works_world(west, foes=[("m", trench["x"] + far * c - side * s, trench["y"] + far * s + side * c)])
+        know(world, "a", "b2")
+        world.known["a"]["b2"].update(men=8, weapon="rifles", t=-100.0)
+        assert listed(world) == there
+    world = works_world(west, (trench["x"] - 70, trench["y"] + 40))
+    world.squads["a3"].mind["go"] = {"goal": [trench["x"], trench["y"]], "why": "move"}
+    assert not listed(world)
+    wall, world = shelter_of(arena, "wall"), works_world(west)
+    events = [{"type": "work", "t": 3.0, "work": wall["id"], "part": n, "state": "broken", "by": "a1", "how": "tracks", "pos": [0, 0, 0]}
+              for n in range(3)]
+    world.works[wall["id"]], given = [0.0] * 3, {"round": 1, "orders": {"a": {"accepted": {}, "rejections": [], "plan": ""}}}
+    world.squads["a2"].mind["post"] = {"work": wall["id"]}
+    text = briefing.orders_text(sim.view_of(world, "a", {**given, "events": events}))
+    assert f"Broken: {wall['name']}" in text and f"- {wall['name']} at" not in text and "TAKEN UP" not in text
+
+
+def test_a_squad_on_its_way_to_a_work_is_told_to_go_on_and_offered_no_other():
+    """Local models gave such a squad a new order nearly every round, and it never got in."""
+    arena = dug_arena()
+    trench = shelter_of(arena, "trench")
+    assert "order it once" in briefing.orders_rules(CATALOG, arena)
+    world = works_world((trench["x"] - 90, trench["y"]))
+    squad, seen = world.squads["a2"], lambda last=None: briefing.orders_text(sim.view_of(world, "a", last))
+    assert "On the way to a field work" not in seen()
+    squad.order = {"action": "move", "to": [trench["x"], trench["y"]], "fire": "free", "speed": "full"}
+    assert "On the way to a field work: a2" in seen()                       # pinned down since it was told, or just told
+    squad.mind["go"] = {"goal": [trench["x"], trench["y"]], "why": "move"}
+    assert f"On the way to a field work: a2 to {trench['name']}, 90 m to go, about 36 s. They go on without a new order" in seen()
+    assert "Field works free" not in seen()                                 # there is no other squad
+    world.hill = {"side": "b", "clock": 5.0}
+    assert "a2 is nearest" in seen() and f"It is on its way there, to {trench['name']}." in seen() and "Move it there" not in seen()
+    squad.pinned = True
+    assert "90 m to go, pinned down now." in seen()
+    squad.pinned = False
+    squad.order["speed"] = "careful"
+    assert "90 m to go, about 60 s." in seen()
+    for why in ("hunt", "away"):                                            # it does something else first
+        squad.mind["go"]["why"] = why
+        assert "On the way to a field work" not in seen()
+    squad.mind["go"]["why"] = "move"
+    squad.mind["stuck"] = True
+    assert "On the way to a field work" not in seen()
+    del squad.mind["stuck"]
+    events = [{"type": "work", "t": 3.0, "work": trench["id"], "part": n, "state": "broken", "by": "a1", "how": "tracks", "pos": [0, 0, 0]}
+              for n in range(len(trench["parts"]))]
+    last = {"round": 1, "orders": {"a": {"accepted": {}, "rejections": [], "plan": ""}}, "events": events}
+    assert "On the way to a field work" not in seen(last)
+    del squad.mind["go"]
+    squad.mind["post"] = {"work": trench["id"]}                             # the last metres: it has chosen its places
+    row = next(line for line in seen().split("\n") if line.startswith('- a2 "'))
+    assert f"is going into {trench['name']}; on the move" in row
+    assert "It is on its way there" in seen() and "Move it there" not in seen()
+
+
+def test_one_squad_is_on_its_way_to_each_work_and_none_to_one_the_enemy_has():
+    from test_battle_foot import know
+    arena = dug_arena()
+    trench = shelter_of(arena, "trench")
+    world = works_world((trench["x"] - 90, trench["y"]), (trench["x"] - 60, trench["y"]), foes=[("m", trench["x"], trench["y"])])
+    for sid in ("a2", "a3"):
+        world.squads[sid].mind["go"] = {"goal": [trench["x"], trench["y"]], "why": "move"}
+        world.squads[sid].order = {"action": "move", "to": [trench["x"], trench["y"]], "fire": "free", "speed": "full"}
+
+    def way():
+        return next((line for line in briefing.orders_text(sim.view_of(world, "a")).split("\n") if line.startswith("On the way")), "")
+    world.known["a"].pop("b2", None)
+    assert "a3 to" in way() and "a2 to" not in way()
+    know(world, "a", "b2")
+    world.known["a"]["b2"].update(men=8, weapon="rifles")
+    assert way() == ""
+
+
+def test_without_squads_no_shelter_is_among_the_places_of_the_plain_form():
+    arena = dug_arena()
+    name = shelter_of(arena, "trench")["name"]
+    assert name in json.dumps(orders.orders_schema(["a1"], ["b1"], arena))
+    assert name not in json.dumps(orders.orders_schema(["a1"], ["b1"], arena, squads=[]))
+
+
+def test_a_squad_is_not_offered_the_work_it_was_sent_to_and_did_not_take_up():
+    """The same order again changes nothing (contracts 12.5)."""
+    arena = dug_arena()
+    trench = shelter_of(arena, "trench")
+    world = works_world((trench["x"] - 10, trench["y"]))
+    row = lambda: f"- {trench['name']} at" in briefing.orders_text(sim.view_of(world, "a"))
+    assert row()
+    world.squads["a2"].order = {"action": "move", "to": [trench["x"], trench["y"]], "fire": "free", "speed": "full"}
+    world.squads["a2"].mind["done"] = True
+    assert not row()
+
+
+def test_of_two_works_close_together_one_is_named():
+    """Squads keep apart, so of two squads sent to both, one would not get in."""
+    arena = dig(generate_arena(5004), CATALOG)
+    world = works_world((460, 505), (450, 540))
+    world.arena = arena
+    works.start(world)
+    view = sim.view_of(world, "a")
+    free = [work for _, _, work, _ in briefing._free_works(view, view.squads, {})]
+    pair = [w for w in free if briefing._far([w["x"], w["y"]], [532, 504]) < 15]
+    assert len(pair) == 2 and briefing._far(*([w["x"], w["y"]] for w in pair)) < 25
+    told = "\n".join(briefing._works_now(view, view.squads, {}))
+    assert sum(f"- {w['name']} at" in told for w in pair) == 1
+
+
+def test_who_is_known_to_hold_a_work_is_told_and_nobody_else():
+    from test_battle_foot import know
+    arena = dug_arena()
+    trench = shelter_of(arena, "trench")
+    world = works_world((trench["x"] - 200, trench["y"]), foes=[("m", trench["x"], trench["y"])])
+    before = briefing.orders_text(sim.view_of(world, "a"))
+    assert f"- {trench['name']} at" in before and "b2" not in before         # it is held, but nobody has seen that
+    know(world, "a", "b2")
+    world.known["a"]["b2"].update(men=8, weapon="rifles")
+    text = briefing.orders_text(sim.view_of(world, "a"))
+    assert f", in {trench['name']}" in text and f"- {trench['name']} at" not in text
+    world.known["a"]["b2"]["seen"] = True
+    assert f"IN {trench['name']}" in briefing.orders_text(sim.view_of(world, "a"))
+    world.known["a"]["b2"].update(vel=[2.0, 0.0, 0.0], seen=True)            # only crossing it, and the others keep out
+    text = briefing.orders_text(sim.view_of(world, "a"))
+    assert f"IN {trench['name']}" not in text and f"- {trench['name']} at" not in text
+
+
+def test_damage_is_told_only_as_long_as_it_is_seen():
+    arena = dug_arena()
+    bunker = next(w for w in works.shelters(arena) if w["kind"] == "bunker" and not briefing._on_hill(arena, w))
+    s, c = briefing.sin_cos(bunker["heading"])
+    near = (bunker["x"] + 15 * c, bunker["y"] + 15 * s)
+    for at, seen in ((near, True), ((60.0, 900.0), False)):
+        world = works_world(at)
+        whole = CATALOG["works"]["bunker"]["strength"]
+        assert sight.works_seen(world, "a") == {}
+        for left, word in ((whole * 0.3, "cracked"), (0.0, "broken")):
+            world.works[bunker["id"]] = [left]
+            view = sim.view_of(world, "a", {"round": 1, "orders": {"a": {"accepted": {}, "rejections": [], "plan": ""}}, "events": [
+                {"type": "work", "t": 3.0, "work": bunker["id"], "part": 0, "state": word, "by": "b1", "how": "shell", "pos": [0, 0, 0]}]})
+            assert view.works == ({bunker["id"]: [left]} if seen else {})
+            text = briefing.orders_text(view)
+            assert (f"{word.capitalize()}: {bunker['name']}." in text) == seen
+            assert (f"{bunker['name']} was {word}\n" in text) == seen and " by b1" not in text
+
+
+def test_what_a_side_did_to_a_work_it_is_told():
+    arena = dug_arena()
+    wall = shelter_of(arena, "wall")
+    event = {"type": "work", "t": 3.0, "work": wall["id"], "part": 0, "state": "broken", "by": "a1", "how": "tracks", "pos": [0, 0, 0]}
+    assert sim.known_events([event], "a", {}) and not sim.known_events([event], "b", {})
+    assert not sim.known_events([{**event, "by": None}], "a", {})
+    foe = [{**event, "by": "b1"}]                                           # it sees the wall fall, and knows b1, but not that b1 did it
+    assert sim.known_events(foe, "a", {"b1": {}}, {wall["id"]: [0.0, None, None]})[0]["by"] is None
+    assert not sim.known_events(foe, "a", {"b1": {}}, {wall["id"]: [None, 5.0, 5.0]})
+    assert briefing._news([event], "a", False, {wall["id"]: wall["name"]}) == [f"- 0:03 {wall['name']} was flattened in part by a1"]
+    assert briefing._news([event], "a") == []
+
+
+def test_a_model_plays_a_battle_with_works(tmp_path, monkeypatch):
+    """The names go through the whole of it, and the text is the same from the files."""
+    trench = shelter_of(dug_arena(), "trench")["name"]
+    squads = {"plan": "Dig in.", "designs": [TANK, {"name": "Rifles", "hull": "squad", "weapon": "rifles"}],
+              "force": [{"design": "Tank", "count": 1, "at": "start"}, {"design": "Rifles", "count": 2, "at": "start"}]}
+    leader = FakeLeader(squads, squads, squads, {"plan": "In.", "orders": [{"units": ["a2"], "action": "move", "to": trench}]})
+    install(monkeypatch, a=leader, b=FakeLeader(FULL, advance("b")))
+    runner.run_battle(tmp_path, "x", 3, {"a": SPEC, "b": SPEC}, rounds=3)
+    data = read_json(runner.round_path(tmp_path / "x", 3))
+    assert data["orders"]["a"]["rejections"] == [] and data["orders"]["a"]["accepted"]["a2"]["place"] == trench
+    assert f"move to {trench}" in leader.asked[-1].situation_text()
+    assert Arena.from_dict(read_json(tmp_path / "x" / "arena.json")).works

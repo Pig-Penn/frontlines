@@ -556,3 +556,5 @@ class View:
     planes: list[Plane] = field(default_factory=list)                   # its own, whole
     boats: list[Boat] = field(default_factory=list)                     # its own, as ``machines`` has them
     sky: dict[str, dict] = field(default_factory=dict)                  # the enemy's planes, as World.sky[side]
+    works: dict[str, list[float | None]] = field(default_factory=dict)  # by field work that is damaged where the side sees
+    #                              it now: what is left of each part, None for one that is whole or out of sight

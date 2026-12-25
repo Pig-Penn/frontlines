@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from math import isfinite
 
+from . import works
 from .model import FIGHTING, Arena, World
 from .parts import (few, fitting_engines, fitting_guns, fitting_tracks, fitting_turrets, load_catalog,
                     thickest)
@@ -228,12 +229,12 @@ def _squad_forms(catalog: dict) -> list[dict]:
     return [_object(form, list(form))]
 
 
-def build_schema(catalog: dict, arena: Arena | None = None, fitted: bool = False) -> dict:
+def build_schema(catalog: dict, arena: Arena | None = None, fitted: bool = False, side: str | None = None) -> dict:
     """What a build must look like. Engine, tracks and hull armour are asked of
     every design, also of a fixed gun, for which they are ignored: a model
     leaves them out of its tanks otherwise. ``fitted`` allows only parts that go
     together, a form for each hull and turret; what is too heavy is still possible.
-    A squad has a form of its own in both."""
+    A squad has a form of its own in both. With ``side`` its own gun pits are among the places."""
     low, high = int(catalog["armour"]["min"]), int(catalog["armour"]["max"])
     faces = {face: {"type": "integer", "minimum": low, "maximum": high} for face in ("front", "side", "rear")}
     plates = _object(faces, list(faces))
@@ -244,9 +245,10 @@ def build_schema(catalog: dict, arena: Arena | None = None, fitted: bool = False
     design["armour"] = _object({"hull": plates, "turret": plates}, ["hull", "turret"])
     squads = _squad_forms(catalog)
     general = {"anyOf": [_object(design, list(design)), *squads]} if squads else _object(design, list(design))
+    own = [w["name"] for w in works.pits(arena, side)] if arena and side is not None else []
     machine = {"design": {"type": "string", "maxLength": 24},
                "count": {"type": "integer", "minimum": 1, "maximum": int(catalog["max_machines"])},
-               "at": _place_or_point(["start"] + [p["name"] for p in arena.places] if arena else None)}
+               "at": _place_or_point(["start"] + [p["name"] for p in arena.places] + own if arena else None)}
     return _object({
         "plan": {"type": "string", "maxLength": PLAN_MAX},      # first, so that a model plans, then builds
         "designs": {"type": "array", "minItems": 1, "maxItems": int(catalog["max_designs"]),
@@ -258,15 +260,18 @@ def build_schema(catalog: dict, arena: Arena | None = None, fitted: bool = False
 
 def orders_schema(units: list[str] | None = None, targets: list[str] | None = None,
                   arena: Arena | None = None, fitted: bool = False, fixed: list[str] | None = None,
-                  light: list[str] | None = None, soft: list[str] | None = None) -> dict:
+                  light: list[str] | None = None, soft: list[str] | None = None, squads: list[str] | None = None) -> dict:
     """What orders must look like; with lists, only these names are allowed.
     ``fitted`` has a form for each kind of order, with what it needs and nothing it
     cannot use: a move or a scout always says where to, and names no target.
     ``fixed`` are the units that are fixed guns, which only hold or attack a target.
     ``light`` are the squads with nothing but rifles, which are only offered the targets
-    in ``soft``: men, and the crews of fixed guns."""
+    in ``soft``: men, and the crews of fixed guns. ``squads`` are the units that may be sent into
+    field works by name; without ``fitted`` everybody may."""
     unit = {"type": "string", "maxLength": 4} if units is None else {"type": "string", "enum": units}
-    where = _place_or_point([p["name"] for p in arena.places] if arena else None)
+    names = [p["name"] for p in arena.places] if arena else None
+    dug = [work["name"] for work in works.shelters(arena)] if arena and squads != [] else []
+    where = _place_or_point(names if fitted or names is None else names + dug)
     order = {"units": {"type": "array", "items": unit, "minItems": 1, "maxItems": 8},
              "action": {"type": "string", "enum": list(ACTIONS)}, "to": where}
     if targets != []:                       # with no enemy known there is nothing to name
@@ -280,11 +285,12 @@ def orders_schema(units: list[str] | None = None, targets: list[str] | None = No
 
         def form(actions: list[str], needs: list[str], may: list[str], moving: bool = True, **other) -> dict:
             fields = {**order, "action": {"type": "string", "enum": actions}, **other}
-            if moving and drives is not None:
+            if moving and drives is not None and "units" not in other:
                 fields["units"] = {**order["units"], "items": {"type": "string", "enum": drives}}
             keys = ["units", "action", *needs]
             return _object({key: fields[key] for key in keys + may}, keys)
         extra = ["face", "fire", "speed"]
+        inside = {"units": {**order["units"], "items": {"type": "string", "enum": squads}}, "to": {"type": "string", "enum": dug}}
         at = [form(["attack"], ["target"], extra, False)] if "target" in order else []
         if at and light and units is not None:
             strong = [uid for uid in units if uid not in light]
@@ -298,6 +304,7 @@ def orders_schema(units: list[str] | None = None, targets: list[str] | None = No
             *at,
             *([] if drives == [] else [form(["attack", "move", "scout"], ["to"], extra),
                                        form(["cover", "retreat"], [], ["to", *extra])]),
+            *([form(["move", "attack", "cover"], ["to"], extra, **inside)] if squads and dug else []),
             form(["hold"], [], extra, False)]}
     else:
         item = _object(order, ["units", "action"])

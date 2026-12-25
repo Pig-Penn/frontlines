@@ -211,3 +211,31 @@ def _wreck_between(world: World, a, b, ignore: tuple) -> bool:
 
 def _rounded(pos) -> list[float]:
     return [round(v, 2) for v in pos]
+
+
+def works_seen(world: World, side: str) -> dict[str, list[float | None]]:
+    """What a side sees now of field works that are damaged (contracts 11.2): what is left of each part, or None
+    where it is whole or nobody looks. Works that show no damage are not in it."""
+    out: dict[str, list[float | None]] = {}
+    if not world.works:
+        return out
+    from . import foot
+    rules, reach = world.catalog["works"], world.catalog["sight"]["base"]
+    eyes = [eye(world, m) for m in world.fighting(side)] + [foot.eye(world, s) for s in world.squads_of(side)]
+    for wid, parts in works.lie(world).works.items():
+        whole = float(rules[parts[0].kind].get("strength", 1.0))
+        told = [held if held < whole and any(_looks_at(world, at, part, reach) for at in eyes) else None
+                for part, held in zip(parts, world.works[wid])]
+        if any(held is not None for held in told):
+            out[wid] = told
+    return out
+
+
+def _looks_at(world: World, at: list, part: "works.Part", reach: float) -> bool:
+    """Whether an eye sees a part of a work: the line ends just before it, or it would block that itself."""
+    dx, dy = at[0] - part.x, at[1] - part.y
+    far = sqrt(dx * dx + dy * dy)
+    if far > reach:
+        return False
+    near = part.r + 0.5
+    return far <= near or clear_line(world, at, [part.x + dx / far * near, part.y + dy / far * near, part.ground + 1.0])
