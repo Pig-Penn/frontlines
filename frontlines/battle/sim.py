@@ -342,6 +342,7 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
     came from somebody the side has never seen. ``last`` is the file of the round
     just played, for what happened in it."""
     known = copied(world.known[side])
+    named = {**known, **world.sky[side]}                  # its planes too
     for uid, entry in known.items():
         entry["hull"] = world.unit_spec(uid).hull_id
     machines = [copied(m) for m in (*world.machines.values(), *world.aboard.values()) if m.side == side and isinstance(m, Machine)]
@@ -350,18 +351,18 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
         m.mind.pop("sky", None)
         if "torpedo" in m.mind:
             m.mind["torpedo"].pop("wrong", None)
-        if m.hit_by is not None and m.hit_by not in known and world.unit(m.hit_by).side != side:
+        if m.hit_by is not None and m.hit_by not in named and world.unit(m.hit_by).side != side:
             m.hit_by = None
     squads = [copied(s) for s in (*world.squads.values(), *world.aboard.values()) if s.side == side and isinstance(s, Squad)]
     for squad in squads:
         for man in squad.men:
             man.mind.pop("errors", None)
-        if squad.hit_by is not None and squad.hit_by not in known and world.unit(squad.hit_by).side != side:
+        if squad.hit_by is not None and squad.hit_by not in named and world.unit(squad.hit_by).side != side:
             squad.hit_by = None
     planes = [copied(p) for p in world.planes.values() if p.side == side]
     for plane in planes:
         plane.mind.pop("wrong", None)
-        if plane.hit_by is not None and plane.hit_by not in known and world.unit(plane.hit_by).side != side:
+        if plane.hit_by is not None and plane.hit_by not in named and world.unit(plane.hit_by).side != side:
             plane.hit_by = None
     boats = [copied(b) for b in world.boats.values() if world.machines[b.id].side == side]
     for boat in boats:

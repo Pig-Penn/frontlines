@@ -374,6 +374,8 @@ commanders and `hunter` once more, seeds 5401 to 5406, half of them on either si
 
 Before it, three battles (seeds 5491, 5492) and builds alone were tried on other seeds. With the parts and prices only nobody wanted a plane or a gun (3 battles), with two example forces one of 16 builds had one, and with a line
 beside the budget and the measured worth told more plainly 7 of 16, all of which reached the field. That is the first wording.
+The fresh review came before the first battle of the arm *new*, and what it found is mended in that wording: which weapon a plane uses on what, how near to own units it strikes,
+that it looks for itself, that `hold` keeps it at home, rifle squads against an anti-aircraft truck, and the reason told for a build of planes alone.
 
 Counted from the files, for the model's side:
 

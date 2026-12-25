@@ -49,7 +49,7 @@ A plane comes in from beyond its own edge, `first_s` after the start, and leaves
 ## 14.5 Orders
 
 `strike` (`target`, a known enemy, or `to`), `patrol` (`to`), `hold` (stay away, or go home). Only planes take `strike` and `patrol`, and planes take nothing else; `fire` and `speed` are ignored. A new plane patrols the hill.
-A side with no planes is never told of the two orders.
+A side with no planes is not offered the two orders, and refusals do not name them; only the rules text of AI commanders, the same for both sides, explains them.
 
 - **strike a target**: passes at it until it is out of the fight, or was not seen for `lost_s`; then as at a place, where it was last.
 - **strike a place**: whatever enemy he sees within `about` of it, the most rewarding first; with nobody there, a field work at that very place; else he looks on.

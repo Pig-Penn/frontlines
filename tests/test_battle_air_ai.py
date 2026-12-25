@@ -5,8 +5,9 @@ import json
 
 import pytest
 
-from frontlines.battle import ai, briefing, orders, parts, runner, sim
+from frontlines.battle import ai, briefing, orders, parts, runner, sim, works
 from frontlines.battle.arena import generate_arena
+from frontlines.battle.digging import dig
 from frontlines.battle.model import DESTROYED, FIGHTING
 from frontlines.storage import read_json
 from test_battle_ai import SPEC, FakeLeader, advance, commander, install
@@ -96,6 +97,9 @@ def test_a_plane_that_did_not_fit_is_asked_about_again():
 
 def test_the_force_that_is_named_is_not_left_with_planes_and_squads_alone():
     """Too dear to have one of each: the only design that takes the hill is not the one left out."""
+    left_out = parts.check_force({**CATALOG, "budget": 330}, ARENA, "a", asked((TANK, 1), (RIFLES, 1), (BOMBER, 1)))
+    assert left_out.machines and not left_out.planes
+    assert briefing.force_cut({**CATALOG, "budget": 330}, left_out)[0] == 0          # rather no advice than squads with a plane
     dear = {**TANK, "name": "Dear", "hull": "heavy", "engine": "e500", "tracks": "wide", "turret": "large", "gun": "88",
             "armour": {"hull": {"front": 150, "side": 80, "rear": 50}, "turret": {"front": 150, "side": 80, "rear": 50}}}
     poor = {**CATALOG, "budget": parts.make_spec(CATALOG, dear)[0].cost + 200}
@@ -127,7 +131,7 @@ def test_planes_have_forms_of_their_own_and_nobody_else_has_their_orders():
         for action in form["properties"]["action"]["enum"]:
             who = named(form)
             if action == "strike":
-                assert who == {"a3"} and set(form["properties"]) == {"units", "action", "target"} or set(form["properties"]) == {"units", "action", "to"}
+                assert who == {"a3"} and set(form["properties"]) in ({"units", "action", "target"}, {"units", "action", "to"})
             elif action == "patrol":
                 assert who == {"a3", "a4"} and "to" in form["required"]
             elif action != "hold":
@@ -170,14 +174,70 @@ def test_what_a_side_is_told_of_its_planes():
         world.known["a"][uid] = {"seen": True, "t": 0.0, "pos": list(world.machines[uid].pos), "vel": [0.0, 0.0, 0.0], "status": FIGHTING, "by": []}
     text = briefing.orders_text(sim.view_of(world, "a"))
     assert 'a2 "Hammer", attack plane with bombs; away, comes in 12 s from now, fully loaded. Order: patrol to' in text
-    assert "In sight, so planes can strike: b2 (medium tank), b3 (flak gun). Too close to your own units: b1." in text
+    assert "In sight, so planes can strike: b1 (medium tank), b2 (medium tank), b3 (flak gun)." in text             # 40 m away, and bombs ask for 32
+    world.machines["a1"].pos[0] = 510.0
+    text = briefing.orders_text(sim.view_of(world, "a"))
+    assert "In sight, so planes can strike: b2 (medium tank), b3 (flak gun).\nToo close to your own units for bombs: b1." in text
     assert "DANGER for planes within 850 m of b3, an anti-aircraft gun." in text
     world = world_of([(TANK, 100, 60), (BOMBER, 0, 500)], [(TANK, 900, 960)], first=12.0)
     play(world, 20, a2={"action": "patrol", "to": [300.0, 500.0]})
     text = briefing.orders_text(sim.view_of(world, "a"))
     assert "in the air over" in text and "100 rounds left; stays up to 9" in text
-    play(world, 30, a2={"action": "hold"})
+    play(world, 10, a2={"action": "hold"})
+    line = next(line for line in briefing.orders_text(sim.view_of(world, "a")).split("\n") if line.startswith('- a2'))
+    assert "in the air" in line and "on its way home, and stays there until it gets another order" in line and "back some" not in line
+    play(world, 20)
     assert "at home, and stays there until it gets another order" in briefing.orders_text(sim.view_of(world, "a"))
+
+
+def test_a_plane_is_sent_to_where_the_enemy_was_when_none_is_in_sight():
+    world = world_of([(TANK, 100, 60), (FIGHTER, 0, 500)], [(TANK, 900, 60), (TANK, 900, 200)])
+    for uid, t in (("b1", -60.0), ("b2", -20.0)):
+        world.known["a"][uid] = {"seen": False, "t": t, "pos": list(world.machines[uid].pos), "vel": [0.0, 0.0, 0.0], "status": FIGHTING, "by": []}
+    text = briefing.orders_text(sim.view_of(world, "a"))
+    assert "last seen: b2 (20 s ago), b1 (60 s ago)." in text and "In sight, so planes" not in text
+    world.planes["a2"].on, world.planes["a2"].mind = True, {"y": 500.0, "since": 0.0, "home": "time"}
+    assert "back some 80 s after it has left the field" in briefing.orders_text(sim.view_of(world, "a"))
+
+
+def test_an_anti_aircraft_gun_is_a_gun_that_rifles_go_for():
+    """The crews of both stand in the open, and one that is fixed may stand in a pit."""
+    world = world_of([(TANK, 100, 60), (RIFLES, 700, 500)], [(FLAK, 760, 500), (TRUCK, 760, 540)])
+    for uid in ("b1", "b2"):
+        world.known["a"][uid] = {"seen": True, "t": 0.0, "pos": list(world.machines[uid].pos), "vel": [0.0, 0.0, 0.0], "status": FIGHTING, "by": []}
+    offered, prompt = forms(sim.view_of(world, "a"))
+    soft = next(f for f in offered if "target" in f["properties"] and "a2" in named(f))
+    assert set(soft["properties"]["target"]["enum"]) == {"b1", "b2"} and "Fixed gun known: b1. Attack one by name with a2" in prompt.situation
+    arena = generate_arena(3)
+    dig(arena, CATALOG)
+    pit = works.pits(arena, "b")[0]
+    world = any_world([(TANK, 100, 60)], [(FLAK, pit["x"], pit["y"])], arena)
+    world.known["a"]["b1"] = {"seen": True, "t": 0.0, "pos": [pit["x"], pit["y"], 0.0], "vel": [0.0, 0.0, 0.0], "status": FIGHTING, "by": []}
+    assert f"behind {pit['name']}" in briefing.orders_text(sim.view_of(world, "a"))
+
+
+def test_shelters_can_be_struck_by_name_when_no_squad_is_left():
+    arena = generate_arena(3)
+    dig(arena, CATALOG)
+    world = any_world([(TANK, 100, 60), (BOMBER, 0, 500)], [(TANK, 900, 60)], arena)
+    offered, _ = forms(sim.view_of(world, "a"))
+    strike = next(f for f in offered if f["properties"]["action"]["enum"] == ["strike"] and "to" in f["properties"])
+    names = {w["name"] for w in works.shelters(arena)}
+    assert names and names <= set(strike["properties"]["to"]["anyOf"][0]["enum"])
+    assert not any(names & set(f["properties"]["to"]["anyOf"][0]["enum"]) for f in offered if "to" in f["properties"] and "strike" not in f["properties"]["action"]["enum"])
+
+
+def test_an_order_at_a_plane_is_refused_with_the_reason():
+    world = world_of([(TANK, 100, 60), (FIGHTER, 0, 500)], [(TANK, 900, 60), (BOMBER, 0, 500)])
+    world.sky["a"]["b2"] = {"status": FIGHTING}
+    good, bad = orders.check_orders(world, "a", {"orders": [{"units": ["a2"], "action": "strike", "target": "b2"}], "plan": ""})
+    assert not good and "only a fighter on patrol goes for planes" in bad[0]["reason"]
+
+
+def test_a_build_of_planes_alone_is_told_why():
+    tried = checked(asked((BOMBER, 2)))
+    text = briefing.build_text(CATALOG, ARENA, "a", tried, "x")
+    assert "planes alone cannot win: bring machines or squads too" in text and "It is legal" not in text
 
 
 def test_what_a_side_is_told_of_enemy_planes():
@@ -190,7 +250,7 @@ def test_what_a_side_is_told_of_enemy_planes():
     world.sky["a"]["b2"].update(seen=False, t=world.t - 40)
     assert "- b2, attack plane, out of sight, last seen 40 s ago over" in briefing.orders_text(sim.view_of(world, "a"))
     world.sky["a"]["b2"]["status"] = DESTROYED
-    assert "ENEMY PLANES\nShot down: b2." in briefing.orders_text(sim.view_of(world, "a"))
+    assert "ENEMY PLANES\nOut of the fight: b2." in briefing.orders_text(sim.view_of(world, "a"))
 
 
 def test_the_news_of_planes():
@@ -199,6 +259,7 @@ def test_the_news_of_planes():
               {**air, "unit": "a2", "what": "part", "part": "wing_l", "state": "damaged", "by": "b3"},
               {**air, "unit": "a2", "what": "goes", "why": "damaged"},
               {**air, "unit": "a3", "what": "hit", "by": "b3", "shell": 4, "pos": [], "box": "body"},
+              {"type": "shot", "t": 30.0, "unit": "a1", "shell": 5}, {"type": "shot", "t": 30.0, "unit": "a4", "shell": 6},
               {**air, "unit": "b2", "what": "hit", "by": "a1", "shell": 5, "pos": [], "box": "body"},
               {**air, "unit": "b2", "what": "part", "part": "engine", "state": "out", "by": "a1"},
               {**air, "unit": "b2", "what": "goes", "why": "damaged"},
@@ -206,12 +267,17 @@ def test_the_news_of_planes():
     sky = {"b2": {"status": DESTROYED}}
     told = "\n".join(briefing._news(sim.known_events(events, "a", {"b3": {"status": FIGHTING}}, None, sky), "a"))
     assert "a2: left wing damaged by b3" in told and "0:31 a2 is damaged and goes home for good" in told and "a2 let go 1 bomb or rocket" in told
-    assert "a1 hit the plane b2 once" in told and "enemy b2 was destroyed by a1" in told and "wing\n" not in told and "engine" not in told
+    assert "a1 hit the plane b2 once" in told and "a1 fired" not in told and "a4 fired 1 shot" in told and "enemy b2 was destroyed by a1" in told and "wing\n" not in told and "engine" not in told
     blind = sim.known_events(events, "a", {}, None, {})
-    assert {e["unit"] for e in blind} == {"a2"} and all(e.get("by") is None for e in blind)
+    assert {e["unit"] for e in blind} == {"a1", "a2", "a4"} and all(e.get("by") is None for e in blind)
 
 
 def test_a_known_plane_is_named_as_the_one_who_fired():
+    world = world_of([(TANK, 100, 60)], [(TANK, 900, 60), (FIGHTER, 0, 500)])
+    world.machines["a1"].hit_by = "b2"
+    assert sim.view_of(world, "a").machines[0].hit_by is None
+    world.sky["a"]["b2"] = {"status": FIGHTING}
+    assert sim.view_of(world, "a").machines[0].hit_by == "b2"
     event = {"type": "hit", "t": 1.0, "unit": "a1", "by": "b2", "result": "through", "shell": 1}
     assert sim.known_events([event], "a", {}, None, {"b2": {"status": FIGHTING}})[0]["by"] == "b2"
     assert sim.known_events([event], "a", {}, None, {})[0]["by"] is None

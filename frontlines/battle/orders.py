@@ -137,7 +137,9 @@ def _order(world: World, side: str, entry: dict, path: str, reject) -> dict | No
         known = world.known[side]
         alive = [e for e in known if known[e]["status"] == FIGHTING]
         if uid not in alive:
-            if uid in known:
+            if uid in world.sky[side]:
+                why = f"{uid} is a plane, and only a fighter on patrol goes for planes"
+            elif uid in known:
                 why = f"{uid} is already out of the fight"
             else:
                 why = "is not an enemy you know of"
@@ -284,7 +286,8 @@ def orders_schema(units: list[str] | None = None, targets: list[str] | None = No
     their own for them, else their actions are among the others."""
     unit = {"type": "string", "maxLength": 4} if units is None else {"type": "string", "enum": units}
     names = [p["name"] for p in arena.places] if arena else None
-    dug = [work["name"] for work in works.shelters(arena)] if arena and squads != [] else []
+    shelters = [work["name"] for work in works.shelters(arena)] if arena else []
+    dug = shelters if squads != [] else []
     where = _place_or_point(names if fitted or names is None else names + dug)
     order = {"units": {"type": "array", "items": unit, "minItems": 1, "maxItems": 8},
              "action": {"type": "string", "enum": list(ACTIONS + AIR_ACTIONS if planes else ACTIONS)}, "to": where}
@@ -320,7 +323,7 @@ def orders_schema(units: list[str] | None = None, targets: list[str] | None = No
                                        form(["cover", "retreat"], [], ["to", *extra])]),
             *([form(["move", "attack", "cover"], ["to"], extra, **inside)] if squads and dug else []),
             form(["hold"], [], extra, False),
-            *(_flying(form, order, planes, strikers or [], names, dug) if planes else [])]}
+            *(_flying(form, order, planes, strikers or [], names, shelters) if planes else [])]}
     else:
         item = _object(order, ["units", "action"])
     return _object({

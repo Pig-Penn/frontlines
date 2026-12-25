@@ -27,7 +27,7 @@ IDLE_M = 150.0         # a squad that holds farther than this from the hill's ed
 COVER_M = 80.0              # cover this near a standing tank decides whether rockets get a shot at it, as measured
 WORKS_M, WORKS_HILL_M, WORKS_MOST = 200.0, 400.0, 4       # free field works this near a squad are named, those on the hill from further, so many at most
 WORKS_APART_M = 30.0        # of two that are nearer to each other only one is named: squads keep apart, and one of the two would not get in
-CLOSE_M = 45.0              # an enemy this near to a unit of one's own is not named as one that a plane can strike
+CLOSE_M = 5.0               # so much more than its pilot asks for an enemy has to be from one's own units to be named as one that a plane can strike
 COMPASS = ("east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east")
 KINDS = {"hill": "the hill", "wood": "a wood", "house": "a house", "ridge": "high ground",
          "hollow": "low ground"}
@@ -135,7 +135,7 @@ def bites(catalog: dict, squad: Squad, spec: SquadSpec) -> bool:
 
 def is_soft(hull: str) -> bool:
     """Whether rifles hurt an enemy of this hull: men, and the crews of fixed guns."""
-    return hull in ("squad", "mount", "flak_gun")
+    return hull in ("squad", "mount", "flak_gun", "flak_truck")
 
 
 def _planes(catalog: dict) -> dict:
@@ -351,7 +351,7 @@ def build_rules(catalog: dict, arena: Arena) -> str:
               "in your zone. A machine may stand in a wood, where it is hard to see."
               + (f" A squad may start up to {catalog['squads']['ahead']:g} m in front of your zone, best in a wood; \"start\" "
                  "puts it that far forward. Write the squads FIRST in the list: what is over the budget is dropped from the end."
-                 if foot else "") + (" For a plane write \"start\"." if air else "")]
+                 if foot else "") + (" Write a plane or an anti-aircraft gun first too; a plane's \"at\" is \"start\"." if air else "")]
     return "\n".join(lines)
 
 
@@ -403,17 +403,17 @@ def _planes_offered(catalog: dict) -> list[str]:
         if kind["gun"] is None:
             use = "no weapon. It sees far, and shows your side what is there"
         else:
-            use = f"{air['arms'][kind['gun']]['name']} against fixed guns, squads and thin sides"
+            use = f"{air['arms'][kind['gun']]['name']} against fixed guns and thin sides"
             if kind["stores"]:
                 loads = " or ".join(f"\"{name}\" ({load[1]} x {air['arms'][load[0]]['name']})" for name, load in kind["stores"].items())
-                use = f"{loads}, half of them in one dive, against tanks and fixed guns; and {use}"
+                use = f"{loads}, half of them in one dive, against tanks; and {use}"
             else:
                 use += "; the one plane that goes for enemy planes"
         lines.append(f"- {hid} (cost {kind['cost']}): {use}.")
     visits = air["visits"]
     lines.append(f"A plane counts as one of your {catalog['max_machines']}. It comes in over your own edge, stays {visits['stays_s']:g} seconds at most, "
-                 f"goes home to load and is back some {visits['turns_s']:g} seconds later. A damaged one goes home for good. Planes hold no hill, and a "
-                 "side that has only planes left has lost.")
+                 f"goes home to load and is back some {visits['turns_s']:g} seconds later. A damaged one goes home for good. No plane does much to squads. "
+                 "Planes hold no hill, and a side that has only planes left has lost.")
     if flak:
         lines.append(f"{' and '.join(flak)} are ANTI-AIRCRAFT GUNS: they fire by themselves at planes within {air['flak']['reach']:g} m, and are "
                      "weak against anything else.")
@@ -580,6 +580,8 @@ def _own_works(catalog: dict, arena: Arena, side: str) -> list[str]:
 def _verdict(catalog: dict, tried: Force) -> list[str]:
     """What is wrong with an attempt, and what there still is to spend."""
     wrong = [r for r in tried.rejections if not _says_standard(r)]
+    if any(_says_standard(r) and r["reason"].startswith("Boats and planes alone") for r in tried.rejections):      # the one reason that stands in the notice of the standard force
+        wrong.append({"path": "force", "reason": "planes alone cannot win: bring machines or squads too"})
     lines = ["What is wrong with it:" if wrong else "It is legal."]
     lines += [f"- {r['path'] or 'build'}: {r['reason']}" for r in wrong[:12]]
     if is_standard(tried):
@@ -589,7 +591,8 @@ def _verdict(catalog: dict, tried: Force) -> list[str]:
     units = len(tried.machines) + len(tried.squads) + len(tried.planes)
     left, room = catalog["budget"] - spent(tried), catalog["max_machines"] - units
     designs = {**tried.specs, **tried.squad_specs, **tried.plane_specs}
-    fits = [(min(room, left // spec.cost), name) for name, spec in designs.items() if spec.cost <= left]
+    flown = {plane["design"] for plane in tried.planes}      # one plane is enough
+    fits = [(min(room, left // spec.cost), name) for name, spec in designs.items() if spec.cost <= left and name not in flown]
     lines.append(f"As it is, {_many(units, 'unit' if tried.squads or tried.planes else 'machine')} would take the field, for {spent(tried)} of "
                  f"{catalog['budget']} points. The other {left} would be lost.")
     cut = force_cut(catalog, tried)
@@ -781,14 +784,16 @@ def _leading_planes(catalog: dict) -> list[str]:
     pilot, visits = air["pilot"], air["visits"]
     return ["", "PLANES, if a side has any, take orders of their own, and no others:",
             "- strike with \"target\": dive at that enemy again and again. Best at one in sight that stands still or is worth much.",
-            f"- strike with \"to\": the same at whatever enemy your side sees within {pilot['about']:g} m of the place.",
+            f"- strike with \"to\": the same at whatever enemy your side sees within {pilot['about']:g} m of the place. If nobody is there it bombs a field "
+            "work at that very place.",
             f"- patrol with \"to\": circle there. A fighter goes for enemy planes within {pilot['guard']:g} m first; then it and the attack plane "
             "strike at enemies close to the place. A scout plane can only patrol: it looks, best beyond the hill.",
-            "- hold: go home and stay there, of no use. Only to save a plane from an anti-aircraft gun.",
-            f"They come in {visits['first_s']:g} seconds after the start, go home to load and come back by themselves, and take orders while they are "
-            f"away. They attack only what your side sees at that moment, and nothing close to your own units (bombs: {pilot['mercy']['bombs']:g} m).",
-            f"An ANTI-AIRCRAFT GUN fires by itself at planes within {air['flak']['reach']:g} m, and most planes that meet one are lost. Keep yours behind "
-            "the tanks, on \"hold\" or \"cover\", out of the enemy tanks' sight. If the enemy has one, send tanks or rifle squads at it first and "
+            "- hold: go home and stay there, where a plane is of no use and does not count at the end. Only to save it from an anti-aircraft gun.",
+            f"They come in some {visits['first_s']:g} seconds after the start, go home to load and come back by themselves, and take orders while they are "
+            "away. They attack only what your side sees at that moment, but look for themselves too, and nothing close to your own units (bombs: "
+            f"{pilot['mercy']['bombs']:g} m).",
+            f"An ANTI-AIRCRAFT GUN fires by itself at planes within {air['flak']['reach']:g} m, and of ten planes that met one in test battles eight "
+            "were lost or went home for good. Keep yours behind the tanks and out of the enemy tanks' sight, a truck on \"cover\", a fixed one on \"hold\". If the enemy has one, send tanks or rifle squads at it first and "
             "planes elsewhere."]
 
 
@@ -1178,7 +1183,8 @@ def _own_plane(view: View, plane: Plane) -> str:
         parts.append(f"in the air {_above(view.arena, plane.pos)}")
         if armed:
             parts.append(f"{f'{plane.stores} {spec.stores} and ' if spec.stores else ''}{plane.rounds} rounds left")
-        parts.append(f"on its way home, back some {visits['turns_s']:g} s after it has left the field" if "home" in plane.mind else
+        parts.append("on its way home, and stays there until it gets another order" if plane.order["action"] == "hold" else
+                     f"on its way home, back some {visits['turns_s']:g} s after it has left the field" if "home" in plane.mind else
                      f"stays up to {max(0.0, visits['stays_s'] - (view.t - plane.mind['since'])):.0f} s more")
     elif plane.order["action"] == "hold":
         parts.append("at home, and stays there until it gets another order")
@@ -1194,18 +1200,27 @@ def _own_planes(view: View, foes: dict) -> list[str]:
     able = [p for p in view.planes if flies_on(p)]
     lines = ["", "YOUR PLANES", *([_own_plane(view, p) for p in able] or ["- None that can still do anything."])]
     home = [p.id for p in view.planes if p.status == FIGHTING and not flies_on(p)]
-    lost = [p.id for p in view.planes if p.status != FIGHTING]
+    down = [p.id for p in view.planes if p.status != FIGHTING]
     if home:
         lines.append(f"Damaged, home for good: {', '.join(home)}.")
-    if lost:
-        lines.append(f"Out of the fight: {', '.join(lost)}.")
-    if any(view.plane_specs[p.spec[2:]].kind["gun"] is not None for p in able):
+    if down:
+        lines.append(f"Out of the fight: {', '.join(down)}.")
+    arms = [view.plane_specs[p.spec[2:]].stores or "gun" for p in able if view.plane_specs[p.spec[2:]].kind["gun"] is not None]
+    if arms:
+        mercy = view.catalog["air"]["pilot"]["mercy"]
+        arm = max(arms, key=lambda name: mercy[name])
         own = [m.pos for m in view.machines if m.status == FIGHTING] + [list(s.at()) for s in view.squads if s.status == FIGHTING]
         seen = [uid for uid, e in foes.items() if e["seen"]]
-        near = [uid for uid in seen if any(_far(foes[uid]["pos"], at) < CLOSE_M for at in own)]
+        near = [uid for uid in seen if any(_far(foes[uid]["pos"], at) < mercy[arm] + CLOSE_M for at in own)]
         free = [f"{uid} ({_foe_word(view, foes[uid])})" for uid in seen if uid not in near]
-        lines.append((f"In sight, so planes can strike: {', '.join(free)}." if free else "No enemy is in sight that planes could strike now.")
-                     + (f" Too close to your own units: {', '.join(near)}." if near else ""))
+        lost = sorted((view.t - e["t"], uid) for uid, e in foes.items() if not e["seen"])[:3]
+        if free:
+            lines.append(f"In sight, so planes can strike: {', '.join(free)}.")
+        elif lost:
+            lines.append("None to strike in sight, but a plane looks for itself where an enemy was last seen: "
+                         f"{', '.join(f'{uid} ({ago:.0f} s ago)' for ago, uid in lost)}.")
+        if near:
+            lines.append(f"Too close to your own units for {'bombs' if arm == 'bombs' else 'rockets' if arm == 'rockets' else 'cannon'}: {', '.join(near)}.")
     guns = [uid for uid, e in foes.items() if is_flak(view.catalog, e["hull"])]
     if guns and able:
         lines.append(f"DANGER for planes within {view.catalog['air']['flak']['reach']:g} m of {' and '.join(guns)}, "
@@ -1224,7 +1239,7 @@ def _enemy_planes(view: View) -> list[str]:
             lines.append(f"- {uid}, {_plane_word(entry['kind'])}, " + (f"in sight {where}." if entry["seen"] else
                          f"out of sight, last seen {view.t - entry['t']:.0f} s ago {where}; it may come back."))
     if down:
-        lines.append(f"Shot down: {', '.join(down)}.")
+        lines.append(f"Out of the fight: {', '.join(down)}.")
     return lines
 
 
