@@ -238,9 +238,9 @@ SECRET = ("shell", "next", "vel", "turret")
 THEIRS = SECRET + ("armour", "effective", "angle", "reason")
 
 
-def known_events(events: list[dict], side: str, known: dict) -> list[dict]:
+def known_events(events: list[dict], side: str, known: dict, seen: dict | None = None) -> list[dict]:
     """The events of a round a side may be told of (contracts section 8). ``known``
-    is ``world.known[side]`` after the round."""
+    is ``world.known[side]`` after the round, ``seen`` what it sees then of damaged field works."""
     out = []
     for event in events:
         kind, uid = event["type"], event.get("unit")
@@ -255,6 +255,9 @@ def known_events(events: list[dict], side: str, known: dict) -> list[dict]:
             keep = own or (event["by"].startswith(side) and uid in known)
         elif kind == "status":
             keep = own or (uid in known and known[uid]["status"] != FIGHTING)
+        elif kind == "work":
+            parts = (seen or {}).get(event["work"], [])
+            keep = (event["by"] or "").startswith(side) or (event["part"] < len(parts) and parts[event["part"]] is not None)
         else:
             keep = own and kind in OWN
         if not keep:
@@ -297,19 +300,20 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
     hill = dict(world.hill)
     if hill.get("stopped") is not None and hill["stopped"] not in known and world.unit(hill["stopped"]).side != side:
         hill["stopped"] = None
+    seen = sight.works_seen(world, side)
     return View(side=side, round=world.round, t=world.t, arena=copied(world.arena), catalog=copied(world.catalog),
                 specs={spec.name: copied(spec) for key, spec in world.specs.items()
                        if key.startswith(f"{side}:")},
-                machines=machines, known=known, hill=hill, last=_last(last, side, world.known[side]),
+                machines=machines, known=known, hill=hill, last=_last(last, side, world.known[side], seen),
                 squad_specs={key[2:]: copied(spec) for key, spec in world.squad_specs.items()
-                             if key.startswith(f"{side}:")}, squads=squads)
+                             if key.startswith(f"{side}:")}, squads=squads, works=seen)
 
 
-def _last(data: dict | None, side: str, known: dict) -> dict | None:
+def _last(data: dict | None, side: str, known: dict, seen: dict) -> dict | None:
     if data is None:
         return None
     given = data["orders"][side]
     return {"round": data["round"], "orders": copy.deepcopy(given["accepted"]),
             "rejections": copy.deepcopy(given["rejections"]), "plan": given["plan"],
             "missed": given.get("model", {}).get("missed"),
-            "events": known_events(data["events"], side, known)}
+            "events": known_events(data["events"], side, known, seen)}

@@ -93,7 +93,7 @@ class ModelCommander:
             try:
                 raw, missed = self._ask(briefing.build_rules(catalog, arena),
                                         briefing.build_text(catalog, arena, side, tried, said, missed),
-                                        build_schema(catalog, arena, fitted=self.kind != "claude"))
+                                        build_schema(catalog, arena, fitted=self.kind != "claude", side=side))
             except Exception as exc:            # a bug here must not cost anybody the battle
                 log.exception("the build of side %s failed", side)
                 raw, missed = None, f"error: {type(exc).__name__}"
@@ -127,7 +127,8 @@ class ModelCommander:
             soft = [uid for uid in targets if briefing.is_soft(view.known[uid]["hull"])]
             # Claude's server works a new schema out first, so it gets one for all rounds
             schema = orders_schema(None, None, view.arena) if self.kind == "claude" \
-                else orders_schema(units, targets, view.arena, fitted=True, fixed=fixed, light=light, soft=soft)
+                else orders_schema(units, targets, view.arena, fitted=True, fixed=fixed, light=light, soft=soft,
+                                   squads=[s.id for s in squads])
             raw, missed = self._ask(briefing.orders_rules(view.catalog, view.arena), briefing.orders_text(view),
                                     schema)
         except Exception as exc:

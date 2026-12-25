@@ -433,3 +433,5 @@ class View:
     #                              plan, missed, events
     squad_specs: dict[str, SquadSpec] = field(default_factory=dict)     # its own
     squads: list[Squad] = field(default_factory=list)                   # its own, whole
+    works: dict[str, list[float | None]] = field(default_factory=dict)  # by field work that is damaged where the side sees
+    #                              it now: what is left of each part, None for one that is whole or out of sight

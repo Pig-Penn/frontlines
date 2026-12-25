@@ -464,8 +464,8 @@ def think(world, rng) -> list[dict]: ...            # 10 times a second; sets co
 # orders.py
 def check_orders(world, side: str, raw: object) -> tuple[dict, list[dict]]: ...  # unit id -> order, rejections
 BUILD_SCHEMA: dict;  ORDERS_SCHEMA: dict            # the general ones
-def build_schema(catalog, arena, fitted=False) -> dict: ...       # and those of one battle, with its names
-def orders_schema(units, targets, arena, fitted=False, fixed=None, light=None, soft=None) -> dict: ...
+def build_schema(catalog, arena, fitted=False, side=None) -> dict: ...       # and those of one battle, with its names
+def orders_schema(units, targets, arena, fitted=False, fixed=None, light=None, soft=None, squads=None) -> dict: ...
 
 # route.py: the A* grid the drivers use (a cache in World.physics)
 
@@ -473,7 +473,7 @@ def orders_schema(units, targets, arena, fitted=False, fixed=None, light=None, s
 def new_world(catalog, arena, forces: dict[str, Force], seed: int) -> World: ...
 def play_round(world, orders: dict[str, dict]) -> RoundResult: ...   # changes world
 def view_of(world, side, last=None) -> View: ...    # what a commander may know; not its gunners' errors
-def known_events(events, side, known) -> list[dict]: ...    # the events of a round this side may know of
+def known_events(events, side, known, seen=None) -> list[dict]: ...    # the events of a round this side may know of
 
 # commanders.py
 class ScriptedCommander:                            # hunter, ambusher, steady, raider, combined
@@ -761,6 +761,13 @@ is particular to a side or a round is in the second text.
   measurement without infantry, and nothing of a hull that is not among the parts. The orders text
   says it again below the machines, for each call stands alone, with what the orders do with such a gun (7.4), and names those that can no longer
   turn and, with infantry about, those that pass squads by because AP is in the gun and there is no machine gun. Only a side with such a vehicle still in the fight has that line; what any other side is told does not change by a word. The orders rules, the same for both sides, do not speak of it.
+- **Field works** (section 13) are spoken of only on a battlefield that has any; without them every text and schema is as before, word for word.
+  Both rules texts say in one section what trenches, bunkers and sandbags are for, what gets men out of them, what wire and obstacles do, and which shelters lie on the hill
+  and which way they face; the orders rules also how a squad takes one up, and that bunkers and sandbags block sight too. The build text names the shelters in the side's own half and the gun pits in its zone.
+  The orders text says of an own squad, and of an enemy squad that stands still or a fixed gun where it was last seen, which work it is in. Below the squads it names up to `WORKS_MOST` shelters that are free
+  as far as the side knows, those on the hill first, with the way to the squads near them (`WORKS_M`; to the hill `WORKS_HILL_M`), none that is further from the hill than the squad; a bunker only if it looks towards the enemy. It says which are broken or cracked, but only
+  what one of the side's units sees at that moment (`View.works`): what was seen earlier and is out of sight again is not told. When a squad should stop the enemy's clock, it names a free shelter on the hill.
+  Of `work` events it tells those of bunkers and sandbags, if one of the side's units did it or sees the part now.
 - **Orders text**, from the `View` alone: time and rounds played and left; the
   hill; own machines with place, condition, ammunition, standing order and
   distance to the nearest enemy; known enemies, in sight or last seen; what
@@ -778,6 +785,8 @@ is particular to a side or a round is in the second text.
   `attack` with a target. A squad's design is a form of its own in both build schemas: `name`, `hull` and `weapon`, nothing else. Squads take every kind of
   order, but one that has only rifles left to fire (`light`) is only offered squads and fixed guns as targets (`soft`): it can do nothing to a
   closed machine. Tanks and such squads may share an order at a soft target. The check lets such an order pass, since some turrets are open.
+  Names of shelters are offered beside the places: in the `fitted` orders schema only to squads, in a form of their own (a tank has no business in a bunker; the check lets it pass), in the plain one to all;
+  in the build schemas the side's own gun pits.
   `claude` gets the plain ones without the length and number limits, which its API
   refuses. The checks of sections 3 and 7 apply to all.
 - **Build:** at most three calls. It is asked again when machines had no usable

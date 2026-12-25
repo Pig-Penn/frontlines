@@ -150,3 +150,23 @@ The bench was measured again with that (the only change: a tank gets a squad out
 - AI commanders are told nothing yet: their rules say that hills, woods and houses block sight, and not that sandbags and bunkers do.
   Names of works are understood in orders. No crash in the texts of 195 rounds for both sides.
 - `play.py`, `arms.py` and `casemates.py` in `tools/battle/` now play with works, as all new battles do; numbers from before are without.
+
+## 7. Field works: what AI commanders are told
+
+Begun 2026-12-24. What they are told: `docs/battle-contracts.md` 11.2 and 11.3.
+
+**The comparison, fixed before any battle of it was played.** 24 battles an arm, the same in both: each of `gemma4:e4b`, `nemotron-3.5-bolt:e4b`, `qwen3.5:9b` and `gemma4:12b` against
+the five scripted commanders and `hunter` once more, seeds 5301 to 5306, half of them on either side. Works lie on the field in both arms; the old arm has the texts of commit `70021b5`, the new one those of this
+section. A model builds its own force. Everything is counted from the round files, for the model's side. A squad is *in* a work when it has taken it up (`mind.post.work`) and its middle is within 4 m of it.
+
+| Counted | How |
+|---|---|
+| orders to works | orders of squads that name a work or a point in one, a repeated order once, and how many of these squads were in it at the end of that round or of a later one, as long as no other order than `hold` came; squads lost before are left out |
+| time in works | squads in a work at the ends of rounds, of all that still fight then |
+| orders refused, answers missed | of all orders and rounds |
+| men lost | of the men brought |
+| battles won | only as a check |
+
+**It passes if** (1) the share of time in works is at least twice that of the old arm, and the difference, battle by battle, is beyond its 95% margin; (2) at least half of the squads sent to a work get in;
+(3) refused orders and missed answers are each at most two in a hundred more than in the old arm; (4) the share of men lost is not higher beyond the margin, and no more than six battles fewer are won.
+At most two rounds of wording; a second one is played on seeds 5311 to 5316, in both arms.
