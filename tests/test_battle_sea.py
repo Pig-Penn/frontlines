@@ -442,7 +442,7 @@ def test_their_orders_are_taken(battle):
 
 
 def test_a_model_is_offered_no_boats_and_told_nothing_false(battle):
-    offered = parts.without_air(parts.without_sea(CATALOG))
+    offered = parts.without_sea(parts.load_catalog(False, True))
     arena = generate_coast(5)
     rules = briefing.build_rules(offered, arena)
     assert "sea lies" in rules and "need not be out" in rules and "boat" not in briefing.build_text(offered, arena, "a") + briefing.orders_rules(offered, arena)

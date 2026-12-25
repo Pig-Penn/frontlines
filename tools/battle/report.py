@@ -57,6 +57,9 @@ def show(run: Path, texts: bool) -> None:
         for name, spec in force.get("squad_specs", {}).items():
             count = sum(q["design"] == name for q in force.get("squads", []))
             print(f"   {count} x {name}: {spec['weapon']}, cost {spec['cost']}")
+        for name, spec in force.get("plane_specs", {}).items():
+            count = sum(p["design"] == name for p in force.get("planes", []))
+            print(f"   {count} x {name}: {spec['kind_id']}{' with ' + spec['stores'] if spec['stores'] else ''}, cost {spec['cost']}")
         for attempt in force.get("model", {}).get("attempts", []):
             print("   try:", attempt["missed"] or [f"{r['path']}: {r['reason'][:90]}" for r in attempt["rejections"]])
     for number in range(1, manifest["latest_turn"] + 1):
@@ -274,9 +277,10 @@ def usable(force) -> bool:
 def offered(catalog: dict) -> str:
     """What was on offer besides tanks and fixed guns."""
     cars = any(h.get("axles") for h in catalog["hulls"].values())
+    air = " and planes" if "air" in catalog else ""
     if "squads" in catalog:
-        return "cars and infantry on offer" if cars else "infantry on offer, no cars"
-    return "cars on offer" if cars else "no cars on offer"
+        return f"cars{',' if air else ' and'} infantry{air} on offer" if cars else f"infantry{air} on offer, no cars"
+    return f"cars{air} on offer" if cars else "no cars on offer"
 
 
 def merged(rows: list[dict]) -> dict:
@@ -344,7 +348,7 @@ def table(folder: Path) -> None:
             against = "itself" if foe == who[side] else name_of(foe)
             key = (manifest["seed"], model, against, side, any(h.get("axles") for h in catalog["hulls"].values()), round_s)
             given = forces[side]["plan"] == play.CASEMATES["plan"]          # not a force of its own: rows of their own
-            battles.setdefault((*key, given), {})["squads" in catalog] = 0.5 if out["winner"] is None else float(out["winner"] == side)
+            battles.setdefault((*key, given, "air" in catalog), {})["squads" in catalog] = 0.5 if out["winner"] is None else float(out["winner"] == side)
             row = rows.setdefault((model, against, offered(catalog) + (", a force it was given" if given else ""), round_s), {
                 "battles": 0, "won": 0, "drawn": 0, "first": 0, "legal": 0, "calls": 0, "spent": 0,
                 "build_s": 0.0, "answers": 0, "missed": 0, "answer_s": [], "orders": 0, "refused": 0,
@@ -367,6 +371,7 @@ def table(folder: Path) -> None:
             force = forces[side]
             row["spent"] += sum(force["specs"][m["design"]]["cost"] for m in force["machines"])
             row["spent"] += sum(force["squad_specs"][q["design"]]["cost"] for q in force.get("squads", []))
+            row["spent"] += sum(force["plane_specs"][p["design"]]["cost"] for p in force.get("planes", []))
             for data in rounds:
                 given = data["orders"][side]
                 row["answers"] += 1

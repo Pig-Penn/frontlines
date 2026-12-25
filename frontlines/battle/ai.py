@@ -125,10 +125,12 @@ class ModelCommander:
             fixed = [m.id for m in view.machines if view.specs[m.spec[2:]].fixed]
             light = [s.id for s in squads if not briefing.bites(view.catalog, s, view.squad_specs[s.spec[2:]])]
             soft = [uid for uid in targets if briefing.is_soft(view.known[uid]["hull"])]
+            planes = [p for p in view.planes if briefing.flies_on(p)]
             # Claude's server works a new schema out first, so it gets one for all rounds
-            schema = orders_schema(None, None, view.arena) if self.kind == "claude" \
+            schema = orders_schema(None, None, view.arena, planes=[p.id for p in view.planes]) if self.kind == "claude" \
                 else orders_schema(units, targets, view.arena, fitted=True, fixed=fixed, light=light, soft=soft,
-                                   squads=[s.id for s in squads])
+                                   squads=[s.id for s in squads], planes=[p.id for p in planes],
+                                   strikers=[p.id for p in planes if view.plane_specs[p.spec[2:]].kind["gun"] is not None])
             raw, missed = self._ask(briefing.orders_rules(view.catalog, view.arena), briefing.orders_text(view),
                                     schema)
         except Exception as exc:
@@ -145,5 +147,5 @@ def again(catalog: dict, force: Force) -> bool:
     if any(r["path"].startswith("force") and r["path"].endswith(".design") for r in force.rejections) \
             or briefing.is_standard(force) or briefing.force_cut(catalog, force) is not None:
         return True
-    return len(force.machines) + len(force.squads) < catalog["max_machines"] \
+    return len(force.machines) + len(force.squads) + len(force.planes) < catalog["max_machines"] \
         and catalog["budget"] - briefing.spent(force) > briefing.UNSPENT

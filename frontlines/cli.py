@@ -1190,7 +1190,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "not offered any (default: land)")
     battle.add_argument("--planes", action="store_true",
                         help="offer planes and anti-aircraft guns; hunter and raider bring a plane, "
-                             "ambusher and combined a gun (AI commanders are not offered them yet)")
+                             "ambusher and combined a gun; AI commanders choose for themselves")
     battle.add_argument("--run-id", metavar="NAME", help="name of the run directory")
     battle.add_argument("--runs-dir", default="runs", metavar="DIR",
                         help="where runs are kept (default runs)")

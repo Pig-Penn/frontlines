@@ -288,14 +288,16 @@ def _outcome(world: World, number: int) -> dict | None:
 
 OWN = ("shot", "part", "fire", "status", "explode", "stuck", "arrived", "falls_back", "backs_off",
        "burst", "man", "pinned", "duck", "takes")
+OWN_AIR = ("goes", "part", "fire", "drop")         # of the events of planes, ``what`` their own side is told
 SECRET = ("shell", "next", "vel", "turret")
 THEIRS = SECRET + ("armour", "effective", "angle", "reason")
 
 
-def known_events(events: list[dict], side: str, known: dict, seen: dict | None = None) -> list[dict]:
+def known_events(events: list[dict], side: str, known: dict, seen: dict | None = None, sky: dict | None = None) -> list[dict]:
     """The events of a round a side may be told of (contracts section 8). ``known``
-    is ``world.known[side]`` after the round, ``seen`` what it sees then of damaged field works."""
-    out = []
+    is ``world.known[side]`` after the round, ``seen`` what it sees then of damaged field works, ``sky`` what it
+    knows then of the enemy's planes."""
+    out, sky = [], sky or {}
     for event in events:
         kind, uid = event["type"], event.get("unit")
         own = isinstance(uid, str) and uid.startswith(side)
@@ -308,7 +310,9 @@ def known_events(events: list[dict], side: str, known: dict, seen: dict | None =
         elif kind == "hit":
             keep = own or (event["by"].startswith(side) and uid in known)
         elif kind == "status":
-            keep = own or (uid in known and known[uid]["status"] != FIGHTING)
+            keep = own or any(uid in table and table[uid]["status"] != FIGHTING for table in (known, sky))
+        elif kind == "air":                                 # of enemy planes only that one of its own hit them
+            keep = event["what"] in OWN_AIR if own else event["what"] == "hit" and (event["by"] or "").startswith(side) and uid in sky
         elif kind == "work":
             parts = (seen or {}).get(event["work"], [])
             keep = (event["by"] or "").startswith(side) or (event["part"] < len(parts) and parts[event["part"]] is not None)
@@ -316,11 +320,11 @@ def known_events(events: list[dict], side: str, known: dict, seen: dict | None =
             keep = own and kind in OWN
         if not keep:
             continue
-        hidden = SECRET if own or kind != "hit" and kind != "status" else THEIRS
+        hidden = SECRET if own or kind not in ("hit", "status", "air") else THEIRS
         told = {key: copy.deepcopy(value) for key, value in event.items() if key not in hidden}
 
         def name(u):
-            return u if u is None or u.startswith(side) or u in known else None
+            return u if u is None or u.startswith(side) or u in known or u in sky else None
 
         if "by" in told:                                    # who broke a work is not to be seen on it afterwards
             told["by"] = name(told["by"]) if kind != "work" or (told["by"] or "").startswith(side) else None
@@ -372,18 +376,18 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
     return View(side=side, round=world.round, t=world.t, arena=copied(world.arena), catalog=copied(world.catalog),
                 specs={spec.name: copied(spec) for key, spec in world.specs.items()
                        if key.startswith(f"{side}:")},
-                machines=machines, known=known, hill=hill, last=_last(last, side, world.known[side], seen),
+                machines=machines, known=known, hill=hill, last=_last(last, side, world.known[side], seen, world.sky[side]),
                 squad_specs={key[2:]: copied(spec) for key, spec in world.squad_specs.items()
                              if key.startswith(f"{side}:")}, squads=squads,
                 plane_specs={key[2:]: copied(spec) for key, spec in world.plane_specs.items() if key.startswith(f"{side}:")},
                 planes=planes, boats=boats, sky=copied(world.sky[side]), works=seen)
 
 
-def _last(data: dict | None, side: str, known: dict, seen: dict) -> dict | None:
+def _last(data: dict | None, side: str, known: dict, seen: dict, sky: dict) -> dict | None:
     if data is None:
         return None
     given = data["orders"][side]
     return {"round": data["round"], "orders": copy.deepcopy(given["accepted"]),
             "rejections": copy.deepcopy(given["rejections"]), "plan": given["plan"],
             "missed": given.get("model", {}).get("missed"),
-            "events": known_events(data["events"], side, known, seen)}
+            "events": known_events(data["events"], side, known, seen, sky)}

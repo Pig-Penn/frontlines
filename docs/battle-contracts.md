@@ -473,7 +473,7 @@ def orders_schema(units, targets, arena, fitted=False, fixed=None, light=None, s
 def new_world(catalog, arena, forces: dict[str, Force], seed: int) -> World: ...
 def play_round(world, orders: dict[str, dict]) -> RoundResult: ...   # changes world
 def view_of(world, side, last=None) -> View: ...    # what a commander may know; not its gunners' errors
-def known_events(events, side, known, seen=None) -> list[dict]: ...    # the events of a round this side may know of
+def known_events(events, side, known, seen=None, sky=None) -> list[dict]: ...    # the events of a round this side may know of
 
 # commanders.py
 class ScriptedCommander:                            # hunter, ambusher, steady, raider, combined
@@ -522,6 +522,7 @@ gives the same view. `known_events` keeps:
   `falls_back` and `backs_off` of its own machines, and a `ram` one of them was in;
 - a `hit` on its own machine, and one by its own machine on an enemy it knows of;
 - the `status` of an enemy that is known to be out of the fight, without its reason.
+- of planes what section 14.2 says; an enemy plane is known if it is in `sky`, `world.sky[side]` after the round.
 
 Any `by`, and any other machine in a `ram`, that the side has never seen becomes
 None. Shell ids and velocities are left out. `armour`, `effective` and `angle`
@@ -770,6 +771,12 @@ is particular to a side or a round is in the second text.
   and that it needs no new order. Nor is a squad offered the one it was sent to and did not take up, and of two nearer to each other than `WORKS_APART_M` only one is named. The text says which are broken or cracked: what one of the side's units sees at that moment
   (`View.works`) and what the last round's events told. What was seen earlier and is out of sight again is not told. When a squad should stop the enemy's clock, it names a free shelter on the hill.
   Of `work` events it tells those of bunkers and sandbags, if one of the side's units did it or sees the part now; who did it only if it was its own.
+- **Planes and anti-aircraft guns** (section 14) are spoken of only in a battle that has them; without them every text and schema is as before, word for word.
+  The build rules have each kind of plane with its price and use, how planes come and go, the two guns with an example of each and what they are for, and what both were worth in test
+  battles, and two example forces, one with a plane and one with such a gun. The build text says beside the budget that there can be planes and asks to think about one or a gun: models passed over them otherwise. The orders rules say in one section, the same for both sides, what `strike`, `patrol` and `hold` do with a plane, what planes attack, and how to use an anti-aircraft gun and meet one.
+  The orders text of a side with planes lists those that may still do something (`briefing.flies_on`: a damaged one goes home for good): in the air and where, what they have left and how much longer they stay, or when they come in next, and their order; then those that are out;
+  which enemies in sight they could strike and which are closer than `CLOSE_M` to an own unit; and the anti-aircraft guns that it knows of. Of enemy planes any side is told what it has seen (`View.sky`): kind, where, in sight or since when not, and shot down; never load or damage.
+  The news say what became of own planes and by whom, that an own unit hit an enemy plane, and name an enemy plane the side has seen as the one who fired.
 - **Orders text**, from the `View` alone: time and rounds played and left; the
   hill; own machines with place, condition, ammunition, standing order and
   distance to the nearest enemy; known enemies, in sight or last seen; what
@@ -789,6 +796,8 @@ is particular to a side or a round is in the second text.
   closed machine. Tanks and such squads may share an order at a soft target. The check lets such an order pass, since some turrets are open.
   Names of shelters are offered beside the places: in the `fitted` orders schema only to squads, in a form of their own (a tank has no business in a bunker; the check lets it pass), in the plain one to all;
   in the build schemas the side's own gun pits.
+  Each kind of plane has a form of its own in both build schemas: `name`, `hull` and, where there is a choice, `stores`. In the `fitted` orders schema the planes that may still do something have forms of
+  their own, `strike` (not for a scout), `patrol` and `hold`, without `face`, `fire` and `speed`, and are in no other; `strike` takes the names of shelters too. The plain one has the two actions for a side that brought planes.
   `claude` gets the plain ones without the length and number limits, which its API
   refuses. The checks of sections 3 and 7 apply to all.
 - **Build:** at most three calls. It is asked again when machines had no usable
@@ -796,7 +805,7 @@ is particular to a side or a round is in the second text.
   money left for is not worth a call), when the reply
   was broken, or when more than `UNSPENT` of the budget is left and there is room
   for another machine. It is also asked again when a **whole design was dropped** because the list was too dear or too long (`force_cut`): a legal design of
-  a machine, a fixed gun included, with none on the field, or squads asked for and not one of any kind there. A design of which some came is left alone, and so is
+  a machine, a fixed gun and a plane included, with none on the field, or squads asked for and not one of any kind there. A design of which some came is left alone, and so is
   a squad design that was dropped while other squads came, unless a machine's design was dropped too: then all that were dropped are named.
   It is then told what the list came to, which designs were dropped, and the dearest force that would fit, with no more of any design than it wanted and at least one
   of each. If that cannot be, one design is left out: never one that was dropped, and never the only one that is not a squad. If that does not fit either, no force is named. The try that puts the most cost on the field counts, the

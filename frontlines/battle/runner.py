@@ -169,8 +169,8 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
     seconds pass between orders (the catalog's ``end.round_s`` if None); the
     battle's longest time stays the same, so the most rounds change with it.
     ``rounds`` makes the battle shorter than that. ``works`` puts field works on the battlefield,
-    ``planes`` offers planes and the guns against them, though not to models. ``field`` "coast" is a battlefield by
-    the sea, with boats on offer, though not to models either (section 15). Raises ValueError for an
+    ``planes`` offers planes and the guns against them. ``field`` "coast" is a battlefield by
+    the sea, with boats on offer, though not to models (section 15). Raises ValueError for an
     unusable run id, round length or number of rounds and FileExistsError if the run exists, before writing anything."""
     if (not isinstance(run_id, str) or not run_id or run_id in (".", "..")
             or any(char in run_id for char in '/\\:')):
@@ -204,7 +204,7 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
     forces, logs, cost = {}, {}, 0.0
     try:
         for side in SIDES:
-            offered = parts.without_air(parts.without_sea(catalog)) if _by_model(getattr(commanders[side], "kind", None)) else catalog
+            offered = parts.without_sea(catalog) if _by_model(getattr(commanders[side], "kind", None)) else catalog
             raw, logs[side] = _ask(commanders[side], "build", cost, max_cost_usd, offered, arena, side)
             forces[side] = parts.check_force(offered, arena, side, raw)
             cost += _cost(logs[side])

@@ -108,7 +108,7 @@ def test_the_rules_follow_the_length_of_a_round():
 
 
 def test_every_example_can_be_built():
-    assert len(briefing._examples(CATALOG)) == len(briefing.EXAMPLES)
+    assert len(briefing._examples(load_catalog(planes=True))) == len(briefing.EXAMPLES) == len(briefing._examples(CATALOG)) + 2
 
 
 def test_nothing_hidden_is_told(battle):
