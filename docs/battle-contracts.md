@@ -822,3 +822,7 @@ Trenches, bunkers, sandbags, wire and tank obstacles: in [battle-works-contracts
 ## 14. Planes and anti-aircraft guns
 
 Fighters, ground attack planes, scouts, and the guns against them: in [battle-air-contracts.md](battle-air-contracts.md).
+
+## 15. A coast and boats
+
+Water, wading, gunboats, torpedo boats and torpedoes: in [battle-sea-contracts.md](battle-sea-contracts.md).

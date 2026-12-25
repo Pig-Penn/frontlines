@@ -51,7 +51,7 @@ from __future__ import annotations
 
 from math import sqrt
 
-from . import flak, foot, physics, rockets, route, works
+from . import flak, foot, physics, rockets, route, water, works
 from .damage import can_move, can_shoot, chance, plate_odds, wheels_out
 from .maths import (HALF_PI, PI, add, atan2, axes, cos, cross, dot, length2, norm, scale, sin_cos, sub,
                     to_body, to_world, unit, wrap)
@@ -66,6 +66,7 @@ EXACT = (0.0, 0.0, 0.0, 0.0)
 
 def think(world: World, rng) -> list[dict]:
     """Every crew looks at its orders, its surroundings and its gun."""
+    from . import helm                                      # which builds on _Crew
     events: list[dict] = []
     around = {"a": _standing(world, "a"), "b": _standing(world, "b")}
     fear: dict[str, list] = {side: rockets.spots(world, side) if world.squads else [] for side in SIDES}
@@ -74,13 +75,20 @@ def think(world: World, rng) -> list[dict]:
     beat = world.tick // 6
     for i, m in enumerate(world.machines.values()):
         if m.status == FIGHTING:
-            _Crew(world, m, around[m.side], rng, events, fear[m.side]).work((beat + i) % 5 == 0)
+            kind = helm.Skipper if m.id in world.boats else _Crew
+            kind(world, m, around[m.side], rng, events, fear[m.side]).work((beat + i) % 5 == 0)
     return events
 
 
-def new_order(m: Machine, order: dict) -> None:
+def new_order(m: Machine, order: dict, world: World | None = None) -> None:
     """The crew takes a new order. The same one again leaves it at what it is
-    doing, unless it had given up."""
+    doing, unless it had given up. On a coast ``world`` says where the water is."""
+    if world is not None and world.arena.sea is not None and "to" in order:
+        from . import helm
+        if m.id not in world.boats:
+            order["to"] = [*water.ashore(world.arena, *order["to"], world.catalog["sea"]["wade"])]
+        elif order["action"] != "attack":                   # a boat can attack a place on land
+            order["to"] = helm.berth(world, m, order["to"])
     nav = m.mind.get("nav")
     if m.order == order and nav is not None and not nav.get("stuck"):
         return
@@ -103,6 +111,9 @@ def splash(world: World, impact: Impact) -> None:
         rockets.corrects(world, impact)
         return
     meant = shooter.mind.get("shots", {}).pop(str(shell.id), None)
+    if meant is None and shell.by in world.boats and world.boats[shell.by].aft is not None:
+        shooter = world.boats[shell.by].aft                 # its second gun has a gunner of its own
+        meant = shooter.mind.get("shots", {}).pop(str(shell.id), None)
     if meant is None or meant == impact.unit:
         return
     note = shooter.mind.get("errors", {}).get(meant)
@@ -248,7 +259,7 @@ class _Crew:
             kind, odds = "he", 0.9
         else:
             ap, he = chance(self.world, m, foe, "ap"), chance(self.world, m, foe, "he")
-            kind, odds = ("he", he) if he > ap or ap < 0.03 else ("ap", ap)
+            kind, odds = ("he", he) if he > ap or ap < 0.03 or (he > 0.5 and foe.id in self.world.boats) else ("ap", ap)
         if m.ammo[kind] <= 0 and m.loaded != kind:
             kind = "he" if kind == "ap" else "ap"
             odds = chance(self.world, m, foe, kind)
@@ -521,6 +532,8 @@ class _Crew:
         frame = axes(foe.rot)
         if part == "turret":
             return add(foe.pos, to_world(frame, spec.turret_at))
+        if foe.id in self.world.boats:                      # what there is of it above the water
+            return add(foe.pos, scale(frame[2], (spec.hull["hull_up"] + spec.half[2]) / 2))
         return add(foe.pos, scale(frame[2], spec.hull["hull_up"]))
 
     def can_reach(self, foe: Machine, part: str, kind: str) -> bool:
@@ -818,6 +831,8 @@ class _Crew:
             self.stay()
             return
         m.mind.pop("turning", None)
+        if self.world.arena.sea is not None:
+            goal = [*water.ashore(self.world.arena, goal[0], goal[1], self.world.catalog["sea"]["wade"])]
         self.drive(goal)
 
     def battered(self) -> bool:

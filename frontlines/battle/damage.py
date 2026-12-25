@@ -12,13 +12,14 @@ seat swaps, lying on its side.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from math import floor, sqrt
 
 from .maths import (PI, acos, add, axes, cos, cross, dot, norm, scale, sin_cos, sub, to_body,
                     to_world, unit)
 from .model import (ABANDONED, CREW, DESTROYED, DT, FIGHTING, Bump, Impact, Machine, Shell, Spec,
                     World, munition)
-from . import works
+from . import sea, works
 from .physics import boxes
 
 DEGREES = 180 / PI
@@ -41,6 +42,9 @@ def _box(spec: Spec, m: Machine, name: str) -> tuple[tuple, list, tuple]:
         centre = add(m.pos, to_world(frame, spec.turret_at))
         return (add(scale(f, c), scale(l, s)), sub(scale(l, c), scale(f, s)), u), centre, \
             spec.turret_half
+    if name == "bridge":
+        bridge = spec.hull["boat"]["bridge"]
+        return frame, add(m.pos, to_world(frame, bridge["at"])), tuple(v / 2 for v in bridge["size"])
     return frame, add(m.pos, to_world(frame, (0.0, 0.0, spec.hull["hull_up"]))), spec.half
 
 
@@ -177,6 +181,8 @@ def _rounds(m: Machine) -> bool:
 
 def can_move(m: Machine) -> bool:
     """Whether the machine could still drive, whoever is left to do it."""
+    if "rudder" in m.parts:                                 # a boat steers with its screws too
+        return m.parts["engine"] != "out"
     if "track_l" in m.parts:
         return all(m.parts[part] != "out" for part in ("engine", "track_l", "track_r"))
     if "wheel_l1" not in m.parts or m.parts["engine"] == "out":
@@ -208,8 +214,14 @@ class _Blow:
     def __init__(self, world: World, rng, by: str | None):
         self.world, self.catalog, self.rng, self.by = world, world.catalog, rng, by
         self.events: list[dict] = []
+        self.on = ""                # "aft_" while it is about the second gun of a boat
 
     def tell(self, type_: str, **keys) -> None:
+        if self.on:
+            if "part" in keys:
+                keys["part"] = self.on + keys["part"]
+            if "box" in keys:
+                keys["box"] = {"turret": "aft", "barrel": "aft_barrel"}[keys["box"]]
         self.events.append({"type": type_, "t": round(self.world.t, 3), **keys})
 
     # -- parts and crew
@@ -271,6 +283,11 @@ class _Blow:
         m.loaded = None
         m.turret_off = not self.world.spec(m).casemate
         self.tell("explode", unit=m.id, pos=_rounded(m.pos), turret=launch if m.turret_off else None)
+        if m.id in self.world.boats:
+            aft = self.world.boats[m.id].aft
+            if aft is not None:
+                aft.crew, aft.loaded = {seat: "lost" for seat in aft.crew}, None
+            self.events += sea.hole(self.world, m, [m.pos[0], m.pos[1], m.pos[2] - 1], self.world.catalog["sea"]["hole"]["blown"], self.by)
         self.ignite(m)
         self.leave(m, DESTROYED, "ammunition exploded")
 
@@ -278,6 +295,8 @@ class _Blow:
 
     def leave(self, m: Machine, status: str, reason: str) -> None:
         m.status = status
+        if m.id in self.world.boats and self.world.boats[m.id].aft is not None:
+            self.world.boats[m.id].aft.status = status
         m.swap = {}
         m.drive = m.steer = 0.0
         m.brake = 1.0
@@ -287,6 +306,12 @@ class _Blow:
     def settle(self, m: Machine) -> None:
         """The crew bails out if it has a reason to."""
         if m.status != FIGHTING:
+            return
+        if m.id in self.world.boats:
+            m = self.world.machines[m.id]
+            why = sea.why_leave(self.world, m) if m.status == FIGHTING else None
+            if why is not None:
+                self.leave(m, ABANDONED, why)
             return
         left = len([seat for seat in m.crew if m.crew[seat] != "lost"])
         if left == 0:
@@ -319,11 +344,18 @@ def hit(world: World, impact: Impact, rng) -> list[dict]:
                 m.hit_at = world.t
                 m.hit_from = scale(unit(impact.vel), -1)
             m.hit_by = shell.by
-            _strike(blow, m, impact)
+            if impact.box.startswith("aft"):
+                blow.on = "aft_"
+                _strike(blow, world.boats[m.id].aft, replace(impact, box="barrel" if impact.box == "aft_barrel" else "turret"))
+                blow.on = ""
+            else:
+                _strike(blow, m, impact)
             blow.settle(m)
         else:           # the turret flew off a moment ago: nothing there, but the shell has its end
             blow.tell("impact", shell=shell.id, pos=_rounded(impact.pos), what="gone")
-    if impact.what != "gone":
+    if impact.what == "water":
+        blow.events += sea.burst(world, impact, rng) if world.boats else []
+    elif impact.what != "gone":
         if shell.ammo == "he":
             _blast(blow, impact)
         elif charged(munition(world.catalog, shell), shell.ammo):
@@ -370,7 +402,7 @@ def _strike(blow: _Blow, m: Machine, impact: Impact) -> None:
         box, (at, face) = "hull", met
 
     frame = _box(spec, m, box)[0]
-    slopes = (spec.hull if box == "hull" else spec.turret)["slope"]
+    slopes = (spec.turret if box == "turret" else spec.hull)["slope"]
     normal = to_world(frame, _normal(slopes, face))
     c = -dot(path, normal)
     mm = _thickness(spec, box, face)
@@ -384,6 +416,8 @@ def _strike(blow: _Blow, m: Machine, impact: Impact) -> None:
         report("blast" if he else "stopped", c, mm, thick)
         return
     report("through", c, mm, thick)
+    if box == "hull" and m.id in world.boats:
+        blow.events += sea.shot_through(world, m, at, gun, he or charge, shell.by)
     spall, count = catalog["spall"], 0
     if mm > 0:              # no plate, no fragments of it
         spare = 1.0 if he else min(1.0, pen / thick - 1)
@@ -451,7 +485,10 @@ def _inside(blow: _Blow, m: Machine, box: str, at, path, count: int, he: bool, b
         wide = blow.catalog["spall"]["cone"] * sqrt(rng.random())
         rays.append(unit(add(path, add(scale(side, c * wide), scale(over, s * wide)))))
     spaces = []
-    for name, parts in (("hull", spec.hull["inside"]), ("turret", spec.turret["inside"])):
+    bridge = spec.hull["boat"]["bridge"]["inside"] if "boat" in spec.hull else {}
+    for name, parts in (("hull", spec.hull["inside"]), ("turret", spec.turret["inside"]), ("bridge", bridge)):
+        if name == "bridge" and not parts:
+            continue
         if name == "turret" and m.turret_off:
             continue
         frame, centre, half = _box(spec, m, name)
@@ -489,7 +526,7 @@ def _blast(blow: _Blow, impact: Impact) -> None:
     world, catalog, rng = blow.world, blow.catalog, blow.rng
     he = munition(catalog, impact.shell)["he"]
     reach, at = he["blast"], impact.pos
-    for m in world.machines.values():
+    for m, blow.on in _guns(world):
         spec = world.spec(m)
         if norm(sub(m.pos, at)) > reach + spec.hull["length"]:
             continue
@@ -525,13 +562,19 @@ def _blast(blow: _Blow, impact: Impact) -> None:
                 if rng.random() < near:
                     blow.harm(m, seat, rng.random() < near)
         blow.settle(m)
+    blow.on = ""
+
+
+def _guns(world: World) -> list[tuple[Machine, str]]:
+    """Every machine, and the second gun of every boat."""
+    return [(m, "") for m in world.machines.values()] + [(boat.aft, "aft_") for boat in world.boats.values() if boat.aft is not None]
 
 
 def _burst(blow: _Blow, impact: Impact) -> None:
     """A rocket bursts where it strikes: crews in the open near it are hit, but for those
     behind a plate that stops it."""
     world, rng, he = blow.world, blow.rng, munition(blow.catalog, impact.shell)["he"]
-    for m in world.machines.values():
+    for m, blow.on in _guns(world):
         spec = world.spec(m)
         if not spec.turret["open"] or m.status != FIGHTING or m.turret_off \
                 or norm(sub(m.pos, impact.pos)) > he["blast"] + spec.hull["length"]:
@@ -551,6 +594,7 @@ def _burst(blow: _Blow, impact: Impact) -> None:
             if near > 0 and not _behind(spec, half, p, at, he["pen"] * near) and rng.random() < near:
                 blow.harm(m, seat, rng.random() < near)
         blow.settle(m)
+    blow.on = ""
 
 
 def _behind(spec: Spec, half, burst, at, pen: float) -> bool:
@@ -600,6 +644,8 @@ def ram(world: World, bump: Bump, rng) -> list[dict]:
                 track = min(spec.wheels, key=lambda name: norm(sub(at[:2] + [0.0], [*spec.wheels[name], 0.0])))
             if m.parts[track] != "out" and rng.random() < rule["track"] * force:
                 blow.set(m, track, 2)
+        if m.id in world.boats:
+            blow.events += sea.rammed(world, m, bump.pos, force, blow.by)
         if m.status == FIGHTING:
             for seat in m.crew:
                 if m.crew[seat] != "lost" and rng.random() < rule["crew"] * force:
@@ -615,6 +661,8 @@ def burn(world: World, rng) -> list[dict]:
     blow = _Blow(world, rng, None)
     fire = world.catalog["fire"]
     for m in world.machines.values():
+        fire = world.catalog["sea" if m.id in world.boats else "fire"]
+        fire = fire.get("fire", fire)                       # there is more room on a boat, and more hands
         if m.fire > 0:
             m.fire += 1.0
             if m.status == FIGHTING:
@@ -632,6 +680,13 @@ def burn(world: World, rng) -> list[dict]:
             blow.settle(m)
         if m.status == FIGHTING:
             _seats(blow, m)
+            if m.id in world.boats and world.boats[m.id].aft is not None:
+                aft, blow.on = world.boats[m.id].aft, "aft_"
+                for seat in aft.crew if m.fire > 0 else ():
+                    if aft.crew[seat] != "lost" and rng.random() < fire["hurt"]:
+                        blow.set(aft, seat, CREW_STATES.index(aft.crew[seat]) + 1)
+                _seats(blow, aft)
+                blow.on = ""
     return blow.events
 
 

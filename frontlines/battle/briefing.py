@@ -166,12 +166,13 @@ def _ends(catalog: dict, arena: Arena) -> list[str]:
 
 def _field(arena: Arena) -> list[str]:
     a, b = arena.zones["a"], arena.zones["b"]
+    sea = [f"The sea lies along the whole {arena.sea['side']} side, about 200 m wide; machines and men cannot cross it."] if arena.sea else []
     return [
         f"The battlefield is {arena.name}, {arena.size:.0f} m by {arena.size:.0f} m. x runs from west (0) to east, "
         "y from south (0) to north.",
         f"Side a starts in the west (x {a[0]:.0f} to {a[1]:.0f}), side b in the east (x {b[0]:.0f} to {b[1]:.0f}).",
         f"{arena.hill['name']} is a circle of {arena.hill['r']:.0f} m around "
-        f"({arena.hill['x']:.0f}, {arena.hill['y']:.0f})."]
+        f"({arena.hill['x']:.0f}, {arena.hill['y']:.0f}).", *sea]
 
 
 # -- the build -------------------------------------------------------------------------

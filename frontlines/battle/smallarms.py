@@ -32,6 +32,8 @@ def volley(world: World, rng) -> list[dict]:
     events: list[dict] = []
     fires = [_squad_fires(world, squad) for squad in world.squads.values() if squad.status == FIGHTING]
     fires += [_turret_fires(world, m) for m in world.machines.values() if m.status == FIGHTING and "men" in m.mind]
+    fires += [_turret_fires(world, b.aft) for b in world.boats.values()
+              if b.aft is not None and b.aft.status == FIGHTING and "men" in b.aft.mind]
     for fire in fires:
         if fire is not None:
             fire.strike(rng, events)
@@ -291,7 +293,7 @@ def blast(world: World, impact: Impact, rng) -> list[dict]:
     The men of the side that fired it are no better off."""
     shell, events = impact.shell, []
     kind = munition(world.catalog, shell)
-    if impact.what == "gone" or not (shell.ammo == "he" or charged(kind, shell.ammo)):
+    if impact.what in ("gone", "water") or not (shell.ammo == "he" or charged(kind, shell.ammo)):
         return events
     rule, size = world.catalog["small_arms"]["burst"], kind["he"]["blast"]
     reach, noise = size * rule["reach"], size * rule["shakes"]

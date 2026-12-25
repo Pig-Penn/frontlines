@@ -1,0 +1,106 @@
+"""Water on the battlefield (docs/battle-sea-contracts.md, sections 15.2 and 15.3): how deep it is where, what
+it does to those on land, and how a boat finds its way.
+
+The sea lies along one long side, so the nearest dry ground is always about straight inland and the nearest
+water straight out: that is how a place on the wrong side of the edge is moved. Every caller asks
+``arena.sea is not None`` first, or this module does.
+"""
+
+from __future__ import annotations
+
+from .maths import length2
+from .model import Arena, World
+from .route import TRACKS, Grid, _search
+
+RIM = 25.0                  # metres from the edge of the field that boats keep
+
+
+def depth(arena: Arena, x: float, y: float) -> float:
+    """Metres of water at a place; below 0 on land, and everywhere where there is no sea."""
+    return arena.sea["level"] - arena.height(x, y) if arena.sea is not None else -1000.0
+
+
+def surface(arena: Arena, x: float, y: float) -> float:
+    """How high the ground is, or the water over it."""
+    ground = arena.height(x, y)
+    return ground if arena.sea is None else max(ground, arena.sea["level"])
+
+
+def _out(arena: Arena) -> float:
+    """The way along y that leads out to sea."""
+    return -1.0 if arena.sea["side"] == "south" else 1.0
+
+
+def ashore(arena: Arena, x: float, y: float, wade: float) -> tuple[float, float]:
+    """The place itself, or where the water before it is no deeper than ``wade``."""
+    if arena.sea is None:
+        return x, y
+    way, most = _out(arena), arena.sea["level"] - wade
+    while arena.height(x, y) < most and 0 < y - 2 * way < arena.size:
+        y -= 2 * way
+    return x, y
+
+
+def floats(arena: Arena, x: float, y: float, r: float, need: float) -> bool:
+    """Whether the water is at least ``need`` deep at a place and ``r`` metres round it."""
+    most, s = arena.sea["level"] - need, 0.7 * r
+    return all(arena.height(x + a, y + b) <= most for a, b in (
+        (0, 0), (r, 0), (-r, 0), (0, r), (0, -r), (s, s), (s, -s), (-s, s), (-s, -s)))
+
+
+def afloat(arena: Arena, x: float, y: float, r: float, need: float) -> tuple[float, float]:
+    """The place itself if a boat floats there, else the nearest such water straight out."""
+    x, y = min(max(x, RIM), arena.size - RIM), min(max(y, RIM), arena.size - RIM)
+    way = _out(arena)
+    while not floats(arena, x, y, r, need) and RIM <= y + 4 * way <= arena.size - RIM:
+        y += 4 * way
+    return x, y
+
+
+def shallow(world: World, x: float, y: float) -> float:
+    """How much of his pace a man keeps at a place: 1 on land and at the water's edge."""
+    return world.catalog["sea"]["men_pace"] if depth(world.arena, x, y) > 0.25 else 1.0
+
+
+def holds(world: World, x: float, y: float, vx: float, vy: float) -> tuple[float, float]:
+    """What the water does to a machine that drives or slides into it, as an acceleration: it holds it back,
+    and where it is too deep there is a way only towards the land."""
+    arena, rule = world.arena, world.catalog["sea"]
+    deep = depth(arena, x, y)
+    if deep <= 0:
+        return 0.0, 0.0
+    hold = -rule["drag"] * min(deep, 2.0)
+    ax, ay = hold * vx, hold * vy
+    if deep > rule["wade"] + 0.2:
+        ay -= _out(arena) * 6.0 * min(1.0, deep - rule["wade"])
+    return ax, ay
+
+
+class SeaGrid(Grid):
+    """The route finder's grid for boats that need ``need`` metres of water."""
+
+    def __init__(self, arena: Arena, need: float):
+        super().__init__(arena, TRACKS)
+        self.most = arena.sea["level"] - need
+        self.houses, self.hinders, self.woods = [], [], []
+
+    def cost(self, ax, ay, bx, by) -> float | None:
+        far = length2(bx - ax, by - ay)
+        pieces = int(far / 8) + 1
+        for k in range(pieces + 1):
+            if self.arena.height(ax + (bx - ax) * k / pieces, ay + (by - ay) * k / pieces) > self.most:
+                return None
+        return far
+
+
+def lane(world: World, need: float) -> SeaGrid:
+    name = f"grid of boats {need:.2f}"
+    held = world.physics.get(name)
+    if held is None or held.arena is not world.arena:
+        held = world.physics[name] = SeaGrid(world.arena, need)
+    return held
+
+
+def find(world: World, start, goal, need: float, standing=()) -> list[list[float]]:
+    """The points a boat goes through from ``start`` to ``goal``, as ``route.find``."""
+    return _search(lane(world, need), start, goal, standing)

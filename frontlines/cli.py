@@ -942,9 +942,9 @@ def _cmd_battle(args: argparse.Namespace) -> int:
         run_id = next(name for name in _default_run_ids(args.seed, specs["a"], specs["b"], "battle-")
                       if not (runs_dir / name).exists())
     try:
-        commanders = battles.make_commanders(specs, args.deadline)
+        commanders = battles.make_commanders(specs, args.deadline, args.field)
         run_dir = battles.create_battle(runs_dir, run_id, args.seed, specs, commanders, args.rounds,
-                                        args.round_seconds, args.deadline, args.max_cost, not args.no_works, args.planes)
+                                        args.round_seconds, args.deadline, args.max_cost, not args.no_works, args.planes, args.field)
     except FileExistsError:
         raise CliError(f"run '{run_id}' already exists in {runs_dir}; "
                        f"choose another --run-id") from None
@@ -1184,6 +1184,9 @@ def build_parser() -> argparse.ArgumentParser:
                              "their last orders")
     battle.add_argument("--no-works", action="store_true",
                         help="a battlefield without trenches, bunkers, sandbags, wire and tank obstacles")
+    battle.add_argument("--field", choices=["land", "coast"], default="land",
+                        help="coast: a battlefield by the sea, with gunboats and torpedo boats; each scripted commander "
+                             "brings one, models are not offered any (default: land)")
     battle.add_argument("--planes", action="store_true",
                         help="offer planes and anti-aircraft guns; hunter and raider bring a plane, "
                              "ambusher and combined a gun (AI commanders are not offered them yet)")

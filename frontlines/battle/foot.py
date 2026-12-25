@@ -31,7 +31,7 @@ from __future__ import annotations
 from math import sqrt
 
 from ..model import rng_for
-from . import physics, rockets, route, stalk, works
+from . import physics, rockets, route, stalk, water, works
 from .maths import PI, TAU, atan2, axes, cos, length2, sin, sin_cos, wrap
 from .model import ABANDONED, FIGHTING, POSES, Machine, Man, Squad, World
 from .sight import clear_line, wood_between
@@ -71,10 +71,12 @@ def place(world: World, sid: str, side: str, key: str, x: float, y: float, headi
     return squad
 
 
-def new_order(squad: Squad, order: dict) -> None:
+def new_order(squad: Squad, order: dict, world: World | None = None) -> None:
     """The squad takes a new order. The same one again leaves it at what it is doing,
     unless it had given up. It stays where it is until it knows where to go."""
     stalks = "lost" in squad.mind.get("hunt", {})           # with rockets, and so far it waits
+    if world is not None and world.arena.sea is not None and "to" in order:
+        order["to"] = [*water.ashore(world.arena, *order["to"], world.catalog["sea"]["men_wade"])]
     if squad.order == order and ("go" in squad.mind or "done" in squad.mind or stalks) and "stuck" not in squad.mind:
         return
     squad.order = order
@@ -354,7 +356,8 @@ def _free(world: World, solid: list, x: float, y: float, pad: float = 1.0) -> tu
         if _inside(box, pad, x, y):
             x, y = _out(box, pad + 0.1, x, y)
     size = world.arena.size
-    return min(max(x, EDGE), size - EDGE), min(max(y, EDGE), size - EDGE)
+    x, y = min(max(x, EDGE), size - EDGE), min(max(y, EDGE), size - EDGE)
+    return x, y if world.arena.sea is None else water.ashore(world.arena, x, y, world.catalog["sea"]["men_wade"])[1]
 
 
 def _rounded(world: World, x: float, y: float) -> list[float]:
@@ -628,7 +631,8 @@ class _Leader:
         return _free(self.world, _solid(self.world, x, y, 12.0), x, y, 2.0)
 
     def inside(self, x: float, y: float, edge: float) -> bool:
-        return edge < x < self.arena.size - edge and edge < y < self.arena.size - edge
+        return edge < x < self.arena.size - edge and edge < y < self.arena.size - edge and (
+            self.arena.sea is None or water.depth(self.arena, x, y) <= self.world.catalog["sea"]["men_wade"])
 
     def wood_at(self, x: float, y: float) -> dict | None:
         return next((w for w in self.arena.woods if length2(x - w["x"], y - w["y"]) < w["r"]), None)
@@ -1042,7 +1046,7 @@ class _Leader:
         if order.get("fire") == "hold":
             return None
         for _, far, uid in self.foes():
-            if far < self.rule["attack"]["meet"] and harms(self.world, self.squad, uid) and sees(self.world, self.squad, uid):
+            if far < self.rule["attack"]["meet"] and uid not in self.world.boats and harms(self.world, self.squad, uid) and sees(self.world, self.squad, uid):
                 return uid
         return None
 
@@ -1099,7 +1103,7 @@ class _Leader:
     def stalks(self, uid: str) -> bool:
         """Whether this is a machine that can drive, and the squad goes for it with rockets."""
         foe = self.world.machines.get(uid)
-        return self.gun is not None and foe is not None and not self.world.spec(foe).fixed
+        return self.gun is not None and foe is not None and not self.world.spec(foe).fixed and uid not in self.world.boats
 
     def firing_spot(self, uid: str, bad: list) -> tuple[float, float]:
         """Where to shoot at an enemy from: within good range and with a free line, for a
@@ -1397,6 +1401,9 @@ class _Leader:
         """Set his course to a point, round what is in the way and not into his mates."""
         x, y = man.x, man.y
         ax, ay = min(max(ax, EDGE), self.arena.size - EDGE), min(max(ay, EDGE), self.arena.size - EDGE)
+        if self.arena.sea is not None:
+            ax, ay = water.ashore(self.arena, ax, ay, self.world.catalog["sea"]["men_wade"])
+            speed *= water.shallow(self.world, x, y)
         solid, through = self.solid, False
         if self.world.works:
             end = ax, ay

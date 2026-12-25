@@ -3,7 +3,7 @@
 ``dig(arena, catalog)`` fills ``Arena.works`` and changes nothing else. It draws from a stream of its
 own, ``battle:works``, so the ground, woods, houses and names of a seed are the same with and without
 works. The hill gets a trench, sandbags, and to its west and its east a bunker and a row of obstacles; each side
-the same list in its own half. What finds no room on one side is left out on the other.
+the same list in its own half; on a coast its beach has sandbags and wire too. What finds no room on one side is left out on the other.
 """
 
 from __future__ import annotations
@@ -81,6 +81,8 @@ class _Digger:
                 return False
             for left in (-size[1] / 2, 0.0, size[1] / 2):
                 px, py = x - left * s, y + left * c
+                if arena.sea is not None and arena.height(px, py) < arena.sea["level"] + 0.15:
+                    return False
                 if _slope_at(arena, px, py) > STEEP[kind] or arena.in_wood(px, py) \
                         or _in_house(arena.houses, px, py, 3.0 + size[0] / 2):
                     return False
@@ -150,6 +152,18 @@ class _Digger:
                     del self.works[before:]                 # it has its wire, or lies elsewhere
                     continue
             return True
+        return False
+
+    def on_beach(self, side: str) -> bool:
+        """Sandbags at the head of the side's beach, that look out to sea, with wire before them."""
+        beach = next(place for place in self.arena.places if place["id"] == f"beach_{side}")
+        out = -1 if self.arena.sea["side"] == "south" else 1
+        for _ in range(60):
+            x, y, before = beach["x"] + self.rng.uniform(-70, 70), beach["y"] - out * self.rng.uniform(12, 24), len(self.works)
+            heading = out * PI / 2 + self.rng.uniform(-0.1, 0.1)
+            if self.put("wall", x, y, heading, 0.15) is not None and self.put("wire", x, y + 17 * out, heading, 0.08) is not None:
+                return True
+            del self.works[before:]
         return False
 
     def on_hill(self) -> None:
@@ -224,6 +238,10 @@ def dig(arena: Arena, catalog: dict) -> Arena:
             kept = list(digger.works)
             sides = ("a", "b") if rng.random() < 0.5 else ("b", "a")
             if not all([digger.on_side(side, what) for side in sides]):
+                digger.works = kept
+        if arena.sea is not None:
+            kept = list(digger.works)
+            if not all([digger.on_beach(side) for side in ("a", "b")]):
                 digger.works = kept
         kept = list(digger.works)
         if digger.pits_for("a") != PITS or digger.pits_for("b") != PITS:

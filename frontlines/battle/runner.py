@@ -37,6 +37,7 @@ from ..runner import json_safe
 from ..storage import MANIFEST_NAME, atomic_write_json, read_json
 from . import parts
 from .arena import generate_arena
+from .coast import generate_coast
 from .digging import dig
 from .model import SIDES, Arena, Force, PlaneSpec, Spec, SquadSpec, World
 
@@ -47,6 +48,7 @@ FORCES_FORMAT = "frontlines-battle-forces"
 ROUND_FORMAT = "frontlines-battle-round"
 ROUND_S = (5, 60)            # the shortest and longest round that can be asked for
 VERSION = 1
+FIELDS = ("land", "coast")
 
 STRATEGIES = ("hunter", "ambusher", "steady", "raider", "combined")
 NATIONS = {"a": ("Red", "#b5483a"), "b": ("Blue", "#3a6ea5")}
@@ -79,6 +81,8 @@ def _force_out(force: Force) -> dict:
     for name, spec in force.specs.items():
         specs[name] = asdict(spec)
         del specs[name]["design"]
+        if spec.aft is None:                    # only a boat has one
+            del specs[name]["aft"]
     out = {"raw": json_safe(force.raw), "designs": {n: s.design for n, s in force.specs.items()},
            "specs": specs, "machines": force.machines, "rejections": force.rejections,
            "plan": force.plan}
@@ -96,7 +100,7 @@ def _force_out(force: Force) -> dict:
 def _force_in(side: str, data: dict) -> Force:
     specs = {}
     for name, saved in data["specs"].items():
-        values = {**saved, "design": data["designs"][name], "inertia": tuple(saved["inertia"])}
+        values = {"aft": None, **saved, "design": data["designs"][name], "inertia": tuple(saved["inertia"])}
         specs[name] = Spec(**{f.name: values[f.name] for f in fields(Spec)})
     squad_specs = {name: SquadSpec(**{f.name: saved[f.name] for f in fields(SquadSpec) if f.name in saved})
                    for name, saved in data.get("squad_specs", {}).items()}
@@ -129,9 +133,9 @@ def _by_model(kind: object) -> bool:
     return kind in ("claude", "claude-code", "ollama")
 
 
-def make_commanders(specs: dict[str, dict], deadline_s: float | None = None) -> dict:
+def make_commanders(specs: dict[str, dict], deadline_s: float | None = None, field: str = "land") -> dict:
     """A commander for each side from specs as ``cli.parse_leader_spec`` makes
-    them. Raises ValueError for one that cannot play."""
+    them; on a coast the scripted ones know about boats. Raises ValueError for one that cannot play."""
     made = {}
     for side in SIDES:
         spec = specs.get(side)
@@ -145,7 +149,10 @@ def make_commanders(specs: dict[str, dict], deadline_s: float | None = None) -> 
         if spec.get("strategy") not in STRATEGIES:
             raise ValueError(f"unknown scripted commander {spec.get('strategy')!r}; choose one of "
                              f"{', '.join(STRATEGIES)}")
-        from .commanders import ScriptedCommander
+        if field == "coast":
+            from .admirals import CoastCommander as ScriptedCommander
+        else:
+            from .commanders import ScriptedCommander
         made[side] = ScriptedCommander(spec["strategy"])
     return made
 
@@ -153,13 +160,15 @@ def make_commanders(specs: dict[str, dict], deadline_s: float | None = None) -> 
 def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict],
                   commanders: dict, rounds: int | None = None,
                   round_s: int | None = None, deadline_s: float | None = None,
-                  max_cost_usd: float | None = None, works: bool = True, planes: bool = False) -> Path:
+                  max_cost_usd: float | None = None, works: bool = True, planes: bool = False,
+                  field: str = "land") -> Path:
     """Draw the battlefield, let both commanders build, and write everything but
     the rounds. Returns the run's directory. ``round_s`` sets how many
     seconds pass between orders (the catalog's ``end.round_s`` if None); the
     battle's longest time stays the same, so the most rounds change with it.
     ``rounds`` makes the battle shorter than that. ``works`` puts field works on the battlefield,
-    ``planes`` offers planes and the guns against them, though not to models. Raises ValueError for an
+    ``planes`` offers planes and the guns against them, though not to models. ``field`` "coast" is a battlefield by
+    the sea, with boats on offer, though not to models either (section 15). Raises ValueError for an
     unusable run id, round length or number of rounds and FileExistsError if the run exists, before writing anything."""
     if (not isinstance(run_id, str) or not run_id or run_id in (".", "..")
             or any(char in run_id for char in '/\\:')):
@@ -170,7 +179,9 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
 
     # parts.json is the raw battle.json, with its angles in degrees as people wrote
     # them, not the loaded catalog, whose angles are in radians.
-    raw_catalog = parts.battle_json(planes)
+    if field not in FIELDS:
+        raise ValueError(f"no battlefield {field!r}; choose one of {', '.join(FIELDS)}")
+    raw_catalog = parts.battle_json(planes, field == "coast")
     end = raw_catalog["end"]
     if round_s is not None:
         low, high = ROUND_S
@@ -183,7 +194,7 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
             raise ValueError(f"a battle has 1 to {end['rounds']} rounds, not {rounds}")
         end["rounds"] = rounds      # the simulation ends the battle by this number
     catalog = parts.ready(copy.deepcopy(raw_catalog))
-    arena = generate_arena(seed)
+    arena = generate_coast(seed) if field == "coast" else generate_arena(seed)
     if works:
         dig(arena, catalog)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -191,7 +202,7 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
     forces, logs, cost = {}, {}, 0.0
     try:
         for side in SIDES:
-            offered = parts.without_air(catalog) if _by_model(getattr(commanders[side], "kind", None)) else catalog
+            offered = parts.without_air(parts.without_sea(catalog)) if _by_model(getattr(commanders[side], "kind", None)) else catalog
             raw, logs[side] = _ask(commanders[side], "build", cost, max_cost_usd, offered, arena, side)
             forces[side] = parts.check_force(offered, arena, side, raw)
             cost += _cost(logs[side])
@@ -218,6 +229,8 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
         manifest["settings"]["works"] = True
     if planes:
         manifest["settings"]["planes"] = True
+    if field != "land":
+        manifest["settings"]["field"] = field
     if any(_by_model(specs[side].get("kind")) for side in SIDES):
         from .ai import default_deadline
         manifest["settings"].update(deadline_s=default_deadline(specs) if deadline_s is None else deadline_s,
@@ -282,7 +295,9 @@ def _play_round(world: World, commanders: dict, last: dict | None, cost: float,
         data["men"] = result.men
     if result.planes is not None:
         data["planes"] = result.planes
-    for key in ("frames", "men", "planes"):
+    if result.boats is not None:
+        data["boats"] = result.boats
+    for key in ("frames", "men", "planes", "boats"):
         if key in data and not all(all(map(isfinite, pose)) for pose in data[key]["poses"]):
             raise ValueError(f"the {key} of round {number} hold a number that is not finite")
     return data
@@ -336,9 +351,10 @@ def play_battle(run_dir: Path, commanders: dict,
 def run_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict],
                on_round: Callable[[dict], None] | None = None, rounds: int | None = None,
                round_s: int | None = None, deadline_s: float | None = None,
-               max_cost_usd: float | None = None, works: bool = True, planes: bool = False) -> dict:
+               max_cost_usd: float | None = None, works: bool = True, planes: bool = False,
+               field: str = "land") -> dict:
     """Play a whole battle and return its manifest."""
-    commanders = make_commanders(specs, deadline_s)
+    commanders = make_commanders(specs, deadline_s, field)
     run_dir = create_battle(runs_root, run_id, seed, specs, commanders, rounds, round_s, deadline_s,
-                            max_cost_usd, works, planes)
+                            max_cost_usd, works, planes, field)
     return play_battle(run_dir, commanders, on_round)
