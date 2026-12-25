@@ -1,7 +1,7 @@
 # Battle mode: guns without a turret
 
 A plan for the first faction's tank destroyer and assault gun, written 2026-12-23. The coordinator's pick while the owner works on the second faction.
-**Both are in the game since 2026-12-24: rules and parts fitted to the final drawings, and measured (section 6). The destroyer has a loader since the owner's decision of 2026-12-24. No scripted commander uses them yet; AI commanders are told how they aim (section 7) and shown one of each when they design (section 8), and told of a force that fits when theirs did not (section 9). Battles show them as drawn.** The drawings are `destroyer.js` and `assault.js`; what they are is in [battle-factions.md](battle-factions.md).
+**Both are in the game since 2026-12-24: rules and parts fitted to the final drawings, and measured (section 6). The destroyer has a loader since the owner's decision of 2026-12-24. `ambusher` brings two destroyers (battle-commanders-plan.md, section 7); no scripted commander brings an assault gun. AI commanders are told how they aim (section 7) and shown one of each when they design (section 8), and told of a force that fits when theirs did not (section 9). Battles show them as drawn.** The drawings are `destroyer.js` and `assault.js`; what they are is in [battle-factions.md](battle-factions.md).
 
 ## 1. What a trial showed
 
@@ -71,7 +71,7 @@ The handover of `destroyer.js` and `assault.js`: their shapes stay as they are f
   together ([battle-contracts.md](battle-contracts.md) 3.2). The destroyer has four men: the driver in the hull, and gunner, commander and loader in the casemate. The drawings show no machine gun on either, so they have none and fight squads with HE alone.
 - **Aiming** (7.4), and the two exceptions for a casemate that is hit (6.2).
 - **Old battles:** all 108 of `fixed.py` are byte-identical, after the engine and again after the review's fixes.
-- **`tools/battle/casemates.py`** plays the measurements below. The orders for destroyers live there, because `ambusher` stays as it was.
+- **`tools/battle/casemates.py`** plays the measurements below. The orders for destroyers live there, because `ambusher` stayed as it was then; since it brings destroyers itself, those arms are only in commit e699009.
 
 ### The tank destroyer: with a loader it does its job, without one it is level with the guns at best
 
@@ -101,7 +101,7 @@ The coordinator then played 15 fresh battlefields (seeds 20101 to 20115), 120 ba
 | Two destroyers with a loader | 42% +- 9 | +10 +- 11 | +0.23 +- 0.20 |
 
 So with a loader they put out at least as much as the guns on both sets of battlefields, and more on the fresh ones. Whether `ambusher` also wins more is not settled: -3 +- 8 and +10 +- 11.
-Two rounds of tuning were used, and `ambusher` stays as it was for now.
+Two rounds of tuning were used, and `ambusher` stayed as it was for now. Later that day it got destroyers after all, with thicker tanks and better behaviour: battle-commanders-plan.md, section 7.
 
 ### The assault gun: with a thick front at least as good as a medium tank at its job
 

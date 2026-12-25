@@ -8,21 +8,20 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 - **Battle mode:** infantry is done, for scripted commanders and for AI commanders ([battle-infantry-ai-plan.md](battle-infantry-ai-plan.md)).
   A rule of at least two tanks before any squad was looked at and not built (section 8 there).
 - **The second faction** is on hold while the owner works on it. The plan to make it playable is ready ([battle-factions-plan.md](battle-factions-plan.md)). No code yet.
-- **Guns without a turret**, the first faction's tank destroyer and assault gun, are in the game, rules and looks ([battle-spg-plan.md](battle-spg-plan.md)). AI commanders are told how they aim and see an example of each when they build; the local models still seldom buy one (on the field in 6 of 80 builds, before the examples in 3; not a settled difference). When every vehicle or squad of a design is dropped over the points or the eight units, the game names a force that would fit: 25 of 26 such builds then had the whole force on the field, against 1 of 27 without it. Whether it makes them win more is not known. No scripted commander uses them yet.
-  The assault gun is level with a medium tank or a little better against guns and squads, and weak against tanks. With destroyers `ambusher` wins about as often as with its fixed guns.
+- **Guns without a turret**, the first faction's tank destroyer and assault gun, are in the game, rules and looks ([battle-spg-plan.md](battle-spg-plan.md)). AI commanders are told how they aim and see an example of each when they build; the local models still seldom buy one (on the field in 6 of 80 builds, before the examples in 3; not a settled difference). When every vehicle or squad of a design is dropped over the points or the eight units, the game names a force that would fit: 25 of 26 such builds then had the whole force on the field, against 1 of 27 without it. Whether it makes them win more is not known. `ambusher` brings two tank destroyers that lie in wait, fire and move on ([battle-commanders-plan.md](battle-commanders-plan.md), section 7). No scripted commander brings an assault gun: tried with `hunter` and `combined`, it put out a third of what a tank does, or less.
+  The assault gun is level with a medium tank or a little better against guns and squads, and weak against tanks.
 
 ## Waiting on a branch, or being built
 
 The coordinator picks the next steps for now, and may merge changes to how battles play once the whole suite and the fixed battles pass (the owner, 2026-12-24). Each is a merge of its own, so that any one can be undone.
 
-- **Scripted commanders with guns without a turret** (a branch of its own), being built: `ambusher` with destroyers, and an assault gun for `hunter` or whoever suits it better. Chosen because nobody brings these vehicles to a battle yet and these two commanders are the weakest.
+- Nothing at the moment.
 
 ## Next
 
-1. The two pieces of work above.
-2. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Rules of the field works and the drawings of all three come first.
-3. **A second faction**, on hold, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
-4. Later: larger battles. Not planned yet.
+1. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Rules of the field works and the drawings of all three come first.
+2. **A second faction**, on hold, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
+3. Later: larger battles. Not planned yet.
 
 ## Choices the coordinator made
 
@@ -31,6 +30,7 @@ Any of them can be changed by the owner.
 - **Field works belong to the map**; nobody buys them, and both sides may use them.
 - **Planes are fixed types, like squads**, not built from parts, and take one of the eight places.
 - **Water only on a battlefield that is asked for** (`--field coast`), with boats of up to about 25 m that carry the tank turrets we have. Big ships at sea stay in the war game, whose navy is finished.
+- **The fixed battles were recorded anew on 2026-12-24** for the new force and behaviour of `ambusher` and the thicker tanks of `hunter`: 52 of the 108, each brought or led by one of these two. The other 56 are unchanged.
 - **The 108 fixed battles are played without the new things**; battles with them are added beside these.
 
 ## What works
@@ -50,9 +50,10 @@ Any of them can be changed by the owner.
 
 **Battle mode**
 
-- `combined` still wins most: 68% +- 8 against the other four, which now have squads too (it was 92%; the aim is at most 65%). `ambusher` and `hunter` are the weakest, with 38% and 40% +- 9.
+- `hunter` is the weakest scripted commander, 38% +- 9 against the other four; `steady` wins 45%, `raider` 48%, `combined` 58% (it was 69%), `ambusher` 61% (it was 41%).
+- Destroyers of `ambusher` sometimes go back to the place they just left, and go forward like tanks when no tank is left that drives and shoots.
+- 5.3% +- 2.5 of the battles between scripted commanders end by time (the aim is 5%).
 - The squads of `steady` stop fewer machines than was asked for in one of two tests (0.38 a battle, the aim is 0.5).
-- The tanks of `ambusher` leave the hill to chase squads near its guns.
 - A squad caught in the open within 200 m of a turret machine gun is lost in about half a minute.
 - Attacking a standing tank without cover near it costs far more rocket squads than tanks.
 - Crews are still a little too timid towards rockets.

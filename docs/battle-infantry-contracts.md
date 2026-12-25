@@ -144,8 +144,9 @@ The six of section 7.1, for squads as follows. `speed: careful` is a walk.
   rockets lie in ambush on both sides of the hill and go only for machines that stand near by, and the
   tanks wait close behind the hill until the guns are busy or somebody is on it, or 90 s. What the squads of the other four are for is in
   [battle-commanders-plan.md](battle-commanders-plan.md). All four send tanks at squads on the hill or
-  near their guns, at most half of them while they know of machines, and one to search when an unseen squad
-  stops their clock.
+  near fixed guns of theirs, at most half of them while they know of machines, and one to search when an unseen squad
+  stops their clock. The tanks of `ambusher` go for no squad away from the hill while the enemy's clock runs. Its two tank
+  destroyers hold where they see the hill and, once they have fired and have no enemy machine before the gun, move to another such place.
 
 ### 12.7 The hill, and the end
 

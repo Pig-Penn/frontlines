@@ -288,7 +288,7 @@ def test_a_real_battle(tmp_path):
 
 
 @pytest.mark.parametrize("commander, styles, fingerprint", [
-    (Machines, ("hunter", "steady"), "e0b1fb16df334aea85f2eb05ddd5b4bff9080bc40da94cb81ba47997a2702ea6"),
+    (Machines, ("hunter", "steady"), "cdf20160ab5ed2dff52bd74b992d2e7845a240a2362b93b682b36eaff000a671"),
     (ScriptedCommander, ("combined", "steady"), "1c5515ae89e0a743cf48d833d1f53ab0023f7b34e6c8c1fae6339b6b5d3c1c46"),    # squads of all kinds
 ])
 def test_the_same_on_every_machine(tmp_path, commander, styles, fingerprint):

@@ -168,7 +168,7 @@ def test_squads_are_drawn_and_told_from_the_files(tmp_path):
     shutil.copytree(VIEWER, tmp_path / "viewer")
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     fight(tmp_path / "runs", "fight", 23, {"a": {"kind": "scripted", "strategy": "raider"}, "b": {"kind": "scripted", "strategy": "ambusher"}},
-                      round_s=30)           # lasts 243 s: the check needs the made-up squads' whole story
+                      round_s=30)           # lasts 307 s: the check needs the made-up squads' whole story
     done = subprocess.run([NODE, str(ROOT / "tests" / "battle_squad_check.mjs"), str(tmp_path / "viewer"),
                            str(tmp_path / "runs" / "fight")],
                           capture_output=True, text=True, encoding="utf-8", timeout=120)

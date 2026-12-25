@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from battle_machines import Machines
+from battle_machines import Guns, Machines
 from frontlines import cli
 from frontlines.battle import ai, briefing, orders, runner, sim
 from frontlines.battle.arena import generate_arena
@@ -69,7 +69,7 @@ def commander(*answers, kind="ollama", side="a", cost=0.0):
 def battle():
     """A scripted battle, with the world and the file of each round as the runner
     has them: ``[(world, last), ...]``."""
-    made = {"a": Machines("ambusher"), "b": Machines("steady")}
+    made = {"a": Guns(alone=True), "b": Machines("steady")}
     forces = {s: check_force(CATALOG, ARENA, s, made[s].build(CATALOG, ARENA, s)) for s in SIDES}
     world = sim.new_world(CATALOG, ARENA, forces, 3)
     seen, last = [(copy.deepcopy(world), None)], None
@@ -380,8 +380,8 @@ RIFLES, ROCKETS = ({"name": name, "hull": "squad", "weapon": name.lower()} for n
 
 
 def played(catalog, a, b, rounds, seed=3):
-    """Two scripted commanders, only ``combined`` with infantry: the world and the last round's file before every round."""
-    arena, made = generate_arena(seed), {s: (ScriptedCommander if name == "combined" else Machines)(name) for s, name in zip(SIDES, (a, b))}
+    """Two scripted commanders, only ``combined`` with infantry; ``guns`` is ``ambusher`` with fixed guns: the world and the last round's file before every round."""
+    arena, made = generate_arena(seed), {s: Guns(alone=True) if name == "guns" else (ScriptedCommander if name == "combined" else Machines)(name) for s, name in zip(SIDES, (a, b))}
     forces = {s: check_force(catalog, arena, s, made[s].build(catalog, arena, s)) for s in SIDES}
     world, last = sim.new_world(catalog, arena, forces, seed), None
     while world.outcome is None and world.round < rounds:
@@ -414,7 +414,7 @@ def test_without_infantry_every_word_is_what_it_was():
         for side in SIDES:
             tried = check_force(BARE, arena, side, {**build_of(2), "force": [{"design": "Tank"}, {"design": "no"}]})
             words += [briefing.build_text(BARE, arena, side), briefing.build_text(BARE, arena, side, tried, "said")]
-    for world, last in played(BARE, "ambusher", "raider", 4):
+    for world, last in played(BARE, "guns", "raider", 4):
         for side in SIDES:
             view = sim.view_of(world, side, last)
             words += [briefing.orders_text(view), json.dumps(ask(view))]
@@ -655,7 +655,7 @@ def test_what_a_squad_can_still_do_is_told():
 
 
 def test_squads_that_do_nothing_are_named_and_guns_are_pointed_to():
-    *_, (world, last) = played(CATALOG, "combined", "ambusher", 5)
+    *_, (world, last) = played(CATALOG, "combined", "guns", 5)
     view = sim.view_of(world, "a", last)
     squads, hill = [s for s in view.squads if s.status == FIGHTING], ARENA_3.hill
     rifles = [s for s in squads if view.squad_specs[s.spec[2:]].weapon == "rifles"]
@@ -729,7 +729,7 @@ def test_the_news_of_squads():
 
 
 def test_squads_are_only_offered_targets_they_can_hurt():
-    *_, (world, last) = played(CATALOG, "combined", "ambusher", 5)
+    *_, (world, last) = played(CATALOG, "combined", "guns", 5)
     view = sim.view_of(world, "a", last)
     hulls = {uid: e["hull"] for uid, e in view.known.items() if e["status"] == FIGHTING}
     assert "mount" in hulls.values() and {"medium"} & set(hulls.values())

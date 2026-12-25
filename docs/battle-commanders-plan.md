@@ -11,6 +11,8 @@ in a commit of its own: commit `1284923` has both. Of the last test, 80 battles 
 
 ## 2. What each brings, and why
 
+As of 2026-12-23. Since 2026-12-24 `ambusher` has two tank destroyers and a third rifle squad for its three guns (994 points), and its tanks and those of `hunter` (960) have thicker fronts: section 7.
+
 | Commander | Before | Now | What the squads are for |
 |---|---|---|---|
 | `hunter` | 3 Hunters, 2 Hounds (962) | 3 Hunters, 1 Hound, 2 rifle squads (954) | **Beaters.** They go through the places beside the hill where rockets would lie, while the tanks form up on its low side for 90 s. |
@@ -169,4 +171,111 @@ AT rifles hold their fire at a tank's side from 160 m.
 
 **For whoever goes on:** AI commanders that play these four now meet squads, so the numbers of stage 3 ([battle-infantry-ai-plan.md](battle-infantry-ai-plan.md)) are not to be compared with new ones.
 
-`tools/battle/play.py --no-infantry` now plays against those machines alone, 824 to 871 of 1000 points: a weaker enemy than with infantry on offer.
+`tools/battle/play.py --no-infantry` now plays against those machines alone, 764 to 871 of 1000 points: a weaker enemy than with infantry on offer.
+
+## 7. Guns without a turret for the scripted commanders (2026-12-24)
+
+### Fixed before anything was played
+
+- **Seeds:** tuning on 53001 to 53015, every version on the same ones: the changed commander against the other four as they are today, both sides, 120 battles a version. The final test on 54001 to 54015, once:
+  every pair of the five from both sides, 300 battles before and 300 after, so 120 for each commander.
+- **At most two rounds of tuning**, one change at a time.
+- **A changed commander passes** if all of this holds in the final test:
+  1. it wins no less than today by more than the margin of the difference, battle by battle;
+  2. its new vehicles put out at least as much for each point they cost as what they replace, less the margin: destroyers against the fixed guns, an assault gun against the tank whose place it takes;
+  3. `combined` does not win more than today by more than the margin.
+- Hoped for, not asked: more wins for `ambusher` or `hunter`, fewer for `combined`.
+- **If a version of `hunter` with an assault gun fails 1 or 2 in tuning**, the gun is tried in `combined`, where the men already go for guns ahead of the tanks. If it fails there too, no commander gets one.
+
+| Version | What changes |
+|---|---|
+| `ambusher` 1 | Two destroyers with a loader and a third rifle squad for the three guns, with the orders of the trial: lie in wait, move on after firing |
+| `ambusher` 2 | And the rifles guard the destroyers' places, as they guarded the guns |
+| `ambusher` 3 | One fixed gun and two destroyers, two rifle squads and no rockets (only 4 designs are allowed) |
+| `ambusher` 4 | The best of these, and its tanks go only for squads on the hill, or near themselves while the enemy does not hold it: the men look after the guns |
+| `hunter` 1 | An assault gun with a thick front for one of the three tanks; it goes behind the rifles for squads and guns |
+| `hunter` 2 | The same, and two more rifle squads instead of the light tank |
+
+Round 2, written down after round 1 was seen and before these were played, on the same battlefields:
+
+| Version | What changes |
+|---|---|
+| `ambusher` 4 | As above, on top of version 2 |
+| `ambusher` 5 | Version 2, and a destroyer stays while its gun is on an enemy that it can hit; it moves once that is over |
+| `ambusher` 6 | Version 2 with three destroyers, two rifle squads and no rockets (1000 points) |
+| `combined` 1 | An assault gun for one of the three tanks, behind the rifles |
+| `hunter` 3 | No assault gun: three tanks as today, and two more rifle squads instead of the light tank |
+| `hunter` 4 | No assault gun: as today, with a little more armour on the tanks' fronts (102 and 115 mm instead of 95 and 105) |
+
+The last two of round 2, written down after the others were seen: `ambusher` 7 is versions 4 and 5 together (each alone changed nothing that can be measured), and `ambusher` 8 is that with the fronts of its two tanks as thick as those of `hunter` 4.
+
+### What the tuning showed (53001 to 53015, 120 battles a version)
+
+"Put out" is points of enemy machines and squads for each point that the new vehicles, or what they replace, cost.
+
+| Version | Won | Against today | Put out |
+|---|---|---|---|
+| `ambusher` today, three guns | 47% +- 9 | | 0.84 +- 0.14 |
+| 1: two destroyers | 39% +- 9 | -8 +- 10 | 0.77 +- 0.15 |
+| 2: and the rifles guard them | 40% +- 9 | -7 +- 9 | 0.81 +- 0.14 |
+| 3: one gun, two destroyers, no rockets | 24% +- 8 | **-23 +- 12** | 0.68 +- 0.15 |
+| 4: 2, and the tanks stay with the hill | 41% +- 9 | -6 +- 9 | 0.82 +- 0.14 |
+| 5: 2, and they stay while they have a target | 40% +- 9 | -6 +- 10 | 0.89 +- 0.16 |
+| 6: three destroyers, no rockets | 28% +- 8 | **-19 +- 11** | 0.74 +- 0.12 |
+| 7: 4 and 5 | 40% +- 9 | -6 +- 10 | 0.89 +- 0.16 |
+| **8: 7, with thicker fronts on the two tanks** | **64% +- 9** | **+18 +- 11** | 1.02 +- 0.17 |
+| `hunter` today | 36% +- 9 | | 0.56 +- 0.07 |
+| 1: an assault gun for one tank | 29% +- 8 | -8 +- 10 | **0.19 +- 0.08** |
+| 2: and two rifle squads for the light tank | 36% +- 9 | 0 +- 11 | **0.17 +- 0.07** |
+| 3: no assault gun, two rifle squads for the light tank | 49% +- 9 | +13 +- 13 | |
+| **4: no assault gun, thicker fronts** | **52% +- 9** | **+16 +- 11** | |
+| `combined` today | 73% +- 8 | | 0.70 +- 0.08 |
+| 1: an assault gun for one tank | 48% +- 9 | **-26 +- 11** | **0.16 +- 0.08** |
+
+- **No commander gets an assault gun.** It put out a quarter to a third of what the tanks beside it did, was lost in 8 battles of 10 and fired twice a battle. In a real force the enemy's tanks find it before it has done its job; the
+  test in which it was good had an enemy without tanks. `combined` with one would win about half of its battles, which was the aim, but only because one of its three tanks is then nearly useless. That is not a reason to bring one.
+- **The destroyers by themselves are level with the guns**, as in the trial. What makes `ambusher` win more is the armour of its two tanks: 17 mm of hull and 25 mm of turret in front, for 5 points each. With the three guns
+  there were no points left for that. A rocket squad is worth more than a third destroyer or a gun beside two.
+- **The rifles guard, the tanks fight.** That the tanks chased squads near the guns ended with the guns: they go for men within 220 m of a *fixed* gun, and there is none. They still go for men within 250 m of themselves when no
+  machine is known, but no longer away from the hill while the enemy's clock runs. Neither changed how often it wins.
+- All versions are in commit `3a35b9e`: `ScriptedCommander(name, tries)`.
+
+### The review, before the final test
+
+- **Fixed:** the rifles left a destroyer that could not drive or shoot alone, and with no tank left gave up those that still could; in rounds of 60 s one that fired early in the round did not move; a destroyer under any other commander got
+  no orders; the set force of `play.py --casemates` had become 4 points dearer with `hunter`'s tank.
+- **Left:** of 47 moves in 40 battles 9 went back to where the destroyer had just come from, and with orders every 5 s it sometimes moves twice for one shot. With no tank left that drives and shoots the destroyers go forward like
+  tanks, thin as they are, also when a tank with a broken track still fights. With a clear shot at men, but at no machine, one still moves on.
+
+### The final test (54001 to 54015, played once): passed
+
+| Wins against all others, 120 battles each | Before | After | Battle by battle |
+|---|---|---|---|
+| `hunter` | 38% +- 9 | 38% +- 9 | 0 +- 11 |
+| `ambusher` | 41% +- 9 | **61% +- 9** | **+20 +- 11** |
+| `steady` | 55% +- 9 | 45% +- 9 | -10 +- 8 |
+| `raider` | 48% +- 9 | 48% +- 9 | 0 +- 7 |
+| `combined` | 69% +- 8 | **58% +- 9** | **-10 +- 8** |
+| Ended by time | 3.3% +- 2.0 | 5.3% +- 2.5 | |
+| Median battle | 232 s | 257 s | |
+
+| | Before | After | Difference |
+|---|---|---|---|
+| Put out for a point: three guns, then two destroyers | 0.64 +- 0.12 | 1.09 +- 0.17 | +0.44 +- 0.19 |
+| Of these lost a battle | 0.59 of 3 | 0.78 of 2 | |
+| Put out for a point by the tanks of `ambusher` | 0.48 +- 0.09 | 0.66 +- 0.09 | +0.18 +- 0.12 |
+| Put out for a point by the tanks of `hunter` | 0.56 +- 0.07 | 0.60 +- 0.08 | +0.04 +- 0.09 |
+
+1. Neither changed commander wins less than before by more than the margin. 2. The destroyers put out more than the guns. 3. `combined` wins less, not more.
+
+- **The best commander now wins 61% +- 9**, inside the aim of 65% that `combined` always missed. The worst is `hunter`.
+- **`hunter` gained nothing in the end.** Against the three that did not change it wins 9 +- 11 points more, not settled, and against the stronger `ambusher` 25 less. The +16 +- 11 of the tuning was partly luck.
+- **`steady` lost 10 points**, most of it to `hunter` (83 to 57%).
+- **Battles are a little longer**, 257 s in the middle, above the 240 s of section 3, and slightly more end by time: 5.3% +- 2.5 against a limit of 5%, inside the margin. Not looked into.
+- `ambusher` against `ambusher` is not in any table.
+
+`fixed.py` was recorded anew: 52 of 108 battles changed. In 48 `ambusher` or `hunter` plays with its squads; in the other 4 `ambusher` leads a random force, and only a sentence of its plan differs. The other 56, without
+these two, or where `hunter` leads a random force, are byte-identical.
+
+For whoever goes on: AI commanders that play `ambusher` or `hunter` now meet other enemies, so earlier numbers against those two are not to be compared with new ones. The build text's sentence on the destroyers
+("won 4 in 10 with either") is about the older force and still true of it.

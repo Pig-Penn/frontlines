@@ -6,7 +6,7 @@ import random
 
 import pytest
 
-from battle_machines import Machines
+from battle_machines import Guns, Machines
 from frontlines.battle import orders, sim
 from frontlines.battle.arena import generate_arena
 from frontlines.battle.commanders import STYLES, ScriptedCommander
@@ -19,8 +19,8 @@ ARENA = generate_arena(3)
 
 @pytest.fixture
 def world():
-    """a: four guns and three tanks; b: tanks, of which a knows b1 and a wreck b2."""
-    build = {"a": Machines("ambusher"), "b": Machines("steady")}
+    """a: three guns and two tanks; b: tanks, of which a knows b1 and a wreck b2."""
+    build = {"a": Guns(alone=True), "b": Machines("steady")}
     world = sim.new_world(CATALOG, ARENA, {
         side: check_force(CATALOG, ARENA, side, build[side].build(CATALOG, ARENA, side)) for side in SIDES}, 3)
     for uid, status in (("b1", "fighting"), ("b2", ABANDONED)):
