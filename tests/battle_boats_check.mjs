@@ -80,7 +80,7 @@ for (const run of runs) {
     const land = { ground, suspension: replay.parts.suspension }, m = u.boat ? new BoatShown(u, '#3a6ea5', replay) : SKY_GUNS[u.spec.hull_id] ? new SkyGun3D(u, '#3a6ea5', land) : new Machine3D(u, '#3a6ea5', land);
     scene.add(m.root); return [u.id, m];
   }));
-  const effects = new Effects(scene, replay, ground, machines), fleet = new Fleet(scene, replay, arena, machines), camera = new THREE.PerspectiveCamera(); effects.level = arena.sea.level;
+  const effects = new Effects(scene, replay, ground, machines), fleet = new Fleet(scene, replay, arena, ground, machines), camera = new THREE.PerspectiveCamera(); effects.level = arena.sea.level;
   effects.sync(); fleet.sync(); camera.position.set(500, 300, 100); camera.updateMatrixWorld();
   assert.equal(fleet.sea.boats.length, boats.length);
   const picture = (t, view) => {

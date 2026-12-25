@@ -109,6 +109,7 @@ export class Field {
     const { arena, ground } = this, size = arena.size, n = 1024, k = size / n, seed = arena.seed % 100000;
     const turn = noise(seed, 1) * Math.PI, c = Math.cos(turn), s = Math.sin(turn);
     const kinds = [[158, 141, 84], [112, 90, 62], [134, 136, 74], [96, 112, 56]], hill = arena.hill;
+    const coast = arena.sea ? this._coast(arena.sea.level) : null;
     return pixels(n, (px, py) => {
       const x = (px + 0.5) * k, y = (py + 0.5) * k;
       const wide = smooth(x / 90, y / 90, seed), mid = smooth(x / 22, y / 22, seed + 1), fine = smooth(x / 5, y / 5, seed + 2);
@@ -129,9 +130,24 @@ export class Field {
       const steep = 1 - ground.normal(x, y, 4)[2];
       const bare = Math.min(0.7, Math.max(0, steep * 14 - 0.35 + (fine - 0.5) * 0.4));
       r += (138 - r) * bare; g += (122 - g) * bare; b += (88 - b) * bare;
+      if (coast) {                    // a beach: pale dry sand, dark where the waves reach, and a bed that turns green
+        const up_ = ground.height(x, y) - arena.sea.level, off = Math.max((up_ - 0.9 - (mid - 0.35) * 1.6 - fine * 0.4) / 0.5, (coast(x, y) - 34 - (mid - 0.5) * 44 - fine * 8) / 7), a = 1 - Math.min(1, Math.max(0, off));
+        const wet = Math.min(1, Math.max(0, (0.42 + (mid - 0.5) * 0.25 - up_) / 0.22)), deep = Math.min(1, Math.max(0, -up_ / 2.5)), sand = [178 - 56 * wet - 40 * deep, 159 - 53 * wet - 8 * deep, 117 - 39 * wet + 4 * deep];
+        r += (sand[0] - r) * a; g += (sand[1] - g) * a; b += (sand[2] - b) * a;
+      }
       const v = 0.92 + fine * 0.16;
       return [r * v, g * v, b * v];
     });
+  }
+
+  /** How far any place is from the sea, in metres, near enough for a beach. */
+  _coast(level) {
+    const { cell, n, h } = this.ground, far = Float32Array.from(h, (v) => (v < level ? 0 : 1e6)), near = (o, p, d) => { if (far[p] + d < far[o]) far[o] = far[p] + d; };
+    for (const s of [1, -1]) for (let k = 0; k < n * n; k++) {
+      const o = s > 0 ? k : n * n - 1 - k, i = o % n, j = (o - i) / n, back = s > 0 ? j > 0 : j < n - 1, left = s > 0 ? i > 0 : i < n - 1, right = s > 0 ? i < n - 1 : i > 0;
+      if (left) near(o, o - s, cell); if (back) { near(o, o - s * n, cell); if (left) near(o, o - s * (n + 1), cell * 1.414); if (right) near(o, o - s * (n - 1), cell * 1.414); }
+    }
+    return (x, y) => { const u = Math.min(n - 1.001, x / cell), v = Math.min(n - 1.001, y / cell), i = Math.floor(u), j = Math.floor(v), o = j * n + i, a = u - i, b = v - j; return (far[o] * (1 - a) + far[o + 1] * a) * (1 - b) + (far[o + n] * (1 - a) + far[o + n + 1] * a) * b; };
   }
 
   // ---- woods ------------------------------------------------------------------
@@ -223,6 +239,9 @@ export class Field {
   _rut(replay, u) {
     const f = u.frames, w = u.spec.tracks.width * 0.46, out = u.gauge / 2, pos = [], index = [], upTo = new Uint32Array(u.count);
     let px = 0, py = 0, rows = 0;
+    // Nothing is pressed into the air over a trench, and what is on the bed of the sea would show on top of the water.
+    const { ground } = this, wet = this.arena?.sea, sea = wet ? wet.level + 0.03 : -Infinity;
+    const dug = ground.trenches?.length || wet ? (x, y) => ground.height(x, y) < sea || (!!ground.trenches?.length && ground.floor(x, y) < ground.height(x, y) - 0.05) : null;
     const segs = [];            // the time of each stretch: twelve indices
     const row = (o) => {
       const qz = f[o + 6], qw = f[o + 3], qx = f[o + 4], qy = f[o + 5], h = Math.atan2(2 * (qx * qy + qw * qz), 1 - 2 * (qy * qy + qz * qz));
@@ -236,7 +255,10 @@ export class Field {
       else if (Math.hypot(f[o] - px, f[o + 1] - py) > 1.2) {
         const a = (rows - 1) * 4, b = a + 4;
         row(o);
-        index.push(a, a + 1, b, a + 1, b + 1, b, a + 2, a + 3, b + 2, a + 3, b + 3, b + 2);
+        for (const s of [0, 2]) {
+          const p = a + s, q = b + s, over = dug && [p, p + 1, q, q + 1].flatMap((k, i, all) => all.slice(i).map((m) => [(pos[k * 3] + pos[m * 3]) / 2, (pos[k * 3 + 1] + pos[m * 3 + 1]) / 2])).some(([x, y]) => dug(x, y));
+          if (over) index.push(p, p, p, p, p, p); else index.push(p, p + 1, q, p + 1, q + 1, q);
+        }
         segs.push(replay.times[n]);
       }
       upTo[n] = index.length;
@@ -300,7 +322,7 @@ export class Field {
 
   // ---- lines on the ground -------------------------------------------------------
   _lines() {
-    const over = (x, y, up = 0.35) => [x, y, this.ground.height(x, y) + up], { hill, zones, size } = this.arena;
+    const water = this.arena.sea ? this.arena.sea.level : -Infinity, over = (x, y, up = 0.35) => [x, y, Math.max(water, this.ground.height(x, y)) + up], { hill, zones, size } = this.arena;
     const seen = (ribbon) => { ribbon.mesh.material.depthTest = true; this.scene.add(ribbon.mesh); return ribbon; };
     this.hillRing = seen(new Ribbon(129, '#f4eedb', 0.75));
     this.hillRing.lay((i) => { const a = i / 128 * Math.PI * 2; return over(hill.x + hill.r * Math.cos(a), hill.y + hill.r * Math.sin(a)); }, 1.4, true);

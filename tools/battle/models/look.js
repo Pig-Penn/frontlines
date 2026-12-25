@@ -218,10 +218,67 @@ async function grass(list) {
   await Promise.all([cut('grass-60m', 1, H), cut('grass-60m-cut', Math.min(1, Math.max(0.4, wide)) * 0.8, 720)]);
 }
 
+// ---- a battlefield with a coast ---------------------------------------------------------
+
+/** Boats under way, landing, turning, hit and going down, all from what they are asked to do at a time; the page's own light, land and camera. */
+async function coast(list) {
+  while (!(window.battle?.replay && window.battle.store.complete && window.battle.renderer)) await new Promise((r) => setTimeout(r, 100));
+  const { Sea } = await import('/viewer/battle/water.js'), b = window.battle, W = 1800, H = 1000, g = b.ground, size = g.size, level = b.store.arena.sea.level, T = b.camera.view.position.constructor, v = b.camera.view;
+  let bad = ''; b.renderer.debug.onShaderError = (gl, program, vs, fs) => { bad ||= `${gl.getShaderInfoLog(vs)} ${gl.getShaderInfoLog(fs)}`; };
+  b.setView('both'); b.playing = false; b.renderer.setAnimationLoop(null); b.renderer.setPixelRatio(1); b.renderer.setSize(W, H, false); b.camera.resize(W, H);
+  const shore = (x) => { let y = size / 2; while (g.height(x, y) > level) y -= 0.5; return y; }, sea = b.sea || new Sea(b.scene, b.store.arena, g), TIME = 60, put = [];
+  const line = (x, y, heading, speed) => (t) => [x + Math.cos(heading) * speed * (t - TIME), y + Math.sin(heading) * speed * (t - TIME), heading];
+  const round = (x, y, r, speed, from = 0) => (t) => { const a = from + (t - TIME) * speed / r; return [x + r * Math.cos(a), y + r * Math.sin(a), a + Math.sign(speed) * Math.PI / 2]; };
+  const beach = (x) => { const y = shore(x) - 7.5; return (t) => [x, y - Math.max(0, TIME - 6 - t) * 3.2, Math.PI / 2]; };
+  /** One boat of each kind asked for, for each thing it can be seen doing. */
+  const add = ({ kind, version }, at, more = {}) => { const o = new FLOAT.Boat3D(kind, put.length % 2 ? BLUE : RED, { id: `${put.length % 2 ? 'b' : 'a'}${put.length + 1}`, version }), boat = { at, size: o.size, model: o, sunk: null, seed: put.length, ...more }; put.push(boat); b.scene.add(o.root); return boat; };
+  const mid = size * 0.5, off = shore(mid), spots = {};
+  list.forEach((what, i) => {
+    const { mounts, hold } = now.SIZES[what.kind], X = mid + (i - (list.length - 1) / 2) * 130, S = shore(X), fast = what.kind === 'torpedo_boat';
+    spots[what.kind] = add(what, hold ? line(X, S - 60, 1.2, 3.6) : fast ? line(X, S - 95, 0.35, 15) : line(X, S - 85, 0.2, 5.5));
+    if (hold) spots.beach = add(what, beach(X + 32), { ramp: 1 }); else spots[`${what.kind} turning`] = add(what, round(X - 40, S - 170, fast ? 60 : 38, fast ? 14 : 5, 1));
+    if (mounts.length && !fast) spots.sunk = add(what, (t) => line(X + 60, S - 120, 2.6, 4)(Math.min(t, TIME - 14)), { sunk: TIME - 14, burn: 1 });
+  });
+  sea.boats = put; const run = line(mid + 60, off - 150, 2.2, 18), hit = spots.sunk || put[0], [hx, hy] = hit.at(TIME);
+  sea.torpedoes = [{ at: (t) => (t > TIME - 14 ? run(t) : null), end: null }];
+  const P = [mid - 20, off - 120]; [[37, 0.7], [75, 1.1], [105, 1.6], [75, 3.2], [105, 6]].forEach(([calibre, ago], i) => sea.splash({ t: TIME - ago, pos: [P[0] + i * 16, P[1] - i * 5], calibre, seed: i }));
+  sea.splash({ t: TIME - 1.9, pos: [P[0] + 95, P[1] - 30], what: 'bomb', seed: 9 }); for (let i = 0; i < 9; i++) sea.splash({ t: TIME - 0.1 * i, pos: [P[0] - 12 - i * 1.7, P[1] + 8 + (i % 3)], what: 'bullet', seed: 20 + i });
+  const wind = 0.4, show = (t) => {
+    for (const boat of put) {
+      const p = boat.at(t), sway = sea.sway(boat, t), down = sea.sinking(boat, t), q = [Math.cos(p[2] / 2), 0, 0, Math.sin(p[2] / 2)];
+      boat.model.update({ pos: [p[0], p[1], level + sway.up], rot: q, prop: t * 20, ramp: boat.ramp || 0, wind: wind - p[2], turrets: boat.size.mounts.map((m) => ({ turn: m.face, rise: 0.05 })) }, { list: sway.list + down.list, trim: sway.trim + down.trim, low: down.low, burn: down.done ? 1 : 0, holes: down.done ? 1 : 0, crew: !down.done, wear: 0.2 });
+    }
+    sea.update(t, v);
+  };
+  const look = (x, y, far, yaw, pitch) => {        // yaw: where the camera stands, as seen from the place it looks at
+    const z = Math.max(level, g.height(x, y)); b.camera.follow = null; b.camera.target.set(x, y, z); b.camera.want.copy(b.camera.target); b.camera.distance = b.camera.wantDistance = far; b.draw(0);
+    for (const m of b.machines.values()) m.root.visible = false; b.ring.mesh.visible = b.line.mesh.visible = false;
+    v.position.set(x + Math.cos(yaw) * Math.cos(pitch) * far, y + Math.sin(yaw) * Math.cos(pitch) * far, z + Math.sin(pitch) * far); v.up.set(0, 0, 1); v.lookAt(x, y, z + (far < 100 ? 1 : 0)); v.updateMatrixWorld();
+  };
+  const take = async (name, ...from) => { look(...from); show(TIME); b.renderer.render(b.scene, v); if (bad) throw new Error(`a shader of the sea: ${bad}`); await save(`coast-${name}`, b.renderer.domElement); };
+  const near = async (key, name, far, yaw, pitch, dx = 0) => { const boat = spots[key]; if (!boat) return; const [x, y, a] = boat.at(TIME); await take(name, x + Math.cos(a) * dx, y + Math.sin(a) * dx, far, a + yaw, pitch); };
+  if (job.shots) for (const [i, [at, [yaw, pitch]]] of job.shots.entries()) await take(`at-${i + 1}`, at[0], at[1], job.far, yaw * RAD, pitch * RAD);
+  else {
+    for (const { kind } of list) { await near(kind, `${kind}-near`, 24, 0.7, 0.24, 1); await near(kind, `${kind}-60m`, 60, 2.5, 0.42, -8); await near(`${kind} turning`, `${kind}-turning`, 75, 2.2, 0.6, -12); }
+    await near('beach', 'beach-near', 24, 0.8, 0.5, 2); await near('beach', 'beach-60m', 60, -0.9, 0.45); await near('sunk', 'sunk-60m', 60, 0.9, 0.45);
+    await take('splashes', P[0] + 32, P[1] - 10, 95, -1.3, 0.2); await take('torpedo', ...run(TIME - 3).slice(0, 2), 60, -1.2, 0.5);
+    await take('sun', mid, off - 60, 260, 0.75, 0.2); await take('shore', mid - 40, off - 5, 150, -1.1, 0.3);
+    await take('field', size / 2, size * 0.47, 900, -Math.PI / 2, 0.72); await take('far', mid, off - 200, 500, 1.4, 0.16);
+  }
+  // What it costs: the same picture with and without the sea, each drawn many times and waited for.
+  const gl = b.renderer.getContext(), wait = new Uint8Array(4), timed = (draw) => { const all = []; for (let i = 0; i < 60; i++) { const s = performance.now(); draw(i); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, wait); all.push(performance.now() - s); } return all.sort((p, q) => p - q)[30]; }, says = [];
+  for (const [name, from] of [['60 m', [mid, off - 90, 60, -1.2, 0.45]], ['the sea at 260 m', [mid, off - 120, 260, 0.75, 0.3]], ['the whole field', [size / 2, size * 0.47, 900, -Math.PI / 2, 0.72]]]) {
+    look(...from); const work = timed((i) => show(TIME + i / 60)); sea.root.visible = true; const wet = timed(() => b.renderer.render(b.scene, v)); sea.root.visible = false; const dry = timed(() => b.renderer.render(b.scene, v)); sea.root.visible = true;
+    const t0 = performance.now(); for (let i = 0; i < 60; i++) sea.update(TIME + i / 60, v); says.push(`${name}: ${wet.toFixed(1)} ms with the sea, ${dry.toFixed(1)} without; working it out ${((performance.now() - t0) / 60).toFixed(2)} ms, with ${put.length} boats posed ${work.toFixed(2)}`);
+  }
+  const info = gl.getExtension('WEBGL_debug_renderer_info'); await fetch('/say', { method: 'POST', body: [`${info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : ''}, ${W} x ${H}`, ...says].join('\n') });
+}
+
 // ---------------------------------------------------------------------------------------
 
 const list = job.kinds.map(split);
 if (job.look === 'grass') await grass(list);
+else if (job.look === 'coast') await coast(list);
 else {
   const room = studio();
   if (job.look === 'beside') await beside(room, list, job.sides);

@@ -185,7 +185,7 @@ The top of the file has every option.
 - **A trench is a real hole.** The land would cover it, so once the field is built, one line opens it:
   `field.land.geometry = openGround(field.land.geometry, works.flatMap((w) => w.mouths))`. Only the land drawn changes, not the heights the game reckons with.
 - Shapes and paint are shared by all works: take a work's `root` out of the scene, but never dispose of its geometry or material.
-- Weak: a wall has 15,000 triangles, so thirty of them on screen want a plainer one for the distance; ruts drawn on the land would lie over a trench's mouth;
+- Weak: a wall has 15,000 triangles near by, a fifth of that from 45 m on;
   the barbed wire is thin at 60 m, as wire is.
 
 **Planes**, `viewer/battle/planes.js`, listed in `PLANES`: `fighter`, `attack_plane` (with `bombs` or `rockets`), `scout_plane`; in the showroom, `--only planes`.
@@ -215,5 +215,17 @@ in the showroom, `--only boats`; `look.py` puts them in a pond, or on dry land w
 - `list` leans to the right, `trim` dips the bow, `low` sinks it; `stores` is how many torpedoes are left (`torpedoMesh()` is one by itself), `ramp` 1 lowers the ramp, `wind` turns the flag.
 - `at(name)`: `bow`, `stern`, `bridge`, `engine`, `magazine`, `exhaust left`, `exhaust right`, `screw left`, `screw right`, `store 1`, `muzzle 1` and so on.
 - `hold` and `places` of the landing craft say what fits. The versions `squad` and `car` are for pictures: in a battle its passengers are drawn by themselves.
-- In a battle `viewer/battle/fleet.js` shows them after the files, with their torpedoes, tracks, holes and end, in a plain blue sea. The gunboat's arcs in `battle.json` are the ones of `size.mounts`, and a test holds the two equal.
-- Weak: there is no water, wash or bow wave with them; a hull is shut, so no water is seen in it as it sinks; the men in the landing craft are gunners without weapons.
+- In a battle `viewer/battle/fleet.js` shows them after the files, with their torpedoes, tracks, holes and end, and gives `water.js` what it needs of them. The gunboat's arcs in `battle.json` are the ones of `size.mounts`, and a test holds the two equal.
+- Weak: a hull is shut, so no water is seen in it as it sinks; the men in the landing craft are gunners without weapons.
+
+**The sea**, `viewer/battle/water.js`: `new Sea(scene, arena, ground)` where `arena.sea.level` says how high the water stands, then `sea.update(t, camera)` for every picture, after the boats.
+The head of the module has every option. `look.py OUT_DIR armoured_gunboat torpedo_boat landing_craft:squad --coast` makes a coast out of a battlefield, puts boats on it and says what it costs;
+in the showroom, `--only sea`.
+
+- `sea.boats` and `sea.torpedoes` are lists of `{ at: (time) => [x, y, heading] or null, size, model, sunk }`: bow wave, wash, tracks and wrecks are worked out from where `at` says a boat was, so time can run back.
+  `sea.splash({ t, pos, what, calibre })` is for whatever falls into the water.
+- `sea.sway(boat, t)` rocks a boat and heels it in a turn; add it to the boat's own `list`, `trim` and height. `sea.sinking(boat, t)` takes it to the bed.
+- `field.js` paints the beach if the arena has a sea: sand within some 35 m of the water and 1 to 2 m above it, wet at the edge. Without a sea the land is painted as before; a check compares it.
+- The surface is see-through where it is shallow and is drawn before everything else that is; what is drawn on the ground under water (scars, ruts) would show on top of it, so leave those out there.
+- Cost on a GTX 1070 at 1800 x 1000: 0.3 to 1.5 ms a picture, and 0.2 ms to work out seven boats.
+- Weak: boats are not mirrored in the water, waves do not break on a hull, and wakes that cross are laid over each other.

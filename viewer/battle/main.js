@@ -87,7 +87,7 @@ class Battle {
     this.works = new Works3D(this.scene, this.replay, this.ground, this.store.arena, this.field.land);
     this.effects = new Effects(this.scene, this.replay, this.ground, this.machines);
     this.effects.view = this.field.view = this.view;
-    if (this.store.arena.sea) { this.fleet = new Fleet(this.scene, this.replay, this.store.arena, this.machines); this.fleet.view = this.view; this.squadView.deck = (x, y, t) => this.fleet.deck(x, y, t); this.effects.level = this.store.arena.sea.level; }
+    if (this.store.arena.sea) { this.fleet = new Fleet(this.scene, this.replay, this.store.arena, this.ground, this.machines); this.fleet.view = this.view; this.squadView.deck = (x, y, t) => this.fleet.deck(x, y, t); this.effects.level = this.store.arena.sea.level; }
     this.ring = new Ribbon(49, '#e8c987', 0.95); this.line = new Ribbon(60, '#e8c987', 0.55);
     this.ring.mesh.visible = this.line.mesh.visible = false;
     this.scene.add(this.ring.mesh, this.line.mesh);
