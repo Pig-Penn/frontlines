@@ -47,6 +47,8 @@ armour in `SIZES` are suggestions that nobody has balanced.
 | Light infantry support gun | 2.2 m | 4 | firing, pushed by hand | 75 mm short |
 | Light mortar | - | 3 | set up, changing, carried | 60 mm |
 | Machine gun on a tripod | - | 3 | set up, changing, carried | machine gun |
+| Light anti-aircraft gun on a turning mount, a shield in two halves | 3.8 m | 3 | set up | 37 mm automatic, all round, 5 degrees down to 85 up |
+| Utility truck with that gun on a flat bed | 6.5 m | 4 | plain | the same; over the cab, 25 degrees to each side, no lower than 5 up |
 
 ### How it looks
 

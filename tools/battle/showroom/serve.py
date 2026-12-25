@@ -11,7 +11,7 @@ photographs, &only=NAME takes the sheets whose name contains NAME, &side=b
 draws them in blue. The sheets `wrecks-*` have every hull by what happened to
 it, `used-*` machines of both sides new, half used and heavily used. The sheets
 `vehicles-*` and `more-*` show vehicles and weapons that are drawn but not in the game: their list is in
-viewer/battle/vehicles.js, not in the catalog; `works-*` show field works.
+viewer/battle/vehicles.js, not in the catalog; `works-*` show field works, `planes` the planes.
 """
 
 from __future__ import annotations

@@ -89,6 +89,7 @@ export function truck(m, kit, panes) {
   for (const s of [1, -1]) {
     kit.box(0.04, 0.5, 0.46, '#24231f', at(-2.87, s * 0.78, F - 0.33));                                                         // mud flaps
     kit.box(0.05, 0.1, 0.07, DARK, at(bed.from - 0.02, s * 0.8, F - 0.1)).box(0.012, 0.07, 0.04, '#7c2a20', at(bed.from - 0.05, s * 0.8, F - 0.1));
+    if (bed.flat) continue;
     // The tail board hangs on two chains, and hooks hold it shut.
     pipe(kit, [[bed.from + 0.24, s * (W - 0.03), F + 0.4], [bed.from + 0.02, s * (W - 0.06), F + 0.22]], 0.011, DARK, 4).box(0.05, 0.05, 0.1, STEEL, at(bed.from - 0.035, s * (W - 0.05), F + 0.36));
   }
@@ -98,6 +99,16 @@ export function truck(m, kit, panes) {
   for (let i = 0; i < 7; i++) kit.handled(() => kit.box(long, 2 * W / 7 - 0.012, 0.045, i % 2 ? PLANK : '#87704a', at(mid, -W + (i + 0.5) * 2 * W / 7, F - 0.022)));
   kit.box(0.06, 2 * W - 0.1, 0.1, c(0.6), at(bed.from + 0.02, 0, F - 0.095));
   for (let x = bed.from + 0.15; x < bed.to; x += 0.58) kit.box(0.08, 2 * W, 0.1, c(0.6), at(x, 0, F - 0.095));
+  if (bed.flat) {                                                           // the boards let down, for a gun that turns on it (flak.js)
+    for (const s of [1, -1]) {
+      kit.box(long, 0.05, 0.1, c(0.85), at(mid, s * W, F - 0.02));
+      for (const z of [0.14, 0.35]) kit.box(long - 0.06, 0.03, 0.19, z > 0.2 ? c(1.08) : m.paint, at(mid, s * (W + 0.045), F - z));
+      for (let i = 0; i < 4; i++) kit.box(0.07, 0.04, 0.44, c(0.78), at(bed.from + 0.25 + i * (long - 0.5) / 3, s * (W + 0.045), F - 0.24)).box(0.1, 0.09, 0.04, STEEL, at(bed.from + 0.25 + i * (long - 0.5) / 3, s * (W + 0.02), F - 0.01));
+    }
+    kit.box(0.035, 2 * W - 0.02, 0.24, c(0.95), at(bed.to, 0, F + 0.12));
+    m._number(m.frame, 0.56, at((X0 + X1) / 2 - 0.02, Y + 0.028, 1.2), at((X0 + X1) / 2 - 0.02, -Y - 0.028, 1.2));
+    return;
+  }
   const boards = (z0) => [0.1, 0.32].map((z) => z0 + z);
   for (const s of [1, -1]) {
     kit.box(long, 0.05, 0.1, c(0.85), at(mid, s * W, F - 0.02));

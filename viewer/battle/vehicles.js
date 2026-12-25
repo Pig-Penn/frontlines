@@ -15,6 +15,7 @@ import { noise, wheelLift } from './replay.js';
 import { HULL, WHEEL, grime, numberColor, trackColor, weatheredMaterial } from './weather.js';
 import { roadWheel } from './coachwork.js';
 import { truck, utilityCar } from './trucks.js';
+import { flak, flakTruck } from './flak.js';
 import { primeMover } from './tractor.js';
 import { destroyer } from './destroyer.js';
 import { hauler } from './hauler.js';
@@ -262,6 +263,23 @@ export const SIZES = {
     seats: [{ who: 'driver', x: 2.3, y: 0.46, z: 1.29, pose: 'drive', dress: 'gunner' }, { who: 'mate', x: 2.3, y: -0.46, z: 1.29, pose: 'ride', dress: 'loader' }],
     bed: { from: -4.6, to: 1.24, wide: 2.64, floor: 1.62, high: 0.56 }, hook: [-5.02, 0.86],
   },
+  flak: {
+    name: 'Light anti-aircraft gun', versions: ['standard'], over: true, still: true,
+    length: 3.8, width: 1.8, height: 1.75, up: 0.4,
+    seats: [{ who: 'gunner', x: -0.22, y: 0.54, z: 0.2, pose: 'drive', dress: 'gunner', on: 'turret' }, { who: 'layer', x: -0.22, y: -0.555, z: 0.2, pose: 'drive', dress: 'gunner', on: 'turret' },
+      { who: 'loader', x: -0.76, y: -0.52, z: 0.2, pose: 'serve', dress: 'loader', on: 'turret', turn: 0.8 }],
+    gun: { at: [0, 0, 1.3], out: 0.14, traverse: 180, elevation: [-5, 85], calibre: 37, length: 1.76, pen: 45, reload: 0.5, shell: 37 },
+    armour: { front: 8 }, hook: [-1.9, 0.11],
+  },
+  flak_truck: {
+    name: 'Utility truck with an anti-aircraft gun', versions: ['standard'],
+    length: 6.47, width: 2.2, height: 2.37, up: 1.0,
+    wheels: { r: 0.48, w: 0.27, out: 0.87, axles: [2.07, -1.12, -2.16], steer: 1, travel: 0.09, dual: [false, true, true] },
+    seats: [{ who: 'driver', x: 0.82, y: 0.42, z: 0.92, pose: 'drive', dress: 'gunner' }, { who: 'gunner', x: -1.87, y: 0.54, z: 1.18, pose: 'drive', dress: 'gunner', on: 'turret' }, { who: 'layer', x: -1.87, y: -0.555, z: 1.18, pose: 'drive', dress: 'gunner', on: 'turret' },
+      { who: 'loader', x: -2.41, y: -0.52, z: 1.18, pose: 'serve', dress: 'loader', on: 'turret', turn: 0.8 }],
+    gun: { at: [-1.65, 0, 2.28], out: 0.14, traverse: 180, elevation: [-5, 85], calibre: 37, length: 1.76, pen: 45, reload: 0.5, shell: 37 },
+    bed: { from: -3.05, to: -0.1, wide: 2.06, floor: 1.18, flat: true }, hook: [-3.17, 0.72],
+  },
   mortar: {
     name: 'Light mortar (3 men)', versions: ['set up', 'changing', 'carried'], team: true, crew: 3,
     length: 1.5, width: 1.4, height: 0.9, gun: { calibre: 60, length: 0.68, elevation: [45, 80], traverse: 8, reload: 3 },
@@ -273,7 +291,7 @@ export const SIZES = {
 };
 /** The sizes of one version. */
 export const sizeOf = (kind, version) => ({ ...SIZES[kind], ...SIZES[kind].as?.[version] });
-const BODIES = { truck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_tank: infantryTank, infantry_gun: infantryGun, landship, cutter, sloop, frigate, barge, skiff, monitor, launch, gunboat, tug, bombard, culverin, freighter };
+const BODIES = { truck, flak, flak_truck: flakTruck, prime_mover: primeMover, light_destroyer: destroyer, utility_car: utilityCar, heavy_truck: hauler, tankette: openTankette, turret_tankette: turretTankette, assault_gun: assaultGun, infantry_tank: infantryTank, infantry_gun: infantryGun, landship, cutter, sloop, frigate, barge, skiff, monitor, launch, gunboat, tug, bombard, culverin, freighter };
 
 let glass = null;
 /** The one glass of all windscreens. */

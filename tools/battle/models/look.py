@@ -163,6 +163,8 @@ def main(argv: list[str] | None = None) -> int:
         ap.add_argument(f"--{name}", type=float, default=0, metavar="DEGREES", help=f"with --at: how the {name} stands")
     ap.add_argument("--used", action="store_true", help="with --at: dirty and worn")
     ap.add_argument("--men", action="store_true", help="of field works: with men at their places")
+    ap.add_argument("--state", type=json.loads, default={}, metavar="JSON", help='of planes and boats: what has happened to it, such as {"holes": 1, "tips": "left"}')
+    ap.add_argument("--still", action="store_true", help="of planes: the propeller stands")
     ap.add_argument("--limit", type=float, default=180, help="give up on a sheet after this many seconds")
     argv, joined = list(sys.argv[1:] if argv is None else argv), []
     for word in argv:                # -1,0,2 after --at is a place, not an option
@@ -175,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
     if out.is_relative_to(ROOT):
         ap.error("OUT_DIR must be outside the repository")
     game = of_the_game({what for what in [*args.kinds, *args.beside]})
-    known = {**kinds_of(), **kinds_of(file="fortifications.js", name="WORKS"), **{name: ["standard"] for name in game.get("machines", {})}}
+    known = {**kinds_of(), **kinds_of(file="fortifications.js", name="WORKS"), **kinds_of(file="planes.js", name="PLANES"), **{name: ["standard"] for name in game.get("machines", {})}}
     for what in [*args.kinds, *args.beside]:
         kind, _, version = what.partition(":")
         if kind not in known:
@@ -211,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
                 subprocess.run([sys.executable, "-m", "frontlines", "battle", "--seed", "42", "--a", "scripted:hunter", "--b", "scripted:steady",
                                 "--rounds", "1", "--runs-dir", str(more["runs"])], cwd=ROOT, check=True, capture_output=True)
                 next(more["runs"].iterdir()).rename(more["runs"] / "grass")
-            error = draw({**job, **game, "men": args.men}, out, args.limit, **more)
+            error = draw({**job, **game, "men": args.men, "state": args.state, "still": args.still}, out, args.limit, **more)
             if error:
                 print(f"{job['look']} failed: {error}", file=sys.stderr)
                 status = 1

@@ -187,3 +187,17 @@ The top of the file has every option.
 - Shapes and paint are shared by all works: take a work's `root` out of the scene, but never dispose of its geometry or material.
 - Weak: a wall has 15,000 triangles, so thirty of them on screen want a plainer one for the distance; ruts drawn on the land would lie over a trench's mouth;
   the barbed wire is thin at 60 m, as wire is.
+
+**Planes**, `viewer/battle/planes.js`, listed in `PLANES`: `fighter`, `attack_plane` (with `bombs` or `rockets`), `scout_plane`; in the showroom, `--only planes`.
+`new Plane3D(kind, color, { id, version })`, then `update(pose, state)`; the top of the file has every value of both.
+
+- Nose along +x, left wing +y, metres. The origin is on the body's middle line at the wing, not on the ground; `PLANES[kind].up` is its height when the plane stands
+  (the fighter lies on its belly, since its wheels are always in).
+- `prop` is the propeller's angle, `spin` above 0.5 shows it as a disc. `aileron` 1 rolls to the right, `elevator` 1 lifts the nose, `rudder` 1 turns the nose left.
+- `stores` is how many bombs or rockets are left, or a list of yes and no; `storeMesh(kind)` is one of them falling. `holes`, `tips`, `bent` and `burn` show damage.
+- `at(name)` gives a named point in the world: `engine`, `tank left`, `tank right`, `tail`, `tip left`, `tip right`. Smoke and fire start there.
+- `skin.js` holds what planes and boats share: a skin over rings, glass over a cockpit, holes, and surfaces on hinges.
+
+**The anti-aircraft gun**, `viewer/battle/flak.js`, is in `SIZES` as `flak` and `flak_truck`, so `check.py` knows it. The turret pose turns the mount with its three men,
+the gun pose raises the gun, `barrel.position.x` is its recoil. On the truck the cab is in the way below 5 degrees up, 25 degrees to each side of ahead.
+Weak: the truck has 34,000 triangles, over the aim of 25,000.
