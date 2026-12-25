@@ -861,7 +861,7 @@ def _round_line(data: dict, lost: set[str]) -> str:
     added to, so a wreck that burns out later is not lost twice."""
     from .battle.model import FIGHTING, SIDES, TICKS_PER_S
     state = data["state"]
-    left = {side: sum(1 for m in state["machines"] + state.get("squads", [])
+    left = {side: sum(1 for m in state["machines"] + state.get("squads", []) + state.get("planes", [])
                       if m["side"] == side and m["status"] == FIGHTING) for side in SIDES}
     news: dict[str, str] = {}
     for event in data["events"]:
@@ -882,7 +882,7 @@ def _round_line(data: dict, lost: set[str]) -> str:
 def _built(force: dict) -> str:
     """"3 Hunter, 1 Hedge gun", or why the side plays the default force."""
     names: dict[str, int] = {}
-    for machine in sorted(force["machines"] + force.get("squads", []), key=lambda m: int(m["id"][1:])):
+    for machine in sorted(force["machines"] + force.get("squads", []) + force.get("planes", []), key=lambda m: int(m["id"][1:])):
         name = "".join(char if char.isprintable() else "?" for char in machine["design"])
         names[name] = names.get(name, 0) + 1
     text = ", ".join(f"{count} {name}" for name, count in names.items())
@@ -944,7 +944,7 @@ def _cmd_battle(args: argparse.Namespace) -> int:
     try:
         commanders = battles.make_commanders(specs, args.deadline)
         run_dir = battles.create_battle(runs_dir, run_id, args.seed, specs, commanders, args.rounds,
-                                        args.round_seconds, args.deadline, args.max_cost, not args.no_works)
+                                        args.round_seconds, args.deadline, args.max_cost, not args.no_works, args.planes)
     except FileExistsError:
         raise CliError(f"run '{run_id}' already exists in {runs_dir}; "
                        f"choose another --run-id") from None
@@ -963,6 +963,8 @@ def _cmd_battle(args: argparse.Namespace) -> int:
         units = _count(len(built["machines"]), "machine")
         if built.get("squads"):
             units += f", {_count(len(built['squads']), 'squad')}"
+        if built.get("planes"):
+            units += f", {_count(len(built['planes']), 'plane')}"
         sides.append(f"{nation['name']} ({_spec_text(nation['leader'])}, {units})")
     _say(f"Battle {run_id}: {' vs '.join(sides)} at {read_json(run_dir / 'arena.json')['name']}, "
          f"up to {_count(manifest['settings']['max_turns'], 'round')} "
@@ -1182,6 +1184,9 @@ def build_parser() -> argparse.ArgumentParser:
                              "their last orders")
     battle.add_argument("--no-works", action="store_true",
                         help="a battlefield without trenches, bunkers, sandbags, wire and tank obstacles")
+    battle.add_argument("--planes", action="store_true",
+                        help="offer planes and anti-aircraft guns; hunter and raider bring a plane, "
+                             "ambusher and combined a gun (AI commanders are not offered them yet)")
     battle.add_argument("--run-id", metavar="NAME", help="name of the run directory")
     battle.add_argument("--runs-dir", default="runs", metavar="DIR",
                         help="where runs are kept (default runs)")

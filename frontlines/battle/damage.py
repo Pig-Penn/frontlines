@@ -315,8 +315,9 @@ def hit(world: World, impact: Impact, rng) -> list[dict]:
     if impact.what == "machine":
         m = world.machines[impact.unit]
         if not (m.turret_off and impact.box in ("turret", "barrel")):
-            m.hit_at = world.t
-            m.hit_from = scale(unit(impact.vel), -1)
+            if shell.by not in world.planes:            # from up there it comes from nowhere a crew could turn to
+                m.hit_at = world.t
+                m.hit_from = scale(unit(impact.vel), -1)
             m.hit_by = shell.by
             _strike(blow, m, impact)
             blow.settle(m)
@@ -486,7 +487,7 @@ def _inside(blow: _Blow, m: Machine, box: str, at, path, count: int, he: bool, b
 def _blast(blow: _Blow, impact: Impact) -> None:
     """An HE shell bursts: tracks and wheels near it may break, and crews in the open are hit."""
     world, catalog, rng = blow.world, blow.catalog, blow.rng
-    he = catalog["guns"][impact.shell.gun]["he"]
+    he = munition(catalog, impact.shell)["he"]
     reach, at = he["blast"], impact.pos
     for m in world.machines.values():
         spec = world.spec(m)
@@ -510,7 +511,7 @@ def _blast(blow: _Blow, impact: Impact) -> None:
                 if b is None:
                     continue
                 to = sub([b[i] * half[i] for i in range(3)], p)
-                if not spec.fixed:                      # they stand down in the hull: only the upper body is
+                if not spec.shielded:                   # they stand down in the hull: only the upper body is
                     to[2] = -p[2]                       # in the open, behind the turret's walls
                 near = 1 - norm(to) / reach
                 if near > 0 and world.works:                # sandbags before them
@@ -518,7 +519,7 @@ def _blast(blow: _Blow, impact: Impact) -> None:
                 if near <= 0:
                     continue
                 span = _span(p, to, (0.0, 0.0, 0.0), half)
-                if span and span[0] > (0 if spec.fixed else -1e-6) and he["pen"] * near <= _thickness(
+                if span and span[0] > (0 if spec.shielded else -1e-6) and he["pen"] * near <= _thickness(
                         spec, "turret", _face(span[2], to)):
                     continue                            # behind the shield
                 if rng.random() < near:
@@ -542,7 +543,7 @@ def _burst(blow: _Blow, impact: Impact) -> None:
             if b is None:                                   # the driver sits below
                 continue
             at = [b[i] * half[i] for i in range(3)]
-            if not spec.fixed:                              # only their upper bodies are in the open, as in _blast
+            if not spec.shielded:                           # only their upper bodies are in the open, as in _blast
                 at[2] = 0.0
             near = 1 - norm(sub(at, p)) / he["blast"]
             if world.works:

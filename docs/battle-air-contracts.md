@@ -52,7 +52,7 @@ A plane comes in from beyond its own edge, `first_s` after the start, and leaves
 - **strike a target**: passes at it until it is out of the fight, or was not seen for `lost_s`; then as at a place, where it was last.
 - **strike a place**: whatever enemy he sees within `about` of it, the most rewarding first; with nobody there, a field work at that very place; else he looks on.
 - **patrol**: circles. A fighter goes for enemy planes the side sees within `guard` of the place, then as the attack plane for enemies on the ground within `about`. A scout only circles, wide.
-- A pilot attacks only what he sees himself, and drops nothing closer than `mercy` metres to his own side. A scout has nothing to attack with, and `strike` is refused for it.
+- A pilot attacks only what somebody of his side sees at that moment, and drops nothing closer than `mercy` metres to his own side. A scout has nothing to attack with, and `strike` is refused for it.
 
 ## 14.6 A pass
 

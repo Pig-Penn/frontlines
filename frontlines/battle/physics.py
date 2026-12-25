@@ -895,7 +895,7 @@ def _barrel(world: World, m: Machine) -> tuple[list[float], list[float]]:
     s, c = sin_cos(m.turret)
     up, flat = sin_cos(m.gun)
     x, _, z = spec.turret_at
-    front = spec.turret["length"] / 2
+    front = spec.turret.get("out", spec.turret["length"] / 2)      # (a mount without walls: where the gun is hung up)
     root = add(m.pos, to_world(frame, (x + c * front, s * front, z)))
     return root, to_world(frame, (c * flat, s * flat, up))
 
@@ -948,6 +948,7 @@ def _gun_id(world: World, gun: dict) -> str:
 
 def _shells(world: World, field: _Field, dt: float, out: list) -> None:
     """Fly every shell for a tick and find the first thing in its way."""
+    from . import air
     g, size, kept = world.catalog["physics"]["gravity"], world.arena.size, []
     for shell in sorted(world.shells, key=lambda s: s.id):
         drag = munition(world.catalog, shell)["drag"]
@@ -963,6 +964,10 @@ def _shells(world: World, field: _Field, dt: float, out: list) -> None:
         own = (shell.by,) if shell.age < OWN_S - 1e-9 else ()
         found = first_hit(world, start, end, own, _solid_shot(world, shell), shell.age == 0) if world.works \
             else first_hit(world, start, end, own)
+        if world.planes:
+            met = air.met(world, shell, start, end, dt)
+            if met is not None and (found is None or met[0] < found[0]):
+                found = (met[0], "plane", met[1], met[2], None)
         shell.age += dt
         if found is not None:
             t, what, unit_id, box, face = found
@@ -971,7 +976,7 @@ def _shells(world: World, field: _Field, dt: float, out: list) -> None:
             out.append(Impact(shell, list(shell.pos), list(shell.vel), what, unit_id, box, face))
             continue
         shell.pos, shell.vel = end, after
-        if shell.age > LIFE_S or not (0 <= end[0] <= size and 0 <= end[1] <= size):
+        if shell.age > munition(world.catalog, shell).get("fuse_s", LIFE_S) or not (0 <= end[0] <= size and 0 <= end[1] <= size):
             out.append(Impact(shell, list(end), list(after), "gone"))
         else:
             kept.append(shell)

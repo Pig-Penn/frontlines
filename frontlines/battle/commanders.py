@@ -14,6 +14,9 @@ of its own (docs/battle-contracts.md section 8).
   in ambush on both sides of the hill, while the tanks wait out of sight behind it until
   the guns are busy or the enemy is on the hill.
 
+In a battle with planes (section 14.1) ``hunter`` brings a ground attack plane for its light tank and ``raider`` a fighter for its
+car; ``ambusher`` and ``combined`` bring an anti-aircraft gun for two squads; ``steady`` stays as it is, and has none.
+
 Where no squads are on offer they bring their machines alone, and the points for the men are not spent.
 A commander remembers nothing: its orders follow from the ``View`` alone, so a
 battle taken up from any round goes on the same.
@@ -77,6 +80,15 @@ SQUADS = {                  # what each brings, in this order; ``combined`` plac
 }
 
 
+_FLAK = {"turret": "flak_mount", "gun": "37aa", "armour": {"turret": {"front": 10}}}
+AIR = {                     # with planes: the design that is left out, and what comes for it
+    "hunter": ("Hound", {"name": "Hammer", "hull": "attack_plane", "stores": "bombs"}),
+    "raider": ("Raider", {"name": "Falcon", "hull": "fighter"}),
+    "ambusher": (ROCKETS, {"name": "Flak", "hull": "flak_gun", **_FLAK}),
+    "combined": (None, {"name": "Flak truck", "hull": "flak_truck", "engine": "e100", "tracks": "tyres", **_FLAK}),
+}
+
+
 class ScriptedCommander:
     def __init__(self, name: str):
         if name not in STYLES:
@@ -84,6 +96,7 @@ class ScriptedCommander:
         self.name = name
         self.waits = True       # whether the tanks of ``combined`` give the squads their time
         self.ambush = False     # whether they keep to the plan with rockets when there are none
+        self.air = True         # whether it brings planes or an anti-aircraft gun where there are any
 
     def build(self, catalog: dict, arena: Arena, side: str) -> dict:
         ahead, low = 1 if side == "a" else -1, _low_side(arena)
@@ -111,6 +124,8 @@ class ScriptedCommander:
                 _men_of(self.name, catalog, arena, side, x, y, guns)
         else:
             designs = [d for d in designs if d["hull"] != "squad"]
+        if self.air and "air" in catalog and self.name in AIR:
+            designs, force = _with_air(self.name, designs, force, [x - 30 * ahead, y])
         return {"designs": designs, "plan": plan,
                 "force": [{"design": name, "at": [round(at[0], 1), round(at[1], 1)]} for name, at in force]}
 
@@ -122,7 +137,18 @@ class ScriptedCommander:
             alone, staff.crest = _last_men(staff), True
             _clear_the_hill(staff)
             orders = alone or {"hunter": _hunter, "ambusher": _ambusher, "steady": _steady, "raider": _raider}[self.name](staff)
-        return {"orders": orders + staff.sweep, "plan": staff.plan}
+        return {"orders": orders + staff.sweep + _flak(staff) + _planes(staff), "plan": staff.plan}
+
+
+def _with_air(name: str, designs: list[dict], force: list[tuple], at: list[float]) -> tuple[list, list]:
+    """The force with its plane, or with its anti-aircraft gun, behind the middle, instead of what that costs."""
+    gone, new = AIR[name]
+    force, count = [entry for entry in force if entry[0] != gone], len(force)
+    for design in (RIFLES, ROCKETS) if gone is None else (RIFLES,) if name == "ambusher" else ():
+        last = max((i for i, entry in enumerate(force) if entry[0] == design), default=None)
+        if last is not None and len(force) + 1 >= count:            # two squads for one gun
+            force.pop(last)
+    return [d for d in designs if d["name"] != gone] + [new], force + [(new["name"], at)]
 
 
 def _men_of_combined(catalog: dict, arena: Arena, side: str, x: float, y: float) -> list[tuple]:
@@ -261,6 +287,8 @@ class _Staff:
         self.plan = ""
         self.crest = False      # whether ``sit`` puts tanks behind the crest of the hill; all but ``combined`` do
         fit = [m for m in view.machines if m.status == FIGHTING and can_move(m)]
+        self.flak = [m for m in fit if view.specs[m.spec[2:]].turret.get("sky")]    # they stay behind and look up
+        fit = [m for m in fit if m not in self.flak]
         self.tanks = [m for m in fit if can_shoot(m)]
         low = [m for m in self.tanks if lurks and view.specs[m.spec[2:]].hull_id == "tank_destroyer"]
         self.lurkers = low if len(low) < len(self.tanks) else []    # when no tank drives and shoots they do what those would
@@ -885,3 +913,40 @@ def _ambusher(staff: _Staff) -> list[dict]:
     """Rockets lie beside the hill, the others about the destroyers."""
     guards, orders = _stopper(staff, _with(staff, RIFLES))
     return _strikers(staff) + _lurk(staff) + orders + _guards(staff, guards) + _rockets(staff, _with(staff, ROCKETS), _guns(staff), not staff.armour)
+
+
+# -- the air (section 14) ---------------------------------------------------------------
+
+def _flak(staff: _Staff) -> list[dict]:
+    """Guns on trucks keep behind the others, where the hill hides them."""
+    return [{"units": [m.id], "action": "cover", "to": staff.at_hill(-190, 40 * i), "face": "hill"} for i, m in enumerate(staff.flak)]
+
+
+def _planes(staff: _Staff) -> list[dict]:
+    """A fighter goes for enemy planes while any are about. Else planes strike at the enemy that is worth most, but
+    not at one close to their own side, and rather not near an anti-aircraft gun. Scouts circle beyond the hill."""
+    view, orders = staff.view, []
+    planes = [p for p in view.planes if p.status == FIGHTING and (p.on or p.back is not None)]
+    if not planes:
+        return orders
+    own = [m.pos for m in view.machines if m.status == FIGHTING] + [s.at() for s in view.squads if s.status == FIGHTING]
+    foes = {**staff.foes, **staff.men}
+    guns = [e["pos"] for e in foes.values() if e["hull"] in ("flak_gun", "flak_truck")]
+
+    def worth(uid: str) -> tuple[float, str]:
+        x, y = foes[uid]["pos"][:2]
+        value = 55.0 if foes[uid]["hull"] == "squad" else 200.0
+        value *= 0.5 if any(length2(x - at[0], y - at[1]) < 400 for at in guns) else 1.0
+        return value * (1.5 if foes[uid]["seen"] else 1.0), uid
+    free = [uid for uid, e in foes.items() if all(length2(e["pos"][0] - at[0], e["pos"][1] - at[1]) > 45 for at in own)]
+    sky = any(e["seen"] and e["status"] == FIGHTING for e in view.sky.values())
+    for p in planes:
+        kind = view.plane_specs[p.spec[2:]].kind_id
+        if kind == "scout_plane":
+            order = {"action": "patrol", "to": staff.at_hill(150)}
+        elif free and not (kind == "fighter" and sky):
+            order = {"action": "strike", "target": max(free, key=worth)}
+        else:
+            order = {"action": "patrol", "to": staff.at_hill(0 if kind == "fighter" else 100)}
+        orders.append({"units": [p.id], **order})
+    return orders

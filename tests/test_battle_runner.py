@@ -140,7 +140,7 @@ def test_the_files_of_a_battle(tmp_path, fakes):
     assert manifest["outcome"]["winner"] == "a"
 
     assert read_json(run / "arena.json") == dig(generate_arena(42), parts.load_catalog()).to_dict()
-    raw = read_json(parts.DATA)
+    raw = parts.battle_json()                           # without the table for planes
     raw["end"]["rounds"] = 3                             # the only change a short battle makes
     assert read_json(run / "parts.json") == raw          # degrees, as people wrote them
 
