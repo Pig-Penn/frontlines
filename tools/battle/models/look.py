@@ -10,7 +10,7 @@
 
 KIND is a name in SIZES, or name:version for one version only; or a machine of the game,
 hull-turret-gun or hull-turret-gun-tracks as in frontlines/data/battle.json: light-small-37. Without a version the views
-share the first and the last between them. Several of --close, --grass and so on can be given at
+share the first and the last between them. Field works (WORKS in fortifications.js) are asked for in the same way. Several of --close, --grass and so on can be given at
 once; --nine adds the nine views to them. PNG sheets go to OUT_DIR, outside the repository.
 The browser (Chrome, Chromium or Edge) is found, started without a window and closed by this tool.
 With --at: metres, x forward, y left, z up; yaw 0 looks at the front, 90 at the left side, 180 at the
@@ -162,6 +162,7 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("turret", "gun", "steer"):
         ap.add_argument(f"--{name}", type=float, default=0, metavar="DEGREES", help=f"with --at: how the {name} stands")
     ap.add_argument("--used", action="store_true", help="with --at: dirty and worn")
+    ap.add_argument("--men", action="store_true", help="of field works: with men at their places")
     ap.add_argument("--limit", type=float, default=180, help="give up on a sheet after this many seconds")
     argv, joined = list(sys.argv[1:] if argv is None else argv), []
     for word in argv:                # -1,0,2 after --at is a place, not an option
@@ -174,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
     if out.is_relative_to(ROOT):
         ap.error("OUT_DIR must be outside the repository")
     game = of_the_game({what for what in [*args.kinds, *args.beside]})
-    known = {**kinds_of(), **{name: ["standard"] for name in game.get("machines", {})}}
+    known = {**kinds_of(), **kinds_of(file="fortifications.js", name="WORKS"), **{name: ["standard"] for name in game.get("machines", {})}}
     for what in [*args.kinds, *args.beside]:
         kind, _, version = what.partition(":")
         if kind not in known:
@@ -210,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
                 subprocess.run([sys.executable, "-m", "frontlines", "battle", "--seed", "42", "--a", "scripted:hunter", "--b", "scripted:steady",
                                 "--rounds", "1", "--runs-dir", str(more["runs"])], cwd=ROOT, check=True, capture_output=True)
                 next(more["runs"].iterdir()).rename(more["runs"] / "grass")
-            error = draw({**job, **game}, out, args.limit, **more)
+            error = draw({**job, **game, "men": args.men}, out, args.limit, **more)
             if error:
                 print(f"{job['look']} failed: {error}", file=sys.stderr)
                 status = 1

@@ -39,10 +39,10 @@ MARGIN = 0.03                       # metres that an accepted touch may grow
 AIM, MOST = 25_000, 42_500          # triangles: what to aim for, and the heaviest there is
 
 
-def kinds_of(root: Path = ROOT) -> dict[str, list[str]]:
-    """Every vehicle and team in SIZES with its versions, read from the file so that no Node is needed."""
-    text = (root / "viewer" / "battle" / "vehicles.js").read_text(encoding="utf-8")
-    text = text[text.index("export const SIZES = {"):]
+def kinds_of(root: Path = ROOT, file: str = "vehicles.js", name: str = "SIZES") -> dict[str, list[str]]:
+    """Every vehicle and team in SIZES with its versions, read from the file so that no Node is needed; or what another file lists in the same way."""
+    text = (root / "viewer" / "battle" / file).read_text(encoding="utf-8")
+    text = text[text.index(f"export const {name} = {{"):]
     text = text[:re.search(r"^\};", text, re.M).start()]
     found = {}
     for part in re.split(r"^(?=  \w+: \{)", text, flags=re.M)[1:]:
