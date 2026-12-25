@@ -809,14 +809,14 @@ export class Ground {
       { x, y, c: Math.cos(a), s: Math.sin(a), deep: w.size[0] / 2 + 0.15, long: w.size[1] / 2 + 0.15 })));
   }
 
-  /** Where a man's boots are: on the ground, or on the step of a trench, 1.05 m down, with a short slope at its sides. */
+  /** Where a man's boots are: on the ground, or in a trench on the step at its front, 1.02 m down, or on its floor, 1.47 m; heights as in fortifications.js. */
   floor(x, y) {
     let down = 0;
     for (const p of this.trenches) {
-      const dx = x - p.x, dy = y - p.y, u = p.deep - Math.abs(dx * p.c + dy * p.s), v = p.long - Math.abs(dy * p.c - dx * p.s);
-      if (u > 0 && v > 0) down = Math.max(down, Math.min(1, u / 0.4, v / 0.4));
+      const dx = x - p.x, dy = y - p.y, ahead = dx * p.c + dy * p.s, u = p.deep - Math.abs(ahead), v = p.long - Math.abs(dy * p.c - dx * p.s);
+      if (u > 0 && v > 0) down = Math.max(down, Math.min(1, u / 0.4, v / 0.4) * (1.47 - 0.45 * Math.min(1, Math.max(0, (ahead - 0.1) / 0.15))));
     }
-    return this.height(x, y) - 1.05 * down;
+    return this.height(x, y) - down;
   }
 
   height(x, y) {

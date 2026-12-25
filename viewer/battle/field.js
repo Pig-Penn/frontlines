@@ -5,7 +5,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, Ribbon, at, loft, pixels, smooth } from './shapes.js';
 import { noise } from './replay.js';
-import { openTrenches } from './works.js';
 
 export const HAZE = '#c3c6b8';
 const SUN = new THREE.Vector3(-0.55, -0.62, 0.62).normalize();     // where the light comes from
@@ -99,7 +98,6 @@ export class Field {
         .replace('#include <map_fragment>', `#include <map_fragment>
           float fine = texture2D(grain, vMapUv * ${(size / 9).toFixed(1)}).r * texture2D(grain, vMapUv.yx * ${(size / 41).toFixed(1)}).r * 4.0;
           diffuseColor.rgb *= mix(1.0, fine, 0.42);`);
-      openTrenches(shader, arena);
     };
     this.land = new THREE.Mesh(g, mat);
     this.land.receiveShadow = true;

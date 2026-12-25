@@ -624,7 +624,7 @@ def places(world: World, work: dict, count: int, threat) -> list[tuple[float, fl
         n = min(len(parts) - 1, int(along / (total / len(parts))))
         part = parts[n]
         v = along - n * total / len(parts) - part.long + 0.4
-        u = 0.0
+        u = 0.42                                            # on the step at its front
         if part.kind == "wall":
             u = (part.deep + 0.6) * (-1 if part.local(threat[0], threat[1])[0] > 0 else 1)
         out.append(part.at(u, v))

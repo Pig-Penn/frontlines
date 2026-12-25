@@ -341,7 +341,7 @@ async function notInTheGame(list) {
   return sheets;
 }
 
-// ---- field works, not in the game either: viewer/battle/fortifications.js ------------
+// ---- field works: viewer/battle/fortifications.js ------------
 
 /** Works on a ground, with men where they stand, if there are to be any. The ground is opened where they need it. */
 function dug(works, land, geometry, color, men, picture, reach) {

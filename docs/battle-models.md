@@ -173,7 +173,7 @@ where you left them; what is weak in it. Say what is weak even if nobody would n
 
 ## 8. Field works, planes and boats
 
-Drawn for [battle-fields-plan.md](battle-fields-plan.md), section 5, and not in the game yet. `look.py` takes them by the names in their lists;
+Drawn for [battle-fields-plan.md](battle-fields-plan.md), section 5. The field works are in the game (`viewer/battle/works.js` puts them in place), the rest is not yet. `look.py` takes them by the names in their lists;
 `check.py` knows only `SIZES`, so `tests/battle_fields_check.mjs` holds their sizes, that they move as they should and come back to what they were.
 
 **Field works**, `viewer/battle/fortifications.js`, listed in `WORKS`: `sandbag_wall`, `trench`, `bunker`, `barbed_wire`, `hedgehog`, `tooth`; in the showroom, `--only works`.

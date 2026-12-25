@@ -139,6 +139,9 @@ on `hold` staying nearer.
 - Guns may start in a pit; they do not move to one.
 - Squads fall back from a work only when it does not protect them from that fire.
 
+**The looks** came in at once: the finished models of `fortifications.js` are what a battle shows, so stage 2 is done as well. For them men stand on the step at the front of a trench, 0.42 m from its middle.
+The bench was measured again with that (the only change: a tank gets a squad out of a trench in 98 s instead of 111 s); the 125 battles were not. A picture of the hill took 7.5 ms with works and 4.0 without.
+
 **Known flaws**
 
 - Scripted commanders do not know of works. Squads find them only near where they are sent, bunkers in the halves are hardly used.

@@ -71,7 +71,7 @@ A work is taken by one squad of a side at a time (`Squad.mind.post.work`), and n
   within `use.near` that protects it from its threat by three quarters or more; a bunker only if its slit looks that way. Squads with rockets take one only within `use.beside`, because
   they choose their ground by where tanks come, and so does a squad on `hold`, which is to stay where it is.
 - **An order `to`** a point in a work, or its middle, means that work; to a bunker they march to its door and go in one after the other.
-- In a work the squad keeps to its places: along the trench or the wall, or in the bunker the best weapons in front. It does not fall back from it as long as
+- In a work the squad keeps to its places: on the step along the front of the trench, behind the wall, or in the bunker the best weapons in front. It does not fall back from it as long as
   it protects from whoever fires, nor leave it because an enemy comes close, and closes up after losses. When the threat has moved to where the work is no use, it leaves.
 - **A squad that attacks** men in a work pays for the cover they have when it chooses from where, so it goes round to an open end, or to the door.
 - **Guns** that would start within `use.gun` of a free gun pit of their side start in it. A gunner who fires at men in a bunker aims at its slit from the front, else at its middle, and one who was sent for them does so for a minute after anybody saw them.
@@ -80,6 +80,7 @@ A work is taken by one squad of a side at a time (`Squad.mind.post.work`), and n
 ## 13.6 Viewer
 
 `replay.workAt(id, part, t)` gives `{t, state: "whole" | "cracked" | "broken", by}` from the events; a round's state has the last word on what is broken.
-`Ground.floor(x, y)` is where a man's boots are, 1.05 m down in a trench. `viewer/battle/works.js` draws plain shapes, and `openTrenches` takes the ground away over a trench.
-Its parts are built facing +x. `fortifications.js` has its long works (wall, wire, obstacles) along x, so theirs is `heading - π/2`; its bunker looks along +x as here.
-Works are drawn whole or broken in every view, whoever has seen them.
+`Ground.floor(x, y)` is where a man's boots are: 1.02 m down on the step at the front of a trench, 1.47 m on its floor.
+`viewer/battle/works.js` puts the models of `fortifications.js` in place: their long works run along x with the front on +y, so they are turned by `heading - π/2`; a bunker looks along +x as here.
+A trench is one model for all its parts, a row of obstacles too; walls and wire are one for each part. What breaks goes down within 0.7 s, away from the side that did it. The land drawn is opened over trenches once.
+Works are drawn as they are in every view, whoever has seen them.
