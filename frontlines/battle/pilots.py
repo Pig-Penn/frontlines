@@ -338,16 +338,16 @@ class _Pilot:
         old = mind.get("at")
         if old is not None and "pass" in mind and self.fresh(old, self.rule["lost_s"]):
             return self.of(old)                             # he remembers where it was while he turns
-        if mind.get("pass") == "dive":                      # it went out of sight before him
-            mind["pass"] = "out"
         uid = self.best()
-        if uid is not None:
-            mind["at"] = uid
-            return self.of(uid)
-        mind.pop("at", None)
-        if order["action"] == "strike" and "to" in order and self.p.stores > 0 and self.a_work(*order["to"]):
+        if uid is None and old is None and order["action"] == "strike" and "to" in order and self.p.stores > 0 and self.a_work(*order["to"]):
             return order["to"][0], order["to"][1], [0.0, 0.0, 0.0]
-        return None
+        if mind.get("pass") == "dive":                      # what he dived at went out of sight, or he sees better
+            mind["pass"] = "out"
+        mind.pop("at", None)
+        if uid is None:
+            return None
+        mind["at"] = uid
+        return self.of(uid)
 
     def fresh(self, uid: str, within: float = SEEN_S) -> bool:
         entry = self.known.get(uid)

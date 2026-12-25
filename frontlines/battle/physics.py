@@ -950,6 +950,7 @@ def _shells(world: World, field: _Field, dt: float, out: list) -> None:
     """Fly every shell for a tick and find the first thing in its way."""
     from . import air
     g, size, kept = world.catalog["physics"]["gravity"], world.arena.size, []
+    past = world.catalog["air"]["visits"]["gone"] if world.planes else 0        # planes fire and are fired at beyond the edge
     for shell in sorted(world.shells, key=lambda s: s.id):
         drag = munition(world.catalog, shell)["drag"]
         start, (vx, vy, vz) = shell.pos, shell.vel
@@ -976,7 +977,7 @@ def _shells(world: World, field: _Field, dt: float, out: list) -> None:
             out.append(Impact(shell, list(shell.pos), list(shell.vel), what, unit_id, box, face))
             continue
         shell.pos, shell.vel = end, after
-        if shell.age > munition(world.catalog, shell).get("fuse_s", LIFE_S) or not (0 <= end[0] <= size and 0 <= end[1] <= size):
+        if shell.age > munition(world.catalog, shell).get("fuse_s", LIFE_S) or not (-past <= end[0] <= size + past and -past <= end[1] <= size + past):
             out.append(Impact(shell, list(end), list(after), "gone"))
         else:
             kept.append(shell)
