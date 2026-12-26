@@ -237,7 +237,7 @@ def _boat_forms(catalog: dict, faces: dict, fitted: bool) -> list[dict]:
     for hid, hull in catalog["hulls"].items():
         if "boat" not in hull:
             continue
-        first, second = boat_turrets(catalog, hull)
+        first, second = boat_turrets(catalog, hull, "air" in catalog)       # nothing to shoot down without planes
         if not first:
             forms.append(_object({"name": name, "hull": choice([hid])}, ["name", "hull"]))
             continue

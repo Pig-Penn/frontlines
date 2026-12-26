@@ -51,8 +51,8 @@ def show(run: Path, texts: bool) -> None:
         for name, design in force["designs"].items():
             count = sum(m["design"] == name for m in force["machines"])
             if "boat" in force["specs"][name]["hull"]:
-                guns = [f"{gun['turret']} {gun['gun']}" for gun in (design, design.get("aft")) if gun]
-                print(f"   {count} x {name}: {design['hull']} {', aft '.join(guns)}, cost {force['specs'][name]['cost']}")
+                guns = [f"{gun['turret']} {gun['gun']}" for gun in (design, design.get("aft")) if gun and "hold" not in force["specs"][name]["hull"]["boat"]]
+                print(f"   {count} x {name}: {design['hull']}{' ' if guns else ''}{', aft '.join(guns)}, cost {force['specs'][name]['cost']}")
                 continue
             plates = " ".join("/".join(str(design["armour"][box][f]) for f in ("front", "side", "rear"))
                               for box in ("hull", "turret"))

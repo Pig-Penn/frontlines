@@ -82,6 +82,12 @@ def afloat(arena: Arena, x: float, y: float, r: float, need: float) -> tuple[flo
     return (x, own) if best is None else best[1:]
 
 
+def lee(arena: Arena, side: str) -> list[float]:
+    """Where a boat of a side lies behind the islet, hidden from most of the water on the enemy's side."""
+    islet = next(place for place in arena.places if place["kind"] == "islet")
+    return [islet["x"] - (100 if side == "a" else -100), islet["y"]]
+
+
 def shallow(world: World, x: float, y: float) -> float:
     """How much of his pace a man keeps at a place: 1 on land and at the water's edge."""
     return world.catalog["sea"]["men_pace"] if depth(world.arena, x, y) > 0.25 else 1.0

@@ -65,6 +65,16 @@ def test_what_is_said_of_the_land_does_not_change_with_boats(planes):
             found = next((n for n in range(at, len(lines)) if lines[n].startswith(line) and (line or not lines[n])), None)
             lost, at = (lost + [line[:16]], at) if found is None else (lost, found + 1)
         assert lost in ([], ["You have 1000 po"]) and "gunboat" not in "\n".join(without)              # (that line names boats in its middle)
+        left, more, part = list(without), [], ""
+        for line in lines:                                  # and what is new stands under a heading of boats, or speaks of them
+            part = line if line and (line.isupper() or line.startswith("BOATS")) else part
+            old = next((n for n, known in enumerate(left) if line == known), None)
+            if old is not None:
+                left.pop(old)
+            elif line:
+                more.append((part, line))
+        assert more and all(part.startswith("BOATS") or "boat" in line for part, line in more)
+        assert all("boat" in line.split(known)[1] for _, line in more for known in left if known and line.startswith(known))
 
 
 @pytest.mark.parametrize("fitted", [True, False])
@@ -85,11 +95,16 @@ def test_every_form_of_a_boat_can_be_built(fitted, planes):
         assert most["hull"]["front"] == catalog["hulls"]["armoured_gunboat"]["max_plate"] < most["turret"]["front"] and "aft" not in form["required"]
         thin = {box: {face: 20 for face in most[box]} for box in most}
         astern = fields["aft"].get("anyOf", [fields["aft"]])
-        for pair in astern if fitted else []:
-            for gun in pair["properties"]["gun"]["enum"]:
-                aft = {"turret": pair["properties"]["turret"]["enum"][0], "gun": gun}
-                assert parts.make_boat(catalog, {**design, "turret": fields["turret"]["enum"][0], "gun": fields["gun"]["enum"][-1], "aft": aft, "armour": thin})[0] is not None
-        assert "flak_mount" in json.dumps(astern) and "flak_mount" not in fields["turret"]["enum"]
+        good = {tid: parts.fitting_guns(catalog, catalog["turrets"][tid]) for tid in catalog["turrets"]}
+        for place, pairs in (("", [fields]), ("aft", [pair["properties"] for pair in astern])):
+            for pair in pairs:
+                tids, guns = pair["turret"]["enum"], pair["gun"]["enum"]
+                assert set(guns) == {gun for tid in tids for gun in good[tid]} and (len(tids) == 1 or not fitted)
+                for tid, gun in ((tid, gun) for tid in tids for gun in good[tid]):
+                    one = {"turret": tid, "gun": gun}
+                    boat = {**design, "armour": thin, **(one if not place else {"turret": "medium", "gun": "75s", "aft": one})}
+                    assert parts.make_boat(catalog, boat)[0] is not None
+        assert ("flak_mount" in json.dumps(astern)) == planes and "flak_mount" not in fields["turret"]["enum"]
 
 
 def test_the_examples_with_boats_cost_what_they_say():
@@ -147,19 +162,30 @@ def test_harm_to_a_boat_is_told():
     assert "its gun astern cannot fire; gun breech astern broken; rudder damaged; 2 open holes; water in it, 50% of what sinks it" in line
     m.parts["barrel"], m.parts["engine"], m.mind["floods"] = "out", "out", [100.0, 60.0]
     line = line_of(told(world), "a2")
-    assert "CANNOT MOVE; CANNOT SHOOT" in line and "goes home to pump it out" in line
-    world.boats["a3"].torpedoes = 1
-    assert "1 torpedo left" in line_of(told(world), "a3")
+    assert "CANNOT MOVE; CANNOT SHOOT" in line and "goes home" not in line
+    m.parts["engine"] = "ok"
+    assert "goes home to pump it out" in line_of(told(world), "a2")
+    m.mind["nav"] = {"stuck": True}
+    assert "STUCK on its way home" in line_of(told(world), "a2")
+    world.boats["a3"].torpedoes, world.machines["a3"].parts["breech"] = 1, "out"
+    line = line_of(told(world), "a3")
+    assert "1 torpedo left" in line and "its gun cannot fire" in line and "CANNOT SHOOT" not in line
     m.status = DESTROYED
     text = told(world)
     assert "Out of the fight: a2." in text.split("YOUR BOATS")[1] and "a2" not in text.split("YOUR MACHINES")[1].split("YOUR BOATS")[0]
 
 
-def test_enemies_near_the_shore_are_named():
+NORTH = next(arena for arena in map(generate_coast, range(1, 40)) if arena.sea["side"] == "north")
+
+
+@pytest.mark.parametrize("arena", [ARENA, NORTH])
+def test_enemies_near_the_shore_are_named(arena, monkeypatch):
+    monkeypatch.setattr("test_battle_sea_ai.ARENA", arena)
     world = world_of(asked((TANK, 1), (GUNBOAT, 1)), asked((TANK, 2)), "b1", "b2")
-    south = ARENA.sea["side"] == "south"
+    south = arena.sea["side"] == "south"
+    assert south == (arena is not NORTH)
     for uid, far in (("b1", 300.0), ("b2", 500.0)):
-        world.known["a"][uid]["pos"][1] = far if south else ARENA.size - far
+        world.known["a"][uid]["pos"][1] = far if south else arena.size - far
     text = told(world)
     assert "Near enough to the shore for a boat to fire at: b1 (medium tank)." in text
     world.known["a"]["b1"].update(seen=False, t=-40.0)
@@ -178,6 +204,27 @@ def test_the_news_of_torpedoes():
     assert [e["unit"] for e in sim.known_events(events, "a", {})] == ["a3", "a2"]
 
 
+def test_news_of_a_boat_full_of_water_speak_of_no_fire():
+    events = [{"type": "falls_back", "t": 1.0, "unit": uid} for uid in ("a2", "a1")] + [{"type": "arrived", "t": 9.0, "unit": "a2"}]
+    news = "\n".join(briefing._news(events, "a", boats={"a2"}))
+    assert "a2 was full of water and went home" in news and "a1 was under fire" in news and "a2 got where it was going" in news
+    world, last = world_of(asked((TANK, 1), (GUNBOAT, 1)), asked((TANK, 1))), None
+    world.boats["a2"].water = 14.0
+    result = sim.play_round(world, {"a": {}, "b": {}})
+    last = {"round": 1, "events": result.events, "orders": {s: {"accepted": {}, "rejections": [], "plan": ""} for s in "ab"}}
+    assert "a2 was full of water and went home by itself" in briefing.orders_text(sim.view_of(world, "a", last))
+
+
+@pytest.mark.parametrize("side", ["a", "b"])
+def test_a_torpedo_boat_is_told_its_place_behind_the_islet(side):
+    world = world_of(asked((TANK, 1), (TORPEDO, 1)), asked((TANK, 1), (TORPEDO, 1)))
+    text, islet = told(world, side), next(p for p in ARENA.places if p["kind"] == "islet")
+    x = islet["x"] - (100 if side == "a" else -100)
+    assert f"behind the islet: [{x:.0f}, {islet['y']:.0f}]" in text
+    world.boats[f"{side}2"].torpedoes = 0
+    assert "behind the islet" not in told(world, side)
+
+
 def test_a_model_plays_a_battle_with_boats(tmp_path, monkeypatch):
     a = FakeLeader(asked((TANK, 3), (GUNBOAT, 1), designs=(TANK, GUNBOAT)), {"plan": "Sail.", "orders": [{"units": ["a4"], "action": "attack", "to": [512, 512]}]})
     b = FakeLeader(asked((TANK, 3), (TORPEDO, 1), designs=(TANK, TORPEDO)), advance("b"))
@@ -194,14 +241,15 @@ def test_a_batch_by_the_sea(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(play.urllib.request, "urlopen", lambda *a, **k: open(parts.DATA, "rb"))
     real, hunter = runner.make_commanders, {"kind": "scripted", "strategy": "hunter"}
 
-    def commanders(specs):
+    def commanders(specs, **more):
         side = "a" if specs["a"]["kind"] == "ollama" else "b"
-        return {**real({"a": hunter, "b": hunter}), side: ai.ModelCommander(SPEC, side, 9, FakeLeader(asked((GUNBOAT, 1), (TANK, 4)), advance(side)))}
+        return {**real({"a": hunter, "b": hunter}, **more), side: ai.ModelCommander(SPEC, side, 9, FakeLeader(asked((GUNBOAT, 1), (TANK, 4)), advance(side)))}
     monkeypatch.setattr(play.runner, "make_commanders", commanders)
     monkeypatch.setattr("sys.argv", ["play.py", str(tmp_path), "--models", "fake", "--foes", "hunter", "--seeds", "3", "--field", "coast"])
     play.main()
     run = tmp_path / "fake-cars-foot-sea-hunter-a-3"
     assert read_json(run / "run.json")["settings"]["field"] == "coast"
+    assert "torpedo_boat" in {d["hull"] for d in read_json(run / "forces.json")["b"]["designs"].values()}       # the enemy is one of the coast
     report.table(tmp_path)
     assert "cars, infantry and boats on offer" in capsys.readouterr().out
     report.show(run, False)

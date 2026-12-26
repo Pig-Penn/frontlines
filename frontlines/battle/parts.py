@@ -722,13 +722,14 @@ def is_boat(catalog: dict, design: object) -> bool:
     return "sea" in catalog and hid is not None and "boat" in catalog["hulls"][hid]
 
 
-def boat_turrets(catalog: dict, hull: dict) -> tuple[list[str], list[str]]:
-    """The turrets a boat takes on its first place, and those for its second. None of either on a boat that is as it is."""
+def boat_turrets(catalog: dict, hull: dict, flak: bool = True) -> tuple[list[str], list[str]]:
+    """The turrets a boat takes on its first place, and those for its second; without ``flak`` no anti-aircraft gun there.
+    None of either on a boat that is as it is."""
     if len(hull["boat"]["mounts"]) <= 1:
         return [], []
     tanks = [tid for tid, turret in catalog["turrets"].items()
              if 0 < turret["ring"] <= hull["max_ring"] and not turret.get("sky") and not hulls_of(catalog, tid)]
-    return tanks, tanks + [tid for tid, turret in catalog["turrets"].items() if turret.get("sky")]
+    return tanks, tanks + [tid for tid, turret in catalog["turrets"].items() if flak and turret.get("sky")]
 
 
 def make_boat(catalog: dict, design: dict) -> tuple[Spec | None, list[dict]]:

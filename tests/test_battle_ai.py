@@ -952,7 +952,7 @@ def test_a_batch_of_battles(tmp_path, monkeypatch, capsys):
     hunter = {"kind": "scripted", "strategy": "hunter"}
     real, asked = runner.make_commanders, []
 
-    def commanders(specs):
+    def commanders(specs, **more):
         side = "a" if specs["a"]["kind"] == "ollama" else "b"
         leader = asked.pop() if asked else FakeLeader(FULL, advance(side))
         return {**real({"a": hunter, "b": hunter}), side: ai.ModelCommander(SPEC, side, 9, leader)}

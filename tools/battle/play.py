@@ -90,7 +90,7 @@ def with_force(commander, raw: dict) -> None:
 
 def play(out: Path, run_id: str, seed: int, specs: dict, force: dict | None = None, planes: bool = False, field: str = "land") -> dict:
     run = out / run_id
-    commanders = runner.make_commanders(specs)
+    commanders = runner.make_commanders(specs, field=field)
     if force is not None:
         with_force(next(commanders[side] for side in specs if specs[side]["kind"] != "scripted"), force)
     if not (run / "run.json").exists():

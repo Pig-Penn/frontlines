@@ -301,7 +301,7 @@ def test_a_batch_with_planes(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(play.urllib.request, "urlopen", lambda *a, **k: open(parts.DATA, "rb"))
     real, hunter = runner.make_commanders, {"kind": "scripted", "strategy": "hunter"}
 
-    def commanders(specs):
+    def commanders(specs, **more):
         side = "a" if specs["a"]["kind"] == "ollama" else "b"
         return {**real({"a": hunter, "b": hunter}), side: ai.ModelCommander(SPEC, side, 9, FakeLeader(asked((BOMBER, 1), (TANK, 5)), advance(side)))}
     monkeypatch.setattr(play.runner, "make_commanders", commanders)

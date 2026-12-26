@@ -21,6 +21,7 @@ from .maths import PI, atan2, cos, length2, sin_cos
 from .model import CREW, FIGHTING, Arena, Boat, Force, Machine, Plane, PlaneSpec, Spec, Squad, SquadSpec, View
 from .parts import (HEAVY, boat_turrets, fitting_engines, fitting_guns, fitting_tracks, fitting_turrets, hulls_of, make_boat,
                     make_spec, make_squad, on_wheels, thickest, without_sea)
+from .water import lee
 
 NEWS_MAX = 24               # lines about the last round
 UNSPENT = 150               # points left over that are worth asking again for
@@ -466,17 +467,18 @@ def _boats_offered(catalog: dict) -> list[str]:
         return []
     lines, rule = ["", "BOATS (a design with a \"name\" and the \"hull\", and for a gunboat its guns and armour; no engine and no tracks)"], catalog["sea"]["helm"]
     for hid, hull in kinds.items():
-        first, second = boat_turrets(catalog, hull)
+        first, second = boat_turrets(catalog, hull, bool(_planes(catalog)))
         if first:
             lines.append(f"- {hid} (cost {hull['cost']}, with the turrets, guns and armour on top): \"turret\" is {', '.join(first)}, with a \"gun\" that fits it. A second gun astern "
                          f"is \"aft\": {{\"turret\", \"gun\"}}, the turret one of {', '.join(second)}; leave \"aft\" out for none. No hull plate over "
-                         f"{thickest(catalog, hull)} mm: most guns go through. {_kmh(hull['top_speed'])} km/h. It fires from the water at the hill, the shore and other "
+                         f"{thickest(catalog, hull)} mm: most guns go through. Its armour costs {hull['boat']['cost_per_tonne']:g} points a tonne and does not slow it. At most {hull['max_mass'] / 1000:g} t in all. {_kmh(hull['top_speed'])} km/h. It fires from the water at the hill, the shore and other "
                          f"boats, from {rule['near']:g} to {rule['far']:g} m.")
         else:
             boat, _ = make_boat(catalog, {"name": "x", "hull": hid})
             lines.append(f"- {hid} (cost {boat.cost} as it is, nothing to choose): {hull['boat']['torpedoes']} torpedoes, which hit nothing but boats, and a light "
                          f"anti-aircraft gun. {_kmh(hull['top_speed'])} km/h, and hardly any armour.")
-    lines.append(f"A boat counts as one of your {catalog['max_machines']}. It stays on the water. Boats hold no hill, and a side that has only boats left has lost.")
+    lines.append(f"A boat counts as one of your {catalog['max_machines']}. It stays on the water. Boats hold no hill, and a side that has only boats left has lost. "
+                 "When time runs out, a boat that still fights counts with its cost, as a machine does.")
     return lines
 
 
@@ -644,12 +646,16 @@ def _about_planes(catalog: dict) -> list[str]:
             f"({', '.join(guns)}); one is enough. Spend all the other points on tanks and squads as you would without it: they win the battle."]
 
 
+def _fighters(catalog: dict) -> str:
+    return "tanks and squads" if _infantry(catalog) else "tanks"
+
+
 def _about_boats(catalog: dict) -> list[str]:
     kinds = _boats(catalog)
     if not kinds:
         return []
     return [f"There can be boats in this battle, the enemy's too. Think about a boat ({' or '.join(kinds)}); one is enough. Spend all the other points on "
-            "tanks and squads as you would without it: they win the battle."]
+            f"{_fighters(catalog)} as you would without it: they win the battle."]
 
 
 def _forward(catalog: dict, arena: Arena, side: str) -> list[str]:
@@ -908,12 +914,12 @@ def _leading_boats(catalog: dict) -> list[str]:
     return ["", "BOATS, if a side has any, take the same orders as machines, but stay on the water; a place on land means the water nearest to it:",
             f"- A gunboat: attack with \"to\" the hill, or with \"target\" an enemy boat or an enemy near the shore. It looks for water {rule['near']:g} to {rule['far']:g} m "
             "away with a free line of fire, and fires from there. Enemy boats first, then what comes near the hill or the shore.",
-            f"- A torpedo boat: move it behind the islet and let it wait there. When an enemy boat is near, attack with that boat as \"target\": it runs in to {rule['fires']:g} m, "
-            "fires a torpedo, makes off and comes again with the other. Torpedoes hit nothing but boats. After that it can fire its light gun at what is near the shore.",
-            "- hold: lie there and fire at what comes in sight. retreat: home, where the crew has time to close holes and pump the water out.",
+            f"- A torpedo boat: move it behind the islet, to the place that is named under YOUR BOATS, and let it wait there. When an enemy boat is near, attack with that boat as \"target\": it runs in to {rule['fires']:g} m, "
+            "fires a torpedo, makes off and comes again with the other. It fires torpedoes with no other order than \"attack\", and they hit nothing but boats. After that it can fire its light gun at what is near the shore.",
+            "- hold: lie there and fire at what comes in sight. retreat: home, where the crew has time to close holes and pump the water out. A boat does not hide by itself: \"scout\" is a move on which it fires only when shot at, \"cover\" with no \"to\" is a retreat, with \"to\" a move.",
             "- Tanks near the shore and other boats sink most boats. Crews on land fire at an enemy boat only when nothing near them matters more, so name one that does you harm "
             "as the \"target\" of a tank or a fixed gun near the shore.",
-            "- Boats take no hill: lead your tanks and squads as you would without them."]
+            f"- Boats take no hill: lead your {_fighters(catalog)} as you would without them."]
 
 
 def _order(order: dict, arena: Arena) -> str:
@@ -999,7 +1005,7 @@ def _own_boat(view: View, m: Machine, boat: Boat, foes: dict) -> str:
     fires = [can_shoot(m), *([can_shoot(aft)] if aft is not None else [])]
     words = (["ON FIRE"] if m.fire > 0 else []) + ([] if can_move(m) else ["CANNOT MOVE"])
     if not all(fires):
-        words.append("CANNOT SHOOT" if not any(fires) else "its first gun cannot fire" if not fires[0] else "its gun astern cannot fire")
+        words.append(("its gun cannot fire" if boat.torpedoes else "CANNOT SHOOT") if not any(fires) else "its first gun cannot fire" if not fires[0] else "its gun astern cannot fire")
     states = {**m.parts, **m.crew}
     if aft is not None:
         states.update({f"aft_{name}": state for name, state in {**aft.parts, **aft.crew}.items()})
@@ -1029,9 +1035,10 @@ def _own_boat(view: View, m: Machine, boat: Boat, foes: dict) -> str:
             dx, dy = foes[near]["pos"][0] - m.pos[0], foes[near]["pos"][1] - m.pos[1]
             parts.append(f"{what} {near}, {length2(dx, dy):.0f} m {_compass(dx, dy)}")
     order = _order(m.order, view.arena)
-    if "floods" in m.mind:
-        order += " (full of water: goes home to pump it out, then goes on by itself)"
-    elif m.mind.get("nav", {}).get("stuck"):
+    stuck = m.mind.get("nav", {}).get("stuck")
+    if "floods" in m.mind and can_move(m):
+        order += " (full of water, STUCK on its way home)" if stuck else " (full of water: goes home to pump it out, then goes on by itself)"
+    elif stuck:
         order += " (STUCK, needs another)"
     elif boat.torpedoes < spec.hull["boat"]["torpedoes"] and view.t < m.mind.get("torpedo", {}).get("off", 0.0):
         order += " (making off after a torpedo, goes on by itself)"
@@ -1053,6 +1060,9 @@ def _own_boats(view: View, foes: dict) -> list[str]:
     size, south = view.arena.size, view.arena.sea["side"] == "south"
     afloat = [uid for uid, e in foes.items() if is_afloat(view.catalog, e["hull"])]
     shore = [uid for uid, e in foes.items() if uid not in afloat and (e["pos"][1] if south else size - e["pos"][1]) < SHORE_M and view.t - e["t"] < SHORE_S]
+    if any(by[m.id].torpedoes for m in able):
+        x, y = lee(view.arena, view.side)
+        lines.append(f"The place for a torpedo boat behind the islet: [{x:.0f}, {y:.0f}], hard to see from the enemy's side.")
     if afloat:
         lines.append(f"Enemy boats known: {', '.join(f'{uid} ({_foe_word(view, foes[uid])})' for uid in afloat)}.")
     if shore:
@@ -1419,7 +1429,8 @@ def _own_planes(view: View, foes: dict) -> list[str]:
                          f"{', '.join(f'{uid} ({ago:.0f} s ago)' for ago, uid in lost)}.")
         if near:
             lines.append(f"Too close to your own units for {'bombs' if arm == 'bombs' else 'rockets' if arm == 'rockets' else 'cannon'}: {', '.join(near)}.")
-    guns = [uid for uid, e in foes.items() if is_flak(view.catalog, e["hull"])]
+    single = [hid for hid, hull in _boats(view.catalog).items() if len(hull["boat"]["mounts"]) == 1]      # with an anti-aircraft gun and no other
+    guns = [uid for uid, e in foes.items() if is_flak(view.catalog, e["hull"]) or e["hull"] in single]
     if guns and able:
         lines.append(f"DANGER for planes within {view.catalog['air']['flak']['reach']:g} m of {' and '.join(guns)}, "
                      f"{'an anti-aircraft gun' if len(guns) == 1 else 'anti-aircraft guns'}.")
@@ -1448,9 +1459,9 @@ def _tally(results: list[str]) -> str:
     return ", ".join(f"{n} {RESULTS.get(r, r)}" for r, n in counts.items())
 
 
-def _news(events: list[dict], side: str, men: bool = False, shelters: dict | None = None) -> list[str]:
+def _news(events: list[dict], side: str, men: bool = False, shelters: dict | None = None, boats: tuple | set = ()) -> list[str]:
     """What happened, most important first. With ``men`` there are enemy squads about, on
-    whom a shell can do harm that nobody reports. ``shelters`` are the names of field works by id."""
+    whom a shell can do harm that nobody reports. ``shelters`` are the names of field works by id, ``boats`` the ids of its own boats."""
     shots: dict[str, int] = {}
     given: dict[tuple, list] = {}
     taken: dict[str, list] = {}
@@ -1484,7 +1495,8 @@ def _news(events: list[dict], side: str, men: bool = False, shelters: dict | Non
         elif kind == "fire":
             moves.append(f"{at} {uid} caught fire" if e["state"] == "started" else f"{at} {uid} put its fire out")
         elif kind == "falls_back":
-            often.setdefault((uid, "was under fire it could not answer and fell back by itself"), []).append(at)
+            often.setdefault((uid, "was full of water and went home by itself to pump it out" if uid in boats else
+                              "was under fire it could not answer and fell back by itself"), []).append(at)
         elif kind == "backs_off":
             often.setdefault((uid, "was noticed while scouting and backed out of sight"), []).append(at)
         elif kind == "stuck":
@@ -1557,7 +1569,7 @@ def _news(events: list[dict], side: str, men: bool = False, shelters: dict | Non
     good += [f"{uid} fired at {at} with {what} for {n} s" for (uid, at, what), n in bursts.items()]
     good += [f"{uid} fired {_many(n, 'shot')} and hit {'no machine' if men else 'nothing'}" for uid, n in shots.items()
              if uid not in hitters]
-    done = [f"{', '.join(dict.fromkeys(arrivals))} got where it was sent"] if arrivals else []
+    done = [f"{', '.join(dict.fromkeys(arrivals))} got where it {'was going' if set(arrivals) <= set(boats) else 'was sent'}"] if arrivals else []
     seen = [f"in sight for some of the time: {', '.join(sorted(set(sights)))}"] if sights else []
     lines = ends + hits + good + moves + done + seen
     if len(lines) > NEWS_MAX:
@@ -1606,7 +1618,7 @@ def orders_text(view: View) -> str:
     last = view.last
     if last is not None:
         news = _news(last["events"], side, any(e["hull"] == "squad" for e in view.known.values()),
-                     {w["id"]: w["name"] for w in works.shelters(view.arena)})
+                     {w["id"]: w["name"] for w in works.shelters(view.arena)}, boats)
         lines += ["", "LAST ROUND", *(news or ["- Nothing to report."])]
         if last["missed"]:
             lines.append(f"- You gave no usable answer ({last['missed']}), so the old orders stood.")
