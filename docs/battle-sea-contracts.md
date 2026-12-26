@@ -72,7 +72,7 @@ one that meets the shallows or has run out is gone. A torpedo is seen: skippers 
 ## 15.8 Orders and crews
 
 Boats take the orders of machines. They go only where there is water; a place on land means the nearest water to it, and the islet that on the side the boat comes from.
-Where one of its side already lies or will be first, a boat stops beside it; landing craft sent to one beach land side by side.
+Where one of its side already lies or will be first, a boat stops beside it; landing craft sent to one beach land side by side. On its last stretch to the beach a craft goes on if the new order is for less than 40 m to the side.
 
 - **move**: there, by the shortest deep way, and stay. **retreat**: to the water of their own zone. **cover**: as `move`, or `retreat` without `to`. **scout**: as `move`, and fire back only. **hold**: stay.
 - **attack a target**: a boat with guns goes to the nearest water with a free line to it at `near` to `far` metres and lies so that both turrets bear; it steams up and down there while it is fired at. **Attack a place**: the same for that place.

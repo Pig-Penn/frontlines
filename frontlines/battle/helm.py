@@ -174,7 +174,8 @@ class Skipper(_Gunners):
                     self.events.append(release(self.world, m, boat))
             return
         note = m.mind.get("landing")
-        if note is None or length2(note["of"][0] - m.order["to"][0], note["of"][1] - m.order["to"][1]) > 5:
+        moved = 0.0 if note is None else length2(note["of"][0] - m.order["to"][0], note["of"][1] - m.order["to"][1])
+        if note is None or moved > (40 if note["in"] else 5):   # on the last stretch it does not turn back for a few metres
             spot = {**self.beach(m.order["to"]), "of": list(m.order["to"]), "in": False}
             if note is not None and length2(spot["at"][0] - note["at"][0], spot["at"][1] - note["at"][1]) < 5:
                 note["of"] = spot["of"]                     # the same beach in other words: it goes on
