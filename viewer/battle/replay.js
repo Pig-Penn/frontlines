@@ -581,12 +581,15 @@ export class Replay {
     if (!u || !seen || u.side === side) return;
     let list = seen.get(id);
     if (!list) seen.set(id, list = []);
+    // The engine tells that a side lost sight of one only if that side never saw it out of the fight: then it was no
+    // wreck to them, though it was put out after they last looked.
+    if (state === 'lost' && list.length > 1 && list[list.length - 1].state === 'wreck' && !list[list.length - 1].told) list.pop();
     const last = list[list.length - 1];
     if (last && (last.state === 'wreck' || last.t > t)) return;
     list.push({ t, since: t, state, pos: isSpot(pos) ? pos.slice(0, 3) : last ? last.pos : null });
   }
 
-  /** A machine put out of the fight while the other side sees it is a wreck at once. */
+  /** A machine put out of the fight while the other side sees it is a wreck at once, unless `_note` hears otherwise. */
   _wreck(u, t) {
     const side = u.side === 'a' ? 'b' : 'a';
     if (this.sight(side, u.id, t).state === 'seen') this._note(side, u.id, t, 'wreck', null);
@@ -596,7 +599,11 @@ export class Replay {
   _known(known) {
     for (const side of SIDES) {
       for (const [id, entry] of Object.entries(table(table(known)[side]))) {
-        if (entry && entry.status && entry.status !== 'fighting') this._note(side, id, this.end, 'wreck', null);
+        if (entry && entry.status && entry.status !== 'fighting') {
+          this._note(side, id, this.end, 'wreck', null);
+          const seen = this.sights[side].get(id), last = seen && seen[seen.length - 1];
+          if (last && last.state === 'wreck') last.told = true;      // now the file itself says that they know
+        }
       }
     }
   }

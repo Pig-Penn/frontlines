@@ -81,11 +81,35 @@ for (const s of replay.shells.values()) {
   landed += 1;
   replay.path(s, s.end.t - s.t).forEach((v, k) => near(v, s.end.pos[k], 1e-6, 'shell end'));
   assert.equal(replay.shellAt(s, s.end.t + 0.01), null);
-  // The same flight worked out from the shot alone passes close by its end.
-  const free = replay.path({ ...s, end: null }, s.end.t - s.t);
-  assert.ok(Math.hypot(...free.map((v, k) => v - s.end.pos[k])) < 25, `shell ${s.id} flies elsewhere`);
+  // Flown from the shot alone, tick by tick as physics.py does it, it comes to its end (which may lie within a tick, and
+  // the time in the file is that of the tick), and it is drawn close to that way.
+  const way = flight(s, Math.round((s.end.t - s.t) * 60) + 1);
+  const miss = Math.min(...way.slice(-3).map((p, i, last) => (i ? aside(s.end.pos, last[i - 1], p) : Infinity)));
+  assert.ok(miss < 1.5, `shell ${s.id} flies elsewhere: ${miss.toFixed(1)} m`);
+  const off = Math.max(...way.slice(0, -2).map((p, i) => aside(p, replay.path(s, Math.max(0, i - 1) / 60), replay.path(s, Math.min(s.end.t - s.t, (i + 1) / 60)))));
+  assert.ok(off < 6, `shell ${s.id} is drawn ${off.toFixed(1)} m off its way`);
 }
 assert.ok(landed > 3, 'too few shells to mean anything');
+
+/** Where a shell is at every tick of 1/60 s: slowed by its drag and pulled down, the speed halfway through a tick deciding (physics._shells). */
+function flight(s, ticks) {
+  const dt = 1 / 60, g = 9.81, out = [s.pos];
+  let p = s.pos, v = s.vel;
+  for (let i = 0; i < ticks; i++) {
+    const a = s.drag * Math.hypot(...v) * dt / 2, m = v.map((x, k) => x - x * a - (k === 2 ? g * dt / 2 : 0));
+    const b = s.drag * Math.hypot(...m) * dt;
+    p = p.map((x, k) => x + m[k] * dt); v = v.map((x, k) => x - m[k] * b - (k === 2 ? g * dt : 0));
+    out.push(p);
+  }
+  return out;
+}
+
+/** How far a point is from the line between two others. */
+function aside(p, a, b) {
+  const d = b.map((v, k) => v - a[k]), l = d.reduce((n, v) => n + v * v, 0) || 1;
+  const s = Math.min(1, Math.max(0, d.reduce((n, v, k) => n + v * (p[k] - a[k]), 0) / l));
+  return Math.hypot(...p.map((v, k) => v - a[k] - d[k] * s));
+}
 
 // Hull and world frames undo each other; the ground is under the machines.
 const ground = new Ground(arena);
@@ -138,6 +162,25 @@ assert.equal(clock(127.9), '2:07');
 assert.equal(lastAt([{ t: 1 }, { t: 2 }], 1.5), 0);
 assert.equal(noise(3, 4), noise(3, 4));
 
+// One put out between two looks: a wreck to those who see it so, but not to a side that lost sight of it without ever having looked again.
+{
+  const spec = { hull: { inside: {} }, turret: { inside: {} } }, force = { machines: [{ id: 'a1', design: 'T', x: 0, y: 0 }], specs: { T: spec } };
+  const poses = Array.from({ length: 51 }, () => [1, 2, 3, 1, 0, 0, 0, 0, 0]), known = (status, seen) => ({ a: {}, b: { a1: { status, seen, t: 1, pos: [1, 2, 3] } } });
+  const tell = (events, state, more = []) => {
+    const r = new Replay({}, { a: force, b: {} }, {});
+    r.addRound({ round: 1, frames: { t0: 0, dt: 0.1, ids: ['a1'], poses }, events: [{ type: 'spotted', t: 1, side: 'b', unit: 'a1', pos: [1, 2, 3] },
+      { type: 'status', t: 2.05, unit: 'a1', status: 'destroyed', reason: '', by: null }, ...events], state: { known: state } });
+    more.forEach((round, i) => r.addRound({ round: i + 2, frames: { t0: 5 * (i + 1), dt: 0.1, ids: ['a1'], poses }, ...round }));
+    return r;
+  };
+  const lost = (t) => ({ type: 'lost_sight', t, side: 'b', unit: 'a1', pos: [1, 2, 3] });
+  assert.equal(tell([], known('destroyed', false)).sight('b', 'a1', 2.1).state, 'wreck', 'they saw it go');
+  const missed = tell([lost(4)], known('fighting', false));
+  assert.equal(missed.sight('b', 'a1', 3).state, 'seen'); assert.equal(missed.sight('b', 'a1', 4).state, 'lost'); assert.equal(missed.drawn('b', 'a1', 5), false);
+  const later = tell([], known('fighting', true), [{ events: [lost(5.5)], state: { known: known('fighting', false) } }, { events: [], state: { known: known('destroyed', false) } }]);
+  assert.equal(later.sight('b', 'a1', 6).state, 'lost', 'told in the round after'); assert.equal(later.sight('b', 'a1', 15).state, 'wreck', 'and found at last');
+}
+
 // What a side knows of an enemy (contracts 9.3), against the real battle's own files.
 {
   const seen = fresh();
@@ -146,9 +189,8 @@ assert.equal(noise(3, 4), noise(3, 4));
   let spots = 0;
   for (const e of seen.events) {
     if (e.type === 'spotted') { spots += 1; assert.equal(seen.sight(e.side, e.unit, e.t).state, 'seen'); assert.notEqual(seen.sight(e.side, e.unit, e.t - 0.01).state, 'seen'); }
-    if (e.type === 'lost_sight') {          // (one that died in sight is a wreck, and stays one)
+    if (e.type === 'lost_sight') {          // (told only of one that nobody has seen out of the fight, even if it is)
       const s = seen.sight(e.side, e.unit, e.t);
-      if (s.state === 'wreck') { assert.notEqual(seen.condition(e.unit, e.t).status, 'fighting'); continue; }
       assert.equal(s.state, 'lost'); assert.deepEqual(s.pos, e.pos.slice(0, 3)); assert.equal(s.since, e.t);
     }
   }
@@ -200,7 +242,7 @@ assert.equal(noise(3, 4), noise(3, 4));
     { type: 'spotted', t: 12, side: 'a', unit: 'b2', pos: [1, 1, 1] },
     { type: 'status', t: 40, unit: 'b2', status: 'destroyed', reason: 'ammunition exploded', by: 'a1' },
     { type: 'status', t: 50, unit: 'b1', status: 'abandoned', reason: 'fire', by: 'a1' },
-    { type: 'lost_sight', t: 60, side: 'a', unit: 'b1', pos: [0, 0, 0] },       // it is a wreck by now: no change
+    { type: 'lost_sight', t: 60, side: 'a', unit: 'b1', pos: [0, 0, 0] },       // so nobody saw it go: had they, there would be nothing to lose
     { type: 'status', t: 70, unit: 'b3', status: 'abandoned', reason: 'crew lost', by: 'a2' },
     { type: 'spotted', t: 5, side: 'b', unit: 'a1', pos: [1, 2, 3] },
   ], { a: { b3: { seen: false, status: 'abandoned' } }, b: {} }));
@@ -211,8 +253,8 @@ assert.equal(noise(3, 4), noise(3, 4));
   assert.equal(at('b1', 20).state, 'lost'); assert.deepEqual(at('b1', 25).pos, [4, 5, 6]); assert.equal(at('b1', 25).since, 20);
   assert.equal(at('b1', 30).state, 'seen');
   assert.equal(at('b1', 49.9).state, 'seen');
-  assert.equal(at('b1', 50).state, 'wreck'); assert.equal(at('b1', 80).state, 'wreck');       // out while seen: a wreck from that moment
-  assert.equal(at('b2', 39.9).state, 'seen'); assert.equal(at('b2', 40).state, 'wreck');
+  assert.equal(at('b1', 50).state, 'seen'); assert.equal(at('b1', 60).state, 'lost'); assert.equal(at('b1', 80).state, 'lost');       // out, but not to them
+  assert.equal(at('b2', 39.9).state, 'seen'); assert.equal(at('b2', 40).state, 'wreck'); assert.equal(at('b2', 80).state, 'wreck');      // out while seen: from that moment
   assert.equal(at('b3', 100).state, 'wreck'); assert.equal(at('b3', 100).since, 100);           // found out only at the round's end
   assert.equal(at('b3', 99).state, 'unknown'); assert.equal(at('b3', 70).state, 'unknown');
   assert.equal(at('a1', 0).state, 'own'); assert.equal(at('b1', 0, 'b').state, 'own');
