@@ -90,6 +90,8 @@ class Skipper(_Gunners):
         if self.boat.ramp > 0:                              # first those aboard get off, whatever else there is
             self.land()
             return
+        if m.order["action"] != "land":                     # a landing broken off begins anew, from off the beach
+            m.mind.pop("landing", None)
         if self.pace("driver") == 0 or not can_move(m):
             m.drive = m.steer = 0.0
             m.brake = 1.0

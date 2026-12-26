@@ -229,6 +229,19 @@ def test_a_craft_does_not_turn_back_for_an_order_to_the_beach_it_is_going_to():
     assert m.mind["landing"]["in"]
 
 
+def test_a_landing_broken_off_begins_anew():
+    world, _ = world_with(RIFLES)
+    m, order = world.machines["a2"], {"action": "land", "to": [300.0, world.arena.hill["y"]], **USUAL}
+    crew.new_order(m, dict(order), world)
+    while not m.mind.get("landing", {}).get("in"):
+        ends(world, 0.1)
+    crew.new_order(m, {"action": "retreat", **USUAL}, world)
+    ends(world, 35)
+    crew.new_order(m, dict(order), world)
+    ends(world, 0.5)
+    assert not m.mind["landing"]["in"] and "astern" not in m.mind and m.drive > 0
+
+
 def test_men_on_the_islet_stay_there():
     for seed in (3, 5):
         world, _ = world_with(RIFLES, seed=seed)
