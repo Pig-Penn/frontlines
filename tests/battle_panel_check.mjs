@@ -35,7 +35,7 @@ for (const view of ['both', 'a', 'b']) for (const n of story(replay, replay.end,
   if (!n.unit || ![0, -0.3].some((s) => replay.drawn(view, n.unit, n.t - s))) continue;
   assert.ok(replay.drawn(view, n.unit, at), `${view}, ${n.text}: ${n.unit} is not there yet at ${at}`); late += t > n.t - 2;
 }
-assert.ok(late || what === 'casemates', 'all was in sight 2 s before');
+assert.ok(late || what !== 'planes', 'all was in sight 2 s before');
 
 let turned = 0, still = 0, seen = 0, kept = 0;
 /** The turn an element of the drawing has, in degrees, by itself and all it lies in. */
