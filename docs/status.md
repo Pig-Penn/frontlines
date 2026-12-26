@@ -49,6 +49,9 @@ Any of them can be changed by the owner.
 - **19 fixed battles were recorded anew on 2026-12-25** for it: seven with works, six with planes, five on the coast and one landing, each with one of these three. The other 113 are unchanged, among them all 108 without works.
 - **The 108 fixed battles are played without the new things**; battles with them are added beside these, eight with field works, eight with planes and eight by the sea, two of them landings, so far.
 - **Planes stay behind `--planes`**: AI commanders can buy them since 2026-12-25, but fight worse with them, so they did not become the default.
+- **The light tank, scout car and armoured car are redrawn inside their present hit boxes** (2026-12-25), so only the viewer changes and no battle does. The owner's taste so far
+  ("I liked the silhouettes of the 3 old ones", of the trucks) says to keep each outline and draw it better; the drawing session may change an outline within the hit box where that clearly reads better, and picks between its own trials.
+- **Whether longer texts alone make AI commanders worse** is played first against today's scripted commanders, with an arm that reads the texts on planes but cannot buy one (2026-12-25).
 - **`--planes` offers planes to AI commanders although that failed its test twice** (2026-12-25): who sets the switch wants to see planes, and without it nothing has changed.
 
 ## What works

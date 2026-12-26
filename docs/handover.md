@@ -48,6 +48,8 @@ On hold until the owner says otherwise: the second faction, the infantry tank in
 The owner's own words decide; these are the ones in force on 2026-12-25.
 
 - **The coordinator picks the next steps**, takes the option it would recommend, notes the choice in `status.md` and goes on without waiting for an answer (2026-12-24).
+  Since 2026-12-25 this holds for every design and balance question, drawings included; ask only before deleting, spending money or lifting a hold
+  ([coordinator.md](coordinator.md), "Fewer questions").
 - **Changes to how battles play may go into `main`** once the whole suite and the fixed battles pass. If fixed battles change on purpose, `status.md` says why. Each merge stays separate.
 - **Tests use free local models only**, and of these not `qwen3.8:27b` or `qwen4:35b-a3b`. No Claude commanders for tests, no Opus commanders at all.
 - **The second faction is on hold**; the owner works on it. **The infantry tank stays a drawing.**

@@ -50,7 +50,7 @@ The owner sends pictures for one vehicle or a group, as inspiration, never to be
 7. **Compare**: `--beside` its sister and its like in the other faction, then `--grass`. If two vehicles cannot be told apart there, details will not help.
 8. **Write down what is weak in it, and read section 3 again.** What stands on both lists is mended now, not reported.
 
-**An open choice** goes to the owner as trials drawn side by side, which has worked better than a question in words. Give the vehicle passing versions in `SIZES`
+**An open choice** is settled by the drawing session itself since 2026-12-25 ([coordinator.md](coordinator.md), "Fewer questions"): draw trials side by side, pick the one you would recommend with this section's table in mind, and write down why. Trials side by side still show the owner the choice in the final report. Give the vehicle passing versions in `SIZES`
 (`versions: ['a', 'b']`), read `m.version` in its body, and draw `KIND:a --beside KIND:b`. The look it has now stays the first version, so that nothing else changes. Trials may be committed on your branch
 while the owner chooses; the losers, their rows in `accepted.json` and their names in `versions` go before the merge into `main`.
 

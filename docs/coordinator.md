@@ -42,6 +42,18 @@ polish.
   `docs/status.md`; the next session starts from those, not from the old
   conversation. `docs/status.md` stays one page.
 
+## Fewer questions (owner, 2026-12-25)
+
+This comes before anything below that says to ask the owner.
+
+1. **Design and balance questions are decided by the session**: take the option you would recommend, write down what you chose and why
+   (`status.md`, "Choices the coordinator made", or the stage's plan), and carry on.
+2. **Work lands on `main` once all tests pass** (the whole suite, and `tools/battle/fixed.py` where battles may change).
+3. **Stop and ask only before deleting things, spending money, or lifting a hold.** The holds that stand: free local models only; the second faction stays on hold.
+4. **If a safety check blocks a command, do not work around it.** Show the owner the exact line for `.claude/settings.json` and wait for approval of that line.
+
+Every brief to a side session repeats these four points.
+
 ## The lighter process (owner, 2026-12-22, revised 2026-12-23)
 
 Testing had grown past what a sandbox needs: 480 battles for each of six forces, and
