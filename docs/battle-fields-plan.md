@@ -492,3 +492,38 @@ Played 2026-12-25 and 26, 48 battles an arm. The first look (seeds 5401 to 5406)
 **One break in the play.** Ollama left one check at the start of a battle unanswered, and the script went on to the next arm. The last three battles of *long* (`gemma4:12b`, seeds 5414 to 5416) were played about half an hour later, after the last arm, from the same frozen copy. The count without them had been seen by then (*long* −96 ± 213); the verdict was the same.
 
 The frozen copies, all 144 battles, the counts and the list battle by battle are in the notes folder of these sessions, outside the repository (`spg-ai/length`).
+
+## 12. Boats: what AI commanders are told
+
+Begun 2026-12-26; the owner: "Yes, start on boats". What they are told: `docs/battle-contracts.md` 11.2 and 11.3.
+
+**Choices**
+
+- **Gunboats and torpedo boats, no landing craft yet.** `marine`, who lands men, is the weakest scripted commander (36%), and a landing asks for orders and starting places that nothing else has. It would blur the comparison. It is the next step if this one passes.
+- **On `--field coast`, without a switch of its own**, as planes are with `--planes`: who asks for the coast wants to see boats.
+- **What is said of the land stays word for word the same**, so that the comparison is about boats and the texts on them alone.
+
+**The comparison, fixed before any battle of it was played.** Two arms of 48 battles on the coast, without planes, with field works: `gemma4:e4b`, `nemotron-3.5-bolt:e4b`, `qwen3.5:9b` and `gemma4:12b` against `hunter`, `ambusher`, `steady`, `raider`, `combined` and `marine`,
+who all bring boats, seeds 5601 to 5606 and 5611 to 5616, half of the battles on either side. All 48 count, and nothing is judged before all are played.
+
+- *old*: the code of `b999498`. The model is told where the sea is and is offered no boat.
+- *new*: the code of this section.
+
+Counted as in 11.2, battle by battle on the same seed. Points are what is left of its own force less what is left of the enemy's, boats of both sides included. Margins are those of 95%.
+
+**It passes if**
+
+1. of the battles in which a boat is wanted, at least eight in ten field one;
+2. at most one in twenty of the orders to boats is refused, and a boat that can still go and fire is on `hold` in at most one round in ten;
+3. refused orders and missed answers are each at most two in a hundred more than in *old*;
+4. points are not lower than in *old* by more than the margin, nor by 100 or more on average.
+
+With fewer than twelve battles that want a boat, or fewer than 40 orders to boats, (1) or (2) is not decided.
+
+| Outcome | What is done differently |
+|---|---|
+| all four hold | boats are offered on the coast, and landing craft come next |
+| (1), (2) or (3) fails | the forms or the words on orders are mended, and 24 battles show whether that helped |
+| (4) fails | one new wording with less advice to buy, on seeds 5621 to 5626 and 5631 to 5636 in both arms. If that fails too, models are offered no boats, as before |
+
+Told beside: battles won, what boats put out and by whom they were lost, torpedoes fired and struck, how long a battle takes, length of the texts.
