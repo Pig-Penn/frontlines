@@ -592,15 +592,16 @@ def wanted(world: World, squad: Squad) -> str | None:
 
 
 def shelter(world: World, squad: Squad, x: float, y: float, far: float, threat) -> dict | None:
-    """The best free work within ``far`` metres that protects a squad against ``threat``."""
-    best = None
+    """The best free work within ``far`` metres that protects a squad against ``threat``. The one it is in is still
+    good enough when it does so by half: a trench that is fired along, the blind side of a bunker."""
+    best, own = None, squad.mind.get("post", {}).get("work")
     for work in world.arena.works:
         if work["kind"] not in SHELTERS or work.get("pit"):
             continue
         away = length2(work["x"] - x, work["y"] - y)
         if away > far or (best is not None and away >= best[0] + 12):
             continue
-        if not serves(world, work, threat) or held_by(world, work["id"], squad):
+        if not serves(world, work, threat, work["id"] == own) or held_by(world, work["id"], squad):
             continue
         cost = away + {"bunker": 0.0, "trench": 4.0, "wall": 12.0}[work["kind"]]
         if best is None or cost < best[0]:
@@ -608,16 +609,17 @@ def shelter(world: World, squad: Squad, x: float, y: float, far: float, threat) 
     return None if best is None else best[1]
 
 
-def serves(world: World, work: dict, threat) -> bool:
-    """Whether a work, as it stands, protects men in it against ``threat`` and lets them fire that way."""
+def serves(world: World, work: dict, threat, half: bool = False) -> bool:
+    """Whether a work, as it stands, protects men in it against ``threat`` and lets them fire that way; or only
+    whether it protects them by ``half``."""
     found, safe = places(world, work, 3, threat), 0.0
-    if work["kind"] == "bunker" and found:
+    if work["kind"] == "bunker" and found and not half:
         part = lie(world).works[work["id"]][0]
         if _faces(world.catalog["works"]["bunker"], *part.local(threat[0], threat[1])) != "slit":
             return False                                    # safe there, and of no use
     for px, py in found:
         safe += cover(world, px, py, threat) / len(found)
-    return safe >= 0.75
+    return safe >= (0.5 if half else 0.75)
 
 
 def as_known(catalog: dict, arena, broken: dict[str, set]) -> World:
