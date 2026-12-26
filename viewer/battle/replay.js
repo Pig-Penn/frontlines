@@ -531,7 +531,7 @@ export class Replay {
       if (by && by.side !== any.side && any.states[any.states.length - 1].status === 'fighting') by.kills.push({ t, unit: any.id });
       this._change(any, t, (s) => { s.status = e.status; s.reason = e.reason || ''; s.by = e.by || null; s.since = t; });
     } else if (e.type === 'spotted' || e.type === 'lost_sight') this._note(e.side, e.unit, t, e.type === 'spotted' ? 'seen' : 'lost', e.pos);
-    else if ((e.type === 'falls_back' || e.type === 'backs_off') && any) any.falls.push(e);
+    else if ((e.type === 'falls_back' || e.type === 'backs_off') && any) any.falls.push({ ...e, order: any.orders.length - 1 });          // the order it breaks off
     else if (e.type === 'arrived' && any) any.arrivals.push(e);
     else if (e.type === 'burst' && any && isSpot(e.pos) && isSpot(e.to)) {
       any.bursts.push(e);
@@ -669,9 +669,9 @@ export class Replay {
   falling(id, t) {
     const u = this.who(id), i = u ? lastAt(u.falls, t) : -1;
     if (i < 0) return null;
-    const fall = u.falls[i], j = lastAt(u.arrivals, t), at = (x) => lastAt(u.orders, x > 0 ? x - 1e-6 : 0);
+    const fall = u.falls[i], j = lastAt(u.arrivals, t);
     if (j >= 0 && u.arrivals[j].t > fall.t) return null;
-    return at(t) === at(fall.t) ? fall : null;
+    return lastAt(u.orders, t > 0 ? t - 1e-6 : 0) === fall.order ? fall : null;          // as in order()
   }
 
   /** The first thing a shell meets ends it; a track also lets it on to the hull. */
