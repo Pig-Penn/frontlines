@@ -641,3 +641,22 @@ def test_men_do_not_go_on_kneeling_behind_sandbags_that_are_gone(gone):
     else:
         assert squad.mind["post"]["work"] == "wall1"
         assert all(works.cover(world, man.x, man.y, (700.0, 500.0, 1.5)) > 0 for man in squad.men)
+
+
+def test_a_burst_in_another_trench_frightens_men_in_theirs_no_more_than_one_beside_it():
+    felt = {}
+    for where in ("ground", "other", "theirs"):
+        world = world_of([work("trench", count=3), {**work("trench", x=514.0), "id": "trench2"}], [(MEN, 485, 500, 0.0)])
+        order(world, "a1", "move", to=[500.0, 500.0], face=[700.0, 500.0])
+        run(world, 25)
+        squad = world.squads["a1"]
+        assert squad.mind["post"]["work"] == "trench1"
+        impact = Impact(shell(), [500.0 if where == "theirs" else 514.0, 500.0, 0.0], [-400.0, 0.0, -20.0], "ground")
+        impact.into = {"ground": None, "other": ["trench2", 0], "theirs": ["trench1", 1]}[where]
+
+        class Never(random.Random):
+            def random(self):
+                return 1.0
+        smallarms.blast(world, impact, Never())
+        felt[where] = squad.stress
+    assert felt["other"] == felt["ground"] < 0.5 * felt["theirs"]

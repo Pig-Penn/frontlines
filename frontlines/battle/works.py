@@ -460,6 +460,12 @@ def among(world: World, impact: Impact, man: Man) -> bool:
     return part is not None and impact.into == [part.id, part.n]
 
 
+def with_them(world: World, impact: Impact, squad: Squad) -> bool:
+    """Whether a shell has burst in a trench or bunker where men of this squad are."""
+    return impact.into is not None and any(
+        part is not None and part.id == impact.into[0] for part in (inside(world, man.x, man.y) for man in squad.up()))
+
+
 def enters(world: World, impact: Impact, rng) -> None:
     """Notes in ``impact.into`` the work that a shell bursts inside of: a trench it falls into, or a
     bunker whose slit it goes through."""
