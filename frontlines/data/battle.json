@@ -8,7 +8,7 @@
     "light": {
       "name": "Light hull", "fixed": false, "mass": 4500, "max_mass": 16000, "cost": 20,
       "length": 4.6, "width": 2.2, "height": 1.0, "clearance": 0.4, "hull_up": 0.15,
-      "top_speed": 16.0, "max_ring": 1, "max_engine": 2, "ammo": 60,
+      "top_speed": 16.0, "max_ring": 1, "max_engine": 2, "ammo": 60, "turret_x": 0.75,
       "slope": {"front": 35, "side": 0, "rear": 10},
       "inside": {
         "driver": [0.55, 0.35, -0.1, 0.17, 0.3, 0.75],

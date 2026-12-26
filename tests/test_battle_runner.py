@@ -290,7 +290,7 @@ def test_a_real_battle(tmp_path):
 
 
 @pytest.mark.parametrize("commander, styles, works, planes, field, fingerprint", [
-    (Machines, ("hunter", "steady"), False, False, "land", "cdf20160ab5ed2dff52bd74b992d2e7845a240a2362b93b682b36eaff000a671"),
+    (Machines, ("hunter", "steady"), False, False, "land", "3058fed45cffe4df663772300bd250175982f2f9a3240df6cad7fa04a87d33c1"),
     (ScriptedCommander, ("combined", "steady"), False, False, "land", "1c5515ae89e0a743cf48d833d1f53ab0023f7b34e6c8c1fae6339b6b5d3c1c46"),    # squads of all kinds
     (ScriptedCommander, ("steady", "combined"), True, False, "land", "2c81156198294006c2fe174cadb4fc342735c427b83d45c8bac9c32d5e4eb213"),      # with field works
     (ScriptedCommander, ("hunter", "ambusher"), True, True, "land", "a882c1b97e406183cae6284c3603dbea7c49948ed6847c9e119dfed08a0b6860"),     # with planes and a gun against them
