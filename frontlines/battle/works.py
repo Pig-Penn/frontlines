@@ -297,7 +297,7 @@ def open_line(world: World, a, b) -> bool:
             continue
         stands = left(world, part) > 0
         if part.kind == "bunker" and stands:
-            ends = part.holds(a[0], a[1]), part.holds(b[0], b[1])
+            ends = part.holds(a[0], a[1], -0.05), part.holds(b[0], b[1], -0.05)     # not what bursts on its wall
             if ends == (True, True):
                 continue
             if True in ends:

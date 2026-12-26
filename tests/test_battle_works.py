@@ -609,3 +609,20 @@ def test_a_squad_told_to_take_cover_stays_in_its_work(kind, count, threat):
     order(world, "a1", "cover")
     run(world, 20)
     assert world.squads["a1"].mind["post"].get("work") == f"{kind}1"
+
+
+def test_a_burst_on_a_bunker_does_not_reach_whoever_is_behind_it():
+    """Where a shell met the wall was as often as not taken for inside, and from there its splinters flew out of the door."""
+    hurt = 0
+    for k in range(40):
+        heading = random.Random(k).uniform(-3, 3)
+        world = world_of([work("bunker", heading=heading)], [(MEN, 300, 300, 0.0)])
+        made, squad = works.lie(world).works["bunker1"][0], world.squads["a1"]
+        for i, man in enumerate(squad.men):
+            man.x, man.y = made.at(-made.deep - 1.5, 0.4 * i - 1.4)
+        start, end = [*made.at(40, 1.9), 0.9], [*made.at(-40, 1.9), 0.9]
+        t, what, wid, box, face = physics.first_hit(world, start, end)
+        at = [start[i] + (end[i] - start[i]) * t for i in range(3)]
+        assert (what, wid, face) == ("work", "bunker1", "front")
+        hurt += sum(e["type"] == "man" for e in strike(world, wid, pos=at, rng=random.Random(k))[1])
+    assert hurt == 0
