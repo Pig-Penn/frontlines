@@ -691,7 +691,8 @@ raises `FileExistsError` if the run exists.
 ### 6.3 `storage.py`
 
 ```python
-def atomic_write_json(path: Path, data: dict) -> None: ...
+def atomic_write_json(path: Path, data: dict, compact: bool = False) -> None: ...
+    # compact: no indent and no spaces, for battle files (docs/battle-contracts.md 9)
 def read_json(path: Path) -> dict: ...
 def turn_file_name(turn: int) -> str: ...          # "turn_0007.json"
 def make_turn_file(state: GameState, record: dict | None,
