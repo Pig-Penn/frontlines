@@ -76,7 +76,6 @@ Any of them can be changed by the owner.
 **Battle mode**
 
 - `hunter` is the weakest scripted commander, 37% +- 9 against the other four; `steady` wins 46%, `combined` 53%, `ambusher` and `raider` 57%.
-- The viewer can show a machine as a wreck through one side's eyes when that side has not learned of it yet (1 of 30 battles tried), and one battle with planes fails the check on where shells fly (`raider` against `hunter`, seed 3; cause unknown).
 - The anti-aircraft gun is strong: eight planes of ten that meet one are lost or go home for good. The bomber is worth a little more than its 150 points.
 - Machines and squads in the open do not take cover from planes.
 - By the sea `combined` wins 65%, as on land, and `steady` 28% +- 13 with boats on both sides. Battles of `marine` take about half as much engine time again for each minute as others by the sea. Planes seldom sink a boat, and torpedo boats seldom hit with their torpedoes.
