@@ -592,16 +592,16 @@ def wanted(world: World, squad: Squad) -> str | None:
 
 
 def shelter(world: World, squad: Squad, x: float, y: float, far: float, threat) -> dict | None:
-    """The best free work within ``far`` metres that protects a squad against ``threat``. The one it is in is still
-    good enough when it does so by half: a trench that is fired along, the blind side of a bunker."""
-    best, own = None, squad.mind.get("post", {}).get("work")
+    """The best free work within ``far`` metres that protects a squad against ``threat``. The one it is in or was
+    sent to is good enough when it does so by half: a trench that is fired along, the blind side of a bunker."""
+    best, own = None, (squad.mind.get("post", {}).get("work"), wanted(world, squad))
     for work in world.arena.works:
         if work["kind"] not in SHELTERS or work.get("pit"):
             continue
         away = length2(work["x"] - x, work["y"] - y)
         if away > far or (best is not None and away >= best[0] + 12):
             continue
-        if not serves(world, work, threat, work["id"] == own) or held_by(world, work["id"], squad):
+        if not serves(world, work, threat, work["id"] in own) or held_by(world, work["id"], squad):
             continue
         cost = away + {"bunker": 0.0, "trench": 4.0, "wall": 12.0}[work["kind"]]
         if best is None or cost < best[0]:

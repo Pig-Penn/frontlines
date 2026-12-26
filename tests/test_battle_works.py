@@ -551,3 +551,14 @@ def test_a_squad_on_hold_stays_in_a_work_that_protects_it_by_half(kind, count, t
     order(world, "a1", "hold")
     run(world, 30)
     assert (world.squads["a1"].mind["post"].get("work") == f"{kind}1") is stays
+
+
+@pytest.mark.parametrize("kind, count, threat", [("trench", 3, (520.0, 700.0)), ("bunker", 1, (500.0, 700.0))])
+def test_a_squad_goes_into_the_work_it_is_sent_to_with_the_enemy_off_its_end(kind, count, threat):
+    """It lay down in the open beside it."""
+    world = world_of([work(kind, count=count)], [(MEN, 470, 500, 0.0)], [(MEN, *threat, 0.0)])
+    know(world, "a", "b1")
+    order(world, "b1", "hold", fire="hold")
+    order(world, "a1", "move", to=[500.0, 500.0])
+    run(world, 40)
+    assert world.squads["a1"].mind["post"].get("work") == f"{kind}1"
