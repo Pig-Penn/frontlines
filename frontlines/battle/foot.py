@@ -1402,6 +1402,7 @@ class _Leader:
             speed = rule["crawl"] if pinned else self.speed(man.x, man.y) * man.mind["pace"]
             self.run(man, spot[0], spot[1], speed * (rule["hurt"] if man.state == "hurt" else 1.0), pinned)
             return
+        man.mind.pop("mark", None)                          # he is there: where he goes next he sets out anew
         if self.world.works and works.hidden(self.world, man):
             self.rest(man, "kneel" if pinned else "stand")
             return
