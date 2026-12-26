@@ -562,3 +562,19 @@ def test_a_squad_goes_into_the_work_it_is_sent_to_with_the_enemy_off_its_end(kin
     order(world, "a1", "move", to=[500.0, 500.0])
     run(world, 40)
     assert world.squads["a1"].mind["post"].get("work") == f"{kind}1"
+
+
+@pytest.mark.parametrize("kind, count", [("trench", 3), ("bunker", 1)])
+def test_a_squad_takes_up_the_work_it_was_sent_to_once_it_can(kind, count):
+    """Whoever found it taken, or the enemy where it was no use, stood beside it for good, the same order given again or not."""
+    world = world_of([work(kind, count=count)], [(MEN, 485, 500, 0.0), (MEN, 440, 500, 0.0)])
+    for uid in ("a1", "a2"):
+        order(world, uid, "move", to=[500.0, 500.0], face=[700.0, 500.0])
+    run(world, 50)
+    first, second = world.squads["a1"], world.squads["a2"]
+    assert first.mind["post"].get("work") == f"{kind}1" and "work" not in second.mind["post"]
+    order(world, "a1", "move", to=[500.0, 300.0])
+    run(world, 40)
+    assert second.mind["post"].get("work") == f"{kind}1"
+    if kind == "bunker":
+        assert all(works.inside(world, man.x, man.y) for man in second.men)

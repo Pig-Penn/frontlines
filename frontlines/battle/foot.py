@@ -578,7 +578,7 @@ class _Leader:
                 mind["done"] = True
         if "go" in mind:
             return
-        if "done" in mind:
+        if "done" in mind and not self.may_go_in():
             self.keep_watch()
             return
         goal = self.goal()
@@ -587,6 +587,16 @@ class _Leader:
             self.post(*self.haven(*self.mid))
         else:
             self.march(goal, order["action"])
+
+    def may_go_in(self) -> bool:
+        """Whether a squad that stands outside the work it was sent to can take it up by now: whoever had it is
+        gone, or it is of use against where the enemy is. It looks again as seldom as it turns to a threat."""
+        wid, note = works.wanted(self.world, self.squad) if self.world.works else None, self.mind.get("post")
+        if wid is None or note is None or "stuck" in self.mind or note.get("work") == wid \
+                or self.t - note["t"] < self.rule["post"]["every_s"] or works.held_by(self.world, wid, self.squad):
+            return False
+        work = next(work for work in self.arena.works if work["id"] == wid)
+        return works.serves(self.world, work, self.threat(), True)
 
     def goal(self) -> tuple[float, float] | None:
         """Where the order sends the squad; None to stay."""
