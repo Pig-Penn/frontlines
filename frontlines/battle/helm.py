@@ -28,9 +28,9 @@ MORE = 0.9                  # and where it lies
 
 
 def berth(world: World, m: Machine, to: list) -> list[float]:
-    """The water nearest to a place in which this boat can lie."""
+    """The water nearest to a place in which this boat can lie; of the islet that on the side it comes from."""
     spec = world.spec(m)
-    return [*water.afloat(world.arena, to[0], to[1], 0.5 * spec.hull["length"], spec.hull["boat"]["draught"] + MORE)]
+    return [*water.afloat(world.arena, to[0], to[1], 0.5 * spec.hull["length"], spec.hull["boat"]["draught"] + MORE, m.pos)]
 
 
 def m_even(m: Machine) -> bool:

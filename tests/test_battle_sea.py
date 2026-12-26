@@ -290,6 +290,18 @@ def test_a_boat_sent_to_the_islet_or_behind_it_lies_in_water(seed):
             assert water.floats(arena, x, y, 11.5, 1.7) and length2(x - islet["x"], y - islet["y"]) < 160
 
 
+@pytest.mark.parametrize("seed", (1, 3))
+def test_the_islet_means_the_water_on_the_side_a_boat_comes_from(seed):
+    arena = generate_coast(seed)
+    islet = next(p for p in arena.places if p["kind"] == "islet")
+    y = 60 if arena.sea["side"] == "south" else arena.size - 60
+    order = {"action": "move", "to": [islet["x"], islet["y"]], "fire": "hold"}
+    world = world_of([(GUNBOAT, 200, y)], [(GUNBOAT, 824, y)], arena=arena)
+    play(world, 10, a1=order, b1=order)
+    (ax, ay), (bx, by) = (world.machines[uid].order["to"] for uid in ("a1", "b1"))
+    assert 30 < islet["x"] - ax < 60 and 30 < bx - islet["x"] < 60 and abs(ay - by) < 25
+
+
 def test_both_guns_return_fire_and_neither_begins():
     for shot_at in (False, True):
         world = world_of([(GUNBOAT, 400, 80)], [(MONITOR, 520, 80)])
