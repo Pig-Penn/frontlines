@@ -492,3 +492,78 @@ Played 2026-12-25 and 26, 48 battles an arm. The first look (seeds 5401 to 5406)
 **One break in the play.** Ollama left one check at the start of a battle unanswered, and the script went on to the next arm. The last three battles of *long* (`gemma4:12b`, seeds 5414 to 5416) were played about half an hour later, after the last arm, from the same frozen copy. The count without them had been seen by then (*long* −96 ± 213); the verdict was the same.
 
 The frozen copies, all 144 battles, the counts and the list battle by battle are in the notes folder of these sessions, outside the repository (`spg-ai/length`).
+
+## 12. Boats: what AI commanders are told
+
+Begun 2026-12-26; the owner: "Yes, start on boats". What they are told: `docs/battle-contracts.md` 11.2 and 11.3.
+
+**Choices**
+
+- **Gunboats and torpedo boats, no landing craft yet.** `marine`, who lands men, is the weakest scripted commander (36%), and a landing asks for orders and starting places that nothing else has. It would blur the comparison. It is the next step if this one passes.
+- **On `--field coast`, without a switch of its own**, as planes are with `--planes`: who asks for the coast wants to see boats.
+- **What is said of the land stays word for word the same**, so that the comparison is about boats and the texts on them alone.
+
+**The comparison, fixed before any battle of it was played.** Two arms of 48 battles on the coast, without planes, with field works: `gemma4:e4b`, `nemotron-3.5-bolt:e4b`, `qwen3.5:9b` and `gemma4:12b` against `hunter`, `ambusher`, `steady`, `raider`, `combined` and `marine`,
+who all bring boats, seeds 5601 to 5606 and 5611 to 5616, half of the battles on either side. All 48 count, and nothing is judged before all are played.
+
+- *old*: the code of `b999498`. The model is told where the sea is and is offered no boat.
+- *new*: the code of this section.
+
+Counted as in 11.2, battle by battle on the same seed. Points are what is left of its own force less what is left of the enemy's, boats of both sides included. Margins are those of 95%.
+
+**It passes if**
+
+1. of the battles in which a boat is wanted, at least eight in ten field one;
+2. at most one in twenty of the orders to boats is refused, and a boat that can still go and fire is on `hold` in at most one round in ten;
+3. refused orders and missed answers are each at most two in a hundred more than in *old*;
+4. points are not lower than in *old* by more than the margin, nor by 100 or more on average.
+
+With fewer than twelve battles that want a boat, or fewer than 40 orders to boats, (1) or (2) is not decided.
+
+**Before it**, on other seeds, and in no count: 16 builds alone (5685 to 5688), of which 6 brought a boat; 3 battles (5691 and 5692) that were worth nothing, for the play script sent out the commanders of the land, without boats; 8 battles
+(5671 to 5674), in which boats lay on `hold` in 18 of the 32 rounds in which they could still do something, mostly where they had started; and, after the text named what each boat could do, 10 battles (5661 to 5665) with 2 of 12. A review by a fresh reader came
+before the 8: it found, among other things, that side b's torpedo boat was told to hide on the enemy's side of the islet. After these battles one more sentence was added (leave a gunboat on `attack` when it is there), and nothing after that.
+
+| Outcome | What is done differently |
+|---|---|
+| all four hold | boats are offered on the coast, and landing craft come next |
+| (1), (2) or (3) fails | the forms or the words on orders are mended, and 24 battles show whether that helped |
+| (4) fails | one new wording with less advice to buy, on seeds 5621 to 5626 and 5631 to 5636 in both arms. If that fails too, models are offered no boats, as before |
+
+Told beside: battles won, what boats put out and by whom they were lost, torpedoes fired and struck, how long a battle takes, length of the texts.
+
+### 12.1 Results: all four conditions hold, a gain is not shown
+
+Played 2026-12-26, all 96 battles from the frozen code of `abbb398` and `b999498`.
+
+| | old | new |
+|---|---|---|
+| **battles won** of 48 | 14 | 17 |
+| own points left less the enemy's, a battle | −286 | −108 |
+| **points against old, a battle** | | **+178 ± 195** |
+| `gemma4:e4b`, `nemotron-3.5-bolt:e4b`, `qwen3.5:9b`, `gemma4:12b` | | +134, +297, +109, +171 |
+| **(1)** battles that want a boat, and field one | – | 15, 15 |
+| gunboats, torpedo boats | – | 14, 1 |
+| **(2)** orders to boats, refused | – | 62, 0 |
+| rounds of boats that could still go and fire, on `hold` | – | 33, 3 (9.1%) |
+| **(3)** orders refused, answers missed | 0 of 2066, 0 of 467 | 0 of 2106, 0 of 465 |
+| own boats lost | – | 13 of 15 |
+| put out by own boats, their worth | – | 8, 934 points |
+| enemy boats put out, of 64 | 22 | 40 |
+| orders to the land to go for a boat | 31 | 56 |
+| own machines and squads lost to boats | 25 | 15 |
+| points spent on the force; seconds, a battle | 933; 280 | 939; 277 |
+
+**Verdict by the rule: passed.** Boats are offered to AI commanders on `--field coast`, and landing craft come next.
+
+- **(4) says "no harm", not "a gain".** The margin reaches from −17 to +373 points a battle.
+- **(2) passed narrowly**: a fourth round on `hold` would have made it 12%. The 29 rounds left out were looked at one by one: in each the engine was out, so the boat lay where it was hit. Only one torpedo boat was bought, and nobody fired a torpedo in any of the 96 battles, scripted torpedo boats included, so orders for them are hardly tried.
+- **The boats themselves do not earn their price.** The 13 that were lost had cost 2505 points and all 15 put out 934 points' worth. Half were lost within 75 s, 5 to medium tanks, 2 to tank destroyers, 6 to other boats. Scripted commanders lose 6 to 7 in 10.
+  A model sends its gunboat at the hill and then at the enemy's boat, and there it stays until its engine is hit.
+- **Looked at afterwards, so only a hint:** what changed most is how the land deals with boats. Told what a boat is and what stops it, models went for the enemy's boats nearly twice as often and put out 40 instead of 22, only 3 of them with boats of their own. In the 33 battles without a boat of its
+  own *new* is +165 ± 225 against *old*, in the 15 with one +206 ± 450.
+- `nemotron-3.5-bolt:e4b` bought a boat in 10 of 12 battles, `gemma4:e4b` in 3, `qwen3.5:9b` in 2 and `gemma4:12b` in none.
+- **Length of the texts** on seed 5601, in characters: rules for building 12540 → 14299, the field 766 → 981, rules for orders 8536 → 10057, the form for building 19773 → 27647. On land nothing changed, to the letter.
+- **A flaw of the engine found on the way, not mended:** the islet, named as a place to go to, always means its western side, whichever side asks. The texts give each side a point of its own instead.
+
+The frozen copies, all 96 battles, the count and the scripts are in the notes folder of these sessions, outside the repository (`spg-ai/boats-ai`). Worth watching: `new2/gemma4-e4b-marine-b-5616`, where a model's gunboat sinks the one that covers a landing.

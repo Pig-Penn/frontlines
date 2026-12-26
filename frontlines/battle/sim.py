@@ -289,6 +289,7 @@ def _outcome(world: World, number: int) -> dict | None:
 OWN = ("shot", "part", "fire", "status", "explode", "stuck", "arrived", "falls_back", "backs_off",
        "burst", "man", "pinned", "duck", "takes")
 OWN_AIR = ("goes", "part", "fire", "drop")         # of the events of planes, ``what`` their own side is told
+OWN_SEA = ("torpedo", "struck")    # and of those of boats; holes and the like it sees on the boat
 SECRET = ("shell", "next", "vel", "turret")
 THEIRS = SECRET + ("armour", "effective", "angle", "reason")
 
@@ -313,6 +314,8 @@ def known_events(events: list[dict], side: str, known: dict, seen: dict | None =
             keep = own or any(uid in table and table[uid]["status"] != FIGHTING for table in (known, sky))
         elif kind == "air":                                 # of enemy planes only that one of its own hit them
             keep = event["what"] in OWN_AIR if own else event["what"] == "hit" and (event["by"] or "").startswith(side) and uid in sky
+        elif kind == "sea":                                 # of enemy boats only that a torpedo of its own struck one
+            keep = event["what"] in OWN_SEA if own else event["what"] == "struck" and (event["by"] or "").startswith(side) and uid in known
         elif kind == "work":
             parts = (seen or {}).get(event["work"], [])
             keep = (event["by"] or "").startswith(side) or (event["part"] < len(parts) and parts[event["part"]] is not None)

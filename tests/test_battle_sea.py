@@ -441,7 +441,7 @@ def test_their_orders_are_taken(battle):
         assert not data["orders"]["a"]["rejections"] and not data["orders"]["b"]["rejections"]
 
 
-def test_a_model_is_offered_no_boats_and_told_nothing_false(battle):
+def test_without_boats_a_model_is_told_nothing_false_of_the_sea(battle):
     offered = parts.without_sea(parts.load_catalog(False, True))
     arena = generate_coast(5)
     rules = briefing.build_rules(offered, arena)

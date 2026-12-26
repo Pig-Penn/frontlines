@@ -780,6 +780,12 @@ is particular to a side or a round is in the second text.
   The orders text of a side with planes lists those that may still do something (`briefing.flies_on`: a damaged one goes home for good): in the air and where, what they have left and how much longer they stay, or when they come in next, and their order; then those that are out;
   which enemies in sight they could strike and which are too close to an own unit for what its planes carry (`mercy`, and `CLOSE_M` more); with none in sight the last ones seen, for a plane looks for itself; and the anti-aircraft guns that it knows of. Of enemy planes any side is told what it has seen (`View.sky`): kind, where, in sight or since when not, and shot down; never load or damage.
   The news say what became of own planes and by whom, that an own unit hit an enemy plane, and name an enemy plane the side has seen as the one who fired.
+- **Boats** (section 15) are spoken of as something to buy only where the catalog has some, that is on a coast; without them every text and schema is as before, word for word, and what is
+  said of the land does not change with them. A model is offered what `parts.without_landings(catalog)` leaves: the armoured gunboat and the torpedo boat, no landing craft.
+  The build rules have both with price, speed, plates and use, an example of a gunboat, two example forces with a boat, and what boats were worth in test battles, the share that was lost too. The build text says beside the budget that there can be boats and asks to think about one,
+  as with planes. The orders rules say in one section, the same for both sides, how boats take the orders of machines, what a gunboat and a torpedo boat are good for, and how to meet one.
+  In the orders text boats are not among the machines but in a section of their own: guns, place, torpedoes left, harm (that of the second gun too), water in it as a share of what sinks it, open holes, aground, going home to pump, the nearest known enemy boat and the nearest other enemy; then
+  the enemies near the shore (`SHORE_M`) and the enemy boats that it knows. An enemy boat is `under way` or `lying still`, and nothing is said of cover near it. The news tell of an own boat's torpedoes, and of one that struck, its own or an enemy's (`sim.OWN_SEA`). A boat that went home full of water is not said to have fallen back from fire, and a side with torpedoes left is named its place behind the islet (`water.lee`), and what each boat could do now that is not on `attack` (a torpedo boat: not on its way behind the islet) stands there as an order, for eight trial battles before the comparison had boats on `hold` in 18 rounds of 32. The place is given as a point, as "to" the islet means the same water, on its western side, for both sides.
 - **Orders text**, from the `View` alone: time and rounds played and left; the
   hill; own machines with place, condition, ammunition, standing order and
   distance to the nearest enemy; known enemies, in sight or last seen; what
@@ -801,6 +807,8 @@ is particular to a side or a round is in the second text.
   in the build schemas the side's own gun pits.
   Each kind of plane has a form of its own in both build schemas: `name`, `hull` and, where there is a choice, `stores`. In the `fitted` orders schema the planes that may still do something have forms of
   their own, `strike` (not for a scout), `patrol` and `hold`, without `face`, `fire` and `speed`, and are in no other; `strike` takes the names of shelters too. The plain one has the two actions for a side that brought planes.
+  Boats have forms of their own in both build schemas: the gunboat `name`, `hull`, `turret`, `gun`, `armour` with no plate over its `max_plate`, and `aft` if it wants a second gun, in the `fitted` one a form for each first turret, and `flak_mount` for `aft` only where there are planes; the torpedo boat
+  `name` and `hull`. They take the orders of machines, so the orders schemas do not change.
   `claude` gets the plain ones without the length and number limits, which its API
   refuses. The checks of sections 3 and 7 apply to all.
 - **Build:** at most three calls. It is asked again when machines had no usable

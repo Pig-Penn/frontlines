@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from . import water
 from .commanders import DESIGNS, FRESH_S, ScriptedCommander, _plates
 from .maths import length2
 from .model import FIGHTING, Arena, Machine, View
@@ -162,8 +163,7 @@ def _boat(view: View, m: Machine) -> dict:
     boats = sorted((uid for uid in fresh if floats(view, fresh[uid]["hull"])), key=lambda uid: (far(uid), uid))
     torpedoes = next(b.torpedoes for b in view.boats if b.id == m.id)
     if torpedoes and view.t < LIES_S and not (boats and far(boats[0]) < NEAR):
-        islet = next(place for place in arena.places if place["kind"] == "islet")
-        return {**order, "action": "move", "to": [islet["x"] - (100 if view.side == "a" else -100), islet["y"]]}
+        return {**order, "action": "move", "to": water.lee(arena, view.side)}
     if boats:
         return {**order, "target": boats[0]}
     near = [uid for uid, e in fresh.items() if inland(uid) < 410 and view.t - e["t"] < 30]

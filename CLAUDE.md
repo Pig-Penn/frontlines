@@ -62,7 +62,7 @@ empty (a session older than that file), write the path out instead.
 # also brings cars, and combined; all five bring squads; --round-seconds 5 to 60, default 30, is the time between orders; --rounds N ends it early;
 # trenches, bunkers and other field works lie on the field unless --no-works; --planes allows planes and anti-aircraft guns, for AI commanders too;
 # --field coast has the sea along one side, with gunboats and torpedo boats,
-# and there scripted:marine lands men from landing craft)
+# which AI commanders can buy too, and there scripted:marine lands men from landing craft)
 & $env:FRONTLINES_PY -m frontlines battle --seed 42 --a scripted:hunter --b scripted:ambusher
 
 # A free battle between local models, a few minutes long (Ollama must be running;
@@ -165,7 +165,7 @@ tools/command/         phase 6 playtest tooling (batch, play, metrics, table, de
 tools/endings/         phase 7 playtest tooling (traj, ends, fuzz_designs, fuzz_fog) and the fixed points
                        phase6_baseline_c20.json (--no-collapse --no-peace) and stagea_baseline_c20.json
                        (files without _c20 are the first recordings, with older briefing text)
-tools/battle/          play.py OUT_DIR --models M,M --seeds N-M [--no-cars] [--no-infantry] [--casemates] [--planes]: many battles of local models against
+tools/battle/          play.py OUT_DIR --models M,M --seeds N-M [--no-cars] [--no-infantry] [--casemates] [--planes] [--field coast]: many battles of local models against
                        scripted commanders; report.py RUN_DIR [--texts] | --table RUNS_DIR: what AI
                        commanders built, said and did, and the numbers over many battles;
                        arms.py play|balance|table OUT.jsonl: whether infantry does its job, scripted commanders only;

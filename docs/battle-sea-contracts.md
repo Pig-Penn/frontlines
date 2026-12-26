@@ -10,7 +10,7 @@ A battle on land, or a catalog without the table, plays as before there was any 
 `battle --field coast`; `runner.create_battle(..., field="land")`. `land` is the default. `run.json` has `settings.field: "coast"` only on a coast.
 `parts.battle_json(planes, sea)` is the raw catalog: without the sea it has no table `sea`; with it that table's `hulls` and `sizes` are put among the others,
 a side may have `max_designs` designs (5), and the anti-aircraft mount and its gun (`air.turrets`, `air.guns`) are there even without planes, for boats.
-AI commanders are not offered boats: `parts.without_sea(catalog)` is what they build from. They are told where the water is, and that machines and men cannot cross it.
+AI commanders are offered gunboats and torpedo boats, but no landing craft: `parts.without_landings(catalog)` is what they build from (11.2). `parts.without_sea(catalog)` is the same with no boat at all: the parts for the land.
 
 ## 15.2 The battlefield
 

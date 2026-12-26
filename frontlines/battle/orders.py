@@ -12,8 +12,8 @@ from math import isfinite
 
 from . import works
 from .model import FIGHTING, Arena, World
-from .parts import (few, fitting_engines, fitting_guns, fitting_tracks, fitting_turrets, load_catalog,
-                    thickest)
+from .parts import (boat_turrets, few, fitting_engines, fitting_guns, fitting_tracks, fitting_turrets, load_catalog,
+                    thickest, without_sea)
 
 ACTIONS = ("move", "attack", "hold", "cover", "retreat", "scout")
 FIRE = ("free", "return", "hold")
@@ -203,11 +203,11 @@ def _place_or_point(places: list[str] | None) -> dict:
 def _fitted(catalog: dict, faces: dict) -> dict:
     """A design as one form for each hull and turret that go together, with only
     the engines and guns that fit."""
-    forms = []
-    for hid, hull in catalog["hulls"].items():
+    forms, land = [], without_sea(catalog)
+    for hid, hull in land["hulls"].items():
         most = {face: {**rule, "maximum": thickest(catalog, hull)} for face, rule in faces.items()}
         plates = _object(most, list(most))
-        for tid in fitting_turrets(catalog, hull):
+        for tid in fitting_turrets(land, hull):
             form: dict = {"name": {"type": "string", "minLength": 1, "maxLength": 24},
                           "hull": {"type": "string", "enum": [hid]}, "turret": {"type": "string", "enum": [tid]},
                           "gun": {"type": "string", "enum": fitting_guns(catalog, catalog["turrets"][tid])}}
@@ -219,7 +219,35 @@ def _fitted(catalog: dict, faces: dict) -> dict:
                 form["tracks"] = {"type": "string", "enum": fitting_tracks(catalog, hull)}
                 form["armour"] = _object({"hull": plates, "turret": plates}, ["hull", "turret"])
             forms.append(_object(form, list(form)))
-    return {"anyOf": forms + _squad_forms(catalog) + _plane_forms(catalog)}
+    return {"anyOf": forms + _squad_forms(catalog) + _plane_forms(catalog) + _boat_forms(catalog, faces, True)}
+
+
+def _boat_forms(catalog: dict, faces: dict, fitted: bool) -> list[dict]:
+    """The forms of boats: one with nothing to choose, or one with a gun, armour and perhaps a second gun; with ``fitted``
+    one for each first turret, with the guns that fit it. None without boats."""
+    forms, name = [], {"type": "string", "minLength": 1, "maxLength": 24}
+
+    def choice(ids: list[str]) -> dict:
+        return {"type": "string", "enum": ids}
+
+    def pairs(turrets: list[str]) -> list[tuple[list[str], list[str]]]:
+        """Turrets with the guns for them."""
+        guns = {tid: fitting_guns(catalog, catalog["turrets"][tid]) for tid in turrets}
+        return [([tid], guns[tid]) for tid in turrets] if fitted else [(turrets, [g for g in catalog["guns"] if any(g in fits for fits in guns.values())])]
+    for hid, hull in catalog["hulls"].items():
+        if "boat" not in hull:
+            continue
+        first, second = boat_turrets(catalog, hull, "air" in catalog)       # nothing to shoot down without planes
+        if not first:
+            forms.append(_object({"name": name, "hull": choice([hid])}, ["name", "hull"]))
+            continue
+        plates = _object({face: {**rule, "maximum": thickest(catalog, hull)} for face, rule in faces.items()}, list(faces))
+        armour = _object({"hull": plates, "turret": _object(faces, list(faces))}, ["hull", "turret"])
+        astern = [_object({"turret": choice(tids), "gun": choice(guns)}, ["turret", "gun"]) for tids, guns in pairs(second)]
+        for tids, guns in pairs(first):
+            forms.append(_object({"name": name, "hull": choice([hid]), "turret": choice(tids), "gun": choice(guns), "armour": armour,
+                                  "aft": {"anyOf": astern} if len(astern) > 1 else astern[0]}, ["name", "hull", "turret", "gun", "armour"]))
+    return forms
 
 
 def _plane_forms(catalog: dict) -> list[dict]:
@@ -247,16 +275,17 @@ def build_schema(catalog: dict, arena: Arena | None = None, fitted: bool = False
     every design, also of a fixed gun, for which they are ignored: a model
     leaves them out of its tanks otherwise. ``fitted`` allows only parts that go
     together, a form for each hull and turret; what is too heavy is still possible.
-    A squad has a form of its own in both, and so has each kind of plane. With ``side`` its own gun pits are among the places."""
+    A squad has a form of its own in both, and so has each kind of plane and of boat. With ``side`` its own gun pits are among the places."""
     low, high = int(catalog["armour"]["min"]), int(catalog["armour"]["max"])
     faces = {face: {"type": "integer", "minimum": low, "maximum": high} for face in ("front", "side", "rear")}
     plates = _object(faces, list(faces))
     design: dict = {"name": {"type": "string", "minLength": 1, "maxLength": 24}}
+    land = without_sea(catalog)
     for key in ("hull", "engine", "tracks", "turret", "gun"):
-        table = catalog[key if key == "tracks" else f"{key}s"]
+        table = land[key if key == "tracks" else f"{key}s"]
         design[key] = {"type": "string", "enum": list(table)}
     design["armour"] = _object({"hull": plates, "turret": plates}, ["hull", "turret"])
-    others = _squad_forms(catalog) + _plane_forms(catalog)
+    others = _squad_forms(catalog) + _plane_forms(catalog) + _boat_forms(catalog, faces, False)
     general = {"anyOf": [_object(design, list(design)), *others]} if others else _object(design, list(design))
     own = [w["name"] for w in works.pits(arena, side)] if arena and side is not None else []
     machine = {"design": {"type": "string", "maxLength": 24},

@@ -1,7 +1,7 @@
 """Many battles of AI commanders against scripted ones, one after the other.
 
     python tools/battle/play.py OUT_DIR --models qwen3.5:9b,gemma4:e4b --foes hunter,ambusher,steady
-        --seeds 2001-2004 [--no-cars] [--no-infantry] [--casemates] [--planes]
+        --seeds 2001-2004 [--no-cars] [--no-infantry] [--casemates] [--planes] [--field coast]
 
 Every model meets every scripted commander on every seed, once from each side.
 ``--no-cars`` takes the hulls on wheels and their tyres out of the parts on offer
@@ -16,11 +16,12 @@ points), a weaker enemy than with infantry. Local models only, so nothing is spe
 destroyers and an assault gun (974 points), so that it has guns without a turret to command. Only
 the orders are the model's then: its build counts as one call that took no time.
 
-``--planes`` has planes and anti-aircraft guns on offer, to both sides.
+``--planes`` has planes and anti-aircraft guns on offer, to both sides. ``--field coast`` plays by the sea, with boats on offer;
+only there can ``marine`` be a foe.
 
 A run's name is MODEL-KIND-FOE-SIDE-SEED, where KIND is ``cars`` or ``tanks`` without
 infantry and ``cars-foot`` or ``tanks-foot`` with it, so one folder can hold both. ``-set`` is
-added to it with ``--casemates``, ``-air`` with ``--planes``.
+added to it with ``--casemates``, ``-air`` with ``--planes``, ``-sea`` with ``--field coast``.
 
 Battles that are there already are not played again, and one that was
 interrupted is taken up, so a batch can be stopped and started. A battle in which
@@ -87,15 +88,15 @@ def with_force(commander, raw: dict) -> None:
     commander.build = build
 
 
-def play(out: Path, run_id: str, seed: int, specs: dict, force: dict | None = None, planes: bool = False) -> dict:
+def play(out: Path, run_id: str, seed: int, specs: dict, force: dict | None = None, planes: bool = False, field: str = "land") -> dict:
     run = out / run_id
-    commanders = runner.make_commanders(specs)
+    commanders = runner.make_commanders(specs, field=field)
     if force is not None:
         with_force(next(commanders[side] for side in specs if specs[side]["kind"] != "scripted"), force)
     if not (run / "run.json").exists():
         if (run / "rounds").is_dir():               # killed while a model was building
             (run / "rounds").rmdir()
-        runner.create_battle(out, run_id, seed, specs, commanders, planes=planes)
+        runner.create_battle(out, run_id, seed, specs, commanders, planes=planes, field=field)
     return runner.play_battle(run, commanders)
 
 
@@ -117,6 +118,7 @@ def main() -> None:
     parser.add_argument("--no-infantry", action="store_true")
     parser.add_argument("--casemates", action="store_true")
     parser.add_argument("--planes", action="store_true")
+    parser.add_argument("--field", choices=runner.FIELDS, default="land")
     args = parser.parse_args()
     if args.no_cars and "raider" in args.foes.split(","):
         sys.exit("the raider brings cars, so it cannot play with --no-cars")
@@ -138,7 +140,8 @@ def main() -> None:
             short = Path(folder) / "battle.json"
             atomic_write_json(short, raw)
             parts.DATA = short
-        kind = kind_of(args.no_cars, args.no_infantry) + ("-set" if args.casemates else "") + ("-air" if args.planes else "")
+        kind = kind_of(args.no_cars, args.no_infantry) + ("-set" if args.casemates else "") + ("-air" if args.planes else "") \
+            + ("-sea" if args.field == "coast" else "")
         for model in args.models.split(","):        # one model at a time: they do not fit in memory together
             for seed in seeds_of(args.seeds):
                 for foe in args.foes.split(","):
@@ -148,7 +151,7 @@ def main() -> None:
                         specs = {side: parse_leader_spec(f"ollama:{model}"),
                                  "b" if side == "a" else "a": parse_leader_spec(f"scripted:{foe}")}
                         begun = time.monotonic()
-                        manifest = play(args.out, run_id, seed, specs, CASEMATES if args.casemates else None, args.planes)
+                        manifest = play(args.out, run_id, seed, specs, CASEMATES if args.casemates else None, args.planes, args.field)
                         why = failure(args.out / run_id, side)
                         if why:
                             shutil.rmtree(args.out / run_id)

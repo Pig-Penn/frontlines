@@ -50,6 +50,10 @@ def show(run: Path, texts: bool) -> None:
         print(f"\n== {side}: {force['plan']}")
         for name, design in force["designs"].items():
             count = sum(m["design"] == name for m in force["machines"])
+            if "boat" in force["specs"][name]["hull"]:
+                guns = [f"{gun['turret']} {gun['gun']}" for gun in (design, design.get("aft")) if gun and "hold" not in force["specs"][name]["hull"]["boat"]]
+                print(f"   {count} x {name}: {design['hull']}{' ' if guns else ''}{', aft '.join(guns)}, cost {force['specs'][name]['cost']}")
+                continue
             plates = " ".join("/".join(str(design["armour"][box][f]) for f in ("front", "side", "rear"))
                               for box in ("hull", "turret"))
             print(f"   {count} x {name}: {design['hull']} {design['engine']} {design['turret']} {design['gun']} "
@@ -277,7 +281,7 @@ def usable(force) -> bool:
 def offered(catalog: dict) -> str:
     """What was on offer besides tanks and fixed guns."""
     cars = any(h.get("axles") for h in catalog["hulls"].values())
-    air = " and planes" if "air" in catalog else ""
+    air = ", planes and boats" if "air" in catalog and "sea" in catalog else " and planes" if "air" in catalog else " and boats" if "sea" in catalog else ""
     if "squads" in catalog:
         return f"cars{',' if air else ' and'} infantry{air} on offer" if cars else f"infantry{air} on offer, no cars"
     return f"cars{air} on offer" if cars else "no cars on offer"
@@ -348,7 +352,7 @@ def table(folder: Path) -> None:
             against = "itself" if foe == who[side] else name_of(foe)
             key = (manifest["seed"], model, against, side, any(h.get("axles") for h in catalog["hulls"].values()), round_s)
             given = forces[side]["plan"] == play.CASEMATES["plan"]          # not a force of its own: rows of their own
-            battles.setdefault((*key, given, "air" in catalog), {})["squads" in catalog] = 0.5 if out["winner"] is None else float(out["winner"] == side)
+            battles.setdefault((*key, given, "air" in catalog, "sea" in catalog), {})["squads" in catalog] = 0.5 if out["winner"] is None else float(out["winner"] == side)
             row = rows.setdefault((model, against, offered(catalog) + (", a force it was given" if given else ""), round_s), {
                 "battles": 0, "won": 0, "drawn": 0, "first": 0, "legal": 0, "calls": 0, "spent": 0,
                 "build_s": 0.0, "answers": 0, "missed": 0, "answer_s": [], "orders": 0, "refused": 0,
