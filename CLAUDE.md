@@ -84,6 +84,9 @@ empty (a session older than that file), write the path out instead.
 & $env:FRONTLINES_PY tools/battle/models/check.py sloop
 
 & $env:FRONTLINES_PY -m frontlines --help                # run, resume, mapgen, view, battle
+
+# Before merging a branch into main: conflicts, and which checks its files call for
+& $env:FRONTLINES_PY tools/landing.py BRANCH
 ```
 
 - In Git Bash the same commands start with `"$FRONTLINES_PY"`.
@@ -170,14 +173,16 @@ tools/battle/          play.py OUT_DIR --models M,M --seeds N-M [--no-cars] [--n
                        works.py: whether field works do their job, scripted commanders only;
                        air.py bench|play|table: whether planes and anti-aircraft guns do theirs, scripted commanders only;
                        sea.py: what boats are worth on the coast, scripted commanders only;
-                       fixed.py: 108 battles, 72 of them with squads, 8 with field works, 8 with planes and 8 by the sea, against fixed.json, byte for byte (about 3 minutes);
-                       --record after a change that is meant;
+                       fixed.py: 132 battles against fixed.json, byte for byte (about 3 minutes): 108 on open land, 72 of them with squads,
+                       8 with field works, 8 with planes, 8 by the sea; says what the changed battles hold (hulls, guns, squads, planes,
+                       leaders) against the unchanged; --record tools/battle/fixed.json compares and records in one run, after a change that is meant;
                        models/: look.py OUT_DIR KIND... (pictures of a vehicle), check.py [KIND...] (sizes, touching and loose parts, clear
                        angles, what differs from a commit; uses sweep.mjs), accepted.json (touches looked at and accepted);
                        browser.py: finds and runs a browser without a window, for look.py and serve.py;
                        showroom/serve.py OUT_DIR [--shoot | --headless] [--only NAME]: every machine, crew and soldier drawn by the
                        viewer's own modules, as PNG sheets in OUT_DIR, outside the repository
 tools/models/          report.py RUN_DIR [--turns] [--texts]: a read-only digest of a model game
+tools/landing.py       BRANCH: what landing a branch on main needs (conflicts, which checks, whether its tests hold); reads git only
 docs/                  status, contracts, findings, coordination notes, phase plans
 runs/                  game output, one directory per run (git-ignored)
 ```
