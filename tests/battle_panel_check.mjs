@@ -10,7 +10,7 @@ import { Element, page } from './viewer_dom.mjs';
 const [viewer, what, run] = process.argv.slice(2);
 const load = (name) => import(pathToFileURL(join(viewer, 'battle', name)).href), read = (...name) => JSON.parse(readFileSync(join(run, ...name), 'utf8'));
 page();
-const { Replay } = await load('replay.js'), { SidePanel, UnitPanel } = await load('panels.js');
+const { Replay } = await load('replay.js'), { SidePanel, UnitPanel, story, watchFrom } = await load('panels.js');
 const replay = new Replay(read('run.json'), read('forces.json'), read('parts.json')), arena = read('arena.json');
 replay.places = arena.places; replay.works = arena.works || [];
 for (const name of readdirSync(join(run, 'rounds')).sort()) replay.addRound(read('rounds', name));
@@ -26,6 +26,16 @@ for (const t of times.filter((_, i) => i % 25 === 0)) for (const view of ['both'
   for (const u of [...machines, ...squads, ...planes]) { one.show(u.id); one.update(t, false, view); assert.doesNotMatch(one.root.textContent, /undefined|NaN|\[object/, `${u.id} at ${t}`); }
   for (const p of papers) assert.doesNotMatch(p.root.textContent, /undefined|NaN|\[object/);
 }
+
+// A piece of news can be watched: it starts where what it is about is in sight, at most 2 s before, so that it can be selected.
+let late = 0;
+for (const view of ['both', 'a', 'b']) for (const n of story(replay, replay.end, 1e9, view)) {
+  const t = watchFrom(replay, n, view), at = Math.max(0, t);
+  assert.ok(t >= n.t - 2 && t <= n.t + 0.31);
+  if (!n.unit || ![0, -0.3].some((s) => replay.drawn(view, n.unit, n.t - s))) continue;
+  assert.ok(replay.drawn(view, n.unit, at), `${view}, ${n.text}: ${n.unit} is not there yet at ${at}`); late += t > n.t - 2;
+}
+assert.ok(late || what === 'casemates', 'all was in sight 2 s before');
 
 let turned = 0, still = 0, seen = 0, kept = 0;
 /** The turn an element of the drawing has, in degrees, by itself and all it lies in. */

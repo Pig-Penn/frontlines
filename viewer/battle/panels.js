@@ -163,6 +163,13 @@ export function story(replay, t, count, view = 'both') {
   return out;
 }
 
+/** From when to watch a piece of news: 2 s before, or when what it is about comes into this view, if that is later. */
+export function watchFrom(replay, n, view = 'both') {
+  if (!n.unit) return n.t - 2;
+  const back = [2, 1.5, 1, 0.5, 0, -0.3].find((s) => replay.drawn(view, n.unit, Math.max(0, n.t - s)));
+  return n.t - (back ?? 2);
+}
+
 /** The news of a plane, or ''. */
 /** `all`: whether its own side reads it. The enemy is not told its load, its damage or why it was lost. */
 function planeNews(replay, u, by, e, name, all) {
