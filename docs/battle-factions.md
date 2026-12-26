@@ -25,6 +25,8 @@ Commanders do not buy finished vehicles. They design them from parts, for 1,000 
 | Tank destroyer, 4.9 m | its own hull and open casemate, 4 men, no machine gun; up to 75 mm long, 12 degrees each way | a long gun for about half a tank's price; thin and open |
 | Assault gun, 6.1 m | its own hull and closed casemate, 4 men, no machine gun; 105 mm short, 10 degrees each way | thick front, goes ahead against guns and squads; weak against tanks |
 
+- **How the light three are drawn** (2026-12-25): the light tank with five big dished wheels, a silencer across its tail and an engine deck of two square hatches and one grille across;
+  the scout and armoured cars with solid wings from the arches to the nose and the tail and a bumper as wide as the wings. The small turret has a broad round-fronted shield and a big cupola.
 - **Turrets:** small (1 man), open (2 men), medium (3), large (3), gun shield (3); walls fixed on the hull, open or closed (3).
 - **Guns:** 20 mm autocannon, 37 mm, 50 mm long, 75 mm short, 75 mm long, 88 mm, 105 mm short.
 - **Engines:** 100, 200 and 500 kW petrol, 300 kW diesel. **Running gear:** narrow, standard and wide tracks; air-filled and run-flat tyres.

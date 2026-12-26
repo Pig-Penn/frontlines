@@ -76,6 +76,10 @@ covers as parts named as `wrecks.js` knows them (`lid`, `lamp`, `guard`, `skirt`
 
 The light tank, scout car and armoured car of the game were left to the drawing session ("You decide what to do for those 3", 2026-12-24). They kept
 their outlines and hit boxes: bolted plates, a full row of dished wheels, mudguards bent round the wheels, a broad nose with two hooded slits and a bumper as wide as the car.
+They were drawn better again on 2026-12-25, still inside their hit boxes. The cars' mudguards became solid wings from the arches out to the nose and the tail, as the trucks'
+wings are, so that from the front the cars are broad and from above no ground shows between nose and wings. The small turret, which all three carry, has a broad
+round-fronted shield and a big cupola; the light tank has an engine deck of its own, two square hatches and one grille across, which tells it from the medium tank
+and the armoured car from above. No trials were drawn: the wings follow what the owner chose for the trucks.
 The medium and heavy tanks followed the same day ("Now do the medium and heavy tanks too if safe"), again with their outlines and hit boxes. The medium is bolted and runs on
 four sprung pairs of wheels; the heavy is welded, with interlocked plates, a slit between two thick bars and a broad block round its gun. Their wheels are in `GEARS` (`tanks.js`);
 `STYLES` stays as it is for the tank destroyer, the assault gun and others that borrow from it.
@@ -164,7 +168,8 @@ where you left them; what is weak in it. Say what is weak even if nobody would n
 - **Tankette, 1st, open:** its gun just clears the hood at its lowest, 8 degrees down.
 - **Infantry tank, 1st:** its wheels are small and half hidden, so from the side it reads as one slab; the openings for the mud are shallow, as deep as the plate is thick.
 - **Utility car, 1st, with the gun:** has no windscreen, so its face looks bare.
-- **Scout car and armoured car, 1st:** from high above one sees the ground between the nose and the front mudguards, which a wheel on full lock needs.
+- **Light tank, 1st:** its turret stands 10 cm ahead of the middle, as the game has it (`x` of the small and open turrets), not clearly off it; at 60 m it still reads as a smaller medium tank, told from it mostly by its five big wheels and its deck.
+- **Scout car and armoured car, 1st:** the wings' outer faces are plain sheets; under them, from low down, one sees through below the car, as under any car.
 - **Heavy truck, 2nd:** the raised shutters hide the crew from above; 31,000 to 32,000 triangles.
 - **Truck, 2nd:** now looks the most modern of its faction.
 - **Guns that cannot point as low as `SIZES` says:** second faction: light car 4 of 5 ahead,
