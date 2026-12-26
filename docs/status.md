@@ -21,20 +21,20 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
   With the switch, AI commanders are offered planes and anti-aircraft guns too and use them without errors. Against today's scripted commanders the local models do no worse than when told nothing: 15.5 against 13 of 48 battles won, +88 +- 218 points a battle; the longer texts alone do no harm that can be seen either (section 11.3 there). Against the commanders before them they had won 7.5 against 17; why is not known.
 
 - **A battlefield with a coast, gunboats and torpedo boats** are in the game behind `battle --field coast`, rules and looks ([battle-fields-plan.md](battle-fields-plan.md), section 8). A gunboat is worth about its points, and 6 to 7 in 10 are lost, mostly to tanks and other boats.
-  Boats hold no hill, and a side with only boats left has lost. AI commanders are told where the sea is, but are not offered boats yet; that is being built.
+  Boats hold no hill, and a side with only boats left has lost. AI commanders can buy gunboats and torpedo boats there since 2026-12-26 and use them without errors: 17 against 14 of 48 battles won, +178 +- 195 points a battle, so no harm, and no gain shown (section 12.1 there). They lose 13 boats of 15.
 - **Landing craft** put a squad or a light car ashore on that battlefield (section 9 there). `scripted:marine`, only there, uses two: half of the craft put their men ashore, and `marine` wins 36% +- 9. Nobody guards the beach on purpose.
 
 ## Waiting on a branch, or being built
 
 The coordinator decides design and balance questions itself and lands work on `main` once the whole suite and the fixed battles pass; it asks the owner only before deleting, spending money or lifting a hold ([coordinator.md](coordinator.md), "Fewer questions", 2026-12-25). Each change is a merge of its own, so that any one can be undone.
 
-- **Boats for AI commanders**, branch `claude/planes-ai`: offered on `--field coast` the way planes are with `--planes`. The comparison comes first, in [battle-fields-plan.md](battle-fields-plan.md), section 12, with 48 battles an arm.
+- Nothing at the moment.
 
 What comes next, and what was learned on the way: [handover.md](handover.md).
 
 ## Next
 
-1. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Field works are in the game, for AI commanders too; planes, boats and landing craft work behind switches. AI commanders can buy planes, but not boats.
+1. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Field works are in the game, for AI commanders too; planes, boats and landing craft work behind switches. AI commanders can buy planes and boats; landing craft for them are next.
 2. **A second faction**, on hold, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
 3. Later: larger battles. Not planned yet.
 
@@ -79,6 +79,8 @@ Any of them can be changed by the owner.
 - The anti-aircraft gun is strong: eight planes of ten that meet one are lost or go home for good. The bomber is worth a little more than its 150 points.
 - Machines and squads in the open do not take cover from planes.
 - By the sea `combined` wins 65%, as on land, and `steady` 28% +- 13 with boats on both sides. Battles of `marine` take about half as much engine time again for each minute as others by the sea. Planes seldom sink a boat, and torpedo boats seldom hit with their torpedoes.
+- Gunboats of AI commanders stay where they fire until their engine is hit, and put out about a third of what they cost.
+- The islet, named as a place to go to, always means its western side, also for the side in the east.
 - Rifles of `hunter` and `combined` still run at men in a trench or bunker.
 - A squad that hunts from inside a bunker and is struck can walk out and in again.
 - Destroyers of `ambusher` sometimes go back to the place they just left, and go forward like tanks when no tank is left that drives and shoots.

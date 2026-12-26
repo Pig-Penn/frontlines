@@ -8,7 +8,7 @@ Read in this order: [status.md](status.md), this page, [coordinator.md](coordina
 
 ## What is in `main`
 
-Everything but boats for AI commanders (step 3 below, branch `claude/planes-ai`). New since 2026-12-24, each a merge of its own (`git log --merges`), so that any one can be undone:
+New since 2026-12-24, each a merge of its own (`git log --merges`), so that any one can be undone:
 
 | What | How it is played | Details |
 |---|---|---|
@@ -19,16 +19,18 @@ Everything but boats for AI commanders (step 3 below, branch `claude/planes-ai`)
 | AI commanders know field works | always | section 10 |
 | `ambusher`, `steady` and `raider` use field works on purpose | always | [battle-commanders-plan.md](battle-commanders-plan.md), section 8 |
 | AI commanders can buy planes and anti-aircraft guns | `--planes` | [battle-fields-plan.md](battle-fields-plan.md), section 11 |
+| AI commanders can buy gunboats and torpedo boats | `--field coast` | [battle-fields-plan.md](battle-fields-plan.md), section 12 |
 | The light tank, scout car and armoured car redrawn, with their outlines | always | [battle-models.md](battle-models.md), sections 3 and 7 |
 
-The last two went in although each missed a condition of its own test; `status.md`, "Choices the coordinator made", says why.
+The use of field works on purpose and planes for AI commanders went in although each missed a condition of its own test; `status.md`, "Choices the coordinator made", says why.
 
 ## What is open, in the order I would take it
 
 1. **Done 2026-12-26: the light tank, scout car and armoured car redrawn**, with their outlines. The light tank's turret was moved forward and put back the same day: the owner does not mind vehicles that look alike from far away, and battle rules are not changed for looks ([battle-models.md](battle-models.md), section 3).
 2. **Done 2026-12-26: whether longer texts alone make AI commanders worse.** No harm to be seen, neither from the length nor from the advice on planes, 48 battles an arm against today's commanders; the harm of the first two tests did not come back
    ([battle-fields-plan.md](battle-fields-plan.md), section 11.3). Nothing was shortened. 24 battles an arm gave opposite answers for the same texts, so plan 48.
-3. **Boats for AI commanders. Being built** by "AI commanders and guns without a turret" since 2026-12-26 (the owner: "Yes, start on boats"), on `claude/planes-ai`; that session lands it itself. Planes become the default only once a gain is shown.
+3. **Done 2026-12-26: boats for AI commanders**, gunboats and torpedo boats on `--field coast`. All four conditions held: no harm (+178 +- 195 points a battle, 48 battles an arm), no gain shown, 13 boats of 15 lost ([battle-fields-plan.md](battle-fields-plan.md), section 12.1).
+   **Next here: landing craft for them.** A landing asks for orders and starting places that nothing else has, and `marine`, who shows how, wins only 36%. Planes become the default only once a gain is shown.
 4. **Done 2026-12-26: the two faults in the viewer.** One side's view no longer shows a wreck that this side has not learned of: a `lost_sight` after a machine was put out means that nobody saw it go
    (5 battles of 56 had it). Shells were drawn right, within 3.4 m on the flight in question; the check worked with a formula too rough for a ricochet that flies for 6 s. It now flies them as the engine does, within 1.5 m instead of 25. No battle changed.
 5. **How squads take up shelter** (engine; section 10, known flaws): the same order again does nothing, a squad steps out and in again, and squads with rockets look only 25 m around. AI commanders suffer most from it. Changes fixed battles.
@@ -82,7 +84,7 @@ The session that did the work lands it, unless its brief says the coordinator do
 
 ## Where things lie
 
-- **Sessions still there**: "AI commanders and guns without a turret" (on step 3; knows 2 and 3), "Scripted commanders with guns without a turret" (idle; knows 4 and 6),
+- **Sessions still there**: "AI commanders and guns without a turret" (idle; knows 2 and 3), "Scripted commanders with guns without a turret" (idle; knows 4 and 6),
   and "Redraw first faction light tank, scout car, armoured car" (idle, done; knows the drawing tools).
 - **Archived, all their work in `main`**: Field works: rules; Drawings: field works, planes and boats; Tank destroyer and assault gun on screen; Battle mode: drawing vehicles (2); Guns without a turret: rules and numbers. Their branches and worktrees stay.
 - **Runs, raw numbers, scripts and pictures** are outside the repository, in the notes the sessions shared:

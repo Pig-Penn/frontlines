@@ -531,3 +531,39 @@ before the 8: it found, among other things, that side b's torpedo boat was told 
 | (4) fails | one new wording with less advice to buy, on seeds 5621 to 5626 and 5631 to 5636 in both arms. If that fails too, models are offered no boats, as before |
 
 Told beside: battles won, what boats put out and by whom they were lost, torpedoes fired and struck, how long a battle takes, length of the texts.
+
+### 12.1 Results: all four conditions hold, a gain is not shown
+
+Played 2026-12-26, all 96 battles from the frozen code of `abbb398` and `b999498`.
+
+| | old | new |
+|---|---|---|
+| **battles won** of 48 | 14 | 17 |
+| own points left less the enemy's, a battle | −286 | −108 |
+| **points against old, a battle** | | **+178 ± 195** |
+| `gemma4:e4b`, `nemotron-3.5-bolt:e4b`, `qwen3.5:9b`, `gemma4:12b` | | +134, +297, +109, +171 |
+| **(1)** battles that want a boat, and field one | – | 15, 15 |
+| gunboats, torpedo boats | – | 14, 1 |
+| **(2)** orders to boats, refused | – | 62, 0 |
+| rounds of boats that could still go and fire, on `hold` | – | 33, 3 (9.1%) |
+| **(3)** orders refused, answers missed | 0 of 2066, 0 of 467 | 0 of 2106, 0 of 465 |
+| own boats lost | – | 13 of 15 |
+| put out by own boats, their worth | – | 8, 934 points |
+| enemy boats put out, of 64 | 22 | 40 |
+| orders to the land to go for a boat | 31 | 56 |
+| own machines and squads lost to boats | 25 | 15 |
+| points spent on the force; seconds, a battle | 933; 280 | 939; 277 |
+
+**Verdict by the rule: passed.** Boats are offered to AI commanders on `--field coast`, and landing craft come next.
+
+- **(4) says "no harm", not "a gain".** The margin reaches from −17 to +373 points a battle.
+- **(2) passed narrowly**: a fourth round on `hold` would have made it 12%. The 29 rounds left out were looked at one by one: in each the engine was out, so the boat lay where it was hit. No torpedo was fired by a boat of a model, so orders for them are hardly tried.
+- **The boats themselves do not earn their price.** The 13 that were lost had cost 2505 points and all 15 put out 934 points' worth. Half were lost within 75 s, 5 to medium tanks, 2 to tank destroyers, 6 to other boats. Scripted commanders lose 6 to 7 in 10.
+  A model sends its gunboat at the hill and then at the enemy's boat, and there it stays until its engine is hit.
+- **Looked at afterwards, so only a hint:** what changed most is how the land deals with boats. Told what a boat is and what stops it, models went for the enemy's boats nearly twice as often and put out 40 instead of 22, only 3 of them with boats of their own. In the 33 battles without a boat of its
+  own *new* is +165 ± 225 against *old*, in the 15 with one +206 ± 450.
+- `nemotron-3.5-bolt:e4b` bought a boat in 10 of 12 battles, `gemma4:e4b` in 3, `qwen3.5:9b` in 2 and `gemma4:12b` in none.
+- **Length of the texts** on seed 5601, in characters: rules for building 12540 → 14299, the field 766 → 981, rules for orders 8536 → 10057, the form for building 19773 → 27647. On land nothing changed, to the letter.
+- **A flaw of the engine found on the way, not mended:** the islet, named as a place to go to, always means its western side, whichever side asks. The texts give each side a point of its own instead.
+
+The frozen copies, all 96 battles, the count and the scripts are in the notes folder of these sessions, outside the repository (`spg-ai/boats-ai`). Worth watching: `new2/gemma4-e4b-marine-b-5616`, where a model's gunboat sinks the one that covers a landing.
