@@ -204,7 +204,7 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
     forces, logs, cost = {}, {}, 0.0
     try:
         for side in SIDES:
-            offered = parts.without_sea(catalog) if _by_model(getattr(commanders[side], "kind", None)) else catalog
+            offered = parts.without_landings(catalog) if _by_model(getattr(commanders[side], "kind", None)) else catalog
             raw, logs[side] = _ask(commanders[side], "build", cost, max_cost_usd, offered, arena, side)
             forces[side] = parts.check_force(offered, arena, side, raw)
             cost += _cost(logs[side])

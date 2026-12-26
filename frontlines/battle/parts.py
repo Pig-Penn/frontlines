@@ -106,6 +106,13 @@ def without_sea(catalog: dict) -> dict:
     return out
 
 
+def without_landings(catalog: dict) -> dict:
+    """The catalog without landing craft, as an AI commander is offered it (contracts 11.2)."""
+    if "sea" not in catalog:
+        return catalog
+    return {**catalog, "hulls": {hid: hull for hid, hull in catalog["hulls"].items() if "hold" not in hull.get("boat", {})}}
+
+
 def ready(cat: dict) -> dict:
     """Check a catalog as written in ``battle.json`` (or a battle's own
     ``parts.json``) and turn its slopes, turret elevation and arc, and ricochet
@@ -715,6 +722,15 @@ def is_boat(catalog: dict, design: object) -> bool:
     return "sea" in catalog and hid is not None and "boat" in catalog["hulls"][hid]
 
 
+def boat_turrets(catalog: dict, hull: dict) -> tuple[list[str], list[str]]:
+    """The turrets a boat takes on its first place, and those for its second. None of either on a boat that is as it is."""
+    if len(hull["boat"]["mounts"]) <= 1:
+        return [], []
+    tanks = [tid for tid, turret in catalog["turrets"].items()
+             if 0 < turret["ring"] <= hull["max_ring"] and not turret.get("sky") and not hulls_of(catalog, tid)]
+    return tanks, tanks + [tid for tid, turret in catalog["turrets"].items() if turret.get("sky")]
+
+
 def make_boat(catalog: dict, design: dict) -> tuple[Spec | None, list[dict]]:
     """Build one boat (contracts 15.4). As ``make_spec``."""
     rejs: list[dict] = []
@@ -725,8 +741,7 @@ def make_boat(catalog: dict, design: dict) -> tuple[Spec | None, list[dict]]:
     hull_id = _lookup(catalog["hulls"], design["hull"])
     hull = catalog["hulls"][hull_id]
     boat, density = hull["boat"], catalog["armour"]["density"]
-    tanks = [tid for tid, turret in catalog["turrets"].items()
-             if 0 < turret["ring"] <= hull["max_ring"] and not turret.get("sky") and not hulls_of(catalog, tid)]
+    tanks, astern = boat_turrets(catalog, hull)
     sky = [tid for tid, turret in catalog["turrets"].items() if turret.get("sky")]
 
     def gun_on(sent: object, path: str, allowed: list[str]) -> tuple[str, str] | None:
@@ -748,7 +763,7 @@ def make_boat(catalog: dict, design: dict) -> tuple[Spec | None, list[dict]]:
     else:
         main, aft = gun_on(design, "", tanks), None
         if design.get("aft") is not None:
-            aft = gun_on(design["aft"], "aft.", tanks + sky)
+            aft = gun_on(design["aft"], "aft.", astern)
     for part, low, high in (("hull", int(boat["min_plate"]), int(hull["max_plate"])),
                             ("turret", int(catalog["armour"]["min"]), int(catalog["armour"]["max"]))):
         sent = armour.get(part) if isinstance(armour.get(part), dict) else {}

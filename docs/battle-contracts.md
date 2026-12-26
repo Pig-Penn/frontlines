@@ -785,7 +785,7 @@ is particular to a side or a round is in the second text.
   The build rules have both with price, speed, plates and use, an example of a gunboat, two example forces with a boat, and what boats were worth in test battles, the share that was lost too. The build text says beside the budget that there can be boats and asks to think about one,
   as with planes. The orders rules say in one section, the same for both sides, how boats take the orders of machines, what a gunboat and a torpedo boat are good for, and how to meet one.
   In the orders text boats are not among the machines but in a section of their own: guns, place, torpedoes left, harm (that of the second gun too), water in it as a share of what sinks it, open holes, aground, going home to pump, the nearest known enemy boat and the nearest other enemy; then
-  the enemies near the shore (`SHORE_M`) and the enemy boats that it knows. An enemy boat is `under way` or `lying still`, and nothing is said of cover near it. The news tell of an own boat's holes, of its going aground, of its torpedoes, and that one struck.
+  the enemies near the shore (`SHORE_M`) and the enemy boats that it knows. An enemy boat is `under way` or `lying still`, and nothing is said of cover near it. The news tell of an own boat's torpedoes, and of one that struck, its own or an enemy's (`sim.OWN_SEA`).
 - **Orders text**, from the `View` alone: time and rounds played and left; the
   hill; own machines with place, condition, ammunition, standing order and
   distance to the nearest enemy; known enemies, in sight or last seen; what
