@@ -726,6 +726,8 @@ class _Crew:
         up = cross(barrel, side)
         way = unit(add(barrel, add(scale(side, spread * _draw(rng)), scale(up, spread * _draw(rng)))))
         shell = physics.fire(self.world, m, kind, way)
+        if m.mind.get("up", [NEVER])[0] == self.t:          # its machine gun fired at a plane this very moment
+            m.mind.pop("up")                                # (air.fired_up); this shot counts on the ground
         m.fired_at, m.loaded, m.reload = self.t, None, float(self.spec.gun["reload"])
         m.aim *= self.gunnery["after_shot"]
         m.mind["next"] = m.mind["aim"]["kind"] if "aim" in m.mind else kind
