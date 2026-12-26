@@ -28,7 +28,7 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 
 The coordinator decides design and balance questions itself and lands work on `main` once the whole suite and the fixed battles pass; it asks the owner only before deleting, spending money or lifting a hold ([coordinator.md](coordinator.md), "Fewer questions", 2026-12-25). Each change is a merge of its own, so that any one can be undone.
 
-- **Whether longer texts alone make AI commanders worse**, branch `claude/planes-ai`: 72 battles of local models, the comparison fixed first in [battle-fields-plan.md](battle-fields-plan.md), section 11.2. Its battles were played on code from before the light tank's turret moved; all three arms share that code.
+- **Whether longer texts alone make AI commanders worse**, branch `claude/planes-ai`: 72 battles of local models, the comparison fixed first in [battle-fields-plan.md](battle-fields-plan.md), section 11.2. All three arms play the same code.
 
 What comes next, and what was learned on the way: [handover.md](handover.md).
 
@@ -53,8 +53,7 @@ Any of them can be changed by the owner.
 - **The 108 fixed battles are played without the new things**; battles with them are added beside these, eight with field works, eight with planes and eight by the sea, two of them landings, so far.
 - **Planes stay behind `--planes`**: AI commanders can buy them since 2026-12-25, but fight worse with them, so they did not become the default.
 - **The light tank, scout car and armoured car were redrawn with their outlines** (2026-12-25), as the owner chose old silhouettes over new ones for the trucks: solid wings on the cars, a broad shield and big cupola on the small turret, the light tank's own engine deck.
-- **The light tank's turret was moved 75 cm ahead of the middle** (2026-12-26; it stood 10 cm ahead) so that it no longer reads as a smaller medium tank: `turret_x` of the light hull, which the engine already read, and the viewer now does. Hit boxes are otherwise the same.
-  The 60 fixed battles with a light tank were recorded anew; the other 72 are unchanged. Over 270 scripted battles with the hunter's light tank, on the same seeds before and after, its losses, wins and hits taken stayed within the margin. More of its hits land on the turret (0.54 to 0.72 a battle), and it destroys a little less (0.49 to 0.41 a battle, at the edge of the margin).
+- **The light tank's turret stands 10 cm ahead of the middle again** (2026-12-26). It had been moved 75 cm forward that day so that the tank would not read as a smaller medium tank from far away; the owner does not mind that likeness, and battle rules are not changed for looks alone. The fixed battles are those from before the move again.
 - **Whether longer texts alone make AI commanders worse** is played first against today's scripted commanders, with an arm that reads the texts on planes but cannot buy one (2026-12-25).
 - **How the work is run was made quicker on 2026-12-26** without dropping a test: [coordinator.md](coordinator.md), "What saves time".
 - **`--planes` offers planes to AI commanders although that failed its test twice** (2026-12-25): who sets the switch wants to see planes, and without it nothing has changed.

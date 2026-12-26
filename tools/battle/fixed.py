@@ -136,15 +136,14 @@ def _played(battle: dict, root: Path) -> Path:
 
 
 def holds(battle: dict, run: Path) -> list[str]:
-    """What a battle holds, as tags: every hull, turret and gun on the field, squads and planes by
+    """What a battle holds, as tags: every hull, turret and gun of its designs, squads and planes by
     kind, who leads each side, and the field with its switches."""
     tags = {f"field {battle.get('field', 'land')}"} | {name for name in ("works", "planes", "random") if battle.get(name)}
     tags |= {f"leader {style}" for style in battle["styles"] if style}
     forces = read_json(run / "forces.json")
     for side in ("a", "b"):
         force = forces[side]
-        for machine in force.get("machines", []):
-            design = force["designs"].get(machine["design"], {})
+        for design in force.get("designs", {}).values():    # every design is in the files, fielded or not
             tags |= {f"{part} {design[part]}" for part in ("hull", "turret", "gun") if design.get(part)}
         for squad in force.get("squads", []):
             tags.add(f"squad {force['squad_specs'][squad['design']]['weapon']}")
