@@ -305,6 +305,8 @@ class Skipper(_Gunners):
         while len(points) > 1 and length2(points[0][0] - m.pos[0], points[0][1] - m.pos[1]) < 16:
             points.pop(0)
         left = length2(points[-1][0] - m.pos[0], points[-1][1] - m.pos[1])
+        if not through and self.taken(points[-1]):          # beside it is near enough
+            left = max(0.0, left - 30.0)
         if left < 10 and not through:
             nav["done"], nav["route"] = True, []
             if length2(nav["from"][0] - m.pos[0], nav["from"][1] - m.pos[1]) > self.helm["station"]:
@@ -321,6 +323,22 @@ class Skipper(_Gunners):
         self.head(atan2(points[0][1] - m.pos[1], points[0][0] - m.pos[0]) + self.keep_clear(), (want / self.top) * (want / self.top))
         if self.going > want + 1:
             m.drive, m.brake = 0.0, 1.0
+
+    def friends(self) -> list[Machine]:
+        """The other boats of its side that somebody still steers."""
+        return [o for o in (self.world.machines[uid] for uid in self.world.boats)
+                if o.side == self.m.side and o.id != self.m.id and o.status == FIGHTING]
+
+    def taken(self, spot: list) -> bool:
+        """Whether a boat or a floating wreck lies at a place, or another boat of its side is on its way there and nearer."""
+        if any(vx * vx + vy * vy < 1 and length2(x - spot[0], y - spot[1]) < 20 and self.world.boats[uid].sunk is None
+               for uid, x, y, vx, vy, _ in self.near):
+            return True
+
+        def far(o: Machine) -> tuple[float, str]:
+            return length2(o.pos[0] - spot[0], o.pos[1] - spot[1]), o.id
+        return any("nav" in o.mind and length2(o.mind["nav"]["goal"][0] - spot[0], o.mind["nav"]["goal"][1] - spot[1]) < 20
+                   and far(o) < far(self.m) for o in self.friends())
 
     def keep_clear(self) -> float:
         """How far to turn aside for a boat ahead."""

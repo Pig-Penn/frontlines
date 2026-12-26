@@ -179,6 +179,29 @@ def test_it_goes_round_the_islet():
     assert world.machines["a1"].pos[0] > 760 and not any(seen)
 
 
+@pytest.mark.parametrize("design", (GUNBOAT, RAIDER))
+def test_two_boats_sent_to_one_place_do_not_ram_each_other(design):
+    world = world_of([(design, 200, 80), (design, 150, 120)])
+    order = {"action": "move", "to": [500.0, 80.0]}
+    told = play(world, 80, a1=order, a2=dict(order))
+    assert not of(told, "ram") and len(of(told, "arrived")) == 2
+    assert all(length2(m.pos[0] - 500, m.pos[1] - 80) < 45 for m in world.machines.values())
+
+
+def test_two_boats_that_go_home_do_not_ram_each_other_there():
+    world = world_of([(RAIDER, 700, 145), (RAIDER, 700, 125)])
+    told = play(world, 90, a1={"action": "retreat"}, a2={"action": "retreat"})
+    assert not [e for e in of(told, "ram") if e["t"] > 30] and len(of(told, "arrived")) == 2      # (they turn side by side)
+
+
+def test_a_boat_stops_beside_a_wreck_that_lies_where_it_should_go():
+    world = world_of([(GUNBOAT, 200, 80), (GUNBOAT, 500, 80, math.pi / 2)])
+    for gun in (world.machines["a2"], world.boats["a2"].aft):
+        gun.crew = {seat: "lost" for seat in gun.crew}
+    told = play(world, 80, a1={"action": "move", "to": [500, 80]})
+    assert not of(told, "ram") and len(of(told, "arrived")) == 1
+
+
 def test_it_stops_at_the_beach_and_gets_off_again():
     world = world_of([(GUNBOAT, 300, 145, math.pi / 2)])
     m, boat = world.machines["a1"], world.boats["a1"]
