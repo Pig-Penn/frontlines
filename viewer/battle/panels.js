@@ -468,7 +468,7 @@ export class UnitPanel {
   /** An enemy through one side's eyes: its type, whether it is in sight, where it was last seen. Nothing inside it. */
   _scout(u, t, following, view) {
     const { replay } = this, k = replay.sight(view, u.id, t), act = this.actions, drawn = replay.drawn(view, u.id, t);
-    const key = [u.id, 'scout', k.state, k.since, k.state === 'lost' ? Math.floor(t - k.since) : '', following].join();
+    const key = [u.id, 'scout', k.state, k.state === 'seen' ? '' : k.since, drawn, k.state === 'lost' ? Math.floor(t - k.since) : '', following].join();
     this.speed = this.tally = this.turret = null;
     if (key === this.key) return;
     this.key = key;

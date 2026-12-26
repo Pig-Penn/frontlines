@@ -51,4 +51,16 @@ for (const u of machines.filter((m) => !m.boat && !m.spec.hull.fixed)) {
 }
 assert.ok(turned > 20 && (what === 'casemates' ? still > 20 : still < turned), `casemates ${still}, all ${turned}`);
 
+if (what === 'planes') {
+  // An enemy plane over the field: its panel is not built anew at every moment, or no button of it can be pressed.
+  for (const u of planes) for (const v of u.visits) {
+    const p = panel(u.id), view = u.side === 'a' ? 'b' : 'a';
+    for (const t of [0.5, 0.6, 0.7]) assert.equal(replay.sight(view, u.id, v.t + t).state, 'seen');
+    p.update(v.t + 0.5, false, view);
+    const x = button(p);
+    p.update(v.t + 0.6, false, view); p.update(v.t + 0.7, false, view);
+    assert.equal(button(p), x, `the panel of ${u.id} is built anew ten times a second`); seen += 1;
+  }
+  assert.ok(seen, 'no planes');
+}
 console.log('ok', turned, still, seen, kept);
