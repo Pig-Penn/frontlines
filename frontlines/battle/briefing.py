@@ -30,6 +30,7 @@ COVER_M = 80.0              # cover this near a standing tank decides whether ro
 WORKS_M, WORKS_HILL_M, WORKS_MOST = 200.0, 400.0, 4       # free field works this near a squad are named, those on the hill from further, so many at most
 WORKS_APART_M = 30.0        # of two that are nearer to each other only one is named: squads keep apart, and one of the two would not get in
 CLOSE_M = 5.0               # so much more than its pilot asks for an enemy has to be from one's own units to be named as one that a plane can strike
+CLOSE_BOAT_M = 330.0                # an enemy boat this near is one for the torpedoes
 SHORE_M, SHORE_S = 410.0, 30.0      # an enemy this near to the field's edge at sea, and seen so lately, is named as one that boats can fire at
 COMPASS = ("east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east")
 KINDS = {"hill": "the hill", "wood": "a wood", "house": "a house", "ridge": "high ground",
@@ -916,7 +917,7 @@ def _leading_boats(catalog: dict) -> list[str]:
             "away with a free line of fire, and fires from there. Enemy boats first, then what comes near the hill or the shore.",
             f"- A torpedo boat: move it behind the islet, to the place that is named under YOUR BOATS, and let it wait there. When an enemy boat is near, attack with that boat as \"target\": it runs in to {rule['fires']:g} m, "
             "fires a torpedo, makes off and comes again with the other. It fires torpedoes with no other order than \"attack\", and they hit nothing but boats. After that it can fire its light gun at what is near the shore.",
-            "- hold: lie there and fire at what comes in sight. retreat: home, where the crew has time to close holes and pump the water out. A boat does not hide by itself: \"scout\" is a move on which it fires only when shot at, \"cover\" with no \"to\" is a retreat, with \"to\" a move.",
+            "- hold: lie there and fire at what comes in sight. Where a boat starts it is too far from the hill for that, so send it out in round 1. retreat: home, where the crew has time to close holes and pump the water out. A boat does not hide by itself: \"scout\" is a move on which it fires only when shot at, \"cover\" with no \"to\" is a retreat, with \"to\" a move.",
             "- Tanks near the shore and other boats sink most boats. Crews on land fire at an enemy boat only when nothing near them matters more, so name one that does you harm "
             "as the \"target\" of a tank or a fixed gun near the shore.",
             f"- Boats take no hill: lead your {_fighters(catalog)} as you would without them."]
@@ -1045,6 +1046,24 @@ def _own_boat(view: View, m: Machine, boat: Boat, foes: dict) -> str:
     return f"- {'; '.join(parts)}. Order: {order}."
 
 
+def _boats_to_send(view: View, able: list[Machine], by: dict, afloat: list[str], shore: list[str]) -> list[str]:
+    """What the boats that have another order could do now. Nothing for one that cannot, or goes home full of water."""
+    tips, lie = [], lee(view.arena, view.side)
+    for m in able:
+        boat = by[m.id]
+        guns = can_shoot(m) or boat.aft is not None and can_shoot(boat.aft)
+        if not can_move(m) or "floods" in m.mind or boat.aground:
+            continue
+        near = sorted((length2(view.known[uid]["pos"][0] - m.pos[0], view.known[uid]["pos"][1] - m.pos[1]), uid) for uid in afloat)
+        if boat.torpedoes and not (near and near[0][0] < CLOSE_BOAT_M):
+            if length2(m.pos[0] - lie[0], m.pos[1] - lie[1]) > 60 and m.order["action"] in ("hold", "scout", "cover"):
+                tips.append(f"{m.id} \"move\" to [{lie[0]:.0f}, {lie[1]:.0f}], and wait there behind the islet")
+        elif m.order["action"] != "attack" and (guns or boat.torpedoes):
+            tips.append(f"{m.id} \"attack\" with " + (f"\"target\" {near[0][1]}, the boat" if near else f"\"target\" {shore[0]}, near the shore" if shore else
+                                                    f"\"to\" {view.arena.hill['name']}, from the water"))
+    return [f"They could do more than now: {'; '.join(tips)}."] if tips else []
+
+
 def _own_boats(view: View, foes: dict) -> list[str]:
     """The boats of a side, and whom they could fire at. Nothing for a side that has none."""
     if not view.boats:
@@ -1067,7 +1086,7 @@ def _own_boats(view: View, foes: dict) -> list[str]:
         lines.append(f"Enemy boats known: {', '.join(f'{uid} ({_foe_word(view, foes[uid])})' for uid in afloat)}.")
     if shore:
         lines.append(f"Near enough to the shore for a boat to fire at: {', '.join(f'{uid} ({_foe_word(view, foes[uid])})' for uid in shore)}.")
-    return lines
+    return lines + _boats_to_send(view, able, by, afloat, shore)
 
 
 def _turretless(view: View, machines: list[Machine]) -> list[str]:

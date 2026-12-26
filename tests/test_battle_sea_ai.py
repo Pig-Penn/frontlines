@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from frontlines.battle import ai, briefing, orders, parts, runner, sim
+from frontlines.battle import ai, briefing, orders, parts, runner, sim, water
 from frontlines.battle.coast import generate_coast
 from frontlines.battle.model import DESTROYED, FIGHTING
 from frontlines.storage import read_json
@@ -223,6 +223,26 @@ def test_a_torpedo_boat_is_told_its_place_behind_the_islet(side):
     assert f"behind the islet: [{x:.0f}, {islet['y']:.0f}]" in text
     world.boats[f"{side}2"].torpedoes = 0
     assert "behind the islet" not in told(world, side)
+
+
+def test_what_a_boat_could_do_now_is_named_as_an_order_it_can_get():
+    world = world_of(asked((TANK, 1), (GUNBOAT, 1), (TORPEDO, 1)), asked((TANK, 1), (TORPEDO, 1)), "b1", "b2")
+    known, hill = world.known["a"], ARENA.hill["name"]
+    lie = water.lee(ARENA, "a")
+    said = lambda: next((line for line in told(world).split("\n") if line.startswith("They could do more")), "")
+    assert f'a2 "attack" with "target" b2, the boat; a3 "move" to [{lie[0]:.0f}, {lie[1]:.0f}]' in said()
+    del known["b2"]
+    known["b1"]["pos"][1] = 300.0 if ARENA.sea["side"] == "south" else ARENA.size - 300.0
+    assert 'a2 "attack" with "target" b1, near the shore' in said()
+    del known["b1"]
+    assert f'a2 "attack" with "to" {hill}' in said()
+    sent, wrong = orders.check_orders(world, "a", {"plan": "", "orders": [{"units": ["a2"], "action": "attack", "to": hill}, {"units": ["a3"], "action": "move", "to": lie}]})
+    assert not wrong
+    for uid, order in sent.items():
+        world.machines[uid].order = order
+    assert said() == ""
+    world.machines["a2"].order, world.machines["a2"].mind["floods"] = {"action": "hold"}, [100.0, 60.0]
+    assert said() == ""
 
 
 def test_a_model_plays_a_battle_with_boats(tmp_path, monkeypatch):
