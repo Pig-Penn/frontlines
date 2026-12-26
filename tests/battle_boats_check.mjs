@@ -69,7 +69,7 @@ for (const run of runs) {
       assert.equal(replay.holesOpen(b.id, end), b.holes.length, `${b.id} after round ${round.round}: holes`);
       assert.equal(replay.torpedoesLeft(b.id, end), b.torpedoes, `${b.id}: torpedoes`);
       assert.equal(u.sunk !== null && u.sunk <= end, b.sunk !== null, `${b.id}: sunk`);
-      for (const [name, want] of Object.entries({ ...b.aft?.parts })) assert.equal(c.parts[`aft_${name}`], want, `${b.id}: aft_${name}`);
+      for (const [name, want] of Object.entries({ ...b.aft?.parts })) assert.equal(c.parts[`aft_${name}`], u.blasts.some((e) => e.t <= end) ? 'out' : want, `${b.id}: aft_${name}`);
       for (const [name, want] of Object.entries({ ...b.aft?.crew })) assert.equal(c.crew[`aft_${name}`], want, `${b.id}: aft_${name}`);
       happened.water += b.water > 1;
     }
@@ -135,4 +135,8 @@ const [name, { spec }] = Object.entries(designs)[0], bare = new Replay({}, { a: 
 assert.equal(bare.pose('a1', 0).water, 0);
 bare.addRound({ round: 1, frames: { t0: 0, dt: 0.1, ids: [], poses: [[], []] }, events: [{ type: 'sea', t: 0.05, unit: 'a1', what: 'unheard of' }, { type: 'sea', t: 0.05, unit: 'zz', what: 'sinks' }, { type: 'sea', t: 0.05, unit: 'a1', what: 'spent', shell: 99 }] });
 assert.equal(bare.pose('a1', 0.05).aft, 0); assert.equal(bare.holesMade('a1', 1), 0);
+// The file leaves the after gun of a boat that blew up whole: its panel does not mend it at the end of the round.
+const whole = Object.fromEntries(Object.keys(spec.aft.turret.inside).map((part) => [part, 'ok']));
+bare.addRound({ round: 2, frames: { t0: 0.2, dt: 0.1, ids: [], poses: [[], []] }, events: [{ type: 'explode', t: 0.25, unit: 'a1', pos: [0, 0, 0], turret: [0, 0, 9] }], state: { boats: [{ id: 'a1', aft: { parts: whole, crew: {} }, holes: [], torpedoes: 0, sunk: null }] } });
+for (const t of [0.25, bare.end, 9]) assert.equal(bare.condition('a1', t).parts.aft_breech, 'out', `the after gun of a boat that blew up, at ${t}`);
 console.log('ok', JSON.stringify(happened));

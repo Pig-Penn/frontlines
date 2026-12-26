@@ -387,12 +387,13 @@ export class Replay {
     }
   }
 
+  /** The file leaves the parts of a second gun whole on a boat that blew up; they are gone with the rest. */
   _settleBoats(state) {
     for (const b of list(state.boats)) {
       const u = b && this.units.get(b.id);
       if (!u || !u.boat) continue;
       const aft = table(b.aft), last = u.states[u.states.length - 1], named = (x) => Object.fromEntries(Object.entries(table(x)).map(([k, v]) => [AFT + k, v]));
-      const parts = named(aft.parts), crew = named(aft.crew), n = list(b.holes).length;
+      const parts = u.blasts.length ? {} : named(aft.parts), crew = named(aft.crew), n = list(b.holes).length;
       if (Object.entries(parts).some(([k, v]) => last.parts[k] !== v) || Object.entries(crew).some(([k, v]) => last.crew[k] !== v)) {
         this._change(u, this.end, (s) => { Object.assign(s.parts, parts); Object.assign(s.crew, crew); });
       }
