@@ -96,6 +96,8 @@ class Skipper(_Gunners):
             return
         way = self.dodge()
         if way is not None:
+            if m.mind.get("nav", {}).get("done"):           # back to its place afterwards
+                m.mind.pop("nav")
             self.head(way, 1.0)
             return
         if self.boat.water > 0.5 * self.hull["floods"] and "floods" not in m.mind:

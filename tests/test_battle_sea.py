@@ -411,6 +411,17 @@ def test_a_skipper_turns_away_from_a_torpedo():
     assert not of(told, "sea", "struck")
 
 
+def test_he_goes_back_to_his_place_afterwards():
+    world, order = world_of([(RAIDER, 330, 80)]), {"action": "move", "to": [400.0, 80.0]}
+    play(world, 20, a1=order)
+    m, away = world.machines["a1"], []
+    torpedo(world, m.pos[0] - 100, 90, run=SEA["torpedo"]["range"] - 200)
+    for _ in range(4):
+        play(world, 10, a1=dict(order))                     # the same order again changes nothing
+        away.append(length2(m.pos[0] - 400, m.pos[1] - 80))
+    assert max(away) > 30 and away[-1] < 25
+
+
 def test_he_does_not_fire_through_a_friend():
     world = world_of([(RAIDER, 200, 80), (GUNBOAT, 280, 80)], [(GUNBOAT, 360, 80)])
     skipper = helm.Skipper(world, world.machines["a1"], [("a2", 280.0, 80.0, 0.0, 0.0, 12.0)], None, [])
