@@ -610,7 +610,9 @@ class _Leader:
             spot = works.way_in(self.world, wid, *order["to"])
             return self.apart(*spot) if works.held_by(self.world, wid, self.squad) else spot
         if action == "cover":
-            return self.hideaway(*order.get("to", self.mid), self.eyes()[:3])
+            spot, note = self.hideaway(*order.get("to", self.mid), self.eyes()[:3]), self.mind.get("post")
+            here = self.dug_in() and spot == works.way_in(self.world, note["work"], note["x"], note["y"])
+            return None if here else spot
         if "to" in order and action != "hold":
             x, y = order["to"]
             wood = self.wood_at(x, y)

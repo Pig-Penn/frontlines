@@ -598,3 +598,14 @@ def test_a_squad_under_fire_does_not_leave_its_bunker_for_the_hunt_only_to_run_b
         run(world, 15, watch=fire)
         left[stress] = any(out)
     assert left == {0.0: True, 0.4: False}
+
+
+@pytest.mark.parametrize("kind, count, threat", [("trench", 3, (520.0, 700.0)), ("bunker", 1, (500.0, 700.0))])
+def test_a_squad_told_to_take_cover_stays_in_its_work(kind, count, threat):
+    """It set out for the very work it was in, and by the time it was there lay down beside it."""
+    world = settled(kind, count, b=[(MEN, *threat, 0.0)])
+    know(world, "a", "b1")
+    order(world, "b1", "hold", fire="hold")
+    order(world, "a1", "cover")
+    run(world, 20)
+    assert world.squads["a1"].mind["post"].get("work") == f"{kind}1"
