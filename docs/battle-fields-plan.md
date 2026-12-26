@@ -557,7 +557,7 @@ Played 2026-12-26, all 96 battles from the frozen code of `abbb398` and `b999498
 **Verdict by the rule: passed.** Boats are offered to AI commanders on `--field coast`, and landing craft come next.
 
 - **(4) says "no harm", not "a gain".** The margin reaches from −17 to +373 points a battle.
-- **(2) passed narrowly**: a fourth round on `hold` would have made it 12%. The 29 rounds left out were looked at one by one: in each the engine was out, so the boat lay where it was hit. No torpedo was fired by a boat of a model, so orders for them are hardly tried.
+- **(2) passed narrowly**: a fourth round on `hold` would have made it 12%. The 29 rounds left out were looked at one by one: in each the engine was out, so the boat lay where it was hit. Only one torpedo boat was bought, and nobody fired a torpedo in any of the 96 battles, scripted torpedo boats included, so orders for them are hardly tried.
 - **The boats themselves do not earn their price.** The 13 that were lost had cost 2505 points and all 15 put out 934 points' worth. Half were lost within 75 s, 5 to medium tanks, 2 to tank destroyers, 6 to other boats. Scripted commanders lose 6 to 7 in 10.
   A model sends its gunboat at the hill and then at the enemy's boat, and there it stays until its engine is hit.
 - **Looked at afterwards, so only a hint:** what changed most is how the land deals with boats. Told what a boat is and what stops it, models went for the enemy's boats nearly twice as often and put out 40 instead of 22, only 3 of them with boats of their own. In the 33 battles without a boat of its
