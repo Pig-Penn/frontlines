@@ -19,13 +19,13 @@ Everything but the test of longer texts (step 2 below, branch `claude/planes-ai`
 | AI commanders know field works | always | section 10 |
 | `ambusher`, `steady` and `raider` use field works on purpose | always | [battle-commanders-plan.md](battle-commanders-plan.md), section 8 |
 | AI commanders can buy planes and anti-aircraft guns | `--planes` | [battle-fields-plan.md](battle-fields-plan.md), section 11 |
-| The light tank, scout car and armoured car redrawn, the light tank's turret 75 cm ahead of the middle | always | [battle-models.md](battle-models.md), sections 3 and 7 |
+| The light tank, scout car and armoured car redrawn, with their outlines | always | [battle-models.md](battle-models.md), sections 3 and 7 |
 
 The last two went in although each missed a condition of its own test; `status.md`, "Choices the coordinator made", says why.
 
 ## What is open, in the order I would take it
 
-1. **Done 2026-12-26: the light tank, scout car and armoured car redrawn**, with their outlines, and the light tank's turret moved forward (`status.md`, "Choices the coordinator made").
+1. **Done 2026-12-26: the light tank, scout car and armoured car redrawn**, with their outlines. The light tank's turret was moved forward and put back the same day: the owner does not mind vehicles that look alike from far away, and battle rules are not changed for looks ([battle-models.md](battle-models.md), section 3).
 2. **Find out whether longer texts alone make AI commanders worse.** With the texts on planes the local models won 7.5 battles of 48 instead of 17, and did worse even where they bought nothing new. Play one arm with the long texts and no new units
    ([battle-fields-plan.md](battle-fields-plan.md), section 11.1). **Being played** by "AI commanders and guns without a turret", from 2026-12-26 00:30, about three and a half hours, under the rule it fixed first in section 11.2; the coordinator merges it. If the length does the harm, shorten what they read before anything is added, and look at the texts on field works again too. If it does not, the advice on planes is at fault.
 3. **Boats for AI commanders**, only after 2, and planes as the default only once models are not worse off with them.
@@ -83,7 +83,7 @@ The session that did the work lands it, unless its brief says the coordinator do
 ## Where things lie
 
 - **Sessions still there**: "AI commanders and guns without a turret" (playing step 2; knows 2 and 3), "Scripted commanders with guns without a turret" (idle; knows 4 and 6),
-  and "Redraw first faction light tank, scout car, armoured car" (idle, done; knows the drawing tools and the turret's place in `battle.json`).
+  and "Redraw first faction light tank, scout car, armoured car" (idle, done; knows the drawing tools).
 - **Archived, all their work in `main`**: Field works: rules; Drawings: field works, planes and boats; Tank destroyer and assault gun on screen; Battle mode: drawing vehicles (2); Guns without a turret: rules and numbers. Their branches and worktrees stay.
 - **Runs, raw numbers, scripts and pictures** are outside the repository, in the notes the sessions shared:
   `C:\Users\pigpe\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\local_46ee8ef1-1dfa-46a4-bca8-346050363ab5\`,
