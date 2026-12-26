@@ -13,8 +13,8 @@ beside the machines, in `World.squads`, never among them.
 
 ### 12.1 Old battles, battles without squads, and the guard
 
-`tools/battle/fixed.py` holds the fingerprints of 108 battles, every file but `parts.json`: 72 between the five
-scripted commanders, with squads, and 36 of random builds without. Four of them are in the test suite. They guard
+`tools/battle/fixed.py` holds the fingerprints of 132 battles, every file but `parts.json`: 72 between the five
+scripted commanders, with squads, 36 of random builds without, and 24 with field works, planes or a coast. Five of them are in the test suite. They guard
 against changes nobody meant. A change that is meant to alter battles records them anew in the same commit. (Until
 2026-12-23 the point was commit `c3d6b57`, from before infantry; the old one is `fixed_c3d6b57.json` in commit `1284923`.)
 
@@ -41,8 +41,8 @@ Models are offered squads as any side is: section 11.
 ```
 
 - `weapon` is a key of `squads.weapons`; whatever else is sent is ignored. The entry has
-  `name`, `cost` and `men`, a list of what each man carries (`rifle`, `mg` or `rocket`). A weapon whose
-  men carry `rocket` needs the table `small_arms.rocket`; a catalog without either is still good.
+  `name`, `cost` and `men`, a list of what each man carries (`rifle`, `mg`, `rocket` or `at_rifle`). A weapon whose
+  men carry `rocket` or `at_rifle` needs the table of that name in `small_arms`; a catalog without either is still good.
 - In `force` a squad is an entry like any other, with `count` and `at`. It takes part in
   the budget, the 8 units, the 4 designs and the ids: ids follow the force's order, so `a1` may be a
   tank and `a2` a squad.
@@ -207,12 +207,12 @@ def make_squad(catalog, design) -> tuple[SquadSpec | None, list[dict]]: ...
 
 # foot.py: deciding and moving
 def place(world, sid, side, key, x, y, heading) -> Squad: ...     # the men in two rows, standing free
-def new_order(squad, order: dict) -> None: ...
+def new_order(squad, order: dict, world=None) -> None: ...
 def think(world, rng) -> list[dict]: ...            # 10 times a second, after crew.think
 def shown(world, squad) -> float: ...               # from how many metres it is made out
 def eye(world, squad) -> list: ...
 def points(world, squad) -> list: ...               # what there is to see of it
-def poses(world) -> list[float]: ...                # one frame of men
+def poses(world, squads=None) -> list[float]: ...   # one frame of men
 def strain(world, squad, much: float, way, by) -> None: ...    # fire struck beside it: stress, hit_at, hit_from, hit_by
 def settle(world, squad, by) -> list[dict]: ...     # whether it gives up, after losses
 
