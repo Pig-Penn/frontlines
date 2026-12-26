@@ -357,7 +357,7 @@ export class UnitPanel {
       this.root.querySelectorAll('details').forEach((d, i) => { if (open.length > i) d.open = open[i]; });
     }
     const pose = replay.pose(id, t);
-    if (this.turret) this.turret.setAttribute('transform', `translate(0 ${-u.spec.turret.x}) rotate(${(-pose.turret * 180 / Math.PI).toFixed(1)})`);
+    if (this.turret) this.turret.setAttribute('transform', `translate(0 ${-u.spec.turret.x}) rotate(${(-pose.turret * 180 / Math.PI).toFixed(1)}${this.pivot})`);
     put(this.speed, u.spec.hull.fixed ? 'Fixed in place' : `${Math.round(pose.speed * 3.6)} km/h`);
     if (u.boat) this._floats(u, pose, t);
     const shots = lastAt(u.shots, t) + 1, kills = replay.kills(view, id, t);
@@ -526,17 +526,22 @@ export class UnitPanel {
     const { spec } = u, { hull, turret } = spec, L = hull.length, W = hull.width, tw = spec.tracks ? spec.tracks.width : 0;
     const reach = Math.max(L / 2, turret.x + turret.length / 2 + spec.gun.length) + 0.5, wide = W / 2 + tw + 1.1, back = L / 2 + 1;
     const box = (x, y, l, w, attrs) => s('rect', { x: -y - w / 2, y: -x - l / 2, width: w, height: l, ...attrs });
-    const inside = (parts, half, ringOnly, of = '') => Object.entries(parts).filter(([p]) => (p === 'ring') === ringOnly).map(([p, b]) => {
+    const inside = (parts, half, ringOnly, of = '', some = () => true) => Object.entries(parts).filter(([p]) => (p === 'ring') === ringOnly && some(p)).map(([p, b]) => {
       const state = (CREW.includes(p) ? c.crew : c.parts)[of + p] || 'ok';
       const title = s('title', null, `${partName(of + p)}: ${state}`);
       if (p === 'ring') return s('circle', { cx: 0, cy: 0, r: b[3] * half[1], class: `cp ring ${state}` }, title);
       if (CREW.includes(p)) return s('g', { class: `cp crew ${state}` }, title, s('circle', { cx: -b[1] * half[1], cy: -b[0] * half[0], r: 0.27 }), s('text', { x: -b[1] * half[1], y: -b[0] * half[0] + 0.11 }, p[0].toUpperCase()));
       return box(b[0] * half[0], b[1] * half[1], b[3] * half[0] * 2, b[4] * half[1] * 2, { class: `cp ${p} ${state}` , rx: 0.05 });
     });
+    const casemate = turret.ring === 0 && !hull.fixed, half = [turret.length / 2, turret.width / 2];
+    // In a casemate only the gun turns, at the front of its walls, and in the open one the gunner with it (contracts 9.2).
+    const turns = (p) => !casemate || p === 'breech' || (p === 'gunner' && turret.open);
+    this.pivot = casemate ? ` 0 ${-half[0]}` : '';
+    const walls = hull.fixed ? box(half[0], 0, 0.1, turret.width, { class: 'shell' }) : box(0, 0, turret.length, turret.width, { class: 'shell', rx: 0.3 });
     this.turret = hull.boat && hull.boat.hold ? null : s('g', { class: c.turretOff ? 'gone' : '' },
-      box(turret.length / 2 + spec.gun.length / 2, 0, spec.gun.length, Math.max(0.12, spec.gun.calibre / 1000 * 1.8), { class: `cp barrel ${c.parts.barrel}` }),
-      hull.fixed ? box(turret.length / 2, 0, 0.1, turret.width, { class: 'shell' }) : box(0, 0, turret.length, turret.width, { class: 'shell', rx: 0.3 }),
-      inside(turret.inside, [turret.length / 2, turret.width / 2], true), inside(turret.inside, [turret.length / 2, turret.width / 2], false));
+      box(half[0] + spec.gun.length / 2, 0, spec.gun.length, Math.max(0.12, spec.gun.calibre / 1000 * 1.8), { class: `cp barrel ${c.parts.barrel}` }),
+      casemate ? null : walls, inside(turret.inside, half, true), inside(turret.inside, half, false, '', turns));
+    const still = casemate ? s('g', { transform: `translate(0 ${-turret.x})` }, walls, inside(turret.inside, half, false, '', (p) => !turns(p))) : null;
     const boat = hull.boat ? this._above(u, c, box, inside) : [];
     const arrows = hits.slice(-6).map((e, i) => {
       const shell = this.replay.shells.get(e.shell), p = this.replay.toHull(u.id, e.t, e.pos), v = shell ? shell.vel : [0, 0, 0], size = Math.hypot(...v) || 1;
@@ -548,7 +553,7 @@ export class UnitPanel {
     return s('svg', { class: 'xray', viewBox: `${-wide} ${-reach} ${wide * 2} ${reach + back}`, role: 'img', 'aria-label': 'The machine from above with its parts and hits' },
       [1, -1].map((k) => (!spec.tracks ? null : hull.axles && hull.axles.length ? hull.axles.map((x, i) => box(x, k * (W + tw) / 2, hull.wheel * 2, tw, { class: `cp track ${c.parts[`wheel_${k > 0 ? 'l' : 'r'}${i + 1}`]}`, rx: 0.1 }))
         : box(0, k * (W + tw) / 2, L, tw, { class: `cp track ${c.parts[k > 0 ? 'track_l' : 'track_r']}` }))),
-      box(0, 0, L, W, { class: 'shell', rx: 0.12 }), inside(hull.inside, [L / 2, W / 2], false), boat, this.turret, arrows);
+      box(0, 0, L, W, { class: 'shell', rx: 0.12 }), inside(hull.inside, [L / 2, W / 2], false), boat, still, this.turret, arrows);
   }
 
   /** What a boat has above its deck besides: the bridge with its helmsman, and the second gun. */

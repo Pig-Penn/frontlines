@@ -1,0 +1,54 @@
+// node battle_panel_check.mjs VIEWER WHAT RUN: the panel of the selected unit (viewer/battle/panels.js) in a battle,
+// on a page made of plain objects. WHAT is 'casemates' or 'planes': what the battle is there for.
+
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { Element, page } from './viewer_dom.mjs';
+
+const [viewer, what, run] = process.argv.slice(2);
+const load = (name) => import(pathToFileURL(join(viewer, 'battle', name)).href), read = (...name) => JSON.parse(readFileSync(join(run, ...name), 'utf8'));
+page();
+const { Replay } = await load('replay.js'), { SidePanel, UnitPanel } = await load('panels.js');
+const replay = new Replay(read('run.json'), read('forces.json'), read('parts.json')), arena = read('arena.json');
+replay.places = arena.places; replay.works = arena.works || [];
+for (const name of readdirSync(join(run, 'rounds')).sort()) replay.addRound(read('rounds', name));
+const times = Array.from({ length: Math.floor(replay.end * 2) }, (_, i) => i / 2);
+const panel = (id) => { const p = new UnitPanel(new Element('section'), replay, { a: '#b5483a', b: '#3a6ea5' }, { close() {}, follow() {}, jump() {} }); p.show(id); return p; };
+const button = (p) => p.root.querySelector('button.x'), folded = (p) => p.root.querySelectorAll('details').map((d) => d.open);
+
+// Nothing is missing in any panel, whoever looks.
+const machines = [...replay.units.values()], squads = [...replay.squads.values()], planes = [...replay.planes.values()];
+const papers = ['a', 'b'].map((side) => new SidePanel(new Element('section'), replay, side, '#b5483a', () => {})), one = panel(null);
+for (const t of times.filter((_, i) => i % 25 === 0)) for (const view of ['both', 'a', 'b']) {
+  for (const p of papers) p.update(t, 'a1', view);
+  for (const u of [...machines, ...squads, ...planes]) { one.show(u.id); one.update(t, false, view); assert.doesNotMatch(one.root.textContent, /undefined|NaN|\[object/, `${u.id} at ${t}`); }
+  for (const p of papers) assert.doesNotMatch(p.root.textContent, /undefined|NaN|\[object/);
+}
+
+let turned = 0, still = 0, seen = 0, kept = 0;
+/** The turn an element of the drawing has, in degrees, by itself and all it lies in. */
+const turn = (e) => { let sum = 0; for (; e; e = e.parentNode) sum += Number(/rotate\((-?[\d.]+)/.exec(e.attributes?.transform || '')?.[1] || 0); return sum; };
+for (const u of machines.filter((m) => !m.boat && !m.spec.hull.fixed)) {
+  const p = panel(u.id), casemate = ['tank_destroyer', 'assault_gun'].includes(u.spec.hull_id);
+  for (const t of times) {
+    const aim = -replay.pose(u.id, t).turret * 180 / Math.PI;
+    if (Math.abs(aim) < 5) continue;
+    p.update(t, false);
+    const [barrel] = p.root.querySelectorAll('.barrel'), walls = p.root.querySelectorAll('rect.shell'), man = (who) => p.root.querySelectorAll('g.crew').find((g) => g.textContent.startsWith(who));
+    assert.equal(walls.length, 2);           // the hull, and the turret or the walls
+    assert.ok(Math.abs(turn(barrel) - aim) < 0.06, `the gun of ${u.id} at ${t}`); turned += 1;
+    for (const [part, its] of [[walls[1], !casemate], [man('commander'), !casemate], [man('gunner'), u.spec.hull_id !== 'assault_gun']].filter(([x]) => x)) {
+      assert.ok(Math.abs(turn(part) - (its ? aim : 0)) < 0.06, `${u.id} at ${t}: ${part.textContent || 'the walls'} ${its ? 'should turn' : 'should stand still'}`);
+    }
+    if (!casemate) continue;
+    still += 1;
+    // The gun turns where it leaves the walls: its foot stays in their front.
+    const { turret } = u.spec, [, , y] = /rotate\((\S+) 0 (\S+)\)/.exec(p.turret.attributes.transform);
+    assert.ok(Math.abs(-y - turret.length / 2) < 1e-9);
+  }
+}
+assert.ok(turned > 20 && (what === 'casemates' ? still > 20 : still < turned), `casemates ${still}, all ${turned}`);
+
+console.log('ok', turned, still, seen, kept);
