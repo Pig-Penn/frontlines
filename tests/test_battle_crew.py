@@ -439,6 +439,22 @@ def test_falls_back_from_fire_it_cannot_answer():
     assert gap(m, *there) < 1                                   # and there it stays
 
 
+def test_both_sides_fall_back_alike():
+    """Turned by half a circle a battlefield is the other side's: from the same fire both go to the same ground."""
+    world = make_world([(TANK, 330, 500, 0.0)], [(TANK, 694, 524, math.pi)], arena=field([(300, 500), (724, 524)]))
+    ways = []
+    for uid, home in (("a1", -1), ("b1", 1)):
+        m = world.machines[uid]
+        m.hit_from = [-float(home), 0.0, 0.0]
+        chosen = crew._Crew(world, m, [], None, [])
+        ways.append([[home * (x - m.pos[0]), home * (y - m.pos[1])] for x, y in (
+            chosen.shelter(), chosen.hideaway(), *chosen.spots(m.pos[0], m.pos[1], 3))])
+    assert len(ways[0]) == len(ways[1])
+    for one, other in zip(*ways):
+        assert one == pytest.approx(other, abs=1e-6)
+    assert ways[0][3][0] > 15                                   # beside itself, the first is towards its own edge
+
+
 def test_stands_and_fights_who_it_can_see():
     world = make_world([(TANK, 200, 500, 0.0)], [(TANK, 450, 500, math.pi)])
     order(world, "a1", "hold")

@@ -1682,7 +1682,8 @@ class _Crew:
                   if o.side == m.side and o.id != m.id and o.status == FIGHTING and "nav" in o.mind]
         others += [[o[1], o[2]] for o in self.around
                    if o[0] != m.id and o[3] * o[3] + o[4] * o[4] < 0.25]
-        first = atan2(m.pos[1] - y, m.pos[0] - x)
+        # round itself it begins on the side of its own edge: with one bearing for both, one side fell back forwards
+        first = atan2(m.pos[1] - y, m.pos[0] - x) if x != m.pos[0] or y != m.pos[1] else PI if m.side == "a" else 0.0
         for ring in range(rings + 1):
             count = max(1, 6 * ring)
             for k in range(count):
