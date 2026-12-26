@@ -343,6 +343,13 @@ export class UnitPanel {
 
   show(id) { this.id = id; this.key = ''; this.root.hidden = !id; }
 
+  /** Which of the lists that fold are open, and the same in a panel just built anew; one of another kind starts as it is. */
+  _opened() { return [...this.root.querySelectorAll('details')].map((d) => d.open); }
+  _reopen(open) {
+    const lists = [...this.root.querySelectorAll('details')];
+    if (lists.length === open.length) lists.forEach((d, i) => { d.open = open[i]; });
+  }
+
   update(t, following, view = 'both') {
     if (!this.id) return;
     if (this.replay.squads.has(this.id)) return this._squadUpdate(t, following, view);
@@ -352,9 +359,9 @@ export class UnitPanel {
     const fall = replay.falling(id, t), key = [id, u.states.indexOf(c), hits, order && order.round, following, fall && fall.type, view].join();
     if (key !== this.key) {
       this.key = key;
-      const open = [...this.root.querySelectorAll('details')].map((d) => d.open);
+      const open = this._opened();
       this._build(u, c, u.hits.slice(0, hits), order, following, t, fall, view);
-      this.root.querySelectorAll('details').forEach((d, i) => { if (open.length > i) d.open = open[i]; });
+      this._reopen(open);
     }
     const pose = replay.pose(id, t);
     if (this.turret) this.turret.setAttribute('transform', `translate(0 ${-u.spec.turret.x}) rotate(${(-pose.turret * 180 / Math.PI).toFixed(1)}${this.pivot})`);
@@ -375,7 +382,7 @@ export class UnitPanel {
     const key = [id, 'squad', states.join(''), guns.join(), c.pinned, c.status, order && order.round, following, fall && fall.type, view, rockets, nerves && nerves.t, done.length, target, rocket].join();
     if (key !== this.key) {
       this.key = key;
-      const root = clear(this.root);
+      const open = this._opened(), root = clear(this.root);
       root.style.setProperty('--nc', this.colors[q.side]);
       this.speed = this.tally = this.turret = null;
       const word = c.status !== 'fighting' ? `Gave up at ${clock(c.since)}${c.reason ? ': ' + c.reason : ''}` : c.pinned ? 'Pinned down' : 'Fighting';
@@ -411,6 +418,7 @@ export class UnitPanel {
         h('div', { class: 'u-parts u-men' }, lists),
         h('button', { type: 'button', class: 'u-follow', 'aria-pressed': String(following), onclick: act.follow }, following ? 'Stop following' : 'Follow with the camera (F)'),
         h('details', null, h('summary', null, 'Design'), h('dl', null, h('dt', null, 'Weapon'), h('dd', null, String(q.design.weapon || q.name)), h('dt', null, 'Men'), h('dd', null, String(q.n)), h('dt', null, 'Cost'), h('dd', null, String(q.cost))))].filter(Boolean));
+      this._reopen(open);
     }
     const volleys = lastAt(q.bursts, t) + 1, shots = lastAt(q.shots, t) + 1;
     if (this.tally) put(this.tally, [plural(volleys, 'burst'), shots ? plural(shots, 'shot') : ''].filter(Boolean).join(' and ') + ' fired');
@@ -424,7 +432,7 @@ export class UnitPanel {
     const key = [id, 'plane', word, u.states.indexOf(c), order && order.round, following, view, left, done.length, hits, there].join();
     if (key !== this.key) {
       this.key = key;
-      const open = [...this.root.querySelectorAll('details')].map((d) => d.open), root = clear(this.root), kind = u.spec.kind;
+      const open = this._opened(), root = clear(this.root), kind = u.spec.kind;
       root.style.setProperty('--nc', this.colors[u.side]);
       this.turret = null; this.speed = h('span'); this.tally = h('span');
       const chip = (name, state) => h('li', { class: `pt ${state}` }, h('i'), partName(name), h('span', null, { ok: '', damaged: 'damaged', out: 'lost' }[state] ?? String(state)));
@@ -442,7 +450,7 @@ export class UnitPanel {
         there ? h('button', { type: 'button', class: 'u-follow', 'aria-pressed': String(following), onclick: act.follow }, following ? 'Stop following' : 'Follow with the camera (F)') : null,
         h('details', null, h('summary', null, 'Design'), h('dl', null, [['Plane', u.name], ['Carries', u.full ? `${u.full} ${u.spec.stores}` : 'nothing under its wings'], ['Cannon', table(table(replay.parts.air).arms)[kind.gun]?.name || 'none'],
           ['Top speed', `${Math.round((Number(kind.top) || 0) * 3.6)} km/h`], ['Cost', String(u.cost)]].flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])))].filter(Boolean));
-      root.querySelectorAll('details').forEach((d, i) => { if (open.length > i) d.open = open[i]; });
+      this._reopen(open);
     }
     const pose = replay.pose(id, t), rounds = replay.roundsLeft(id, t), stores = u.full ? `${plural(left, u.spec.stores.slice(0, -1))} left` : '';
     put(this.speed, there && c.status === 'fighting' ? `${Math.round(pose.speed * 3.6)} km/h, ${Math.round(pose.pos[2])} m up` : there ? '' : 'Not over the field');

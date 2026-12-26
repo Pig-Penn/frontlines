@@ -61,6 +61,17 @@ if (what === 'planes') {
     p.update(v.t + 0.6, false, view); p.update(v.t + 0.7, false, view);
     assert.equal(button(p), x, `the panel of ${u.id} is built anew ten times a second`); seen += 1;
   }
-  assert.ok(seen, 'no planes');
+  // What the reader folds out of a squad's panel stays open while the squad changes.
+  for (const q of squads) {
+    const p = panel(q.id); let last = null;
+    p.update(0, false); assert.deepEqual(folded(p), [false]);
+    p.root.querySelector('details').open = true;
+    for (const t of times) { p.update(t, false); if (last && last !== button(p)) { assert.deepEqual(folded(p), [true], `${q.id} at ${t}`); kept += 1; } last = button(p); }
+    // One of another kind does not take over what is open.
+    const m = machines[0]; p.show(m.id); p.update(0, false); assert.deepEqual(folded(p), [true, false], 'after a squad, a machine');
+    p.root.querySelectorAll('details')[1].open = true; p.show(machines[1].id); p.update(0, false); assert.deepEqual(folded(p), [true, true], 'after a machine, a machine');
+    p.root.querySelectorAll('details')[1].open = false; p.show(planes[0].id); p.update(0, false); assert.deepEqual(folded(p), [false], 'after a machine, a plane');
+  }
+  assert.ok(seen && kept, `${seen} planes, ${kept} squads`);
 }
 console.log('ok', turned, still, seen, kept);
