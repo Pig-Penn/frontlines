@@ -133,12 +133,16 @@ class Skipper(_Gunners):
     # -- landing (15.11)
 
     def beach(self, to: list) -> dict:
-        """Where it puts its bow for a place on land: straight out from there, clear of the other boats."""
+        """Where it puts its bow for a place on land: straight out from there, clear of the boats that lie there and of
+        where others of its side are about to land."""
         arena, rule = self.world.arena, self.world.catalog["sea"]["landing"]
         out = -1.0 if arena.sea["side"] == "south" else 1.0
         x, half = min(max(to[0], 40.0), arena.size - 40.0), 0.5 * self.spec.hull["length"]
-        if any(abs(x - bx) < 14 for _, bx, _, vx, vy, _ in self.near if vx * vx + vy * vy < 9):
-            x += 16.0 if m_even(self.m) else -16.0
+        taken = [bx for _, bx, _, vx, vy, _ in self.near if vx * vx + vy * vy < 9]
+        taken += [o.mind["landing"]["at"][0] for o in self.friends() if "landing" in o.mind]
+        way = 16.0 if m_even(self.m) else -16.0
+        x = next((x + k * way for k in (0, 1, -1, 2, -2, 3, -3) if 24 <= x + k * way <= arena.size - 24
+                  and all(abs(x + k * way - bx) >= 14 for bx in taken)), x)
         y = 0.5 * arena.size                                # from inland, so that it is the beach and not the islet
         while water.depth(arena, x, y) < self.hull["bow"] and 30 < y < arena.size - 30:
             y += out
@@ -167,8 +171,12 @@ class Skipper(_Gunners):
             return
         note = m.mind.get("landing")
         if note is None or length2(note["of"][0] - m.order["to"][0], note["of"][1] - m.order["to"][1]) > 5:
-            note = m.mind["landing"] = {**self.beach(m.order["to"]), "of": list(m.order["to"]), "in": False}
-            m.mind.pop("nav", None)
+            spot = {**self.beach(m.order["to"]), "of": list(m.order["to"]), "in": False}
+            if note is not None and length2(spot["at"][0] - note["at"][0], spot["at"][1] - note["at"][1]) < 5:
+                note["of"] = spot["of"]                     # the same beach in other words: it goes on
+            else:
+                note = m.mind["landing"] = spot
+                m.mind.pop("nav", None)
         if not note["in"]:
             if length2(note["off"][0] - m.pos[0], note["off"][1] - m.pos[1]) < 14:
                 note.update({"in": True, "t": self.t})

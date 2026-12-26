@@ -204,6 +204,31 @@ def test_nobody_is_left_in_a_boat_that_goes_down():
     assert world.boats["a2"].sunk is not None and world.boats["a2"].cargo is None and [e for e in told if e.get("what") == "ashore"]
 
 
+@pytest.mark.parametrize("seed", (3, 5))
+def test_two_craft_sent_to_one_beach_land_beside_each_other(seed):
+    world, _ = world_with(RIFLES, {**RIFLES, "name": "Second"}, seed=seed, craft=2)
+    order = {"action": "land", "to": [300.0, world.arena.hill["y"]], **USUAL}
+    told = run(world, 3, {"a": {"a2": order, "a3": dict(order)}, "b": {}})
+    ashore = [e for e in told if e.get("what") == "ashore"]
+    assert not [e for e in told if e["type"] == "ram"] and len(ashore) == 2 and abs(ashore[0]["t"] - ashore[1]["t"]) < 15
+    assert 10 < abs(ashore[0]["pos"][0] - ashore[1]["pos"][0]) < 40
+
+
+def test_a_craft_does_not_turn_back_for_an_order_to_the_beach_it_is_going_to():
+    world, _ = world_with(RIFLES, {**RIFLES, "name": "Second"}, craft=2)
+    order = {"action": "land", "to": [300.0, world.arena.hill["y"]], **USUAL}
+    for uid in ("a2", "a3"):
+        crew.new_order(world.machines[uid], dict(order), world)
+    m = world.machines["a3"]
+    while not m.mind.get("landing", {}).get("in"):
+        ends(world, 0.1)
+    ends(world, 4)
+    assert abs(m.mind["landing"]["at"][0] - 300.0) > 10                    # the other one lands there
+    crew.new_order(m, {**order, "to": [m.mind["landing"]["at"][0], order["to"][1]]}, world)
+    ends(world, 0.2)
+    assert m.mind["landing"]["in"]
+
+
 def test_men_on_the_islet_stay_there():
     for seed in (3, 5):
         world, _ = world_with(RIFLES, seed=seed)
