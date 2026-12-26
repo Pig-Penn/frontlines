@@ -45,6 +45,13 @@ def test_battles_are_as_they_were(battle, tmp_path):
     assert FIXED.play(battle, tmp_path) == json.loads(FIXED.RECORD.read_text(encoding="utf-8"))[battle["name"]]
 
 
+def test_the_report_of_fixed_battles_puts_what_only_the_changed_hold_first():
+    tags = {"x": ["hull light", "field land"], "y": ["hull light", "field land"], "z": ["field land", "hull heavy"]}
+    lines = FIXED.shared(["x", "y"], tags)
+    assert lines[0].split() == ["hull", "light", "in", "2", "of", "2", "changed,", "0", "of", "1", "unchanged"]
+    assert lines[1].split()[:2] == ["field", "land"] and len(lines) == 2
+
+
 def test_the_grids_outlive_a_round_and_nothing_else_does():
     world = World(1, load_catalog(), generate_arena(1), {}, {})
     held = route.grid(world), route.grid(world, True)
