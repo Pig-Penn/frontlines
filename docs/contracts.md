@@ -3795,7 +3795,11 @@ would cut.
   `visible_zones` and `ports`: for each own port `region`, `zones`, `units` (own
   units there), `places` (free places on transports beside it), `reach` (zones
   they can reach this turn) and `targets` (`{enemy coast region: the zone the
-  transport will sail to}`, so the zone to escort to). A zone in `recon_report`
+  transport will sail to}`, so the zone to escort to). When not every one of
+  those transports can reach every target, `room` (`{target: places}`, only
+  then) holds the places of those that can, for the targets it is fewer for,
+  and the port's line says `(at most 2, escort s04)` there (2026-12-26; before,
+  the line offered all `places` on every coast). A zone in `recon_report`
   is `{"target", "regions": [], "units": [], "ships": [ids]}`. Own
   `fleet_order_set` events have no text line. New: `tool_specs(..., navy=False)`,
   `ollama_tools(..., navy=False)`, `tools.navy_of(static)`.
