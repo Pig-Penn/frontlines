@@ -18,17 +18,17 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 
 - **Planes and anti-aircraft guns** are in the game behind `battle --planes`, rules and looks ([battle-fields-plan.md](battle-fields-plan.md), section 7): a fighter, a ground attack plane with bombs or rockets, a scout, and a
   37 mm gun on the ground or on a truck. With the switch `hunter` brings a bomber, `raider` a fighter, `ambusher` and `combined` a gun. Against a force without a gun a plane wins its side 8 points more battles (+- 10), against one with a gun 7 fewer (+- 11).
-  With the switch, AI commanders are offered planes and anti-aircraft guns too and use them without errors, but the local models win fewer battles than when told nothing: 7.5 against 17 of 48 (section 11 there). Why is not settled; the longer texts alone may do it.
+  With the switch, AI commanders are offered planes and anti-aircraft guns too and use them without errors. Against today's scripted commanders the local models do no worse than when told nothing: 15.5 against 13 of 48 battles won, +88 +- 218 points a battle; the longer texts alone do no harm that can be seen either (section 11.3 there). Against the commanders before them they had won 7.5 against 17; why is not known.
 
 - **A battlefield with a coast, gunboats and torpedo boats** are in the game behind `battle --field coast`, rules and looks ([battle-fields-plan.md](battle-fields-plan.md), section 8). A gunboat is worth about its points, and 6 to 7 in 10 are lost, mostly to tanks and other boats.
-  Boats hold no hill, and a side with only boats left has lost. AI commanders are told where the sea is, but are not offered boats.
+  Boats hold no hill, and a side with only boats left has lost. AI commanders are told where the sea is, but are not offered boats yet; that is being built.
 - **Landing craft** put a squad or a light car ashore on that battlefield (section 9 there). `scripted:marine`, only there, uses two: half of the craft put their men ashore, and `marine` wins 36% +- 9. Nobody guards the beach on purpose.
 
 ## Waiting on a branch, or being built
 
 The coordinator decides design and balance questions itself and lands work on `main` once the whole suite and the fixed battles pass; it asks the owner only before deleting, spending money or lifting a hold ([coordinator.md](coordinator.md), "Fewer questions", 2026-12-25). Each change is a merge of its own, so that any one can be undone.
 
-- **Whether longer texts alone make AI commanders worse**, branch `claude/planes-ai`: 72 battles of local models, the comparison fixed first in [battle-fields-plan.md](battle-fields-plan.md), section 11.2. All three arms play the same code.
+- **Boats for AI commanders**, branch `claude/planes-ai`: offered on `--field coast` the way planes are with `--planes`. The comparison comes first, in [battle-fields-plan.md](battle-fields-plan.md), section 12, with 48 battles an arm.
 
 What comes next, and what was learned on the way: [handover.md](handover.md).
 
@@ -51,10 +51,10 @@ Any of them can be changed by the owner.
 - **Three commanders use field works although their test missed one of its four conditions** (2026-12-25): `combined`, whose orders are the same, wins 13 +- 9 points less. It was the strongest at 66%; the five now lie between 37 and 57% instead of 33 and 66%, so it was merged. No commander gained more than its margin.
 - **19 fixed battles were recorded anew on 2026-12-25** for it: seven with works, six with planes, five on the coast and one landing, each with one of these three. The other 113 are unchanged, among them all 108 without works.
 - **The 108 fixed battles are played without the new things**; battles with them are added beside these, eight with field works, eight with planes and eight by the sea, two of them landings, so far.
-- **Planes stay behind `--planes`**: AI commanders can buy them since 2026-12-25, but fight worse with them, so they did not become the default.
+- **Planes stay behind `--planes`**: AI commanders can buy them since 2026-12-25. The harm first seen did not come back on 2026-12-26, but the margin is wide and no gain is shown, so they are not the default.
 - **The light tank, scout car and armoured car were redrawn with their outlines** (2026-12-25), as the owner chose old silhouettes over new ones for the trucks: solid wings on the cars, a broad shield and big cupola on the small turret, the light tank's own engine deck.
 - **The light tank's turret stands 10 cm ahead of the middle again** (2026-12-26). It had been moved 75 cm forward that day so that the tank would not read as a smaller medium tank from far away; the owner does not mind that likeness, and battle rules are not changed for looks alone. The fixed battles are those from before the move again.
-- **Whether longer texts alone make AI commanders worse** is played first against today's scripted commanders, with an arm that reads the texts on planes but cannot buy one (2026-12-25).
+- **No text for AI commanders is shortened** (2026-12-26): an arm that read the texts on planes but could buy none did as well as one told nothing (-28 +- 211 points a battle, 48 battles).
 - **How the work is run was made quicker on 2026-12-26** without dropping a test: [coordinator.md](coordinator.md), "What saves time".
 - **`--planes` offers planes to AI commanders although that failed its test twice** (2026-12-25): who sets the switch wants to see planes, and without it nothing has changed.
 
@@ -89,7 +89,7 @@ Any of them can be changed by the owner.
 - Crews are still a little too timid towards rockets.
 - AT rifles hold their fire at a tank's side from more than about 110 m, the price of breaking fewer tracks.
 - A squad does not always take up the shelter it is sent to: if another squad of its side is within 25 m it goes aside, and the same order again does nothing. The smallest models give squads on their way a new order nearly every round.
-- With `--planes` the local models win fewer battles, also where they buy neither plane nor gun.
+- Whether `--planes` costs the local models anything is known only to about 130 points a battle; two earlier tests, against the scripted commanders of then, showed harm.
 - AI commanders nearly always plan "attack the hill" and seldom flank. Cars did not make them win more.
 - Infantry did not make AI commanders win more either: 27 against 37 of 96 without it. The loss is that of the smallest local model, which buys squads instead of tanks.
 - Some weak bursts pass a fixed gun's shield. Mending it would change every old battle, so it was left.
