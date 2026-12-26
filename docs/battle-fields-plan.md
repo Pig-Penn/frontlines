@@ -423,3 +423,37 @@ Played 2026-12-25 with commits `2c01586` (*old*, *without*), `81b6c46` (*new*, f
 Recommended: **planes stay off by default.** Nothing speaks against them between scripted commanders. That only the enemy may bring them did the models no harm that can be seen (*old* against *without*: one battle more won, points +108 ± 311).
 
 Open, and for whoever goes on: whether `--planes` should offer them to models at all as it does now, or only on request; the arm named above; and the commanders of today as the enemy.
+
+### 11.2 Is it the length of the texts, or the advice on planes?
+
+Written 2026-12-25, **before any battle of it was played**. Section 11.1 left open why models that are told of planes fight worse, also where they buy none.
+
+**Arms**, all with `--planes`, field works, and the scripted commanders of today (`4b7248f`, who use field works), each played from a frozen copy:
+
+| Arm | What the model reads | What it can buy | Code |
+|---|---|---|---|
+| *old* | nothing on planes: build rules of 12034 characters, order rules of 8029 | no planes, no anti-aircraft guns | `2c01586` with the `commanders.py` of today |
+| *long* | everything on planes: 15066 and 9361 | the same as *old*, by the same forms | `03dd85c`, patched outside the repository (`scripts/make_long.py` in the notes) |
+| *new* | everything on planes: 15011 and 9361 | planes and anti-aircraft guns | `03dd85c` |
+
+*long* is *new* word for word but for five places, which would be false or would send the model after what its forms refuse: planes and anti-aircraft guns are "for the enemy only", the two example forces with them are "an enemy force", and beside the budget
+stands that only the enemy can buy them in the place of "Think about a plane". So *long* against *old* is the price of reading 4400 characters more that are of little use to the reader, and *new* against *long* the price of the advice and of what is bought on it.
+It does not tell length from subject: another 4400 characters might do more harm or less.
+
+**Battles.** Models, enemies, sides and seeds as in 11: 24 an arm on seeds 5401 to 5406. If the first look does not decide, all three arms play the 24 on seeds 5411 to 5416 too, and all 48 count. There is no third look.
+
+**Counted** battle by battle against another arm on the same seed: *points*, what is left of its own force less what is left of the enemy's, **planes of both sides now counted** (11.1 left them out, to the harm of a side with a plane); and battles won, a draw as half. The verdict goes by points;
+battles won are told beside it. The margin is that of 95% at 48 battles, and of 99% at the first look, because there are two.
+
+| Verdict | When | What is done differently |
+|---|---|---|
+| **The length does the harm** | *long* is lower than *old* by more than the margin | the texts on planes are shortened to what is needed to buy and lead one, and played as a second round (*short*, planes on offer); the texts on field works are to be shortened too, before boats are offered |
+| **The advice does** | *new* is lower than *long* by more than the margin, and *long* is not lower than *old* by more than it | the texts keep their length; the advice to buy and the example forces with planes go, and planes are offered only as parts with prices. Boats can be offered the same way |
+| **Both do** | both of these | both |
+| **The harm is gone** | *new* is not lower than *old* by even 100 points on average, and neither verdict above holds | nothing is shortened; planes stay behind `--planes`, and boats may come next |
+| **Not decided** | anything else after 48 battles | the averages are told as a hint and no more. Planes stay behind `--planes`, no text on field works is touched, and boats wait for a cheaper way to measure |
+
+The first look ends the test only on one of the first three verdicts. With 24 battles the margin was 200 to 310 points, so only harm about as large as that of 11.1 can be seen; that is why there is a second look.
+**The second round** (only if length does harm): *short* on the seeds *old* played, with the same counting. It passes if it is not lower than *old* by more than the 95% margin **and** by less than 100 points on average, and if of the battles that want a plane or gun eight in ten field one.
+
+Checked before the first battle: the three copies fight the same scripted battles, byte for byte; asked through the runner, *old* is told of no plane and *long* is offered none; and in 16 builds alone (seeds 5485 to 5488) *long* brought no plane, no gun and nothing odd.
