@@ -38,4 +38,6 @@ jobs:
         run: python -m pip install "pytest>=8" "pytest-xdist>=3.6" "anthropic>=2"
 
       - name: Run the tests
-        run: python -m pytest -q -n auto
+        # --durations lists the slowest tests in the log, so the time the suite takes can be
+        # watched without running it again on the owner's machine.
+        run: python -m pytest -q -n auto --durations=30

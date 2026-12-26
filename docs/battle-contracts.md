@@ -38,6 +38,8 @@ are in millimetres. Slopes, turret elevation and arc, ricochet angles and those 
 - **World:** x east, y north, z up. The arena spans 0 to `size` on x and y.
 - **Hull frame:** x forward, y left, z up. The origin is the centre of mass.
   The hull box's centre is `hull_up` metres above it.
+  The turret turns about a vertical line at x = the hull's `turret_x` if it has one, else the
+  turret's own `x` (`Spec.turret_at`); the viewer writes the hull's value into `spec.turret.x` on load.
 - **Attitude** is a unit quaternion `[w, x, y, z]`, hull to world. Spin is in
   the hull frame. No Euler angles are stored.
 - **Turret angle** is about hull z, 0 forward, positive to the left, within
@@ -683,7 +685,8 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
   - `unknown`, before the first `spotted`: not drawn, not listed as fighting or
     lost, only counted as not seen yet;
   - `wreck`: drawn, from the moment it was put out of the fight while `seen`,
-    or else from the end of the first round whose `state.known` has it out.
+    or else from the end of the first round whose `state.known` has it out. If a `lost_sight`
+    follows, nobody on that side saw it out of the fight: it was never a wreck to them, but `seen` until then and `lost` after.
 - Shots, shells, hits, fire and dust of a machine that is not drawn are not
   drawn either. A shell from an unseen gun shows only where it strikes.
 - Orders, plans, rejections and missed answers of the other side are hidden in a

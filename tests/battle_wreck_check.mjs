@@ -76,7 +76,7 @@ const make = (spec, id = 'a1') => new Machine3D({ id, side: id[0], spec }, '#b54
 const size = (g) => { g.computeBoundingBox(); return g.boundingBox; };
 let marks = 0, torn = 0;
 for (const [name, spec] of Object.entries(specs)) {
-  const { hull, turret } = spec, fixed = hull.fixed, m = make(spec), field = new THREE.Group();
+  const m = make(spec), { hull, turret } = spec, fixed = hull.fixed, field = new THREE.Group();
   level = pose.pos[2] - (hull.height / 2 - hull.hull_up + (hull.clearance ?? 0));          // it stands on its wheels
   field.add(m.root);
   const seen = new Map(), up = new THREE.Vector3(0, 0, 1);

@@ -47,10 +47,10 @@ The owner sends pictures for one vehicle or a group, as inspiration, never to be
 4. **Look for a sister.** If one has the parts, export them with a parameter instead of drawing them again. `check.py` then proves that she did not change.
 5. **Draw it all once**, big to small: hull, house or turret, gun, running gear, then hatches and slots, then rivets, tools and exhaust.
 6. **Judge the silhouette first**, in the side and front views, and change big shapes now. Then close-ups, then `check.py`. Two or three rounds are usual.
-7. **Compare**: `--beside` its sister and its like in the other faction, then `--grass`. If two vehicles cannot be told apart there, details will not help.
+7. **Compare**: `--beside` its sister and its like in the other faction, for proportions and size. Judge a drawing close up. Whether two vehicles of one side look alike from far away does not matter, and is no reason to redraw (the owner, 2026-12-26); the two sides must still be easy to tell apart. `--grass` shows how it sits in a battle.
 8. **Write down what is weak in it, and read section 3 again.** What stands on both lists is mended now, not reported.
 
-**An open choice** goes to the owner as trials drawn side by side, which has worked better than a question in words. Give the vehicle passing versions in `SIZES`
+**An open choice** is settled by the drawing session itself since 2026-12-25 ([coordinator.md](coordinator.md), "Fewer questions"): draw trials side by side, pick the one you would recommend with this section's table in mind, and write down why. Trials side by side still show the owner the choice in the final report. Give the vehicle passing versions in `SIZES`
 (`versions: ['a', 'b']`), read `m.version` in its body, and draw `KIND:a --beside KIND:b`. The look it has now stays the first version, so that nothing else changes. Trials may be committed on your branch
 while the owner chooses; the losers, their rows in `accepted.json` and their names in `versions` go before the merge into `main`.
 
@@ -72,10 +72,17 @@ covers as parts named as `wrecks.js` knows them (`lid`, `lamp`, `guard`, `skirt`
 | "Nothing is *forcing* you to make vehicles that are related to each other." Borrowed parts and relatives are fine: "that can make sense in lots of cases" (2026-12-24). | Decide it for each vehicle. A family look is a choice with a reason, neither a duty nor forbidden. |
 | "It is ok if your drawn vehicles resemble real existing vehicles", and "you can use whatever shapes you want" (2026-12-24). | A likeness is no fault and no reason to redraw. Still no copy of one real vehicle and no real markings. Round, cast and riveted shapes are open to the first faction too. |
 | Two trials each of the first faction's two tankettes and its utility car, a low and pointed, b upright and square: b won all three times, once against the drawing session's advice. | When in doubt, upright, square and plain. |
+| "I don't care if, from a distance, the medium tank looks slightly similar to the light tank" (2026-12-26). The light tank's turret, moved 75 cm forward for that, went back to 10 cm. | No check of how vehicles differ far away. Battle rules (`battle.json`, hit boxes, a turret's place) are never changed for looks alone. The two sides stay easy to tell apart. |
 | Three wholly new shapes for the first faction's two trucks and prime mover (half a cab beside the engine; eight wheels and a crane; engine behind, crew face to face) lost to the old ones: "I liked the silhouettes of the 3 old ones" (2026-12-24). | Ask what they like in the present drawing before replacing it. "Redraw" may mean the same outline, better drawn: bigger tyres and road wheels, a broader nose, solid wings, no gaps under the bed. |
 
 The light tank, scout car and armoured car of the game were left to the drawing session ("You decide what to do for those 3", 2026-12-24). They kept
 their outlines and hit boxes: bolted plates, a full row of dished wheels, mudguards bent round the wheels, a broad nose with two hooded slits and a bumper as wide as the car.
+They were drawn better again on 2026-12-25, still inside their hit boxes. The cars' mudguards became solid wings from the arches out to the nose and the tail, as the trucks'
+wings are, so that from the front the cars are broad and from above no ground shows between nose and wings. The small turret, which all three carry, has a broad
+round-fronted shield and a big cupola; the light tank has an engine deck of its own, two square hatches and one grille across, which tells it from the medium tank
+and the armoured car from above. No trials were drawn: the wings follow what the owner chose for the trucks.
+On 2026-12-26 the coordinator had the light tank's turret moved 75 cm forward so that it would not read as a smaller medium tank from far away, which changed battles; the owner had it undone the same day,
+since looking alike at a distance does not matter to them (the table above). It stands 10 cm ahead of the middle again, as the game has it.
 The medium and heavy tanks followed the same day ("Now do the medium and heavy tanks too if safe"), again with their outlines and hit boxes. The medium is bolted and runs on
 four sprung pairs of wheels; the heavy is welded, with interlocked plates, a slit between two thick bars and a broad block round its gun. Their wheels are in `GEARS` (`tanks.js`);
 `STYLES` stays as it is for the tank destroyer, the assault gun and others that borrow from it.
@@ -158,13 +165,13 @@ where you left them; what is weak in it. Say what is weak even if nobody would n
 
 ## 7. What is weak in the present models
 
-- **Assault gun, 2nd faction:** its lamp cannot be seen from the left; from the side little but the silencer tells its engine deck from the medium tank's.
+- **Assault gun, 2nd faction:** its lamp cannot be seen from the left.
 - **Tank destroyer, 2nd:** the rivets on its shield are faint.
 - **Tank destroyer, 1st:** from the side there is a gap between the wedge round its gun and its front plate, which the gun needs to turn and rise.
 - **Tankette, 1st, open:** its gun just clears the hood at its lowest, 8 degrees down.
 - **Infantry tank, 1st:** its wheels are small and half hidden, so from the side it reads as one slab; the openings for the mud are shallow, as deep as the plate is thick.
 - **Utility car, 1st, with the gun:** has no windscreen, so its face looks bare.
-- **Scout car and armoured car, 1st:** from high above one sees the ground between the nose and the front mudguards, which a wheel on full lock needs.
+- **Scout car and armoured car, 1st:** the wings' outer faces are plain sheets; under them, from low down, one sees through below the car, as under any car.
 - **Heavy truck, 2nd:** the raised shutters hide the crew from above; 31,000 to 32,000 triangles.
 - **Truck, 2nd:** now looks the most modern of its faction.
 - **Guns that cannot point as low as `SIZES` says:** second faction: light car 4 of 5 ahead,

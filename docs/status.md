@@ -1,6 +1,6 @@
 # Where Frontlines stands
 
-Last updated 2026-12-25. Keep this to one page. A finished stage changes a few lines here;
+Last updated 2026-12-26. Keep this to one page. A finished stage changes a few lines here;
 its details stay in its own plan. Older history: [findings.md](findings.md).
 
 ## Now
@@ -26,16 +26,19 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 
 ## Waiting on a branch, or being built
 
-The coordinator picks the next steps for now, and may merge changes to how battles play once the whole suite and the fixed battles pass (the owner, 2026-12-24). Each is a merge of its own, so that any one can be undone.
+The coordinator decides design and balance questions itself and lands work on `main` once the whole suite and the fixed battles pass; it asks the owner only before deleting, spending money or lifting a hold ([coordinator.md](coordinator.md), "Fewer questions", 2026-12-25). Each change is a merge of its own, so that any one can be undone.
 
-Nothing at the moment. What comes next, and what was learned on the way: [handover.md](handover.md).
+- **Whether longer texts alone make AI commanders worse**, branch `claude/planes-ai`: 72 battles of local models, the comparison fixed first in [battle-fields-plan.md](battle-fields-plan.md), section 11.2. All three arms play the same code.
+
+What comes next, and what was learned on the way: [handover.md](handover.md).
 
 ## Next
 
 1. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Field works are in the game, for AI commanders too; planes, boats and landing craft work behind switches. AI commanders can buy planes, but not boats.
 2. **A second faction**, on hold, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
-3. **Redraws of the first faction's light tank, scout car and armoured car**, asked for by the owner. The order of all that is open: [handover.md](handover.md).
-4. Later: larger battles. Not planned yet.
+3. Later: larger battles. Not planned yet.
+
+The order of all that is open: [handover.md](handover.md).
 
 ## Choices the coordinator made
 
@@ -49,6 +52,10 @@ Any of them can be changed by the owner.
 - **19 fixed battles were recorded anew on 2026-12-25** for it: seven with works, six with planes, five on the coast and one landing, each with one of these three. The other 113 are unchanged, among them all 108 without works.
 - **The 108 fixed battles are played without the new things**; battles with them are added beside these, eight with field works, eight with planes and eight by the sea, two of them landings, so far.
 - **Planes stay behind `--planes`**: AI commanders can buy them since 2026-12-25, but fight worse with them, so they did not become the default.
+- **The light tank, scout car and armoured car were redrawn with their outlines** (2026-12-25), as the owner chose old silhouettes over new ones for the trucks: solid wings on the cars, a broad shield and big cupola on the small turret, the light tank's own engine deck.
+- **The light tank's turret stands 10 cm ahead of the middle again** (2026-12-26). It had been moved 75 cm forward that day so that the tank would not read as a smaller medium tank from far away; the owner does not mind that likeness, and battle rules are not changed for looks alone. The fixed battles are those from before the move again.
+- **Whether longer texts alone make AI commanders worse** is played first against today's scripted commanders, with an arm that reads the texts on planes but cannot buy one (2026-12-25).
+- **How the work is run was made quicker on 2026-12-26** without dropping a test: [coordinator.md](coordinator.md), "What saves time".
 - **`--planes` offers planes to AI commanders although that failed its test twice** (2026-12-25): who sets the switch wants to see planes, and without it nothing has changed.
 
 ## What works
@@ -69,7 +76,6 @@ Any of them can be changed by the owner.
 **Battle mode**
 
 - `hunter` is the weakest scripted commander, 37% +- 9 against the other four; `steady` wins 46%, `combined` 53%, `ambusher` and `raider` 57%.
-- The viewer can show a machine as a wreck through one side's eyes when that side has not learned of it yet (1 of 30 battles tried), and one battle with planes fails the check on where shells fly (`raider` against `hunter`, seed 3; cause unknown).
 - The anti-aircraft gun is strong: eight planes of ten that meet one are lost or go home for good. The bomber is worth a little more than its 150 points.
 - Machines and squads in the open do not take cover from planes.
 - By the sea `combined` wins 65%, as on land, and `steady` 28% +- 13 with boats on both sides. Battles of `marine` take about half as much engine time again for each minute as others by the sea. Planes seldom sink a boat, and torpedo boats seldom hit with their torpedoes.

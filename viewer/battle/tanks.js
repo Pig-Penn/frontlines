@@ -469,7 +469,23 @@ function engineDeck(m, kit, deckTop, style) {
     for (const a of [0, Math.PI / 3, -Math.PI / 3]) kit.box(r * 1.65, 0.035, 0.02, STEEL, at(x, y, high + 0.04, 0, 0, a));
     kit.post(r * 0.2, r * 0.2, 0.05, m._shade(0.9), at(x, y, high + 0.035), 8);
   };
-  if (style !== 'heavy') {
+  if (style === 'light') {
+    // Two square hatches over the engine, side by side, and behind them one grille across the deck over the radiator.
+    const split = d0 + long * 0.42, lid = (d1 - split) - 0.12, wd = deckY * 0.86;
+    for (const s of [1, -1]) {
+      const cx = (split + d1) / 2, cy = s * deckY * 0.47;
+      kit.handled(() => kit.box(lid, wd - 0.05, 0.04, m._shade(1.16), at(cx, cy, high + 0.016)));
+      kit.box(lid + 0.04, wd - 0.01, 0.012, DARK, at(cx, cy, high + 0.004));                                  // the seam round it
+      kit.box(lid * 0.9, 0.04, 0.035, DARK, at(cx, cy - s * (wd / 2 - 0.06), high + 0.03));                  // its hinge, on the middle line
+      kit.box(0.04, 0.14, 0.03, DARK, at(cx + lid * 0.3, cy + s * wd * 0.28, high + 0.04));
+      kit.post(0.07, 0.07, 0.05, m._shade(1.05), at(d1 + 0.02, s * (deckY + 0.02), deckTop + 0.022), 10);   // a filler
+    }
+    const g0 = d0 + 0.1, g1 = split - 0.08, n = Math.max(4, Math.round((g1 - g0) / 0.1));
+    kit.box(g1 - g0 + 0.04, deckY * 1.72, 0.012, SOOTY, at((g0 + g1) / 2, 0, high + 0.004));
+    for (let i = 0; i < n; i++) kit.box(0.04, deckY * 1.7, 0.03, m._shade(1.08), at(g0 + (g1 - g0) * i / (n - 1), 0, high + 0.022, 0, 0.5));
+    for (const e of [1, -1]) kit.box(g1 - g0 + 0.06, 0.04, 0.05, m._shade(0.95), at((g0 + g1) / 2, e * deckY * 0.87, high + 0.02));
+    kit.box(0.05, deckY * 1.78, 0.05, m._shade(0.95), at(g1 + 0.04, 0, high + 0.02));
+  } else if (style !== 'heavy') {
     // Two dark openings under louvres, with the hinge between them, and a round cap for each filler.
     const n = Math.max(4, Math.round((long - 0.4) / 0.115));
     for (const s of [1, -1]) {
@@ -565,7 +581,8 @@ export function turretCoax(spec) {
 export function mantlet(m) {
   const { turret, gun } = m.spec, [, W, H] = m.turretHalf, c = gun.calibre / 1000, kit = new Kit();
   const fx = 2 * H * Math.tan(turret.slope.front), x = -0.02 - fx / 2;
-  const deep = 0.34 + c, wide = Math.min(W * 1.1, 0.5 + c * 6), high = Math.min(H * 1.6, 0.34 + c * 3), coax = turretCoax(m.spec);
+  const small = turret.ring <= 1, deep = 0.34 + c, high = Math.min(H * 1.6, 0.34 + c * 3), coax = turretCoax(m.spec);
+  const wide = small ? Math.min(W * 1.3, 0.66 + c * 6) : Math.min(W * 1.1, 0.5 + c * 6);       // a small turret's shield is broad for its size
   const color = m._shade(0.95);
   if (turret.ring <= 1) {                  // a small turret: a rounded shield
     kit.add(new THREE.CylinderGeometry(high / 2, high / 2, wide, 12), color, at(x, 0, 0));
@@ -609,7 +626,7 @@ export function tankTurret(m) {
   }
 
   const size = turret.ring, [sx, sideways] = seatOf(turret, 'commander'), cx = sx * L, cy = sideways * W;
-  const tall = [0.17, 0.21, 0.28][size - 1] ?? 0.2, wide = [0.29, 0.33, 0.37][size - 1] ?? 0.3;
+  const tall = [0.22, 0.21, 0.28][size - 1] ?? 0.2, wide = [0.33, 0.33, 0.37][size - 1] ?? 0.3;      // a one-man turret: a big cupola for its size
   kit.part('cupola', { hole: [cx, cy, H + tall - 0.016, wide * 0.74] });
   kit.handled(() => kit.post(wide, wide * 0.88, tall, m._shade(0.95), at(cx, cy, H + tall / 2 - 0.02), 14));
   kit.box(0.09, wide * 0.95, 0.09, m._shade(0.8), at(cx - wide * 0.9, cy, H + tall - 0.045));       // the lid's hinge

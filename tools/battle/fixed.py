@@ -2,7 +2,12 @@
 
     python tools/battle/fixed.py                     compare with fixed.json
     python tools/battle/fixed.py --some 12           only every ninth battle, to be quick
-    python tools/battle/fixed.py --record FILE       write the fingerprints of this code
+    python tools/battle/fixed.py --record FILE       compare, then write the fingerprints of this code
+
+Every comparison that finds differences also says what the changed battles hold (hulls, turrets,
+guns, squads, planes, who leads, which field) against the unchanged ones, so that "every changed
+battle has a light tank" is read off, not checked by hand. ``--record`` compares first, so one run
+both shows what changed and records it.
 
 72 battles between the scripted commanders, with squads on both sides, and 36 with random
 builds and no squads; in half of those the orders are random too; none of these 108 has field works, the next eight have,
@@ -113,6 +118,11 @@ def battles() -> list[dict]:
 
 def play(battle: dict, root: Path) -> str:
     """Play one of the battles in ``root`` and return its fingerprint."""
+    return fingerprint(_played(battle, root))
+
+
+def _played(battle: dict, root: Path) -> Path:
+    """Play one of the battles in ``root`` and return its run's folder."""
     specs = {side: {"kind": "scripted", "strategy": style or "hunter"}
              for side, style in zip(("a", "b"), battle["styles"])}
     field = battle.get("field", "land")
@@ -122,7 +132,39 @@ def play(battle: dict, root: Path) -> str:
     run = runner.create_battle(root, battle["name"], battle["seed"], specs, commanders,
                                works=battle.get("works", False), planes=battle.get("planes", False), field=field)
     runner.play_battle(run, commanders)
-    return fingerprint(run)
+    return run
+
+
+def holds(battle: dict, run: Path) -> list[str]:
+    """What a battle holds, as tags: every hull, turret and gun of its designs, squads and planes by
+    kind, who leads each side, and the field with its switches."""
+    tags = {f"field {battle.get('field', 'land')}"} | {name for name in ("works", "planes", "random") if battle.get(name)}
+    tags |= {f"leader {style}" for style in battle["styles"] if style}
+    forces = read_json(run / "forces.json")
+    for side in ("a", "b"):
+        force = forces[side]
+        for design in force.get("designs", {}).values():    # every design is in the files, fielded or not
+            tags |= {f"{part} {design[part]}" for part in ("hull", "turret", "gun") if design.get(part)}
+        for squad in force.get("squads", []):
+            tags.add(f"squad {force['squad_specs'][squad['design']]['weapon']}")
+        for plane in force.get("planes", []):
+            spec = force["plane_specs"][plane["design"]]
+            tags.add(f"plane {spec['kind_id']}" + (f" {spec['stores']}" if spec.get("stores") else ""))
+    return sorted(tags)
+
+
+def shared(changed: list[str], tags: dict[str, list[str]]) -> list[str]:
+    """Lines saying which tags the changed battles share, most telling first: how many of the
+    changed and of the unchanged battles hold each."""
+    same = [name for name in tags if name not in changed]
+    counts = {}
+    for name in tags:
+        for tag in tags[name]:
+            counts.setdefault(tag, [0, 0])[name not in changed] += 1
+    order = sorted((tag for tag in counts if counts[tag][0]),
+                   key=lambda tag: (-counts[tag][0] / len(changed), counts[tag][1], tag))
+    return [f"  {tag:<28} in {counts[tag][0]:>3} of {len(changed)} changed, {counts[tag][1]:>3} of {len(same)} unchanged"
+            for tag in order[:15]]
 
 
 def fingerprint(run: Path) -> str:
@@ -136,9 +178,10 @@ def fingerprint(run: Path) -> str:
     return digest.hexdigest()
 
 
-def _one(battle: dict) -> tuple[str, str]:
+def _one(battle: dict) -> tuple[str, str, list[str]]:
     with tempfile.TemporaryDirectory() as folder:
-        return battle["name"], play(battle, Path(folder))
+        run = _played(battle, Path(folder))
+        return battle["name"], fingerprint(run), holds(battle, run)
 
 
 def main() -> None:
@@ -150,16 +193,21 @@ def main() -> None:
     todo = battles()
     todo = todo[::max(1, len(todo) // args.some)]
     with ProcessPoolExecutor(args.workers) as pool:
-        found = dict(pool.map(_one, todo))
-    if args.record:
-        args.record.write_text(json.dumps(found, indent=1) + "\n", encoding="utf-8", newline="\n")
-        print(f"recorded {len(found)} battles in {args.record}")
-        return
-    held = json.loads(RECORD.read_text(encoding="utf-8"))
+        played = list(pool.map(_one, todo))
+    found = {name: mark for name, mark, _ in played}
+    tags = {name: held for name, _, held in played}
+    held = json.loads(RECORD.read_text(encoding="utf-8")) if RECORD.exists() else {}
     wrong = [name for name in found if found[name] != held.get(name)]
     print(f"{len(found) - len(wrong)} of {len(found)} battles are byte-identical")
     if wrong:
-        sys.exit("different: " + ", ".join(wrong))
+        print("different: " + ", ".join(wrong))
+        print("what the changed battles hold:")
+        print("\n".join(shared(wrong, tags)))
+    if args.record:
+        args.record.write_text(json.dumps(found, indent=1) + "\n", encoding="utf-8", newline="\n")
+        print(f"recorded {len(found)} battles in {args.record}")
+    elif wrong:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

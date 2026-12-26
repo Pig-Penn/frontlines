@@ -10,7 +10,8 @@ import { Kit, at, loft, pixels, smooth } from './shapes.js';
 import { crewGeometry, dressOf } from './crew.js';
 import { gunBarrel, mount, toMountPlate } from './guns.js';
 import { DARK, GEARS, LINK, NOSE, PLATE, RUBBER, STEEL, WOOD, mantlet, openTurret, rollTracks, seatOf, styleOf, tankHull, tankTracks, tankTurret, toTankPlate, turretCoax } from './tanks.js';
-import { noise, wheelLift } from './replay.js';
+import { noise, placeTurret, wheelLift } from './replay.js';
+import { prism } from './coachwork.js';
 import { HULL, SCARS, TURRET, WHEEL, grime, numberColor, trackColor, weatheredMaterial } from './weather.js';
 import { CASEMATES, casemate, casemateCrew, casemateMan } from './casemates.js';
 import { BURNT, burnAt, fallOf, flatTyres, heelOf, holeOf, lookAt, partUnder, wreckOf } from './wrecks.js';
@@ -101,6 +102,7 @@ const onWheels = (spec) => spec.tracks && Array.isArray(spec.hull.axles) && spec
 export class Machine3D {
   /** `land` is {ground, suspension}: what a car's wheels need to follow the ground. */
   constructor(unit, color, land = null) {
+    placeTurret(unit.spec);
     Object.assign(this, { unit, spec: unit.spec, side: color, paint: paintOf(color), land });
     this.root = new THREE.Group();
     this.turret = new THREE.Group(); this.gun = new THREE.Group(); this.barrel = new THREE.Group();
@@ -251,6 +253,9 @@ export class Machine3D {
           const [x0, z0] = line_[n], level = Math.abs(z1 - z0) < 0.02;
           strip(kit, x0, z0, x1, z1, s * fy, fw, this._shade(level ? 0.88 : 0.82)); strip(kit, x0, z0, x1, z1, s * (fy + fw / 2 + 0.012), 0.03, this._shade(1), 0.075);
         }));
+        // Before the first wheel and behind the last the wing is solid, out to the nose or the tail.
+        if (i === hubs.length - 1) this._wing(kit, s, x, 1, arch, fz, fy + fw / 2);
+        if (i === 0) this._wing(kit, s, x, -1, arch, fz, fy + fw / 2);
       });
       const lx = axles[0] + 0.1, ly = s * (W + 0.03), lz = sill + 0.155;
       kit.part('lamp');
@@ -260,7 +265,7 @@ export class Machine3D {
       kit.part();
       // A stout bumper on two arms, as wide as the car, with the towing hooks on it.
       const bz = low + 0.17, bx = L - 0.01, arm = bx - frontX(bz) + 0.12;
-      if (s > 0) kit.box(0.09, 2 * W + w, 0.17, this._shade(0.98), at(bx, 0, bz)).box(0.13, 2 * W + w + 0.02, 0.03, this._shade(1.12), at(bx, 0, bz + 0.085));
+      if (s > 0) kit.box(0.09, 2 * (W + w) + 0.04, 0.17, this._shade(0.98), at(bx, 0, bz)).box(0.13, 2 * (W + w) + 0.06, 0.03, this._shade(1.12), at(bx, 0, bz + 0.085));
       kit.box(arm, 0.07, 0.11, this._shade(0.7), at(bx - arm / 2, s * tub * nose * 0.7, bz));
       kit.box(0.12, 0.06, 0.1, STEEL, at(bx + 0.08, s * W * 0.62, bz));
       kit.box(0.05, 0.08, 0.07, DARK, at(rearX(sill + 0.06) - 0.01, s * wide(top) * tail * 0.8, sill + 0.06)).box(0.02, 0.055, 0.045, '#8c2a20', at(rearX(sill + 0.06) - 0.04, s * wide(top) * tail * 0.8, sill + 0.06));      // tail lamps
@@ -356,6 +361,26 @@ export class Machine3D {
       const nx = (from + to) / 2, size = Math.min(0.62, (top - sill) * 1.75), out = wide(mid) + 0.012;
       this._number(this.root, size, at(nx, out, mid, side), at(nx, -out, mid, -side));
     }
+  }
+
+  /** The solid end of a wing, before the front wheel (`e` 1) or behind the rear one (-1): from the arch it bends round,
+   * level out to the nose or the tail and then down to the bumper's height, the whole width of the mudguard. All of it lies
+   * outside the arch, which leaves room for a wheel right up and on full lock. `arch` is [ahead of the axle, height] from the top. */
+  _wing(kit, s, x, e, arch, fz, out) {
+    const { L, low, tub, nose, tail, frontX, rearX } = this.shape, top = fz + 0.017;
+    const end = e > 0 ? frontX(fz) : rearX(fz), foot = [e * (L - 0.06), low + 0.255], over = [end, top];
+    const bend = arch.map(([a, h]) => [x + e * a, h]), inner = e > 0 ? tub * nose - 0.02 : tub * tail - 0.04;
+    const y0 = s > 0 ? inner : -out, y1 = s > 0 ? out : -inner, color = this._shade(0.86);
+    const turn = (p) => {          // anticlockwise, seen from the right
+      const [[ax, az], [bx, bz], [cx, cz]] = p;
+      return (bx - ax) * (cz - az) - (bz - az) * (cx - ax) > 0 ? p : [p[0], p[2], p[1]];
+    };
+    const fan = [[bend[0][0], top], ...bend, foot];
+    for (let i = 0; i + 1 < fan.length; i++) kit.add(prism(turn([over, fan[i], fan[i + 1]]), y0, y1), color);
+    const rim = s * (out + 0.012);              // the rolled edge goes on along the top and down the front
+    strip(kit, bend[0][0], top - 0.017, end, top - 0.017, rim, 0.03, this._shade(1), 0.075);
+    strip(kit, end, top - 0.017, foot[0], foot[1], rim, 0.03, this._shade(1), 0.075);
+    kit.box(Math.abs(end - bend[0][0]) + 0.02, out - inner, 0.012, this._shade(0.92), at((end + bend[0][0]) / 2, s * (out + inner) / 2, top + 0.004));
   }
 
   _runflat() { return (this.spec.tracks.break ?? 1) < 0.5; }
