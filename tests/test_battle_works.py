@@ -578,3 +578,23 @@ def test_a_squad_takes_up_the_work_it_was_sent_to_once_it_can(kind, count):
     assert second.mind["post"].get("work") == f"{kind}1"
     if kind == "bunker":
         assert all(works.inside(world, man.x, man.y) for man in second.men)
+
+
+def test_a_squad_under_fire_does_not_leave_its_bunker_for_the_hunt_only_to_run_back():
+    """It walked out of the door, fell back at the next shot and went in again."""
+    left = {}
+    for stress in (0.0, 0.4):
+        world = settled("bunker", b=[(MEN, 800, 640, 3.14)])
+        squad = world.squads["a1"]
+        know(world, "a", "b1")
+        order(world, "b1", "hold", fire="hold")
+        order(world, "a1", "attack", target="b1")
+        out = []
+
+        def fire():
+            squad.stress, squad.hit_at, squad.hit_from = max(squad.stress, stress), world.t if stress else squad.hit_at, [1.0, 0.0, 0.0]
+            out.append("work" not in squad.mind.get("post", {}))
+        fire()
+        run(world, 15, watch=fire)
+        left[stress] = any(out)
+    assert left == {0.0: True, 0.4: False}
