@@ -520,6 +520,10 @@ Counted as in 11.2, battle by battle on the same seed. Points are what is left o
 
 With fewer than twelve battles that want a boat, or fewer than 40 orders to boats, (1) or (2) is not decided.
 
+**Before it**, on other seeds, and in no count: 16 builds alone (5685 to 5688), of which 6 brought a boat; 3 battles (5691 and 5692) that were worth nothing, for the play script sent out the commanders of the land, without boats; 8 battles
+(5671 to 5674), in which boats lay on `hold` in 18 of the 32 rounds in which they could still do something, mostly where they had started; and, after the text named what each boat could do, 10 battles (5661 to 5665) with 2 of 12. A review by a fresh reader came
+before the 8: it found, among other things, that side b's torpedo boat was told to hide on the enemy's side of the islet. After these battles one more sentence was added (leave a gunboat on `attack` when it is there), and nothing after that.
+
 | Outcome | What is done differently |
 |---|---|
 | all four hold | boats are offered on the coast, and landing craft come next |

@@ -914,7 +914,7 @@ def _leading_boats(catalog: dict) -> list[str]:
     rule = catalog["sea"]["helm"]
     return ["", "BOATS, if a side has any, take the same orders as machines, but stay on the water; a place on land means the water nearest to it:",
             f"- A gunboat: attack with \"to\" the hill, or with \"target\" an enemy boat or an enemy near the shore. It looks for water {rule['near']:g} to {rule['far']:g} m "
-            "away with a free line of fire, and fires from there. Enemy boats first, then what comes near the hill or the shore.",
+            "away with a free line of fire, and fires from there. Leave it on \"attack\" when it is there: on \"hold\" it does not look for a better place. Enemy boats first, then what comes near the hill or the shore.",
             f"- A torpedo boat: move it behind the islet, to the place that is named under YOUR BOATS, and let it wait there. When an enemy boat is near, attack with that boat as \"target\": it runs in to {rule['fires']:g} m, "
             "fires a torpedo, makes off and comes again with the other. It fires torpedoes with no other order than \"attack\", and they hit nothing but boats. After that it can fire its light gun at what is near the shore.",
             "- hold: lie there and fire at what comes in sight. Where a boat starts it is too far from the hill for that, so send it out in round 1. retreat: home, where the crew has time to close holes and pump the water out. A boat does not hide by itself: \"scout\" is a move on which it fires only when shot at, \"cover\" with no \"to\" is a retreat, with \"to\" a move.",
