@@ -10,7 +10,7 @@ import { Kit, at, loft, pixels, smooth } from './shapes.js';
 import { crewGeometry, dressOf } from './crew.js';
 import { gunBarrel, mount, toMountPlate } from './guns.js';
 import { DARK, GEARS, LINK, NOSE, PLATE, RUBBER, STEEL, WOOD, mantlet, openTurret, rollTracks, seatOf, styleOf, tankHull, tankTracks, tankTurret, toTankPlate, turretCoax } from './tanks.js';
-import { noise, wheelLift } from './replay.js';
+import { noise, placeTurret, wheelLift } from './replay.js';
 import { prism } from './coachwork.js';
 import { HULL, SCARS, TURRET, WHEEL, grime, numberColor, trackColor, weatheredMaterial } from './weather.js';
 import { CASEMATES, casemate, casemateCrew, casemateMan } from './casemates.js';
@@ -102,6 +102,7 @@ const onWheels = (spec) => spec.tracks && Array.isArray(spec.hull.axles) && spec
 export class Machine3D {
   /** `land` is {ground, suspension}: what a car's wheels need to follow the ground. */
   constructor(unit, color, land = null) {
+    placeTurret(unit.spec);
     Object.assign(this, { unit, spec: unit.spec, side: color, paint: paintOf(color), land });
     this.root = new THREE.Group();
     this.turret = new THREE.Group(); this.gun = new THREE.Group(); this.barrel = new THREE.Group();

@@ -38,6 +38,8 @@ are in millimetres. Slopes, turret elevation and arc, ricochet angles and those 
 - **World:** x east, y north, z up. The arena spans 0 to `size` on x and y.
 - **Hull frame:** x forward, y left, z up. The origin is the centre of mass.
   The hull box's centre is `hull_up` metres above it.
+  The turret turns about a vertical line at x = the hull's `turret_x` if it has one, else the
+  turret's own `x` (`Spec.turret_at`); the viewer writes the hull's value into `spec.turret.x` on load.
 - **Attitude** is a unit quaternion `[w, x, y, z]`, hull to world. Spin is in
   the hull frame. No Euler angles are stored.
 - **Turret angle** is about hull z, 0 forward, positive to the left, within

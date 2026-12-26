@@ -51,6 +51,8 @@ Any of them can be changed by the owner.
 - **Planes stay behind `--planes`**: AI commanders can buy them since 2026-12-25, but fight worse with them, so they did not become the default.
 - **The light tank, scout car and armoured car are redrawn inside their present hit boxes** (2026-12-25), so only the viewer changes and no battle does. The owner's taste so far
   ("I liked the silhouettes of the 3 old ones", of the trucks) says to keep each outline and draw it better; the drawing session may change an outline within the hit box where that clearly reads better, and picks between its own trials.
+- **The light tank's turret was moved 75 cm ahead of the middle** (2026-12-26; it stood 10 cm ahead) so that it no longer reads as a smaller medium tank: `turret_x` of the light hull, which the engine already read, and the viewer now does. Hit boxes are otherwise the same.
+  The 60 fixed battles with a light tank were recorded anew; the other 72 are unchanged. Over 270 scripted battles with the hunter's light tank, on the same seeds before and after, its losses, wins and hits taken stayed within the margin. More of its hits land on the turret (0.54 to 0.72 a battle), and it destroys a little less (0.49 to 0.41 a battle, at the edge of the margin).
 - **Whether longer texts alone make AI commanders worse** is played first against today's scripted commanders, with an arm that reads the texts on planes but cannot buy one (2026-12-25).
 - **`--planes` offers planes to AI commanders although that failed its test twice** (2026-12-25): who sets the switch wants to see planes, and without it nothing has changed.
 

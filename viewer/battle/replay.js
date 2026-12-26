@@ -55,6 +55,15 @@ function rotate(q, v) {      // hull to world
 
 const list = (x) => (Array.isArray(x) ? x : []);
 const table = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
+
+/** A hull may say where its turret stands (`turret_x`, which the engine's `turret_at` reads before the
+ *  turret's own `x`). The viewer reads `spec.turret.x`, so the hull's place is written there, once, as
+ *  the spec comes in. The guns against aircraft (`sky`) are drawn by skyguns.js from their own numbers. */
+export function placeTurret(spec) {
+  const x = spec && spec.hull && spec.hull.turret_x;
+  if (typeof x === 'number' && spec.turret && !spec.turret.sky && spec.turret.x !== x) spec.turret = { ...spec.turret, x };
+  return spec;
+}
 const isPoint = (p) => Array.isArray(p) && p.length >= 3 && p.every(Number.isFinite);
 const isSpot = (p) => Array.isArray(p) && p.length >= 2 && p.slice(0, 2).every(Number.isFinite);
 const UNKNOWN = Object.freeze({ t: -1, since: 0, state: 'unknown', pos: null });
@@ -90,7 +99,7 @@ export class Replay {
       const nation = nations.find((n) => n && n.id === side) || {};
       this.sides[side] = { id: side, nation, name: nation.name || side.toUpperCase(), plan: typeof force.plan === 'string' ? force.plan : '', units: [], rejections: list(force.rejections), model: force.model && typeof force.model === 'object' ? force.model : null, squads: [], planes: [] };
       for (const m of list(force.machines)) {
-        const spec = table(force.specs)[m.design];
+        const spec = placeTurret(table(force.specs)[m.design]);
         if (!spec) continue;
         this._unit(m, side, spec, table(force.designs)[m.design]);
       }

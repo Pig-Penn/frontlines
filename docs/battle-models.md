@@ -80,6 +80,9 @@ They were drawn better again on 2026-12-25, still inside their hit boxes. The ca
 wings are, so that from the front the cars are broad and from above no ground shows between nose and wings. The small turret, which all three carry, has a broad
 round-fronted shield and a big cupola; the light tank has an engine deck of its own, two square hatches and one grille across, which tells it from the medium tank
 and the armoured car from above. No trials were drawn: the wings follow what the owner chose for the trucks.
+On 2026-12-26 the coordinator had the light tank's turret moved clearly off the middle, which changes battles (`turret_x` of the light hull in `battle.json`).
+Of three trials beside the medium tank, 50 and 75 cm forward and 60 cm back, 75 cm forward won. Back read most unlike the medium, but it would sit the turret on the engine,
+which would then have to go to the front and change how the tank is hit far more. 50 cm could hardly be told from 10 at 60 m; 75 cm is as far as the roof allows, with a long deck behind.
 The medium and heavy tanks followed the same day ("Now do the medium and heavy tanks too if safe"), again with their outlines and hit boxes. The medium is bolted and runs on
 four sprung pairs of wheels; the heavy is welded, with interlocked plates, a slit between two thick bars and a broad block round its gun. Their wheels are in `GEARS` (`tanks.js`);
 `STYLES` stays as it is for the tank destroyer, the assault gun and others that borrow from it.
@@ -168,7 +171,7 @@ where you left them; what is weak in it. Say what is weak even if nobody would n
 - **Tankette, 1st, open:** its gun just clears the hood at its lowest, 8 degrees down.
 - **Infantry tank, 1st:** its wheels are small and half hidden, so from the side it reads as one slab; the openings for the mud are shallow, as deep as the plate is thick.
 - **Utility car, 1st, with the gun:** has no windscreen, so its face looks bare.
-- **Light tank, 1st:** its turret stands 10 cm ahead of the middle, as the game has it (`x` of the small and open turrets), not clearly off it; at 60 m it still reads as a smaller medium tank, told from it mostly by its five big wheels and its deck.
+- **Light tank, 1st:** its turret stands 75 cm ahead of the middle since 2026-12-26 (`turret_x` of the light hull), over the driver, so it has no driver's hatch, only the visor in its front plate. From the front quarter at 60 m it is still told from the medium tank mostly by its size and its five big wheels; from the side and from behind by the long deck behind the turret.
 - **Scout car and armoured car, 1st:** the wings' outer faces are plain sheets; under them, from low down, one sees through below the car, as under any car.
 - **Heavy truck, 2nd:** the raised shutters hide the crew from above; 31,000 to 32,000 triangles.
 - **Truck, 2nd:** now looks the most modern of its faction.
