@@ -427,6 +427,9 @@ def _harm(world: World, part: Part, much: float, by: str | None, how: str = "she
     now = world.works[part.id][part.n] = max(0.0, held - much)
     if now <= 0:
         world.physics.pop("lines", None)                    # who sees whom is to be found out again
+        for squad in world.squads.values() if part.kind == "wall" else ():
+            if squad.mind.get("post", {}).get("work") == part.id:
+                squad.mind["post"]["men"] = 0               # as after losses: they close up behind what is left
         return [_tell(world, part, "broken", by, how)]
     if part.kind == "bunker" and now < whole / 2 <= held:
         return [_tell(world, part, "cracked", by, how)]

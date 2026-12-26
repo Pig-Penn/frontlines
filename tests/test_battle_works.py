@@ -626,3 +626,18 @@ def test_a_burst_on_a_bunker_does_not_reach_whoever_is_behind_it():
         assert (what, wid, face) == ("work", "bunker1", "front")
         hurt += sum(e["type"] == "man" for e in strike(world, wid, pos=at, rng=random.Random(k))[1])
     assert hurt == 0
+
+
+@pytest.mark.parametrize("gone", [1, 3])
+def test_men_do_not_go_on_kneeling_behind_sandbags_that_are_gone(gone):
+    """They stayed where the wall had been, as if it were still there."""
+    world = settled("wall", 3)
+    squad, made = world.squads["a1"], works.lie(world).works["wall1"]
+    for part in (made[1:2] if gone == 1 else made):
+        works._harm(world, part, 99.0, "b1", "tracks")
+    run(world, 15)
+    if gone == 3:
+        assert "work" not in squad.mind["post"]
+    else:
+        assert squad.mind["post"]["work"] == "wall1"
+        assert all(works.cover(world, man.x, man.y, (700.0, 500.0, 1.5)) > 0 for man in squad.men)
