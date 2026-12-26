@@ -34,9 +34,9 @@ def fight(root, run_id, seed, specs, more=(), **settings) -> None:
 
 
 @pytest.mark.skipif(NODE is None, reason="needs Node")
-@pytest.mark.parametrize("seed, round_s, first", [(53, 30, "hunter"), (106, 7, "hunter"), (54, 30, "raider")])
+@pytest.mark.parametrize("seed, round_s, first", [(53, 30, "hunter"), (86, 7, "hunter"), (54, 30, "raider")])
 def test_the_replay_matches_the_files(tmp_path, seed, round_s, first):
-    """The raider brings cars. In seed 106 with 7 s a machine is lost between two looks and out of sight at the next: no wreck to the other side."""
+    """The raider brings cars. In seed 86 with 7 s a machine is lost between two looks and out of sight at the next: no wreck to the other side."""
     fight(tmp_path / "runs", "fight", seed, {**SPECS, "a": {"kind": "scripted", "strategy": first}},
                       round_s=round_s)
     module = tmp_path / "replay.mjs"        # Node takes .js for the older kind of module
