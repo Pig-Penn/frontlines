@@ -1,5 +1,5 @@
 // node battle_panel_check.mjs VIEWER WHAT RUN: the panel of the selected unit (viewer/battle/panels.js) in a battle,
-// on a page made of plain objects. WHAT is 'casemates' or 'planes': what the battle is there for.
+// on a page made of plain objects. WHAT is 'casemates', 'planes' or 'boats': what the battle is there for.
 
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -49,7 +49,7 @@ for (const u of machines.filter((m) => !m.boat && !m.spec.hull.fixed)) {
     assert.ok(Math.abs(-y - turret.length / 2) < 1e-9);
   }
 }
-assert.ok(turned > 20 && (what === 'casemates' ? still > 20 : still < turned), `casemates ${still}, all ${turned}`);
+assert.ok(what === 'boats' || turned > 20 && (what === 'casemates' ? still > 20 : still < turned), `casemates ${still}, all ${turned}`);
 
 if (what === 'planes') {
   // An enemy plane over the field: its panel is not built anew at every moment, or no button of it can be pressed.
@@ -73,5 +73,14 @@ if (what === 'planes') {
     p.root.querySelectorAll('details')[1].open = false; p.show(planes[0].id); p.update(0, false); assert.deepEqual(folded(p), [false], 'after a machine, a plane');
   }
   assert.ok(seen && kept, `${seen} planes, ${kept} squads`);
+}
+if (what === 'boats') {
+  // A craft that has put its men ashore goes home, and its panel says so.
+  for (const u of machines.filter((b) => b.boat && b.lands.length)) {
+    const p = panel(u.id), { t } = u.lands[0], says = (at) => { p.update(at, false); return p.root.querySelectorAll('p').find((x) => x.textContent.startsWith('Order ')).textContent; };
+    if (replay.condition(u.id, t + 1).status !== 'fighting' || !says(t - 1).includes('Land at')) continue;
+    assert.match(says(t + 1), /^Order Fall back/, `${u.id} at ${t + 1}`); seen += 1;
+  }
+  assert.ok(seen, 'nobody came ashore from a sound boat');
 }
 console.log('ok', turned, still, seen, kept);

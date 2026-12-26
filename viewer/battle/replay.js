@@ -66,6 +66,7 @@ export function placeTurret(spec) {
 }
 const isPoint = (p) => Array.isArray(p) && p.length >= 3 && p.every(Number.isFinite);
 const isSpot = (p) => Array.isArray(p) && p.length >= 2 && p.slice(0, 2).every(Number.isFinite);
+const HOME = { action: 'retreat', fire: 'free', speed: 'full' };
 const UNKNOWN = Object.freeze({ t: -1, since: 0, state: 'unknown', pos: null });
 const OWN = Object.freeze({ t: -1, since: 0, state: 'own', pos: null });
 const WHOLE = Object.freeze({ t: -1, state: 'whole', by: null });
@@ -995,10 +996,12 @@ export class Replay {
     return u.states[Math.max(0, lastAt(u.states, t))];
   }
 
-  /** The order in force: {t, round, order}, or null before the first one. */
+  /** The order in force: {t, round, order}, or null before the first one. A craft that has landed its men goes home (contracts 15.11). */
   order(id, t) {
     const u = this.who(id), i = lastAt(u.orders, t > 0 ? t - 1e-6 : 0);  // as in round()
-    return i < 0 ? null : u.orders[i];
+    if (i < 0) return null;
+    const given = u.orders[i];
+    return u.lands && u.lands.some((e) => e.t <= t) && given.order && given.order.action === 'land' ? { ...given, order: HOME } : given;
   }
 
   /** The round being played at t, or null before any is loaded. */

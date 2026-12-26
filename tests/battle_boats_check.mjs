@@ -49,7 +49,7 @@ for (const [name, { spec, muzzles }] of Object.entries(designs)) {
   assert.equal(boat.mounts[1]?.turret.visible ?? false, !!spec.aft);
 }
 
-const happened = { ramps: 0, landed: 0, aboard: 0, torpedoes: 0, holes: 0, closed: 0, sunk: 0, water: 0, second: 0, splashes: 0 };
+const happened = { ramps: 0, landed: 0, home: 0, aboard: 0, torpedoes: 0, holes: 0, closed: 0, sunk: 0, water: 0, second: 0, splashes: 0 };
 for (const run of runs) {
   const read = (name) => JSON.parse(readFileSync(join(run, name), 'utf8')), arena = read('arena.json');
   const replay = new Replay(read('run.json'), read('forces.json'), read('parts.json')), rounds = [];
@@ -120,6 +120,9 @@ for (const run of runs) {
       assert.ok(deck !== null && Math.abs(deck - floor) < 1e-6, `${who} is not in ${u.id} at ${t}`);
     }
     if (land) { happened.landed += 1; assert.equal(replay.aboard(u.id, land.t), null);
+      // Then it goes home, as the file's own order says, and nothing sends it to the beach any more.
+      if (replay.order(u.id, land.t - 0.1)?.order.action === 'land') happened.home += 1;
+      for (const t of times) assert.ok(t < land.t || replay.order(u.id, t)?.order.action !== 'land', `${u.id} still lands at ${t}`);
       const lost = replay.condition(u.id, land.t).status !== 'fighting', told = story(replay, land.t + 0.1, 40, 'both').map((n) => n.text);
       const words = lost ? `${who} gets ashore from the wreck of ${u.id}` : `${who} comes ashore from ${u.id}`;
       assert.equal(told.includes(words), replay.condition(who, land.t + 0.01).status === 'fighting', `${words}: ${told}`);      // nothing of those who gave up on the way

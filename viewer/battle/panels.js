@@ -356,7 +356,7 @@ export class UnitPanel {
     if (this.replay.planes.has(this.id)) return this._planeUpdate(t, following, view);
     const { replay, id } = this, u = replay.units.get(id), c = replay.condition(id, t), hits = lastAt(u.hits, t) + 1, order = replay.order(id, t);
     if (!replay.open(view, u.side, t)) return this._scout(u, t, following, view);
-    const fall = replay.falling(id, t), key = [id, u.states.indexOf(c), hits, order && order.round, following, fall && fall.type, view].join();
+    const fall = replay.falling(id, t), key = [id, u.states.indexOf(c), hits, order && order.round, order && order.order && order.order.action, following, fall && fall.type, view].join();
     if (key !== this.key) {
       this.key = key;
       const open = this._opened();
