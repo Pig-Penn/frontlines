@@ -361,7 +361,7 @@ def test_when_no_rocket_flies(why):
         if why == "runs":
             for man in squad.men:
                 man.pose, man.vx = "run", 2.0
-        if why in ("house", "own tank", "own tank beside"):
+        if why in ("house", "own tank", "own tank beside", "own men between"):
             for man in squad.men:
                 man.mind["looks"] = 1e9                             # nobody goes round the corner
         if why == "own men":
