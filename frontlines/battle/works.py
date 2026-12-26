@@ -585,6 +585,12 @@ def named(world: World, x: float, y: float) -> str | None:
     return None
 
 
+def wanted(world: World, squad: Squad) -> str | None:
+    """The work that its order names."""
+    order = squad.order
+    return named(world, *order["to"]) if "to" in order and order["action"] != "hold" else None
+
+
 def shelter(world: World, squad: Squad, x: float, y: float, far: float, threat) -> dict | None:
     """The best free work within ``far`` metres that protects a squad against ``threat``."""
     best = None

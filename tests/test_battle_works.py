@@ -523,3 +523,18 @@ def test_the_viewer_knows_what_has_become_of_works(tmp_path):
                           capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert done.returncode == 0, done.stderr[-3000:]
     assert done.stdout.startswith("ok")
+
+
+# -- a squad sent to a work by name --------------------------------------------------------------
+
+@pytest.mark.parametrize("weapon", ["rifles", "rockets"])
+@pytest.mark.parametrize("kind, count", [("trench", 3), ("bunker", 1), ("wall", 3)])
+def test_a_squad_goes_into_the_work_it_is_sent_to_with_another_close_by(weapon, kind, count):
+    """It used to go 27 m aside if one of its side was within 25 m, and one with rockets then stood in the open."""
+    men = {**MEN, "name": "Sent", "weapon": weapon}
+    world = world_of([work(kind, count=count)], [(men, 470, 500, 0.0), (MEN, 494, 517, 0.0)])
+    order(world, "a1", "move", to=[500.0, 500.0], face=[700.0, 500.0])
+    order(world, "a2", "hold", fire="hold", face=[700.0, 500.0])
+    world.squads["a2"].mind.update(done=True, post={"x": 494.0, "y": 517.0, "to": [700.0, 500.0, 1.5], "hide": False, "t": 1e9})
+    run(world, 40)
+    assert world.squads["a1"].mind["post"].get("work") == f"{kind}1"

@@ -592,8 +592,10 @@ class _Leader:
         """Where the order sends the squad; None to stay."""
         order = self.squad.order
         action = order["action"]
-        if self.world.works and "to" in order and action != "hold" and works.named(self.world, *order["to"]) is not None:
-            return self.apart(*works.way_in(self.world, works.named(self.world, *order["to"]), *order["to"]))
+        wid = works.wanted(self.world, self.squad) if self.world.works else None
+        if wid is not None:                                 # it goes there, whoever of its side is near, if nobody has it
+            spot = works.way_in(self.world, wid, *order["to"])
+            return self.apart(*spot) if works.held_by(self.world, wid, self.squad) else spot
         if action == "cover":
             return self.hideaway(*order.get("to", self.mid), self.eyes()[:3])
         if "to" in order and action != "hold":
