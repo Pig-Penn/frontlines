@@ -18,7 +18,7 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 
 - **Planes and anti-aircraft guns** are in the game behind `battle --planes`, rules and looks ([battle-fields-plan.md](battle-fields-plan.md), section 7): a fighter, a ground attack plane with bombs or rockets, a scout, and a
   37 mm gun on the ground or on a truck. With the switch `hunter` brings a bomber, `raider` a fighter, `ambusher` and `combined` a gun. Against a force without a gun a plane wins its side 8 points more battles (+- 10), against one with a gun 7 fewer (+- 11).
-  AI commanders are not offered planes yet.
+  With the switch, AI commanders are offered planes and anti-aircraft guns too and use them without errors, but the local models win fewer battles than when told nothing: 7.5 against 17 of 48 (section 11 there). Why is not settled; the longer texts alone may do it.
 
 - **A battlefield with a coast, gunboats and torpedo boats** are in the game behind `battle --field coast`, rules and looks ([battle-fields-plan.md](battle-fields-plan.md), section 8). A gunboat is worth about its points, and 6 to 7 in 10 are lost, mostly to tanks and other boats.
   Boats hold no hill, and a side with only boats left has lost. AI commanders are told where the sea is, but are not offered boats.
@@ -28,13 +28,14 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 
 The coordinator picks the next steps for now, and may merge changes to how battles play once the whole suite and the fixed battles pass (the owner, 2026-12-24). Each is a merge of its own, so that any one can be undone.
 
-- **AI commanders and planes**: what they are told of planes and anti-aircraft guns, so that they can buy them. Boats after that.
+Nothing at the moment. What comes next, and what was learned on the way: [handover.md](handover.md).
 
 ## Next
 
-1. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Field works are in the game, for AI commanders too; planes, boats and landing craft work behind switches; next, AI commanders get to buy them.
+1. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Field works are in the game, for AI commanders too; planes, boats and landing craft work behind switches. AI commanders can buy planes, but not boats.
 2. **A second faction**, on hold, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
-3. Later: larger battles. Not planned yet.
+3. **Redraws of the first faction's light tank, scout car and armoured car**, asked for by the owner. The order of all that is open: [handover.md](handover.md).
+4. Later: larger battles. Not planned yet.
 
 ## Choices the coordinator made
 
@@ -47,7 +48,8 @@ Any of them can be changed by the owner.
 - **Three commanders use field works although their test missed one of its four conditions** (2026-12-25): `combined`, whose orders are the same, wins 13 +- 9 points less. It was the strongest at 66%; the five now lie between 37 and 57% instead of 33 and 66%, so it was merged. No commander gained more than its margin.
 - **19 fixed battles were recorded anew on 2026-12-25** for it: seven with works, six with planes, five on the coast and one landing, each with one of these three. The other 113 are unchanged, among them all 108 without works.
 - **The 108 fixed battles are played without the new things**; battles with them are added beside these, eight with field works, eight with planes and eight by the sea, two of them landings, so far.
-- **Planes stay behind `--planes` until AI commanders can buy them too.** Then they become the default.
+- **Planes stay behind `--planes`**: AI commanders can buy them since 2026-12-25, but fight worse with them, so they did not become the default.
+- **`--planes` offers planes to AI commanders although that failed its test twice** (2026-12-25): who sets the switch wants to see planes, and without it nothing has changed.
 
 ## What works
 
@@ -81,6 +83,7 @@ Any of them can be changed by the owner.
 - Crews are still a little too timid towards rockets.
 - AT rifles hold their fire at a tank's side from more than about 110 m, the price of breaking fewer tracks.
 - A squad does not always take up the shelter it is sent to: if another squad of its side is within 25 m it goes aside, and the same order again does nothing. The smallest models give squads on their way a new order nearly every round.
+- With `--planes` the local models win fewer battles, also where they buy neither plane nor gun.
 - AI commanders nearly always plan "attack the hill" and seldom flank. Cars did not make them win more.
 - Infantry did not make AI commanders win more either: 27 against 37 of 96 without it. The loss is that of the smallest local model, which buys squads instead of tanks.
 - Some weak bursts pass a fixed gun's shield. Mending it would change every old battle, so it was left.

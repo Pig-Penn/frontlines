@@ -13,7 +13,7 @@ that runs and is fun to watch matters more than polish.
 | Design intent, each phase's rules, build order | `Project Brainstormings.md` |
 | What the war game's playtests showed, and the decisions on them | `docs/findings.md` |
 | File formats, turn resolution, pinned Python interfaces | `docs/contracts.md` |
-| How work is run: delegation, model and effort per kind of work, owner checkpoints, notes on this machine | `docs/coordinator.md` |
+| How work is run: delegation, model and effort per kind of work, owner checkpoints, notes on this machine | `docs/coordinator.md`; for the next coordinator of battle mode, `docs/handover.md` |
 | The war game's finished phases | `docs/phase<N>-plan.md`, `docs/geography-plan.md`, `docs/naval-plan.md` |
 | Battle mode: formats, rules and interfaces | `docs/battle-contracts.md`; its section 12, infantry, is `docs/battle-infantry-contracts.md`; its section 13, field works, is `docs/battle-works-contracts.md`; its section 14, planes, is `docs/battle-air-contracts.md`; its section 15, coast and boats, is `docs/battle-sea-contracts.md` |
 | Battle mode: what each faction has, and the second faction | `docs/battle-factions.md` |
@@ -60,7 +60,7 @@ empty (a session older than that file), write the path out instead.
 
 # A free battle between scripted commanders (hunter, ambusher, steady, raider, who
 # also brings cars, and combined; all five bring squads; --round-seconds 5 to 60, default 30, is the time between orders; --rounds N ends it early;
-# trenches, bunkers and other field works lie on the field unless --no-works; --planes allows planes and anti-aircraft guns;
+# trenches, bunkers and other field works lie on the field unless --no-works; --planes allows planes and anti-aircraft guns, for AI commanders too;
 # --field coast has the sea along one side, with gunboats and torpedo boats,
 # and there scripted:marine lands men from landing craft)
 & $env:FRONTLINES_PY -m frontlines battle --seed 42 --a scripted:hunter --b scripted:ambusher
@@ -162,7 +162,7 @@ tools/command/         phase 6 playtest tooling (batch, play, metrics, table, de
 tools/endings/         phase 7 playtest tooling (traj, ends, fuzz_designs, fuzz_fog) and the fixed points
                        phase6_baseline_c20.json (--no-collapse --no-peace) and stagea_baseline_c20.json
                        (files without _c20 are the first recordings, with older briefing text)
-tools/battle/          play.py OUT_DIR --models M,M --seeds N-M [--no-cars] [--no-infantry] [--casemates]: many battles of local models against
+tools/battle/          play.py OUT_DIR --models M,M --seeds N-M [--no-cars] [--no-infantry] [--casemates] [--planes]: many battles of local models against
                        scripted commanders; report.py RUN_DIR [--texts] | --table RUNS_DIR: what AI
                        commanders built, said and did, and the numbers over many battles;
                        arms.py play|balance|table OUT.jsonl: whether infantry does its job, scripted commanders only;
