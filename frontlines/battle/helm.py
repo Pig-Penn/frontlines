@@ -250,12 +250,14 @@ class Skipper(_Gunners):
         arena, need = world.arena, self.hull["draught"] + MORE
         target = [spot[0], spot[1], water.surface(arena, *spot) + 1.5]
         ground, found = water.lane(world, need), []
+        others = [(x, y) for _, x, y, *_ in self.near]
+        others += [o.mind["berth"]["at"] for o in self.friends() if o.order["action"] == "attack" and "berth" in o.mind]
         for j in range(2, ground.n - 2, 2):
             for i in range(2, ground.n - 2, 2):
                 x, y = ground.at(j * ground.n + i)
                 far = length2(x - spot[0], y - spot[1])
                 if rule["near"] <= far <= rule["far"] and arena.height(x, y) <= ground.most \
-                        and all(length2(x - b[1], y - b[2]) > 30 for b in self.near) and water.floats(arena, x, y, 12.0, need):
+                        and all(length2(x - b[0], y - b[1]) > 30 for b in others) and water.floats(arena, x, y, 12.0, need):
                     found.append((length2(x - m.pos[0], y - m.pos[1]) + 0.3 * far, x, y))
         found.sort()
         for _, x, y in found[:60]:

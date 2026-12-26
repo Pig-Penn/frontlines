@@ -15,6 +15,7 @@ from frontlines.battle.commanders import STYLES
 from frontlines.battle.digging import dig
 from frontlines.battle.maths import axes, length2, to_body, sub
 from frontlines.battle.model import DESTROYED, FIGHTING, Force, Impact, Shell
+from frontlines.battle.sight import clear_line
 from frontlines.model import rng_for
 from frontlines.cli import build_parser
 from frontlines.storage import read_json
@@ -186,6 +187,17 @@ def test_two_boats_sent_to_one_place_do_not_ram_each_other(design):
     told = play(world, 80, a1=order, a2=dict(order))
     assert not of(told, "ram") and len(of(told, "arrived")) == 2
     assert all(length2(m.pos[0] - 500, m.pos[1] - 80) < 45 for m in world.machines.values())
+
+
+def test_two_gunboats_that_attack_one_place_both_see_it():
+    world, to = world_of([(GUNBOAT, 200, 60), (GUNBOAT, 150, 110)], arena=generate_coast(5)), [700.0, 350.0]
+    order = {"action": "attack", "to": to}
+    play(world, 80, a1=order, a2=dict(order))
+    berths = [world.machines[uid].mind["berth"]["at"] for uid in ("a1", "a2")]
+    assert length2(berths[0][0] - berths[1][0], berths[0][1] - berths[1][1]) > 30
+    for uid in ("a1", "a2"):
+        x, y = world.machines[uid].pos[:2]
+        assert clear_line(world, [x, y, world.arena.sea["level"] + 2.0], [*to, water.surface(world.arena, *to) + 1.5])
 
 
 def test_two_boats_that_go_home_do_not_ram_each_other_there():
