@@ -163,6 +163,13 @@ export function story(replay, t, count, view = 'both') {
   return out;
 }
 
+/** From when to watch a piece of news: 2 s before, or when what it is about comes into this view, if that is later. */
+export function watchFrom(replay, n, view = 'both') {
+  if (!n.unit) return n.t - 2;
+  const back = [2, 1.5, 1, 0.5, 0, -0.3].find((s) => replay.drawn(view, n.unit, Math.max(0, n.t - s)));
+  return n.t - (back ?? 2);
+}
+
 /** The news of a plane, or ''. */
 /** `all`: whether its own side reads it. The enemy is not told its load, its damage or why it was lost. */
 function planeNews(replay, u, by, e, name, all) {
@@ -343,21 +350,28 @@ export class UnitPanel {
 
   show(id) { this.id = id; this.key = ''; this.root.hidden = !id; }
 
+  /** Which of the lists that fold are open, and the same in a panel just built anew; one of another kind starts as it is. */
+  _opened() { return [...this.root.querySelectorAll('details')].map((d) => d.open); }
+  _reopen(open) {
+    const lists = [...this.root.querySelectorAll('details')];
+    if (lists.length === open.length) lists.forEach((d, i) => { d.open = open[i]; });
+  }
+
   update(t, following, view = 'both') {
     if (!this.id) return;
     if (this.replay.squads.has(this.id)) return this._squadUpdate(t, following, view);
     if (this.replay.planes.has(this.id)) return this._planeUpdate(t, following, view);
     const { replay, id } = this, u = replay.units.get(id), c = replay.condition(id, t), hits = lastAt(u.hits, t) + 1, order = replay.order(id, t);
     if (!replay.open(view, u.side, t)) return this._scout(u, t, following, view);
-    const fall = replay.falling(id, t), key = [id, u.states.indexOf(c), hits, order && order.round, following, fall && fall.type, view].join();
+    const fall = replay.falling(id, t), key = [id, u.states.indexOf(c), hits, order && order.round, order && order.order && order.order.action, following, fall && fall.type, view].join();
     if (key !== this.key) {
       this.key = key;
-      const open = [...this.root.querySelectorAll('details')].map((d) => d.open);
+      const open = this._opened();
       this._build(u, c, u.hits.slice(0, hits), order, following, t, fall, view);
-      this.root.querySelectorAll('details').forEach((d, i) => { if (open.length > i) d.open = open[i]; });
+      this._reopen(open);
     }
     const pose = replay.pose(id, t);
-    if (this.turret) this.turret.setAttribute('transform', `translate(0 ${-u.spec.turret.x}) rotate(${(-pose.turret * 180 / Math.PI).toFixed(1)})`);
+    if (this.turret) this.turret.setAttribute('transform', `translate(0 ${-u.spec.turret.x}) rotate(${(-pose.turret * 180 / Math.PI).toFixed(1)}${this.pivot})`);
     put(this.speed, u.spec.hull.fixed ? 'Fixed in place' : `${Math.round(pose.speed * 3.6)} km/h`);
     if (u.boat) this._floats(u, pose, t);
     const shots = lastAt(u.shots, t) + 1, kills = replay.kills(view, id, t);
@@ -375,7 +389,7 @@ export class UnitPanel {
     const key = [id, 'squad', states.join(''), guns.join(), c.pinned, c.status, order && order.round, following, fall && fall.type, view, rockets, nerves && nerves.t, done.length, target, rocket].join();
     if (key !== this.key) {
       this.key = key;
-      const root = clear(this.root);
+      const open = this._opened(), root = clear(this.root);
       root.style.setProperty('--nc', this.colors[q.side]);
       this.speed = this.tally = this.turret = null;
       const word = c.status !== 'fighting' ? `Gave up at ${clock(c.since)}${c.reason ? ': ' + c.reason : ''}` : c.pinned ? 'Pinned down' : 'Fighting';
@@ -411,6 +425,7 @@ export class UnitPanel {
         h('div', { class: 'u-parts u-men' }, lists),
         h('button', { type: 'button', class: 'u-follow', 'aria-pressed': String(following), onclick: act.follow }, following ? 'Stop following' : 'Follow with the camera (F)'),
         h('details', null, h('summary', null, 'Design'), h('dl', null, h('dt', null, 'Weapon'), h('dd', null, String(q.design.weapon || q.name)), h('dt', null, 'Men'), h('dd', null, String(q.n)), h('dt', null, 'Cost'), h('dd', null, String(q.cost))))].filter(Boolean));
+      this._reopen(open);
     }
     const volleys = lastAt(q.bursts, t) + 1, shots = lastAt(q.shots, t) + 1;
     if (this.tally) put(this.tally, [plural(volleys, 'burst'), shots ? plural(shots, 'shot') : ''].filter(Boolean).join(' and ') + ' fired');
@@ -424,7 +439,7 @@ export class UnitPanel {
     const key = [id, 'plane', word, u.states.indexOf(c), order && order.round, following, view, left, done.length, hits, there].join();
     if (key !== this.key) {
       this.key = key;
-      const open = [...this.root.querySelectorAll('details')].map((d) => d.open), root = clear(this.root), kind = u.spec.kind;
+      const open = this._opened(), root = clear(this.root), kind = u.spec.kind;
       root.style.setProperty('--nc', this.colors[u.side]);
       this.turret = null; this.speed = h('span'); this.tally = h('span');
       const chip = (name, state) => h('li', { class: `pt ${state}` }, h('i'), partName(name), h('span', null, { ok: '', damaged: 'damaged', out: 'lost' }[state] ?? String(state)));
@@ -442,7 +457,7 @@ export class UnitPanel {
         there ? h('button', { type: 'button', class: 'u-follow', 'aria-pressed': String(following), onclick: act.follow }, following ? 'Stop following' : 'Follow with the camera (F)') : null,
         h('details', null, h('summary', null, 'Design'), h('dl', null, [['Plane', u.name], ['Carries', u.full ? `${u.full} ${u.spec.stores}` : 'nothing under its wings'], ['Cannon', table(table(replay.parts.air).arms)[kind.gun]?.name || 'none'],
           ['Top speed', `${Math.round((Number(kind.top) || 0) * 3.6)} km/h`], ['Cost', String(u.cost)]].flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])))].filter(Boolean));
-      root.querySelectorAll('details').forEach((d, i) => { if (open.length > i) d.open = open[i]; });
+      this._reopen(open);
     }
     const pose = replay.pose(id, t), rounds = replay.roundsLeft(id, t), stores = u.full ? `${plural(left, u.spec.stores.slice(0, -1))} left` : '';
     put(this.speed, there && c.status === 'fighting' ? `${Math.round(pose.speed * 3.6)} km/h, ${Math.round(pose.pos[2])} m up` : there ? '' : 'Not over the field');
@@ -468,7 +483,7 @@ export class UnitPanel {
   /** An enemy through one side's eyes: its type, whether it is in sight, where it was last seen. Nothing inside it. */
   _scout(u, t, following, view) {
     const { replay } = this, k = replay.sight(view, u.id, t), act = this.actions, drawn = replay.drawn(view, u.id, t);
-    const key = [u.id, 'scout', k.state, k.since, k.state === 'lost' ? Math.floor(t - k.since) : '', following].join();
+    const key = [u.id, 'scout', k.state, k.state === 'seen' ? '' : k.since, drawn, k.state === 'lost' ? Math.floor(t - k.since) : '', following].join();
     this.speed = this.tally = this.turret = null;
     if (key === this.key) return;
     this.key = key;
@@ -526,17 +541,22 @@ export class UnitPanel {
     const { spec } = u, { hull, turret } = spec, L = hull.length, W = hull.width, tw = spec.tracks ? spec.tracks.width : 0;
     const reach = Math.max(L / 2, turret.x + turret.length / 2 + spec.gun.length) + 0.5, wide = W / 2 + tw + 1.1, back = L / 2 + 1;
     const box = (x, y, l, w, attrs) => s('rect', { x: -y - w / 2, y: -x - l / 2, width: w, height: l, ...attrs });
-    const inside = (parts, half, ringOnly, of = '') => Object.entries(parts).filter(([p]) => (p === 'ring') === ringOnly).map(([p, b]) => {
+    const inside = (parts, half, ringOnly, of = '', some = () => true) => Object.entries(parts).filter(([p]) => (p === 'ring') === ringOnly && some(p)).map(([p, b]) => {
       const state = (CREW.includes(p) ? c.crew : c.parts)[of + p] || 'ok';
       const title = s('title', null, `${partName(of + p)}: ${state}`);
       if (p === 'ring') return s('circle', { cx: 0, cy: 0, r: b[3] * half[1], class: `cp ring ${state}` }, title);
       if (CREW.includes(p)) return s('g', { class: `cp crew ${state}` }, title, s('circle', { cx: -b[1] * half[1], cy: -b[0] * half[0], r: 0.27 }), s('text', { x: -b[1] * half[1], y: -b[0] * half[0] + 0.11 }, p[0].toUpperCase()));
       return box(b[0] * half[0], b[1] * half[1], b[3] * half[0] * 2, b[4] * half[1] * 2, { class: `cp ${p} ${state}` , rx: 0.05 });
     });
+    const casemate = turret.ring === 0 && !hull.fixed, half = [turret.length / 2, turret.width / 2];
+    // In a casemate only the gun turns, at the front of its walls, and in the open one the gunner with it (contracts 9.2).
+    const turns = (p) => !casemate || p === 'breech' || (p === 'gunner' && turret.open);
+    this.pivot = casemate ? ` 0 ${-half[0]}` : '';
+    const walls = hull.fixed ? box(half[0], 0, 0.1, turret.width, { class: 'shell' }) : box(0, 0, turret.length, turret.width, { class: 'shell', rx: 0.3 });
     this.turret = hull.boat && hull.boat.hold ? null : s('g', { class: c.turretOff ? 'gone' : '' },
-      box(turret.length / 2 + spec.gun.length / 2, 0, spec.gun.length, Math.max(0.12, spec.gun.calibre / 1000 * 1.8), { class: `cp barrel ${c.parts.barrel}` }),
-      hull.fixed ? box(turret.length / 2, 0, 0.1, turret.width, { class: 'shell' }) : box(0, 0, turret.length, turret.width, { class: 'shell', rx: 0.3 }),
-      inside(turret.inside, [turret.length / 2, turret.width / 2], true), inside(turret.inside, [turret.length / 2, turret.width / 2], false));
+      box(half[0] + spec.gun.length / 2, 0, spec.gun.length, Math.max(0.12, spec.gun.calibre / 1000 * 1.8), { class: `cp barrel ${c.parts.barrel}` }),
+      casemate ? null : walls, inside(turret.inside, half, true), inside(turret.inside, half, false, '', turns));
+    const still = casemate ? s('g', { transform: `translate(0 ${-turret.x})` }, walls, inside(turret.inside, half, false, '', (p) => !turns(p))) : null;
     const boat = hull.boat ? this._above(u, c, box, inside) : [];
     const arrows = hits.slice(-6).map((e, i) => {
       const shell = this.replay.shells.get(e.shell), p = this.replay.toHull(u.id, e.t, e.pos), v = shell ? shell.vel : [0, 0, 0], size = Math.hypot(...v) || 1;
@@ -548,7 +568,7 @@ export class UnitPanel {
     return s('svg', { class: 'xray', viewBox: `${-wide} ${-reach} ${wide * 2} ${reach + back}`, role: 'img', 'aria-label': 'The machine from above with its parts and hits' },
       [1, -1].map((k) => (!spec.tracks ? null : hull.axles && hull.axles.length ? hull.axles.map((x, i) => box(x, k * (W + tw) / 2, hull.wheel * 2, tw, { class: `cp track ${c.parts[`wheel_${k > 0 ? 'l' : 'r'}${i + 1}`]}`, rx: 0.1 }))
         : box(0, k * (W + tw) / 2, L, tw, { class: `cp track ${c.parts[k > 0 ? 'track_l' : 'track_r']}` }))),
-      box(0, 0, L, W, { class: 'shell', rx: 0.12 }), inside(hull.inside, [L / 2, W / 2], false), boat, this.turret, arrows);
+      box(0, 0, L, W, { class: 'shell', rx: 0.12 }), inside(hull.inside, [L / 2, W / 2], false), boat, still, this.turret, arrows);
   }
 
   /** What a boat has above its deck besides: the bridge with its helmsman, and the second gun. */

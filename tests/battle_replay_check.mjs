@@ -275,6 +275,11 @@ assert.equal(noise(3, 4), noise(3, 4));
   assert.ok(fall.falling('a2', 20.09)); assert.equal(fall.falling('a2', 20.1), null);
   fall.addRound({ round: 4, frames: { t0: 20.1, dt: 0.1, ids: [], poses: [[], []] }, orders: { a: { accepted: { a1: { action: 'hold' } } } }, events: [], state: {} });
   assert.equal(fall.falling('a1', 20.05 + 0.2), null, 'a new order ends it');
+  // One in the very first look of a round breaks off that round's order, though it has the time of the round before's end.
+  fall.addRound({ round: 5, frames: { t0: 20.3, dt: 0.1, ids: [], poses: [[], []] }, orders: { a: { accepted: { a1: { action: 'hold' } } } },
+    events: [{ type: 'falls_back', t: 20.2, unit: 'a1', pos: [0, 0, 0] }], state: {} });
+  assert.equal(fall.order('a1', 20.3).round, 5); assert.ok(fall.falling('a1', 20.3), 'falls back as the round begins');
+  assert.equal(fall.falling('a1', 20.2), null, 'the order before was not broken off');
 }
 
 console.log(`ok: ${rounds.length} rounds, ${landed} shells`);
