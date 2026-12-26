@@ -470,8 +470,8 @@ def _boats_offered(catalog: dict) -> list[str]:
     for hid, hull in kinds.items():
         first, second = boat_turrets(catalog, hull, bool(_planes(catalog)))
         if first:
-            lines.append(f"- {hid} (cost {hull['cost']}, with the turrets, guns and armour on top): \"turret\" is {', '.join(first)}, with a \"gun\" that fits it. A second gun astern "
-                         f"is \"aft\": {{\"turret\", \"gun\"}}, the turret one of {', '.join(second)}; leave \"aft\" out for none. No hull plate over "
+            lines.append(f"- {hid} (cost {hull['cost']}, with the turrets, guns and armour on top): \"turret\" is {', '.join(first)}, with a \"gun\" that fits it. Give it a second gun "
+                         f"astern too, \"aft\": {{\"turret\", \"gun\"}}, the turret one of {', '.join(second)}: with one gun it is worth much less than it costs. No hull plate over "
                          f"{thickest(catalog, hull)} mm: most guns go through. Its armour costs {hull['boat']['cost_per_tonne']:g} points a tonne and does not slow it. At most {hull['max_mass'] / 1000:g} t in all. {_kmh(hull['top_speed'])} km/h. It fires from the water at the hill, the shore and other "
                          f"boats, from {rule['near']:g} to {rule['far']:g} m.")
         else:
@@ -509,11 +509,12 @@ def _with_boats(catalog: dict) -> list[str]:
 
 
 def _mixing_boats(catalog: dict) -> list[str]:
-    """What boats are good for, as measured (docs/battle-fields-plan.md, section 8)."""
+    """What each boat is worth, as measured (docs/battle-fields-plan.md, section 12.2)."""
     if not {"armoured_gunboat", "torpedo_boat"} <= set(_boats(catalog)):
         return []
-    return ["In test battles by the sea a side with 1 gunboat like the one above in the place of a medium tank did as well as without it, and one with 1 torpedo boat in the "
-            "place of a light tank or a car won 2 battles in 10 more. Of ten gunboats 6 or 7 were lost, of ten torpedo boats 6 to 9, nearly all to tanks and to other boats."]
+    return ["In test battles by the sea a gunboat with two guns, like the one above, and a torpedo_boat each put out enemies worth three quarters of their own cost, a gunboat with "
+            "one gun only half of it. A side with a gunboat with two guns did as well as one without a boat, a side with a one-gun gunboat worse. Of ten boats of any kind 7 to 9 were lost, "
+            "most of them soon after the first shell went through, and those that were called back in time fared no better: a boat is there to fire, not to be saved."]
 
 
 def _example_tank(catalog: dict) -> Spec | None:
@@ -655,7 +656,8 @@ def _about_boats(catalog: dict) -> list[str]:
     kinds = _boats(catalog)
     if not kinds:
         return []
-    return [f"There can be boats in this battle, the enemy's too. Think about a boat ({' or '.join(kinds)}); one is enough. Spend all the other points on "
+    names = [f"{hid} with two guns" if boat_turrets(catalog, hull, bool(_planes(catalog)))[1] else hid for hid, hull in kinds.items()]
+    return [f"There can be boats in this battle, the enemy's too. Think about a boat ({' or '.join(names)}); one is enough. Spend all the other points on "
             f"{_fighters(catalog)} as you would without it: they win the battle."]
 
 

@@ -245,8 +245,8 @@ def _boat_forms(catalog: dict, faces: dict, fitted: bool) -> list[dict]:
         armour = _object({"hull": plates, "turret": _object(faces, list(faces))}, ["hull", "turret"])
         astern = [_object({"turret": choice(tids), "gun": choice(guns)}, ["turret", "gun"]) for tids, guns in pairs(second)]
         for tids, guns in pairs(first):
-            forms.append(_object({"name": name, "hull": choice([hid]), "turret": choice(tids), "gun": choice(guns), "armour": armour,
-                                  "aft": {"anyOf": astern} if len(astern) > 1 else astern[0]}, ["name", "hull", "turret", "gun", "armour"]))
+            forms.append(_object({"name": name, "hull": choice([hid]), "turret": choice(tids), "gun": choice(guns),
+                                  "aft": {"anyOf": astern} if len(astern) > 1 else astern[0], "armour": armour}, ["name", "hull", "turret", "gun", "armour"]))
     return forms
 
 
