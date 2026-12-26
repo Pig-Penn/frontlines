@@ -287,6 +287,7 @@ class _Blow:
             aft = self.world.boats[m.id].aft
             if aft is not None:
                 aft.crew, aft.loaded = {seat: "lost" for seat in aft.crew}, None
+                aft.parts = {part: "out" for part in aft.parts}
             self.events += sea.hole(self.world, m, [m.pos[0], m.pos[1], m.pos[2] - 1], self.world.catalog["sea"]["hole"]["blown"], self.by)
         self.ignite(m)
         self.leave(m, DESTROYED, "ammunition exploded")

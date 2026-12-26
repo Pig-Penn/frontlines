@@ -169,7 +169,7 @@ Both are drawn in battles from their drawings, with crew, hit marks, damage and 
 - `replay.js` and `effects.js` take a turret off only if the `explode` event's `turret` is not null.
 - `tests/battle_casemate_check.mjs` looks at both, in a battle in which both kinds blow up.
 
-**Still weak:** the selected-unit panel draws the casemate's hit box as it draws a turret, turning with the gun. Plate thickness and track width follow the drawing, not the design's. Burnt and knocked out differ by soot and paint only, as on other machines.
+**Still weak:** plate thickness and track width follow the drawing, not the design's. Burnt and knocked out differ by soot and paint only, as on other machines.
 
 ### What the owner decided (2026-12-24)
 

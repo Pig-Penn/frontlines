@@ -20,10 +20,6 @@ OUTSIDE = ("track_l", "track_r", "barrel")          # and the wheels of a car: S
 FIGHTING, ABANDONED, DESTROYED = "fighting", "abandoned", "destroyed"
 
 
-def other(side: str) -> str:
-    return "b" if side == "a" else "a"
-
-
 @dataclass(frozen=True)
 class Spec:
     """One built design: everything the engine needs, worked out once.
