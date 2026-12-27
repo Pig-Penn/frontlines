@@ -1,0 +1,18 @@
+# Choices made without asking
+
+Design and balance choices that sessions made for battle mode, and why. The owner can change any of them. Add a line when you make one the owner might want
+otherwise; newest last. Those of the war are in `Project Brainstormings.md`.
+
+- **Field works belong to the map**; nobody buys them, and both sides may use them.
+- **Planes are fixed types, like squads**, not built from parts, and take one of the eight places.
+- **Water only on a battlefield that is asked for** (`--field coast`), with boats of up to about 25 m that carry the tank turrets we have. Big ships at sea stay in the war game, whose navy is finished.
+- **The fixed battles were recorded anew on 2026-12-24** for the new force and behaviour of `ambusher` and the thicker tanks of `hunter`: 52 of the 108, each brought or led by one of these two. The other 56 are unchanged.
+- **Three commanders use field works although their test missed one of its four conditions** (2026-12-25): `combined`, whose orders are the same, wins 13 +- 9 points less. It was the strongest at 66%; the five now lie between 37 and 57% instead of 33 and 66%, so it was merged. No commander gained more than its margin.
+- **19 fixed battles were recorded anew on 2026-12-25** for it: seven with works, six with planes, five on the coast and one landing, each with one of these three. The other 113 are unchanged, among them all 108 without works.
+- **The 108 fixed battles are played without the new things**; battles with them are added beside these, eight with field works, eight with planes and eight by the sea, two of them landings, so far.
+- **Planes stay behind `--planes`**: AI commanders can buy them since 2026-12-25. The harm first seen did not come back on 2026-12-26, but the margin is wide and no gain is shown, so they are not the default.
+- **The light tank, scout car and armoured car were redrawn with their outlines** (2026-12-25), as the owner chose old silhouettes over new ones for the trucks: solid wings on the cars, a broad shield and big cupola on the small turret, the light tank's own engine deck.
+- **The light tank's turret stands 10 cm ahead of the middle again** (2026-12-26). It had been moved 75 cm forward that day so that the tank would not read as a smaller medium tank from far away; the owner does not mind that likeness, and battle rules are not changed for looks alone. The fixed battles are those from before the move again.
+- **No text for AI commanders is shortened** (2026-12-26): an arm that read the texts on planes but could buy none did as well as one told nothing (-28 +- 211 points a battle, 48 battles).
+- **117 of the 132 fixed battles were recorded anew on 2026-12-26**, after a review of the engine: squads take up and keep the trenches and bunkers they are sent to, crews of the western side no longer look for cover towards the enemy, landing craft do not ram each other, and splinters no longer pass through a bunker. The five commanders lie closer together since: 44 to 54%, on the same 300 battles 39 to 57% before.
+- **`--planes` offers planes to AI commanders although that failed its test twice** (2026-12-25): who sets the switch wants to see planes, and without it nothing has changed.

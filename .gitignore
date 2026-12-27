@@ -10,3 +10,4 @@ __pycache__/
 CLAUDE.local.md
 .claude/settings.local.json
 .claude/worktrees/
+.claude/agents/

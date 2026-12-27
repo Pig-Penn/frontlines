@@ -1,3 +1,4 @@
+"""Tables over the games that play.py wrote to data/NAME.jsonl (see this folder's README)."""
 import json, sys, math
 from collections import Counter, defaultdict
 STR=("aggressor","balanced","turtle")

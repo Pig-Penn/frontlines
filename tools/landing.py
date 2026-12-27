@@ -6,7 +6,7 @@ Reads git only; merges, tests and pushes nothing. It says whether the merge has 
 which files it touches outside their usual places, which checks those files call for, and whether
 the merge would be exactly the tree the branch was tested on. In that case the branch's own runs of
 the suite and of fixed.py hold for main as they are, and they need not be run again there
-(docs/coordinator.md, "What saves time"); GitHub's tests still run after the push.
+(docs/coordinator.md, "Landing a branch on main"); GitHub's tests still run after the push.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from __future__ import annotations
 import subprocess
 import sys
 
-SUITE = "the whole suite: & $env:FRONTLINES_PY -m pytest -q -n 6"
+SUITE = "the whole suite: & $env:FRONTLINES_PY -m pytest -q -n 12 --dist worksteal"
 FIXED = "the fixed battles: & $env:FRONTLINES_PY tools/battle/fixed.py"
 DRAWN = "the drawings: & $env:FRONTLINES_PY tools/battle/models/check.py, and look at the pictures"
 
@@ -40,7 +40,7 @@ def main() -> None:
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     branch = sys.argv[1]
-    dirty = [line for line in git("status", "--porcelain").stdout.splitlines() if not line.endswith(".claude/agents/")]
+    dirty = git("status", "--porcelain").stdout.splitlines()
     if dirty:
         print("the main checkout has changes of its own; leave those that are not yours alone:")
         print("\n".join("  " + line for line in dirty))
@@ -53,8 +53,6 @@ def main() -> None:
     tree = lines[0].strip()
     paths = git("diff", "--name-only", f"main...{branch}").stdout.split()
     print(f"{len(paths)} files change, no conflicts")
-    if any(p.startswith(".claude/agents/") for p in paths):
-        print("  .claude/agents/ must never be committed")
     same = tree == git("rev-parse", f"{branch}^{{tree}}").stdout.strip()
     todo = checks(paths)
     if not todo:

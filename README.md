@@ -44,7 +44,7 @@ python -m frontlines view
 Run the tests, on every core:
 
 ```powershell
-python -m pytest -q -n auto
+python -m pytest -q -n auto --dist worksteal
 ```
 
 ## Who can lead a nation
@@ -117,6 +117,10 @@ side sees, and H shows the whole field.
 Local models and Claude can command too, with the specs in the table above.
 They build and order infantry too.
 
+Trenches, bunkers, sandbags, wire and tank obstacles lie on the field unless `--no-works` is given. `--planes` adds planes
+and anti-aircraft guns. `--field coast` puts the sea along one side, with gunboats and torpedo boats, and there
+`scripted:marine` lands men from landing craft. `python -m frontlines battle --help` lists every option.
+
 ## Documents
 
 | File | What it holds |
@@ -125,11 +129,12 @@ They build and order infantry too.
 | [Project Brainstormings.md](Project%20Brainstormings.md) | The design: decisions, each phase's rules and the build order |
 | [docs/findings.md](docs/findings.md) | What the war game's playtests showed, and what was decided on them |
 | [docs/contracts.md](docs/contracts.md) | The war: file formats, the rules of turn resolution, and the Python interfaces |
-| [docs/battle-plan.md](docs/battle-plan.md), [cars](docs/battle-cars-plan.md), [infantry](docs/battle-infantry-plan.md) | Battle mode: plans and findings |
+| [docs/battle-plan.md](docs/battle-plan.md) and the other `docs/battle-*-plan.md` | Battle mode: plans and findings |
 | [docs/battle-contracts.md](docs/battle-contracts.md) | Battle mode: file formats, rules and interfaces |
-| [docs/battle-infantry-contracts.md](docs/battle-infantry-contracts.md) | Battle mode: the rules of infantry |
+| [infantry](docs/battle-infantry-contracts.md), [field works](docs/battle-works-contracts.md), [planes](docs/battle-air-contracts.md), [coast and boats](docs/battle-sea-contracts.md) | The rules of each, continuing those of battle mode |
 | [docs/battle-factions.md](docs/battle-factions.md) | Battle mode: what each faction has |
-| [docs/coordinator.md](docs/coordinator.md) | How the build is coordinated and delegated |
+| [docs/decisions.md](docs/decisions.md) | Battle mode: choices made on the way, and why |
+| [docs/coordinator.md](docs/coordinator.md) | How the work is tested, landed and delegated |
 | [CLAUDE.md](CLAUDE.md) | Standing instructions for Claude sessions working in this repository |
 
 ## Layout

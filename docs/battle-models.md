@@ -4,14 +4,10 @@ How a vehicle is drawn, looked at and checked, for a session that has never done
 the reasons for its looks, is in [battle-factions.md](battle-factions.md). Vehicles that are drawn but not in the game are in `SIZES` in
 `viewer/battle/vehicles.js`; their bodies are functions in files of their own.
 
-**Where the work goes.** The drawing session works with the owner directly and brings its own drawings into `main` (the owner, 2026-12-24):
+**Where the work goes.** The drawing session works with the owner directly and lands its own drawings ([coordinator.md](coordinator.md), "Landing a branch on `main`"):
 
-1. Commit on your session's branch. The whole suite passes, `check.py` is clean, and you have looked at every picture.
-2. Nothing in `frontlines/` has changed. What changes how a battle plays goes to the owner first, through the session that coordinates battle mode.
-3. In the main checkout, not your copy: `git fetch`, then `git status`, since other sessions work there too. Merge your branch, with `--no-ff` if `main` has moved. Leave files that are not yours alone.
-4. Bring the Layout and Commands sections of `CLAUDE.md` up to date, if a file or command is new.
-5. Run `tests/test_battle_models.py` and `tests/test_battle_viewer.py` there, then `git push origin main`, and see that GitHub's tests pass.
-6. Send the owner the pictures and a few plain sentences: what is new, what is weak, what they have to choose. A picture may be at most 8000 pixels on a side, or it does not reach their phone.
+1. `check.py` is clean and you have looked at every picture. Battle rules (`frontlines/`) are never changed for looks alone.
+2. Send the owner the pictures and a few plain sentences: what is new, what is weak. A picture may be at most 8000 pixels on a side, or it does not reach their phone.
 
 ## 1. The two tools
 
@@ -50,7 +46,7 @@ The owner sends pictures for one vehicle or a group, as inspiration, never to be
 7. **Compare**: `--beside` its sister and its like in the other faction, for proportions and size. Judge a drawing close up. Whether two vehicles of one side look alike from far away does not matter, and is no reason to redraw (the owner, 2026-12-26); the two sides must still be easy to tell apart. `--grass` shows how it sits in a battle.
 8. **Write down what is weak in it, and read section 3 again.** What stands on both lists is mended now, not reported.
 
-**An open choice** is settled by the drawing session itself since 2026-12-25 ([coordinator.md](coordinator.md), "Fewer questions"): draw trials side by side, pick the one you would recommend with this section's table in mind, and write down why. Trials side by side still show the owner the choice in the final report. Give the vehicle passing versions in `SIZES`
+**An open choice** is settled by the drawing session itself (the owner, 2026-12-25): draw trials side by side, pick the one you would recommend with this section's table in mind, and write down why. Trials side by side still show the owner the choice in the final report. Give the vehicle passing versions in `SIZES`
 (`versions: ['a', 'b']`), read `m.version` in its body, and draw `KIND:a --beside KIND:b`. The look it has now stays the first version, so that nothing else changes. Trials may be committed on your branch
 while the owner chooses; the losers, their rows in `accepted.json` and their names in `versions` go before the merge into `main`.
 
@@ -139,7 +135,7 @@ A **new vehicle** is named in these places:
 3. `theirs` in `tests/test_battle_viewer.py`, if it has a file of its own: no battle may load it.
 4. `LINES`, and `closer` if it is small or large, in `tools/battle/showroom/showroom.js`.
 5. `tools/battle/models/accepted.json`, by `check.py KIND --record`, after you have looked at each touch.
-6. The table in `battle-factions.md`, and the line of its file in the layout of `CLAUDE.md`.
+6. The table in `battle-factions.md`, and a comment at the top of its file that says what it draws.
 
 ## 5. Reading the check
 
