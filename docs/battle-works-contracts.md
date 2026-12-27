@@ -70,9 +70,12 @@ A work is taken by one squad of a side at a time (`Squad.mind.post.work`), and n
 - **A squad** that looks for cover near a place (`haven`, `hideaway`: at the end of a march, for `cover` orders, when it falls back) takes the nearest free trench, bunker or wall
   within `use.near` that protects it from its threat by three quarters or more; a bunker only if its slit looks that way. Squads with rockets take one only within `use.beside`, because
   they choose their ground by where tanks come, and so does a squad on `hold`, which is to stay where it is.
-- **An order `to`** a point in a work, or its middle, means that work; to a bunker they march to its door and go in one after the other.
+- **An order `to`** a point in a work, or its middle, means that work; to a bunker they march to its door and go in one after the other. They go there
+  whoever of their side is near, and aside only if somebody has it; they take it when it keeps off half of the fire of their threat (a trench fired along, the blind side of a bunker).
+  Who finds it taken or of no use looks again every `post.every_s` seconds and goes in once he can, without another order.
 - In a work the squad keeps to its places: on the step along the front of the trench, behind the wall, or in the bunker the best weapons in front. It does not fall back from it as long as
-  it protects from whoever fires, nor leave it because an enemy comes close, and closes up after losses. When the threat has moved to where the work is no use, it leaves.
+  it protects from whoever fires, nor leave it because an enemy comes close, and closes up after losses and when a part of the
+  sandbags is broken. When the threat has moved to where the work keeps off less than half of its fire, it leaves. It does not set out for a hunt under fire from which it would fall back at once.
 - **A squad that attacks** men in a work pays for the cover they have when it chooses from where, so it goes round to an open end, or to the door.
 - **Guns** that would start within `use.gun` of a free gun pit of their side start in it. A gunner who fires at men in a bunker aims at its slit from the front, else at its middle, and one who was sent for them does so for a minute after anybody saw them.
 - **Drivers** slow down for a trench. The route finder knows the works as they were at the beginning, not gaps made later; tracks go round a trench or sandbags if that is not much longer.
