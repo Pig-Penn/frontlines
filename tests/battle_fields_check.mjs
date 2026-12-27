@@ -128,6 +128,21 @@ for (const [kind, size] of Object.entries(HANGAR)) for (const version of size.ve
   const cask = new THREE.Box3().setFromObject(storeMesh('cask')), bearer = new Plane3D('cask_transport', RED), [{ mesh }] = bearer.stores;
   assert.ok(mesh.position.z + cask.min.z > -bearer.size.up + 0.03 && cask.max.y < 3.1 && bearer.stores.length === 1);
 }
+{ // The second faction's turrets: all that look back turn together, a gunner turns with his, and nowhere they may point does a barrel run into its own plane.
+  const still = { pos: [0, 0, 0], rot: [1, 0, 0, 0] }, ray = new THREE.Raycaster(), from = new THREE.Vector3(), way = new THREE.Vector3();
+  for (const [kind, behind, men] of [['heavy_fighter', 1, ['tail']], ['tactical_bomber', 1, ['back']], ['strategic_bomber', 2, ['back', 'bow', 'tail']], ['cask_transport', 1, ['back']], ['flying_boat', 1, ['back', 'bow']]]) {
+    const p = new Plane3D(kind, RED); assert.equal(p.rears.length, behind, `${kind}: turrets that look back`); assert.deepEqual(p.size.seats.filter((s) => s.in).map((s) => s.in), men);
+    for (const seat of p.size.seats) if (seat.in) assert.equal(p.crew.get(seat.who).parent, p.posts[seat.in], `${kind}: the ${seat.who} turns with his guns`);
+    for (const rear of [-1, -0.5, 0, 0.5, 1]) for (const rearUp of [-0.15, 0.4, 1.1]) {
+      p.update({ ...still, rear, rearUp }); p.root.updateMatrixWorld(true);
+      for (const { rise } of p.rears) {
+        const box = new THREE.Box3(); for (const m of rise.children) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); }
+        rise.localToWorld(from.set(box.max.x, 0, 0)); rise.localToWorld(way.set(box.max.x - 0.8, 0, 0)).sub(from).normalize(); ray.set(from, way); ray.far = 0.8;
+        assert.equal(ray.intersectObject(p.body, false).length, 0, `${kind}: a barrel in its own plane, turned ${rear}, raised ${rearUp}`);
+      }
+    }
+  }
+}
 for (const kind of ['bomb', 'small bomb', 'rocket']) { const b = new THREE.Box3().setFromObject(storeMesh(kind)); assert.ok(b.max.x > 0.4 && b.min.x < -0.4 && b.max.y < 0.3); }
 
 // ---- boats ----------------------------------------------------------------------------

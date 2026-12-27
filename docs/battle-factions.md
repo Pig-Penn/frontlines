@@ -134,19 +134,29 @@ The medium tank followed the same day after six more pictures. Against the light
 across and set back between the tracks, where the heavy one's is an upright round bow; its second gun is thick and sits in a square box, where the heavy one has a small domed turret; its pipe lies on the deck, and there is no beam and no upright exhaust.
 
 **Its planes** (2026-12-27, asked for by the owner), in `viewer/battle/planes2.js`, are drawn only, like the rest of this faction. What marks them: round wing tips, tails and fins, the whole tip in the side's colour;
-engines in riveted barrels with a radiator behind upright bars, wheels in casings, ribs along the body, gunners in the drums of its tanks. No copy of one real plane.
+engines in riveted barrels with a radiator behind upright bars, wheels in casings, ribs along the body, turrets of five shapes. No copy of one real plane.
 
 | Plane | Length, span | Men | Shown with |
 |---|---|---|---|
 | Light fighter: wings that rise from the shoulders like a gull's, the pilot in the open behind them | 7.9 m, 10.6 m | 1 | two guns on the hood |
 | Fast fighter: long and pointed, the radiator in a barrel of its own under the belly | 9.6 m, 10.4 m | 1 | four guns in the wings and one through the propeller |
-| Heavy fighter: two engines, each running back into a tail boom, a cabin between them | 10.9 m, 14.6 m | 1 | four guns in the nose, a drum behind that nobody is drawn in |
+| Heavy fighter: two engines, each running back into a tail boom, a cabin between them | 10.9 m, 14.6 m | 2 | four guns in the nose, a cable reel behind |
 | Scout: a pulpit in front with nothing before it, the engine on top of the wing, pushing | 8.4 m, 13.4 m | 2 | nothing |
 | Cargo glider: a fat body on four wheels whose nose opens | 15.0 m, 21.0 m | 2 | room for a car or a gun |
-| Transport: a thin body on three long legs, with a riveted cask between them that it lands with, lets go of and leaves behind | 17.25 m, 24.0 m | 2 | the cask, 6.5 m long and 2.5 m across, with doors behind; one drum |
-| Flying boat: a hull with an anchor and portholes, a bridge with upright windows, the wing high on a post with a float near each end | 18.3 m, 26.0 m | 2 | four bombs under the wing, two drums |
-| Tactical bomber: two engines, a nose of glass with a gun in it, one drum | 15.4 m, 19.0 m | 2 | four bombs under the body |
-| Strategic bomber: four engines, three drums, three fins, a pair of wheels in each boot | 23.5 m, 32.0 m | 2 | six heavy bombs under the wings |
+| Transport: a thin body on three long legs, with a riveted cask between them that it lands with, lets go of and leaves behind | 17.25 m, 24.0 m | 3 | the cask, 6.5 m long and 2.5 m across, with doors behind; a dome on the back |
+| Flying boat: a hull with an anchor and portholes, a bridge with upright windows, the wing high on a post with a float near each end | 18.3 m, 26.0 m | 4 | four bombs under the wing, a tub in the bow, a lantern on the back |
+| Tactical bomber: two engines, a nose of glass with a gun in it, a lantern on the back | 15.4 m, 19.0 m | 3 | four bombs under the body |
+| Strategic bomber: four engines, three fins, a pair of wheels in each boot | 23.5 m, 32.0 m | 5 | six heavy bombs under the wings, a dome in the bow, a lantern on the back, a cabin at the tail |
+
+**The turrets of its planes** (`turrets2.js`, 2026-12-27) took the place of one drum, the tanks', that sat on every plane alike and had nobody in it. The owner left their shape open:
+
+- **Lantern:** the top of a lighthouse, a ring of upright panes under a round roof, its gunner in it, with a view all round. For a broad back.
+- **Dome:** glass in a heavy frame on a low ring, a plate up its front for the guns. For a narrow back or a bow.
+- **Cabin:** upright, plates below, tall panes above, a flat lid. It is the end of the strategic bomber's body.
+- **Reel:** a cable reel on a turntable, half of its drum glass, which rolls up and down with the guns. On a round shelf between the booms of the heavy fighter.
+- **Tub:** open, with a padded edge, and in it a man who stands at a machine gun behind a bent shield. In the bow of the flying boat.
+
+Dome and cabin stand where a diver's helmet with round windows was drawn first; the owner had that redesigned (2026-12-27).
 
 **Its men** (`men2.js`) have the first faction's skeleton, poses, kinds of squad and places for hands and muzzles, so they can stand in for them, and a dress of their own, a suggestion:
 

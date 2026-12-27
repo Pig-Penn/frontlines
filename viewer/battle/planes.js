@@ -10,7 +10,7 @@
 //   pos [x, y, z], rot [w, x, y, z]   as for a machine
 //   prop      how far the propeller has turned, radians;   spin   0 stopped to 1 at full speed, when the blades are a blur
 //   aileron   -1 to 1, 1 rolls it to the right;   elevator   -1 to 1, 1 lifts the nose;   rudder   -1 to 1, 1 turns the nose left
-//   flaps     0 up to 1 down;   ramp   0 shut to 1 down on the ground, of a kind that has one;   rear, rearUp   the gunner's machine gun, radians from straight behind, left and up
+//   flaps     0 up to 1 down;   ramp   0 shut to 1 down on the ground, of a kind that has one;   rear, rearUp   the machine guns that look back, all together, radians from straight behind, left and up
 // `state`, all of which may be left out; the same state always looks the same, so time may run back:
 //   stores    how many bombs or rockets it still has (they go in the order of `stores`), or a list of true and false
 //   holes     0 to 1, how shot about it is;   tips   the wing tips it has lost: '', 'left', 'right' or 'both'
@@ -31,7 +31,7 @@ import { GUN, HULL, grime, weatheredMaterial } from './weather.js';
 import { Drawn3D } from './drawn.js';
 import { between, canopy, foil, hinged, holesIn, hoop, painted, skin, tub } from './skin.js';
 
-/** What there is: metres; `width` is the span. `seats` as in SIZES of vehicles.js, z of the floor. */
+/** What there is: metres; `width` is the span. `seats` as in SIZES of vehicles.js, z of the floor; one with `in` turns with the turret of that name (turrets2.js), and of one with `above` only what is higher than that is drawn. */
 export const PLANES = {
   fighter: {
     name: 'Fighter', versions: ['standard'], length: 9.0, width: 10.5, height: 2.79, up: 0.91,
@@ -132,6 +132,9 @@ export function body(m, kit, hoops, { open = null, count = 20, lines = [], belly
 let blurs = null, glass = null;
 const blurMaterial = () => (blurs ||= new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
 const glassMaterial = () => (glass ||= new THREE.MeshStandardMaterial({ color: '#a9bdbd', transparent: true, opacity: 0.24, roughness: 0.12, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide }));
+
+/** What is made of glass in `panes`, as a part of `parent`. */
+export function glazed(parent, panes) { if (!panes.pos.length) return; const pane = new THREE.Mesh(panes.geometry(), glassMaterial()); pane.name = 'glass'; parent.add(pane); }
 
 /** The propeller: blades that can be seen when it is still, a blur when it turns, and bent ones. */
 export function propeller(m, spinner, place = [m.size.prop.x, 0, 0]) {
@@ -236,7 +239,7 @@ export function cowled(m, kit, [x, y, z], long, r, count, coat, mark) {
 /** The gunner's machine gun on its post at x, behind the last seat. */
 export function rearGun(m, kit, x, sill) {
   const post = sill + 0.26, gun = new Kit().rod(0.045, 0.045, 0.5, STEEL, at(0.1), 8).rod(0.03, 0.03, 0.7, '#2a2b28', at(0.62), 8).rod(0.018, 0.018, 0.3, DARK, at(1.05), 6).box(0.2, 0.17, 0.2, '#4d5338', at(0.05, 0.12, -0.02)).box(0.05, 0.04, 0.16, DARK, at(-0.17, 0, -0.03)).box(0.01, 0.1, 0.1, STEEL, at(0.3, 0, 0.09));
-  m.rear = { turn: new THREE.Group(), rise: new THREE.Group() }; m.rear.turn.position.set(x, 0, post); m.rear.turn.add(m.rear.rise); m.frame.add(m.rear.turn); m._mesh(gun, m.rear.rise, GUN);
+  const turn = new THREE.Group(), rise = new THREE.Group(); m.rears.push({ turn, rise }); turn.position.set(x, 0, post); turn.add(rise); m.frame.add(turn); m._mesh(gun, rise, GUN);
   kit.post(0.03, 0.03, 0.26, STEEL, at(x, 0, sill + 0.13), 8); m.size.points['rear muzzle'] = [x - 1.2, 0, post];
 }
 
@@ -315,7 +318,7 @@ function attackPlane(m, kit, panes) {
   // His machine gun, on a post.
   const gun = new Kit().rod(0.045, 0.045, 0.5, STEEL, at(0.1), 8).rod(0.03, 0.03, 0.7, '#2a2b28', at(0.62), 8).rod(0.018, 0.018, 0.3, DARK, at(1.05), 6).box(0.2, 0.17, 0.2, '#4d5338', at(0.05, 0.12, -0.02)).box(0.05, 0.04, 0.16, DARK, at(-0.17, 0, -0.03)).box(0.01, 0.1, 0.1, STEEL, at(0.3, 0, 0.09));
   for (const e of [1, -1]) slab(gun, [[0.34, e * 0.06, -0.16], [0.26, e * 0.34, -0.12], [0.26, e * 0.3, 0.14], [0.34, e * 0.06, 0.2]], 0.014, c(0.9), [1, 0, 0]);
-  m.rear = { turn: new THREE.Group(), rise: new THREE.Group() }; m.rear.turn.position.set(-1.98, 0, post); m.rear.turn.add(m.rear.rise); m.frame.add(m.rear.turn); m._mesh(gun, m.rear.rise, GUN);
+  const turn = new THREE.Group(), rise = new THREE.Group(); m.rears.push({ turn, rise }); turn.position.set(-1.98, 0, post); turn.add(rise); m.frame.add(turn); m._mesh(gun, rise, GUN);
   kit.post(0.03, 0.03, 0.26, STEEL, at(-1.98, 0, sill + 0.13), 8); m.size.points['rear muzzle'] = [-3.18, 0, post];
 
   wings(m, kit, { inner: { at: [1.2, 0, -0.56], chord: 3.1, thick: 0.17 }, outer: { at: [0.55, 7.0, 0], chord: 1.75, thick: 0.11 }, bend: 2.3, rise: 0.11, flap: [0.7, 3.9], aileron: [3.95, 6.4], cut: 5.3 });
@@ -394,6 +397,18 @@ function strikes({ length, width }, body) {
 
 /** More kinds for Plane3D: hangar.js brings those that are drawn but not in the game, which no battle loads. */
 export function enlist(sizes, bodies, loads = {}) { Object.assign(SIZES, sizes); Object.assign(BODIES, bodies); Object.assign(STORES, loads); }
+
+const uppers = new WeakMap();
+/** What of a man is higher than `above`, metres over his floor: the rest of him is under the floor of a turret, where nobody sees it. */
+function upper(man, above) {
+  if (above === undefined) return man;
+  const made = uppers.get(man) || new Map(); uppers.set(man, made); if (made.has(above)) return made.get(above);
+  const at = man.attributes.position, keep = [], out = new THREE.BufferGeometry();
+  for (let i = 0; i < at.count; i += 3) if (Math.max(at.getZ(i), at.getZ(i + 1), at.getZ(i + 2)) > above) keep.push(i, i + 1, i + 2);
+  for (const [name, a] of Object.entries(man.attributes)) { const to = new a.array.constructor(keep.length * a.itemSize); keep.forEach((from, k) => to.set(a.array.subarray(from * a.itemSize, (from + 1) * a.itemSize), k * a.itemSize)); out.setAttribute(name, new THREE.BufferAttribute(to, a.itemSize, a.normalized)); }
+  made.set(above, out); return out;
+}
+
 /** Where it is hit first, second and so on: x, y, from where the shot came, how large. */
 const HITS = {
   fighter: [[-2.9, 0, 'left', 0.07], [0.2, 1.7, 'up', 0.09], [-0.3, -1.5, 'up', 0.16], [-3.9, 0, 'right', 0.06], [-0.4, 3.3, 'up', 0.07], [-4.3, 0, 'left', 0.1], [0.3, -2.9, 'up', 0.19], [-2.2, 0, 'right', 0.12], [0.5, 0, 'left', 0.06], [-0.5, 1.0, 'up', 0.06], [0.0, 2.6, 'up', 0.2], [-3.6, 0, 'right', 0.14], [0.2, -1.3, 'up', 0.06], [-3.4, 0, 'left', 0.17]],
@@ -405,18 +420,18 @@ export class Plane3D extends Drawn3D {
   constructor(kind, color, { id = 'a1', version = SIZES[kind].versions[0], empty = false } = {}) {
     const size = { ...SIZES[kind], points: { ...SIZES[kind].points } };
     super(id, color, size.up);
-    Object.assign(this, { kind, size, version, surfaces: [], stores: [], props: [], tips: { left: [], right: [] }, muzzles: 0, crew: new Map() });
+    Object.assign(this, { kind, size, version, surfaces: [], stores: [], props: [], rears: [], posts: {}, tips: { left: [], right: [] }, muzzles: 0, crew: new Map() });
     this.frame.position.z = 0;
     const kit = new Kit(), panes = new Kit();
     BODIES[kind](this, kit, panes);
     this.stores.forEach(({ at: p }, i) => { size.points[`store ${i + 1}`] = p; });
     this.body = this._mesh(kit, this.frame, HULL);
-    const pane = new THREE.Mesh(panes.geometry(), glassMaterial()); pane.name = 'glass'; this.frame.add(pane);
+    glazed(this.frame, panes);
     let n = 0; this.holes = holesIn(this, this.body, HITS[kind] ? HITS[kind].map(([x, y, from, r]) => [[x, y, 0.18], from, r]) : strikes(size, this.body), () => noise(97, n++));
     const fires = size.props?.length ? size.props.map(([, y, z]) => [size.points.engine[0], y, z + 0.4]) : [[size.points.engine[0], 0, size.points.engine[2]]];
     fires.forEach(([x, y, z], i) => this.grime.uOpen.value[i]?.set(x, y, z, 1.1)); this.grime.uFloor.value = -50; this.grime.uLong.value = size.length;
-    for (const { who, x, y, z, pose, dress, turn = 0 } of empty ? [] : size.seats) {
-      const man = new THREE.Mesh(crewGeometry(color, pose, dress), this.material); man.position.set(x, y, z); man.rotation.z = turn; man.castShadow = true; man.name = 'man'; this.frame.add(man); this.crew.set(who, man);
+    for (const { who, x, y, z, pose, dress, turn = 0, in: post, above } of empty ? [] : size.seats) {
+      const man = new THREE.Mesh(upper(crewGeometry(color, pose, dress), above), this.material); man.position.set(x, y, z); man.rotation.z = turn; man.castShadow = true; man.name = 'man'; (this.posts[post] || this.frame).add(man); this.crew.set(who, man);
     }
     this.update({ pos: [0, 0, size.up], rot: [1, 0, 0, 0] });
   }
@@ -428,7 +443,7 @@ export class Plane3D extends Drawn3D {
     // Positive turns a rear edge up; a rudder's to the right, so a turn to the left takes a negative one.
     const angle = { aileron: (s) => -s * aileron * 22, elevator: () => elevator * 24, rudder: () => -rudder * 26, flap: () => -flaps * 42, ramp: () => -clamp(ramp, 0, 1) * this.size.ramp };
     for (const { kind, side, turn } of this.surfaces) turn(angle[kind](side) * RAD);
-    if (this.rear) { this.rear.turn.rotation.z = Math.PI + clamp(rear, -1.05, 1.05); this.rear.rise.rotation.y = -clamp(rearUp, -0.15, 1.1); }
+    for (const { turn, rise } of this.rears) { turn.rotation.z = Math.PI + clamp(rear, -1.05, 1.05); rise.rotation.y = -clamp(rearUp, -0.15, 1.1); }
     this.stores.forEach((s, i) => { s.mesh.visible = Array.isArray(stores) ? !!stores[i] : i >= this.stores.length - stores; });
     for (const [name] of SIDES) { const lost = tips === name || tips === 'both', all = this.tips[name]; for (const t of all) { t.group.visible = !lost; t.torn.visible = lost; } }
     this.holes.show(holes);
