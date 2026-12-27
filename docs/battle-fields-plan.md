@@ -564,6 +564,7 @@ Played 2026-12-26, all 96 battles from the frozen code of `abbb398` and `b999498
   own *new* is +165 ± 225 against *old*, in the 15 with one +206 ± 450.
 - `nemotron-3.5-bolt:e4b` bought a boat in 10 of 12 battles, `gemma4:e4b` in 3, `qwen3.5:9b` in 2 and `gemma4:12b` in none.
 - **Length of the texts** on seed 5601, in characters: rules for building 12540 → 14299, the field 766 → 981, rules for orders 8536 → 10057, the form for building 19773 → 27647. On land nothing changed, to the letter.
-- **A flaw of the engine found on the way, not mended:** the islet, named as a place to go to, always means its western side, whichever side asks. The texts give each side a point of its own instead.
+- **A flaw of the engine found on the way:** the islet, named as a place to go to, always meant its western side, whichever side asked. The texts give each side a point of its own instead. Mended the same day: a boat lies on the side it comes from.
+- **Why nobody fired a torpedo:** torpedo boats fire within 190 m, and in these 96 battles only one ever came so near to an enemy boat; four more had one within 240 to 360 m. In a bench of 48 scripted ones 11 fired, 13 torpedoes with 4 hits; the others had lost their helmsman or engine by then.
 
 The frozen copies, all 96 battles, the count and the scripts are in the notes folder of these sessions, outside the repository (`spg-ai/boats-ai`). Worth watching: `new2/gemma4-e4b-marine-b-5616`, where a model's gunboat sinks the one that covers a landing.

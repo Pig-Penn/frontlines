@@ -120,8 +120,9 @@ class Grid:
                 self.dear if self.wet is not None and here < self.wet else 1.0)
             before = here
         total = total * far / pieces
-        for part, more in self.hinders:
-            if part.crossed(ax, ay, bx, by):
+        for part, more in self.hinders:                     # most are far from it, as the woods
+            reach = part.r + far
+            if -reach < part.x - mx < reach and -reach < part.y - my < reach and part.crossed(ax, ay, bx, by):
                 total += more
         return total
 
@@ -417,6 +418,8 @@ def _brushes(ground: Grid, standing) -> dict[tuple[int, int], float]:
             for a in range(max(1, i - wide), min(n - 1, i + wide + 2)):
                 k = b * n + a
                 here = ground.at(k)
+                if length2(here[0] - x, here[1] - y) > r + 1.5 * STEP:      # no way from here is as long
+                    continue
                 for to, _ in ground.ways[k]:
                     if _gap(x, y, *here, *ground.at(to)) < r:
                         out[(k, to)] = out.get((k, to), 0.0) + STANDING

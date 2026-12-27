@@ -523,3 +523,140 @@ def test_the_viewer_knows_what_has_become_of_works(tmp_path):
                           capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert done.returncode == 0, done.stderr[-3000:]
     assert done.stdout.startswith("ok")
+
+
+# -- a squad sent to a work by name --------------------------------------------------------------
+
+@pytest.mark.parametrize("weapon", ["rifles", "rockets"])
+@pytest.mark.parametrize("kind, count", [("trench", 3), ("bunker", 1), ("wall", 3)])
+def test_a_squad_goes_into_the_work_it_is_sent_to_with_another_close_by(weapon, kind, count):
+    """It used to go 27 m aside if one of its side was within 25 m, and one with rockets then stood in the open."""
+    men = {**MEN, "name": "Sent", "weapon": weapon}
+    world = world_of([work(kind, count=count)], [(men, 470, 500, 0.0), (MEN, 494, 517, 0.0)])
+    order(world, "a1", "move", to=[500.0, 500.0], face=[700.0, 500.0])
+    order(world, "a2", "hold", fire="hold", face=[700.0, 500.0])
+    world.squads["a2"].mind.update(done=True, post={"x": 494.0, "y": 517.0, "to": [700.0, 500.0, 1.5], "hide": False, "t": 1e9})
+    run(world, 40)
+    assert world.squads["a1"].mind["post"].get("work") == f"{kind}1"
+
+
+@pytest.mark.parametrize("kind, count, threat, stays", [
+    ("trench", 3, (520.0, 700.0), True), ("bunker", 1, (500.0, 700.0), True), ("bunker", 1, (300.0, 500.0), False),
+    ("wall", 3, (500.0, 700.0), False)])
+def test_a_squad_on_hold_stays_in_a_work_that_protects_it_by_half(kind, count, threat, stays):
+    """An enemy off the end of the trench made it climb out and lie down in the open beside it."""
+    world = settled(kind, count, b=[(MEN, *threat, 0.0)])
+    know(world, "a", "b1")
+    order(world, "b1", "hold", fire="hold")
+    order(world, "a1", "hold")
+    run(world, 30)
+    assert (world.squads["a1"].mind["post"].get("work") == f"{kind}1") is stays
+
+
+@pytest.mark.parametrize("kind, count, threat", [("trench", 3, (520.0, 700.0)), ("bunker", 1, (500.0, 700.0))])
+def test_a_squad_goes_into_the_work_it_is_sent_to_with_the_enemy_off_its_end(kind, count, threat):
+    """It lay down in the open beside it."""
+    world = world_of([work(kind, count=count)], [(MEN, 470, 500, 0.0)], [(MEN, *threat, 0.0)])
+    know(world, "a", "b1")
+    order(world, "b1", "hold", fire="hold")
+    order(world, "a1", "move", to=[500.0, 500.0])
+    run(world, 40)
+    assert world.squads["a1"].mind["post"].get("work") == f"{kind}1"
+
+
+@pytest.mark.parametrize("kind, count", [("trench", 3), ("bunker", 1)])
+def test_a_squad_takes_up_the_work_it_was_sent_to_once_it_can(kind, count):
+    """Whoever found it taken, or the enemy where it was no use, stood beside it for good, the same order given again or not."""
+    world = world_of([work(kind, count=count)], [(MEN, 485, 500, 0.0), (MEN, 440, 500, 0.0)])
+    for uid in ("a1", "a2"):
+        order(world, uid, "move", to=[500.0, 500.0], face=[700.0, 500.0])
+    run(world, 50)
+    first, second = world.squads["a1"], world.squads["a2"]
+    assert first.mind["post"].get("work") == f"{kind}1" and "work" not in second.mind["post"]
+    order(world, "a1", "move", to=[500.0, 300.0])
+    run(world, 40)
+    assert second.mind["post"].get("work") == f"{kind}1"
+    if kind == "bunker":
+        assert all(works.inside(world, man.x, man.y) for man in second.men)
+
+
+def test_a_squad_under_fire_does_not_leave_its_bunker_for_the_hunt_only_to_run_back():
+    """It walked out of the door, fell back at the next shot and went in again."""
+    left = {}
+    for stress in (0.0, 0.4):
+        world = settled("bunker", b=[(MEN, 800, 640, 3.14)])
+        squad = world.squads["a1"]
+        know(world, "a", "b1")
+        order(world, "b1", "hold", fire="hold")
+        order(world, "a1", "attack", target="b1")
+        out = []
+
+        def fire():
+            squad.stress, squad.hit_at, squad.hit_from = max(squad.stress, stress), world.t if stress else squad.hit_at, [1.0, 0.0, 0.0]
+            out.append("work" not in squad.mind.get("post", {}))
+        fire()
+        run(world, 15, watch=fire)
+        left[stress] = any(out)
+    assert left == {0.0: True, 0.4: False}
+
+
+@pytest.mark.parametrize("kind, count, threat", [("trench", 3, (520.0, 700.0)), ("bunker", 1, (500.0, 700.0))])
+def test_a_squad_told_to_take_cover_stays_in_its_work(kind, count, threat):
+    """It set out for the very work it was in, and by the time it was there lay down beside it."""
+    world = settled(kind, count, b=[(MEN, *threat, 0.0)])
+    know(world, "a", "b1")
+    order(world, "b1", "hold", fire="hold")
+    order(world, "a1", "cover")
+    run(world, 20)
+    assert world.squads["a1"].mind["post"].get("work") == f"{kind}1"
+
+
+def test_a_burst_on_a_bunker_does_not_reach_whoever_is_behind_it():
+    """Where a shell met the wall was as often as not taken for inside, and from there its splinters flew out of the door."""
+    hurt = 0
+    for k in range(40):
+        heading = random.Random(k).uniform(-3, 3)
+        world = world_of([work("bunker", heading=heading)], [(MEN, 300, 300, 0.0)])
+        made, squad = works.lie(world).works["bunker1"][0], world.squads["a1"]
+        for i, man in enumerate(squad.men):
+            man.x, man.y = made.at(-made.deep - 1.5, 0.4 * i - 1.4)
+        start, end = [*made.at(40, 1.9), 0.9], [*made.at(-40, 1.9), 0.9]
+        t, what, wid, box, face = physics.first_hit(world, start, end)
+        at = [start[i] + (end[i] - start[i]) * t for i in range(3)]
+        assert (what, wid, face) == ("work", "bunker1", "front")
+        hurt += sum(e["type"] == "man" for e in strike(world, wid, pos=at, rng=random.Random(k))[1])
+    assert hurt == 0
+
+
+@pytest.mark.parametrize("gone", [1, 3])
+def test_men_do_not_go_on_kneeling_behind_sandbags_that_are_gone(gone):
+    """They stayed where the wall had been, as if it were still there."""
+    world = settled("wall", 3)
+    squad, made = world.squads["a1"], works.lie(world).works["wall1"]
+    for part in (made[1:2] if gone == 1 else made):
+        works._harm(world, part, 99.0, "b1", "tracks")
+    run(world, 15)
+    if gone == 3:
+        assert "work" not in squad.mind["post"]
+    else:
+        assert squad.mind["post"]["work"] == "wall1"
+        assert all(works.cover(world, man.x, man.y, (700.0, 500.0, 1.5)) > 0 for man in squad.men)
+
+
+def test_a_burst_in_another_trench_frightens_men_in_theirs_no_more_than_one_beside_it():
+    felt = {}
+    for where in ("ground", "other", "theirs"):
+        world = world_of([work("trench", count=3), {**work("trench", x=514.0), "id": "trench2"}], [(MEN, 485, 500, 0.0)])
+        order(world, "a1", "move", to=[500.0, 500.0], face=[700.0, 500.0])
+        run(world, 25)
+        squad = world.squads["a1"]
+        assert squad.mind["post"]["work"] == "trench1"
+        impact = Impact(shell(), [500.0 if where == "theirs" else 514.0, 500.0, 0.0], [-400.0, 0.0, -20.0], "ground")
+        impact.into = {"ground": None, "other": ["trench2", 0], "theirs": ["trench1", 1]}[where]
+
+        class Never(random.Random):
+            def random(self):
+                return 1.0
+        smallarms.blast(world, impact, Never())
+        felt[where] = squad.stress
+    assert felt["other"] == felt["ground"] < 0.5 * felt["theirs"]

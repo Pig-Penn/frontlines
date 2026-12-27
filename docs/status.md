@@ -55,6 +55,7 @@ Any of them can be changed by the owner.
 - **The light tank, scout car and armoured car were redrawn with their outlines** (2026-12-25), as the owner chose old silhouettes over new ones for the trucks: solid wings on the cars, a broad shield and big cupola on the small turret, the light tank's own engine deck.
 - **The light tank's turret stands 10 cm ahead of the middle again** (2026-12-26). It had been moved 75 cm forward that day so that the tank would not read as a smaller medium tank from far away; the owner does not mind that likeness, and battle rules are not changed for looks alone. The fixed battles are those from before the move again.
 - **No text for AI commanders is shortened** (2026-12-26): an arm that read the texts on planes but could buy none did as well as one told nothing (-28 +- 211 points a battle, 48 battles).
+- **117 of the 132 fixed battles were recorded anew on 2026-12-26**, after a review of the engine: squads take up and keep the trenches and bunkers they are sent to, crews of the western side no longer look for cover towards the enemy, landing craft do not ram each other, and splinters no longer pass through a bunker. The five commanders lie closer together since: 44 to 54%, on the same 300 battles 39 to 57% before.
 - **How the work is run was made quicker on 2026-12-26** without dropping a test: [coordinator.md](coordinator.md), "What saves time".
 - **`--planes` offers planes to AI commanders although that failed its test twice** (2026-12-25): who sets the switch wants to see planes, and without it nothing has changed.
 
@@ -64,7 +65,7 @@ Any of them can be changed by the owner.
 |---|---|
 | **War game** | All seven phases, geography and the navy are built (2026-12-15). Scripted, local and Claude leaders. |
 | **War viewer (2D)** | Map, truth against belief, documents, staff. |
-| **Battle engine** | Tanks, guns without a turret, fixed guns and cars; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
+| **Battle engine** | Tanks, guns without a turret, fixed guns and cars; field works, planes and anti-aircraft guns; gunboats, torpedo boats and landing craft; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
 | **Scripted battle commanders** | Five, all with squads that have a measured job ([battle-commanders-plan.md](battle-commanders-plan.md)). A battle ends 90 s after the last machine that could drive is lost. |
 | **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars, field guns, crews, infantry and field works. |
 | **Drawn, not in the game** | Two trucks, prime mover, utility car, two tankettes, an infantry tank, infantry gun, mortar and machine gun teams; of a second faction, a heavy, a medium and a light tank, a tankette, a truck, a light car, an armoured car, three half-tracks, an assault gun, a tank destroyer, a heavy truck, and infantry and crews in a dress of their own ([battle-factions.md](battle-factions.md)). |
@@ -75,28 +76,26 @@ Any of them can be changed by the owner.
 
 **Battle mode**
 
-- `hunter` is the weakest scripted commander, 37% +- 9 against the other four; `steady` wins 46%, `combined` 53%, `ambusher` and `raider` 57%.
+- Of the scripted commanders `hunter` wins 44% against the other four, `ambusher` 47%, `combined` 52%, `raider` 53%, `steady` 54%, each +- 9 (2026-12-26, 300 battles).
 - The anti-aircraft gun is strong: eight planes of ten that meet one are lost or go home for good. The bomber is worth a little more than its 150 points.
 - Machines and squads in the open do not take cover from planes.
 - By the sea `combined` wins 65%, as on land, and `steady` 28% +- 13 with boats on both sides. Battles of `marine` take about half as much engine time again for each minute as others by the sea. Planes seldom sink a boat, and torpedo boats seldom hit with their torpedoes.
 - Gunboats of AI commanders stay where they fire until their engine is hit, and put out about a third of what they cost.
-- The islet, named as a place to go to, always means its western side, also for the side in the east.
+- A boat that is met by a torpedo from dead ahead or astern runs along its course and is hit. A torpedo boat whose engine is out does not fire.
 - Rifles of `hunter` and `combined` still run at men in a trench or bunker.
-- A squad that hunts from inside a bunker and is struck can walk out and in again.
 - Destroyers of `ambusher` sometimes go back to the place they just left, and go forward like tanks when no tank is left that drives and shoots.
-- 5.3% +- 2.5 of the battles between scripted commanders end by time (the aim is 5%).
+- 8.7% +- 3.2 of the battles between scripted commanders end by time (the aim is 5%); on the same battlefields it was 4.7% before squads kept to their trenches (2026-12-26).
 - The squads of `steady` stop fewer machines than was asked for in one of two tests (0.38 a battle, the aim is 0.5).
 - A squad caught in the open within 200 m of a turret machine gun is lost in about half a minute.
 - Attacking a standing tank without cover near it costs far more rocket squads than tanks.
 - Crews are still a little too timid towards rockets.
 - AT rifles hold their fire at a tank's side from more than about 110 m, the price of breaking fewer tracks.
-- A squad does not always take up the shelter it is sent to: if another squad of its side is within 25 m it goes aside, and the same order again does nothing. The smallest models give squads on their way a new order nearly every round.
+- The smallest models give squads on their way a new order nearly every round.
 - Whether `--planes` costs the local models anything is known only to about 130 points a battle; two earlier tests, against the scripted commanders of then, showed harm.
 - AI commanders nearly always plan "attack the hill" and seldom flank. Cars did not make them win more.
 - Infantry did not make AI commanders win more either: 27 against 37 of 96 without it. The loss is that of the smallest local model, which buys squads instead of tanks.
 - Some weak bursts pass a fixed gun's shield. Mending it would change every old battle, so it was left.
 - A medium tank between two weaker enemies can waver without firing, at some angles. Mending it would change old battles.
-- The panel of a selected tank destroyer or assault gun draws its walls turning with the gun; only the gun turns.
 
 **War game**
 

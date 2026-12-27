@@ -291,10 +291,10 @@ def test_a_real_battle(tmp_path):
 
 @pytest.mark.parametrize("commander, styles, works, planes, field, fingerprint", [
     (Machines, ("hunter", "steady"), False, False, "land", "cdf20160ab5ed2dff52bd74b992d2e7845a240a2362b93b682b36eaff000a671"),
-    (ScriptedCommander, ("combined", "steady"), False, False, "land", "1c5515ae89e0a743cf48d833d1f53ab0023f7b34e6c8c1fae6339b6b5d3c1c46"),    # squads of all kinds
-    (ScriptedCommander, ("steady", "combined"), True, False, "land", "2c81156198294006c2fe174cadb4fc342735c427b83d45c8bac9c32d5e4eb213"),      # with field works
-    (ScriptedCommander, ("hunter", "ambusher"), True, True, "land", "a882c1b97e406183cae6284c3603dbea7c49948ed6847c9e119dfed08a0b6860"),     # with planes and a gun against them
-    (CoastCommander, ("raider", "ambusher"), True, False, "coast", "9b13e7fa2ce40e83f03b20ba896a39c887748218294ec064cf9579095eb05b88"),     # by the sea, with a torpedo boat and a gunboat
+    (ScriptedCommander, ("combined", "steady"), False, False, "land", "8bde61b76f5c4d40bf72eafd1fb7479dfc565bd80d35a76d1ee9333a20228436"),    # squads of all kinds
+    (ScriptedCommander, ("steady", "combined"), True, False, "land", "5cc42745820f6b37bdebed1e0741db3010715a6db3ef7818c9cd1aff96a66ccd"),      # with field works
+    (ScriptedCommander, ("hunter", "ambusher"), True, True, "land", "8e214b64e3432b4881d850236fef8882bef546848a495dd70014ebcdec3c14cf"),     # with planes and a gun against them
+    (CoastCommander, ("raider", "ambusher"), True, False, "coast", "a49ca2833392cd370ff2828825d9ee7a7a32a296a8ab7f870c5033db265c1109"),     # by the sea, with a torpedo boat and a gunboat
 ])
 def test_the_same_on_every_machine(tmp_path, commander, styles, works, planes, field, fingerprint):
     """The fingerprint of a whole battle. CI plays it on Windows and Linux and on

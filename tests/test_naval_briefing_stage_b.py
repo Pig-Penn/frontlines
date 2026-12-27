@@ -122,10 +122,13 @@ def stage_a_briefing_hashes(root, seed: int, a: str, b: str, adjust=None) -> lis
 # stage A code), less ``bombard_max_ships`` in ``static["rules"]``, which
 # f3820a5 wrongly gave a run without bombardment: 16.8. The turns where several
 # builds wait or are queued together were recorded again for contracts 20.1.
+# Four turns (3 and 6; 4 and 8) were recorded again on 2026-12-26: two transports
+# lay beside a port, one of them out of reach of some coasts, and the port's line
+# now says how many units those take (15.10, ``room``).
 STAGE_A_BRIEFINGS = {
     (42, "aggressor", "balanced"): [
-        "3e33ac2555584bb8", "a2db1b36023de241", "5c3656928d700552", "893f4b740c079f7e",
-        "49501eb99aa4c680", "2111a4894c6bd987", "ed270cca021e9fb8", "21a36d8ed13f398a",
+        "3e33ac2555584bb8", "a2db1b36023de241", "5c3656928d700552", "657acf775fe25ea2",
+        "49501eb99aa4c680", "2111a4894c6bd987", "d0d6d239ea255bd3", "21a36d8ed13f398a",
         "575c7de43a9ff770", "5becf0fe8029a142", "c0b6c896eba55121", "68224bed9b9508c4",
         "4f85335c19bffe49", "769d836cdcd8ca61", "8a06958f0a2cd61e", "95c0f3d57203ccd1",
         "1e36036864b5bcd3", "36ad3df869de9c65", "9a61e7de0a83b9c3", "61c1d15ba224443c",
@@ -133,8 +136,8 @@ STAGE_A_BRIEFINGS = {
         "3782facae14d8020", "9d3f5d4883bbda47"],
     (7, "balanced", "aggressor"): [
         "50d01eca96c14901", "5bcd2596c2e86b5f", "927647543b7db607", "376028bf9a4cbac6",
-        "2fc779a702a54621", "c95bc4a35a87bd9e", "034ca213e88d1b05", "fd2d7692de58a1be",
-        "df7f1571435c70b6", "4ab0ca4439825758", "cfa6b8fceeed7ed2", "2404115b7844edac",
+        "f2a70a5b6995be26", "c95bc4a35a87bd9e", "034ca213e88d1b05", "fd2d7692de58a1be",
+        "8221d917ad071478", "4ab0ca4439825758", "cfa6b8fceeed7ed2", "2404115b7844edac",
         "68a250ec5c962aa1", "5f47831860a75f88", "223631c9ad450456", "a99cafd4c9de3d7e",
         "f97681cb0e020a29", "561f9a519b8ab953", "0278165e44ca6b5f", "53ddc9fe8da7200e",
         "d129122f82151be4", "61e4a51d09c0b79d", "0a89430c489df2c4", "ca938a914fc86b69",
@@ -454,6 +457,32 @@ def test_the_island_order_counts_only_the_transports_that_reach_it():
     assert rejected == [] and sorted(valid.landings) == ["u3", "u4"]
     # A map without islands has no "islands" in its ports.
     assert "islands" not in brief(state).situation["ports"][0]
+
+
+def test_the_port_line_says_which_coasts_take_fewer_units():
+    """Two transports beside r02: the one in s01 cannot reach s04 (three
+    zones), so r05 and r07 take the two units of the other one only. The line
+    said that all four could land there, and validation refused two."""
+    units = [U(f"u{i}", A, "infantry", "r02") for i in (3, 4, 5, 6)]
+    state = world(units=units, ships=[S("n1", A, "transport", "s01"),
+                                      S("n2", A, "transport", "s02")])
+    b = brief(state)
+    (port,) = b.situation["ports"]
+    assert port["places"] == 4 and port["room"] == {"r05": 2, "r07": 2}
+    assert ("Port r02 (beside s01 s02): u3 u4 u5 u6 can land now on enemy r04 (escort s03), "
+            "r05 r07 (at most 2, escort s04)") in sea(b)
+    for target in port["targets"]:
+        valid, _ = validate_orders(state, MAP, FULL, FOGNAVY, A, {"unit_orders": [
+            {"unit_ids": port["units"], "action": "land", "target": target}]})
+        assert len(valid.landings) == port["room"].get(target, 4), target
+    # Two units fit anywhere: the line needs no number.
+    two = world(units=units[:2], ships=[S("n1", A, "transport", "s01"),
+                                        S("n2", A, "transport", "s02")])
+    assert ("Port r02 (beside s01 s02): u3 u4 can land now on enemy r04 (escort s03), "
+            "r05 r07 (escort s04)") in sea(brief(two))
+    # One transport reaches every target it names: no "room".
+    alone = world(units=units, ships=[S("n2", A, "transport", "s02")])
+    assert "room" not in brief(alone).situation["ports"][0]
 
 
 def test_no_ready_order_is_printed_from_the_capital():

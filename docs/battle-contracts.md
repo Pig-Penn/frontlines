@@ -446,8 +446,8 @@ def rest_pose(world, spec, x, y, heading) -> tuple[list, list]: ...  # position 
 def step(world, dt) -> list[Impact | Bump]: ...     # one tick: bumps by machine id, then impacts by shell id; a shell that met something is gone
 def muzzle(world, machine) -> tuple[list, list]: ... # world position and unit direction of the barrel
 def fire(world, machine, ammo: str, direction: list) -> Shell: ...     # makes the shell, applies recoil; the crew counts rounds
-def first_hit(world, start, end, ignore=()) -> tuple | None: ...  # (t 0..1, "machine"|"house"|"ground", unit, box, face)
-def boxes(world, machine) -> list: ...              # (name, centre, axes, half sizes) of each box
+def first_hit(world, start, end, ignore=(), solid=False, leaves=False) -> tuple | None: ...  # (t 0..1, "machine"|"house"|"work"|"ground"|"water", unit, box, face)
+def boxes(world, machine, whole=True) -> list: ...  # (name, centre, axes, half sizes) of each box
 # also ray_boxes, ray_houses(world, start, end), ray_ground(arena, start, end)
 
 # damage.py
@@ -467,7 +467,7 @@ def think(world, rng) -> list[dict]: ...            # 10 times a second; sets co
 def check_orders(world, side: str, raw: object) -> tuple[dict, list[dict]]: ...  # unit id -> order, rejections
 BUILD_SCHEMA: dict;  ORDERS_SCHEMA: dict            # the general ones
 def build_schema(catalog, arena, fitted=False, side=None) -> dict: ...       # and those of one battle, with its names
-def orders_schema(units, targets, arena, fitted=False, fixed=None, light=None, soft=None, squads=None) -> dict: ...
+def orders_schema(units, targets, arena, fitted=False, fixed=None, light=None, soft=None, squads=None, planes=None, strikers=None) -> dict: ...
 
 # route.py: the A* grid the drivers use (a cache in World.physics)
 
@@ -495,12 +495,12 @@ class ModelCommander:                               # build and command as above
     def __init__(self, spec: dict, side: str, deadline_s: float): ...
     kind: str                                       # "claude" | "ollama"
     log: dict | None                                # what the last build or command took (11.4)
-    def skip(self, reason: str) -> None: ...        # not asked this time; sets log
+    def skip(self, reason: str, build=False) -> None: ...  # not asked this time; sets log
 
 # runner.py
-def make_commanders(specs: dict[str, dict], deadline_s=None) -> dict: ...
+def make_commanders(specs: dict[str, dict], deadline_s=None, field="land") -> dict: ...
 def run_battle(runs_root, run_id, seed, specs: dict[str, dict], on_round=None, rounds=None, round_s=None,
-               deadline_s=None, max_cost_usd=None) -> dict: ...  # the manifest
+               deadline_s=None, max_cost_usd=None, works=True, planes=False, field="land") -> dict: ...  # the manifest
 def load_world(run_dir, round_number: int) -> World: ...    # as it stood after that round; 0 is the start
 ```
 

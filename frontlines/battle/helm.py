@@ -28,9 +28,9 @@ MORE = 0.9                  # and where it lies
 
 
 def berth(world: World, m: Machine, to: list) -> list[float]:
-    """The water nearest to a place in which this boat can lie."""
+    """The water nearest to a place in which this boat can lie; of the islet that on the side it comes from."""
     spec = world.spec(m)
-    return [*water.afloat(world.arena, to[0], to[1], 0.5 * spec.hull["length"], spec.hull["boat"]["draught"] + MORE)]
+    return [*water.afloat(world.arena, to[0], to[1], 0.5 * spec.hull["length"], spec.hull["boat"]["draught"] + MORE, m.pos)]
 
 
 def m_even(m: Machine) -> bool:
@@ -90,12 +90,16 @@ class Skipper(_Gunners):
         if self.boat.ramp > 0:                              # first those aboard get off, whatever else there is
             self.land()
             return
+        if m.order["action"] != "land":                     # a landing broken off begins anew, from off the beach
+            m.mind.pop("landing", None)
         if self.pace("driver") == 0 or not can_move(m):
             m.drive = m.steer = 0.0
             m.brake = 1.0
             return
         way = self.dodge()
         if way is not None:
+            if m.mind.get("nav", {}).get("done"):           # back to its place afterwards
+                m.mind.pop("nav")
             self.head(way, 1.0)
             return
         if self.boat.water > 0.5 * self.hull["floods"] and "floods" not in m.mind:
@@ -133,12 +137,16 @@ class Skipper(_Gunners):
     # -- landing (15.11)
 
     def beach(self, to: list) -> dict:
-        """Where it puts its bow for a place on land: straight out from there, clear of the other boats."""
+        """Where it puts its bow for a place on land: straight out from there, clear of the boats that lie there and of
+        where others of its side are about to land."""
         arena, rule = self.world.arena, self.world.catalog["sea"]["landing"]
         out = -1.0 if arena.sea["side"] == "south" else 1.0
         x, half = min(max(to[0], 40.0), arena.size - 40.0), 0.5 * self.spec.hull["length"]
-        if any(abs(x - bx) < 14 for _, bx, _, vx, vy, _ in self.near if vx * vx + vy * vy < 9):
-            x += 16.0 if m_even(self.m) else -16.0
+        taken = [bx for _, bx, _, vx, vy, _ in self.near if vx * vx + vy * vy < 9]
+        taken += [o.mind["landing"]["at"][0] for o in self.friends() if "landing" in o.mind]
+        way = 16.0 if m_even(self.m) else -16.0
+        x = next((x + k * way for k in (0, 1, -1, 2, -2, 3, -3) if 24 <= x + k * way <= arena.size - 24
+                  and all(abs(x + k * way - bx) >= 14 for bx in taken)), x)
         y = 0.5 * arena.size                                # from inland, so that it is the beach and not the islet
         while water.depth(arena, x, y) < self.hull["bow"] and 30 < y < arena.size - 30:
             y += out
@@ -166,9 +174,14 @@ class Skipper(_Gunners):
                     self.events.append(release(self.world, m, boat))
             return
         note = m.mind.get("landing")
-        if note is None or length2(note["of"][0] - m.order["to"][0], note["of"][1] - m.order["to"][1]) > 5:
-            note = m.mind["landing"] = {**self.beach(m.order["to"]), "of": list(m.order["to"]), "in": False}
-            m.mind.pop("nav", None)
+        moved = 0.0 if note is None else length2(note["of"][0] - m.order["to"][0], note["of"][1] - m.order["to"][1])
+        if note is None or moved > (40 if note["in"] else 5):   # on the last stretch it does not turn back for a few metres
+            spot = {**self.beach(m.order["to"]), "of": list(m.order["to"]), "in": False}
+            if note is not None and length2(spot["at"][0] - note["at"][0], spot["at"][1] - note["at"][1]) < 5:
+                note["of"] = spot["of"]                     # the same beach in other words: it goes on
+            else:
+                note = m.mind["landing"] = spot
+                m.mind.pop("nav", None)
         if not note["in"]:
             if length2(note["off"][0] - m.pos[0], note["off"][1] - m.pos[1]) < 14:
                 note.update({"in": True, "t": self.t})
@@ -237,12 +250,14 @@ class Skipper(_Gunners):
         arena, need = world.arena, self.hull["draught"] + MORE
         target = [spot[0], spot[1], water.surface(arena, *spot) + 1.5]
         ground, found = water.lane(world, need), []
+        others = [(x, y) for _, x, y, *_ in self.near]
+        others += [o.mind["berth"]["at"] for o in self.friends() if o.order["action"] == "attack" and "berth" in o.mind]
         for j in range(2, ground.n - 2, 2):
             for i in range(2, ground.n - 2, 2):
                 x, y = ground.at(j * ground.n + i)
                 far = length2(x - spot[0], y - spot[1])
                 if rule["near"] <= far <= rule["far"] and arena.height(x, y) <= ground.most \
-                        and all(length2(x - b[1], y - b[2]) > 30 for b in self.near) and water.floats(arena, x, y, 12.0, need):
+                        and all(length2(x - b[0], y - b[1]) > 30 for b in others) and water.floats(arena, x, y, 12.0, need):
                     found.append((length2(x - m.pos[0], y - m.pos[1]) + 0.3 * far, x, y))
         found.sort()
         for _, x, y in found[:60]:
@@ -305,6 +320,8 @@ class Skipper(_Gunners):
         while len(points) > 1 and length2(points[0][0] - m.pos[0], points[0][1] - m.pos[1]) < 16:
             points.pop(0)
         left = length2(points[-1][0] - m.pos[0], points[-1][1] - m.pos[1])
+        if not through and self.taken(points[-1]):          # beside it is near enough
+            left = max(0.0, left - 30.0)
         if left < 10 and not through:
             nav["done"], nav["route"] = True, []
             if length2(nav["from"][0] - m.pos[0], nav["from"][1] - m.pos[1]) > self.helm["station"]:
@@ -321,6 +338,22 @@ class Skipper(_Gunners):
         self.head(atan2(points[0][1] - m.pos[1], points[0][0] - m.pos[0]) + self.keep_clear(), (want / self.top) * (want / self.top))
         if self.going > want + 1:
             m.drive, m.brake = 0.0, 1.0
+
+    def friends(self) -> list[Machine]:
+        """The other boats of its side that somebody still steers."""
+        return [o for o in (self.world.machines[uid] for uid in self.world.boats)
+                if o.side == self.m.side and o.id != self.m.id and o.status == FIGHTING]
+
+    def taken(self, spot: list) -> bool:
+        """Whether a boat or a floating wreck lies at a place, or another boat of its side is on its way there and nearer."""
+        if any(vx * vx + vy * vy < 1 and length2(x - spot[0], y - spot[1]) < 20 and self.world.boats[uid].sunk is None
+               for uid, x, y, vx, vy, _ in self.near):
+            return True
+
+        def far(o: Machine) -> tuple[float, str]:
+            return length2(o.pos[0] - spot[0], o.pos[1] - spot[1]), o.id
+        return any("nav" in o.mind and length2(o.mind["nav"]["goal"][0] - spot[0], o.mind["nav"]["goal"][1] - spot[1]) < 20
+                   and far(o) < far(self.m) for o in self.friends())
 
     def keep_clear(self) -> float:
         """How far to turn aside for a boat ahead."""

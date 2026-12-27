@@ -66,6 +66,7 @@ export function placeTurret(spec) {
 }
 const isPoint = (p) => Array.isArray(p) && p.length >= 3 && p.every(Number.isFinite);
 const isSpot = (p) => Array.isArray(p) && p.length >= 2 && p.slice(0, 2).every(Number.isFinite);
+const HOME = { action: 'retreat', fire: 'free', speed: 'full' };
 const UNKNOWN = Object.freeze({ t: -1, since: 0, state: 'unknown', pos: null });
 const OWN = Object.freeze({ t: -1, since: 0, state: 'own', pos: null });
 const WHOLE = Object.freeze({ t: -1, state: 'whole', by: null });
@@ -387,12 +388,13 @@ export class Replay {
     }
   }
 
+  /** The file leaves the parts of a second gun whole on a boat that blew up; they are gone with the rest. */
   _settleBoats(state) {
     for (const b of list(state.boats)) {
       const u = b && this.units.get(b.id);
       if (!u || !u.boat) continue;
       const aft = table(b.aft), last = u.states[u.states.length - 1], named = (x) => Object.fromEntries(Object.entries(table(x)).map(([k, v]) => [AFT + k, v]));
-      const parts = named(aft.parts), crew = named(aft.crew), n = list(b.holes).length;
+      const parts = u.blasts.length ? {} : named(aft.parts), crew = named(aft.crew), n = list(b.holes).length;
       if (Object.entries(parts).some(([k, v]) => last.parts[k] !== v) || Object.entries(crew).some(([k, v]) => last.crew[k] !== v)) {
         this._change(u, this.end, (s) => { Object.assign(s.parts, parts); Object.assign(s.crew, crew); });
       }
@@ -531,7 +533,7 @@ export class Replay {
       if (by && by.side !== any.side && any.states[any.states.length - 1].status === 'fighting') by.kills.push({ t, unit: any.id });
       this._change(any, t, (s) => { s.status = e.status; s.reason = e.reason || ''; s.by = e.by || null; s.since = t; });
     } else if (e.type === 'spotted' || e.type === 'lost_sight') this._note(e.side, e.unit, t, e.type === 'spotted' ? 'seen' : 'lost', e.pos);
-    else if ((e.type === 'falls_back' || e.type === 'backs_off') && any) any.falls.push(e);
+    else if ((e.type === 'falls_back' || e.type === 'backs_off') && any) any.falls.push({ ...e, order: any.orders.length - 1 });          // the order it breaks off
     else if (e.type === 'arrived' && any) any.arrivals.push(e);
     else if (e.type === 'burst' && any && isSpot(e.pos) && isSpot(e.to)) {
       any.bursts.push(e);
@@ -669,9 +671,9 @@ export class Replay {
   falling(id, t) {
     const u = this.who(id), i = u ? lastAt(u.falls, t) : -1;
     if (i < 0) return null;
-    const fall = u.falls[i], j = lastAt(u.arrivals, t), at = (x) => lastAt(u.orders, x > 0 ? x - 1e-6 : 0);
+    const fall = u.falls[i], j = lastAt(u.arrivals, t);
     if (j >= 0 && u.arrivals[j].t > fall.t) return null;
-    return at(t) === at(fall.t) ? fall : null;
+    return lastAt(u.orders, t > 0 ? t - 1e-6 : 0) === fall.order ? fall : null;          // as in order()
   }
 
   /** The first thing a shell meets ends it; a track also lets it on to the hull. */
@@ -994,10 +996,12 @@ export class Replay {
     return u.states[Math.max(0, lastAt(u.states, t))];
   }
 
-  /** The order in force: {t, round, order}, or null before the first one. */
+  /** The order in force: {t, round, order}, or null before the first one. A craft that has landed its men goes home (contracts 15.11). */
   order(id, t) {
     const u = this.who(id), i = lastAt(u.orders, t > 0 ? t - 1e-6 : 0);  // as in round()
-    return i < 0 ? null : u.orders[i];
+    if (i < 0) return null;
+    const given = u.orders[i];
+    return u.lands && u.lands.some((e) => e.t <= t) && given.order && given.order.action === 'land' ? { ...given, order: HOME } : given;
   }
 
   /** The round being played at t, or null before any is loaded. */
