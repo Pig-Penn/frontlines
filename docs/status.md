@@ -80,9 +80,8 @@ Any of them can be changed by the owner.
 - Machines and squads in the open do not take cover from planes.
 - By the sea `combined` wins 65%, as on land, and `steady` 28% +- 13 with boats on both sides. Battles of `marine` take about half as much engine time again for each minute as others by the sea. Planes seldom sink a boat, and torpedo boats seldom hit with their torpedoes.
 - Gunboats of AI commanders stay where they fire until their engine is hit, and put out about a third of what they cost.
-- The islet, named as a place to go to, always means its western side, also for the side in the east.
+- A boat that is met by a torpedo from dead ahead or astern runs along its course and is hit. A torpedo boat whose engine is out does not fire.
 - Rifles of `hunter` and `combined` still run at men in a trench or bunker.
-- A squad that hunts from inside a bunker and is struck can walk out and in again.
 - Destroyers of `ambusher` sometimes go back to the place they just left, and go forward like tanks when no tank is left that drives and shoots.
 - 5.3% +- 2.5 of the battles between scripted commanders end by time (the aim is 5%).
 - The squads of `steady` stop fewer machines than was asked for in one of two tests (0.38 a battle, the aim is 0.5).
@@ -90,7 +89,7 @@ Any of them can be changed by the owner.
 - Attacking a standing tank without cover near it costs far more rocket squads than tanks.
 - Crews are still a little too timid towards rockets.
 - AT rifles hold their fire at a tank's side from more than about 110 m, the price of breaking fewer tracks.
-- A squad does not always take up the shelter it is sent to: if another squad of its side is within 25 m it goes aside, and the same order again does nothing. The smallest models give squads on their way a new order nearly every round.
+- The smallest models give squads on their way a new order nearly every round.
 - Whether `--planes` costs the local models anything is known only to about 130 points a battle; two earlier tests, against the scripted commanders of then, showed harm.
 - AI commanders nearly always plan "attack the hill" and seldom flank. Cars did not make them win more.
 - Infantry did not make AI commanders win more either: 27 against 37 of 96 without it. The loss is that of the smallest local model, which buys squads instead of tanks.
