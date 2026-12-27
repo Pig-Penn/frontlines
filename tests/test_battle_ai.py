@@ -2,6 +2,7 @@
 asked, and that nothing a model does stops a battle. No model is called."""
 
 import copy
+import dataclasses
 import hashlib
 import json
 import re
@@ -1188,6 +1189,18 @@ def test_the_nearest_free_works_are_named_those_on_the_hill_first():
     for man in world.squads["a2"].men:
         man.x, man.y = trench["x"], trench["y"]
     assert f"HAS TAKEN UP {trench['name']}" in briefing.orders_text(sim.view_of(world, "a"))
+
+
+def test_a_shelter_is_free_for_rockets_though_another_squad_is_beside_it():
+    """A squad goes into the work it is sent to whoever of its side is near (battle-works-contracts 13.5)."""
+    arena = dug_arena()
+    trench = shelter_of(arena, "trench")
+    world = works_world((trench["x"] - 90, trench["y"]), (trench["x"] - 15, trench["y"] + 15))
+    for key, spec in world.squad_specs.items():
+        world.squad_specs[key] = dataclasses.replace(spec, weapon="rockets")
+    view = sim.view_of(world, "a")
+    ways = next(ways for _, _, work, ways in briefing._free_works(view, view.squads, {}) if work["id"] == trench["id"])
+    assert {sid for _, sid in ways} == {"a2", "a3"}
 
 
 def test_only_works_that_a_squad_would_take_up_are_called_free():
