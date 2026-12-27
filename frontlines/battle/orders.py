@@ -20,7 +20,7 @@ FIRE = ("free", "return", "hold")
 SPEED = ("full", "careful")
 AIR_ACTIONS = ("strike", "patrol")      # of planes (section 14.5), which do nothing else but ``hold``
 SEA_ACTIONS = ("land",)                 # of boats that have somebody aboard (section 15.11)
-MAX_ORDERS = 16
+MAX_ORDERS = 16             # and as many again for each company more (16.2)
 PLAN_MAX = 300              # characters; longer plans are cut when read
 
 
@@ -39,9 +39,10 @@ def check_orders(world: World, side: str, raw: object) -> tuple[dict, list[dict]
     if not isinstance(orders, list):
         reject("orders", "must be a list of orders")
         return accepted, few(rejections)
-    if len(orders) > MAX_ORDERS:
-        reject("orders", f"at most {MAX_ORDERS} orders; the rest are dropped")
-    for i, entry in enumerate(orders[:MAX_ORDERS]):
+    most = MAX_ORDERS * world.catalog.get("companies", 1)
+    if len(orders) > most:
+        reject("orders", f"at most {most} orders; the rest are dropped")
+    for i, entry in enumerate(orders[:most]):
         path = f"orders[{i}]"
         if not isinstance(entry, dict):
             reject(path, "must be an object with \"units\" and \"action\"")

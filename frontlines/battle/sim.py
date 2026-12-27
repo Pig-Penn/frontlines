@@ -51,6 +51,8 @@ def new_world(catalog: dict, arena, forces: dict[str, Force], seed: int) -> Worl
     if world.boats:
         sea.embark(world, forces)
     air.start(world, forces)
+    world.companies = {entry["id"]: entry["company"] for side in SIDES
+                       for entry in (*forces[side].machines, *forces[side].squads, *forces[side].planes) if "company" in entry}
     return world
 
 
@@ -384,7 +386,8 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
                 squad_specs={key[2:]: copied(spec) for key, spec in world.squad_specs.items()
                              if key.startswith(f"{side}:")}, squads=squads,
                 plane_specs={key[2:]: copied(spec) for key, spec in world.plane_specs.items() if key.startswith(f"{side}:")},
-                planes=planes, boats=boats, sky=copied(world.sky[side]), works=seen)
+                planes=planes, boats=boats, sky=copied(world.sky[side]), works=seen,
+                companies={uid: number for uid, number in world.companies.items() if uid.startswith(side)})
 
 
 def _last(data: dict | None, side: str, known: dict, seen: dict, sky: dict) -> dict | None:

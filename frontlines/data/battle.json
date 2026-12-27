@@ -4,6 +4,7 @@
   "budget": 1000,
   "max_machines": 8,
   "max_designs": 4,
+  "large": {"most": 4, "rounds": 24},
   "hulls": {
     "light": {
       "name": "Light hull", "fixed": false, "mass": 4500, "max_mass": 16000, "cost": 20,

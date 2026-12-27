@@ -121,6 +121,9 @@ Trenches, bunkers, sandbags, wire and tank obstacles lie on the field unless `--
 and anti-aircraft guns. `--field coast` puts the sea along one side, with gunboats and torpedo boats, and there
 `scripted:marine` lands men from landing craft. `python -m frontlines battle --help` lists every option.
 
+`--companies 2`, `3` or `4` makes a larger battle: each side has that many companies, each as strong as a whole side otherwise and led by
+a scripted commander of its own, as in `--companies 3 --a scripted:hunter+steady+raider --b scripted:combined`.
+
 ## Documents
 
 | File | What it holds |

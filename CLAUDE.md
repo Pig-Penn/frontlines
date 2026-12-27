@@ -14,7 +14,7 @@ Start with `docs/status.md`: what works, what is next, known flaws. Then only wh
 | How work is run: tests, landing a branch, side sessions, which model for what | `docs/coordinator.md` |
 | Choices already made, and why | `docs/decisions.md` |
 | Rules, file formats, interfaces of the war | `docs/contracts.md` |
-| The same for battle mode | `docs/battle-contracts.md`; infantry, field works, planes and boats in `docs/battle-{infantry,works,air,sea}-contracts.md` |
+| The same for battle mode | `docs/battle-contracts.md`; infantry, field works, planes, boats and larger battles in `docs/battle-{infantry,works,air,sea,large}-contracts.md` |
 | Factions; how vehicles are drawn and checked | `docs/battle-factions.md`; `docs/battle-models.md` |
 | Design of the war, and what its playtests showed | `Project Brainstormings.md`, `docs/findings.md` |
 | How a finished stage was built and measured | its `docs/*-plan.md` |

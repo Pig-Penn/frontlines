@@ -13,12 +13,12 @@ Nothing is being built, and no branch waits to be merged. The war game is comple
 | Field works | always, unless `--no-works` | yes | [battle-fields-plan.md](battle-fields-plan.md), sections 6 and 10 |
 | Planes, anti-aircraft guns | `--planes` | yes | sections 7 and 11 there |
 | Coast, gunboats, torpedo boats | `--field coast` | yes | sections 8, 12 and 15 there |
+| Larger battles, 2 to 4 companies a side | `--companies N`, on land | not yet | [battle-large-plan.md](battle-large-plan.md) |
 | Landing craft, `scripted:marine` | `--field coast` | no: tried and left out | sections 9 and 13 there; code on the branch `claude/landing-test` |
 
 ## Next, in this order
 
-1. **Larger battles**, which the owner wants later. Not planned yet: the plan comes first, and engine time is its first question. Six times the units cost about eight times the engine time;
-   `commanders._gun_spots` and `_ambushes` work out the same lines of sight every round, and `stalk._flood` is the next place to gain time.
+1. **Larger battles**: the first stage works between scripted commanders ([battle-large-plan.md](battle-large-plan.md)). Next there: the owner's impression of it, then AI commanders, then balance.
 2. **Gaps of the scripted commanders**: nobody guards the beach against `marine`; nobody brings a scout plane; nobody brings an assault gun (tried with `hunter` and `combined`: a third of what a tank does, or less).
 3. **Machines that are drawn but not in the game** (the table below). Nobody has asked for them yet.
 

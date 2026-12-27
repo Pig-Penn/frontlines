@@ -234,8 +234,17 @@ export class SidePanel {
     const list = h('ul', { class: 'sd-units' });
     // Machines and squads in the order of their ids, which are one series.
     const ids = [...this.side.units, ...this.side.squads, ...this.side.planes].sort((p, q) => Number(p.slice(1)) - Number(q.slice(1)));
+    // In a larger battle under their companies, in whose order the ids are (contracts 16).
+    this.companies = new Map();
+    const leader = this.side.nation.leader, styles = String((leader && leader.strategy) || '').split('+');
     for (const id of ids) {
       const u = replay.who(id);
+      if (u.company && !this.companies.has(u.company)) {
+        const left = h('span', { class: 'su-state' }), item = h('li', { class: 'sd-company' }, h('b', null, `Company ${u.company}`), h('span', null, styles[(u.company - 1) % styles.length]), left);
+        this.companies.set(u.company, { item, left, ids: [] });
+        list.appendChild(item);
+      }
+      if (u.company) this.companies.get(u.company).ids.push(id);
       const name = h('span', { class: 'su-name' }), state = h('span', { class: 'su-state' }), order = h('span', { class: 'su-order' });
       const row = h('button', { type: 'button', class: 'su', onclick: () => pick(id) }, h('b', null, id), name, state, order), item = h('li', null, row);
       this.rows.set(id, { row, item, name, state, order, design: u.designName, squad: !!u.squad, plane: !!u.plane, hull: sortOf(u) });
@@ -248,6 +257,10 @@ export class SidePanel {
   update(t, selected, view = 'both') {
     const { replay, side } = this, open = replay.open(view, side.id, t);
     this.build.hidden = !open;
+    for (const { item, left, ids } of this.companies.values()) {      // how a company stands is its own side's to know
+      item.hidden = !open;
+      if (open) put(left, `${ids.filter((id) => replay.condition(id, t).status === 'fighting').length} of ${ids.length} fighting`);
+    }
     this._words(t, open);
     open ? this._open(t, selected) : this._guess(t, selected, view);
   }

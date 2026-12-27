@@ -438,6 +438,7 @@ class World:
     boats: dict[str, Boat] = field(default_factory=dict)        # by the id of its machine
     torpedoes: list[dict] = field(default_factory=list)         # {"id", "by", "pos", "way", "run"}
     sky: dict[str, dict] = field(default_factory=lambda: {"a": {}, "b": {}})      # what each side knows of the enemy's planes, as ``known``
+    companies: dict[str, int] = field(default_factory=dict)     # by unit, in a larger battle (16); from the forces, never saved
 
     @property
     def t(self) -> float:
@@ -566,3 +567,4 @@ class View:
     sky: dict[str, dict] = field(default_factory=dict)                  # the enemy's planes, as World.sky[side]
     works: dict[str, list[float | None]] = field(default_factory=dict)  # by field work that is damaged where the side sees
     #                              it now: what is left of each part, None for one that is whole or out of sight
+    companies: dict[str, int] = field(default_factory=dict)             # its own units' companies, in a larger battle (16)

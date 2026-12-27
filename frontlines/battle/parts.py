@@ -65,21 +65,22 @@ def _is_number(v: object) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def load_catalog(planes: bool = False, sea: bool = False) -> dict:
+def load_catalog(planes: bool = False, sea: bool = False, companies: int = 1) -> dict:
     """The parts catalog, ready to use. A fresh copy every call."""
-    return ready(battle_json(planes, sea))
+    return ready(battle_json(planes, sea, companies))
 
 
 AIR_PARTS = ("hulls", "turrets", "guns")            # what the table ``air`` adds to the parts
 
 
-def battle_json(planes: bool = False, sea: bool = False) -> dict:
+def battle_json(planes: bool = False, sea: bool = False, companies: int = 1) -> dict:
     """``battle.json`` as a battle takes it, not yet ``ready``: without planes it has no table ``air``, with
     them the anti-aircraft guns of that table are among the parts (contracts 14.1). With the ``sea`` boats are
-    among the hulls, and their anti-aircraft mount among the turrets (15.1)."""
+    among the hulls, and their anti-aircraft mount among the turrets (15.1). With more than one of the ``companies``
+    a side has as many times the points, units and designs, and the battle more time (16.1)."""
     with open(DATA, encoding="utf-8") as handle:
         cat = json.load(handle)
-    air, water = cat.pop("air", None), cat.pop("sea", None)
+    air, water, large = cat.pop("air", None), cat.pop("sea", None), cat.pop("large", None)
     if sea and water is not None:
         cat["hulls"].update(water.pop("hulls"))
         cat["sight"]["size"].update(water.pop("sizes"))
@@ -92,6 +93,13 @@ def battle_json(planes: bool = False, sea: bool = False) -> dict:
             cat[key].update(air.pop(key))
         cat["sight"]["size"].update(air.pop("sizes"))
         cat["air"] = air
+    if companies != 1:
+        most = large["most"] if large is not None else 1
+        if isinstance(companies, bool) or not isinstance(companies, int) or not 1 < companies <= most:
+            raise ValueError(f"a side has 1 to {most} companies, not {companies}")
+        for key in ("budget", "max_machines", "max_designs"):
+            cat[key] *= companies
+        cat["companies"], cat["end"]["rounds"] = companies, large["rounds"]
     return cat
 
 
@@ -1129,6 +1137,7 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
 
     squadded = isinstance(designs_in, list) and any(is_squad(catalog, d) for d in designs_in)
     unit = "unit" if squadded or isinstance(designs_in, list) and any(is_plane(catalog, d) for d in designs_in) else "machine"                  # what a force is made of, in the words said
+    homes: dict[int, dict] = {}                             # by entry, its company in a larger battle (16.2)
     entries: list[tuple[int, Spec | SquadSpec, object]] = []
     if isinstance(force_in, list):
         for i, entry in enumerate(force_in):
@@ -1148,6 +1157,12 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
                     why = f"no design with that name; use one of: {have}"
                 rejs.append({"path": f"force[{i}].design", "reason": why})
                 continue
+            if "companies" in catalog:
+                number, most = entry.get("company", 1), int(catalog["companies"])
+                if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= most:
+                    rejs.append({"path": f"force[{i}].company", "reason": f"must be a whole number from 1 to {most}; put in company 1"})
+                    number = 1
+                homes[i] = {"company": number}
             count = entry.get("count", 1)
             if isinstance(count, bool) or not isinstance(count, (int, float)) or not count >= 1:
                 rejs.append({"path": f"force[{i}].count", "reason": "must be a whole number, 1 or more; taken as 1"})
@@ -1206,7 +1221,8 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
     wants = iter(enumerate(wants))
     for i, spec, at in order:
         if isinstance(spec, PlaneSpec):
-            planes.append(_plane_entry(arena, side, spec, at, f"force[{i}].at", rejs, len(machines) + len(squads) + len(planes)))
+            planes.append({**_plane_entry(arena, side, spec, at, f"force[{i}].at", rejs, len(machines) + len(squads) + len(planes)),
+                           **homes.get(i, {})})
             continue
         k, want = next(wants)
         foot = isinstance(spec, SquadSpec)
@@ -1236,7 +1252,7 @@ def _build(catalog: dict, arena: Arena, side: str, data: object, raw: object,
         (squads if foot else machines).append({
             "id": f"{side}{len(machines) + len(squads) + len(planes) + 1}", "design": spec.name,
             "x": round(spot[0], 2), "y": round(spot[1], 2),
-            "heading": heading_for(side) if pit is None else pit[2]})
+            "heading": heading_for(side) if pit is None else pit[2], **homes.get(i, {})})
     for k, n in loads.items():
         if n in placed:
             placed[k].update({key: placed[n][key] for key in ("x", "y", "heading")}, aboard=placed[n]["id"])

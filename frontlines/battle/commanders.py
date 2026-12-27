@@ -152,7 +152,8 @@ class ScriptedCommander:
         """The battlefield as this commander reads it: with its works only if it knows what to do with them."""
         return arena if self.name in DIGGERS or not arena.works else replace(arena, works=[])
 
-    def command(self, view: View) -> dict:
+    def command(self, view: View, friends: list | tuple = ()) -> dict:
+        """``friends``: where others of its side are who are not in the view, as in a larger battle (section 16)."""
         view = replace(view, arena=self._map(view.arena))
         staff = _Staff(view, lurks=self.name == "ambusher")
         if self.name == "combined":
@@ -161,7 +162,7 @@ class ScriptedCommander:
             alone, staff.crest = _last_men(staff), True
             _clear_the_hill(staff)
             orders = alone or {"hunter": _hunter, "ambusher": _ambusher, "steady": _steady, "raider": _raider}[self.name](staff)
-        return {"orders": orders + staff.sweep + _flak(staff) + _planes(staff), "plan": staff.plan}
+        return {"orders": orders + staff.sweep + _flak(staff) + _planes(staff, friends), "plan": staff.plan}
 
 
 def _with_air(name: str, designs: list[dict], force: list[tuple], at: list[float]) -> tuple[list, list]:
@@ -747,7 +748,7 @@ def _likely(view: View) -> list[list[float]]:
         found.append((w["x"] + dx * edge, w["y"] + dy * edge))
     found += [(work["x"], work["y"]) for work in arena.works if work.get("pit")]
     for x, y in found + [(front, hill["y"] + dy) for dy in (-60, 60, -180, 180, -300, 300)]:
-        if low <= x <= high and length2(x - hill["x"], y - hill["y"]) < 450 \
+        if low <= x <= high and 20 <= y <= arena.size - 20 and length2(x - hill["x"], y - hill["y"]) < 450 \
                 and all(length2(x - a, y - b) > 60 for a, b in spots) \
                 and clear_line(field, [x, y, arena.height(x, y) + 1.2], top):
             spots.append([round(x, 1), round(y, 1)])
@@ -1099,14 +1100,14 @@ def _flak(staff: _Staff) -> list[dict]:
     return [{"units": [m.id], "action": "cover", "to": staff.at_hill(-190, 40 * i), "face": "hill"} for i, m in enumerate(staff.flak)]
 
 
-def _planes(staff: _Staff) -> list[dict]:
+def _planes(staff: _Staff, friends: list | tuple = ()) -> list[dict]:
     """A fighter goes for enemy planes while any are about. Else planes strike at the enemy that is worth most, but
     not at one close to their own side, and rather not near an anti-aircraft gun. Scouts circle beyond the hill."""
     view, orders = staff.view, []
     planes = [p for p in view.planes if p.status == FIGHTING and (p.on or p.back is not None)]
     if not planes:
         return orders
-    own = [m.pos for m in view.machines if m.status == FIGHTING] + [s.at() for s in view.squads if s.status == FIGHTING]
+    own = [m.pos for m in view.machines if m.status == FIGHTING] + [s.at() for s in view.squads if s.status == FIGHTING] + list(friends)
     foes = {**staff.foes, **staff.men}
     guns = [e["pos"] for e in foes.values() if e["hull"] in ("flak_gun", "flak_truck")]
 

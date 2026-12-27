@@ -133,7 +133,7 @@ export class Replay {
     else if (spec.tracks) { parts.track_l = 'ok'; parts.track_r = 'ok'; }
     const h = (Number(m.heading) || 0) / 2;
     this.units.set(m.id, {
-      id: m.id, side, spec, design: design || {}, designName: m.design, aboard: m.aboard || null,
+      id: m.id, side, spec, design: design || {}, designName: m.design, aboard: m.aboard || null, company: Number(m.company) || 0,
       start: [m.x, m.y, 0, Math.cos(h), 0, 0, Math.sin(h), 0, 0],
       frames: new Float32Array(0), roll: new Float32Array(0), steer: new Float32Array(0), run: new Float32Array(0), count: 0,
       axles: spec.tracks ? axles : [],
@@ -152,7 +152,7 @@ export class Replay {
     const teams = list(kind.teams).filter((p) => Array.isArray(p) && p.length >= 2 && p.every((i) => Number.isInteger(i) && i >= 0)).map((p) => [p[0], p[1]]);
     const heading = Number.isFinite(q.heading) ? q.heading : side === 'a' ? 0 : Math.PI;
     this.squads.set(q.id, {
-      id: q.id, side, spec, aboard: q.aboard || null, design: table(spec.design), designName: q.design, name: String(spec.name || q.design || 'squad'), guns, n: guns.length,
+      id: q.id, side, spec, aboard: q.aboard || null, company: Number(q.company) || 0, design: table(spec.design), designName: q.design, name: String(spec.name || q.design || 'squad'), guns, n: guns.length,
       cost: Number(spec.cost) || Number(kind.cost) || 0, squad: true, count: 0,
       start: [Number(q.x) || 0, Number(q.y) || 0, heading], mx: new Float32Array(0), my: new Float32Array(0), mp: new Uint8Array(0),
       mg: new Float32Array(0),               // strides since the start, for his gait
@@ -172,7 +172,7 @@ export class Replay {
     if (kind.gunner) parts.gunner = 'ok';
     const full = list(table(kind.stores)[spec.stores])[1];
     this.planes.set(p.id, {
-      id: p.id, side, spec: { ...spec, kind }, design: table(spec.design), designName: p.design, name: String(kind.name || p.design || 'plane'), cost: Number(spec.cost) || 0, plane: true,
+      id: p.id, side, spec: { ...spec, kind }, company: Number(p.company) || 0, design: table(spec.design), designName: p.design, name: String(kind.name || p.design || 'plane'), cost: Number(spec.cost) || 0, plane: true,
       start: [Number(p.x) || 0, Number(p.y) || 0, 0, Math.cos(h), 0, 0, Math.sin(h), 0], frames: new Float32Array(0), count: 0,
       states: [{ t: -1, parts, crew: {}, status: 'fighting', reason: '', by: null, since: 0, fire: null, turretOff: false }],
       full: Number(full) || 0,

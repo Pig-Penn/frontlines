@@ -333,7 +333,7 @@ A machine is one rigid body with a gun and turret that only aim.
   An invalid order is rejected with `{"path", "reason"}`, and the units in it
   keep their old order. A `mount` can only `hold` or `attack` a target.
   A new machine starts with `hold`. `units` may be one name or `"all"`; at
-  most 16 orders count. An accepted order is `{"action", "fire", "speed"}` plus
+  most 16 orders count (more in a larger battle, 16.2). An accepted order is `{"action", "fire", "speed"}` plus
   `to` and `face` as `[x, y]`, `place` (the name used) and `target`. A bad
   `face` is reported, but the order stands. `plan` is cut at 300 characters.
 - **A scout** goes to the best spot within `scout.reach` metres of `to`: one that
@@ -433,7 +433,7 @@ arithmetic. Both are part of this contract; read them first. The rest:
 
 ```python
 # parts.py
-def load_catalog() -> dict: ...                     # battle.json, checked, slopes in radians
+def load_catalog(planes=False, sea=False, companies=1) -> dict: ...  # battle.json, checked, slopes in radians
 def make_spec(catalog, design: dict) -> tuple[Spec | None, list[dict]]: ...   # one design
 def check_force(catalog, arena, side: str, raw: object) -> Force: ...  # never raises for bad input
 
@@ -498,9 +498,9 @@ class ModelCommander:                               # build and command as above
     def skip(self, reason: str, build=False) -> None: ...  # not asked this time; sets log
 
 # runner.py
-def make_commanders(specs: dict[str, dict], deadline_s=None, field="land") -> dict: ...
+def make_commanders(specs: dict[str, dict], deadline_s=None, field="land", companies=1) -> dict: ...
 def run_battle(runs_root, run_id, seed, specs: dict[str, dict], on_round=None, rounds=None, round_s=None,
-               deadline_s=None, max_cost_usd=None, works=True, planes=False, field="land") -> dict: ...  # the manifest
+               deadline_s=None, max_cost_usd=None, works=True, planes=False, field="land", companies=1) -> dict: ...  # the manifest
 def load_world(run_dir, round_number: int) -> World: ...    # as it stood after that round; 0 is the start
 ```
 
@@ -857,3 +857,7 @@ Fighters, ground attack planes, scouts, and the guns against them: in [battle-ai
 ## 15. A coast and boats
 
 Water, wading, gunboats, torpedo boats and torpedoes: in [battle-sea-contracts.md](battle-sea-contracts.md).
+
+## 16. Larger battles
+
+Two to four companies a side, behind `--companies`: in [battle-large-contracts.md](battle-large-contracts.md).

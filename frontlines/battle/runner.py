@@ -134,10 +134,14 @@ def _by_model(kind: object) -> bool:
     return kind in ("claude", "claude-code", "ollama")
 
 
-def make_commanders(specs: dict[str, dict], deadline_s: float | None = None, field: str = "land") -> dict:
+def make_commanders(specs: dict[str, dict], deadline_s: float | None = None, field: str = "land",
+                    companies: int = 1) -> dict:
     """A commander for each side from specs as ``cli.parse_leader_spec`` makes
-    them; on a coast the scripted ones know about boats. Raises ValueError for one that cannot play."""
+    them; on a coast the scripted ones know about boats, and in a larger battle (section 16) one leads each of the
+    ``companies``. Raises ValueError for one that cannot play."""
     made = {}
+    if companies != 1:
+        _check_large(field, [spec.get("kind") for spec in specs.values() if isinstance(spec, dict)])
     for side in SIDES:
         spec = specs.get(side)
         kind = spec.get("kind") if isinstance(spec, dict) else None
@@ -148,6 +152,10 @@ def make_commanders(specs: dict[str, dict], deadline_s: float | None = None, fie
         if kind != "scripted":
             raise ValueError(f"no usable commander given for side {side}")
         names = STRATEGIES + COASTAL if field == "coast" else STRATEGIES
+        if companies != 1:
+            from .companies import Battalion
+            made[side] = Battalion(spec.get("strategy"), companies)
+            continue
         if spec.get("strategy") not in names:
             raise ValueError(f"unknown scripted commander {spec.get('strategy')!r}; choose one of "
                              f"{', '.join(names)}" + (" (marine only with --field coast)" if spec.get("strategy") in COASTAL else ""))
@@ -159,18 +167,26 @@ def make_commanders(specs: dict[str, dict], deadline_s: float | None = None, fie
     return made
 
 
+def _check_large(field: str, kinds: list) -> None:
+    if field != "land":
+        raise ValueError("a battle on a coast has one company a side")
+    if any(map(_by_model, kinds)):
+        raise ValueError("only scripted commanders lead more than one company so far")
+
+
 def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict],
                   commanders: dict, rounds: int | None = None,
                   round_s: int | None = None, deadline_s: float | None = None,
                   max_cost_usd: float | None = None, works: bool = True, planes: bool = False,
-                  field: str = "land") -> Path:
+                  field: str = "land", companies: int = 1) -> Path:
     """Draw the battlefield, let both commanders build, and write everything but
     the rounds. Returns the run's directory. ``round_s`` sets how many
     seconds pass between orders (the catalog's ``end.round_s`` if None); the
     battle's longest time stays the same, so the most rounds change with it.
     ``rounds`` makes the battle shorter than that. ``works`` puts field works on the battlefield,
     ``planes`` offers planes and the guns against them. ``field`` "coast" is a battlefield by
-    the sea, with boats on offer, though not to models (section 15). Raises ValueError for an
+    the sea, with boats on offer, though not to models (section 15). More than one of the
+    ``companies`` makes a larger battle, on land (section 16). Raises ValueError for an
     unusable run id, round length or number of rounds and FileExistsError if the run exists, before writing anything."""
     if (not isinstance(run_id, str) or not run_id or run_id in (".", "..")
             or any(char in run_id for char in '/\\:')):
@@ -183,7 +199,9 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
     # them, not the loaded catalog, whose angles are in radians.
     if field not in FIELDS:
         raise ValueError(f"no battlefield {field!r}; choose one of {', '.join(FIELDS)}")
-    raw_catalog = parts.battle_json(planes, field == "coast")
+    if companies != 1:
+        _check_large(field, [getattr(commander, "kind", None) for commander in commanders.values()])
+    raw_catalog = parts.battle_json(planes, field == "coast", companies)
     end = raw_catalog["end"]
     if round_s is not None:
         low, high = ROUND_S
@@ -233,6 +251,8 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
         manifest["settings"]["planes"] = True
     if field != "land":
         manifest["settings"]["field"] = field
+    if companies != 1:
+        manifest["settings"]["companies"] = companies
     if any(_by_model(specs[side].get("kind")) for side in SIDES):
         from .ai import default_deadline
         manifest["settings"].update(deadline_s=default_deadline(specs) if deadline_s is None else deadline_s,
@@ -354,9 +374,9 @@ def run_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict],
                on_round: Callable[[dict], None] | None = None, rounds: int | None = None,
                round_s: int | None = None, deadline_s: float | None = None,
                max_cost_usd: float | None = None, works: bool = True, planes: bool = False,
-               field: str = "land") -> dict:
+               field: str = "land", companies: int = 1) -> dict:
     """Play a whole battle and return its manifest."""
-    commanders = make_commanders(specs, deadline_s, field)
+    commanders = make_commanders(specs, deadline_s, field, companies)
     run_dir = create_battle(runs_root, run_id, seed, specs, commanders, rounds, round_s, deadline_s,
-                            max_cost_usd, works, planes, field)
+                            max_cost_usd, works, planes, field, companies)
     return play_battle(run_dir, commanders, on_round)
