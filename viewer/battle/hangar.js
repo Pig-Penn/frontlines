@@ -3,9 +3,9 @@
 
 import { PLANES, enlist } from './planes.js';
 import { BODIES1, PLANES1 } from './planes1.js';
-import { BODIES2, PLANES2 } from './planes2.js';
+import { BODIES2, LOADS2, PLANES2 } from './planes2.js';
 
-enlist({ ...PLANES1, ...PLANES2 }, { ...BODIES1, ...BODIES2 });
+enlist({ ...PLANES1, ...PLANES2 }, { ...BODIES1, ...BODIES2 }, LOADS2);
 
 export const HANGAR = { ...PLANES, ...PLANES1, ...PLANES2 };
 export { Plane3D, storeMesh } from './planes.js';

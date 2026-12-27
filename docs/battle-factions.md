@@ -60,6 +60,7 @@ armour in `SIZES` are suggestions that nobody has balanced.
 | Tank hunter: two engines and one man | 10.6 m, 14.2 m | 1 | a gun as long as its body |
 | Torpedo floatplane: two wings one over the other with wires between, two floats | 10.4 m, 13.6 m | 2 | one torpedo, a gun behind |
 | Assault glider: a box for a squad under a long wing, a skid to land on, a wide door on each side | 11.8 m, 17.0 m | 2, and a squad | nothing |
+| Transport: a van with wings, square and flat-faced; the wing on its roof, two fins held high, and between them a ramp that comes down | 14.7 m, 21.0 m | 2 | boxes tied down in front, room for a utility car or a squad behind |
 | Observation airship: a bag of cloth over ribs, a cabin and two pushing engines under it | 26.2 m long, 10.4 m across its fins | none drawn | nothing |
 
 ### How it looks
@@ -142,6 +143,8 @@ engines in riveted barrels with a radiator behind upright bars, wheels in casing
 | Heavy fighter: two engines, each running back into a tail boom, a cabin between them | 10.9 m, 14.6 m | 1 | four guns in the nose, a drum behind that nobody is drawn in |
 | Scout: a pulpit in front with nothing before it, the engine on top of the wing, pushing | 8.4 m, 13.4 m | 2 | nothing |
 | Cargo glider: a fat body on four wheels whose nose opens | 15.0 m, 21.0 m | 2 | room for a car or a gun |
+| Transport: a thin body on three long legs, with a riveted cask between them that it lands with, lets go of and leaves behind | 17.25 m, 24.0 m | 2 | the cask, 6.5 m long and 2.5 m across, with doors behind; one drum |
+| Flying boat: a hull with an anchor and portholes, a bridge with upright windows, the wing high on a post with a float near each end | 18.3 m, 26.0 m | 2 | four bombs under the wing, two drums |
 | Tactical bomber: two engines, a nose of glass with a gun in it, one drum | 15.4 m, 19.0 m | 2 | four bombs under the body |
 | Strategic bomber: four engines, three drums, three fins, a pair of wheels in each boot | 23.5 m, 32.0 m | 2 | six heavy bombs under the wings |
 

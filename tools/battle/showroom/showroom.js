@@ -393,7 +393,7 @@ async function fieldWorks() {
 // ---- planes, in the game or not: viewer/battle/hangar.js -----------------------------
 
 /** What is shown of each: flying, on the ground with the propeller still, and what a fight leaves of it. */
-const FLOWN = [['flying', { aileron: 0.4, elevator: 0.3, rudder: 0.3 }, {}], ['hit, without a wing tip, all but one of its bombs gone if it had any', { aileron: -0.6 }, { stores: 1, holes: 0.7, tips: 'left', wear: 0.6 }], ['crashed and burnt', {}, { stores: 0, holes: 1, tips: 'right', bent: true, burn: 1, crew: false, wear: 1 }]];
+const FLOWN = [['flying', { aileron: 0.4, elevator: 0.3, rudder: 0.3 }, {}], ['hit, without a wing tip, all but one of its bombs gone if it had any, a ramp down', { aileron: -0.6, ramp: 1 }, { stores: 1, holes: 0.7, tips: 'left', wear: 0.6 }], ['crashed and burnt', {}, { stores: 0, holes: 1, tips: 'right', bent: true, burn: 1, crew: false, wear: 1 }]];
 async function planes() {
   const rows = (which) => Object.entries(HANGAR).filter(([kind, size]) => which === (PLANES[kind] ? 'game' : size.faction === 2 ? 'second' : 'first')).flatMap(([kind, size]) => size.versions.flatMap((version, v) => FLOWN.slice(0, v ? 1 : 3).map(([words, pose, state], i) => ({ kind, version, pose, state, down: i === 2, color: COLORS[(i + v) % 2], label: `${size.name}${size.versions.length > 1 ? ` with ${version}` : ''}, ${words}${PLANES[kind] ? '' : ' - not in the game'}` }))));
   const show = (name, title, which) => sheet(name, title, ['front', 'back', 'side', 'above', 'under'], rows(which), ({ kind, version, color, pose, state, down }) => {

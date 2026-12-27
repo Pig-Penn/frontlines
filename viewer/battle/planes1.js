@@ -1,11 +1,12 @@
-// Planes of the first faction that are drawn but not in the game: a dive bomber, a tank hunter with two engines, a torpedo floatplane, an assault glider
-// and an observation airship. planes.js shows them and has the parts they share with its three; hangar.js lists all planes. No battle loads this file.
+// Planes of the first faction that are drawn but not in the game: a dive bomber, a tank hunter with two engines, a torpedo floatplane, an assault glider,
+// a transport with a ramp and an observation airship. planes.js shows them and has the parts they share with its three; hangar.js lists all planes. No battle loads this file.
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at } from './shapes.js';
 import { DARK, RUBBER, STEEL } from './tanks.js';
 import { GLASS, RUST, SOOTY, pipe, seat, slab } from './coachwork.js';
-import { between, canopy, foil, hoop, painted, skin, tub } from './skin.js';
+import { HULL } from './weather.js';
+import { between, canopy, foil, hinged, hoop, painted, skin, tub } from './skin.js';
 import { INSIDE, barrel, body, coats, cowled, dials, fillet, hang, mast, pod, propeller, radial, rearGun, scoop, tail, wheel, wings } from './planes.js';
 
 export const PLANES1 = {
@@ -28,6 +29,11 @@ export const PLANES1 = {
     name: 'Assault glider', versions: ['standard'], length: 11.75, width: 17.0, height: 3.4, up: 1.28,
     props: [], prop: { x: 4, r: 1, blades: 2 }, seats: [{ who: 'pilot', x: 2.35, y: 0.36, z: -0.3, pose: 'drive', dress: 'tanker' }, { who: 'second', x: 2.35, y: -0.36, z: -0.3, pose: 'drive', dress: 'tanker' }],
     points: { engine: [3, 0, 0], 'tank left': [0, 1, 1], 'tank right': [0, -1, 1], tail: [-6.8, 0, 0.6], 'tip left': [0, 6.5, 1.2], 'tip right': [0, -6.5, 1.2] },
+  },
+  transport_plane: {
+    name: 'Transport', versions: ['standard'], length: 14.7, width: 21.0, height: 4.9, up: 1.85, ramp: 36,
+    props: [[3.42, 3.15, 0.95], [3.42, -3.15, 0.95]], prop: { x: 3.42, r: 1.75, blades: 3 }, seats: [{ who: 'pilot', x: 3.56, y: 0.42, z: 0, pose: 'drive', dress: 'tanker' }, { who: 'second', x: 3.56, y: -0.42, z: 0, pose: 'drive', dress: 'tanker' }],
+    points: { engine: [2.5, 3.15, 1.3], 'engine right': [2.5, -3.15, 1.3], 'tank left': [0.4, 1.8, 1.2], 'tank right': [0.4, -1.8, 1.2], tail: [-8.6, 0, 1.0], 'tip left': [0, 8.4, 1.4], 'tip right': [0, -8.4, 1.4] },
   },
   airship: {
     name: 'Observation airship', versions: ['standard'], length: 26.2, width: 10.4, height: 10.1, up: 5.1,
@@ -177,6 +183,58 @@ function assaultGlider(m, kit, panes) {
   m._number(m.frame, 0.7, at(-3.55, 0.665, 0.3, 0, 0, -0.16), at(-3.55, -0.665, 0.3, 0, 0, 0.16));
 }
 
+/** The inside of a body, seen through an opening: the same hoops, a little smaller, their faces turned inwards. */
+function lining(kit, hoops, skip, color) {
+  const g = skin(hoops.map((h) => hoop(h, 20)), { skip, crease: 0.5 }), p = g.attributes.position.array, q = g.attributes.normal.array;
+  for (let i = 0; i < p.length; i += 9) for (let c = 0; c < 3; c++) { [p[i + c], p[i + 3 + c]] = [p[i + 3 + c], p[i + c]]; [q[i + c], q[i + 3 + c]] = [q[i + 3 + c], q[i + c]]; }
+  for (let i = 0; i < q.length; i++) q[i] = -q[i];
+  kit.add(g, color);
+}
+
+/** A van with wings: a square box with a flat face and square windows, the wing on its roof out of the way, wheels in long boxes at its feet, and a tail held high so that a car can drive in up the ramp. */
+function transportPlane(m, kit, panes) {
+  const c = (k) => m._shade(k), { mark, coat } = coats(m), N = 3.15, H = 0.95, Q = 0.25;
+  const hoops = [[5.62, -0.3, 0.8, 0.42, 0.62, 0.35], [5.42, -0.28, 1.02, 0.62, 0.8, 0.3], [4.75, -0.1, 1.2, 0.72, 1.02, 0.27], [4.3, 0, 1.25, 0.72, 1.15, Q], [2.86, 0, 1.25, 0.72, 1.15, Q], [2.7, 0, 1.25, 1.15, 1.15, Q], [-2.6, 0, 1.25, 1.15, 1.15, Q], [-5.5, 0.6, 1.02, 0.6, 0.6, 0.3], [-8.0, 0.96, 0.5, 0.3, 0.3, 0.5], [-8.7, 1.02, 0.2, 0.16, 0.16, 0.7]];
+  const back = (k, i) => i >= 12 && i < 18 && k === 1, band = body(m, kit, hoops, { open: [[3, 4, 2, 8], [6, 7, 12, 18]], lines: [4.5, 1.6, 0.2, -1.2, -2.55, -4.2, -5.6, -7.0] });
+  band(-6.4, 0.5, mark);
+  // The hold: lined, boxes tied down at its front, and the ramp behind.
+  lining(kit, [[2.6, 0, 1.2, 0.86, 1.09, Q], [-2.6, 0, 1.2, 0.86, 1.09, Q], [-5.45, 0.6, 0.97, 0.52, 0.56, 0.3]], back, INSIDE);
+  for (const [x, y, z, l, w, h] of [[1.9, 0.45, -0.7, 1.0, 1.0, 0.7], [1.9, -0.6, -0.8, 0.9, 0.8, 0.5], [1.95, 0.35, -0.1, 0.7, 0.7, 0.45]]) kit.box(l, w, h, '#7d6540', at(x, y, z)).box(l + 0.02, 0.07, h + 0.02, '#4a3f2c', at(x, y + w * 0.25, z)).box(l + 0.02, 0.07, h + 0.02, '#4a3f2c', at(x, y - w * 0.25, z));
+  const leaf = (h) => { const low = hoop(h, 20).slice(12, 19); return [...low, ...low.toReversed().map(([x, y, z]) => [x, y * 0.97, z + 0.08])]; };
+  m.surfaces.push({ kind: 'ramp', side: 1, ...hinged(m, m.frame, [-2.6, 0, -1.12], [0, 1, 0], HULL, (k) => {
+    painted(k, skin([leaf(hoops[6]), leaf(hoops[7])]), (n) => (n[2] > 0.3 ? new THREE.Color(INSIDE) : coat()(n)));
+    for (let i = 1; i < 9; i++) { const u = i / 9; k.box(0.05, 2 * lerp(1.02, 0.84, u), 0.04, DARK, at(lerp(-2.6, -5.5, u), 0, lerp(-1.07, 0.08, u), 0, 0.38)); }
+  }) });
+
+  // The house in front: a windscreen as in a van, and a roof that runs back into the wing.
+  tub(kit, [2.88, 4.28], 0.98, [0, 0.66], INSIDE); for (const s of [1, -1]) seat(kit, 3.52, s * 0.42, 0.38, 0.42); kit.box(0.06, 1.8, 0.26, '#24251f', at(4.2, 0, 0.66)); dials(kit, 4.165, [-0.65, -0.42, -0.2, 0.2, 0.42, 0.65].map((y) => [y, 0.7]));
+  canopy(kit, panes, [[4.72, [[1.08, 0.6], [0.9, 0.66], [0.45, 0.68]]], [4.36, [[1.17, 0.65], [1.02, 1.28], [0.56, 1.5]]], [3.6, [[1.19, 0.65], [1.06, 1.36], [0.58, 1.6]]], [2.82, [[1.19, 0.65], [1.06, 1.36], [0.58, 1.6]]]], c(0.88), GLASS, { r: 0.034 });
+  painted(kit, skin([[2.86, 1.08, 1.58], [2.1, 1.08, 1.58], [0.6, 0.95, 1.5], [-1.9, 0.6, 1.16]].map(([x, w, z]) => [[x, w, 0.8], [x, w * 0.97, lerp(0.8, z, 0.72)], [x, w * 0.55, z], [x, -w * 0.55, z], [x, -w * 0.97, lerp(0.8, z, 0.72)], [x, -w, 0.8]])), coat());
+  for (const s of [1, -1]) kit.rod(0.13, 0.13, 0.04, STEEL, at(5.62, s * 0.5, -0.34), 14).rod(0.1, 0.1, 0.05, '#d8d2b0', at(5.63, s * 0.5, -0.34), 14);
+  mast(kit, [1.6, 0, 1.55], [1.5, 0, 2.15], [-7.8, 0, 1.3]);
+
+  const Z = (y) => 1.28 + 0.03 * Math.max(0, y - N);
+  wings(m, kit, { inner: { at: [1.95, 0, 1.28], chord: 3.3, thick: 0.16 }, outer: { at: [1.4, 10.5, 0], chord: 1.9, thick: 0.1 }, bend: N, rise: 0.03, flap: [4.1, 6.6], aileron: [6.7, 9.6], cut: 8.4 });
+  for (const s of [1, -1]) {
+    painted(kit, pod([[2.25, H, 0.66, 0.66, 0.66], [1.4, H, 0.62, 0.6, 0.62, 0.8], [-0.4, H + 0.08, 0.46, 0.36, 0.5, 0.75], [-1.9, H + 0.2, 0.22, 0.12, 0.24, 0.8], [-2.6, H + 0.26, 0.04, 0.03, 0.05]], s * N, 18), coat());
+    cowled(m, kit, [2.2, s * N, H], 0.98, 0.74, 7, coat, mark); scoop(kit, [2.6, s * N, H - 0.7], [1.0, s * N, H - 0.56], 0.17, 0.15, coat(0.98), -1);
+    for (const e of [1, -1]) pipe(kit, [[2.24, s * N + e * 0.58, H - 0.24], [1.8, s * N + e * 0.68, H - 0.28], [1.2, s * N + e * 0.7, H - 0.28]], 0.055, RUST, 7);
+    // Two wheels one behind the other in a box at the foot of the wall.
+    painted(kit, pod([[2.0, -0.98, 0.14, 0.1, 0.1, 0.4], [1.5, -1.0, 0.4, 0.34, 0.3, 0.35], [-1.6, -1.0, 0.4, 0.34, 0.3, 0.35], [-2.3, -0.95, 0.14, 0.1, 0.1, 0.4]], s * 1.62, 16), coat(1.04));
+    for (const x of [0.65, -0.7]) wheel(m, kit, [x, s * 1.62, -1.35], 0.5, 0.34);
+    wheel(m, kit, [4.35, s * 0.2, -1.5], 0.35, 0.18);
+    // Square windows, and a door for men in front of the wheels.
+    for (const x of [1.95, 1.05, 0.15, -0.75, -1.65]) kit.box(0.5, 0.03, 0.42, c(0.72), at(x, s * 1.245, 0.34)).box(0.4, 0.04, 0.32, '#3c4a4b', at(x, s * 1.247, 0.34));
+    slab(kit, [[3.35, s * 1.25, -0.95], [2.6, s * 1.25, -0.95], [2.6, s * 1.25, 0.5], [3.35, s * 1.25, 0.5]], 0.024, c(0.88), [0, s, 0]); kit.box(0.14, 0.05, 0.04, STEEL, at(3.22, s * 1.29, -0.2)).box(0.6, 0.3, 0.05, DARK, at(2.98, s * 1.24, -1.04));
+    tail(m, kit, [{ at: [-7.0, s * 0.1, 1.12], chord: 1.75, thick: 0.1 }, { at: [-7.05, s * 3.5, 1.12], chord: 1.55, thick: 0.09 }], { kind: 'elevator', side: s });
+    tail(m, kit, [{ at: [-7.15, s * 3.55, 0.3], chord: 1.7, thick: 0.05 }, { at: [-6.85, s * 3.55, 0.55], chord: 2.2, thick: 0.08 }, { at: [-6.95, s * 3.55, 2.65], chord: 2.0, thick: 0.08 }, { at: [-7.25, s * 3.55, 3.0], chord: 1.5, thick: 0.04 }], { kind: 'rudder', upright: true });
+    pipe(kit, [[-7.6, s * 0.35, 0.86], [-7.7, s * 2.0, 1.08]], 0.035, c(1.02), 7);
+  }
+  pipe(kit, [[4.35, 0, -0.95], [4.35, 0, -1.5]], 0.08, STEEL, 10); pipe(kit, [[4.95, 0, -1.0], [4.4, 0, -1.4]], 0.04, STEEL, 7);
+  for (const place of m.size.props) propeller(m, (k) => k.rod(0.17, 0.16, 0.22, mark, at(-0.03), 14).rod(0.16, 0.06, 0.16, mark, at(0.15), 14), place);
+  m._number(m.frame, 0.7, at(-2.27, 1.256, 0.34), at(-2.27, -1.256, 0.34));
+}
+
 /** A great bag of doped cloth over ribs, after the owner's own airship: a cabin under it, two engines that push. */
 function airship(m, kit) {
   const c = (k) => m._shade(k), { mark } = coats(m), cloth = m.paint.clone().lerp(new THREE.Color('#cfc7a6'), 0.42), strut = (a, b, r = 0.04) => pipe(kit, [a, b], r, c(0.8), 6);
@@ -211,4 +269,4 @@ function airship(m, kit) {
   m._number(m.frame, 1.5, at(1.2, 3.335, 0.1), at(1.2, -3.335, 0.1));
 }
 
-export const BODIES1 = { dive_bomber: diveBomber, tank_hunter: tankHunter, torpedo_plane: torpedoPlane, assault_glider: assaultGlider, airship };
+export const BODIES1 = { dive_bomber: diveBomber, tank_hunter: tankHunter, torpedo_plane: torpedoPlane, assault_glider: assaultGlider, transport_plane: transportPlane, airship };

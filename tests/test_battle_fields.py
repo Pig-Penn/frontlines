@@ -27,7 +27,7 @@ def test_look_knows_the_planes():
     planes = check.kinds_of(file="planes.js", name="PLANES")
     assert planes == {"fighter": ["standard"], "attack_plane": ["bombs", "rockets"], "scout_plane": ["standard"]}
     drawn = check.hangar()
-    assert set(planes) < set(drawn) and len(drawn) == 15 and drawn["strategic_bomber"] == ["standard"]
+    assert set(planes) < set(drawn) and len(drawn) == 18 and drawn["strategic_bomber"] == ["standard"]
     assert not set(drawn) & set(check.kinds_of())
 
 

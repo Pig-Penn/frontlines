@@ -151,12 +151,12 @@ viewer/                browser viewer: plain ES modules, no build step, no packa
                        drawn.js (what the drawn vehicles share), trucks.js (utility truck and car), effects.js, camera.js, panels.js, main.js;
                        drawn but not in the game yet: vehicles.js (the list, and their sizes in SIZES),
                        hauler.js (heavy truck), tractor.js (prime mover), tankettes.js, infantrytank.js, infantrygun.js, teams.js (mortar and machine gun teams), towed.js (a field gun on tow),
-                       planes1.js (five more planes), hangar.js (the list of all planes, for tools and tests);
+                       planes1.js (six more planes), hangar.js (the list of all planes, for tools and tests);
                        of the second faction: men2.js (its men, as men.js), riveted.js (its shared parts),
                        landship.js (its heavy tank), frigate.js (its medium tank), sloop.js (its light tank), cutter.js (its tankette),
                        barge.js (its truck), skiff.js (its light car, closed or with a machine gun), monitor.js (its armoured car),
                        halftrack.js (the chassis of its half-tracks), launch.js (troop carrier), gunboat.js (gun carrier), tug.js (gun tractor),
-                       bombard.js (its assault gun), culverin.js (its tank destroyer), freighter.js (its heavy truck), planes2.js (its seven planes)
+                       bombard.js (its assault gun), culverin.js (its tank destroyer), freighter.js (its heavy truck), planes2.js (its nine planes)
   vendor/              three.js 0.170.0, unmodified, with its licence
 tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py;
                        battle_*_check.mjs are run by test_battle_viewer.py, which skips them without Node (viewer_dom.mjs is a page made of plain objects for them)

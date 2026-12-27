@@ -122,6 +122,12 @@ for (const [kind, size] of Object.entries(HANGAR)) for (const version of size.ve
   p.update({ pos: [10, 20, 30], rot: [Math.SQRT1_2, 0, 0, Math.SQRT1_2] });
   for (const [name, [x, y, z]] of Object.entries(p.size.points)) assert.ok(p.at(name).distanceTo(new THREE.Vector3(10 - y, 20 + x, 30 + z)) < 1e-6, `${what}: ${name}`);
 }
+{ // The transport's ramp comes down to the ground it stands on; the other's cask hangs clear of the ground and between the legs, and can be left behind.
+  const still = { pos: [0, 0, 0], rot: [1, 0, 0, 0] }, van = new Plane3D('transport_plane', RED), ends = () => { van.root.updateMatrixWorld(true); return new THREE.Box3().setFromObject(van.surfaces.find((s) => s.kind === 'ramp').mesh, true); };
+  van.update({ ...still, ramp: 0 }); assert.ok(ends().min.z > -1.3); van.update({ ...still, ramp: 1 }); near(ends().min.z, -van.size.up, 0.12, 'the ramp'); assert.ok(ends().max.y - ends().min.y > 1.9);
+  const cask = new THREE.Box3().setFromObject(storeMesh('cask')), bearer = new Plane3D('cask_transport', RED), [{ mesh }] = bearer.stores;
+  assert.ok(mesh.position.z + cask.min.z > -bearer.size.up + 0.03 && cask.max.y < 3.1 && bearer.stores.length === 1);
+}
 for (const kind of ['bomb', 'small bomb', 'rocket']) { const b = new THREE.Box3().setFromObject(storeMesh(kind)); assert.ok(b.max.x > 0.4 && b.min.x < -0.4 && b.max.y < 0.3); }
 
 // ---- boats ----------------------------------------------------------------------------

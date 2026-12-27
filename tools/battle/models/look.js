@@ -39,7 +39,7 @@ const nameOf = ({ kind, version }) => (now.SIZES[kind].versions.length > 1 ? `${
 /** A plane in the air, its propeller turning; `job.state` is what has happened to it. */
 function plane({ kind, version }, { color, at: [x, y], turn, ground, number, pose = {}, use }) {
   const o = new FLY.Plane3D(kind, color, { id: `${color === RED ? 'a' : 'b'}${number}`, version }), show = o.update.bind(o), high = job.look === 'grass' ? 9 : 5, { gun = 0, turret = 0, steer = 0 } = pose;
-  o.update = (p, used) => show({ spin: job.still ? 0 : 1, prop: 0.5, aileron: turret, elevator: gun * 2, rudder: steer * 2, flaps: Math.max(0, turret), rear: turret, rearUp: gun, ...p }, { wear: used?.wear || 0, holes: used === USED ? 1 : 0, ...job.state });
+  o.update = (p, used) => show({ spin: job.still ? 0 : 1, prop: 0.5, aileron: turret, elevator: gun * 2, rudder: steer * 2, flaps: Math.max(0, turret), ramp: job.still ? 1 : 0, rear: turret, rearUp: gun, ...p }, { wear: used?.wear || 0, holes: used === USED ? 1 : 0, ...job.state });
   o.update({ pos: [x, y, ground.height(x, y) + high], rot: [Math.cos(turn / 2), 0, 0, Math.sin(turn / 2)] }, use);
   o.air = high;
   if (high === 9) { const plain = o.update; o.update = (p, used) => plain({ pos: [p.pos[0], p.pos[1], p.pos[2] + high], rot: [Math.cos(turn / 2), 0, 0, Math.sin(turn / 2)] }, used); }

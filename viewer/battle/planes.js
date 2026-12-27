@@ -10,7 +10,7 @@
 //   pos [x, y, z], rot [w, x, y, z]   as for a machine
 //   prop      how far the propeller has turned, radians;   spin   0 stopped to 1 at full speed, when the blades are a blur
 //   aileron   -1 to 1, 1 rolls it to the right;   elevator   -1 to 1, 1 lifts the nose;   rudder   -1 to 1, 1 turns the nose left
-//   flaps     0 up to 1 down;   rear, rearUp   the gunner's machine gun, radians from straight behind, left and up
+//   flaps     0 up to 1 down;   ramp   0 shut to 1 down on the ground, of a kind that has one;   rear, rearUp   the gunner's machine gun, radians from straight behind, left and up
 // `state`, all of which may be left out; the same state always looks the same, so time may run back:
 //   stores    how many bombs or rockets it still has (they go in the order of `stores`), or a list of true and false
 //   holes     0 to 1, how shot about it is;   tips   the wing tips it has lost: '', 'left', 'right' or 'both'
@@ -393,7 +393,7 @@ function strikes({ length, width }, body) {
 }
 
 /** More kinds for Plane3D: hangar.js brings those that are drawn but not in the game, which no battle loads. */
-export function enlist(sizes, bodies) { Object.assign(SIZES, sizes); Object.assign(BODIES, bodies); }
+export function enlist(sizes, bodies, loads = {}) { Object.assign(SIZES, sizes); Object.assign(BODIES, bodies); Object.assign(STORES, loads); }
 /** Where it is hit first, second and so on: x, y, from where the shot came, how large. */
 const HITS = {
   fighter: [[-2.9, 0, 'left', 0.07], [0.2, 1.7, 'up', 0.09], [-0.3, -1.5, 'up', 0.16], [-3.9, 0, 'right', 0.06], [-0.4, 3.3, 'up', 0.07], [-4.3, 0, 'left', 0.1], [0.3, -2.9, 'up', 0.19], [-2.2, 0, 'right', 0.12], [0.5, 0, 'left', 0.06], [-0.5, 1.0, 'up', 0.06], [0.0, 2.6, 'up', 0.2], [-3.6, 0, 'right', 0.14], [0.2, -1.3, 'up', 0.06], [-3.4, 0, 'left', 0.17]],
@@ -421,12 +421,12 @@ export class Plane3D extends Drawn3D {
     this.update({ pos: [0, 0, size.up], rot: [1, 0, 0, 0] });
   }
 
-  update({ pos, rot, prop = 0, spin = 0, aileron = 0, elevator = 0, rudder = 0, flaps = 0, rear = 0, rearUp = 0 }, { stores = this.stores.length, holes = 0, tips = '', bent = false, burn = 0, crew = true, wear = 0 } = {}) {
+  update({ pos, rot, prop = 0, spin = 0, aileron = 0, elevator = 0, rudder = 0, flaps = 0, ramp = 0, rear = 0, rearUp = 0 }, { stores = this.stores.length, holes = 0, tips = '', bent = false, burn = 0, crew = true, wear = 0 } = {}) {
     this.root.position.set(...pos); this.root.quaternion.set(rot[1], rot[2], rot[3], rot[0]);
     const fast = !bent && spin > 0.5;
     for (const { still, bent: broken, hub, blur, spin: turning } of this.props) { turning.rotation.x = prop; still.visible = !bent && !fast; broken.visible = bent; blur.visible = hub.visible = fast; }
     // Positive turns a rear edge up; a rudder's to the right, so a turn to the left takes a negative one.
-    const angle = { aileron: (s) => -s * aileron * 22, elevator: () => elevator * 24, rudder: () => -rudder * 26, flap: () => -flaps * 42 };
+    const angle = { aileron: (s) => -s * aileron * 22, elevator: () => elevator * 24, rudder: () => -rudder * 26, flap: () => -flaps * 42, ramp: () => -clamp(ramp, 0, 1) * this.size.ramp };
     for (const { kind, side, turn } of this.surfaces) turn(angle[kind](side) * RAD);
     if (this.rear) { this.rear.turn.rotation.z = Math.PI + clamp(rear, -1.05, 1.05); this.rear.rise.rotation.y = -clamp(rearUp, -0.15, 1.1); }
     this.stores.forEach((s, i) => { s.mesh.visible = Array.isArray(stores) ? !!stores[i] : i >= this.stores.length - stores; });

@@ -1,5 +1,5 @@
 // Planes of the second faction: riveted and ribbed sheet, noses like barrels on their side, drums for gunners, wheels in casings, wings with round ends
-// whose tips have the side's colour. planes.js shows them and has the parts they share with the first faction's; hangar.js lists all planes. Not in the game: no battle loads this file.
+// whose tips have the side's colour. planes.js shows them and has the parts they share with the first faction's; hangar.js lists all planes. One of them carries a cask, another is a flying boat. Not in the game: no battle loads this file.
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at } from './shapes.js';
@@ -14,6 +14,16 @@ const PAD = '#4a3f2c', lerp = (a, b, k) => a + (b - a) * k, SIDES = [1, -1];
 const pilot = (x, z, y = 0, who = 'pilot') => ({ who, x, y, z, pose: 'drive', dress: 'tanker 2' });
 
 export const PLANES2 = {
+  cask_transport: {
+    name: 'Transport', faction: 2, versions: ['standard'], length: 17.25, width: 24.0, height: 6.9, up: 3.75,
+    props: [[4.46, 3.5, 0.3], [4.46, -3.5, 0.3]], prop: { x: 4.46, r: 1.8, blades: 3 }, seats: [pilot(4.86, -0.1, 0.31), pilot(4.86, -0.1, -0.31, 'second')],
+    points: { engine: [3.4, 3.5, 0.7], 'engine right': [3.4, -3.5, 0.7], 'tank left': [0.4, 1.8, 0.3], 'tank right': [0.4, -1.8, 0.3], tail: [-8.8, 0, 0.6], 'tip left': [0, 8.9, 0.6], 'tip right': [0, -8.9, 0.6] },
+  },
+  flying_boat: {
+    name: 'Flying boat', faction: 2, versions: ['standard'], length: 18.3, width: 26.0, height: 5.65, up: 1.8,
+    props: [[4.2, 3.0, 2.5], [4.2, -3.0, 2.5]], prop: { x: 4.2, r: 1.7, blades: 3 }, seats: [pilot(3.9, 0.32, 0.38), pilot(3.9, 0.32, -0.38, 'second')],
+    points: { engine: [3.1, 3.0, 2.9], 'engine right': [3.1, -3.0, 2.9], 'tank left': [0.4, 1.8, 2.4], 'tank right': [0.4, -1.8, 2.4], tail: [-9.8, 0, 1.3], 'tip left': [0, 9.6, 2.7], 'tip right': [0, -9.6, 2.7] },
+  },
   light_fighter: {
     name: 'Light fighter', faction: 2, versions: ['standard'], length: 7.9, width: 10.6, height: 3.5, up: 1.85,
     prop: { x: 2.55, r: 1.35, blades: 2 }, seats: [pilot(-0.98, -0.36)],
@@ -123,7 +133,7 @@ function turret(m, [x, y, z], r, high, { yaw = 0, guns = 2, long = 1.0 } = {}) {
 const instruments = (kit, x, w, z) => { kit.box(0.06, 2 * w, 0.26, '#24251f', at(x, 0, z)); dials(kit, x - 0.035, [-0.75, -0.5, -0.25, 0.25, 0.5, 0.75].map((f) => [f * w, z + 0.03])); };
 const tailwheel = (kit, x, z, r = 0.12) => { kit.add(new THREE.CylinderGeometry(r, r, r * 0.8, 12), RUBBER, at(x, 0, z)); pipe(kit, [[x + 0.22, 0, z + r * 2.4], [x, 0, z]], 0.032, STEEL); };
 
-// ---- the seven -----------------------------------------------------------------------
+// ---- the nine -----------------------------------------------------------------------
 
 /** Small and light: wings that rise from the shoulders like a gull's, a pilot in the open behind them, wheels in casings. */
 function lightFighter(m, kit, panes) {
@@ -298,4 +308,86 @@ function strategicBomber(m, kit, panes) {
   m._number(m.frame, 1.1, at(-5.7, 1.09, 0.3, 0, 0, -0.08), at(-5.7, -1.09, 0.3, 0, 0, 0.08));
 }
 
-export const BODIES2 = { light_fighter: lightFighter, fast_fighter: fastFighter, heavy_fighter: heavyFighter, pulpit_scout: pulpitScout, cargo_glider: cargoGlider, tactical_bomber: tacticalBomber, strategic_bomber: strategicBomber };
+/** A thin body on three long legs, and between them a cask as big as a car: it lands, lets go of the load and leaves without it. */
+function caskTransport(m, kit, panes) {
+  const { mark, coat } = coats(m), c = (k) => m._shade(k), N = 3.5, H = 0.3;
+  const band = body(m, kit, [[7.2, -0.1, 0.3, 0.3, 0.32], [7.02, -0.08, 0.58, 0.56, 0.6], [6.35, -0.02, 0.8, 0.8, 0.84, 0.92], [5.4, 0, 0.86, 0.92, 0.92, 0.82], [4.36, 0, 0.86, 0.95, 0.94, 0.8], [-2.6, 0, 0.84, 0.95, 0.9, 0.82], [-5.0, 0.15, 0.64, 0.78, 0.7, 0.9], [-8.0, 0.5, 0.3, 0.42, 0.36], [-9.4, 0.66, 0.06, 0.1, 0.08]], { belly: [12, 18], open: [3, 4, 2, 8], lines: [6.3, 4.2, 1.2, -2.7, -5.1, -7.2] });
+  band(-6.1, 0.55, mark); studs(m, kit, band, [6.24, 4.14, 1.14, -2.64, -2.76, -5.16], 0.03); flutes(m, kit, band, 4.0, -2.5, [0, 1, 9, 10, 11, 19], 0.022); flutes(m, kit, band, -2.8, -5.6, [0, 1, 2, 8, 9, 10, 11, 19], 0.018);
+  roundLamp(kit, 7.16, 0, -0.1, 0.16, c(1), c(0.7)); for (const s of SIDES) for (const x of [3.3, 2.3, -0.9, -3.4]) kit.rod(0.17, 0.17, 0.03, c(0.7), at(x, s * lerp(0.862, 0.79, x < -2.6 ? 1 : 0), 0.16, 0, 0, Math.PI / 2), 16).rod(0.13, 0.13, 0.036, '#3c4a4b', at(x, s * lerp(0.864, 0.792, x < -2.6 ? 1 : 0), 0.16, 0, 0, Math.PI / 2), 16);
+  tub(kit, [4.4, 5.38], 0.66, [-0.12, 0.56], INSIDE); for (const s of SIDES) seat(kit, 4.82, s * 0.31, 0.28, 0.4); instruments(kit, 5.34, 0.56, 0.58);
+  canopy(kit, panes, [[5.95, [[0.6, 0.55], [0.5, 0.66], [0.25, 0.73]]], [5.42, [[0.68, 0.57], [0.62, 1.1], [0.32, 1.28]]], [4.9, [[0.69, 0.57], [0.64, 1.18], [0.33, 1.38]]], [4.38, [[0.69, 0.57], [0.64, 1.17], [0.33, 1.36]]]], c(0.86), GLASS, { r: 0.038 });
+  ridge(kit, [[4.44, 0.66, 1.36], [3.2, 0.6, 1.26], [1.2, 0.5, 0.98]], 0.5, coat()); turret(m, [-1.9, 0, 0.82], 0.68, 0.46, { yaw: Math.PI }); mast(kit, [2.6, 0, 1.2], [2.5, 0, 1.8], [-8.4, 0, 2.7]);
+  wings(m, kit, { inner: { at: [2.2, 0, 0.3], chord: 3.9, thick: 0.17 }, outer: { at: [1.2, 12, 0], chord: 2.2, thick: 0.1 }, bend: N, rise: 0.06, flap: [4.4, 7.4], aileron: [7.5, 9.9], cut: 8.9, round: true, ribs: 0.55 });
+  joins(kit, [[2.2, 0.82, 0.05], [1.2, 1.06, 0.24], [-0.8, 1.08, 0.24], [-2.0, 0.84, 0.04]], 0.42, coat());
+  for (const s of SIDES) {
+    painted(kit, pod([[2.55, H, 0.72, 0.72, 0.72], [1.4, H, 0.62, 0.62, 0.66], [-0.4, H, 0.42, 0.42, 0.48], [-2.0, H + 0.06, 0.2, 0.2, 0.24], [-2.7, H + 0.1, 0.04, 0.05, 0.06]], s * N, 18), coat()); barrelNose(m, kit, [2.5, s * N, H], 1.7, 0.76, 10); exhausts(kit, s * N, 3.1, 1.3, 0.73, H - 0.2, 0.07);
+    leg(m, kit, [1.0, s * N, -0.2, 2.0], [0.5, s * N, -2.7, 1.2], 0.2); spat(m, kit, [0.0, s * N, -3.1], 0.65, 0.36); pipe(kit, [[-0.35, s * N, -2.4], [-1.3, s * N, -0.1]], 0.06, c(1.02), 8);
+    tail(m, kit, oval([-7.0, s * 0.15, 0.8], 2.2, 3.9, { s }), { kind: 'elevator', side: s }); pipe(kit, [[-7.8, s * 0.3, 0.35], [-8.1, s * 2.2, 0.74]], 0.036, c(1.02), 7);
+    // The claws that hold the cask stay with the plane.
+    for (const x of [2.4, -1.2]) pipe(kit, [[x, s * 0.7, -0.5], [x, s * 1.24, -1.25], [x, s * 1.36, -1.85]], 0.075, c(0.76), 8);
+  }
+  leg(m, kit, [6.1, 0, -0.6, 1.2], [5.95, 0, -2.95, 0.85], 0.2); spat(m, kit, [5.6, 0, -3.27], 0.48, 0.28);
+  hang(m, kit, 'cask', [0.6, 0, -2.12], ([x, y]) => { for (const u of [1.8, -1.8]) kit.box(0.3, 1.0, 0.2, c(0.72), at(x + u, y, -0.92)); });
+  tail(m, kit, oval([-6.8, 0, 0.75], 3.0, 2.35, { upright: true }), { kind: 'rudder', upright: true }); fillet(kit, [-4.9, 0.9], [-7.1, 1.6], 0.7, 0.1, coat());
+  for (const place of m.size.props) propeller(m, (k) => k.rod(0.22, 0.19, 0.24, mark, at(-0.05), 14).rod(0.19, 0.07, 0.16, mark, at(0.15), 14), place);
+  m._number(m.frame, 0.7, at(0.6, 0.868, 0.0), at(0.6, -0.868, 0.0));
+}
+
+/** A ship that flies: a riveted hull with an anchor, a bridge with upright windows, portholes and two drums; high above it a wing on a post, with an engine to each side and a float near each end. */
+function flyingBoat(m, kit, panes) {
+  const { mark, pale, coat } = coats(m), c = (k) => m._shade(k), strut = (a, b, r) => pipe(kit, [a, b], r, c(1.02), 8), N = 3.0, H = 2.5, W = 2.4, F = 9.0;
+  const band = body(m, kit, [[8.0, 0.3, 0.22, 0.24, 0.3], [7.65, 0.22, 0.62, 0.5, 0.62, 0.9], [6.5, 0.08, 1.06, 0.8, 0.9, 0.78], [4.85, 0, 1.25, 1.0, 1.0, 0.7], [3.05, 0, 1.3, 1.04, 1.0, 0.68], [-2.4, 0, 1.25, 1.04, 1.0, 0.7], [-5.0, 0.3, 0.9, 0.86, 0.8, 0.8], [-8.2, 0.95, 0.42, 0.5, 0.45], [-10.0, 1.32, 0.13, 0.18, 0.16], [-10.3, 1.38, 0.04, 0.06, 0.05]], { belly: [12, 18], open: [3, 4, 3, 7], lines: [6.4, 2.7, 0.6, -1.5, -4.0, -6.0] });
+  band(-6.9, 0.6, mark); studs(m, kit, band, [7.5, 6.34, 2.64, 0.54, -1.56, -4.06, -6.06], 0.034); flutes(m, kit, band, 2.5, -2.4, [1, 9], 0.026);
+  // What lies in the water: a keel, a sharp edge to each side, and the step where it leaves the sea.
+  const keel = (list) => painted(kit, skin(list.map(([x, w, edge, deep]) => [[x, w, edge], [x, 0, deep], [x, -w, edge], [x, -w * 0.9, edge + 0.4], [x, 0, edge + 0.5], [x, w * 0.9, edge + 0.4]]), { crease: 0.35 }), (n) => (n[2] < -0.1 ? pale : c(0.94)));
+  keel([[7.75, 0.12, 0.05, -0.15], [7.1, 0.7, -0.25, -0.85], [5.6, 1.18, -0.6, -1.45], [3.4, 1.36, -0.78, -1.74], [-0.9, 1.34, -0.86, -1.8]]); keel([[-0.85, 1.22, -0.72, -1.42], [-3.2, 1.05, -0.5, -1.1], [-5.6, 0.55, 0.0, -0.45], [-7.4, 0.12, 0.5, 0.3]]);
+  for (const s of SIDES) rivets(kit, [[5.6, s * 1.19, -0.5], [3.4, s * 1.37, -0.68], [-0.9, s * 1.35, -0.76]], [0, s, 0], c(1.28), 0.35, 0.03);
+  turret(m, [6.35, 0, 0.74], 0.58, 0.42, { long: 1.0 }); turret(m, [-3.3, 0, 0.84], 0.7, 0.46, { yaw: Math.PI });
+  // A rope fender round the bow, and a ring to tie her up by.
+  pipe(kit, Array.from({ length: 17 }, (_, i) => { const a = i / 16 * 2 * Math.PI; return [7.86, 0.4 * Math.cos(a), 0.26 + (Math.sin(a) > 0 ? 0.36 : 0.44) * Math.sin(a)]; }), 0.07, PAD, 7); pipe(kit, Array.from({ length: 11 }, (_, i) => { const a = i / 10 * 2 * Math.PI; return [8.04, 0.11 * Math.cos(a), 0.2 + 0.11 * Math.sin(a)]; }), 0.025, STEEL, 5);
+  // The bridge.
+  tub(kit, [3.09, 4.81], 0.8, [0.3, 0.88], INSIDE); for (const s of SIDES) seat(kit, 3.86, s * 0.38, 0.7, 0.42); instruments(kit, 4.72, 0.68, 0.92);
+  canopy(kit, panes, [[5.06, [[0.82, 0.8], [0.7, 0.86], [0.36, 0.9]]], [4.92, [[0.86, 0.84], [0.84, 1.56], [0.46, 1.74]]], [4.0, [[0.88, 0.85], [0.86, 1.6], [0.47, 1.8]]], [3.06, [[0.88, 0.85], [0.86, 1.6], [0.47, 1.8]]]], c(0.86), GLASS, { r: 0.046 });
+  painted(kit, skin([[3.12, 0.88, 1.79], [2.5, 0.86, 1.76], [1.7, 0.7, 1.3], [1.0, 0.5, 1.0]].map(([x, w, z]) => { const h = lerp(0.7, z, 0.78); return [[x, w, 0.7], [x, w * 0.97, h], [x, w * 0.55, z], [x, -w * 0.55, z], [x, -w * 0.97, h], [x, -w, 0.7]]; })), coat());
+  // The post, the wing on it, and what holds it out.
+  painted(kit, skin([0.85, 1.6, W - 0.05].map((z, i) => foil({ at: [1.75 + 0.05 * i, 0, z], chord: 3.2, thick: 0.25 }, 0, 1, true))), coat(0.97)); mast(kit, [0.9, 0, W + 0.2], [0.85, 0, W + 0.95], [-8.2, 0, 2.5]);
+  const Z = (y) => W + 0.045 * Math.max(0, y - N);
+  wings(m, kit, { inner: { at: [2.0, 0, W], chord: 3.8, thick: 0.16 }, outer: { at: [1.1, 13, 0], chord: 2.2, thick: 0.1 }, bend: N, rise: 0.045, flap: [3.9, 7.4], aileron: [7.5, 10.8], cut: 9.7, round: true, ribs: 0.6 });
+  for (const s of SIDES) {
+    painted(kit, pod([[2.35, H, 0.72, 0.72, 0.72], [1.2, H, 0.62, 0.62, 0.62], [-0.7, H, 0.4, 0.42, 0.42], [-2.3, H + 0.04, 0.05, 0.06, 0.07]], s * N, 18), coat()); barrelNose(m, kit, [2.3, s * N, H], 1.66, 0.76, 10); exhausts(kit, s * N, 2.9, 1.0, 0.73, H - 0.2, 0.07);
+    strut([1.1, s * 1.27, -0.3], [1.0, s * 4.6, Z(4.6) - 0.1], 0.07); strut([-1.0, s * 1.25, -0.3], [-0.9, s * 4.6, Z(4.6) - 0.08], 0.06); strut([1.05, s * 2.9, 0.9], [-0.95, s * 2.9, 0.88], 0.04);
+    // A float on four struts.
+    painted(kit, pod([[1.75, -0.3, 0.06, 0.08, 0.08], [1.4, -0.42, 0.3, 0.26, 0.3, 0.9], [0.2, -0.5, 0.4, 0.34, 0.44, 0.85], [-1.0, -0.44, 0.28, 0.26, 0.3, 0.9], [-1.9, -0.32, 0.04, 0.06, 0.06]], s * F, 16), coat(1.02));
+    for (const [x, top] of [[0.85, 0.75], [-0.45, -0.55]]) for (const e of SIDES) strut([x, s * F + e * 0.14, -0.25], [top, s * F + e * 0.45, Z(F) - 0.08], 0.036);
+    // Portholes, a door above the water with a rubbing strake under it, the anchor on the bow.
+    for (const x of [2.3, 1.6, 0.35, -0.3, -2.3]) kit.rod(0.2, 0.2, 0.04, c(0.7), at(x, s * 1.275, 0.12, 0, 0, Math.PI / 2), 16).rod(0.15, 0.15, 0.05, '#3c4a4b', at(x, s * 1.278, 0.12, 0, 0, Math.PI / 2), 16);
+    roundDoor(kit, [-1.62, s * 1.265, 0.1], s, 0.34, c(1.02), c(0.6));
+    const bow = (x, z) => [x, s * lerp(1.09, 0.74, (x - 6.4) / 1.1), z]; pipe(kit, [bow(6.75, 0.35), bow(6.75, -0.2)], 0.035, DARK, 7); pipe(kit, [bow(6.45, -0.02), bow(6.6, -0.2), bow(6.75, -0.24), bow(6.9, -0.2), bow(7.05, -0.02)], 0.035, DARK, 7); pipe(kit, [bow(6.6, 0.3), bow(6.9, 0.3)], 0.025, DARK, 6);
+    // A rail round the bow.
+    pipe(kit, [[7.4, 0, 0.98], [7.2, s * 0.42, 0.98], [6.4, s * 0.86, 0.98], [5.5, s * 0.98, 1.05]], 0.016, STEEL, 5); for (const [x, y] of [[7.2, 0.42], [6.4, 0.86], [5.5, 0.98]]) pipe(kit, [[x, s * y, 0.98], [x, s * y, 0.5]], 0.014, STEEL, 5);
+    tail(m, kit, [{ at: [-7.9, s * 0.1, 2.35], chord: 2.1, thick: 0.1 }, { at: [-8.05, s * 3.0, 2.35], chord: 1.8, thick: 0.09 }], { kind: 'elevator', side: s }); tail(m, kit, disc([-7.75, s * 3.08, 2.55], 2.3, 1.3), { kind: 'rudder', upright: true }); strut([-8.6, s * 0.3, 1.25], [-8.9, s * 1.9, 2.28], 0.045);
+    for (const y of [5.5, 6.5]) hang(m, kit, 'bomb', [0.45, s * y, Z(y) - 0.66], ([a, b, d]) => { kit.box(0.5, 0.08, 0.34, c(0.7), at(a, b, d + 0.28)); });
+  }
+  painted(kit, skin([1.3, 1.8, 2.34].map((z, i) => foil({ at: [-7.7 - 0.08 * i, 0, z], chord: 2.4 - 0.15 * i, thick: 0.16 }, 0, 1, true))), coat(0.98));
+  for (const place of m.size.props) propeller(m, (k) => k.rod(0.22, 0.19, 0.24, mark, at(-0.05), 14).rod(0.19, 0.07, 0.16, mark, at(0.15), 14), place);
+  m._number(m.frame, 0.85, at(-3.75, 1.072, 0.28, 0, 0, -0.134), at(-3.75, -1.072, 0.28, 0, 0, 0.134));
+}
+
+/** What only these planes carry, as in STORES of planes.js: a cask on runners, with hoops round it, a double door behind and small round windows. Its paint is its own, whoever brings it. */
+export const LOADS2 = {
+  cask(kit) {
+    const wood = new THREE.Color('#77734f'), dark = '#55523a', R = 1.24;
+    painted(kit, skin([[3.3, 0.5], [3.18, 0.78], [2.8, 0.96], [2.2, 1], [-2.6, 1], [-3.1, 0.97], [-3.2, 0.9]].map(([x, k]) => hoop([x, 0, R * k, R * k, R * k], 24)), { crease: 0.5 }), () => wood);
+    for (const x of [2.3, 0.75, -0.8, -2.4]) {
+      painted(kit, skin([x - 0.09, x + 0.09].map((q) => hoop([q, 0, R * 1.025, R * 1.025, R * 1.025], 24)), { caps: [false, false] }), () => dark);
+      for (let i = 0; i < 12; i++) { const a = (i + 0.5) / 12 * 2 * Math.PI; rivet(kit, [x, R * 1.025 * Math.cos(a), R * 1.025 * Math.sin(a)], [0, Math.cos(a), Math.sin(a)], '#8f8b66', 0.03); }
+    }
+    for (const s of SIDES) {
+      kit.box(0.05, 0.86, 1.7, '#807c58', at(-3.22, s * 0.45, 0)).box(0.06, 0.12, 0.3, STEEL, at(-3.26, s * 0.1, 0)); for (const z of [-0.55, 0.55]) kit.box(0.06, 0.4, 0.09, dark, at(-3.26, s * 0.68, z));
+      pipe(kit, [[2.9, s * 0.72, -1.2], [2.5, s * 0.72, -1.5], [-2.7, s * 0.72, -1.5]], 0.07, STEEL, 7); for (const x of [2.1, 0, -2.3]) kit.box(0.14, 0.1, 0.55, dark, at(x, s * 0.72, -1.24));
+      for (const x of [1.25, 0, -1.3]) kit.rod(0.17, 0.17, 0.04, dark, at(x, s * R * 0.97, 0.3, 0, 0, Math.PI / 2), 14).rod(0.12, 0.12, 0.06, '#3c4a4b', at(x, s * R * 0.975, 0.3, 0, 0, Math.PI / 2), 14);
+    }
+  },
+};
+
+export const BODIES2 = { cask_transport: caskTransport, flying_boat: flyingBoat,  light_fighter: lightFighter, fast_fighter: fastFighter, heavy_fighter: heavyFighter, pulpit_scout: pulpitScout, cargo_glider: cargoGlider, tactical_bomber: tacticalBomber, strategic_bomber: strategicBomber };

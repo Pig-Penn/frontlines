@@ -193,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--used", action="store_true", help="with --at: dirty and worn")
     ap.add_argument("--men", action="store_true", help="of field works: with men at their places")
     ap.add_argument("--state", type=json.loads, default={}, metavar="JSON", help='of planes and boats: what has happened to it, such as {"holes": 1, "tips": "left"}')
-    ap.add_argument("--still", action="store_true", help="of planes: the propeller stands; of boats: out of the water")
+    ap.add_argument("--still", action="store_true", help="of planes: the propeller stands, a ramp is down; of boats: out of the water")
     ap.add_argument("--limit", type=float, default=180, help="give up on a sheet after this many seconds")
     argv, joined = list(sys.argv[1:] if argv is None else argv), []
     for word in argv:                # -1,0,2 after --at is a place, not an option
