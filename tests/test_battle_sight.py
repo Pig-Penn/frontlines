@@ -1,11 +1,16 @@
 """battle/sight.py: what can be seen from where, and what a side comes to know
 (battle contracts section 7.3)."""
 
+import copy
+from dataclasses import replace
+
 import pytest
 
 from frontlines.battle import sight, sim
+from frontlines.battle.arena import generate_arena
 from frontlines.battle.model import ABANDONED, Arena, Force
 from frontlines.battle.parts import load_catalog, make_spec
+from frontlines.model import rng_for
 
 CATALOG = load_catalog()
 SIGHT = CATALOG["sight"]
@@ -88,6 +93,28 @@ def test_a_wreck_hides_what_is_behind_it_but_not_itself():
     assert not sight.clear_line(world, a, b)
     assert sight.clear_line(world, a, b, ("b1",))
     assert sight.clear_line(world, [200.0, 500.0, 9.0], [500.0, 500.0, 9.0])
+
+
+def test_the_short_cut_over_the_ground_stays_out_of_files_and_copies():
+    """``Arena.tops`` only saves work: every line is judged as by the ground itself, and it is part of nothing."""
+    arena, rng = generate_arena(7), rng_for(7, 1, "test")
+    fresh = generate_arena(7)
+
+    def by_the_ground(a, b):
+        count = int(((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5 / sight.STEP) + 1
+        return all(arena.height(*(a[i] + (b[i] - a[i]) * (k / count) for i in (0, 1))) <= a[2] + (b[2] - a[2]) * (k / count)
+                   for k in range(1, count))
+    seen = []
+    for _ in range(400):
+        ends = [(rng.uniform(1, 1023), rng.uniform(1, 1023)) for _ in range(2)]
+        a, b = ([x, y, arena.height(x, y) + rng.uniform(1, 12)] for x, y in ends)
+        seen.append(sight.over_ground(arena, a, b))
+        assert seen[-1] == by_the_ground(a, b)
+    assert 40 < sum(seen) < 360 and "tops" in vars(arena)
+
+    assert arena == fresh and arena.to_dict() == fresh.to_dict() and "tops" not in arena.to_dict()
+    for other in (sim.copied(arena), copy.deepcopy(arena), copy.copy(arena), replace(arena, works=[])):
+        assert other == arena and "tops" not in vars(other)
 
 
 def test_known_keeps_the_last_sighting():
