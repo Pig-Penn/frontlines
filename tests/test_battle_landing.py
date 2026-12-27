@@ -1,6 +1,7 @@
 """Landing craft and landings (docs/battle-sea-contracts.md, 15.11)."""
 
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -227,6 +228,17 @@ def test_a_craft_does_not_turn_back_for_an_order_to_the_beach_it_is_going_to():
     crew.new_order(m, {**order, "to": [m.mind["landing"]["at"][0], order["to"][1]]}, world)
     ends(world, 0.2)
     assert m.mind["landing"]["in"]
+
+
+def test_marine_flees_to_a_beach_ahead_of_a_craft_that_goes():
+    """One beside or behind it would make it turn about, towards the craft beside it."""
+    world, _ = world_with(RIFLES)
+    crew.new_order(world.machines["a2"], {"action": "land", "to": [700.0, world.arena.hill["y"]], **USUAL}, world)
+    ends(world, 20)
+    m, view = world.machines["a2"], replace(sim.view_of(world, "a"), t=40.0)
+    view.known["b9"] = {"hull": "torpedo_boat", "pos": [m.pos[0] + 200.0, m.pos[1], 0.0], "status": FIGHTING, "t": 40.0, "seen": True}
+    order = next(o for o in commander("marine").command(view)["orders"] if o["units"] == ["a2"])
+    assert m.vel[0] > 6 and order["action"] == "land" and 30 < order["to"][0] - m.pos[0] < 60
 
 
 def test_a_craft_just_off_the_beach_does_not_turn_back_for_a_few_metres():
