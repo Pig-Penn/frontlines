@@ -320,7 +320,7 @@ def blast(world: World, impact: Impact, rng) -> list[dict]:
                     and (works.among(world, impact, man) or clear_line(world, at, foot.body_of(world, man), (impact.unit,))):
                 struck.append((i, bad < share + rule["down"]))
         if near < noise:
-            calm = works.steady(world, squad) if world.works and impact.into is None else 1.0
+            calm = works.steady(world, squad) if world.works and not works.with_them(world, impact, squad) else 1.0
             foot.strain(world, squad, rule["fright"] * (1 - near / noise) * calm
                         + world.catalog["small_arms"]["harm"]["loss"] * len(struck), way, shell.by)
             for i, down in struck:
