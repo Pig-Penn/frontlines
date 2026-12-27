@@ -683,7 +683,8 @@ Played 2026-12-26, all 48 battles from the frozen code of `ca11db1` and `47525e2
 ## 15. Boats: price and build
 
 The owner, 2026-12-26: boats should be worth buying. Measured with scripted commanders alone, on `--field coast`. *Net* is the worth of what a unit put out, less its price if it was lost;
-*per 100* is that for every 100 points of its price. Margins are those of 95%; every rule below was written down before the battles it judges.
+*per 100* is that for every 100 points of its price. Margins are those of 95%; every rule below was written down before the battles it judges, but the third of the changes to the build
+was put in the place of two that joined it to others, when half of the battles with the first two had shown nothing.
 
 **The yardstick: a tank in the same battles.** `ambusher`, `steady` and `combined`, with a boat in the place of a medium tank or with the tank, against all six, who bring their own boats. Seeds 6501 to 6512 and, on the code after the reviews (`9c5986e`),
 6701 to 6712: 360 battles a way. The two halves agree.
