@@ -1252,7 +1252,8 @@ def _on_the_way(view: View, squads: list[Squad], foes: dict) -> dict[str, tuple[
 
 
 def _been_there(view: View, squad: Squad, work: dict) -> bool:
-    """Whether a squad has done with an order to go to this very work, and did not take it up. The same order again changes nothing."""
+    """Whether a squad has done with an order to go to this very work, and did not take it up. The same
+    order again changes nothing: it looks again by itself, and goes in when it can."""
     to = squad.order.get("to")
     return "done" in squad.mind and to is not None and squad.order["action"] != "hold" \
         and (_far(to, [work["x"], work["y"]]) < 3 or works.holding(view.arena, *to, pad=0.5) is work)
@@ -1285,9 +1286,7 @@ def _free_works(view: View, squads: list[Squad], foes: dict) -> list[tuple[bool,
             tx, ty = x + (300 if view.side == "a" else -300), y
         if not works.serves(dug, work, [tx, ty, arena.height(tx, ty) + 1.5]):
             continue
-        ways = sorted((_far(list(s.at()), [x, y]), s.id) for s in looking if (top or _far(s.at(), mid) >= _far([x, y], mid))
-                      and (view.squad_specs[s.spec[2:]].weapon == "rifles"          # the others keep apart, and look no further than that
-                           or not any(o is not s and _far(_goal(o), [x, y]) < 25 for o in squads)))
+        ways = sorted((_far(list(s.at()), [x, y]), s.id) for s in looking if top or _far(s.at(), mid) >= _far([x, y], mid))
         ways = [way for way in ways if way[0] <= (WORKS_HILL_M if top else WORKS_M) and not _been_there(view, by[way[1]], work)]
         if ways:
             found.append((not top, ways[0][0], work, ways))
