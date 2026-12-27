@@ -18,7 +18,7 @@ Nothing is being built, and no branch waits to be merged. The war game is comple
 
 ## Next, in this order
 
-1. **Larger battles**: the first stage works between scripted commanders ([battle-large-plan.md](battle-large-plan.md)). Next there: the owner's impression of it, then AI commanders, then balance.
+1. **Larger battles**: the first stage works between scripted commanders ([battle-large-plan.md](battle-large-plan.md)). The owner keeps the field and its one hill (2026-12-27). Next there: AI commanders, section 5 of that plan, then balance.
 2. **Gaps of the scripted commanders**: nobody guards the beach against `marine`; nobody brings a scout plane; nobody brings an assault gun (tried with `hunter` and `combined`: a third of what a tank does, or less).
 3. **Machines that are drawn but not in the game** (the table below). Nobody has asked for them yet.
 
