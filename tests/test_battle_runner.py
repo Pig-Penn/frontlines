@@ -293,8 +293,8 @@ def test_a_real_battle(tmp_path):
     (Machines, ("hunter", "steady"), False, False, "land", "cdf20160ab5ed2dff52bd74b992d2e7845a240a2362b93b682b36eaff000a671"),
     (ScriptedCommander, ("combined", "steady"), False, False, "land", "1c5515ae89e0a743cf48d833d1f53ab0023f7b34e6c8c1fae6339b6b5d3c1c46"),    # squads of all kinds
     (ScriptedCommander, ("steady", "combined"), True, False, "land", "2c81156198294006c2fe174cadb4fc342735c427b83d45c8bac9c32d5e4eb213"),      # with field works
-    (ScriptedCommander, ("hunter", "ambusher"), True, True, "land", "a882c1b97e406183cae6284c3603dbea7c49948ed6847c9e119dfed08a0b6860"),     # with planes and a gun against them
-    (CoastCommander, ("raider", "ambusher"), True, False, "coast", "9b13e7fa2ce40e83f03b20ba896a39c887748218294ec064cf9579095eb05b88"),     # by the sea, with a torpedo boat and a gunboat
+    (ScriptedCommander, ("hunter", "ambusher"), True, True, "land", "19fa9b57e2102845c472910ad332f3cfef4e775a7c9135266c7a970728d24d38"),     # with planes and a gun against them
+    (CoastCommander, ("raider", "ambusher"), True, False, "coast", "f1dbd7a06d51d15e657c98b28240b615cb9224e513fcd1c0a2e543ac5c2a61a3"),     # by the sea, with a torpedo boat and a gunboat
 ])
 def test_the_same_on_every_machine(tmp_path, commander, styles, works, planes, field, fingerprint):
     """The fingerprint of a whole battle. CI plays it on Windows and Linux and on

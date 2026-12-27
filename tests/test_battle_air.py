@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from frontlines.battle import air, briefing, flak, orders, parts, pilots, runner, sight, sim
+from frontlines.battle import air, briefing, crew, flak, orders, parts, pilots, runner, sight, sim
 from frontlines.battle.arena import generate_arena
 from frontlines.battle.commanders import AIR, STYLES, ScriptedCommander
 from frontlines.battle.model import DESTROYED, FIGHTING, Force, Impact, Shell, munition
@@ -346,6 +346,17 @@ def test_the_gun_fights_on_the_ground_when_no_plane_comes():
     world = world_of([({**TANK, "armour": {"hull": {"front": 25, "side": 15, "rear": 10}, "turret": {"front": 25, "side": 15, "rear": 10}}}, 400, 500)], [(FLAK, 700, 500)])
     events = play(world, 10, a1={"action": "hold", "fire": "hold"})
     assert any(s["unit"] == "b1" for s in of(events, "shot")) and any(e["by"] == "b1" and e["result"] == "through" for e in of(events, "hit"))
+
+
+def test_a_shot_at_the_ground_counts_though_the_machine_gun_fires_at_a_plane():
+    """The quiet clock: small arms fire at planes on whole seconds, and the main gun may go off at the same moment."""
+    world = world_of([(TANK, 400, 500)], [(TANK, 700, 500)])
+    m = world.machines["a1"]
+    world.tick, m.fired_at = 600, 2.0
+    air.fired_up(m, world.t)
+    assert air.fired_down(m) == 2.0
+    crew._Crew(world, m, [], random.Random(1), []).fire("ap", [1.0, 0.0, 0.0], 0.0, "b1")
+    assert air.fired_down(m) == world.t == 10.0
 
 
 def test_the_truck_does_not_fire_through_its_cab():
