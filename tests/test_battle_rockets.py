@@ -361,7 +361,7 @@ def test_when_no_rocket_flies(why):
         if why == "runs":
             for man in squad.men:
                 man.pose, man.vx = "run", 2.0
-        if why in ("house", "own tank", "own tank beside"):
+        if why in ("house", "own tank", "own tank beside", "own men between"):
             for man in squad.men:
                 man.mind["looks"] = 1e9                             # nobody goes round the corner
         if why == "own men":
@@ -1248,3 +1248,28 @@ def test_a_squad_that_was_pinned_is_not_taken_for_stuck():
     assert events[-1]["state"] == "off" and world.t - begun > SQUADS["move"]["stuck_s"]
     run(world, 1)
     assert squad.mind["go"] is go and go["tries"] == 0              # not planned anew, let alone given up
+
+
+def test_a_gunner_goes_where_he_has_a_line_however_long_he_has_been_in_his_place(monkeypatch):
+    """The note of when he last got on, left from the way to his place, made him give up at the first step."""
+    sent = got = 0
+    for seed in range(5):
+        world = make_world([(ROCKETS, 500, 500, 0.0)], [(TANK, 560, 500, 3.14)], field(houses=[(520, 500)]), seed)
+        order(world, "a1", "hold", face=[900.0, 500.0])
+        run(world, 40)
+        know(world, "a", "b1")
+        squad = world.squads["a1"]
+        squad.mind["tank"] = {"at": "b1", "since": 0.0, "odds": 1.0, "on": False}
+        leader = foot._Leader(world, squad, random.Random(1), [])
+        leader.solid, leader.moving, leader.others = leader.look_round()
+        for man in squad.men:
+            man.mind.pop("line", None)
+        before = [(man, list(man.mind["to"])) for man in gunners(world, squad)]
+        leader.line_up()
+        there = [(man, list(man.mind["to"])) for man, to in before if man.mind["to"] != to]
+        with monkeypatch.context() as patch:
+            patch.setattr(foot._Leader, "line_up", lambda self: None)
+            run(world, 8)
+        sent += len(there)
+        got += sum(math.hypot(man.x - x, man.y - y) < 0.3 for man, (x, y) in there)
+    assert sent >= 5 and got == sent

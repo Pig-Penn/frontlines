@@ -47,7 +47,10 @@ by hand; nothing is imported by the game or the tests.
   games as first recorded, and differ from today's in `briefings` alone. To accept a change of
   wording the same way: record a file with the old code (`ROOT` a `git archive` of it), compare the
   working tree with it under `FRONTLINES_BASELINE_IGNORE=briefings` (the `views` key still covers the
-  static text and both dicts of every briefing), then record new files.
+  static text and both dicts of every briefing), then record new files. Recorded once more on 2026-12-26, when a
+  port's line began to say which coasts take fewer units (contracts 15.10, `room`): that is a key in the
+  situation dict too, so `views` moved with `briefings`, in the navy games that show it; no game (`run`)
+  changed.
 
 - `batch.py SCRATCH [--stage=a|b|e|d] [--rev=REV] [--only=NAME,...] [--list] [--prepare] [--report]
   [--procs=K]`, run from the project root, copies these scripts and the naval ones it needs

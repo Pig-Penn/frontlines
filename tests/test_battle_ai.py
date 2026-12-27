@@ -72,7 +72,7 @@ def battle():
     has them: ``[(world, last), ...]``."""
     made = {"a": Guns(alone=True), "b": Machines("steady")}
     forces = {s: check_force(CATALOG, ARENA, s, made[s].build(CATALOG, ARENA, s)) for s in SIDES}
-    world = sim.new_world(CATALOG, ARENA, forces, 3)
+    world = sim.new_world(CATALOG, ARENA, forces, 4)           # many meet, and the hill decides it
     seen, last = [(copy.deepcopy(world), None)], None
     while world.outcome is None:
         given = {s: orders.check_orders(world, s, made[s].command(sim.view_of(world, s, last))) for s in SIDES}

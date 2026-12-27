@@ -519,18 +519,6 @@ class _Staff:
             return self.sit(self.toothless)
         return [{"units": [m.id], "action": "retreat"} for m in self.toothless]
 
-    def search(self, tanks: list[Machine]) -> list[dict]:
-        """Nobody in sight: pairs go through the enemy's half, place by place."""
-        low, high = self.view.arena.zones["b" if self.view.side == "a" else "a"]
-        spots = [[self.hill["x"], self.hill["y"]]]
-        spots += [[p["x"], p["y"]] for p in self.view.arena.places if low - 60 <= p["x"] <= high + 60]
-        spots += [[(low + high) / 2, y] for y in (300.0, 512.0, 724.0)]
-        orders = []
-        for i, m in enumerate(tanks):
-            spot = spots[(_beat(self.view) // 2 + i // 2 * 3) % len(spots)]
-            orders.append({"units": [m.id], "action": "attack", "to": [round(v, 1) for v in spot]})
-        return orders
-
 
 def _strikers(staff: _Staff) -> list[dict]:
     """The tanks of ``ambusher``: under cover until the enemy has come, or holds the hill."""

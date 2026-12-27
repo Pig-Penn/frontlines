@@ -158,6 +158,7 @@ def test_the_guns_without_a_turret_are_drawn_from_their_drawings(tmp_path):
     run = runner.create_battle(tmp_path / "runs", "fight", 4, scripted, commanders, round_s=30, works=False)
     runner.play_battle(run, commanders)
     for check, args in (("battle_casemate_check.mjs", [tmp_path / "viewer", tmp_path / "specs.json", run]),
+                        ("battle_panel_check.mjs", [tmp_path / "viewer", "casemates", run]),
                         ("battle_replay_check.mjs", [tmp_path / "viewer" / "battle" / "replay.js", run])):
         done = subprocess.run([NODE, str(ROOT / "tests" / check), *map(str, args)],
                               capture_output=True, text=True, encoding="utf-8", timeout=240)
@@ -190,6 +191,7 @@ def test_planes_and_the_guns_against_them_are_drawn_from_the_files(tmp_path):
         runs.append(runner.create_battle(tmp_path / "runs", f"{a}-{b}", seed, given, commanders, planes=True))
         runner.play_battle(runs[-1], commanders)
     for check, args in (("battle_air_check.mjs", [tmp_path / "viewer", tmp_path / "specs.json", *runs]),
+                        ("battle_panel_check.mjs", [tmp_path / "viewer", "planes", runs[0]]),
                         ("battle_replay_check.mjs", [tmp_path / "viewer" / "battle" / "replay.js", runs[0]])):
         done = subprocess.run([NODE, str(ROOT / "tests" / check), *map(str, args)], capture_output=True, text=True, encoding="utf-8", timeout=240)
         assert done.returncode == 0, done.stderr[-3000:]
@@ -227,6 +229,7 @@ def test_boats_are_drawn_from_the_files(tmp_path):
         runs.append(runner.create_battle(tmp_path / "runs", f"{a}-{b}-{seed}", seed, given, commanders, field="coast"))
         runner.play_battle(runs[-1], commanders)
     for check, args in (("battle_boats_check.mjs", [tmp_path / "viewer", tmp_path / "specs.json", *runs]),
+                        ("battle_panel_check.mjs", [tmp_path / "viewer", "boats", runs[3]]),
                         ("battle_replay_check.mjs", [tmp_path / "viewer" / "battle" / "replay.js", runs[0]])):
         done = subprocess.run([NODE, str(ROOT / "tests" / check), *map(str, args)], capture_output=True, text=True, encoding="utf-8", timeout=240)
         assert done.returncode == 0, done.stderr[-3000:]

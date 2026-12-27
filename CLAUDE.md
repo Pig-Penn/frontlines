@@ -158,7 +158,7 @@ viewer/                browser viewer: plain ES modules, no build step, no packa
                        bombard.js (its assault gun), culverin.js (its tank destroyer), freighter.js (its heavy truck)
   vendor/              three.js 0.170.0, unmodified, with its licence
 tests/                 pytest suite; fixtures/sample_run is written by make_fixture.py;
-                       battle_*_check.mjs are run by test_battle_viewer.py, which skips them without Node
+                       battle_*_check.mjs are run by test_battle_viewer.py, which skips them without Node (viewer_dom.mjs is a page made of plain objects for them)
 tools/naval/           naval playtest tooling: arms, metrics, batch runs, baseline (see its README)
 tools/command/         phase 6 playtest tooling (batch, play, metrics, table, det, tokens) and
                        naval_baseline_c20.json, the fixed point for --no-command

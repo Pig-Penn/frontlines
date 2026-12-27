@@ -297,7 +297,7 @@ def open_line(world: World, a, b) -> bool:
             continue
         stands = left(world, part) > 0
         if part.kind == "bunker" and stands:
-            ends = part.holds(a[0], a[1]), part.holds(b[0], b[1])
+            ends = part.holds(a[0], a[1], -0.05), part.holds(b[0], b[1], -0.05)     # not what bursts on its wall
             if ends == (True, True):
                 continue
             if True in ends:
@@ -427,6 +427,9 @@ def _harm(world: World, part: Part, much: float, by: str | None, how: str = "she
     now = world.works[part.id][part.n] = max(0.0, held - much)
     if now <= 0:
         world.physics.pop("lines", None)                    # who sees whom is to be found out again
+        for squad in world.squads.values() if part.kind == "wall" else ():
+            if squad.mind.get("post", {}).get("work") == part.id:
+                squad.mind["post"]["men"] = 0               # as after losses: they close up behind what is left
         return [_tell(world, part, "broken", by, how)]
     if part.kind == "bunker" and now < whole / 2 <= held:
         return [_tell(world, part, "cracked", by, how)]
@@ -455,6 +458,12 @@ def among(world: World, impact: Impact, man: Man) -> bool:
     """Whether a shell has burst in the very trench or bunker he is in."""
     part = inside(world, man.x, man.y) if impact.into is not None else None
     return part is not None and impact.into == [part.id, part.n]
+
+
+def with_them(world: World, impact: Impact, squad: Squad) -> bool:
+    """Whether a shell has burst in a trench or bunker where men of this squad are."""
+    return impact.into is not None and any(
+        part is not None and part.id == impact.into[0] for part in (inside(world, man.x, man.y) for man in squad.up()))
 
 
 def enters(world: World, impact: Impact, rng) -> None:
@@ -585,16 +594,23 @@ def named(world: World, x: float, y: float) -> str | None:
     return None
 
 
+def wanted(world: World, squad: Squad) -> str | None:
+    """The work that its order names."""
+    order = squad.order
+    return named(world, *order["to"]) if "to" in order and order["action"] != "hold" else None
+
+
 def shelter(world: World, squad: Squad, x: float, y: float, far: float, threat) -> dict | None:
-    """The best free work within ``far`` metres that protects a squad against ``threat``."""
-    best = None
+    """The best free work within ``far`` metres that protects a squad against ``threat``. The one it is in or was
+    sent to is good enough when it does so by half: a trench that is fired along, the blind side of a bunker."""
+    best, own = None, (squad.mind.get("post", {}).get("work"), wanted(world, squad))
     for work in world.arena.works:
         if work["kind"] not in SHELTERS or work.get("pit"):
             continue
         away = length2(work["x"] - x, work["y"] - y)
         if away > far or (best is not None and away >= best[0] + 12):
             continue
-        if not serves(world, work, threat) or held_by(world, work["id"], squad):
+        if not serves(world, work, threat, work["id"] in own) or held_by(world, work["id"], squad):
             continue
         cost = away + {"bunker": 0.0, "trench": 4.0, "wall": 12.0}[work["kind"]]
         if best is None or cost < best[0]:
@@ -602,16 +618,17 @@ def shelter(world: World, squad: Squad, x: float, y: float, far: float, threat) 
     return None if best is None else best[1]
 
 
-def serves(world: World, work: dict, threat) -> bool:
-    """Whether a work, as it stands, protects men in it against ``threat`` and lets them fire that way."""
+def serves(world: World, work: dict, threat, half: bool = False) -> bool:
+    """Whether a work, as it stands, protects men in it against ``threat`` and lets them fire that way; or only
+    whether it protects them by ``half``."""
     found, safe = places(world, work, 3, threat), 0.0
-    if work["kind"] == "bunker" and found:
+    if work["kind"] == "bunker" and found and not half:
         part = lie(world).works[work["id"]][0]
         if _faces(world.catalog["works"]["bunker"], *part.local(threat[0], threat[1])) != "slit":
             return False                                    # safe there, and of no use
     for px, py in found:
         safe += cover(world, px, py, threat) / len(found)
-    return safe >= 0.75
+    return safe >= (0.5 if half else 0.75)
 
 
 def as_known(catalog: dict, arena, broken: dict[str, set]) -> World:

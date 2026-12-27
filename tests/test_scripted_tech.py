@@ -111,10 +111,11 @@ def test_research_is_held_back_from_the_builds(strategy):
 
 
 def test_it_never_builds_a_type_whose_requirement_is_unmet():
-    for strategy in STRATEGIES:
-        for levels in ({}, {"armor": 1}, {"artillery": 2}, {"infantry": 1, "armor": 3}):
+    for levels in ({}, {"armor": 1}, {"artillery": 2}, {"infantry": 1, "armor": 3}):
+        made = scene(levels=levels, points=400)
+        for strategy in STRATEGIES:
             for seed in range(1, 6):
-                briefing = scene(levels=levels, points=400)
+                briefing = copy.deepcopy(made)
                 types = briefing.static["unit_types"]
                 for t in built_types(orders_of(strategy, briefing, seed)):
                     for field, level in (types[t].get("requires") or {}).items():

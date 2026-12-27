@@ -1,6 +1,7 @@
 """battle/commanders.py: five ways to fight, from a view alone."""
 
 import copy
+import functools
 import json
 import math
 
@@ -18,9 +19,19 @@ from frontlines.battle.sight import clear_line
 CATALOG = load_catalog()
 
 
+@functools.lru_cache(maxsize=None)
+def _made(seed, dug):
+    return digging.dig(field(seed), CATALOG) if dug else generate_arena(seed)    # dig writes into what it is given
+
+
+def field(seed, dug=False):
+    """The battlefield of this seed, ``dug``: with works. Made once, and each caller has a copy to spoil."""
+    return copy.deepcopy(_made(seed, dug))
+
+
 def start(seed, a, b, alone=""):
     """``alone``: the sides whose machines come without their squads. ``guns``: ``ambusher`` with fixed guns."""
-    arena, names = generate_arena(seed), {"a": a, "b": b}
+    arena, names = field(seed), {"a": a, "b": b}
     return sim.new_world(CATALOG, arena, {
         side: check_force(CATALOG, arena, side, (
             Guns(side in alone) if names[side] == "guns" else (Machines if side in alone else ScriptedCommander)(names[side])).build(CATALOG, arena, side))
@@ -44,7 +55,7 @@ def test_names():
 @pytest.mark.parametrize("style", STYLES)
 def test_builds_are_accepted_whole(style):
     for seed in range(1, 9):
-        arena = generate_arena(seed)
+        arena = field(seed)
         for side in SIDES:
             build = ScriptedCommander(style).build(CATALOG, arena, side)
             assert build == ScriptedCommander(style).build(CATALOG, arena, side)
@@ -65,7 +76,7 @@ BROUGHT = {"hunter": ["rifles", "rifles"], "ambusher": ["rifles", "rifles", "rif
 
 @pytest.mark.parametrize("style", STYLES)
 def test_without_squads_on_offer_they_bring_their_machines_alone(style):
-    arena, bare = generate_arena(4), without_squads(CATALOG)
+    arena, bare = field(4), without_squads(CATALOG)
     whole, alone = (ScriptedCommander(style).build(catalog, arena, "a") for catalog in (CATALOG, bare))
     force = check_force(bare, arena, "a", alone)
     assert not force.rejections and not force.squads
@@ -183,7 +194,7 @@ def test_battles_get_somewhere():
 
 def test_combined_brings_three_tanks_and_two_squads_of_each_kind_well_ahead():
     for seed in range(1, 25):
-        arena = generate_arena(seed)
+        arena = field(seed)
         for side in SIDES:
             force = check_force(CATALOG, arena, side, ScriptedCommander("combined").build(CATALOG, arena, side))
             assert not force.rejections and len(force.machines) == 3 and len(force.squads) == 4
@@ -321,7 +332,7 @@ def test_the_rockets_go_only_for_what_stands_near_by_until_the_tanks_are_lost():
 
 def test_without_rockets_the_plan_is_the_one_for_rifles():
     """The tanks wait further back, chase whoever comes behind the hill, and the squads never give up."""
-    world, hill = start(2, "combined", "steady"), generate_arena(2).hill
+    world, hill = start(2, "combined", "steady"), field(2).hill
     world.round, world.tick = 1, 1800
     assert command(world, "a", "combined")["a2"]["to"] == [round(hill["x"] - 90, 1), hill["y"]]
     know(world, "a", "b1", [hill["x"] - 60, hill["y"] + 260])
@@ -354,7 +365,9 @@ def test_combined_plays_whole_battles_from_the_view_alone(foe, seed):
             if unit.side == "b" and unit.id not in blind.known["a"]:
                 unit.pos[0] -= 50.0
         assert ScriptedCommander("combined").command(sim.view_of(blind, "a")) == said
-        sim.play_round(world, {side: command(world, side, names[side]) for side in SIDES})
+        got, bad = orders.check_orders(world, "a", said)
+        assert said["plan"] and len(said["plan"]) <= orders.PLAN_MAX and not bad
+        sim.play_round(world, {"a": got, "b": command(world, "b", foe)})
     assert world.round > 2
 
 
@@ -513,7 +526,7 @@ def test_the_men_look_after_the_destroyers_and_the_tanks_after_the_hill():
 
 def dug_start(seed, a, b, alone=""):
     """A battle on a field with works."""
-    arena, names = digging.dig(generate_arena(seed), CATALOG), {"a": a, "b": b}
+    arena, names = field(seed, dug=True), {"a": a, "b": b}
     assert arena.works
     return sim.new_world(CATALOG, arena, {
         side: check_force(CATALOG, arena, side, ScriptedCommander(names[side]).build(CATALOG, arena, side)) for side in SIDES}, seed)
@@ -537,7 +550,7 @@ def stand_at(squad, x, y):
 @pytest.mark.parametrize("seed", range(1, 7))
 @pytest.mark.parametrize("style", STYLES)
 def test_builds_on_a_field_with_works_are_accepted_whole(style, seed):
-    arena = digging.dig(generate_arena(seed), CATALOG)
+    arena = field(seed, dug=True)
     for side in SIDES:
         build = ScriptedCommander(style).build(CATALOG, arena, side)
         assert not check_force(CATALOG, arena, side, copy.deepcopy(build)).rejections
@@ -551,10 +564,10 @@ def test_two_of_them_fight_as_if_there_were_no_works(style):
             world.round, world.tick = beat, beat * 1800
             view = sim.view_of(world, "a")
             blind = sim.view_of(world, "a")
-            blind.arena = generate_arena(seed)
+            blind.arena = field(seed)
             assert ScriptedCommander(style).command(view) == ScriptedCommander(style).command(blind)
             assert view.arena.works                             # what it was given stays as it was
-        assert ScriptedCommander(style).build(CATALOG, world.arena, "a") == ScriptedCommander(style).build(CATALOG, generate_arena(seed), "a")
+        assert ScriptedCommander(style).build(CATALOG, world.arena, "a") == ScriptedCommander(style).build(CATALOG, field(seed), "a")
 
 
 def test_a_squad_takes_no_bunker_that_looks_away_from_the_enemy():
@@ -571,9 +584,9 @@ def test_no_two_squads_are_sent_into_one_work():
     met = 0
     for seed in range(1, 13):
         for style in STYLES[1:4]:
-            for side in SIDES:
-                world = dug_start(seed, style, style)
-                spots = {tuple(spot(w)) for w in world.arena.works}
+            world = dug_start(seed, style, style)
+            spots = {tuple(spot(w)) for w in world.arena.works}
+            for side in SIDES:                              # asking for orders leaves the battle as it was
                 world.hill["side"] = "b" if side == "a" else "a"
                 for beat in (0, 4, 12):
                     world.round, world.tick = beat, beat * 1800

@@ -1,6 +1,7 @@
 """Landing craft and landings (docs/battle-sea-contracts.md, 15.11)."""
 
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -202,6 +203,68 @@ def test_nobody_is_left_in_a_boat_that_goes_down():
     world.boats["a2"].water = 9.5
     told = ends(world, 1.1)
     assert world.boats["a2"].sunk is not None and world.boats["a2"].cargo is None and [e for e in told if e.get("what") == "ashore"]
+
+
+@pytest.mark.parametrize("seed", (3, 5))
+def test_two_craft_sent_to_one_beach_land_beside_each_other(seed):
+    world, _ = world_with(RIFLES, {**RIFLES, "name": "Second"}, seed=seed, craft=2)
+    order = {"action": "land", "to": [300.0, world.arena.hill["y"]], **USUAL}
+    told = run(world, 3, {"a": {"a2": order, "a3": dict(order)}, "b": {}})
+    ashore = [e for e in told if e.get("what") == "ashore"]
+    assert not [e for e in told if e["type"] == "ram"] and len(ashore) == 2 and abs(ashore[0]["t"] - ashore[1]["t"]) < 15
+    assert 10 < abs(ashore[0]["pos"][0] - ashore[1]["pos"][0]) < 40
+
+
+def test_a_craft_does_not_turn_back_for_an_order_to_the_beach_it_is_going_to():
+    world, _ = world_with(RIFLES, {**RIFLES, "name": "Second"}, craft=2)
+    order = {"action": "land", "to": [300.0, world.arena.hill["y"]], **USUAL}
+    for uid in ("a2", "a3"):
+        crew.new_order(world.machines[uid], dict(order), world)
+    m = world.machines["a3"]
+    while not m.mind.get("landing", {}).get("in"):
+        ends(world, 0.1)
+    ends(world, 4)
+    assert abs(m.mind["landing"]["at"][0] - 300.0) > 10                    # the other one lands there
+    crew.new_order(m, {**order, "to": [m.mind["landing"]["at"][0], order["to"][1]]}, world)
+    ends(world, 0.2)
+    assert m.mind["landing"]["in"]
+
+
+def test_marine_flees_to_a_beach_ahead_of_a_craft_that_goes():
+    """One beside or behind it would make it turn about, towards the craft beside it."""
+    world, _ = world_with(RIFLES)
+    crew.new_order(world.machines["a2"], {"action": "land", "to": [700.0, world.arena.hill["y"]], **USUAL}, world)
+    ends(world, 20)
+    m, view = world.machines["a2"], replace(sim.view_of(world, "a"), t=40.0)
+    view.known["b9"] = {"hull": "torpedo_boat", "pos": [m.pos[0] + 200.0, m.pos[1], 0.0], "status": FIGHTING, "t": 40.0, "seen": True}
+    order = next(o for o in commander("marine").command(view)["orders"] if o["units"] == ["a2"])
+    assert m.vel[0] > 6 and order["action"] == "land" and 30 < order["to"][0] - m.pos[0] < 60
+
+
+def test_a_craft_just_off_the_beach_does_not_turn_back_for_a_few_metres():
+    world, _ = world_with(RIFLES)
+    m, order = world.machines["a2"], {"action": "land", "to": [300.0, world.arena.hill["y"]], **USUAL}
+    crew.new_order(m, dict(order), world)
+    while not m.mind.get("landing", {}).get("in"):
+        ends(world, 0.1)
+    ends(world, 2)
+    for x, goes_on in ((330.0, True), (450.0, False)):
+        crew.new_order(m, {**order, "to": [x, order["to"][1]]}, world)
+        ends(world, 0.2)
+        assert m.mind["landing"]["in"] == goes_on
+
+
+def test_a_landing_broken_off_begins_anew():
+    world, _ = world_with(RIFLES)
+    m, order = world.machines["a2"], {"action": "land", "to": [300.0, world.arena.hill["y"]], **USUAL}
+    crew.new_order(m, dict(order), world)
+    while not m.mind.get("landing", {}).get("in"):
+        ends(world, 0.1)
+    crew.new_order(m, {"action": "retreat", **USUAL}, world)
+    ends(world, 35)
+    crew.new_order(m, dict(order), world)
+    ends(world, 0.5)
+    assert not m.mind["landing"]["in"] and "astern" not in m.mind and m.drive > 0
 
 
 def test_men_on_the_islet_stay_there():

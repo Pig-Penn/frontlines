@@ -247,7 +247,9 @@ other building has the key) and ``rules`` gains ``landing_attack_mult`` and
                   those zones, the zones those can reach this turn (any coast
                   there but the enemy capital can be landed on) and the enemy
                   regions among them, {region: the zone the first transport
-                  that can would sail to, where an escort belongs}
+                  that can would sail to, where an escort belongs}; ``room``,
+                  only when not empty, holds {region: places} for the targets
+                  that not all of those transports can reach
 
 A ``recon_report`` entry for a sea zone has no regions or units, but ``ships``
 (the enemy ships there). ``build_queue`` entries may name a ship type. Naval
@@ -1662,8 +1664,10 @@ def _naval_situation(view: dict, game_map: GameMap, catalog: Catalog,
         beside = game_map.zones_of(rid)
         transports = [ship for ship in view["ships"] if ship["zone"] in beside
                       and is_transport(catalog, ship["type"])]
+        places = sum(catalog.ships[ship["type"]].carries for ship in transports)
         targets = {}
         island_places = {}
+        room = {}
         for target in sorted(view["owners"], key=_region_key):
             if view["owners"][target] != enemy_id or target == enemy_capital:
                 continue
@@ -1673,19 +1677,22 @@ def _naval_situation(view: dict, game_map: GameMap, catalog: Catalog,
                 targets[target] = _landing_zone(game_map, able[0]["zone"],
                                                 game_map.zones_of(target),
                                                 speed(able[0]["type"]))
+                fit = sum(catalog.ships[ship["type"]].carries for ship in able)
+                if fit < places:                 # some transports cannot reach it
+                    room[target] = fit
                 if game_map.is_island(target):
                     # Stage B: how many can land on it (only those transports reach it).
-                    island_places[target] = sum(catalog.ships[ship["type"]].carries
-                                                for ship in able)
+                    island_places[target] = fit
         ports.append({
             "region": rid, "zones": beside,
             "units": [u["id"] for u in view["units"]
                       if u["nation"] == nation_id and u["region"] == rid],
-            "places": sum(catalog.ships[ship["type"]].carries for ship in transports),
+            "places": places,
             "reach": sorted({zid for ship in transports for zid in game_map.sea_zones
                              if _in_reach(game_map, ship, zid, speed(ship["type"]))},
                             key=_region_key),
             "targets": targets,
+            **({"room": room} if room else {}),
             **({"islands": island_places} if game_map.islands() else {}),
             **({"blockaded": rid in shut} if earning else {})})
     naval = {
@@ -3480,10 +3487,15 @@ def _sea_situation_lines(static: dict, sit: dict) -> list[str]:
     for port in sit["ports"]:
         shut = "; BLOCKADED: no income, no supply" if port.get("blockaded") else ""
         line = f"Port {port['region']} (beside {' '.join(port['zones'])}{shut}): "
-        by_zone: dict[str, list[str]] = {}
+        # A coast that takes fewer units than the line speaks of says how many.
+        spoken = min(port["places"], len(port["units"]) or port["places"])
+        by_zone: dict[tuple[str, int], list[str]] = {}
         for rid, zid in port["targets"].items():
-            by_zone.setdefault(zid, []).append(rid)
-        coast = ", ".join(f"{' '.join(by_zone[zid])} (escort {zid})" for zid in sorted(by_zone))
+            fit = (port.get("room") or {}).get(rid, spoken)
+            by_zone.setdefault((zid, fit if fit < spoken else 0), []).append(rid)
+        coast = ", ".join(
+            f"{' '.join(by_zone[zid, most])} ({f'at most {most}, ' if most else ''}escort {zid})"
+            for zid, most in sorted(by_zone))
         if not port["places"]:
             line += f"none can land until a transport is in {' or '.join(port['zones'])}"
             if naval_b and carrier is not None and not any(

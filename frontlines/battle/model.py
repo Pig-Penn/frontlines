@@ -8,6 +8,7 @@ of it, so a battle can go on from any round's file.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field, fields
+from functools import cached_property
 
 from .maths import unit
 
@@ -18,10 +19,6 @@ CREW = ("driver", "commander", "gunner", "loader")
 OUTSIDE = ("track_l", "track_r", "barrel")          # and the wheels of a car: Spec.wheels
 
 FIGHTING, ABANDONED, DESTROYED = "fighting", "abandoned", "destroyed"
-
-
-def other(side: str) -> str:
-    return "b" if side == "a" else "a"
 
 
 @dataclass(frozen=True)
@@ -355,6 +352,17 @@ class Arena:
     places: list[dict]
     works: list[dict] = field(default_factory=list)       # field works (section 13): where each part lies
     sea: dict | None = None      # on a coast (section 15): {"level", "side"}; there is water where the ground is lower
+
+    @cached_property
+    def tops(self) -> list[list[float]]:
+        """By row and column of the grid's cells a height that the ground there is below: just over the
+        highest corner. For the lines that pass well above it."""
+        return [[max(low[i], low[i + 1], high[i], high[i + 1]) + 1e-6 for i in range(self.n - 1)]
+                for low, high in zip(self.heights, self.heights[1:])]
+
+    def __getstate__(self) -> dict:
+        """What a copy takes over: the fields, not ``tops``, which it finds out from its own heights."""
+        return {f.name: getattr(self, f.name) for f in fields(self)}
 
     def height(self, x: float, y: float) -> float:
         top = self.n - 1

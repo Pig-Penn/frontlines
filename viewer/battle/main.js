@@ -15,7 +15,7 @@ import { Works3D } from './works.js';
 import { Effects } from './effects.js';
 import { Camera } from './camera.js';
 import { Ribbon } from './shapes.js';
-import { SidePanel, UnitPanel, hitWord, put, renderOutcome, squadKind, story } from './panels.js';
+import { SidePanel, UnitPanel, hitWord, put, renderOutcome, squadKind, story, watchFrom } from './panels.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -440,7 +440,7 @@ class Battle {
     if (key !== this.newsKey) {
       this.newsKey = key;
       clear($('story')).append(...news.map((n) => h('li', null, h('button', { type: 'button', style: { '--nc': n.side ? this.colors[n.side] : '#8a7a5a' }, title: 'Watch this',
-        onclick: () => { this.seek(n.t - 2); if (n.unit) this.visit(n.unit); } }, h('time', null, clock(n.t)), n.text))));
+        onclick: () => { this.seek(watchFrom(replay, n, this.view)); if (n.unit) this.visit(n.unit); } }, h('time', null, clock(n.t)), n.text))));
     }
     const hill = replay.hillAt(t), over = replay.outcome && t >= replay.outcome.t - 0.05;
     const need = (store.parts.end && store.parts.end.hill_s) || HILL_S;

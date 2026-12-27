@@ -569,7 +569,10 @@ class _Leader:
             return
         uid = self.quarry()
         if uid is not None:
-            self.hunt(uid)
+            if self.dug_in() and self.shaken(0.5):          # it would be back at once
+                self.keep_watch()
+            else:
+                self.hunt(uid)
             return
         if mind.pop("hunt", None) is not None:              # that one is dealt with
             if "go" in mind and mind.pop("go") and "to" not in order:
@@ -578,7 +581,7 @@ class _Leader:
                 mind["done"] = True
         if "go" in mind:
             return
-        if "done" in mind:
+        if "done" in mind and not self.may_go_in():
             self.keep_watch()
             return
         goal = self.goal()
@@ -588,14 +591,28 @@ class _Leader:
         else:
             self.march(goal, order["action"])
 
+    def may_go_in(self) -> bool:
+        """Whether a squad that stands outside the work it was sent to can take it up by now: whoever had it is
+        gone, or it is of use against where the enemy is. It looks again as seldom as it turns to a threat."""
+        wid, note = works.wanted(self.world, self.squad) if self.world.works else None, self.mind.get("post")
+        if wid is None or note is None or "stuck" in self.mind or note.get("work") == wid \
+                or self.t - note["t"] < self.rule["post"]["every_s"] or works.held_by(self.world, wid, self.squad):
+            return False
+        work = next(work for work in self.arena.works if work["id"] == wid)
+        return works.serves(self.world, work, self.threat(), True)
+
     def goal(self) -> tuple[float, float] | None:
         """Where the order sends the squad; None to stay."""
         order = self.squad.order
         action = order["action"]
-        if self.world.works and "to" in order and action != "hold" and works.named(self.world, *order["to"]) is not None:
-            return self.apart(*works.way_in(self.world, works.named(self.world, *order["to"]), *order["to"]))
+        wid = works.wanted(self.world, self.squad) if self.world.works else None
+        if wid is not None:                                 # it goes there, whoever of its side is near, if nobody has it
+            spot = works.way_in(self.world, wid, *order["to"])
+            return self.apart(*spot) if works.held_by(self.world, wid, self.squad) else spot
         if action == "cover":
-            return self.hideaway(*order.get("to", self.mid), self.eyes()[:3])
+            spot, note = self.hideaway(*order.get("to", self.mid), self.eyes()[:3]), self.mind.get("post")
+            here = self.dug_in() and spot == works.way_in(self.world, note["work"], note["x"], note["y"])
+            return None if here else spot
         if "to" in order and action != "hold":
             x, y = order["to"]
             wood = self.wood_at(x, y)
@@ -1199,17 +1216,9 @@ class _Leader:
     def falls_back(self) -> bool:
         """A squad under fire with nobody to shoot at does not lie there and take it. One with a
         rocket ready for a target sends that off first."""
-        squad, mind, rule = self.squad, self.mind, self.rule["away"]
-        if self.shoots and rockets.ready(squad):
+        squad, mind = self.squad, self.mind
+        if self.shoots and rockets.ready(squad) or not self.shaken(1.5 if self.dug_in() else 0.5):
             return False
-        if squad.hit_from is None or self.t - squad.hit_at > rule["hit_s"] or "aim" in mind or "away" in mind \
-                or squad.order["action"] in ("retreat", "cover", "scout") or squad.hit_at <= mind.get("fled", NEVER) \
-                or self.t - mind.get("fled", NEVER) < rule["again_s"] \
-                or squad.stress < self.rule["nerves"]["free"] * (1.5 if self.dug_in() else 0.5):
-            return False
-        for _, far, uid in self.foes():
-            if far < 300 and soft(self.world, uid) and sees(self.world, squad, uid):
-                return False
         if self.gun is not None and stalk.goes_on(self):
             return False
         if self.dug_in():                                   # nowhere better than here, as long as it helps
@@ -1227,6 +1236,16 @@ class _Leader:
         self.march(self.hideaway(*self.mid, [self.towards(squad.hit_from)]), "away")
         mind.update(away=self.t, fled=self.t, rest=rest)
         return True
+
+    def shaken(self, much: float) -> bool:
+        """Whether it is under fire that it can do nothing about, by ``much`` of what keeps men down, and has not
+        fallen back from it already."""
+        squad, mind, rule = self.squad, self.mind, self.rule["away"]
+        if squad.hit_from is None or self.t - squad.hit_at > rule["hit_s"] or "aim" in mind or "away" in mind \
+                or squad.order["action"] in ("retreat", "cover", "scout") or squad.hit_at <= mind.get("fled", NEVER) \
+                or self.t - mind.get("fled", NEVER) < rule["again_s"] or squad.stress < self.rule["nerves"]["free"] * much:
+            return False
+        return not any(far < 300 and soft(self.world, uid) and sees(self.world, squad, uid) for _, far, uid in self.foes())
 
     # -- scouting
 
@@ -1383,6 +1402,7 @@ class _Leader:
             speed = rule["crawl"] if pinned else self.speed(man.x, man.y) * man.mind["pace"]
             self.run(man, spot[0], spot[1], speed * (rule["hurt"] if man.state == "hurt" else 1.0), pinned)
             return
+        man.mind.pop("mark", None)                          # he is there: where he goes next he sets out anew
         if self.world.works and works.hidden(self.world, man):
             self.rest(man, "kneel" if pinned else "stand")
             return

@@ -150,11 +150,12 @@ def _open(world: World, a, b) -> bool:
 def over_ground(arena: Arena, a, b, sag: float = 0.0) -> bool:
     """Whether the line clears the ground, looked at once every grid cell. With
     ``sag`` it is an arc that rises this far above the straight line's middle. Every
-    fourth place first, then those between: what is in the way is mostly wider than that."""
+    fourth place first, then those between: what is in the way is mostly wider than that. The ground
+    itself is worked out only where the line is not above the whole cell (``Arena.tops``)."""
     x, y, z = a
     dx, dy, dz = b[0] - x, b[1] - y, b[2] - z
     count = int(sqrt(dx * dx + dy * dy) / STEP) + 1
-    heights, cell, top = arena.heights, arena.cell, arena.n - 1
+    heights, tops, cell, top = arena.heights, arena.tops, arena.cell, arena.n - 1
     for first in (2, 4, 1, 3):
         for k in range(first, count, 4):
             t = k / count
@@ -162,12 +163,14 @@ def over_ground(arena: Arena, a, b, sag: float = 0.0) -> bool:
             if u < 0 or v < 0 or u >= top or v >= top:
                 continue
             i, j = int(u), int(v)
-            u -= i
-            v -= j
-            low, high = heights[j], heights[j + 1]
             line = z + dz * t
             if sag:
                 line += 4 * sag * t * (1 - t)
+            if line > tops[j][i]:
+                continue
+            u -= i
+            v -= j
+            low, high = heights[j], heights[j + 1]
             if (low[i] * (1 - u) + low[i + 1] * u) * (1 - v) + (high[i] * (1 - u) + high[i + 1] * u) * v > line:
                 return False
     return True
