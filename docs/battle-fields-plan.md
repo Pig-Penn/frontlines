@@ -656,3 +656,26 @@ Played 2026-12-26, all 96 battles from the frozen code of `ca11db1` and `0c9fcc3
 3. points are not lower than in *old* by more than the margin. With 24 pairs that is about 350 points, so this finds only great harm; the 48 pairs above say more.
 
 If it passes, form and texts go into `main`. If (1) fails for want of money, the example gunboat is made cheaper; if (2) or (3) fails, `main` stays as it is.
+
+### 12.4 Results of the second round: passed
+
+Played 2026-12-26, all 48 battles from the frozen code of `ca11db1` and `47525e2`.
+
+| | old | new |
+|---|---|---|
+| **battles won** of 24 | 8 | 9 |
+| **points against old, a battle** | | **+38 ± 334** |
+| `nemotron-3.5-bolt:e4b`, `gemma4:e4b` | | +212, −137 |
+| **(1)** gunboats, of them with two guns | 10, 2 | 14, **14** |
+| **(1)** battles that want a boat, and field one | 10, 10 | 14, 14 |
+| **(2)** orders refused, answers missed | 0 of 1053, 0 of 239 | 0 of 1100, 0 of 253 |
+| boats lost | 7 of 10 | 11 of 14 |
+| put out by boats for their price, points | 889 for 1974 | 3089 for 3402 |
+| net of a boat | −53 ± 121 | +30 ± 243 |
+
+**Verdict by the rule: passed.** Form and texts go into `main`.
+
+- **Boats are still lost as often as before**, and nothing AI commanders can be told changes that. What changed is what they do before it: over both rounds and both arms, 29 gunboats with two guns put out 68% of their price, 24 with one gun 22%.
+  This was looked at afterwards and the boats differ in more than their guns, but it is what the battles without a model said too (three quarters, a half).
+- Three of the 14 put out 664 to 875 points each, eight nothing at all. A gunboat is a gamble, not a sure buy.
+- Whether a gunboat is as good as a tank for the same points is another question: section 15, if it is there, else [handover.md](handover.md).
