@@ -509,11 +509,11 @@ def _with_boats(catalog: dict) -> list[str]:
 
 
 def _mixing_boats(catalog: dict) -> list[str]:
-    """What each boat is worth, as measured (docs/battle-fields-plan.md, section 12.2)."""
+    """What each boat is worth, as measured (docs/battle-fields-plan.md, sections 12.2 and 15)."""
     if not {"armoured_gunboat", "torpedo_boat"} <= set(_boats(catalog)):
         return []
-    return ["In test battles by the sea a gunboat like the one above and a torpedo_boat each put out enemies worth three quarters of their own cost, and a side with such a gunboat "
-            "did as well as one without a boat. Of ten gunboats 7 were lost, of ten torpedo boats 9, "
+    return ["In test battles by the sea a torpedo_boat put out enemies worth three quarters of its own cost, a gunboat like the one above two fifths, a medium tank half, and a side with "
+            "either boat won about as often as one with a medium tank in its place. Of ten gunboats 7 were lost, of ten torpedo boats 9, "
             "most of them soon after the first shell went through, and those that were called back in time fared no better: a boat is there to fire, not to be saved."]
 
 

@@ -676,9 +676,10 @@ Played 2026-12-26, all 48 battles from the frozen code of `ca11db1` and `47525e2
 **Verdict by the rule: passed.** Form and texts go into `main`.
 
 - **Boats are still lost as often as before**, and nothing AI commanders can be told changes that. What changed is what they do before it: over both rounds and both arms, 29 gunboats with two guns put out 68% of their price, 24 with one gun 22%.
-  This was looked at afterwards and the boats differ in more than their guns, but it is what the battles without a model said too (three quarters, a half).
+  This was looked at afterwards and the boats differ in more than their guns, but the battles without a model say the same, over 690 for each boat: 43% and 31%, and 75% for the torpedo boat.
+- **A wrong number, put right on 2026-12-27:** the texts of both rounds told models that a gunboat with two guns puts out three quarters of its price. It is a little over two fifths; I had added its price to the net as if every boat were lost. The texts say so now, and what a medium tank does beside it. No comparison was played for this one sentence.
 - Three of the 14 put out 664 to 875 points each, eight nothing at all. A gunboat is a gamble, not a sure buy.
-- Whether a gunboat is as good as a tank for the same points is another question: section 15, if it is there, else [handover.md](handover.md).
+- Whether a gunboat is as good as a tank for the same points: section 15. By battles won it is.
 
 ## 15. Boats: price and build
 
