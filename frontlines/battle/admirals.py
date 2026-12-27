@@ -103,8 +103,9 @@ class Marine(ScriptedCommander):
                     orders.append(_boat(view, m))
                 continue
             near = min((length2(at[0] - m.pos[0], at[1] - m.pos[1]) for at in foes), default=9999.0)
-            if near < 300 and view.t > 0:                   # ashore, before that one comes
-                orders.append({"units": [m.id], "action": "land", "to": [m.pos[0], hill[1]]})
+            if near < 300 and view.t > 0:                   # ashore, before that one comes, and without turning about
+                ahead = min(max(m.pos[0] + 5.0 * m.vel[0], 0.0), view.arena.size)
+                orders.append({"units": [m.id], "action": "land", "to": [ahead, hill[1]]})
             elif view.t >= WAITS_S and not foes or view.t >= 2 * WAITS_S:
                 orders.append({"units": [m.id], "action": "land", "to": _landing(view, sorted(carries).index(m.id))})
         for squad in landed:

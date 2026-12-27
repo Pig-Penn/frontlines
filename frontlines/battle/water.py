@@ -61,9 +61,9 @@ def floats(arena: Arena, x: float, y: float, r: float, need: float) -> bool:
         (0, 0), (r, 0), (-r, 0), (0, r), (0, -r), (s, s), (s, -s), (-s, s), (-s, -s)))
 
 
-def afloat(arena: Arena, x: float, y: float, r: float, need: float) -> tuple[float, float]:
+def afloat(arena: Arena, x: float, y: float, r: float, need: float, by: list | None = None) -> tuple[float, float]:
     """The place itself if a boat floats there, else the nearest such water straight out; and where there is none, as
-    behind the islet, the nearest of all."""
+    behind the islet, the nearest of all. Of water that is about as near, that on the side of a boat which is ``by``."""
     x, y = min(max(x, RIM), arena.size - RIM), min(max(y, RIM), arena.size - RIM)
     way, own = _out(arena), y
     while not floats(arena, x, y, r, need):
@@ -72,14 +72,19 @@ def afloat(arena: Arena, x: float, y: float, r: float, need: float) -> tuple[flo
         y += 4 * way
     else:
         return x, y
-    best, count = None, int((arena.size - 2 * RIM) / 8)
+    best, found, count = None, [], int((arena.size - 2 * RIM) / 8)
     for j in range(count + 1):
         for i in range(count + 1):
             px, py = RIM + 8.0 * i, RIM + 8.0 * j
             far = length2(px - x, py - own)
-            if (best is None or far < best[0]) and floats(arena, px, py, r, need):
-                best = far, px, py
-    return (x, own) if best is None else best[1:]
+            if (best is None or far < best[0] + (8.0 if by is not None else 0.0)) and floats(arena, px, py, r, need):
+                found.append((far, px, py))
+                best = found[-1] if best is None or far < best[0] else best
+    if best is None:
+        return x, own
+    if by is not None:
+        best = min((spot for spot in found if spot[0] < best[0] + 8.0), key=lambda spot: length2(spot[1] - by[0], spot[2] - by[1]))
+    return best[1:]
 
 
 def lee(arena: Arena, side: str) -> list[float]:

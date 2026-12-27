@@ -15,6 +15,7 @@ from frontlines.battle.commanders import STYLES
 from frontlines.battle.digging import dig
 from frontlines.battle.maths import axes, length2, to_body, sub
 from frontlines.battle.model import DESTROYED, FIGHTING, Force, Impact, Shell
+from frontlines.battle.sight import clear_line
 from frontlines.model import rng_for
 from frontlines.cli import build_parser
 from frontlines.storage import read_json
@@ -179,6 +180,40 @@ def test_it_goes_round_the_islet():
     assert world.machines["a1"].pos[0] > 760 and not any(seen)
 
 
+@pytest.mark.parametrize("design", (GUNBOAT, RAIDER))
+def test_two_boats_sent_to_one_place_do_not_ram_each_other(design):
+    world = world_of([(design, 200, 80), (design, 150, 120)])
+    order = {"action": "move", "to": [500.0, 80.0]}
+    told = play(world, 80, a1=order, a2=dict(order))
+    assert not of(told, "ram") and len(of(told, "arrived")) == 2
+    assert all(length2(m.pos[0] - 500, m.pos[1] - 80) < 45 for m in world.machines.values())
+
+
+def test_two_gunboats_that_attack_one_place_both_see_it():
+    world, to = world_of([(GUNBOAT, 200, 60), (GUNBOAT, 150, 110)], arena=generate_coast(5)), [700.0, 350.0]
+    order = {"action": "attack", "to": to}
+    play(world, 80, a1=order, a2=dict(order))
+    berths = [world.machines[uid].mind["berth"]["at"] for uid in ("a1", "a2")]
+    assert length2(berths[0][0] - berths[1][0], berths[0][1] - berths[1][1]) > 30
+    for uid in ("a1", "a2"):
+        x, y = world.machines[uid].pos[:2]
+        assert clear_line(world, [x, y, world.arena.sea["level"] + 2.0], [*to, water.surface(world.arena, *to) + 1.5])
+
+
+def test_two_boats_that_go_home_do_not_ram_each_other_there():
+    world = world_of([(RAIDER, 700, 145), (RAIDER, 700, 125)])
+    told = play(world, 90, a1={"action": "retreat"}, a2={"action": "retreat"})
+    assert not [e for e in of(told, "ram") if e["t"] > 30] and len(of(told, "arrived")) == 2      # (they turn side by side)
+
+
+def test_a_boat_stops_beside_a_wreck_that_lies_where_it_should_go():
+    world = world_of([(GUNBOAT, 200, 80), (GUNBOAT, 500, 80, math.pi / 2)])
+    for gun in (world.machines["a2"], world.boats["a2"].aft):
+        gun.crew = {seat: "lost" for seat in gun.crew}
+    told = play(world, 80, a1={"action": "move", "to": [500, 80]})
+    assert not of(told, "ram") and len(of(told, "arrived")) == 1
+
+
 def test_it_stops_at_the_beach_and_gets_off_again():
     world = world_of([(GUNBOAT, 300, 145, math.pi / 2)])
     m, boat = world.machines["a1"], world.boats["a1"]
@@ -290,6 +325,18 @@ def test_a_boat_sent_to_the_islet_or_behind_it_lies_in_water(seed):
             assert water.floats(arena, x, y, 11.5, 1.7) and length2(x - islet["x"], y - islet["y"]) < 160
 
 
+@pytest.mark.parametrize("seed", (1, 3))
+def test_the_islet_means_the_water_on_the_side_a_boat_comes_from(seed):
+    arena = generate_coast(seed)
+    islet = next(p for p in arena.places if p["kind"] == "islet")
+    y = 60 if arena.sea["side"] == "south" else arena.size - 60
+    order = {"action": "move", "to": [islet["x"], islet["y"]], "fire": "hold"}
+    world = world_of([(GUNBOAT, 200, y)], [(GUNBOAT, 824, y)], arena=arena)
+    play(world, 10, a1=order, b1=order)
+    (ax, ay), (bx, by) = (world.machines[uid].order["to"] for uid in ("a1", "b1"))
+    assert 30 < islet["x"] - ax < 60 and 30 < bx - islet["x"] < 60 and abs(ay - by) < 25
+
+
 def test_both_guns_return_fire_and_neither_begins():
     for shot_at in (False, True):
         world = world_of([(GUNBOAT, 400, 80)], [(MONITOR, 520, 80)])
@@ -374,6 +421,17 @@ def test_a_skipper_turns_away_from_a_torpedo():
     torpedo(world, 250, 82)
     told = play(world, 20, a1=QUIET, b1=QUIET)
     assert not of(told, "sea", "struck")
+
+
+def test_he_goes_back_to_his_place_afterwards():
+    world, order = world_of([(RAIDER, 330, 80)]), {"action": "move", "to": [400.0, 80.0]}
+    play(world, 20, a1=order)
+    m, away = world.machines["a1"], []
+    torpedo(world, m.pos[0] - 100, 90, run=SEA["torpedo"]["range"] - 200)
+    for _ in range(4):
+        play(world, 10, a1=dict(order))                     # the same order again changes nothing
+        away.append(length2(m.pos[0] - 400, m.pos[1] - 80))
+    assert max(away) > 30 and away[-1] < 25
 
 
 def test_he_does_not_fire_through_a_friend():
