@@ -89,6 +89,7 @@ The session that did the work lands it, unless its brief says the coordinator do
 - **Sessions still there**: "AI commanders and guns without a turret" (idle; knows 2 and 3), "Scripted commanders with guns without a turret" (idle; knows 4 and 6),
   and "Redraw first faction light tank, scout car, armoured car" (idle, done; knows the drawing tools).
 - **Archived, all their work in `main`**: Field works: rules; Drawings: field works, planes and boats; Tank destroyer and assault gun on screen; Battle mode: drawing vehicles (2); Guns without a turret: rules and numbers. Their branches and worktrees stay.
-- **Runs, raw numbers, scripts and pictures** are outside the repository, in the notes the sessions shared:
-  `C:\Users\pigpe\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\local_46ee8ef1-1dfa-46a4-bca8-346050363ab5\`,
-  with a folder for each. `works-commanders/README.md` and `spg-ai/HANDOVER-ai-commanders.md` are hand-over notes of their own, with scripts, seeds and traps. The folders: `works`, `works-commanders`, `planes`, `boats` (`watch` holds battles worth seeing), `fields-drawings`, `spg-ai` (AI commanders), `spg-commanders`, `casemates`.
+- **Runs, raw numbers, scripts and pictures** are outside the repository, in the notes the sessions shared, copied on 2026-12-27 to a folder that belongs to no chat:
+  `C:\Users\pigpe\frontlines-notes\` (12.4 GB),
+  with a folder for each. `works-commanders/README.md` and `spg-ai/HANDOVER-ai-commanders.md` are hand-over notes of their own, with scripts, seeds and traps. The folders: `works`, `works-commanders`, `planes`, `boats` (`watch` holds battles worth seeing), `fields-drawings`, `spg-ai` (AI commanders), `spg-commanders`, `casemates`, `viewer-mismatches`.
+  The seven `play_*_all.sh` and `play_back_two.sh` scripts in `spg-ai/scripts` still name the old folder, under `side-session-notes`: change that path before running one.
