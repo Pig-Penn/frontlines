@@ -223,8 +223,9 @@ def _fitted(catalog: dict, faces: dict) -> dict:
 
 
 def _boat_forms(catalog: dict, faces: dict, fitted: bool) -> list[dict]:
-    """The forms of boats: one with nothing to choose, or one with a gun, armour and perhaps a second gun; with ``fitted``
-    one for each first turret, with the guns that fit it. None without boats."""
+    """The forms of boats: one with nothing to choose, or one with two guns and armour, for a gunboat with one is not
+    worth its price (the engine takes it all the same); with ``fitted`` one for each first turret, with the guns that
+    fit it. None without boats."""
     forms, name = [], {"type": "string", "minLength": 1, "maxLength": 24}
 
     def choice(ids: list[str]) -> dict:
@@ -245,8 +246,9 @@ def _boat_forms(catalog: dict, faces: dict, fitted: bool) -> list[dict]:
         armour = _object({"hull": plates, "turret": _object(faces, list(faces))}, ["hull", "turret"])
         astern = [_object({"turret": choice(tids), "gun": choice(guns)}, ["turret", "gun"]) for tids, guns in pairs(second)]
         for tids, guns in pairs(first):
-            forms.append(_object({"name": name, "hull": choice([hid]), "turret": choice(tids), "gun": choice(guns), "armour": armour,
-                                  "aft": {"anyOf": astern} if len(astern) > 1 else astern[0]}, ["name", "hull", "turret", "gun", "armour"]))
+            forms.append(_object({"name": name, "hull": choice([hid]), "turret": choice(tids), "gun": choice(guns),
+                                  "aft": {"anyOf": astern} if len(astern) > 1 else astern[0], "armour": armour},
+                                 ["name", "hull", "turret", "gun", "aft", "armour"]))
     return forms
 
 

@@ -470,8 +470,8 @@ def _boats_offered(catalog: dict) -> list[str]:
     for hid, hull in kinds.items():
         first, second = boat_turrets(catalog, hull, bool(_planes(catalog)))
         if first:
-            lines.append(f"- {hid} (cost {hull['cost']}, with the turrets, guns and armour on top): \"turret\" is {', '.join(first)}, with a \"gun\" that fits it. A second gun astern "
-                         f"is \"aft\": {{\"turret\", \"gun\"}}, the turret one of {', '.join(second)}; leave \"aft\" out for none. No hull plate over "
+            lines.append(f"- {hid} (cost {hull['cost']}, with the turrets, guns and armour on top): \"turret\" is {', '.join(first)}, with a \"gun\" that fits it; \"aft\" is its second "
+                         f"gun, astern: {{\"turret\", \"gun\"}}, the turret one of {', '.join(second)}. No hull plate over "
                          f"{thickest(catalog, hull)} mm: most guns go through. Its armour costs {hull['boat']['cost_per_tonne']:g} points a tonne and does not slow it. At most {hull['max_mass'] / 1000:g} t in all. {_kmh(hull['top_speed'])} km/h. It fires from the water at the hill, the shore and other "
                          f"boats, from {rule['near']:g} to {rule['far']:g} m.")
         else:
@@ -509,11 +509,12 @@ def _with_boats(catalog: dict) -> list[str]:
 
 
 def _mixing_boats(catalog: dict) -> list[str]:
-    """What boats are good for, as measured (docs/battle-fields-plan.md, section 8)."""
+    """What each boat is worth, as measured (docs/battle-fields-plan.md, section 12.2)."""
     if not {"armoured_gunboat", "torpedo_boat"} <= set(_boats(catalog)):
         return []
-    return ["In test battles by the sea a side with 1 gunboat like the one above in the place of a medium tank did as well as without it, and one with 1 torpedo boat in the "
-            "place of a light tank or a car won 2 battles in 10 more. Of ten gunboats 6 or 7 were lost, of ten torpedo boats 6 to 9, nearly all to tanks and to other boats."]
+    return ["In test battles by the sea a gunboat like the one above and a torpedo_boat each put out enemies worth three quarters of their own cost, and a side with such a gunboat "
+            "did as well as one without a boat. Of ten gunboats 7 were lost, of ten torpedo boats 9, "
+            "most of them soon after the first shell went through, and those that were called back in time fared no better: a boat is there to fire, not to be saved."]
 
 
 def _example_tank(catalog: dict) -> Spec | None:
@@ -1252,7 +1253,8 @@ def _on_the_way(view: View, squads: list[Squad], foes: dict) -> dict[str, tuple[
 
 
 def _been_there(view: View, squad: Squad, work: dict) -> bool:
-    """Whether a squad has done with an order to go to this very work, and did not take it up. The same order again changes nothing."""
+    """Whether a squad has done with an order to go to this very work, and did not take it up. The same
+    order again changes nothing: it looks again by itself, and goes in when it can."""
     to = squad.order.get("to")
     return "done" in squad.mind and to is not None and squad.order["action"] != "hold" \
         and (_far(to, [work["x"], work["y"]]) < 3 or works.holding(view.arena, *to, pad=0.5) is work)
@@ -1285,9 +1287,7 @@ def _free_works(view: View, squads: list[Squad], foes: dict) -> list[tuple[bool,
             tx, ty = x + (300 if view.side == "a" else -300), y
         if not works.serves(dug, work, [tx, ty, arena.height(tx, ty) + 1.5]):
             continue
-        ways = sorted((_far(list(s.at()), [x, y]), s.id) for s in looking if (top or _far(s.at(), mid) >= _far([x, y], mid))
-                      and (view.squad_specs[s.spec[2:]].weapon == "rifles"          # the others keep apart, and look no further than that
-                           or not any(o is not s and _far(_goal(o), [x, y]) < 25 for o in squads)))
+        ways = sorted((_far(list(s.at()), [x, y]), s.id) for s in looking if top or _far(s.at(), mid) >= _far([x, y], mid))
         ways = [way for way in ways if way[0] <= (WORKS_HILL_M if top else WORKS_M) and not _been_there(view, by[way[1]], work)]
         if ways:
             found.append((not top, ways[0][0], work, ways))
