@@ -52,31 +52,28 @@ units of another company, and that the reserve's tank destroyers often could not
 Known: companies 1 and 4 often want the same spot on the hill and end up side by side; most losses fall in the second and third minute, when all companies meet at about the same time; and a side can hold the hill
 when `stranded` ends the battle as a draw, as in battles of the usual size.
 
-## 5. AI commanders: where to begin
+## 5. AI commanders
 
-Nothing of this is built. It is a proposal: whoever builds it writes the contract first (section 16.5) and may change it.
+Built on 2026-12-27; the rules are section 16.5 of the [contract](battle-large-contracts.md).
 
-**One model leads the side and orders companies; scripted commanders carry that out.** One call a round, as in a usual battle, and a few
-short orders instead of up to 32. The other way, a call for each company, costs up to four times the calls.
+**One model leads the side and orders companies; scripted commanders carry that out.** One call a round, as in a usual battle. At the build the model
+picks one of the five scripted commanders for each company, with a first task and a ground. Every round it may give companies another task: *attack* or *hold*
+a named ground, or *wait*. It designs no vehicles, which is a loss, since designing is part of the fun: look at it again when larger battles are balanced.
 
-- **The build**: for each company the model picks one of the five scripted commanders, who then builds that company's force as now, and
-  gives it its first task. The model designs no vehicles in this version. That is a loss, since designing is part of the fun: look at it again once this works.
-- **The orders**: for each company it wants to change, a task and a place. To begin with: *attack*, *hold* and *wait*, at the hill, the
-  north ground, the south ground or a named place of the battlefield. A company without a new order keeps its task.
-- **The briefing**: a few lines for each company (its commander, its task, what still fights, where it is, whom it is fighting), the enemies known, the
-  hill's clock, and what happened last round. No list of 32 units.
-- **The viewer**: the task beside the company's heading, hidden as the heading is through the enemy's eyes.
+**The first four battles against scripted sides** (`gemma4:e4b` twice, `gemma4:12b` twice): three lost, one won. A review then found why orders were not carried out:
 
-What to watch for in the code:
+- Men left without tanks were sent home by their commander, off the very hill they had been told to take. Now nobody who can fight is sent home, or far from the ground, against a task.
+- *Hold* sent squads up to 540 m away to look for guns, and *attack* let the last men run after a truck across the field.
+- The briefing counted burnt-out wrecks as new losses, listed enemies at places they were not near, and did not say that tanks form up for a minute and a half before they go.
 
-- **A task must be saved with the run.** `Battalion` holds nothing between rounds, and `play_battle` starts every round from the files, so a
-  task kept only in the commander would be lost when a battle is taken up again.
-- `Battalion.command` decides itself when a company turns in on the hill or stops waiting (`_turns_in`, `WAITS`). A company with a task from a model must not
-  be overruled by that without the model being told.
-- `raw` in the round's file is the model's answer as it came, but `check_orders` needs orders for units. The step between is new, and both belong in the file.
-- No answer: the companies go on with their tasks, and their commanders still order their units. In a usual battle no answer leaves the units' standing orders.
-- `_check_large` in `runner.py` refuses AI commanders today, in two places.
-- Two scripted sides must play larger battles exactly as now, and usual battles stay byte-identical (`fixed.py`).
+**Eight battles after that**, three companies a side, new seeds, against mixed scripted sides (2026-12-27):
 
-In this order: contract; build it with a stand-in leader in the tests; two or three battles of `gemma4:e4b` against a scripted side, and one to show
-the owner; a fresh review; land. Only then measure, if the answer would change something: a model's tasks against the scripted ones for the same commanders and seeds.
+| Model | Won | An answer takes | Refused orders, missed answers |
+|---|---|---|---|
+| `gemma4:12b` | 3 of 4 | 11 s | none |
+| `gemma4:e4b` | 4 of 4 | 3 s | none |
+
+That shows that it works, not how good a model is: eight battles are few, the seeds and sides are not those of the first four, and nobody compared the tasks of a model with
+what the same companies do by themselves. That comparison is worth making only if larger battles are to be tuned by it.
+
+What the models still do: they repeat tasks that a company already has, which costs nothing, and `gemma4:e4b` changes its mind often, in the worst of its battles 11 times in 11 rounds.

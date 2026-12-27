@@ -123,6 +123,8 @@ and anti-aircraft guns. `--field coast` puts the sea along one side, with gunboa
 
 `--companies 2`, `3` or `4` makes a larger battle: each side has that many companies, each as strong as a whole side otherwise and led by
 a scripted commander of its own, as in `--companies 3 --a scripted:hunter+steady+raider --b scripted:combined`.
+An AI commander, as in `--companies 3 --a ollama:gemma4:e4b --b scripted:combined+steady+raider`, leads its whole side: it picks who commands each company
+and tells the companies what to attack, hold or wait for.
 
 ## Documents
 

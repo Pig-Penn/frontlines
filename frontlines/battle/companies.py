@@ -11,16 +11,20 @@ the place of the hill:
 A company beside the hill turns in on it when nobody is left there to fight, when the enemy's clock on the
 hill has run for a while, or when it is late, and then stays with the hill. Like the commanders it holds nothing: its orders follow from the
 ``View`` alone.
+
+An AI commander says itself what each company is to do (16.5): ``staffed`` makes the force of its build, ``told`` its tasks of its orders.
+With these in ``View.tasks`` ``Battalion`` gives each commander what his task says instead.
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
 
+from .briefing import flies_on, is_flak
 from .commanders import FRESH_S, STYLES, ScriptedCommander, _beat, _low_side
 from .maths import length2
-from .model import FIGHTING, Arena, Machine, Squad, View
-from .parts import PLAN_MAX
+from .model import FIGHTING, Arena, Force, Machine, Squad, View
+from .parts import PLAN_MAX, check_force, few
 
 BESIDE = 260.0              # metres from the hill to the ground beside it that a company goes for
 SEARCH = 60                 # and how far around that place the best ground is looked for
@@ -32,6 +36,12 @@ LOOKS = 4                   # half minutes after which a company with nobody to 
 TURNS = 10                  # and after which all do
 URGENT = 20.0               # seconds on the enemy's clock at which both come at once, whoever they fight
 SECTOR = 330.0              # metres around its objective in which the enemy is a company's business
+
+TASKS = ("attack", "hold", "wait")
+REACH = {"attack": (SECTOR, CLOSE), "hold": (150.0, 100.0)}     # how near to its ground, or to one of its own on the way there, an enemy is
+#                             its business; and how far from the ground its commander may send somebody
+SPOTS = ((-20, 0), (-20, 30), (-20, -30), (10, 15), (10, -15), (-45, 15), (-45, -15), (35, 0))      # where on it those go whom he would send off
+DEFAULTS = ("steady", "combined", "raider", "hunter")           # who leads the companies of which a build says nothing usable
 
 
 class Battalion:
@@ -65,24 +75,26 @@ class Battalion:
     def command(self, view: View) -> dict:
         orders: list[dict] = []
         plans, given = [], set()            # ``given``: works to which an earlier company sends somebody
-        goals = objectives(view.arena)
         for i, leader in enumerate(self.leaders):
             own = _company(view, i + 1)
             if not any(u.status == FIGHTING for u in (*own.machines, *own.squads, *own.planes)):
                 continue
-            name, goal = goals[i]
-            if i == 3 and _beat(view) < WAITS and not _near(own, _fresh(own), CLOSE):
+            name, goal, reach = _told(own, view.tasks[i]) if view.tasks else _own_way(own, i)
+            if goal is None:
                 plans.append(f"{name}: wait.")
+                stay = [u.id for u in (*own.machines, *own.squads) if u.status == FIGHTING]
+                if view.tasks and stay:                 # it may have been on its way; the reserve has not moved yet
+                    orders.append({"units": stay, "action": "hold"})
                 continue
-            if i in (1, 2) and _turns_in(own, goal):
-                name, goal = goals[0]
             others = [u for u in (*view.machines, *view.squads) if u.status == FIGHTING and view.companies.get(u.id, 1) != i + 1]
             held = {s.mind.get("post", {}).get("work") for s in others if isinstance(s, Squad)}
             works = [work for work in view.arena.works if work["id"] not in given and work["id"] not in held]
             own = replace(own, arena=replace(view.arena, hill=goal, works=works))
-            if _beat(view) < TURNS:
+            if reach is not None:
+                far, near = reach
+                on_way = _on_the_way if view.tasks else _near
                 own = replace(own, known={uid: e for uid, e in own.known.items() if length2(
-                    e["pos"][0] - goal["x"], e["pos"][1] - goal["y"]) < SECTOR or _near(own, [e], CLOSE)})
+                    e["pos"][0] - goal["x"], e["pos"][1] - goal["y"]) < far or on_way(own, [e], near)})
             if goal is not view.arena.hill:
                 own = replace(own, hill=_held(own, goal))
             said = leader.command(own, [_at(u) for u in others])
@@ -93,9 +105,169 @@ class Battalion:
                     elif isinstance(order.get(key), list):  # beside the ground beside the hill the field ends
                         order[key] = _inside(view.arena, order[key])
                 given.update(work["id"] for work in works if order.get("to") == [work["x"], work["y"]])
-            orders += said["orders"]
+            orders += _kept(own, goal, reach[0], leader.name, said["orders"]) if view.tasks else said["orders"]
             plans.append(f"{name}: {said['plan']}")
         return {"orders": orders, "plan": " ".join(plans)[:PLAN_MAX]}
+
+
+def _own_way(own: View, i: int) -> tuple[str, dict | None, tuple | None]:
+    """What a company does with nobody above it: the name of its objective, the objective, None while it waits, and within
+    how many metres of that, or of one of its own, an enemy is its business, None if all are."""
+    goals = objectives(own.arena)
+    name, goal = goals[i]
+    if i == 3 and _beat(own) < WAITS and not _near(own, _fresh(own), CLOSE):
+        return name, None, None
+    if i in (1, 2) and _turns_in(own, goal):
+        name, goal = goals[0]
+    return name, goal, (SECTOR, CLOSE) if _beat(own) < TURNS else None
+
+
+def _told(own: View, task: dict) -> tuple[str, dict | None, tuple | None]:
+    """The same of a company with a task."""
+    if task["task"] == "wait":
+        return "Wait", None, None
+    return task["place"], grounds(own.arena)[task["place"]], REACH[task["task"]]
+
+
+def _on_the_way(own: View, foes: list[dict], reach: float) -> bool:
+    """As ``_near``, but only for a unit to which the enemy is not further from the company's ground than it is itself: a
+    company fights its way there, and does not run after somebody who leaves."""
+    hill = own.arena.hill
+    def far(at) -> float:
+        return length2(at[0] - hill["x"], at[1] - hill["y"])
+    units = [_at(u) for u in (*own.machines, *own.squads) if u.status == FIGHTING]
+    return any(length2(e["pos"][0] - at[0], e["pos"][1] - at[1]) < reach and far(e["pos"]) <= far(at) for e in foes for at in units)
+
+
+def _kept(own: View, goal: dict, reach: float, style: str, orders: list[dict]) -> list[dict]:
+    """The orders of a company's commander, but whoever he would send home though he can fight, or further than ``reach`` from
+    the ground, goes under cover on it: the task was given by somebody above him. Left alone are machines that cannot shoot,
+    planes, anti-aircraft guns, and the destroyers of ``ambusher`` with their guards, who do their work from far off."""
+    ahead, squads = 1 if own.side == "a" else -1, [s.id for s in own.squads]
+    ids, out = [m.id for m in own.machines] + squads, []
+    far_off = {m.id for m in own.machines if is_flak(own.catalog, own.specs[m.spec[2:]].hull_id)
+               or own.specs[m.spec[2:]].hull_id == "tank_destroyer"} | (set(squads) if style == "ambusher" else set())
+    for order in orders:
+        to, stay = order.get("to"), []
+        away = isinstance(to, list) and length2(to[0] - goal["x"], to[1] - goal["y"]) > reach
+        for uid in order["units"]:
+            if order["action"] == "retreat" and uid in squads or away and uid in ids and uid not in far_off and order["action"] != "retreat":
+                dx, dy = SPOTS[ids.index(uid) % len(SPOTS)]
+                out.append({"units": [uid], "action": "cover", "to": _inside(own.arena, [round(goal["x"] + dx * ahead, 1), round(goal["y"] + dy * ahead, 1)])})
+            else:
+                stay.append(uid)
+        if stay:
+            out.append({**order, "units": stay})
+    return out
+
+
+# -- the tasks of an AI commander (16.5) -------------------------------------------------
+
+def fit(view: View, number: int) -> list:
+    """The units of a company that can still do something: a damaged plane that is home for good cannot."""
+    own = _company(view, number)
+    return [u for u in (*own.machines, *own.squads) if u.status == FIGHTING] + [p for p in own.planes if flies_on(p)]
+
+
+
+def grounds(arena: Arena) -> dict[str, dict]:
+    """By name the places a company can be sent to, as ``Arena.hill`` has it: the hill, the ground beside it, and the others."""
+    out = {_hill_name(arena): arena.hill, **{f"{name} ground": goal for name, goal in objectives(arena)[1:3]}}
+    for place in arena.places:
+        out.setdefault(place["name"], {**arena.hill, "x": place["x"], "y": place["y"]})
+    return out
+
+
+def _task(arena: Arena, entry: dict, path: str, reject) -> dict | None:
+    """``{"task", "place"}`` as an answer has it, or None if that is no use."""
+    task, at = entry.get("task"), entry.get("at")
+    task = task.strip().lower() if isinstance(task, str) else None
+    if task not in TASKS:
+        reject(f"{path}.task", f"must be one of: {', '.join(TASKS)}")
+        return None
+    if task == "wait":
+        return {"task": task}
+    names = {name.lower(): name for name in grounds(arena)}
+    wanted = at.strip().lower() if isinstance(at, str) else None
+    place = _hill_name(arena) if wanted in ("hill", "the hill") else names.get(wanted)
+    if place is None:
+        reject(f"{path}.at", f"{task} needs \"at\", one of: {', '.join(names.values())}")
+        return None
+    return {"task": task, "place": place}
+
+
+def _each(raw: object, key: str, companies: int, reject) -> dict[int, tuple[str, dict]]:
+    """The entries of an answer by the company they name, the last one of each, with where they stand."""
+    entries = raw.get(key) if isinstance(raw, dict) else None
+    if not isinstance(entries, list):
+        reject(key, f"must be a list with an entry for each company{'' if key == 'companies' else ' that gets another task'}")
+        return {}
+    out = {}
+    if len(entries) > 2 * companies:
+        reject(key, f"only the first {2 * companies} entries were read")
+    for n, entry in enumerate(entries[:2 * companies]):
+        path = f"{key}[{n}]"
+        number = entry.get("company") if isinstance(entry, dict) else None
+        if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= companies:
+            reject(path, f"needs \"company\", a number from 1 to {companies}")
+            continue
+        out[number] = path, entry
+    return out
+
+
+def staffed(catalog: dict, arena: Arena, side: str, raw: object) -> Force:
+    """The force of an AI commander's build: who leads each company, what he brings, and his first task. Never raises for
+    anything in ``raw``: a company of which it says nothing usable gets what ``DEFAULTS`` and ``objectives`` say."""
+    rejections: list[dict] = []
+
+    def reject(path: str, why: str) -> None:
+        rejections.append({"path": path, "reason": why})
+    count, tasks = catalog["companies"], []
+    entries = _each(raw, "companies", count, reject)
+    places = [_hill_name(arena), *(f"{name} ground" for name, _ in objectives(arena)[1:3])]
+    for i in range(count):
+        path, entry = entries.get(i + 1, (None, {}))
+        style, task = entry.get("commander"), {"task": "attack", "place": places[i]} if i < 3 else {"task": "wait"}
+        style = style.strip().lower() if isinstance(style, str) else None
+        if path is None:
+            if isinstance(raw, dict) and isinstance(raw.get("companies"), list):       # else that has been said
+                reject("companies", f"company {i + 1} is missing")
+        else:
+            task = _task(arena, entry, path, reject) or task
+            if style not in STYLES:
+                reject(f"{path}.commander", f"must be one of: {', '.join(STYLES)}")
+        tasks.append({"commander": style if style in STYLES else DEFAULTS[i], **task, "since": 0.0})
+    force = check_force(catalog, arena, side, Battalion("+".join(task["commander"] for task in tasks), count).build(catalog, arena, side))
+    plan = raw.get("plan") if isinstance(raw, dict) else None
+    units = [unit["company"] for unit in (*force.machines, *force.squads, *force.planes)]
+    force.raw, force.tasks = raw, [{**task, "left": units.count(i)} for i, task in enumerate(tasks, 1)]
+    force.plan = plan.strip()[:PLAN_MAX] if isinstance(plan, str) else ""
+    force.rejections = few(rejections + force.rejections)
+    return force
+
+
+def told(view: View, raw: object) -> tuple[list[dict], list[dict]]:
+    """The tasks of a side after its AI commander's orders, and what was refused of them. No answer, None, changes nothing."""
+    left = [len(fit(view, number)) for number in range(1, len(view.tasks) + 1)]
+    tasks, rejections = [{**task, "left": count} for task, count in zip(view.tasks, left)], []
+
+    def reject(path: str, why: str) -> None:
+        rejections.append({"path": path, "reason": why})
+    if raw is None:
+        return tasks, rejections
+    for number, (path, entry) in _each(raw, "orders", len(tasks), reject).items():
+        if not left[number - 1]:
+            reject(path, f"company {number} has nobody left who fights")
+            continue
+        task, old = _task(view.arena, entry, path, reject), tasks[number - 1]
+        if task is not None and (task["task"], task.get("place")) != (old["task"], old.get("place")):
+            tasks[number - 1] = {"commander": old["commander"], **task, "since": view.t, "left": old["left"]}
+    return tasks, few(rejections)
+
+
+def carried_out(view: View, tasks: list[dict]) -> dict:
+    """The orders for the units with which their commanders carry out these tasks."""
+    return Battalion("+".join(task["commander"] for task in tasks), len(tasks)).command(replace(view, tasks=tasks))
 
 
 def objectives(arena: Arena) -> list[tuple[str, dict]]:
@@ -104,6 +276,10 @@ def objectives(arena: Arena) -> list[tuple[str, dict]]:
     hill, low = arena.hill, _low_side(arena)
     beside = [("North" if way > 0 else "South", {**hill, **_ground(arena, way)}) for way in (low, -low)]
     return [("Hill", hill), *beside, ("Reserve", hill)]
+
+
+def _hill_name(arena: Arena) -> str:
+    return next(place["name"] for place in arena.places if place["kind"] == "hill")
 
 
 def _ground(arena: Arena, way: int) -> dict:

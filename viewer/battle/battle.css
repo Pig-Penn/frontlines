@@ -38,6 +38,7 @@ body.battle { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; di
 .su { display: grid; grid-template-columns: 26px 1fr auto; gap: 0 6px; width: 100%; text-align: left; padding: 3px 5px; background: none; border: 0; border-top: 1px solid rgba(90, 75, 54, 0.25); color: var(--ink); font: 13px var(--serif); cursor: pointer; }
 .sd-company { display: grid; grid-template-columns: auto 1fr auto; gap: 0 6px; align-items: baseline; margin-top: 9px; padding: 3px 5px 2px; border-top: 2px solid var(--nc); font: 13px var(--serif); color: var(--ink-2); }
 .sd-company[hidden] { display: none; }
+.sd-task { grid-column: 1 / -1; color: var(--ink); }
 .sd-company b { color: var(--ink); } .sd-company b, .sd-company .su-state { white-space: nowrap; }
 .su:hover { background: var(--paper-2); }
 .su.on { background: var(--paper-2); box-shadow: inset 3px 0 0 var(--nc); }

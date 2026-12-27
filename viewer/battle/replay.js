@@ -98,7 +98,7 @@ export class Replay {
     for (const side of ['a', 'b']) {
       const force = table(table(forces)[side]);
       const nation = nations.find((n) => n && n.id === side) || {};
-      this.sides[side] = { id: side, nation, name: nation.name || side.toUpperCase(), plan: typeof force.plan === 'string' ? force.plan : '', units: [], rejections: list(force.rejections), model: force.model && typeof force.model === 'object' ? force.model : null, squads: [], planes: [] };
+      this.sides[side] = { id: side, nation, name: nation.name || side.toUpperCase(), plan: typeof force.plan === 'string' ? force.plan : '', units: [], rejections: list(force.rejections), model: force.model && typeof force.model === 'object' ? force.model : null, squads: [], planes: [], tasks: list(force.tasks) };
       for (const m of list(force.machines)) {
         const spec = placeTurret(table(force.specs)[m.design]);
         if (!spec) continue;
@@ -317,7 +317,7 @@ export class Replay {
     if (this.squads.size) this._men(table(round.men));
     if (this.planes.size) this._planeFrames(table(round.planes));
     this._boatFrames(table(round.boats));
-    this.rounds.push({ n: round.round, t: start, end: this.end, orders: table(round.orders), count: this.times.length });
+    this.rounds.push({ n: round.round, t: start, end: this.end, orders: table(round.orders), tasks: table(table(round.state).tasks), count: this.times.length });
     for (const [side, given] of Object.entries(table(round.orders))) {
       for (const [id, order] of Object.entries(table(table(given).accepted))) {
         const u = this.who(id);

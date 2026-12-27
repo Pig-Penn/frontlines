@@ -3,7 +3,8 @@
 
 ``build`` and ``command`` return the model's answer as it came, or None when it
 gave none that can be used; ``log`` then says what the asking took. Neither ever
-raises for anything a model or its server does.
+raises for anything a model or its server does. ``ModelBattalion`` does the same in a larger battle, where the
+answers have tasks for companies (section 16.5).
 """
 
 from __future__ import annotations
@@ -13,7 +14,8 @@ import logging
 
 from ..leaders.base import make_leader
 from ..runner import json_safe
-from . import briefing
+from . import briefing, briefing_large
+from .companies import staffed
 from .model import FIGHTING, Arena, Force, View
 from .orders import build_schema, orders_schema
 from .parts import check_force
@@ -133,6 +135,50 @@ class ModelCommander:
                                    strikers=[p.id for p in planes if view.plane_specs[p.spec[2:]].kind["gun"] is not None])
             raw, missed = self._ask(briefing.orders_rules(view.catalog, view.arena), briefing.orders_text(view),
                                     schema)
+        except Exception as exc:
+            log.exception("the orders of side %s failed", self.side)
+            raw, missed = None, f"error: {type(exc).__name__}"
+        self.log["missed"] = missed
+        return raw
+
+
+class ModelBattalion(ModelCommander):
+    """Leads the companies of a side in a larger battle."""
+
+    def build(self, catalog: dict, arena: Arena, side: str) -> dict | None:
+        self._start()
+        self.log["attempts"] = attempts = []
+        best, fewest, tried, missed = None, None, None, None
+        for _ in range(BUILD_CALLS):
+            if attempts and self.allowance is not None and self.log["cost_usd"] >= self.allowance:
+                missed = "cost limit reached"
+                break
+            try:
+                raw, missed = self._ask(briefing_large.build_rules(catalog, arena), briefing_large.build_text(
+                    catalog, arena, side, *((json.dumps(tried[0], ensure_ascii=False), tried[1]) if tried else ("", None)), missed),
+                    briefing_large.build_schema(catalog, arena))
+                rejections = [] if raw is None else staffed(catalog, arena, side, raw).rejections
+            except Exception as exc:            # a bug here must not cost anybody the battle
+                log.exception("the build of side %s failed", side)
+                raw, missed, rejections = None, f"error: {type(exc).__name__}", []
+            attempts.append({"raw": raw, "missed": missed, "rejections": rejections})
+            if raw is None:
+                continue
+            tried = raw, rejections
+            if fewest is None or len(rejections) <= fewest:
+                best, fewest = raw, len(rejections)
+            if not rejections:
+                break
+        self.log["missed"] = missed if best is None else None
+        return best
+
+    def command(self, view: View) -> dict | None:
+        self._start()
+        try:
+            # one schema for all rounds, as in a usual battle
+            numbers = list(range(1, len(view.tasks) + 1)) if self.kind == "claude" else briefing_large.alive_companies(view)
+            raw, missed = self._ask(briefing_large.orders_rules(view.catalog, view.arena), briefing_large.orders_text(view),
+                                    briefing_large.orders_schema(view.arena, numbers))
         except Exception as exc:
             log.exception("the orders of side %s failed", self.side)
             raw, missed = None, f"error: {type(exc).__name__}"

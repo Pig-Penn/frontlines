@@ -15,7 +15,8 @@ replay.places = arena.places; replay.works = arena.works || [];
 for (const name of readdirSync(join(run, 'rounds')).sort()) replay.addRound(read('rounds', name));
 
 for (const [i, side] of ['a', 'b'].entries()) {
-  const panel = new SidePanel(new Element('section'), replay, side, '#b5483a', () => {}), styles = manifest.nations[i].leader.strategy.split('+');
+  const panel = new SidePanel(new Element('section'), replay, side, '#b5483a', () => {}), tasks = forces[side].tasks;
+  const styles = tasks ? tasks.map((task) => task.commander) : manifest.nations[i].leader.strategy.split('+');
   const heads = [...panel.companies.values()], units = [...forces[side].machines, ...(forces[side].squads || []), ...(forces[side].planes || [])];
   assert.equal(heads.length, manifest.settings.companies);
   panel.update(0, null, 'both');
@@ -26,10 +27,15 @@ for (const [i, side] of ['a', 'b'].entries()) {
     assert.equal(item.hidden, false); all += ids.length;
   });
   assert.equal(all, units.length);
+  for (const round of tasks ? replay.rounds : []) {
+    panel.update(round.t + 1, null, 'both');
+    round.tasks[side].forEach((task, n) => assert.equal(heads[n].task.textContent.toLowerCase(), [task.task, task.place].filter(Boolean).join(' ').toLowerCase()));
+  }
+  if (!tasks) assert.ok(heads.every(({ task }) => !task));
   panel.update(replay.end - 1, null, 'both');
   const fighting = heads.map(({ left }) => Number.parseInt(left.textContent, 10)).reduce((p, q) => p + q);
   assert.equal(fighting, units.filter((u) => replay.condition(u.id, replay.end - 1).status === 'fighting').length);
   panel.update(10, null, side === 'a' ? 'b' : 'a');
-  assert.ok(heads.every(({ item }) => item.hidden), 'the enemy does not see who belongs together');
+  assert.ok(heads.every(({ item, task }) => item.hidden && !(task && task.textContent)), 'the enemy does not see who belongs together');
 }
 console.log('ok');

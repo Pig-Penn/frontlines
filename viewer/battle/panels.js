@@ -220,6 +220,12 @@ function buildNotes(side) {
   return out;
 }
 
+/** What an AI commander told a company to do, in words (contracts 16.5). */
+export function taskText(task) {
+  if (!task || typeof task !== 'object' || !task.task) return '';
+  return task.place ? `${titleCase(String(task.task))} ${task.place}` : titleCase(String(task.task));
+}
+
 export class SidePanel {
   constructor(root, replay, side, color, pick) {
     Object.assign(this, { root, replay, side: replay.sides[side], pick, key: '' });
@@ -236,12 +242,13 @@ export class SidePanel {
     const ids = [...this.side.units, ...this.side.squads, ...this.side.planes].sort((p, q) => Number(p.slice(1)) - Number(q.slice(1)));
     // In a larger battle under their companies, in whose order the ids are (contracts 16).
     this.companies = new Map();
-    const leader = this.side.nation.leader, styles = String((leader && leader.strategy) || '').split('+');
+    const leader = this.side.nation.leader, tasks = this.side.tasks, styles = tasks.length ? tasks.map((task) => String((task && task.commander) || '')) : String((leader && leader.strategy) || '').split('+');
     for (const id of ids) {
       const u = replay.who(id);
       if (u.company && !this.companies.has(u.company)) {
-        const left = h('span', { class: 'su-state' }), item = h('li', { class: 'sd-company' }, h('b', null, `Company ${u.company}`), h('span', null, styles[(u.company - 1) % styles.length]), left);
-        this.companies.set(u.company, { item, left, ids: [] });
+        const left = h('span', { class: 'su-state' }), task = tasks.length ? h('span', { class: 'sd-task' }) : null;
+        const item = h('li', { class: 'sd-company' }, h('b', null, `Company ${u.company}`), h('span', null, styles[(u.company - 1) % styles.length]), left, task);
+        this.companies.set(u.company, { item, left, task, ids: [] });
         list.appendChild(item);
       }
       if (u.company) this.companies.get(u.company).ids.push(id);
@@ -257,8 +264,10 @@ export class SidePanel {
   update(t, selected, view = 'both') {
     const { replay, side } = this, open = replay.open(view, side.id, t);
     this.build.hidden = !open;
-    for (const { item, left, ids } of this.companies.values()) {      // how a company stands is its own side's to know
+    const round = replay.round(t), tasks = (round && round.tasks[side.id]) || side.tasks;
+    for (const [number, { item, left, task, ids }] of this.companies) {      // how a company stands is its own side's to know
       item.hidden = !open;
+      if (task) put(task, open ? taskText(tasks[number - 1]) : '');
       if (open) put(left, `${ids.filter((id) => replay.condition(id, t).status === 'fighting').length} of ${ids.length} fighting`);
     }
     this._words(t, open);
@@ -283,7 +292,7 @@ export class SidePanel {
     this.label.textContent = round ? `Plan for round ${round.n}` : 'Plan at the build';
     this.plan.textContent = plan ? `“${plan}”` : round ? (missed ? 'No plan this round.' : 'No plan given.') : side.plan ? `“${side.plan}”` : 'No plan given.';
     this.missed.hidden = !missed;
-    this.missed.textContent = missed ? `No answer this round (${String(missed).slice(0, 400)}); the old orders stand.` : '';
+    this.missed.textContent = missed ? `No answer this round (${String(missed).slice(0, 400)}); the old ${side.tasks.length ? 'tasks' : 'orders'} stand.` : '';
     const rej = rejects(given.rejections);
     const refused = new Set(rej.map((r) => String((r && r.path) || '').split('.')[0])).size;
     this.refused.hidden = !rej.length;

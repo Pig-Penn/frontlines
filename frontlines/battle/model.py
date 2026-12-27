@@ -157,6 +157,7 @@ class Force:
     squads: list[dict] = field(default_factory=list)      # as ``machines``; the ids of both are one series
     plane_specs: dict[str, PlaneSpec] = field(default_factory=dict)
     planes: list[dict] = field(default_factory=list)      # as ``machines``, and of the same series
+    tasks: list[dict] = field(default_factory=list)       # what an AI commander's companies begin with, in a larger battle (16.5)
 
 
 @dataclass
@@ -439,6 +440,7 @@ class World:
     torpedoes: list[dict] = field(default_factory=list)         # {"id", "by", "pos", "way", "run"}
     sky: dict[str, dict] = field(default_factory=lambda: {"a": {}, "b": {}})      # what each side knows of the enemy's planes, as ``known``
     companies: dict[str, int] = field(default_factory=dict)     # by unit, in a larger battle (16); from the forces, never saved
+    tasks: dict[str, list[dict]] = field(default_factory=dict)  # by side that an AI commander leads there: its companies' tasks (16.5)
 
     @property
     def t(self) -> float:
@@ -492,6 +494,7 @@ class World:
                 "sky": {side: {uid: dict(entry) for uid, entry in self.sky[side].items()} for side in SIDES}} if self.planes else {}),
             **({"boats": [self._boat(b) for b in self.boats.values()]} if self.boats else {}),
             **({"torpedoes": [dict(t) for t in self.torpedoes]} if self.torpedoes else {}),
+            **({"tasks": {side: [dict(t) for t in tasks] for side, tasks in self.tasks.items()}} if self.tasks else {}),
         }
 
     def _boat(self, boat: Boat) -> dict:
@@ -525,6 +528,7 @@ class World:
         self.boats = {b["id"]: Boat(**{**b, "aft": b["aft"] and Machine(**b["aft"]), "cargo": _cargo(b.get("cargo"))})
                       for b in data.get("boats", [])}
         self.torpedoes = [dict(t) for t in data.get("torpedoes", [])]
+        self.tasks = {side: [dict(t) for t in tasks] for side, tasks in data.get("tasks", {}).items()}
         self.sky = {side: {uid: dict(e) for uid, e in data.get("sky", {}).get(side, {}).items()} for side in SIDES}
 
 
@@ -568,3 +572,4 @@ class View:
     works: dict[str, list[float | None]] = field(default_factory=dict)  # by field work that is damaged where the side sees
     #                              it now: what is left of each part, None for one that is whole or out of sight
     companies: dict[str, int] = field(default_factory=dict)             # its own units' companies, in a larger battle (16)
+    tasks: list[dict] = field(default_factory=list)                     # and their tasks, if an AI commander leads them (16.5)

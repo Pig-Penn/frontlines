@@ -110,6 +110,8 @@ def test_the_reserve_waits_and_wakes():
 class Recorder:
     """Leads a company by giving the orders it was made with, and keeps what it was shown."""
 
+    name = "hunter"
+
     def __init__(self, *said):
         self.said, self.view, self.friends = said, None, None
 
@@ -285,17 +287,11 @@ def test_orders_follow_from_the_view_alone_and_leave_it_as_it_is():
 
 
 def test_what_is_refused_leaves_no_run(tmp_path):
-    model = {"a": {"kind": "ollama", "model": "x"}, "b": {"kind": "scripted", "strategy": "hunter"}}
-    for specs, more, why in ((model, {}, "only scripted"), (scripted("hunter", "hunter"), {"field": "coast"}, "coast"),
-                             (scripted("hunter", "marine"), {}, "unknown")):
+    for specs, more, why in ((scripted("hunter", "hunter"), {"field": "coast"}, "coast"), (scripted("hunter", "marine"), {}, "unknown")):
         with pytest.raises(ValueError, match=why):
             runner.run_battle(tmp_path, "no", 1, specs, companies=2, **more)
     with pytest.raises(ValueError, match="1 to 4 companies"):
         runner.create_battle(tmp_path, "no", 1, scripted("hunter", "hunter"), runner.make_commanders(scripted("hunter", "hunter")), companies=5)
-    fake = Recorder()
-    fake.kind = "ollama"
-    with pytest.raises(ValueError, match="only scripted"):
-        runner.create_battle(tmp_path, "no", 1, model, {"a": fake, "b": Battalion("hunter", 2)}, companies=2)
     assert not list(tmp_path.iterdir())
     assert cli.main(["battle", "--seed", "1", "--a", "scripted:hunter+steady", "--b", "scripted:hunter", "--runs-dir", str(tmp_path)]) == 1
 

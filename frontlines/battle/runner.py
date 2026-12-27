@@ -95,6 +95,8 @@ def _force_out(force: Force) -> dict:
         out["plane_specs"] = {name: asdict(spec) for name, spec in force.plane_specs.items()}
     if force.planes:
         out["planes"] = force.planes
+    if force.tasks:
+        out["tasks"] = force.tasks
     return out
 
 
@@ -109,7 +111,7 @@ def _force_in(side: str, data: dict) -> Force:
                    for name, saved in data.get("plane_specs", {}).items()}
     return Force(side=side, specs=specs, machines=data["machines"], rejections=data["rejections"],
                  plan=data["plan"], raw=data["raw"], squad_specs=squad_specs, squads=data.get("squads", []),
-                 plane_specs=plane_specs, planes=data.get("planes", []))
+                 plane_specs=plane_specs, planes=data.get("planes", []), tasks=data.get("tasks", []))
 
 
 def load_world(run_dir: Path, round_number: int) -> World:
@@ -138,16 +140,16 @@ def make_commanders(specs: dict[str, dict], deadline_s: float | None = None, fie
                     companies: int = 1) -> dict:
     """A commander for each side from specs as ``cli.parse_leader_spec`` makes
     them; on a coast the scripted ones know about boats, and in a larger battle (section 16) one leads each of the
-    ``companies``. Raises ValueError for one that cannot play."""
+    ``companies``, or a model gives all of its side their tasks (16.5). Raises ValueError for one that cannot play."""
     made = {}
     if companies != 1:
-        _check_large(field, [spec.get("kind") for spec in specs.values() if isinstance(spec, dict)])
+        _check_large(field)
     for side in SIDES:
         spec = specs.get(side)
         kind = spec.get("kind") if isinstance(spec, dict) else None
         if _by_model(kind):
-            from .ai import ModelCommander, default_deadline
-            made[side] = ModelCommander(spec, side, default_deadline(specs) if deadline_s is None else deadline_s)
+            from .ai import ModelBattalion, ModelCommander, default_deadline
+            made[side] = (ModelCommander if companies == 1 else ModelBattalion)(spec, side, default_deadline(specs) if deadline_s is None else deadline_s)
             continue
         if kind != "scripted":
             raise ValueError(f"no usable commander given for side {side}")
@@ -167,11 +169,9 @@ def make_commanders(specs: dict[str, dict], deadline_s: float | None = None, fie
     return made
 
 
-def _check_large(field: str, kinds: list) -> None:
+def _check_large(field: str) -> None:
     if field != "land":
         raise ValueError("a battle on a coast has one company a side")
-    if any(map(_by_model, kinds)):
-        raise ValueError("only scripted commanders lead more than one company so far")
 
 
 def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict],
@@ -191,6 +191,7 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
     if (not isinstance(run_id, str) or not run_id or run_id in (".", "..")
             or any(char in run_id for char in '/\\:')):
         raise ValueError(f"not a usable run id: {run_id!r}")
+    from .companies import staffed
     run_dir = Path(runs_root) / run_id
     if (run_dir / MANIFEST_NAME).exists():
         raise FileExistsError(f"a run already exists at {run_dir}")
@@ -200,7 +201,7 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
     if field not in FIELDS:
         raise ValueError(f"no battlefield {field!r}; choose one of {', '.join(FIELDS)}")
     if companies != 1:
-        _check_large(field, [getattr(commander, "kind", None) for commander in commanders.values()])
+        _check_large(field)
     raw_catalog = parts.battle_json(planes, field == "coast", companies)
     end = raw_catalog["end"]
     if round_s is not None:
@@ -222,9 +223,10 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
     forces, logs, cost = {}, {}, 0.0
     try:
         for side in SIDES:
-            offered = parts.without_landings(catalog) if _by_model(getattr(commanders[side], "kind", None)) else catalog
+            model = _by_model(getattr(commanders[side], "kind", None))
+            offered = parts.without_landings(catalog) if model else catalog
             raw, logs[side] = _ask(commanders[side], "build", cost, max_cost_usd, offered, arena, side)
-            forces[side] = parts.check_force(offered, arena, side, raw)
+            forces[side] = (staffed if model and companies != 1 else parts.check_force)(offered, arena, side, raw)
             cost += _cost(logs[side])
     except BaseException:
         (run_dir / "rounds").rmdir()
@@ -291,19 +293,25 @@ def _play_round(world: World, commanders: dict, last: dict | None, cost: float,
                 limit: float | None) -> dict:
     """Ask both commanders, play one round, and return the round's file. ``last``
     is the file of the round before."""
+    from .companies import carried_out, told
     from .orders import check_orders
     from .sim import play_round, view_of
     number = world.round + 1
-    raw, logs = {}, {}
+    raw, logs, views = {}, {}, {}
     for side in SIDES:
-        raw[side], logs[side] = _ask(commanders[side], "command", cost, limit, view_of(world, side, last))
+        views[side] = view_of(world, side, last)
+        raw[side], logs[side] = _ask(commanders[side], "command", cost, limit, views[side])
         cost += _cost(logs[side])
     orders, accepted = {}, {}
     for side in SIDES:
-        accepted[side], rejections = ({}, []) if raw[side] is None else check_orders(world, side, raw[side])
+        said, refused = raw[side], []
+        if side in world.tasks:                     # the answer has tasks for companies, and their commanders make the orders
+            world.tasks[side], refused = told(views[side], said)
+            said = carried_out(views[side], world.tasks[side])
+        accepted[side], rejections = ({}, []) if said is None else check_orders(world, side, said)
         plan = raw[side].get("plan") if isinstance(raw[side], dict) else None
         orders[side] = {"raw": raw[side], "accepted": copy.deepcopy(accepted[side]),
-                        "rejections": rejections,
+                        "rejections": refused + rejections,
                         "plan": plan.strip()[:parts.PLAN_MAX] if isinstance(plan, str) else "",
                         **logs[side]}
     result = play_round(world, accepted)

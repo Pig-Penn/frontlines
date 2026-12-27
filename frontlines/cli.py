@@ -881,6 +881,9 @@ def _round_line(data: dict, lost: set[str]) -> str:
 
 def _built(force: dict) -> str:
     """"3 Hunter, 1 Hedge gun", or why the side plays the default force."""
+    if force.get("tasks"):                          # a larger battle: it chose who leads its companies
+        text, missed = " + ".join(task["commander"] for task in force["tasks"]), force["model"]["missed"]
+        return f"{text} (no usable answer: {missed})" if missed else text
     names: dict[str, int] = {}
     for machine in sorted(force["machines"] + force.get("squads", []) + force.get("planes", []), key=lambda m: int(m["id"][1:])):
         name = "".join(char if char.isprintable() else "?" for char in machine["design"])
@@ -973,7 +976,7 @@ def _cmd_battle(args: argparse.Namespace) -> int:
     for nation in manifest["nations"]:
         built = forces[nation["id"]].get("model")
         if built is not None:
-            _say(f"{nation['name']} built {_built(forces[nation['id']])} "
+            _say(f"{nation['name']} {'chose' if forces[nation['id']].get('tasks') else 'built'} {_built(forces[nation['id']])} "
                  f"({_count(built['calls'], 'call')}, {built['latency_s']:.0f}s)")
 
     lost: set[str] = set()
@@ -1194,8 +1197,8 @@ def build_parser() -> argparse.ArgumentParser:
                              "ambusher and combined a gun; AI commanders choose for themselves")
     battle.add_argument("--companies", type=int, default=1, metavar="N",
                         help="a larger battle: 2 to 4 companies a side, each with the points and units of a whole side "
-                             "otherwise; scripted commanders only, one for each company, as in "
-                             "scripted:hunter+steady+raider (default 1)")
+                             "otherwise; scripted commanders lead one each, as in "
+                             "scripted:hunter+steady+raider, a model leads them all (default 1)")
     battle.add_argument("--run-id", metavar="NAME", help="name of the run directory")
     battle.add_argument("--runs-dir", default="runs", metavar="DIR",
                         help="where runs are kept (default runs)")
