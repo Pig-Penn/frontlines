@@ -213,6 +213,7 @@ def test_nobody_shoots_through_a_hill_or_his_own_men():
     assert of(shoot(world, 1), "burst")
     for row in world.arena.heights:
         row[80] = row[81] = 9.0                                     # a ridge between them, 640 m from the edge
+    del world.arena.tops                                            # (worked out once, for no battle changes its ground)
     world.squads["a1"].mind["aim"]["seen"] = world.t
     assert not of(shoot(world, 1), "burst")
     world = make_world([(MEN, 600, 500, 0.0), (MEN, 650, 500, 0.0)], [(GUN, 700, 500, math.pi)])
