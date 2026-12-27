@@ -141,6 +141,16 @@ for (const [kind, size] of Object.entries(HANGAR)) for (const version of size.ve
         assert.equal(ray.intersectObject(p.body, false).length, 0, `${kind}: a barrel in its own plane, turned ${rear}, raised ${rearUp}`);
       }
     }
+    // Nor through the walls, the glass or the roof of its own turret, from as low as they go to as high.
+    for (const [name, turn] of Object.entries(p.posts)) {
+      const rise = turn.children.find((o) => !o.isMesh), walls = turn.children.filter((o) => o.isMesh && o.name !== 'man'), box = new THREE.Box3(); for (const m of rise.children) box.union(m.geometry.boundingBox || (m.geometry.computeBoundingBox(), m.geometry.boundingBox));
+      assert.ok(walls.length, `${kind}: the ${name} turret has walls`);
+      let wide = 0; for (const { geometry: { attributes: { position: at } } } of rise.children) for (let i = 0; i < at.count; i++) if (at.getX(i) > box.max.x - 0.1) wide = Math.max(wide, Math.abs(at.getY(i)) + 0.01);          // as wide as the muzzles
+      for (let up = -0.15; up <= 1.101; up += 0.05) for (const y of [-wide, 0, wide]) for (const z of [-0.045, 0.045]) {
+        rise.rotation.y = -up; p.root.updateMatrixWorld(true); rise.localToWorld(from.set(box.max.x, y, z)); rise.localToWorld(way.set(0.08, y, z)).sub(from); ray.far = way.length(); ray.set(from, way.normalize());
+        assert.equal(ray.intersectObjects(walls, false).length, 0, `${kind}: the guns of the ${name} turret in its own walls, raised ${up.toFixed(2)}`);
+      }
+    }
   }
 }
 for (const kind of ['bomb', 'small bomb', 'rocket']) { const b = new THREE.Box3().setFromObject(storeMesh(kind)); assert.ok(b.max.x > 0.4 && b.min.x < -0.4 && b.max.y < 0.3); }

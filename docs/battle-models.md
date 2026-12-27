@@ -209,6 +209,7 @@ Fifteen more are drawn but not in the game: six of the first faction in `planes1
   A new kind is an entry in `PLANES1` or `PLANES2`, a function that draws it in `BODIES1` or `BODIES2`, and nothing else; to bring one into the game, move both to `planes.js` and give it an entry in `battle.json`.
 - `rear` and `rearUp` turn and raise all guns of a plane that look back, together; those in a bow stay as they are. The second faction's turrets are in `turrets2.js`: `lantern`, `dome`, `booth`, `reel`, `openTub`.
   A seat with `in: name` puts its man in the turret of that name, his place counted from its middle, and he turns with it; `above` draws only what of him is higher than that, since the floor of a turret hides the rest and a man has 2,200 triangles.
+  The test raises the guns of every turret with a name from -0.15 to 1.1 radians and lets no barrel through its walls, glass or roof, nor through the plane; an aerial counts too, so it starts behind the turret.
 - `props` in an entry places several propellers, or none: `[]` is a glider. A kind without a list in `HITS` gets its holes spread over its wings and body by itself.
 - Sides are told apart by colour, factions by shape: the first faction's wings are cut off square with a band before the tip, the second's are round with the whole tip in the side's colour.
 - Weak: the strategic bomber has 29,900 triangles, just under what the tests allow, and the flying boat 26,600, both over the aim; an airship that has crashed keeps its shape, burnt;

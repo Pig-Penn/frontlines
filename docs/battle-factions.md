@@ -150,13 +150,16 @@ engines in riveted barrels with a radiator behind upright bars, wheels in casing
 
 **The turrets of its planes** (`turrets2.js`, 2026-12-27) took the place of one drum, the tanks', that sat on every plane alike and had nobody in it. The owner left their shape open:
 
-- **Lantern:** the top of a lighthouse, a ring of upright panes under a round roof, its gunner in it, with a view all round. For a broad back.
-- **Dome:** glass in a heavy frame on a low ring, a plate up its front for the guns. For a narrow back or a bow.
+- **Lantern:** a ring of upright panes under a round roof, its gunner in it, with a view all round. For a broad back.
+- **Dome:** glass in a heavy frame on a low ring. For a narrow back or a bow.
 - **Cabin:** upright, plates below, tall panes above, a flat lid. It is the end of the strategic bomber's body.
 - **Reel:** a cable reel on a turntable, half of its drum glass, which rolls up and down with the guns. On a round shelf between the booms of the heavy fighter.
 - **Tub:** open, with a padded edge, and in it a man who stands at a machine gun behind a bent shield. In the bow of the flying boat.
 
-Dome and cabin stand where a diver's helmet with round windows was drawn first; the owner had that redesigned (2026-12-27).
+In lantern, dome and cabin the guns turn on a pivot inside, and rise in an open slot that runs from the sill up over the roof; a bent shield goes up and down in it with them.
+The owner asked for that (2026-12-27): a turret has to be able to raise its guns, and the first lantern, with a closed front under a brim, could not. A diver's helmet with round windows
+was also drawn first and redesigned at the owner's word. Measures (the owner asked, 2026-12-27): a turret on the body is 60 to 85 % as wide as the body under it (the open tub half), for a gunner 0.7 m across;
+his head has 0.1 to 0.3 m to the roof, and he looks over the guns, not into them. The reel's drum is open below and behind, for his legs and as his way in.
 
 **Its men** (`men2.js`) have the first faction's skeleton, poses, kinds of squad and places for hands and muzzles, so they can stand in for them, and a dress of their own, a suggestion:
 

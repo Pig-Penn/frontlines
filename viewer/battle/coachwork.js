@@ -39,8 +39,8 @@ export function pipe(kit, points, r, color, sides = 6) {
   return kit;
 }
 
-/** Cloth over rows of points, seen from both sides. */
-export function cloth(kit, rows, color) {
+/** Cloth over rows of points, seen from both sides; with `metal`, a thin sheet of that. */
+export function cloth(kit, rows, color, metal = false) {
   const out = [], quad = (a, b, c, d) => out.push(...a, ...b, ...c, ...a, ...c, ...d);
   for (let i = 0; i + 1 < rows.length; i++) {
     for (let k = 0; k + 1 < rows[i].length; k++) {
@@ -51,7 +51,7 @@ export function cloth(kit, rows, color) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
   g.computeVertexNormals();
-  kit.cloth(() => kit.add(g, color));
+  if (metal) kit.add(g, color); else kit.cloth(() => kit.add(g, color));
 }
 
 /** A cushion and a back rest; `z` is the top of the cushion, the back leans at its rear edge. */
