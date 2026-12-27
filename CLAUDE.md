@@ -43,8 +43,8 @@ PowerShell, from the project root. Always use the project's interpreter, in `FRO
 
 - Leaders and commanders: `scripted:NAME`, `ollama:MODEL`, `claude-code:MODEL`, `claude:MODEL`.
 - Pictures and checks of drawn vehicles, `tools/battle/models/look.py` and `check.py`: `docs/battle-models.md`, section 1.
-- `.claude/settings.json` approves the test, `run`, `view` and `mapgen` commands only in exactly this form,
-  one per call, with no `cd` in front.
+- `.claude/settings.json` approves the test, `run`, `battle`, `view`, `mapgen`, `fixed.py` and `landing.py` commands
+  only in exactly this form, one per call, with no `cd` in front.
 - Runs go to `runs/`, which git ignores; for a throwaway run pass `--runs-dir` outside the project.
 
 ## Layout
