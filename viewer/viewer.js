@@ -203,7 +203,7 @@ class Game {
 
   afterViewChange() {
     this.syncUrl();
-    if (this.view) { this.renderMaps(); this.renderPanels(); this.updateDossier(); }
+    if (this.view) { this.renderMaps(); this.renderPanels(); this.renderLog(); this.updateDossier(); }
   }
 
   syncUrl() {
@@ -333,16 +333,17 @@ class Game {
   async play() {
     if (this.playing) return;
     this.playing = true;
+    const my = this.playback = (this.playback || 0) + 1, going = () => this.playing && my === this.playback;   // one that was paused ends, though play was pressed again since
     this.updatePlayButton();
     const store = this.store;
     if (this.cur >= store.latest && store.manifest.status !== 'running') await this.showTurn(0);
     let failures = 0;
-    while (this.playing) {
+    while (going()) {
       if (this.cur < store.latest) {
         const next = this.cur + 1;
         if (next + 1 <= store.latest) store.getTurn(next + 1).catch(() => {}); // warm the next one
         const ok = await this.showTurn(next, true);
-        if (!this.playing) break;
+        if (!going()) break;
         if (ok) {
           failures = 0;
           this.following = this.cur >= store.latest;
@@ -361,6 +362,7 @@ class Game {
         break;
       }
     }
+    if (my !== this.playback) return;
     this.playing = false;
     this.updatePlayButton();
   }
