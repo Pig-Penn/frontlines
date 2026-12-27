@@ -273,7 +273,7 @@ Built 2026-12-25, part of `battle --field coast`. Rules: `docs/battle-sea-contra
 **Battles**: `marine` (two medium tanks, a gunboat, two craft with rockets and rifles) against each of the five, who bring their boats, from both sides, seeds 34001 to 34012: 120 battles.
 
 - Of 240 craft 121 put their men ashore, 95 were lost with men aboard, 24 were still at sea at the end. The men land about two minutes into the battle.
-- `marine` won 36% ± 9. The hill decided 78 battles, 36 ended with a side destroyed, 5 stranded, 1 by time; no draw; 219 ± 15 s. West won 48% ± 9.
+- `marine` won 36% ± 9 (on the code of 2026-12-27 it wins 16% ± 7, section 13.1). The hill decided 78 battles, 36 ended with a side destroyed, 5 stranded, 1 by time; no draw; 219 ± 15 s. West won 48% ± 9.
 - Engine time, the same eight battles one after the other: 1.14 s for a minute on the ordinary field, 1.20 on the coast, 1.25 with boats on both sides, 1.78 with `marine`.
 
 **Against the pass rule.** Landings get ashore more often than not when nobody guards the beach, and fail when somebody does: yes. The hill decides most battles, neither side wins more than 60%, draws and length: met.
@@ -680,6 +680,108 @@ Played 2026-12-26, all 48 battles from the frozen code of `ca11db1` and `47525e2
 - **A wrong number, put right on 2026-12-27:** the texts of both rounds told models that a gunboat with two guns puts out three quarters of its price. It is a little over two fifths; I had added its price to the net as if every boat were lost. The texts say so now, and what a medium tank does beside it. No comparison was played for this one sentence.
 - Three of the 14 put out 664 to 875 points each, eight nothing at all. A gunboat is a gamble, not a sure buy.
 - Whether a gunboat is as good as a tank for the same points: section 15. By battles won it is.
+
+## 13. Landing craft: what AI commanders are told
+
+Begun 2026-12-26, on the branch `claude/landing-ai`; **not on `main`**, for it did not pass (section 13.2). The code is on the branch `claude/landing-test`, with today's `main` merged in. What they are told and may answer: `docs/battle-contracts.md` 11.2 and 11.3; the switch: `docs/battle-sea-contracts.md` 15.1.
+
+**Off by default**: `battle --field coast --landings`, `create_battle(..., landings=True)`, `tools/battle/play.py --landings`. Without it every text and form for models is what it was at `ca11db1`, to the letter. Shown once with 1326 texts, forms and states of 16 battles, on land and coast, with planes and without,
+`marine` among the commanders, and kept by a fingerprint in `tests/test_battle_landing_ai.py`. The switch is a mark in the catalog (`sea.landing.offered`), so it goes into the run's `parts.json` and a battle that is taken up again still knows it.
+
+**What a landing asks of a model, and what is done about each**
+
+| It must | So |
+|---|---|
+| buy a craft | a line beside the budget, and an example force that names it first |
+| put a squad aboard | `"at": "aboard"` in the form, in the example and in the line beside the budget; a craft with nobody aboard is sent back, and its price does not count for that try. A squad too many starts on land, which is only said: another call would cost more than it is worth |
+| say where to land | up to three places are worked out from the arena and what the side knows, as points on the beach, with the way on foot and the nearest enemy; places that are guarded are named as such |
+| order it in time | "Orders to give now" has `land` with its point, ready to be copied, until it is given; then nothing, unless an enemy stands where the craft is going or an enemy boat is near it |
+| lead the squad | the same line has an order for those aboard, which they follow once ashore: a squad without one stays on the beach. Afterwards it is among the squads like any other, and one that stands on the beach without an order is named again |
+
+**Choices**
+
+- **The engine is not touched**, and scripted commanders play the same with the switch and without.
+- **One landing, by a squad with rifles, in the place of a squad on foot.** See the trials below: with rockets aboard, as the first draft had it, the tanks missed them.
+- **Behind the hill first**, then beside it, then on the own side, as `admirals._landing` does. Beside it first was tried too and did no better: 22 of 40 craft were lost instead of 15.
+- **Points and not names**: the engine takes only the x of a place, so the name of a wood says less than the point on the beach straight out from it. Names are still allowed.
+- **Those aboard get no `hold`, `cover` or `retreat`**: each would leave them on the beach. Craft that are empty, or have the ramp down, are not asked for orders at all, for nothing they are told would do any good.
+- **Honest numbers**: the build rules give the landings of section 9 that failed as well, and the trials below.
+- **Men on the islet** can only hold or shoot from there; the forms allow no more and the text says so.
+- **A car aboard works and is offered**, but is not advised: nobody has measured what one does.
+
+**Trials without a model.** A stand-in builds one force and does exactly what the lines "Orders to give now" say; everybody else is sent to the hill in every round. 40 battles for each force, seeds 5703 to 5722 on both sides, against the six scripted commanders. Points as in section 12, against the first force on the same seed.
+
+| three medium tanks and | cost | won | points against the first |
+|---|---|---|---|
+| 2 rifles, 2 rockets, all on foot | 975 | 21 | |
+| 2 rifles, 1 rockets, on foot | 910 | 16 | −197 ± 199 |
+| 2 rifles on foot, rockets landed behind the hill, sent to a wood near it (the first draft) | 966 | 10 | −375 ± 235 |
+| 1 rifles, 1 rockets on foot, rifles landed behind the hill, sent to attack it | 966 | 21 | −153 ± 195 |
+| the same, landed beside the hill | 966 | 15 | −204 ± 248 |
+
+- Of the 80 craft sent behind the hill 45 put their squad ashore, 32 were lost with it aboard and 3 were still at sea at the end. They land some 57 s into the battle.
+- No order was refused, no answer missed, and every answer kept to its form, in the 120 battles with a craft, in 6 between two such stand-ins (12 of 12 craft ashore) and in 6 with planes.
+- **No force with a landing did better than the one without.** Rifles that land do about what they do on foot (−153 against −197 without the craft and one squad less); what a landing costs is the squad that its craft takes the place of. The margins are wide, and only the first draft is worse for certain.
+  The stand-in sends everybody straight at the hill, and a model may do better or worse than that. The build rules say as much.
+- The forces were looked at one after the other on the same seeds, so the better of them may owe something to luck.
+
+### 13.1 Measured again on today's code, and the comparison fixed
+
+2026-12-27, on `main` of `63d6a77` with this branch: the numbers above are of `ca11db1` and before, and squads, crews and boats have been mended since. The rule for it was written down first: the numbers in the texts become those measured here, and if a landing by rifles is worse than four squads on foot by more than the margin, the texts offer a landing and do not advise it.
+
+| three medium tanks and | cost | won of 168 | points against the first |
+|---|---|---|---|
+| 2 rifles, 2 rockets, all on foot | 975 | **51%** | |
+| 2 rifles, 1 rockets, on foot | 910 | 34% | −252 ± 100 |
+| 1 rifles, 1 rockets on foot, rifles landed | 966 | **31%** | **−291 ± 104** |
+| 2 rifles on foot, rockets landed | 966 | 25% | −359 ± 102 |
+
+- Seeds 5901 to 5914, all six commanders, both sides. Against the force that is one squad short, a landing by rifles is worth −39 ± 104: **the squad that comes by sea adds nothing to be seen**, and its craft costs a squad.
+- Of 336 craft 206 put their squad ashore, 130 were lost with it aboard. A first count said that all had landed: the event `ashore` is told of men who swim from a lost craft too. Whoever counts landings must leave out craft that were lost before.
+- **The bench** (seeds 131 to 160): ashore and fighting half a minute later 60 of 60 on an empty beach, 1 of 60 with a rifle squad there, 0 of 60 with a tank too, where 59 of 60 craft are lost first.
+- **`marine`** wins 16% ± 7 of 120 (seeds 34101 to 34112), and won 20% of the same battles on `ca11db1`; its craft land in 119 cases of 240, then 108. So the review took nothing from it; the 36% of section 9 are older.
+
+So the line beside the budget no longer asks to think about a landing; it says that one can be brought and that it won fewer battles than squads that walk. The rules for building give the numbers above. The rest is as before.
+
+**The comparison, fixed on 2026-12-27 before any battle of it was played.** As in section 12: two arms of 48 battles on the coast, without planes, with field works, the same four models against the same six commanders, seeds 5801 to 5806 and 5811 to 5816, half of the battles on either side, both arms from one frozen copy. All 48 count, and nothing is judged before all are played.
+
+- *old*: that copy without `--landings`, with whatever texts on boats are in force by then.
+- *new*: the same with `--landings`.
+
+**It passes if**
+
+1. of the battles in which a craft is wanted, at least eight in ten field one with somebody aboard;
+2. of those craft, at least eight in ten are ordered to `land` by the end of the second round, unless they were lost before; and at least four in ten put somebody ashore (scripted ones 5 in 10);
+3. at most one in twenty of the orders to craft and to those aboard is refused, and at most one in ten of the squads that got ashore still stands there on `hold` two rounds later;
+4. refused orders and missed answers are each at most two in a hundred more than in *old*;
+5. points are not lower than in *old* by more than the margin, nor by 100 or more on average.
+
+With fewer than twelve battles that want a craft, (1) to (3) are not decided, and it is not passed: what hardly anybody buys is not worth 3000 characters of text. The switch then stays off, and nothing more is played.
+
+A craft counts as having put somebody ashore only if it was not lost before. In (3) those count who are alive two rounds later.
+
+| Outcome | What is done differently |
+|---|---|
+| all five hold | landing craft are offered on the coast without a switch |
+| (1), (2), (3) or (4) fails | the forms or the words on orders are mended, and 24 battles show whether that helped |
+| (5) fails | the switch stays off: a landing is already offered and not advised |
+
+Before it, 8 builds alone and 4 battles on seeds 5851 to 5854, in no count, to see that the forms are understood. None of these 12 forces had a craft. So, fixed before any battle of the comparison, **the 48 builds of *new* are asked for alone first**: if fewer than twelve want a craft, it cannot pass, and its 96 battles are not played. Told beside: battles won, craft lost and by whom, what those who landed put out, how long a battle takes, length of the texts.
+
+### 13.2 Result: nobody wants one, so it is not passed
+
+2026-12-27, from the frozen code of `01c56a3`. With landing craft on offer, **none of the 48 builds of *new* wanted one**, in any of their tries, from none of the four models; nor did the 12 forces before. Twelve were needed. The 96 battles were not played, **the switch stays off, and the code stays on the branch `claude/landing-test`**, not on `main`.
+
+- This shows that models told what a landing is worth leave it alone, which is the right choice by 13.1. It does not show how they would lead one.
+- Advising a landing all the same would have them bring what wins 31 battles in 100 where squads on foot win 51.
+- What would have to change first is the landing itself, a question of rules or prices: the men who come by sea do about what a squad on foot does, 4 craft in 10 are lost with them aboard, and the craft costs a squad. Nobody guards the beach, so it cannot get much easier than now.
+
+**Length of the texts** on seed 5601, in characters, without and with the switch: rules for building 13417 → 15101, the field 561 → 833, rules for orders 8527 → 10069, the form for building 27600 → 27823.
+
+**Known flaws**
+
+- The news of a round do not say that a squad got ashore, for `sim.OWN_SEA` passes on torpedoes only; the section on landing craft and the list of squads show it.
+- A place is called free when no enemy is *known* near it. In the first round none is known anywhere, so "behind the hill" is always named first then.
 
 ## 15. Boats: price and build
 

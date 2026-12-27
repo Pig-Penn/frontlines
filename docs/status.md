@@ -22,7 +22,7 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
 
 - **A battlefield with a coast, gunboats and torpedo boats** are in the game behind `battle --field coast`, rules and looks ([battle-fields-plan.md](battle-fields-plan.md), section 8). A gunboat with two guns is worth about its points, and 7 in 10 are lost, mostly to tanks and other boats.
   Boats hold no hill, and a side with only boats left has lost. AI commanders can buy gunboats and torpedo boats there since 2026-12-26 and use them without errors: 17 against 14 of 48 battles won, +178 +- 195 points a battle, so no harm, and no gain shown (section 12.1 there). They lose three boats of four, and calling a boat back in time does not save it: tried in 6400 battles without a model (12.2). What helps is the second gun, which the form for a gunboat asks for since 2026-12-26 (12.4). With it a gunboat wins as many battles as a medium tank for the same points, and so does a torpedo boat; price and build stay as they are (section 15).
-- **Landing craft** put a squad or a light car ashore on that battlefield (section 9 there). `scripted:marine`, only there, uses two: half of the craft put their men ashore, and `marine` wins 36% +- 9. Nobody guards the beach on purpose.
+- **Landing craft** put a squad or a light car ashore on that battlefield (section 9 there). `scripted:marine`, only there, uses two: half of the craft put their men ashore, and `marine` wins 16% +- 7 (36% when it was built; why it fell is not known, but not through the review of 2026-12-26: the same battles gave 20% before it). Nobody guards the beach on purpose.
 
 ## Waiting on a branch, or being built
 
@@ -34,7 +34,7 @@ What comes next, and what was learned on the way: [handover.md](handover.md).
 
 ## Next
 
-1. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Field works are in the game, for AI commanders too; planes, boats and landing craft work behind switches. AI commanders can buy planes and boats; landing craft for them are next.
+1. **Field works, planes and boats** in battle mode, asked for by the owner on 2026-12-24, in that order: [battle-fields-plan.md](battle-fields-plan.md). Field works are in the game, for AI commanders too; planes, boats and landing craft work behind switches. AI commanders can buy planes and boats. Landing craft for them were tried and left out: they win fewer battles than squads on foot, and no model wanted one (sections 13.1 and 13.2).
 2. **A second faction**, on hold, optional, with vehicles of its own (the owner, 2026-12-23). What exists and what is open: [battle-factions.md](battle-factions.md); the stages: [battle-factions-plan.md](battle-factions-plan.md).
 3. Later: larger battles. Not planned yet.
 
