@@ -9,7 +9,8 @@ import { TowedGun3D } from './viewer/battle/towed.js';
 import { SIZES, Vehicle3D } from './viewer/battle/vehicles.js';
 import { Team3D } from './viewer/battle/teams.js';
 import { WORKS, bunker, barbedWire, obstacles, openGround, sandbagWall, trench, workOf } from './viewer/battle/fortifications.js';
-import { PLANES, Plane3D } from './viewer/battle/planes.js';
+import { HANGAR, Plane3D } from './viewer/battle/hangar.js';
+import { PLANES } from './viewer/battle/planes.js';
 import { BOATS, Boat3D } from './viewer/battle/boats.js';
 import { Sea } from './viewer/battle/water.js';
 import { Ground } from './viewer/battle/replay.js';
@@ -389,17 +390,18 @@ async function fieldWorks() {
   return sheets;
 }
 
-// ---- planes, not in the game either: viewer/battle/planes.js -------------------------
+// ---- planes, in the game or not: viewer/battle/hangar.js -----------------------------
 
 /** What is shown of each: flying, on the ground with the propeller still, and what a fight leaves of it. */
 const FLOWN = [['flying', { aileron: 0.4, elevator: 0.3, rudder: 0.3 }, {}], ['hit, without a wing tip, all but one of its bombs gone if it had any', { aileron: -0.6 }, { stores: 1, holes: 0.7, tips: 'left', wear: 0.6 }], ['crashed and burnt', {}, { stores: 0, holes: 1, tips: 'right', bent: true, burn: 1, crew: false, wear: 1 }]];
 async function planes() {
-  const rows = Object.entries(PLANES).flatMap(([kind, size]) => size.versions.flatMap((version, v) => FLOWN.slice(0, v ? 1 : 3).map(([words, pose, state], i) => ({ kind, version, pose, state, down: i === 2, color: COLORS[(i + v) % 2], label: `${size.name}${size.versions.length > 1 ? ` with ${version}` : ''}, ${words} - not in the game` }))));
-  return sheet('planes', 'Planes, not in the game', ['front', 'back', 'side', 'above', 'under'], rows, ({ kind, version, color, pose, state, down }) => {
-    const p = new Plane3D(kind, color, { id: color === COLORS[0] ? 'a1' : 'b1', version }), up = down ? p.size.up : 7, d = PLANES[kind].width * 2.05;
+  const rows = (which) => Object.entries(HANGAR).filter(([kind, size]) => which === (PLANES[kind] ? 'game' : size.faction === 2 ? 'second' : 'first')).flatMap(([kind, size]) => size.versions.flatMap((version, v) => FLOWN.slice(0, v ? 1 : 3).map(([words, pose, state], i) => ({ kind, version, pose, state, down: i === 2, color: COLORS[(i + v) % 2], label: `${size.name}${size.versions.length > 1 ? ` with ${version}` : ''}, ${words}${PLANES[kind] ? '' : ' - not in the game'}` }))));
+  const show = (name, title, which) => sheet(name, title, ['front', 'back', 'side', 'above', 'under'], rows(which), ({ kind, version, color, pose, state, down }) => {
+    const p = new Plane3D(kind, color, { id: color === COLORS[0] ? 'a1' : 'b1', version }), up = down ? p.size.up : 7, d = Math.max(HANGAR[kind].width, HANGAR[kind].length * 0.9) * 2.05;
     p.update({ pos: [1, 0, up], rot: [1, 0, 0, 0], spin: down ? 0 : 1, prop: 0.4, ...pose }, state);
     return dug([{ root: p.root, mouths: [], spots: [] }], flat, ground.geometry, color, false, (view) => shoot(view === 'under' ? 'front' : view, { far: { front: d, back: d, side: d, above: d * 1.05 }, at: up, turn: { side: { yaw: Math.PI / 2, pitch: 0.05 }, front: view === 'under' ? { yaw: 0.7, pitch: down ? 0.08 : -0.3 } : { yaw: 0.6, pitch: 0.3 } } }), 14);
   }, 760, 480);
+  return await show('planes', 'Planes', 'game') + await show('planes-first', 'Planes of the first faction, not in the game', 'first') + await show('planes-second', 'Planes of the second faction, not in the game', 'second');
 }
 
 // ---- boats: viewer/battle/boats.js --------------------------------------------------

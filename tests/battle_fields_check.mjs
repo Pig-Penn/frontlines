@@ -1,4 +1,4 @@
-// node battle_fields_check.mjs VIEWER: the field works, and the planes and boats that are drawn but not in the game yet.
+// node battle_fields_check.mjs VIEWER: the field works, and every plane and boat that is drawn, in the game or not.
 
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -82,7 +82,7 @@ for (const [kind, { versions }] of Object.entries(WORKS)) { const n = count(work
 
 // ---- planes ---------------------------------------------------------------------------
 globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => ({}), set: () => true }) }) };
-const { PLANES, Plane3D, storeMesh } = await load('battle', 'planes.js');
+const { HANGAR, Plane3D, storeMesh } = await load('battle', 'hangar.js');
 const RED = '#b5483a', level = (up) => ({ pos: [0, 0, up], rot: [1, 0, 0, 0] });
 /** All that can be seen of a thing: where each mesh is, how much of it is drawn, and its colour of fire. */
 function shown(thing) {
@@ -101,7 +101,7 @@ const triangles = (root) => Math.round(seenOf(root).reduce((n, o) => n + o.geome
 /** The heights of the rear edges of what turns, by kind and side. */
 const edges = (p, kind, side, axis = 'z') => { p.root.updateMatrixWorld(true); const s = p.surfaces.find((q) => q.kind === kind && q.side === side), at = s.mesh.geometry.attributes.position, v = new THREE.Vector3(); let best = null; for (let i = 0; i < at.count; i++) { v.fromBufferAttribute(at, i).applyMatrix4(s.mesh.matrixWorld); if (!best || v.x < best.x) best = v.clone(); } return best[axis]; };
 
-for (const [kind, size] of Object.entries(PLANES)) for (const version of size.versions) {
+for (const [kind, size] of Object.entries(HANGAR)) for (const version of size.versions) {
   const p = new Plane3D(kind, RED, { version }), what = `${kind}, ${version}`, still = level(size.up), box = boxSeen(p.root), long = box.getSize(new THREE.Vector3());
   near(long.x, size.length, 0.12, `${what}: length`); near(long.y, size.width, 0.06, `${what}: span`); near(box.min.y, -box.max.y, 0.06, `${what}: the same on both sides`);
   p.update({ ...still, spin: 1 }); near(boxSeen(p.root).min.z, 0, 0.05, `${what}: rests on the ground`); near(boxSeen(p.root).max.z, size.height, 0.1, `${what}: height`);
@@ -111,13 +111,13 @@ for (const [kind, size] of Object.entries(PLANES)) for (const version of size.ve
   p.update(still); const was = shown(p), once = states.map((s) => { p.update(...s); return shown(p); });
   assert.equal(new Set([was, ...once]).size, 4); states.toReversed().forEach((s, i) => { p.update(...s); assert.equal(shown(p), once[2 - i], what); }); p.update(still); assert.equal(shown(p), was);
   // Which way its controls go.
-  const rest = { l: edges(p, 'aileron', 1), r: edges(p, 'aileron', -1), e: edges(p, 'elevator', 1), f: edges(p, 'flap', 1), y: edges(p, 'rudder', 1, 'y') };
+  const winged = kind !== 'airship', rest = { ...(winged && { l: edges(p, 'aileron', 1), r: edges(p, 'aileron', -1), f: edges(p, 'flap', 1) }), e: edges(p, 'elevator', 1), y: edges(p, 'rudder', 1, 'y') };
   p.update({ ...still, aileron: 1, elevator: 1, rudder: 1, flaps: 1 });
-  assert.ok(edges(p, 'aileron', 1) < rest.l - 0.05 && edges(p, 'aileron', -1) > rest.r + 0.05, `${what}: to roll right the left aileron goes down`);
-  assert.ok(edges(p, 'elevator', 1) > rest.e + 0.1 && edges(p, 'flap', 1) < rest.f - 0.1 && edges(p, 'rudder', 1, 'y') > rest.y + 0.1, `${what}: elevator, flap and rudder`);
+  assert.ok(!winged || edges(p, 'aileron', 1) < rest.l - 0.05 && edges(p, 'aileron', -1) > rest.r + 0.05, `${what}: to roll right the left aileron goes down`);
+  assert.ok(edges(p, 'elevator', 1) > rest.e + 0.1 && (!winged || edges(p, 'flap', 1) < rest.f - 0.1) && edges(p, 'rudder', 1, 'y') > rest.y + 0.1, `${what}: elevator, flap and rudder`);
   // Bombs go one by one, a lost tip makes it narrower, and its points are where they should be.
   for (let k = p.stores.length; k >= 0; k--) { p.update(still, { stores: k }); assert.equal(p.stores.filter((s) => s.mesh.visible).length, k); }
-  p.update(still, { tips: 'left' }); const cut = boxSeen(p.root); assert.ok(cut.max.y < size.width / 2 - 0.6 && cut.min.y < -size.width / 2 + 0.06, `${what}: the left tip is gone`);
+  p.update(still, { tips: 'left' }); const cut = boxSeen(p.root); assert.ok(!winged || cut.max.y < size.width / 2 - 0.6 && cut.min.y < -size.width / 2 + 0.06, `${what}: the left tip is gone`);
   p.update(still, { holes: 1 }); assert.ok(p.holes.ends.every((e, i, all) => !i || e > all[i - 1]), `${what}: every shot hits it`);
   p.update({ pos: [10, 20, 30], rot: [Math.SQRT1_2, 0, 0, Math.SQRT1_2] });
   for (const [name, [x, y, z]] of Object.entries(p.size.points)) assert.ok(p.at(name).distanceTo(new THREE.Vector3(10 - y, 20 + x, 30 + z)) < 1e-6, `${what}: ${name}`);

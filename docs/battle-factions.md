@@ -52,6 +52,16 @@ armour in `SIZES` are suggestions that nobody has balanced.
 | Light anti-aircraft gun on a turning mount, a shield in two halves | 3.8 m | 3 | set up | 37 mm automatic, all round, 5 degrees down to 85 up |
 | Utility truck with that gun on a flat bed | 6.5 m | 4 | plain | the same; over the cab, 25 degrees to each side, no lower than 5 up |
 
+**Planes** (2026-12-27), in `viewer/battle/planes1.js`. The three of the game were drawn again on the same day; length, span, shape from above and rules are as before.
+
+| Plane | Length, span | Men | Shown with |
+|---|---|---|---|
+| Dive bomber: wings bent down and up again, legs in trousers, slats that hold it back in the dive | 9.9 m, 13.0 m | 2 | one heavy bomb on a crutch, a gun behind |
+| Tank hunter: two engines and one man | 10.6 m, 14.2 m | 1 | a gun as long as its body |
+| Torpedo floatplane: two wings one over the other with wires between, two floats | 10.4 m, 13.6 m | 2 | one torpedo, a gun behind |
+| Assault glider: a box for a squad under a long wing, a skid to land on, a wide door on each side | 11.8 m, 17.0 m | 2, and a squad | nothing |
+| Observation airship: a bag of cloth over ribs, a cabin and two pushing engines under it | 26.2 m long, 10.4 m across its fins | none drawn | nothing |
+
 ### How it looks
 
 So that additions fit, and a second faction can differ on purpose:
@@ -121,6 +131,19 @@ The light tank was drawn again after three pictures the owner gave (2026-12-23),
 machine gun beside it, the driver's post, an opening in each side where the mud falls out, and a silencer across the end of its deck under a mesh.
 The medium tank followed the same day after six more pictures. Against the light tank it is longer and taller, with a second gun, a drum with upright sides instead of a bowl, and a platform under it. Against the heavy one it is a quarter shorter and a third narrower; its nose is a barrel lying
 across and set back between the tracks, where the heavy one's is an upright round bow; its second gun is thick and sits in a square box, where the heavy one has a small domed turret; its pipe lies on the deck, and there is no beam and no upright exhaust.
+
+**Its planes** (2026-12-27, asked for by the owner), in `viewer/battle/planes2.js`, are drawn only, like the rest of this faction. What marks them: round wing tips, tails and fins, the whole tip in the side's colour;
+engines in riveted barrels with a radiator behind upright bars, wheels in casings, ribs along the body, gunners in the drums of its tanks. No copy of one real plane.
+
+| Plane | Length, span | Men | Shown with |
+|---|---|---|---|
+| Light fighter: wings that rise from the shoulders like a gull's, the pilot in the open behind them | 7.9 m, 10.6 m | 1 | two guns on the hood |
+| Fast fighter: long and pointed, the radiator in a barrel of its own under the belly | 9.6 m, 10.4 m | 1 | four guns in the wings and one through the propeller |
+| Heavy fighter: two engines, each running back into a tail boom, a cabin between them | 10.9 m, 14.6 m | 1 | four guns in the nose, a drum behind that nobody is drawn in |
+| Scout: a pulpit in front with nothing before it, the engine on top of the wing, pushing | 8.4 m, 13.4 m | 2 | nothing |
+| Cargo glider: a fat body on four wheels whose nose opens | 15.0 m, 21.0 m | 2 | room for a car or a gun |
+| Tactical bomber: two engines, a nose of glass with a gun in it, one drum | 15.4 m, 19.0 m | 2 | four bombs under the body |
+| Strategic bomber: four engines, three drums, three fins, a pair of wheels in each boot | 23.5 m, 32.0 m | 2 | six heavy bombs under the wings |
 
 **Its men** (`men2.js`) have the first faction's skeleton, poses, kinds of squad and places for hands and muzzles, so they can stand in for them, and a dress of their own, a suggestion:
 

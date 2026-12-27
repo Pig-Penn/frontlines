@@ -195,7 +195,9 @@ The top of the file has every option.
 - Weak: a wall has 15,000 triangles near by, a fifth of that from 45 m on;
   the barbed wire is thin at 60 m, as wire is.
 
-**Planes**, `viewer/battle/planes.js`, listed in `PLANES`: `fighter`, `attack_plane` (with `bombs` or `rockets`), `scout_plane`; in the showroom, `--only planes`.
+**Planes**, `viewer/battle/planes.js`, listed in `PLANES`: `fighter`, `attack_plane` (with `bombs` or `rockets`), `scout_plane`, drawn again on 2026-12-27 with the same length, span and shape from above.
+Twelve more are drawn but not in the game: five of the first faction in `planes1.js`, seven of the second in `planes2.js` ([battle-factions.md](battle-factions.md)).
+`hangar.js` lists all fifteen in `HANGAR`; tools and tests load it, a battle loads `planes.js` alone. In the showroom `--only planes` gives three sheets: `planes`, `planes-first`, `planes-second`.
 `new Plane3D(kind, color, { id, version })`, then `update(pose, state)`; the top of the file has every value of both.
 
 - Nose along +x, left wing +y, metres. The origin is on the body's middle line at the wing, not on the ground; `PLANES[kind].up` is its height when the plane stands
@@ -203,8 +205,14 @@ The top of the file has every option.
 - `prop` is the propeller's angle, `spin` above 0.5 shows it as a disc. `aileron` 1 rolls to the right, `elevator` 1 lifts the nose, `rudder` 1 turns the nose left.
 - `stores` is how many bombs or rockets are left, or a list of yes and no; `storeMesh(kind)` is one of them falling. `holes`, `tips`, `bent` and `burn` show damage.
 - `at(name)` gives a named point in the world: `engine`, `tank left`, `tank right`, `tail`, `tip left`, `tip right`. Smoke and fire start there.
-- In a battle `viewer/battle/aircraft.js` moves them after the files and adds the shadow, the falling bombs and what the pointer finds.
+- In a battle `viewer/battle/aircraft.js` moves them after the files and adds each kind's own shadow, the falling bombs and what the pointer finds.
 - `skin.js` holds what planes and boats share: a skin over rings, glass over a cockpit, holes, and surfaces on hinges.
+- `planes.js` exports what planes share: `wings` (`round` for round tips, `ribs` under the cloth), `tail`, `body` (lines, openings, a pale `belly`, and bands that lie on its skin), `propeller`, `cowled`, `barrel`, `hang`.
+  A new kind is an entry in `PLANES1` or `PLANES2`, a function that draws it in `BODIES1` or `BODIES2`, and nothing else; to bring one into the game, move both to `planes.js` and give it an entry in `battle.json`.
+- `props` in an entry places several propellers, or none: `[]` is a glider. A kind without a list in `HITS` gets its holes spread over its wings and body by itself.
+- Sides are told apart by colour, factions by shape: the first faction's wings are cut off square with a band before the tip, the second's are round with the whole tip in the side's colour.
+- Weak: the strategic bomber has 26,000 triangles, a little over the aim; an airship that has crashed keeps its shape, burnt;
+  nobody sits in the airship's cabin; the torpedo has no track in the water.
 
 **The anti-aircraft gun**, `viewer/battle/flak.js`, is in `SIZES` as `flak` and `flak_truck`, so `check.py` knows it. The turret pose turns the mount with its three men,
 the gun pose raises the gun, `barrel.position.x` is its recoil. On the truck the cab is in the way below 5 degrees up, 25 degrees to each side of ahead.

@@ -1,4 +1,4 @@
-"""Drawings for field works, planes and boats (viewer/battle), none of which is in the game yet."""
+"""Drawings for field works, planes and boats (viewer/battle), in the game or not."""
 
 from __future__ import annotations
 
@@ -26,6 +26,9 @@ def test_look_knows_the_field_works():
 def test_look_knows_the_planes():
     planes = check.kinds_of(file="planes.js", name="PLANES")
     assert planes == {"fighter": ["standard"], "attack_plane": ["bombs", "rockets"], "scout_plane": ["standard"]}
+    drawn = check.hangar()
+    assert set(planes) < set(drawn) and len(drawn) == 15 and drawn["strategic_bomber"] == ["standard"]
+    assert not set(drawn) & set(check.kinds_of())
 
 
 def test_look_knows_the_boats():

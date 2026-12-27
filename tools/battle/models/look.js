@@ -18,10 +18,10 @@ const withGame = (from) => {
   }
   return from;
 };
-const now = withGame(await drawers('')), FIELD = await import('/viewer/battle/fortifications.js'), CREW = await import('/viewer/battle/crew.js'), FLY = await import('/viewer/battle/planes.js'), FLOAT = await import('/viewer/battle/boats.js'), USED = { dirt: 0.7, wear: 0.7, powder: 0.5 };
+const now = withGame(await drawers('')), FIELD = await import('/viewer/battle/fortifications.js'), CREW = await import('/viewer/battle/crew.js'), FLY = await import('/viewer/battle/hangar.js'), FLOAT = await import('/viewer/battle/boats.js'), USED = { dirt: 0.7, wear: 0.7, powder: 0.5 };
 FLOAT.Boat3D.vehicle = now.Vehicle3D;
 for (const [kind, size] of Object.entries(FIELD.WORKS)) now.SIZES[kind] = { ...size, work: true };
-for (const [kind, size] of Object.entries(FLY.PLANES)) now.SIZES[kind] = { ...size, plane: true };
+for (const [kind, size] of Object.entries(FLY.HANGAR)) now.SIZES[kind] = { ...size, plane: true };
 for (const [kind, size] of Object.entries(FLOAT.BOATS)) now.SIZES[kind] = { ...size, boat: true, gun: size.mounts.length ? { at: [size.mounts[0].x, 0, 1.5], traverse: 180, elevation: [-8, 20] } : undefined };
 /** A field work, with men at its places if the job asks for them. */
 function work({ kind, version }, { color, at, turn, ground, number }) {

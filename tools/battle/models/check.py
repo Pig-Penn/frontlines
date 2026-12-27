@@ -51,6 +51,11 @@ def kinds_of(root: Path = ROOT, file: str = "vehicles.js", name: str = "SIZES") 
     return found
 
 
+def hangar(root: Path = ROOT) -> dict[str, list[str]]:
+    """Every plane that is drawn, with its versions: the game's, then the first faction's others and the second faction's."""
+    return {**kinds_of(root, "planes.js", "PLANES"), **kinds_of(root, "planes1.js", "PLANES1"), **kinds_of(root, "planes2.js", "PLANES2")}
+
+
 def teams(root: Path = ROOT) -> set[str]:
     """Those that men carry in pieces; only the test looks at them."""
     text = (root / "viewer" / "battle" / "vehicles.js").read_text(encoding="utf-8")

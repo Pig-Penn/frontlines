@@ -12,25 +12,44 @@ const SUN = [-0.35, -0.25];    // metres its shadow is off to a side for each me
 const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
 const FORWARD = new THREE.Vector3(1, 0, 0);
 
-/** A soft shape of a plane from above, nose to the right. */
-function shadowTexture() {
-  const soft = (d, w) => clamp((w - d) * 9 + 0.5, 0, 1);
-  return pixels(64, (i, j) => {
-    const x = i / 31.5 - 1, y = j / 31.5 - 1;
-    const body = Math.abs(x) < 0.9 ? soft(Math.abs(y), 0.075) : 0, wing = Math.abs(y) < 0.95 ? soft(Math.abs(x - 0.18), 0.15 - 0.05 * Math.abs(y)) : 0, tail = Math.abs(y) < 0.36 ? soft(Math.abs(x + 0.78), 0.08) : 0;
-    return [12, 12, 10, 255 * Math.max(body, wing, tail)];
+/** The soft shadow of a plane as it stands: its own shape from above, on a sheet that lies where the plane has it. */
+function shadowOf(model) {
+  const N = 128, FINE = 2 * N, tris = [], box = new THREE.Box3(), v = new THREE.Vector3(), back = new THREE.Matrix4();
+  model.root.updateMatrixWorld(true); back.copy(model.frame.matrixWorld).invert();
+  model.frame.traverseVisible((o) => {
+    if (!o.isMesh || o.name === 'blur') return;
+    const at = o.geometry.attributes.position, thin = (o.geometry.userData.parts || []).filter((q) => q.name === 'aerial');
+    for (let i = 0; i < Math.min(at.count, o.geometry.drawRange.count); i++) {
+      if (thin.some((q) => i >= q.from && i < q.to)) continue;
+      box.expandByPoint(v.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld).applyMatrix4(back)); tris.push(v.x, v.y);
+    }
   });
+  const size = box.getSize(new THREE.Vector3()).multiplyScalar(1.06), mid = box.getCenter(new THREE.Vector3()), full = new Uint8Array(FINE * FINE);
+  const px = (k) => ((tris[k] - mid.x) / size.x + 0.5) * FINE, py = (k) => ((tris[k + 1] - mid.y) / size.y + 0.5) * FINE;
+  for (let k = 0; k < tris.length; k += 6) {
+    const a = [px(k), py(k)], b = [px(k + 2), py(k + 2)], c = [px(k + 4), py(k + 4)], side = (p, q, x, y) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
+    const [x0, x1, y0, y1] = [Math.min(a[0], b[0], c[0]), Math.max(a[0], b[0], c[0]), Math.min(a[1], b[1], c[1]), Math.max(a[1], b[1], c[1])].map(Math.floor);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const e = side(a, b, x + 0.5, y + 0.5), f = side(b, c, x + 0.5, y + 0.5), g = side(c, a, x + 0.5, y + 0.5);
+      if ((e >= 0 && f >= 0 && g >= 0) || (e <= 0 && f <= 0 && g <= 0)) full[y * FINE + x] = 1;
+    }
+  }
+  const map = pixels(N, (i, j) => {
+    let n = 0; for (let y = 2 * j - 2; y < 2 * j + 4; y++) for (let x = 2 * i - 2; x < 2 * i + 4; x++) if (x >= 0 && y >= 0 && x < FINE && y < FINE) n += full[y * FINE + x];
+    return [12, 12, 10, 255 * n / 36];
+  });
+  return { map, sheet: new THREE.PlaneGeometry(size.x, size.y).translate(mid.x, mid.y, 0) };
 }
 
 export class Aircraft {
   constructor(scene, replay, ground, colors) {
     Object.assign(this, { scene, replay, ground, planes: new Map(), then: { pos: [0, 0, 0], rot: [1, 0, 0, 0] } });
     if (!replay.planes.size) return;
-    const map = shadowTexture();
+    const shadows = new Map();          // one for each kind of plane
     for (const u of replay.planes.values()) {
       const kind = u.spec.kind_id, size = u.spec.kind, model = new Plane3D(kind, colors[u.side], { id: u.id, version: u.spec.stores || 'standard' });
-      const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -7 }));
-      shadow.scale.set(size.length / 2, size.span / 2, 1);
+      if (!shadows.has(kind)) shadows.set(kind, shadowOf(model));
+      const { map, sheet } = shadows.get(kind), shadow = new THREE.Mesh(sheet, new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -7 }));
       const handle = new THREE.Mesh(new THREE.BoxGeometry(size.length + 4, size.span + 4, 7), new THREE.MeshBasicMaterial({ visible: false }));
       handle.userData.unit = u.id; model.root.add(handle);
       scene.add(model.root, shadow);
@@ -63,7 +82,7 @@ export class Aircraft {
       const [w, a, b, d] = pose.rot, n = ground.normal(x, y);
       shadow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...n)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.atan2(2 * (a * b + w * d), 1 - 2 * (b * b + d * d))));
       const flat = Math.abs(1 - 2 * (a * a + b * b));          // seen from the sun, a banked plane is narrow
-      shadow.scale.y = u.spec.kind.span / 2 * Math.max(0.25, flat);
+      shadow.scale.y = Math.max(0.25, flat);
       shadow.material.opacity = 0.62 - 0.27 * clamp(high / 220, 0, 1);
     }
     this._bombs(t, view);
@@ -86,7 +105,8 @@ export class Aircraft {
       if (n >= BOMBS) break;
       const at = replay.shellAt(shell, t);
       if (!at || !replay.shown(view, shell.by, shell.t)) continue;
-      const next = replay.path(shell, t - shell.t + 0.05), mesh = this.bombs[n++], way = new THREE.Vector3(next[0] - at[0], next[1] - at[1], next[2] - at[2]);
+      const next = replay.path(shell, t - shell.t + 0.05), mesh = this.bombs[n++], carried = this.planes.get(shell.by)?.model.stores[0]?.kind || 'bomb', way = new THREE.Vector3(next[0] - at[0], next[1] - at[1], next[2] - at[2]);
+      if (mesh.userData.kind !== carried) { mesh.geometry = storeMesh(carried).geometry; mesh.userData.kind = carried; }          // as large as those under its wings
       mesh.position.set(...at); mesh.quaternion.setFromUnitVectors(FORWARD, way.normalize()); mesh.visible = true;
     }
     for (; n < (this.bombs || []).length; n++) this.bombs[n].visible = false;

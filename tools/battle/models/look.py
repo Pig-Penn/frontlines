@@ -11,7 +11,7 @@
 
 KIND is a name in SIZES, or name:version for one version only; or a machine of the game,
 hull-turret-gun or hull-turret-gun-tracks as in frontlines/data/battle.json: light-small-37. Without a version the views
-share the first and the last between them. Field works, planes and boats (WORKS, PLANES, BOATS in their files) are asked for in the same way. Several of --close, --grass and so on can be given at
+share the first and the last between them. Field works, planes and boats (WORKS, HANGAR, BOATS in their files) are asked for in the same way. Several of --close, --grass and so on can be given at
 once; --nine adds the nine views to them. PNG sheets go to OUT_DIR, outside the repository.
 The browser (Chrome, Chromium or Edge) is found, started without a window and closed by this tool.
 With --at: metres, x forward, y left, z up; yaw 0 looks at the front, 90 at the left side, 180 at the
@@ -42,7 +42,7 @@ if str(ROOT) not in sys.path:
 
 from frontlines.battle import parts  # noqa: E402
 from tools.battle import browser  # noqa: E402
-from tools.battle.models.check import kinds_of, viewer_at  # noqa: E402
+from tools.battle.models.check import hangar, kinds_of, viewer_at  # noqa: E402
 from tools.battle.showroom.serve import listing  # noqa: E402
 
 
@@ -208,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     game = of_the_game({what for what in [*args.kinds, *args.beside]})
     if args.coast and not {what.partition(":")[0] for what in args.kinds} <= set(kinds_of(file="boats.js", name="BOATS")):
         ap.error("--coast is for boats")
-    known = {**kinds_of(), **kinds_of(file="fortifications.js", name="WORKS"), **kinds_of(file="planes.js", name="PLANES"), **kinds_of(file="boats.js", name="BOATS"), **{name: ["standard"] for name in game.get("machines", {})}}
+    known = {**kinds_of(), **kinds_of(file="fortifications.js", name="WORKS"), **hangar(), **kinds_of(file="boats.js", name="BOATS"), **{name: ["standard"] for name in game.get("machines", {})}}
     for what in [*args.kinds, *args.beside]:
         kind, _, version = what.partition(":")
         if kind not in known:
