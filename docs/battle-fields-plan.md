@@ -676,6 +676,62 @@ Played 2026-12-26, all 48 battles from the frozen code of `ca11db1` and `47525e2
 **Verdict by the rule: passed.** Form and texts go into `main`.
 
 - **Boats are still lost as often as before**, and nothing AI commanders can be told changes that. What changed is what they do before it: over both rounds and both arms, 29 gunboats with two guns put out 68% of their price, 24 with one gun 22%.
-  This was looked at afterwards and the boats differ in more than their guns, but it is what the battles without a model said too (three quarters, a half).
+  This was looked at afterwards and the boats differ in more than their guns, but the battles without a model say the same, over 690 for each boat: 43% and 31%, and 75% for the torpedo boat.
+- **A wrong number, put right on 2026-12-27:** the texts of both rounds told models that a gunboat with two guns puts out three quarters of its price. It is a little over two fifths; I had added its price to the net as if every boat were lost. The texts say so now, and what a medium tank does beside it. No comparison was played for this one sentence.
 - Three of the 14 put out 664 to 875 points each, eight nothing at all. A gunboat is a gamble, not a sure buy.
-- Whether a gunboat is as good as a tank for the same points is another question: section 15, if it is there, else [handover.md](handover.md).
+- Whether a gunboat is as good as a tank for the same points: section 15. By battles won it is.
+
+## 15. Boats: price and build
+
+The owner, 2026-12-26: boats should be worth buying. Measured with scripted commanders alone, on `--field coast`. *Net* is the worth of what a unit put out, less its price if it was lost;
+*per 100* is that for every 100 points of its price. Margins are those of 95%; every rule below was written down before the battles it judges, but the third of the changes to the build
+was put in the place of two that joined it to others, when half of the battles with the first two had shown nothing.
+
+**The yardstick: a tank in the same battles.** `ambusher`, `steady` and `combined`, with a boat in the place of a medium tank or with the tank, against all six, who bring their own boats. Seeds 6501 to 6512 and, on the code after the reviews (`9c5986e`),
+6701 to 6712: 360 battles a way. The two halves agree.
+
+| | price | lost | net | net per 100 | per 100, less the medium tanks | battles won, less with the tank | points, less with the tank |
+|---|---|---|---|---|---|---|---|
+| medium tank | 243 | 59% | −13 | −5 ± 2 | | | |
+| light tank (`hunter`, 60 battles) | 118 | 90% | −65 | −55 ± 25 | | | |
+| **torpedo boat** | 141 | 88% | −8 | −6 ± 14 | −1 ± 14 | +3 ± 7 | −24 ± 77 |
+| **gunboat, two guns** | 243 | 71% | −69 | −29 ± 9 | −23 ± 10 | −4 ± 7 | −53 ± 78 |
+| **gunboat, one gun** | 186 | 83% | −96 | −52 ± 9 | −46 ± 10 | −7 ± 6 | −138 ± 73 |
+
+- **A tank does not "earn its price" either**: three in five are lost, and net is a little below zero. That is what a boat has to be measured by.
+- **The torpedo boat is as good as a tank** for the same points, and far better than a light tank, in whose place it comes. Nothing is changed about it.
+- **The gunboat with two guns is somewhat worse than a tank**, by net; in battles won the difference is within the margin. **The one with one gun is far worse**, by all three.
+- **With AI commanders it is the same**: in the 144 battles of sections 12.1 and 12.3 in which models could buy boats, their medium tanks made −33 ± 12 per 100, their 15 gunboats with two guns −12 ± 49, and their 28 with one gun −76 ± 17.
+- Why one gun is worse than half of two: it fires 8 shots before it is lost, for 17, and is as big a target. It is hit 17 times.
+
+**Building it stronger does not help.** Three changes, 150 battles a way on seeds 6601 to 6610, on the code of `001b17c`, as the first half of the yardstick. Wanted was a net per 100, for both gunboats together, at most 5 under that of the medium tanks.
+
+| | why it would make sense | one gun, less the medium tanks | two guns | both |
+|---|---|---|---|---|
+| magazine under the water line | every warship has it there; half of the lost gunboats blow up | −41 ± 14 | −3 ± 18 | −20 ± 14 |
+| magazine and engine | the engine is out within seconds of the first shell through | −55 ± 14 | −31 ± 16 | −42 ± 13 |
+| 40 tonnes of water to sink it, not 26 | such a hull has buoyancy to spare | −50 ± 14 | −5 ± 19 | −25 ± 14 |
+
+None passes, and the figures for two guns differ by no more than chance does: the second change holds the first and came out worse. Magazines blow up as often as before, for fire and splinters reach them all the same. A gunboat takes 14 to 17 hits from guns its plates do not stop;
+spared one end it meets another. Not tried: thicker plates (40 mm did nothing in section 12.2, and a tank's 75 mm gun goes through 135), other ranges, and fewer hits on boats, which would be a new rule.
+
+**Cheaper boats would be too good.** A price does not change how a battle goes, so it can be worked out: net per 100 of the two-gun boat would be a tank's at about 160 points, of the one-gun boat at about 80. Tried was a hull at 40 points for 60 and ship's plate at 1 point
+a tonne for 2, which makes them 183 and 129: the boat and one more squad then cost what a medium tank does. `hunter`, `raider`, `steady` and `combined` (`ambusher` has no place left for a squad), 180 battles a way, on seeds that nothing was tried on.
+Wanted were no more than 5 battles in 100 won more or less than with the tank.
+
+| in the place of a medium tank | points | seeds | battles won, less with the tank |
+|---|---|---|---|
+| gunboat with two guns at 183, and a squad | 238 to 248 | 6801 to 6809 | **+16 ± 9** (61 of 100 for 45): a boat would be a must |
+| the same boat alone | 183 | the same | +1 ± 10 |
+| **as the game is**: gunboat with one gun at 186, and a squad | 241 to 251 | 6811 to 6819 | +2 ± 10 |
+| **as the game is**: gunboat with two guns at 243, alone | 243 | the same | −1 ± 10 |
+
+- **One more squad alone is worth 15 ± 8 battles in 100**, more than what a boat does or fails to do. Any price that leaves room for a squad beside boat and tank makes the boat a must; one that does not changes hardly anything. 193 points were therefore not tried.
+- **All 720 pairs together** (all rounds, prices do not matter here): a gunboat with two guns in the place of a medium tank wins **1.7 ± 4.8 battles in 100 fewer**. Net blames it for being lost; what it draws upon itself in the meantime does not count there.
+- Even the one with one gun is no bad buy for who spends what it saves. Models seldom do: that is why theirs is the worst buy they make.
+
+**Choices**
+
+- **No price, plate or rule is changed.** By battles won, the torpedo boat and the gunboat with two guns are worth what a tank for the same points is, the torpedo boat by net as well. Building the gunboat stronger did not help, and making it cheaper helps too much.
+- **AI commanders get gunboats with two guns only**, by the form of section 12.3: this is where the points were lost, and it costs the game nothing. A person or a script may still build one with one gun.
+- The scripts, the rules as they were written down, and the results of all battles are in the notes folder of these sessions, outside the repository (`spg-ai/boats-worth`).
