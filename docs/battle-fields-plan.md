@@ -568,3 +568,114 @@ Played 2026-12-26, all 96 battles from the frozen code of `abbb398` and `b999498
 - **Why nobody fired a torpedo:** torpedo boats fire within 190 m, and in these 96 battles only one ever came so near to an enemy boat; four more had one within 240 to 360 m. In a bench of 48 scripted ones 11 fired, 13 torpedoes with 4 hits; the others had lost their helmsman or engine by then.
 
 The frozen copies, all 96 battles, the count and the scripts are in the notes folder of these sessions, outside the repository (`spg-ai/boats-ai`). Worth watching: `new2/gemma4-e4b-marine-b-5616`, where a model's gunboat sinks the one that covers a landing.
+
+### 12.2 Pulling boats back in time does not save them; which boat is bought matters
+
+The owner, 2026-12-26: first teach AI commanders to pull their boats back in time, before landing craft, for 13 of 15 boats were lost and boats should be worth buying.
+
+**Pulling back was tried first without a model**: some 6400 battles on the coast in which the scripted `ambusher`, `steady` and `combined` get one boat with one way of using it, against all six. *Net* is what the boat put out less its price if it was lost.
+The last two rounds had 150 and 180 battles for each way, on seeds that chose nothing (6301 to 6310, 6401 to 6412). Margins are those of 95%.
+
+| one-gun gunboat (186 points), the one that models buy | net | lost |
+|---|---|---|
+| fights on | −88 ± 27 | 80% |
+| goes home when a shell has gone through | −106 (−18 ± 20 against fighting on) | 81% |
+| crew makes off by itself when hit | −91 | 67% |
+
+- **No way of pulling back is worth more than fighting on**: neither when seen, when hit, when holed or when something is out, nor behind the islet, every other round, late, or bow on with thicker plates. Boats that never went out were lost in 64 to 75% of the battles too: the enemy's boats and tanks come for them.
+- **Why:** from the first shell that goes through to the engine being out it takes 1 second (the middle one of 24 lost boats of models). An order comes every 30 seconds. With two engines, an experiment that is not in the game, pulling back was worth no more either.
+- Two hints that looked good in 60 battles (bow on with 40 mm plates; home when hit) were gone in 150 on fresh seeds.
+
+So no text teaches it. **What does matter is which boat it is:**
+
+| fights on; 330 battles each | price | net of 150 and of 180 battles | lost | points against the same force without a boat (180) |
+|---|---|---|---|---|
+| gunboat with one gun | 186 | −88, −102 | 80%, 82% | −113 ± 109 |
+| gunboat with two guns | 243 | −58, −66 | 70%, 69% | +14 ± 113 |
+| torpedo boat | 141 | −39, −35 | 92%, 93% | −78 ± 103 |
+
+Against the one-gun gunboat, on the fresh seeds alone, the torpedo boat is worth +67 ± 29 more and the one with two guns +36 ± 41. **No boat earns its price for these commanders; the two others come nearer.** Of the 26 boats that models brought (tries included) 17 were gunboats with one gun.
+
+**Choices**
+
+- **The texts for building say so**: give a gunboat its second gun, what each boat was worth, and that calling one back does not save it. In the form `aft` stands right after the first gun, where it is thought of, and may still be left out.
+- **No word on orders changes, and no rule of the game.** Whether boats should cost less or stand more is a question for after this comparison.
+
+**The comparison, fixed before any battle of it was played.** As in the round above: two arms of 48 battles on the coast, the same four models against the same six scripted commanders, half of them on either side, on seeds 5621 to 5626 and 5631 to 5636 that nothing was tried on.
+Battles of the two arms are played in turns, so that a busy machine slows both. All 96 count, and nothing is judged before all are played.
+
+- *old*: the code of `ca11db1`, which is on `main`.
+- *new*: the same code with the texts and the form of this section, nothing else.
+
+**It passes if**
+
+1. of the gunboats fielded, at least three in four have two guns;
+2. of the battles in which a boat is wanted, at least eight in ten field one (the boat is dearer, and what is over the budget is dropped);
+3. refused orders and missed answers are each at most two in a hundred more than in *old*;
+4. points are not lower than in *old* by more than the margin, nor by 100 or more on average.
+
+With fewer than eight gunboats in *new*, (1) is not decided, and with fewer than eight battles that want a boat (2) is not.
+
+**What it cannot show:** whether a boat of a model earns its price. Net varies from boat to boat by 150 to 240 points (standard deviation), so 15 boats leave a margin of about 100. For that the 330 battles for each boat above stand. Net and the share lost are told beside, with their margins, and decide nothing.
+
+| Outcome | What is done |
+|---|---|
+| all four hold | the texts go into `main` |
+| (1) or (2) fails | the form asks for the second gun, or the texts say what to leave out for it, and 24 battles show whether that helped |
+| (4) fails | the texts stay as they are on `main` |
+
+**Before it**, on seeds 5701 to 5708 and in no count: builds alone with the new texts, 7 of `gemma4:e4b` and 4 of `nemotron-3.5-bolt:e4b`. They fielded 4 gunboats, 3 of them with two guns; one more with two guns was over the budget and dropped. Nothing was changed after them.
+
+### 12.3 Results: too few second guns, so the form asks for them
+
+Played 2026-12-26, all 96 battles from the frozen code of `ca11db1` and `0c9fcc3`.
+
+| | old | new |
+|---|---|---|
+| **battles won** of 48 | 16 | 15½ |
+| **points against old, a battle** | | **+3 ± 199** |
+| `nemotron-3.5-bolt:e4b`, `gemma4:e4b`, `qwen3.5:9b`, `gemma4:12b` | | +60, +54, +289, −391 |
+| **(1)** gunboats, of them with two guns | 13, 4 | 16, **9 (56%)** |
+| **(2)** battles that want a boat, and field one | 14, 14 | 16, 16 |
+| **(3)** orders refused, answers missed | 0 of 2127, 0 of 470 | 0 of 2250, 0 of 495 |
+| boats, lost | 14, 13 | 16, 11 |
+| put out by boats for their price, points | 880 for 2787 | 1067 for 3490 |
+| net of a boat | −119 ± 79 | −83 ± 100 |
+| the same, one gun; two guns | −159; −58 | −133; −43 |
+| rounds of boats that could still go and fire, on `hold` | 3 of 41 | 7 of 50 |
+
+**Verdict by the rule: not passed.** (2), (3) and (4) hold; (1) asked for three in four. The 7 gunboats with one gun put out nothing at all, those with two about half their price.
+`gemma4:12b` and `qwen3.5:9b` bought no boat in either arm, so their differences are chance: they show how far 12 battles can stray.
+
+**What is done, as the table above says:** the form asks for the second gun. The engine still takes a gunboat with one, but no model can write it. What the texts said of one gun is gone again.
+
+**The second round, fixed before any battle of it was played.** `nemotron-3.5-bolt:e4b` and `gemma4:e4b`, the two that buy boats, 24 battles an arm on seeds 5641 to 5646 and 5651 to 5656, else as before; *old* is `ca11db1`, *new* the code of this section. **It passes if**
+
+1. every gunboat fielded has two guns, and of the battles in which a boat is wanted at least eight in ten field one;
+2. refused orders and missed answers are each at most two in a hundred more than in *old*;
+3. points are not lower than in *old* by more than the margin. With 24 pairs that is about 350 points, so this finds only great harm; the 48 pairs above say more.
+
+If it passes, form and texts go into `main`. If (1) fails for want of money, the example gunboat is made cheaper; if (2) or (3) fails, `main` stays as it is.
+
+### 12.4 Results of the second round: passed
+
+Played 2026-12-26, all 48 battles from the frozen code of `ca11db1` and `47525e2`.
+
+| | old | new |
+|---|---|---|
+| **battles won** of 24 | 8 | 9 |
+| **points against old, a battle** | | **+38 ± 334** |
+| `nemotron-3.5-bolt:e4b`, `gemma4:e4b` | | +212, −137 |
+| **(1)** gunboats, of them with two guns | 10, 2 | 14, **14** |
+| **(1)** battles that want a boat, and field one | 10, 10 | 14, 14 |
+| **(2)** orders refused, answers missed | 0 of 1053, 0 of 239 | 0 of 1100, 0 of 253 |
+| boats lost | 7 of 10 | 11 of 14 |
+| put out by boats for their price, points | 889 for 1974 | 3089 for 3402 |
+| net of a boat | −53 ± 121 | +30 ± 243 |
+
+**Verdict by the rule: passed.** Form and texts go into `main`.
+
+- **Boats are still lost as often as before**, and nothing AI commanders can be told changes that. What changed is what they do before it: over both rounds and both arms, 29 gunboats with two guns put out 68% of their price, 24 with one gun 22%.
+  This was looked at afterwards and the boats differ in more than their guns, but it is what the battles without a model said too (three quarters, a half).
+- Three of the 14 put out 664 to 875 points each, eight nothing at all. A gunboat is a gamble, not a sure buy.
+- Whether a gunboat is as good as a tank for the same points is another question: section 15, if it is there, else [handover.md](handover.md).

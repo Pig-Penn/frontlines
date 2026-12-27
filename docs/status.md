@@ -21,7 +21,7 @@ its details stay in its own plan. Older history: [findings.md](findings.md).
   With the switch, AI commanders are offered planes and anti-aircraft guns too and use them without errors. Against today's scripted commanders the local models do no worse than when told nothing: 15.5 against 13 of 48 battles won, +88 +- 218 points a battle; the longer texts alone do no harm that can be seen either (section 11.3 there). Against the commanders before them they had won 7.5 against 17; why is not known.
 
 - **A battlefield with a coast, gunboats and torpedo boats** are in the game behind `battle --field coast`, rules and looks ([battle-fields-plan.md](battle-fields-plan.md), section 8). A gunboat is worth about its points, and 6 to 7 in 10 are lost, mostly to tanks and other boats.
-  Boats hold no hill, and a side with only boats left has lost. AI commanders can buy gunboats and torpedo boats there since 2026-12-26 and use them without errors: 17 against 14 of 48 battles won, +178 +- 195 points a battle, so no harm, and no gain shown (section 12.1 there). They lose 13 boats of 15.
+  Boats hold no hill, and a side with only boats left has lost. AI commanders can buy gunboats and torpedo boats there since 2026-12-26 and use them without errors: 17 against 14 of 48 battles won, +178 +- 195 points a battle, so no harm, and no gain shown (section 12.1 there). They lose three boats of four, and calling a boat back in time does not save it: tried in 6400 battles without a model (12.2). What helps is the second gun, which the form for a gunboat asks for since 2026-12-26 (12.4).
 - **Landing craft** put a squad or a light car ashore on that battlefield (section 9 there). `scripted:marine`, only there, uses two: half of the craft put their men ashore, and `marine` wins 36% +- 9. Nobody guards the beach on purpose.
 
 ## Waiting on a branch, or being built
@@ -80,7 +80,7 @@ Any of them can be changed by the owner.
 - The anti-aircraft gun is strong: eight planes of ten that meet one are lost or go home for good. The bomber is worth a little more than its 150 points.
 - Machines and squads in the open do not take cover from planes.
 - By the sea `combined` wins 65%, as on land, and `steady` 28% +- 13 with boats on both sides. Battles of `marine` take about half as much engine time again for each minute as others by the sea. Planes seldom sink a boat, and torpedo boats seldom hit with their torpedoes.
-- Gunboats of AI commanders stay where they fire until their engine is hit, and put out about a third of what they cost.
+- Boats are lost in seven to nine battles of ten: from the first shell that goes through to the engine being out it takes a second. AI commanders' gunboats with two guns put out about two thirds of what they cost.
 - A boat that is met by a torpedo from dead ahead or astern runs along its course and is hit. A torpedo boat whose engine is out does not fire.
 - Rifles of `hunter` and `combined` still run at men in a trench or bunker.
 - Destroyers of `ambusher` sometimes go back to the place they just left, and go forward like tanks when no tank is left that drives and shoots.

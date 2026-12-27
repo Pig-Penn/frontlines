@@ -52,7 +52,7 @@ def test_a_model_is_offered_boats_but_no_landing_craft():
     text = briefing.build_rules(CATALOG, ARENA) + briefing.build_text(CATALOG, ARENA, "a") + json.dumps(orders.build_schema(CATALOG, ARENA, fitted=True))
     assert "landing_craft" not in text and "aboard" not in text
     assert "- armoured_gunboat (cost 60" in text and f"- torpedo_boat (cost {parts.make_boat(CATALOG, TORPEDO)[0].cost} as it is" in text
-    assert "Think about a boat (armoured_gunboat or torpedo_boat)" in text
+    assert "Think about a boat (armoured_gunboat or torpedo_boat)" in text and "\"aft\" is its second gun, astern" in text
 
 
 @pytest.mark.parametrize("planes", [False, True])
@@ -92,7 +92,8 @@ def test_every_form_of_a_boat_can_be_built(fitted, planes):
             assert parts.make_boat(catalog, design)[0] is not None and set(form["required"]) == {"name", "hull"}
             continue
         most = {box: {face: rule["maximum"] for face, rule in fields["armour"]["properties"][box]["properties"].items()} for box in ("hull", "turret")}
-        assert most["hull"]["front"] == catalog["hulls"]["armoured_gunboat"]["max_plate"] < most["turret"]["front"] and "aft" not in form["required"]
+        assert most["hull"]["front"] == catalog["hulls"]["armoured_gunboat"]["max_plate"] < most["turret"]["front"] and form["required"] == list(fields)
+        assert list(fields).index("aft") == list(fields).index("gun") + 1       # both guns, always: where it could, a model left the second one out
         thin = {box: {face: 20 for face in most[box]} for box in most}
         astern = fields["aft"].get("anyOf", [fields["aft"]])
         good = {tid: parts.fitting_guns(catalog, catalog["turrets"][tid]) for tid in catalog["turrets"]}
