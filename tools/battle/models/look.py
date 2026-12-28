@@ -4,6 +4,7 @@
     python tools/battle/models/look.py OUT_DIR KIND... --close    close up, where faults show
     python tools/battle/models/look.py OUT_DIR KIND --beside KIND...   in one row, from six sides
     python tools/battle/models/look.py OUT_DIR KIND --beside KIND... --view behind   from this side only, larger
+    python tools/battle/models/look.py OUT_DIR TEAM... --steps up|fire|march   a team step by step: setting up, the firing round, a stride
     python tools/battle/models/look.py OUT_DIR KIND... --grass    on the grass of a battle, 60 m away
     python tools/battle/models/look.py OUT_DIR BOAT... --coast    boats at sea and on the beach of a battlefield, from near, from 60 m and from afar, and what the sea costs
     python tools/battle/models/look.py OUT_DIR KIND... --before [COMMIT]   as committed, over what it is now
@@ -14,6 +15,7 @@ hull-turret-gun or hull-turret-gun-tracks as in frontlines/data/battle.json: lig
 share the first and the last between them. Field works, planes and boats (WORKS, HANGAR, BOATS in their files) are asked for in the same way. Several of --close, --grass and so on can be given at
 once; --nine adds the nine views to them. PNG sheets go to OUT_DIR, outside the repository.
 The browser (Chrome, Chromium or Edge) is found, started without a window and closed by this tool.
+Of a team, --at also takes --up 0 to 1, --since S and --until S seconds, and --walk METRES (teams.js).
 With --at: metres, x forward, y left, z up; yaw 0 looks at the front, 90 at the left side, 180 at the
 rear. Give --at or --from several times for several pictures on one sheet.
 """
@@ -190,6 +192,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--far", type=float, default=4, metavar="M", help="with --at: how many metres away")
     for name in ("turret", "gun", "steer"):
         ap.add_argument(f"--{name}", type=float, default=0, metavar="DEGREES", help=f"with --at: how the {name} stands")
+    ap.add_argument("--steps", action="append", default=[], choices=("up", "fire", "march"), help="of teams: setting up, the firing round or a stride, picture by picture; may be given several times")
+    for name in ("up", "since", "until", "walk"):
+        ap.add_argument(f"--{name}", type=float, help=f"with --at, of a team: {name}, as Team3D.update takes it")
     ap.add_argument("--used", action="store_true", help="with --at: dirty and worn")
     ap.add_argument("--men", action="store_true", help="of field works: with men at their places")
     ap.add_argument("--state", type=json.loads, default={}, metavar="JSON", help='of planes and boats: what has happened to it, such as {"holes": 1, "tips": "left"}')
@@ -229,7 +234,9 @@ def main(argv: list[str] | None = None) -> int:
         most = max(len(args.at), len(sides))
         shots = list(zip(args.at * (most // len(args.at)), sides * (most // len(sides))))
         jobs.append({"look": "at", "kinds": args.kinds, "shots": shots, "far": args.far, "used": args.used,
-                     "pose": {"turret": args.turret, "gun": args.gun, "steer": args.steer}})
+                     "pose": {"turret": args.turret, "gun": args.gun, "steer": args.steer}, "up": args.up, "walked": args.walk or 0,
+                     "how": {name: getattr(args, name) for name in ("since", "until") if getattr(args, name) is not None}})
+    jobs += [{"look": "steps", "kinds": args.kinds, "what": what} for what in args.steps]
     if args.nine or not jobs:
         jobs.insert(0, {"look": "nine", "kinds": args.kinds})
     if args.coast and args.at:           # places on the battlefield instead of the usual pictures

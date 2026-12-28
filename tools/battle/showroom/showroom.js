@@ -318,7 +318,7 @@ async function notInTheGame(list) {
   const closer = { utility_car: [0.62, 0.8], heavy_truck: [1.2, 1.2], tankette: [0.5, 0.6], turret_tankette: [0.58, 0.8], infantry_gun: [0.46, 0.6], flak: [0.55, 0.9], flak_truck: [1, 1.4], mortar: [0.42, 0.55], tripod_gun: [0.44, 0.5], cutter: [0.5, 0.85], barge: [0.95, 1.4], skiff: [0.62, 1.15], monitor: [0.76, 1.5], launch: [0.8, 1.3], gunboat: [0.8, 1.4], tug: [0.8, 1.3], bombard: [1, 1.5], culverin: [0.9, 1.3], freighter: [1.2, 1.4] };
   const closeUps = (kinds) => NOT_YET.filter((row) => kinds.includes(row.kind)).flatMap((row) => COLORS.map((color, k) => ({ ...row, color, id: `${'ab'[k]}${k + 1}` })));
   const closeUp = (row) => {
-    const team = SIZES[row.kind].team, [near_, up] = closer[row.kind] || [1, 1.1], k = row.version === 'carried' ? 0.58 : near_, thing = vehicle(row, { ...row, place: [row.version === 'carried' ? 0.7 : row.kind === 'infantry_gun' || team ? 0.5 : 0, 0, 0] });
+    const team = SIZES[row.kind].team, [near_, up] = closer[row.kind] || [1, 1.1], carried = row.version.endsWith('carried'), k = carried ? 0.58 : near_, thing = vehicle(row, { ...row, place: [carried ? 0.7 : row.kind === 'infantry_gun' || team ? 0.5 : 0, 0, 0] });
     return together([thing], (view) => shoot(view, { far: Object.fromEntries(Object.entries(near).map(([v, d]) => [v, d * k])), at: up }));
   };
   let sheets = await sheet('vehicles-lineup', 'Vehicles not in the game, beside a medium tank, an armoured car and a rifleman', ['front', 'back'], [{ label: '', color: COLORS[0] }, { label: '', color: COLORS[1] }].map((r) => ({ ...r, suspension: list.suspension,
