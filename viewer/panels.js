@@ -1,8 +1,8 @@
 // Side panels and text views: nation panels, event log, region dossier,
-// outcome banner and the strength-over-time strip. Everything is built with
+// and how the war ended. Everything is built with
 // DOM calls (never innerHTML) because names and commentary are model-written.
 
-import { h, s, clear, int, num, money, dateLabel, titleCase, plural, safeColor, clamp } from './util.js';
+import { h, s, clear, int, num, money, dateLabel, titleCase, plural, safeColor } from './util.js';
 import { renderDocuments } from './documents.js';
 import { describe, orderText, outcomeSentence, CATEGORY_TITLES, countByType, countShips, buildingText, techFieldName, generalColor } from './model.js';
 
@@ -52,140 +52,120 @@ function stat(label, value, cls) {
   return [h('dt', null, label), h('dd', { class: cls || null }, value)];
 }
 
+const TABS = { staff: 'Staff', economy: 'Economy', research: 'Research', papers: 'Papers', costs: 'Costs' };
+
+/** What a nation panel can show under its figures in this run. Both panels show the same one. */
+function tabsOf(view) {
+  const designs = Object.values((view.state && view.state.nations) || {}).some((n) => n && n.designs && Object.keys(n.designs).length);
+  return Object.keys(TABS).filter((k) => ({ staff: view.hasStaff || view.hasAdvisers, economy: true, research: view.hasTech || designs, papers: !!view.workspaces, costs: true })[k]);
+}
+
+/** What a leader wrote, with the names of regions in place of their ids: "r07" says nothing to a reader. */
+export function named(model, text) {
+  return String(text || '').replace(/\br\d{2,}\b/g, (id) => (model.region(id) && model.region(id).name) || id);
+}
+
+const figure = (label, value, unknown) => h('div', { class: unknown ? 'unk' : null }, h('dt', null, label), h('dd', null, value));
+
+/** What a leader wrote, on paper, under what it is. */
+function slip(cls, from, text, none) {
+  return h('div', { class: `slip ${cls}${text ? '' : ' none'}` }, h('div', { class: 'from' }, from), h('p', null, text || none));
+}
+
+const refused = new Set();       // nations whose refused orders are folded out; survives turn changes
+
+/** `ctx`: {model, store, view, nid, lens, tab, onTab}. `lens` is the nation through whose eyes the map is seen, or null. */
 export function renderNationPanel(host, ctx) {
-  const { model, store, view, nid } = ctx;
-  // lens: the nation whose belief view is on the map. Its opponent's hidden
-  // totals are then shown as unknown or believed, never as the true values.
-  const lens = ctx.lens && ctx.lens !== nid && view.beliefs && view.beliefs[ctx.lens] ? ctx.lens : null;
-  const nation = model.nation(nid);
-  const rec = (view.record.leaders || {})[nid] || null;
-  const st = view.stats[nid] || {};
-  const color = safeColor(nation.color);
+  const { model, view, nid } = ctx;
+  // Seen through the other nation's eyes, this one's hidden totals are unknown or believed, never the true values.
+  const lens = ctx.lens && ctx.lens !== nid && view.beliefs && view.beliefs[ctx.lens] ? ctx.lens : null, own = !(ctx.lens && ctx.lens !== nid);
+  const nation = model.nation(nid), rec = (view.record.leaders || {})[nid] || null, st = view.stats[nid] || {};
+  const down = host.scrollTop, active = document.activeElement, focus = active && host.contains && host.contains(active) ? active.dataset.tab : null;
   clear(host);
-  host.style.setProperty('--nc', color);
+  host.style.setProperty('--nc', safeColor(nation.color));
+  host.appendChild(h('header', null, h('span', { class: 'sw' }), h('h2', null, nation.name), h('small', { title: leaderLine(nation.leader, rec) }, leaderLine(nation.leader, rec))));
 
-  host.appendChild(h('header', { class: 'np-head' },
-    h('span', { class: 'np-swatch' }),
-    h('div', null,
-      h('h2', null, nation.name),
-      h('div', { class: 'np-leader' }, leaderLine(nation.leader, rec)))));
-
-  // War diary
-  const diary = h('div', { class: 'diary' },
-    h('div', { class: 'diary-h' }, `War diary · ${dateLabel(view.date) || 'turn ' + view.n}`));
+  if (rec && rec.missed_deadline) host.appendChild(h('p', { class: 'missed' }, h('b', null, 'Missed the deadline'), `: ${rec.miss_reason ? String(rec.miss_reason) : 'no reason given'}`));
   const text = rec && typeof rec.commentary === 'string' ? rec.commentary.trim() : '';
-  diary.appendChild(h('p', { class: 'diary-t' + (text ? '' : ' empty') }, text || (view.n === 0 ? 'The armies stand ready.' : 'No entry this turn.')));
-  host.appendChild(diary);
-
-  // Message sent to the other side this turn (fog games only)
-  if (view.messages) {
-    const m = typeof view.messages[nid] === 'string' ? view.messages[nid].trim() : '';
-    const to = model.otherNation(nid);
-    host.appendChild(h('div', { class: 'msgbox' + (m ? '' : ' none') },
-      h('div', { class: 'diary-h' }, `Message${to ? ' to ' + model.nationName(to) : ''}`),
-      h('p', { class: 'msg-t' }, m || 'No message this turn.')));
+  host.appendChild(slip('diary', 'War diary', named(model, text), view.n === 0 ? 'The armies stand ready.' : 'No entry this turn.'));
+  if (view.messages) {          // sent to the other side this turn (fog games only)
+    const m = typeof view.messages[nid] === 'string' ? view.messages[nid].trim() : '', to = model.otherNation(nid);
+    if (m) host.appendChild(slip('message', `Message${to ? ' to ' + model.nationName(to) : ''}`, named(model, m)));
   }
 
+  const figures = h('dl', { class: 'figures' }), income = st.income === null || st.income === undefined ? '' : ` (+${int(st.income)})`;
   if (lens) {
-    host.appendChild(h('div', { class: 'np-belief' },
-      `Seen through ${model.nationName(lens)}'s eyes: hidden totals are not shown as fact.`));
-  }
-
-  if (rec && rec.missed_deadline) {
-    host.appendChild(h('div', { class: 'missed' },
-      h('strong', null, 'MISSED DEADLINE'),
-      h('span', null, rec.miss_reason ? String(rec.miss_reason) : 'no reason given')));
-  }
-
-  const ownView = !(ctx.lens && ctx.lens !== nid);
-  const showStaff = view.hasStaff && view.staff[nid] && ownView;
-  const showAdv = view.hasAdvisers && view.advisers[nid] && ownView;
-  if (showStaff) host.appendChild(staffPanel(model, view, nid, showAdv));
-  else if (showAdv) host.appendChild(h('div', { class: 'staff' }, adviserBlock(model, view, nid)));
-
-  renderDocuments(host, ctx, rec);
-
-  const q = st.queue || [];
-  const queueText = q.length
-    ? `${q.length}: ` + q.map((b) => `${model.typeLabel(b.unit_type)} (${b.turns_left})`).join(', ')
-    : 'none';
-  let rows;
-  if (lens) {
-    const known = (view.beliefs[lens].enemy_units || []);
-    const seenSum = known.reduce((t, u) => t + (Number(u.strength) || 0), 0);
-    rows = [
-      stat('Production points', 'unknown', 'unk'),
-      stat('Income this turn', st.income === null || st.income === undefined ? '-' : '+' + int(st.income)),
-      stat('Units alive', `${known.length} known`, 'unk'),
-      stat('Total strength', `~${num(seenSum)} seen`, 'unk'),
-      stat('Regions held', int(st.regions)),
-      stat('Build queue', 'unknown', 'queue unk'),
-    ];
-    if (view.hasShips) rows.splice(3, 0, stat('Ships afloat', `${(view.beliefs[lens].enemy_ships || []).length} known`, 'unk'));
+    const known = view.beliefs[lens].enemy_units || [];
+    figures.append(figure('Strength', `about ${num(known.reduce((t, u) => t + (Number(u.strength) || 0), 0), 0)}`, true), figure('Units', `${known.length} known`, true),
+      figure('Regions', int(st.regions)), figure('Points', `?${income}`, true));
+    if (view.hasShips) figures.append(figure('Ships', `${(view.beliefs[lens].enemy_ships || []).length} known`, true));
   } else {
-    // Naval stage B: the income event says how much of the income came from ports and which ports were blockaded.
-    const inc = ((view.record && view.record.events) || []).find((e) => e && e.type === 'income' && e.nation === nid) || {};
-    const portNote = typeof inc.ports === 'number' ? ` (ports ${int(inc.ports)})` : '';
-    const blk = Array.isArray(inc.blockaded) ? inc.blockaded : [...view.blockaded.keys()].filter((r) => view.owners[r] === nid);
-    rows = [
-      stat('Production points', st.pp === null || st.pp === undefined ? '-' : int(st.pp)),
-      stat('Income this turn', st.income === null || st.income === undefined ? '-' : '+' + int(st.income) + portNote),
-      stat('Units alive', int(st.units)),
-      stat('Total strength', num(st.strength)),
-      stat('Regions held', int(st.regions)),
-      stat('Build queue', queueText, 'queue'),
-    ];
-    if (view.hasShips) rows.splice(3, 0, stat('Ships afloat', shipLine(model, view, nid)));
-    if (blk.length) rows.splice(2, 0, stat('Blockaded ports', blk.map((r) => model.regionName(r)).join(', '), 'blk'));
+    figures.append(figure('Strength', num(st.strength)), figure('Units', int(st.units)), figure('Regions', int(st.regions)),
+      figure('Points', (st.pp === null || st.pp === undefined ? '-' : int(st.pp)) + income));
+    if (view.hasShips) figures.append(figure('Ships', String(view.ships.filter((x) => x.nation === nid).length)));
   }
-  host.appendChild(h('dl', { class: 'stats' }, rows));
-  if (view.hasEconomy) host.appendChild(economyPanel(ctx, st, !!lens));
-  if (view.hasTech) host.appendChild(techPanel(ctx, st, lens));
-  if (ownView) { const dp = designsPanel(model, view, nid); if (dp) host.appendChild(dp); }
+  host.appendChild(figures);
+  if (lens) host.appendChild(h('p', { class: 'np-belief' }, `As far as ${model.nationName(lens)} knows.`));
+  const clock = view.collapse && view.collapse[nid], offer = view.peaceOffers && view.peaceOffers[nid], turns = model.catalog && model.catalog.rules && model.catalog.rules.collapse_turns;
+  if (clock > 0) host.appendChild(h('p', { class: 'np-flag bad' }, `Close to collapse: ${clock} of ${turns ?? '?'} turns`));
+  if (offer === 'peace' || offer === 'surrender') host.appendChild(h('p', { class: 'np-flag' }, `Offers ${offer}`));
 
-  // Tokens, cost, latency
-  const u = (rec && rec.usage) || {};
-  const total = store.runningCost(nid, view.n);
-  const totalText = view.n >= store.latest && store.manifest.totals && store.manifest.totals.by_nation && store.manifest.totals.by_nation[nid]
-    ? money(store.manifest.totals.by_nation[nid].cost_usd)
-    : total === null ? 'loading...' : money(total);
-  const deadline = store.manifest.settings && store.manifest.settings.deadline_s;
-  const hasRec = !!rec;
-  host.appendChild(h('div', { class: 'usage' },
-    h('div', { class: 'usage-h' }, 'This turn'),
-    h('dl', { class: 'stats small' },
-      stat('Tokens in', hasRec ? int(u.input_tokens) : '-'),
-      stat('Tokens out', hasRec ? int(u.output_tokens) : '-'),
-      stat('Cache read', hasRec ? int(u.cache_read_input_tokens) : '-'),
-      stat('Cache write', hasRec ? int(u.cache_creation_input_tokens) : '-'),
-      stat('Cost', hasRec ? money(rec.cost_usd) : '-'),
-      hasRec && Number(rec.late_cost_usd) > 0 ? stat('Late cost', `+${money(Number(rec.late_cost_usd))}`, 'late') : null,
-      stat('Latency', hasRec && typeof rec.latency_s === 'number' ? `${num(rec.latency_s)} s${deadline ? ` of ${num(deadline, 0)}` : ''}` : '-'),
-      stat('Game total', totalText)),
-    hasRec && Number(rec.late_cost_usd) > 0
-      ? h('div', { class: 'late-note' }, 'Late cost: an earlier call that finished after its deadline, charged to this turn.') : null,
-    wholeGame(store, nid)));
-
-  // Rejections
   const rej = (view.record.rejections || {})[nid] || [];
   if (rej.length) {
-    host.appendChild(h('div', { class: 'rejections' },
-      h('div', { class: 'usage-h' }, `Rejected orders (${rej.length})`),
-      h('ul', null, rej.map((r) => h('li', null,
-        h('span', { class: 'rej-order' }, describeOrder(model, r && r.order)),
-        h('span', { class: 'rej-why' }, (r && r.reason) ? String(r.reason) : 'no reason given'))))));
+    host.appendChild(h('details', { class: 'rejections', open: refused.has(nid), ontoggle: (e) => { if (e.target.open) refused.add(nid); else refused.delete(nid); } },
+      h('summary', null, `${plural(rej.length, 'order')} refused`),
+      h('ul', null, rej.map((r) => h('li', null, h('span', { class: 'rej-order' }, describeOrder(model, r && r.order)), h('span', { class: 'rej-why' }, (r && r.reason) ? String(r.reason) : 'no reason given'))))));
   }
+
+  const tabs = tabsOf(view), open = tabs.includes(ctx.tab) ? ctx.tab : tabs[0];
+  host.appendChild(h('div', { class: 'tabs', role: 'group', 'aria-label': `More about ${nation.name}` },
+    tabs.map((k) => h('button', { type: 'button', 'data-tab': k, class: k === open ? 'on' : null, 'aria-pressed': String(k === open), onclick: () => ctx.onTab && ctx.onTab(k) }, TABS[k]))));
+  const body = h('div', { class: 'tab-body' }), hidden = (what) => body.appendChild(h('p', { class: 'none' }, `${what} not known from here.`));
+  if (open === 'staff') {
+    const staff = view.hasStaff && view.staff[nid], adviser = view.hasAdvisers && view.advisers[nid];
+    if (!own) hidden('Its staff is');
+    else if (staff) body.appendChild(staffPanel(model, view, nid, !!adviser));
+    else if (adviser) body.appendChild(adviserBlock(model, view, nid));
+    else body.appendChild(h('p', { class: 'none' }, 'No generals and no adviser. The leader commands every unit.'));
+  } else if (open === 'economy') economyPanel(body, ctx, st, !!lens);
+  else if (open === 'research') {
+    if (view.hasTech) body.appendChild(techPanel(ctx, st, lens));
+    const designs = own && designsPanel(model, view, nid);
+    if (designs) body.appendChild(designs);
+  } else if (open === 'papers') {
+    if (!own) hidden('Its papers are'); else renderDocuments(body, ctx, rec);
+    if (!body.childNodes.length) body.appendChild(h('p', { class: 'none' }, 'This nation keeps no papers.'));
+  } else body.appendChild(costsPanel(ctx, rec));
+  host.appendChild(body);
+  host.scrollTop = down;
+  if (focus) { const b = host.querySelector(`[data-tab="${focus}"]`); if (b && b.focus) b.focus(); }
+}
+
+/** Tokens, cost and time: this turn's, and the whole war's. */
+function costsPanel({ store, view, nid }, rec) {
+  const u = (rec && rec.usage) || {}, total = store.runningCost(nid, view.n), late = !!rec && Number(rec.late_cost_usd) > 0;
+  const totals = store.manifest.totals && store.manifest.totals.by_nation && store.manifest.totals.by_nation[nid], deadline = store.manifest.settings && store.manifest.settings.deadline_s;
+  const has = (v) => (rec ? int(v) : '-');
+  return h('div', { class: 'usage' }, h('h3', null, 'This turn'),
+    h('dl', { class: 'stats' },
+      stat('Tokens in', has(u.input_tokens)), stat('Tokens out', has(u.output_tokens)), stat('Read from cache', has(u.cache_read_input_tokens)), stat('Written to cache', has(u.cache_creation_input_tokens)),
+      stat('Cost', rec ? money(rec.cost_usd) : '-'), late ? stat('Late cost', `+${money(Number(rec.late_cost_usd))}`, 'late') : null,
+      stat('Time to answer', rec && typeof rec.latency_s === 'number' ? `${num(rec.latency_s)} s${deadline ? ` of ${num(deadline, 0)}` : ''}` : '-')),
+    late ? h('p', { class: 'none' }, 'Late cost: an earlier call that finished after its deadline, charged to this turn.') : null,
+    h('h3', null, 'The war so far'),
+    h('dl', { class: 'stats' }, stat(`Cost up to turn ${view.n}`, total === null ? 'loading...' : money(total)),
+      totals && typeof totals === 'object' ? [stat('Cost of all turns', money(totals.cost_usd)), stat('Tokens in / out', `${int(totals.input_tokens)} / ${int(totals.output_tokens)}`),
+        totals.cache_read_input_tokens !== undefined || totals.cache_creation_input_tokens !== undefined ? stat('Cache read / written', `${int(totals.cache_read_input_tokens || 0)} / ${int(totals.cache_creation_input_tokens || 0)}`) : null] : null));
 }
 
 /** Phase 6: a nation's Staff panel. Every name, directive and report is model-written, so all of it goes in as text. */
 function staffPanel(model, view, nid, withAdviser) {
   const list = view.staff[nid];
   const nation = model.nation(nid);
-  const spec = nation.generalsSpec ? leaderLine(nation.generalsSpec, null).replace(' leader', '') : null;
+  const spec = nation.generalsSpec ? leaderLine(nation.generalsSpec, null) : null;
   const box = h('div', { class: 'staff' },
-    h('div', { class: 'diary-h' }, `Staff (${list.length})`),
-    spec ? h('div', { class: 'staff-spec' }, `Generals: ${spec}`) : null);
-  if (!list.length) box.appendChild(h('p', { class: 'staff-none' }, 'No generals. The leader commands every unit.'));
+    h('h3', null, list.length === 1 ? '1 general' : `${list.length || 'No'} generals`, spec ? h('small', null, spec) : null));
+  if (!list.length) box.appendChild(h('p', { class: 'none' }, 'The leader commands every unit.'));
   for (const g of list) {
     const r = g.rec;
     const unpaid = !!r && r.missed_deadline && r.miss_reason === 'unpaid';
@@ -195,14 +175,13 @@ function staffPanel(model, view, nid, withAdviser) {
       h('div', { class: 'g-head' },
         h('span', { class: 'g-ring' }),
         h('strong', null, g.name),
-        h('span', { class: 'mono g-id' }, g.id),
         g.appointed !== undefined ? h('span', { class: 'g-since' }, `since turn ${g.appointed}`) : null),
-      h('div', { class: 'g-units' }, `${plural(g.units, 'unit')}, strength ${num(g.strength)}${r && Array.isArray(r.units) && r.units.length ? ` (${r.units.join(', ')})` : ''}`),
-      h('div', { class: 'g-dir' }, h('span', { class: 'g-k' }, 'Directive'),
-        g.directive ? ` ${g.directive}` : ' none', g.directiveTurn !== undefined ? h('span', { class: 'g-since' }, ` (turn ${g.directiveTurn})`) : null),
-      unpaid ? h('div', { class: 'g-flag' }, h('strong', null, 'UNPAID'), h('span', null, 'not called this turn')) : null,
-      missed ? h('div', { class: 'g-flag' }, h('strong', null, 'MISSED'), h('span', null, r.miss_reason ? String(r.miss_reason) : 'no reason given')) : null,
-      !unpaid && !missed && r ? h('div', { class: 'g-rep' + (report ? '' : ' empty') }, h('span', { class: 'g-k' }, 'Report'), report ? ` ${report}` : ' none') : null));
+      h('div', { class: 'g-units', title: r && Array.isArray(r.units) && r.units.length ? r.units.join(', ') : null }, `${plural(g.units, 'unit')}, strength ${num(g.strength)}`),
+      h('div', { class: 'g-dir' }, h('span', { class: 'g-k' }, 'Told'),
+        g.directive ? ` ${named(model, g.directive)}` : ' nothing', g.directiveTurn !== undefined ? h('span', { class: 'g-since' }, ` (turn ${g.directiveTurn})`) : null),
+      unpaid ? h('div', { class: 'g-flag' }, h('b', null, 'Unpaid'), ', so not asked this turn') : null,
+      missed ? h('div', { class: 'g-flag' }, h('b', null, 'No answer'), `: ${r.miss_reason ? String(r.miss_reason) : 'no reason given'}`) : null,
+      !unpaid && !missed && r ? h('div', { class: 'g-rep' + (report ? '' : ' empty') }, h('span', { class: 'g-k' }, 'Reports'), report ? ` ${named(model, report)}` : ' nothing') : null));
   }
   if (withAdviser) box.appendChild(adviserBlock(model, view, nid));
   return box;
@@ -216,15 +195,14 @@ function adviserBlock(model, view, nid) {
   const unpaid = !!r && r.missed_deadline && r.miss_reason === 'unpaid';
   const missed = !!r && r.missed_deadline && !unpaid;
   const box = h('div', { class: 'adviser' + (unpaid ? ' unpaid' : missed ? ' missed-g' : '') },
-    h('div', { class: 'diary-h' }, 'Adviser'),
-    spec ? h('div', { class: 'staff-spec' }, `Adviser: ${leaderLine(spec, r).replace(' leader', '')}`) : null);
+    h('h3', null, 'Adviser', spec ? h('small', null, leaderLine(spec, r)) : null));
   if (!a.has && !r) {
-    box.appendChild(h('p', { class: 'staff-none' }, a.dismissedNow ? 'none (dismissed this turn)' : 'none'));
+    box.appendChild(h('p', { class: 'none' }, a.dismissedNow ? 'None: dismissed this turn.' : 'None.'));
     return box;
   }
-  if (!a.has) box.appendChild(h('div', { class: 'a-note' }, 'Dismissed this turn; he answered before he went.'));
+  if (!a.has) box.appendChild(h('div', { class: 'a-note' }, 'Dismissed this turn, after answering.'));
   if (a.has) {
-    box.appendChild(h('div', { class: 'a-q' }, h('span', { class: 'g-k' }, 'Question'), ` ${a.question || 'none'}`,
+    box.appendChild(h('div', { class: 'a-q' }, h('span', { class: 'g-k' }, 'Question'), ` ${named(model, a.question) || 'none'}`,
       a.questionTurn !== undefined ? h('span', { class: 'g-since' }, ` (turn ${a.questionTurn})`) : null,
       a.appointed !== undefined ? h('span', { class: 'g-since' }, `, since turn ${a.appointed}`) : null));
   }
@@ -234,11 +212,11 @@ function adviserBlock(model, view, nid) {
   }
   const asked = typeof r.question === 'string' ? r.question : '';
   if (asked && (!a.has || asked !== a.question || (a.dismissedNow && a.appointedNow))) box.appendChild(h('div', { class: 'a-q' }, h('span', { class: 'g-k' }, 'Answered'), ` ${asked}`));
-  if (unpaid) box.appendChild(h('div', { class: 'g-flag' }, h('strong', null, 'UNPAID'), h('span', null, 'not called this turn')));
-  else if (missed) box.appendChild(h('div', { class: 'g-flag' }, h('strong', null, 'MISSED'), h('span', null, r.miss_reason ? String(r.miss_reason) : 'no reason given')));
+  if (unpaid) box.appendChild(h('div', { class: 'g-flag' }, h('b', null, 'Unpaid'), ', so not asked this turn'));
+  else if (missed) box.appendChild(h('div', { class: 'g-flag' }, h('b', null, 'No answer'), `: ${r.miss_reason ? String(r.miss_reason) : 'no reason given'}`));
   else {
     const paper = typeof r.paper === 'string' ? r.paper.trim() : '';
-    box.appendChild(h('div', { class: 'g-rep a-paper' + (paper ? '' : ' empty') }, h('span', { class: 'g-k' }, 'Paper'), paper ? ` ${paper}` : ' none'));
+    box.appendChild(h('div', { class: 'g-rep a-paper' + (paper ? '' : ' empty') }, h('span', { class: 'g-k' }, 'Paper'), paper ? ` ${named(model, paper)}` : ' none'));
   }
   return box;
 }
@@ -274,13 +252,22 @@ function sparkline(store, nid, cur, key, color) {
   return svg;
 }
 
-function economyPanel(ctx, st, hidden) {
+/** What a nation has, earns and builds. In runs before the economy: the units on order. */
+function economyPanel(box, ctx, st, hidden) {
   const { model, store, view, nid } = ctx;
-  const box = h('div', { class: 'economy' }, h('div', { class: 'usage-h' }, 'Economy'));
   if (hidden) {
-    box.appendChild(h('div', { class: 'eco-unk' }, 'Men, points and works are not known from here.'));
-    return box;
+    box.appendChild(h('p', { class: 'none' }, 'Its men, points, works and orders for units are not known from here.'));
+    return;
   }
+  const queue = st.queue || [], orders = [h('h3', null, 'Units on order'), queue.length
+    ? h('ul', { class: 'eco-q' }, queue.map((b) => h('li', null, h('span', null, titleCase(model.typeLabel(b.unit_type) || 'unit')), h('span', { class: 'eco-turns' }, plural(b.turns_left, 'turn')))))
+    : h('p', { class: 'none' }, 'None.')];
+  // Naval stage B: the income event says how much of the income came from ports and which ports were blockaded.
+  const inc = ((view.record && view.record.events) || []).find((e) => e && e.type === 'income' && e.nation === nid) || {};
+  const blocked = Array.isArray(inc.blockaded) ? inc.blockaded : [...view.blockaded.keys()].filter((r) => view.owners[r] === nid);
+  const sea = [typeof inc.ports === 'number' ? stat('Income through ports', int(inc.ports)) : null, blocked.length ? stat('Blockaded ports', blocked.map((r) => model.regionName(r)).join(', '), 'late') : null,
+    view.hasShips ? stat('Ships', shipLine(model, view, nid)) : null].filter(Boolean);
+  if (!view.hasEconomy) { box.append(...orders); if (sea.length) box.appendChild(h('dl', { class: 'stats' }, sea)); return; }
   const color = safeColor(model.nationColor(nid));
   const signed = (v) => (v === null || v === undefined ? '-' : '+' + int(v));
   const line = (label, now, inc, key) => h('div', { class: 'eco-row' },
@@ -292,15 +279,16 @@ function economyPanel(ctx, st, hidden) {
   box.appendChild(line('Points', st.pp, st.income, 'pp'));
   if (st.oil !== null && st.oil !== undefined) box.appendChild(line('Oil', st.oil, st.oilIncome, 'oil'));
   if (st.steel !== null && st.steel !== undefined) box.appendChild(line('Steel', st.steel, st.steelIncome, 'steel'));
-  if (view.hasSupply) box.appendChild(h('div', { class: 'eco-cut' + (st.cutOff ? ' on' : '') }, `Cut off: ${plural(st.cutOff || 0, 'region')}`));
+  if (sea.length) box.appendChild(h('dl', { class: 'stats' }, sea));
+  if (view.hasSupply && st.cutOff) box.appendChild(h('p', { class: 'eco-cut' }, `${plural(st.cutOff, 'region')} cut off from the capital`));
+  box.append(...orders);
   const works = st.works || [];
-  box.appendChild(h('div', { class: 'eco-q-h' }, `Construction${works.length ? ` (${works.length})` : ''}`));
+  box.appendChild(h('h3', null, 'Under construction'));
   box.appendChild(works.length
     ? h('ul', { class: 'eco-q' }, works.map((w) => h('li', null,
       h('span', null, `${buildingText(model, w.building)} at ${model.regionName(w.region)}`),
-      h('span', { class: 'eco-turns' }, `${w.turns_left} ${w.turns_left === 1 ? 'turn' : 'turns'}`))))
-    : h('div', { class: 'eco-none' }, 'Nothing under construction.'));
-  return box;
+      h('span', { class: 'eco-turns' }, plural(w.turns_left, 'turn')))))
+    : h('p', { class: 'none' }, 'Nothing.'));
 }
 
 // ---- tech panel (phase 5; only when the turn file has tech) ---------------------
@@ -341,7 +329,7 @@ function designsPanel(model, view, nid) {
   if (!ds || typeof ds !== 'object' || Array.isArray(ds)) return null;
   const ids = Object.keys(ds).sort((a, b) => (parseInt(String(a).split('_d').pop(), 10) || 0) - (parseInt(String(b).split('_d').pop(), 10) || 0));
   if (!ids.length) return null;
-  return h('div', { class: 'designpanel' }, h('div', { class: 'usage-h' }, 'Designs'),
+  return h('div', { class: 'designpanel' }, h('h3', null, 'Designs'),
     h('ul', { class: 'design-list' }, ids.map((id) => {
       const d = ds[id] || {};
       const retired = d.retired !== null && d.retired !== undefined;
@@ -352,13 +340,13 @@ function designsPanel(model, view, nid) {
 
 function techPanel(ctx, st, lens) {
   const { model, store, view, nid } = ctx;
-  const box = h('div', { class: 'techpanel' }, h('div', { class: 'usage-h' }, 'Technology'));
+  const box = h('div', { class: 'techpanel' }, h('h3', null, 'Technology'));
   const fields = (model.catalog && model.catalog.tech && model.catalog.tech.fields) || {};
   const ids = Object.keys(fields).sort();
   if (lens) {
     // The enemy as the lens nation believes it: only minimums it has seen.
     const mins = (view.beliefs[lens] && view.beliefs[lens].enemy_tech_min) || {};
-    box.appendChild(h('div', { class: 'eco-unk' }, 'Only what has been seen of their units shows. Progress and research are not known.'));
+    box.appendChild(h('p', { class: 'none' }, 'Only what their units showed is known, not their research.'));
     box.appendChild(h('ul', { class: 'tech-list' }, ids.map((f) => {
       const m = mins[f];
       const known = m && typeof m === 'object' && Number(m.level) > 0;
@@ -385,11 +373,11 @@ function techPanel(ctx, st, lens) {
     return h('li', { class: 'tech-f' },
       h('div', { class: 'tech-t' },
         h('span', { class: 'tech-n' }, techFieldName(model, f)),
-        h('span', { class: 'tech-lv' }, `level ${level}/${top}`),
+        h('span', { class: 'tech-lv' }, `level ${level} of ${top}`),
         h('span', { class: 'tech-a' }, pts ? `+${int(pts)} a turn` : 'idle')),
       level >= top ? h('div', { class: 'tech-done' }, 'Complete')
         : h('div', { class: 'tech-p' }, bar, h('span', null, price ? `${int(progress)} / ${int(price)}` : `${int(progress)} points`)),
-      reached.length ? h('div', { class: 'tech-h' }, reached.map((n, i) => `L${i + 1} turn ${n}`).join(' · ')) : null);
+      reached.length ? h('div', { class: 'tech-h' }, `reached on turn ${reached.join(', ')}`) : null);
   })));
   const rs = box.appendChild(h('div', { class: 'eco-row' },
     h('div', { class: 'eco-t' }, h('span', { class: 'eco-l' }, 'Research'),
@@ -399,26 +387,14 @@ function techPanel(ctx, st, lens) {
   return box;
 }
 
-function wholeGame(store, nid) {
-  const t = store.manifest.totals && store.manifest.totals.by_nation && store.manifest.totals.by_nation[nid];
-  if (!t || typeof t !== 'object') return null;
-  return h('div', { class: 'whole' },
-    h('div', { class: 'usage-h' }, 'Whole game so far'),
-    h('dl', { class: 'stats small' },
-      stat('Tokens in / out', `${int(t.input_tokens)} / ${int(t.output_tokens)}`),
-      t.cache_read_input_tokens !== undefined || t.cache_creation_input_tokens !== undefined
-        ? stat('Cache read / write', `${int(t.cache_read_input_tokens || 0)} / ${int(t.cache_creation_input_tokens || 0)}`) : null,
-      stat('Cost', money(t.cost_usd))));
-}
-
 // ---- event log ----------------------------------------------------------------
 
 const TAGS = {
-  move: 'MOVE', retreat: 'RETREAT', blocked: 'BLOCKED', battle: 'BATTLE', destroyed: 'LOST', capture: 'TAKEN',
-  order: 'ORDER', recon: 'RECON', message: 'MSG', build_started: 'BUILD', built: 'BUILT', construction_started: 'WORKS', construction_done: 'WORKS', construction_lost: 'LOST', rail_move: 'RAIL', recovery: 'RECOVER', build_delayed: 'DELAY', supply_cut: 'CUT OFF', supply_restored: 'REJOINED', attrition: 'ATTRITION', build_lost: 'LOST', income: 'INCOME', fleet_order_set: 'FLEET', ship_move: 'SAILED', sea_battle: 'SEA BATTLE', ship_sunk: 'SUNK', ship_retreat: 'RETREAT', landing: 'LANDING', landing_cancelled: 'CALLED OFF', ship_built: 'LAUNCHED', bombing: 'BOMBED', research_set: 'RESEARCH', research: 'RESEARCH', tech_breakthrough: 'BREAKTHROUGH', game_over: 'END',
-  command_upkeep: 'UPKEEP', general_unpaid: 'UNPAID', overruled: 'OVERRULED', general_appointed: 'APPOINTED', general_assigned: 'ASSIGNED', directive_set: 'DIRECTIVE', general_dismissed: 'DISMISSED', general_retired: 'RETIRED',
-  adviser_appointed: 'ADVISER', question_set: 'QUESTION', adviser_dismissed: 'DISMISSED', adviser_upkeep: 'UPKEEP', adviser_unpaid: 'UNPAID',
-  peace_offered: 'OFFER', peace_lapsed: 'LAPSED', peace_agreed: 'AGREED', collapse_clock: 'COLLAPSE',
+  move: 'Move', retreat: 'Retreat', blocked: 'Blocked', battle: 'Battle', destroyed: 'Lost', capture: 'Taken',
+  order: 'Order', recon: 'Recon', message: 'Message', build_started: 'Build', built: 'Built', construction_started: 'Works', construction_done: 'Works', construction_lost: 'Lost', rail_move: 'Rail', recovery: 'Recover', build_delayed: 'Delay', supply_cut: 'Cut off', supply_restored: 'Rejoined', attrition: 'Attrition', build_lost: 'Lost', income: 'Income', fleet_order_set: 'Fleet', ship_move: 'Sailed', sea_battle: 'Sea battle', ship_sunk: 'Sunk', ship_retreat: 'Retreat', landing: 'Landing', landing_cancelled: 'Called off', ship_built: 'Launched', bombing: 'Bombed', research_set: 'Research', research: 'Research', tech_breakthrough: 'Breakthrough', game_over: 'End',
+  command_upkeep: 'Upkeep', general_unpaid: 'Unpaid', overruled: 'Overruled', general_appointed: 'Appointed', general_assigned: 'Assigned', directive_set: 'Directive', general_dismissed: 'Dismissed', general_retired: 'Retired',
+  adviser_appointed: 'Adviser', question_set: 'Question', adviser_dismissed: 'Dismissed', adviser_upkeep: 'Upkeep', adviser_unpaid: 'Unpaid',
+  peace_offered: 'Offer', peace_lapsed: 'Lapsed', peace_agreed: 'Agreed', collapse_clock: 'Collapse',
 };
 
 function unitLine(model, view, id) {
@@ -428,7 +404,7 @@ function unitLine(model, view, id) {
   const after = info.alive ? num(info.end) : 'destroyed';
   const prefix = `${model.typeLabel(info.type) || 'unit'} ${id}`;
   if (before === null) return `${prefix}: ${after}`;
-  return `${prefix}: ${before} → ${after}`;
+  return `${prefix}: ${before} to ${after}`;
 }
 
 function battleDetail(model, view, ev) {
@@ -461,7 +437,7 @@ function battleDetail(model, view, ev) {
   const where = ev.kind === 'clash' ? `Met on the border of ${origins.join(' and ') || model.regionName(ev.region)}` :
     `Attacked ${model.regionName(ev.region)}${origins.length ? ' from ' + origins.join(' and ') : ''}`;
   return h('div', { class: 'bd' },
-    h('div', { class: 'bd-meta' }, `${where}. ${plural(ev.rounds ?? 0, 'round')}. Strength shown as start of turn → end of turn.`),
+    h('div', { class: 'bd-meta' }, `${where}. ${plural(ev.rounds ?? 0, 'round')}. Strength at the start and at the end of the turn.`),
     h('div', { class: 'bd-sides' }, side(ev.attacker, ev.attacker_units, 'attacker'), side(ev.defender, ev.defender_units, 'defender')),
     h('div', { class: 'bd-loss' }, loss(ev.attacker), loss(ev.defender)));
 }
@@ -474,7 +450,7 @@ function seaBattleDetail(model, view, ev) {
     if (!info) return id;
     const before = info.start === null || info.start === undefined ? null : num(info.start);
     const after = info.alive ? num(info.end) : 'sunk';
-    return `${info.type || 'ship'} ${id}: ${before === null ? '' : before + ' → '}${after}`;
+    return `${info.type || 'ship'} ${id}: ${before === null ? '' : before + ' to '}${after}`;
   };
   const side = (nid) => h('div', { class: 'bd-side', style: { '--nc': safeColor(model.nationColor(nid)) } },
     h('div', { class: 'bd-h' }, model.nationName(nid)),
@@ -486,7 +462,7 @@ function seaBattleDetail(model, view, ev) {
       d.length ? `, sunk ${d.join(', ')}` : ', no ships sunk');
   };
   return h('div', { class: 'bd' },
-    h('div', { class: 'bd-meta' }, `Met in ${model.zoneName(ev.zone)}. ${plural(ev.rounds ?? 0, 'round')}. Strength shown as start of turn → end of turn.`),
+    h('div', { class: 'bd-meta' }, `Met in ${model.zoneName(ev.zone)}. ${plural(ev.rounds ?? 0, 'round')}. Strength at the start and at the end of the turn.`),
     h('div', { class: 'bd-sides' }, nids.map(side)),
     h('div', { class: 'bd-loss' }, nids.map(loss)));
 }
@@ -498,6 +474,7 @@ export function renderEventLog(host, model, view, opts) {
   let lastCat = null;
   let shown = 0;
   for (const it of view.items) {
+    if (!showAll && (it.kind === 'move' || it.kind === 'blocked' || it.kind === 'ship_move')) continue;       // the map shows them
     if (!showAll && it.cat !== 'fight' && it.cat !== 'comms' && it.cat !== 'tech' && it.cat !== 'command' && it.cat !== 'endings' && it.cat !== 'designs') continue;
     // Outside the truth view only the viewed nation's command events are shown.
     if (it.cat === 'command' && opts && opts.lens && it.ev && it.ev.nation !== opts.lens) continue;
@@ -506,7 +483,7 @@ export function renderEventLog(host, model, view, opts) {
     if (it.kind === 'order' && it.ev && it.ev.general && opts && opts.lens && it.ev.nation !== opts.lens) continue;
     if (it.viaLanding) continue;   // said by the landing line
     let sentence = null;
-    try { sentence = describe(model, view, it); } catch (e) { sentence = null; }
+    try { sentence = named(model, describe(model, view, it)); } catch (e) { sentence = null; }
     if (!sentence) continue;
     if (it.cat !== lastCat) {
       host.appendChild(h('li', { class: 'ev-cat' }, CATEGORY_TITLES[it.cat] || it.cat));
@@ -514,22 +491,20 @@ export function renderEventLog(host, model, view, opts) {
     }
     const color = it.nation || (it.ev && (it.ev.nation || it.ev.attacker || it.ev.to_owner)) || null;
     const style = color ? { '--nc': safeColor(model.nationColor(color)) } : null;
-    const tick = it.tick ?? (it.ev && it.ev.tick);
     const body = it.kind === 'message'
-      ? h('span', { class: 'msg' }, h('strong', null, `${model.nationName(it.nation)}: `), it.text)
+      ? h('span', { class: 'msg' }, h('strong', null, `${model.nationName(it.nation)}: `), named(model, it.text))
       : it.kind === 'battle'
       ? h('details', { class: 'ev-battle' }, h('summary', null, sentence), battleDetail(model, view, it.ev))
       : it.kind === 'sea_battle'
       ? h('details', { class: 'ev-battle' }, h('summary', null, sentence), seaBattleDetail(model, view, it.ev))
       : h('span', null, sentence);
     host.appendChild(h('li', { class: `ev ev-${it.kind}`, 'data-seq': it.seq, style },
-      h('span', { class: 'tag' }, TAGS[it.kind] || it.kind.toUpperCase()),
-      h('span', { class: 'tk' }, tick ? `t${tick}` : ''),
+      h('span', { class: 'tag' }, TAGS[it.kind] || titleCase(String(it.kind).replace(/_/g, ' '))),
       h('div', { class: 'txt' }, body)));
     shown += 1;
   }
   if (!shown) {
-    host.appendChild(h('li', { class: 'ev-empty' }, view.n === 0 ? 'Turn 0 is the starting position. Nothing has happened yet.' : 'No reportable events this turn.'));
+    host.appendChild(h('li', { class: 'ev-empty' }, view.n === 0 ? 'Turn 0 is the starting position. Nothing has happened yet.' : showAll ? 'Nothing happened this turn.' : 'Nothing to report this turn.'));
   }
 }
 
@@ -545,7 +520,7 @@ function renderZoneDossier(host, model, view, zid, pinned, onClose) {
   host.style.setProperty('--nc', safeColor(ctrl ? model.nationColor(ctrl) : '#6a8c99'));
   host.classList.toggle('pinned', !!pinned);
   host.appendChild(h('div', { class: 'dz-head' },
-    h('div', null, h('h3', null, z.name || zid), h('div', { class: 'dz-id' }, `${zid} · sea zone`)),
+    h('div', null, h('h3', null, z.name || zid), h('div', { class: 'dz-id' }, `${zid}, sea zone`)),
     pinned ? h('button', { class: 'x', title: 'Unpin', 'aria-label': 'Unpin', onclick: () => onClose && onClose() }, '×') : null));
   const ports = (z.coast || []).filter((rid) => view.buildings && view.buildings[rid] && Number(view.buildings[rid].port) > 0);
   host.appendChild(h('dl', { class: 'stats small' },
@@ -588,7 +563,7 @@ export function renderDossier(host, model, view, rid, pinned, onClose) {
   host.appendChild(h('div', { class: 'dz-head' },
     h('div', null,
       h('h3', null, r.name || rid),
-      h('div', { class: 'dz-id' }, `${rid}${cap ? ` · capital of ${model.nationName(cap)}` : r.city ? ' · city' : ''}${island ? ' · island' : ''}`)),
+      h('div', { class: 'dz-id' }, `${rid}${cap ? `, capital of ${model.nationName(cap)}` : r.city ? ', city' : ''}${island ? ', island' : ''}`)),
     pinned ? h('button', { class: 'x', title: 'Unpin', 'aria-label': 'Unpin', onclick: () => onClose && onClose() }, '×') : null));
   host.appendChild(h('dl', { class: 'stats small' },
     stat('Owner', owner ? model.nationName(owner) : 'none'),
@@ -618,94 +593,23 @@ export function renderDossier(host, model, view, rid, pinned, onClose) {
 
 // ---- outcome banner ---------------------------------------------------------------
 
-export function renderOutcome(host, model, outcome) {
+/** The card about the end of the war, for the page to show or hide; `acts`: {close, again}. */
+export function renderOutcome(host, model, outcome, { close = () => {}, again = () => {} } = {}) {
   clear(host);
-  host.hidden = !outcome;
   if (!outcome) return;
-  const winner = outcome.winner;
-  const draw = !winner;
-  host.classList.toggle('draw', draw);
-  host.style.setProperty('--nc', safeColor(winner ? model.nationColor(winner) : '#6b5a3e'));
-  const byName = outcome.by ? model.nationName(outcome.by).toUpperCase() : '';
-  const headline = outcome.type === 'collapse' ? `${byName} COLLAPSED`
-    : outcome.type === 'surrender' ? `${byName} SURRENDERED`
-    : outcome.type === 'peace' ? 'PEACE SIGNED'
-    : outcome.type === 'mutual_collapse' ? 'DRAW — BOTH NATIONS COLLAPSED'
-    : draw
-      ? (outcome.type === 'mutual_capture' ? 'DRAW — BOTH CAPITALS FELL' : 'DRAW — THE ERA ENDS')
-      : `${model.nationName(winner).toUpperCase()} VICTORIOUS`;
-  host.appendChild(h('div', { class: 'ob-main' },
-    h('div', { class: 'ob-stamp' }, headline),
-    h('p', null, outcomeSentence(model, outcome)),
-    draw ? h('p', { class: 'ob-note' }, 'Strength comparison at the end of the war:') : null));
-  const strength = outcome.strength || {};
-  const ids = model.nationIds.filter((n) => strength[n]);
+  const { winner, type } = outcome, by = outcome.by ? model.nationName(outcome.by) : '';
+  host.style.setProperty('--nc', safeColor(winner ? model.nationColor(winner) : '#8a8a78'));
+  const headline = type === 'collapse' ? `${by} collapses` : type === 'surrender' ? `${by} surrenders` : type === 'peace' ? 'Peace is signed'
+    : winner ? `${model.nationName(winner)} wins` : 'A draw';
+  const strength = outcome.strength || {}, ids = model.nationIds.filter((n) => strength[n]);
+  const row = (label, key, say = int) => h('tr', null, h('th', null, label), ids.map((id) => h('td', null, say(strength[id][key]))));
+  host.append(h('button', { type: 'button', class: 'x', title: 'Close', 'aria-label': 'Close', onclick: close }, '×'),
+    h('h2', null, headline), h('p', null, outcomeSentence(model, outcome).replace(/^Game over on t/, 'T')));
   if (ids.length) {
-    host.appendChild(h('table', { class: 'ob-table' },
-      h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Units'), h('th', null, 'Strength'), h('th', null, 'Regions'), h('th', null, 'Points'))),
-      h('tbody', null, ids.map((id) => {
-        const st = strength[id];
-        return h('tr', { style: { '--nc': safeColor(model.nationColor(id)) } },
-          h('th', null, h('span', { class: 'dot' }), model.nationName(id)),
-          h('td', null, int(st.units)), h('td', null, num(st.total_strength)), h('td', null, int(st.regions)), h('td', null, int(st.production_points)));
-      }))));
+    host.appendChild(h('table', null, h('thead', null, h('tr', null, h('th', null, 'At the end'), ids.map((id) => h('th', { style: { '--nc': safeColor(model.nationColor(id)) } }, h('span', { class: 'sw' }), model.nationName(id))))),
+      h('tbody', null, row('Strength', 'total_strength', num), row('Units', 'units'), row('Regions', 'regions'), row('Points', 'production_points'))));
   }
-}
-
-// ---- strength strip -----------------------------------------------------------------
-
-export function renderStrip(host, model, store, cur, metric, onSeek) {
-  clear(host);
-  const W = Math.max(280, host.clientWidth || 600), H = 92;
-  const padL = 34, padR = 8, padT = 8, padB = 16;
-  const last = Math.max(store.latest, 1);
-  const val = (sm, nid) => {
-    const n = sm.nations[nid];
-    if (!n) return null;
-    return metric === 'regions' ? n.regions : n.strength;
-  };
-  let max = 1;
-  for (const sm of store.summaries.values()) for (const nid of model.nationIds) max = Math.max(max, val(sm, nid) || 0);
-  max = metric === 'regions' ? Math.ceil(max) : Math.ceil(max / 10) * 10;
-  const x = (n) => padL + ((W - padL - padR) * n) / last;
-  const y = (v) => padT + (H - padT - padB) * (1 - v / max);
-
-  const svg = s('svg', { class: 'strip-svg', width: W, height: H, viewBox: `0 0 ${W} ${H}` });
-  for (const f of [0, 0.5, 1]) {
-    svg.appendChild(s('line', { class: 'grid', x1: padL, x2: W - padR, y1: y(max * f), y2: y(max * f) }));
-    svg.appendChild(s('text', { class: 'axis', x: padL - 4, y: y(max * f) + 3, 'text-anchor': 'end' }, String(Math.round(max * f))));
-  }
-  svg.appendChild(s('text', { class: 'axis', x: padL, y: H - 3 }, '0'));
-  svg.appendChild(s('text', { class: 'axis', x: W - padR, y: H - 3, 'text-anchor': 'end' }, `turn ${last}`));
-  for (const nid of model.nationIds) {
-    let d = '', pen = false;
-    for (let n = 0; n <= last; n++) {
-      const sm = store.summaries.get(n);
-      const v = sm ? val(sm, nid) : null;
-      if (v === null || v === undefined) { pen = false; continue; }
-      d += `${pen ? 'L' : 'M'}${x(n).toFixed(1)} ${y(v).toFixed(1)}`;
-      pen = true;
-    }
-    if (d) svg.appendChild(s('path', { class: 'line', d, stroke: safeColor(model.nationColor(nid)) }));
-  }
-  svg.appendChild(s('line', { class: 'cursor', x1: x(cur), x2: x(cur), y1: padT, y2: H - padB }));
-  const sm = store.summaries.get(cur);
-  for (const nid of model.nationIds) {
-    const v = sm ? val(sm, nid) : null;
-    if (v !== null && v !== undefined) {
-      svg.appendChild(s('circle', { class: 'dot', cx: x(cur), cy: y(v), r: 3.4, fill: safeColor(model.nationColor(nid)) }));
-    }
-  }
-  const seek = (e) => {
-    const r = svg.getBoundingClientRect();
-    const px = ((e.clientX - r.left) / r.width) * W;
-    onSeek(clamp(Math.round(((px - padL) / (W - padL - padR)) * last), 0, store.latest));
-  };
-  let down = false;
-  svg.addEventListener('pointerdown', (e) => { down = true; svg.setPointerCapture(e.pointerId); seek(e); });
-  svg.addEventListener('pointermove', (e) => { if (down) seek(e); });
-  svg.addEventListener('pointerup', () => { down = false; });
-  host.appendChild(svg);
+  host.appendChild(h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn main', onclick: again }, 'Watch it again')));
 }
 
 export { countByType };

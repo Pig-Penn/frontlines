@@ -190,7 +190,6 @@ export class MapView {
     this.base = { x: -m, y: -m, w: W + 2 * m, h: H + 2 * m };
     this.view = { ...this.base };
     this.svg = s('svg', { class: 'map', xmlns: 'http://www.w3.org/2000/svg', role: 'img', 'aria-label': 'Map of the war' });
-    this.svg.style.aspectRatio = `${this.base.w} / ${this.base.h}`;
     this._applyViewBox();
 
     this.svg.appendChild(terrainDefs(this.pid, 0.9 * k));
@@ -268,7 +267,7 @@ export class MapView {
       const g = s('g', { class: 'zone', 'data-region': id }, cells, line);
       this.gZones.appendChild(g);
       const name = String(this.model.zoneName(id));
-      const text = s('text', { class: 'zname', x: z.center[0], y: z.center[1], 'font-size': 11.5 * k, 'text-anchor': 'middle' }, name);
+      const text = s('text', { class: 'zname', x: z.center[0], y: z.center[1], 'font-size': 13 * k, 'text-anchor': 'middle' }, name);
       this.gZoneNames.appendChild(text);
       this.zoneEls.set(id, { g, cells, line, text });
     }
@@ -345,7 +344,7 @@ export class MapView {
 
   _buildLabels() {
     const k = this.k;
-    const fs = 12.5 * k;
+    const fs = 14.5 * k;
     this.fs = fs;
     for (const r of this.model.map.regions || []) {
       const c = this.geom.centers[r.id];
@@ -369,8 +368,11 @@ export class MapView {
       if (!w) w = l.name.length * this.fs * 0.62;
       l.width = w;
       if (this.geom.mode === 'polygon') {
-        const bb = polygonBBox(this.geom.polygons[rid]);
-        l.fits = w <= bb.w * 0.9;
+        // A name too long for a small region is written smaller, but not so small that it cannot be read.
+        const bb = polygonBBox(this.geom.polygons[rid]), size = Math.max(0.8, Math.min(1, (bb.w * 0.9) / w));
+        if (size < 1) l.text.setAttribute('font-size', this.fs * size);
+        l.width = w * size;
+        l.fits = l.width <= bb.w * 0.98;
       } else {
         l.fits = w <= 135 * this.k;
       }
@@ -434,12 +436,10 @@ export class MapView {
 
   _bindInteraction() {
     const svg = this.svg;
-    // Plain wheel scrolls the page; Ctrl/Cmd+wheel (and trackpad pinch) zooms the map.
     svg.addEventListener('wheel', (e) => {
-      if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const p = this._toSvg(e.clientX, e.clientY);
-      this.zoomBy(Math.exp(e.deltaY * 0.0015), p.x, p.y);
+      this.zoomBy(Math.exp(clamp(e.deltaY * (e.deltaMode ? 0.05 : 0.0016), -1, 1)), p.x, p.y);
     }, { passive: false });
 
     let drag = null;
@@ -1268,11 +1268,11 @@ export function buildLegend(el, model, h) {
   const bsw = (kind) => row(bnames(kind), s('g', null,
     s('rect', { x: 1, y: 2, width: 26, height: 14, rx: 2.4, fill: PAPER, stroke: INK, 'stroke-width': 1 }),
     buildingGlyph(kind, 4, 5, 1),
-    s('text', { x: 24, y: 13.6, 'font-size': 10, 'text-anchor': 'end', fill: INK, 'font-family': 'monospace', 'font-weight': 700 }, '1')));
+    s('text', { x: 24, y: 13.6, 'font-size': 10, 'text-anchor': 'end', fill: INK, 'font-family': 'Bahnschrift, sans-serif', 'font-weight': 700 }, '1')));
   const depKinds = new Set();
   for (const r of mp.regions || []) for (const d of DEPOSITS) if (r && r.resources && Number(r.resources[d]) > 0) depKinds.add(d);
   const hasDeposits = depKinds.size > 0;
-  el.append(
+  el.append(...[
     defs,
     h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Terrain'),
       ['plains', 'forest', 'hills', 'mountains', 'urban'].map(tsw)),
@@ -1301,7 +1301,7 @@ export function buildLegend(el, model, h) {
           s('rect', { width: 22, height: 15, rx: 1.5, fill: '#4a5a6a', stroke: INK, 'stroke-width': 1, 'stroke-dasharray': '3 2' }),
           unitGlyph('infantry', 22, 15, '#f6efdb', 1)),
         s('rect', { x: 0, y: 0, width: 15, height: 8.5, rx: 2, fill: PAPER, stroke: INK, 'stroke-width': 0.8 }),
-        s('text', { x: 7.5, y: 6.7, 'font-size': 7, 'text-anchor': 'middle', fill: INK, 'font-family': 'monospace', 'font-weight': 700 }, 'T7')), 30),
+        s('text', { x: 7.5, y: 6.7, 'font-size': 7, 'text-anchor': 'middle', fill: INK, 'font-family': 'Bahnschrift, sans-serif', 'font-weight': 700 }, 'T7')), 30),
       row('Recon cover', s('g', null,
         s('rect', { x: 1, y: 1, width: 28, height: 16, class: 'lg-land', stroke: '#7a2a1c', 'stroke-width': 2, 'stroke-dasharray': '3 3' }),
         s('path', { d: 'M22 5L27 9L22 13L17 9Z', fill: '#e8c987', stroke: INK, 'stroke-width': 0.9 }))),
@@ -1311,5 +1311,5 @@ export function buildLegend(el, model, h) {
       row('City', s('g', null, s('circle', { cx: 15, cy: 9, r: 4.4, fill: PAPER, stroke: INK, 'stroke-width': 1 }), s('circle', { cx: 15, cy: 9, r: 1.7, fill: INK }))),
       row('Front line', s('g', null, s('path', { d: 'M2 9H28', stroke: INK, 'stroke-width': 5, 'stroke-linecap': 'round' }), s('path', { d: 'M3 9H27', stroke: '#e8c987', 'stroke-width': 2.4, 'stroke-dasharray': '5 4' }))),
       row('Retreat', s('g', null, s('path', { d: 'M2 9H24', stroke: INK, 'stroke-width': 1.6, 'stroke-dasharray': '4 3' }), s('path', { d: 'M20 4L27 9L20 14', stroke: INK, fill: 'none', 'stroke-width': 1.8 })))),
-  );
+  ].filter(Boolean));
 }

@@ -46,7 +46,7 @@ all units of their side. Designs of the same name and content are shared; anothe
 
 ## 16.4 The viewer
 
-A side's panel lists the units under a heading for each company, with its commander and how many still fight. The headings are hidden while
+A side's panel shows each unit as a small tile, with its kind, id and strength, under a heading for each company with its commander and how many still fight. The headings are hidden while
 the side is seen through the enemy's eyes. Under an AI commander a heading also has the company's task in the round that is shown.
 
 ## 16.5 An AI commander (ai.py, companies.py, briefing_large.py)

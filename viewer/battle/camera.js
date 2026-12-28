@@ -17,7 +17,7 @@ export class Camera {
     this.yaw = this.wantYaw = -Math.PI / 2;  // looking north
     this.pitch = this.wantPitch = 0.62;
     this.follow = null;
-    this.onClick = () => {}; this.onLetGo = () => {};
+    this.onClick = () => {}; this.onLetGo = () => {}; this.onHand = () => {};       // `onHand`: somebody moves it
     this.keys = new Set();
     this._listen();
   }
@@ -40,7 +40,7 @@ export class Camera {
       moved += Math.abs(dx) + Math.abs(dy);
       if (points.size === 2) {
         const [a, b] = [...points.values()], now = Math.hypot(a[0] - b[0], a[1] - b[1]);
-        if (spread) this.zoom(spread / now);
+        if (spread) { this.onHand(); this.zoom(spread / now); }
         spread = now;
         this.pan(dx / 2, dy / 2);
       } else if (e.buttons & 6 || e.shiftKey) this.pan(dx, dy);
@@ -53,7 +53,7 @@ export class Camera {
     };
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
-    el.addEventListener('wheel', (e) => { e.preventDefault(); this.zoom(Math.exp(Math.max(-1, Math.min(1, e.deltaY * (e.deltaMode ? 0.05 : 0.0016))))); }, { passive: false });
+    el.addEventListener('wheel', (e) => { e.preventDefault(); this.onHand(); this.zoom(Math.exp(Math.max(-1, Math.min(1, e.deltaY * (e.deltaMode ? 0.05 : 0.0016))))); }, { passive: false });
     const typing = (e) => e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range';
     window.addEventListener('keydown', (e) => { if (!typing(e) && !e.ctrlKey && !e.metaKey && !e.altKey && 'wasdqe'.includes(e.key.toLowerCase())) this.keys.add(e.key.toLowerCase()); });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
@@ -61,11 +61,13 @@ export class Camera {
   }
 
   turn(dx, dy) {
+    if (dx || dy) this.onHand();
     this.wantYaw -= dx * 0.005;
     this.wantPitch = Math.min(1.5, Math.max(0.04, this.wantPitch + dy * 0.004));
   }
 
   pan(dx, dy) {
+    this.onHand();
     if (this.follow) { this.follow = null; this.onLetGo(); }
     const k = this.distance / this.element.clientHeight * 0.85, c = Math.cos(this.yaw), s = Math.sin(this.yaw);
     const along = dy * k / Math.max(0.35, Math.sin(this.pitch)), across = -dx * k;
@@ -102,6 +104,7 @@ export class Camera {
     } else this.last = null;
     const step = Math.min(0.1, dt) * Math.max(20, this.distance) * 0.9, k = this.keys;
     const along = (k.has('w') ? 1 : 0) - (k.has('s') ? 1 : 0), across = (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0);
+    if (along || across || k.has('q') || k.has('e')) this.onHand();
     if (along || across) {
       if (this.follow) { this.follow = null; this.onLetGo(); }
       const c = Math.cos(this.yaw), s = Math.sin(this.yaw);

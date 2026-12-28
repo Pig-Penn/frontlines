@@ -110,10 +110,10 @@ export function renderDocuments(host, ctx, rec) {
 
   const panel = h('div', { class: 'docs' });
   const body = h('div');
-  const mark = { new: 'NEW', changed: 'CHANGED', deleted: 'DELETED', same: '' };
+  const mark = { new: 'new', changed: 'changed', deleted: 'deleted', same: '' };
   const draw = () => {
     clear(body);
-    if (!entries.length) body.appendChild(h('div', { class: 'doc-none' }, 'No documents.'));
+    if (!entries.length) body.appendChild(h('p', { class: 'none' }, 'No documents.'));
     const ul = h('ul', { class: 'doc-list' });
     const openName = openDoc.get(nid);
     let openEntry = null;
@@ -121,7 +121,7 @@ export function renderDocuments(host, ctx, rec) {
       const isOpen = e.name === openName;
       if (isOpen) openEntry = e;
       const written = e.cur && e.cur.written_turn !== undefined ? e.cur.written_turn : e.prev && e.prev.written_turn;
-      const meta = (written !== undefined && written !== null ? `turn ${written} · ` : '') + sizeText(docText(e.cur || e.prev));
+      const meta = (written !== undefined && written !== null ? `turn ${written}, ` : '') + sizeText(docText(e.cur || e.prev));
       ul.appendChild(h('li', null, h('button', {
         type: 'button', class: `doc-row ${e.status}${isOpen ? ' open' : ''}`, 'aria-expanded': isOpen ? 'true' : 'false',
         onclick: () => { if (openDoc.get(nid) === e.name) openDoc.delete(nid); else openDoc.set(nid, e.name); draw(); },
@@ -132,7 +132,6 @@ export function renderDocuments(host, ctx, rec) {
     body.appendChild(ul);
     void openEntry;
   };
-  panel.appendChild(h('div', { class: 'docs-h' }, 'Documents'));
   draw();
   panel.appendChild(body);
 
@@ -140,9 +139,9 @@ export function renderDocuments(host, ctx, rec) {
   if (calls) {
     const steps = Number.isInteger(rec.steps) ? rec.steps : null;
     panel.appendChild(h('div', { class: 'calls' },
-      h('div', { class: 'docs-h' }, 'This turn’s tool calls'),
+      h('h3', null, 'What the leader looked up and wrote'),
       calls.length ? h('ol', null, calls.map((c) => h('li', { class: c.bad ? 'failed' : null }, c.text)))
-                   : h('div', { class: 'doc-none' }, 'None.'),
+                   : h('p', { class: 'none' }, 'None.'),
       steps !== null ? h('div', { class: 'calls-n' }, `${steps} model call${steps === 1 ? '' : 's'}`) : null));
   }
   host.appendChild(panel);

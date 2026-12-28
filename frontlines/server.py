@@ -104,6 +104,7 @@ def list_runs(runs_root: Path) -> list[dict]:
                 for n in manifest.get("nations", [])
                 if isinstance(n, dict)
             ]
+            settings = manifest.get("settings")
             summary = {
                 "run_id": entry.name,
                 "mode": manifest.get("mode") or "war",
@@ -111,6 +112,7 @@ def list_runs(runs_root: Path) -> list[dict]:
                 "latest_turn": manifest.get("latest_turn"),
                 "max_turns": (manifest.get("settings") or {}).get("max_turns"),
                 "created": manifest.get("created") or "",
+                "settings": settings if isinstance(settings, dict) else {},
                 "nations": nations,
                 "outcome": manifest.get("outcome"),
             }

@@ -74,6 +74,8 @@ def test_api_runs(env):
     assert r["status"] == "finished" and r["latest_turn"] == 5
     assert r["outcome"]["winner"] == "valmark"
     assert [n["id"] for n in r["nations"]] == ["ardenia", "valmark"]
+    manifest = json.loads(get(srv, "/runs/sample_run/run.json")[2])
+    assert r["settings"] == manifest["settings"] and r["settings"]
 
 
 def test_api_runs_newest_first(env):

@@ -159,6 +159,7 @@ def test_the_guns_without_a_turret_are_drawn_from_their_drawings(tmp_path):
     runner.play_battle(run, commanders)
     for check, args in (("battle_casemate_check.mjs", [tmp_path / "viewer", tmp_path / "specs.json", run]),
                         ("battle_panel_check.mjs", [tmp_path / "viewer", "casemates", run]),
+                        ("battle_watch_check.mjs", [tmp_path / "viewer", run]),
                         ("battle_replay_check.mjs", [tmp_path / "viewer" / "battle" / "replay.js", run])):
         done = subprocess.run([NODE, str(ROOT / "tests" / check), *map(str, args)],
                               capture_output=True, text=True, encoding="utf-8", timeout=240)
@@ -192,6 +193,7 @@ def test_planes_and_the_guns_against_them_are_drawn_from_the_files(tmp_path):
         runner.play_battle(runs[-1], commanders)
     for check, args in (("battle_air_check.mjs", [tmp_path / "viewer", tmp_path / "specs.json", *runs]),
                         ("battle_panel_check.mjs", [tmp_path / "viewer", "planes", runs[0]]),
+                        ("battle_watch_check.mjs", [tmp_path / "viewer", runs[0]]),
                         ("battle_replay_check.mjs", [tmp_path / "viewer" / "battle" / "replay.js", runs[0]])):
         done = subprocess.run([NODE, str(ROOT / "tests" / check), *map(str, args)], capture_output=True, text=True, encoding="utf-8", timeout=240)
         assert done.returncode == 0, done.stderr[-3000:]

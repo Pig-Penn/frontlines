@@ -1,16 +1,21 @@
 // Frontlines viewer: run picker, timeline, playback and wiring between the
 // data store, the map and the panels.
 
-import { h, clear, sleep, clamp, dateLabel, money, safeColor } from './util.js';
+import { h, clear, sleep, clamp, dateLabel, num, plural, safeColor } from './util.js';
 import { fetchRuns, RunStore } from './data.js';
+import { RunList, isBattle, leaderText, runHref } from './runs.js';
 import { RunModel, buildTurnView, beliefView } from './model.js';
 import { buildGeometry } from './geometry.js';
 import { MapView, buildLegend } from './mapview.js';
-import { renderNationPanel, renderEventLog, renderDossier, renderOutcome, renderStrip, thinkSetting } from './panels.js';
+import { renderNationPanel, renderEventLog, renderDossier, renderOutcome } from './panels.js';
+import { Score } from './score.js';
+import { Timeline } from './timeline.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const POLL_MS = 2000;
+const NARROW = '(max-width: 1180px)';      // as in viewer.css: one column beside the map, or under it, instead of two
+const narrow = () => !!window.matchMedia && window.matchMedia(NARROW).matches;
 
 function showError(msg) {
   const el = $('error');
@@ -18,69 +23,12 @@ function showError(msg) {
   el.textContent = msg || '';
 }
 
-// ---------------------------------------------------------------------------
-// Run picker
-// ---------------------------------------------------------------------------
+const str = (x) => (typeof x === 'string' || typeof x === 'number' ? String(x) : '');
 
-const str = (x, fallback = '') => (typeof x === 'string' || typeof x === 'number' ? String(x) : fallback);
-
-function leaderText(l) {
-  if (!l || typeof l !== 'object') return '';
-  if (l.kind === 'scripted') return `scripted ${str(l.strategy)}`.trim();
-  if (l.kind === 'ollama') {
-    const think = thinkSetting(l);
-    return `local model ${str(l.model)}${think ? ' (thinking ' + str(think) + ')' : ''}`.trim();
-  }
-  return `${str(l.kind)} ${str(l.model)}${l.effort ? ' (effort ' + str(l.effort) + ')' : ''}`.trim();
-}
-
-/** Battles (docs/battle-contracts.md) have a page of their own. */
-const isBattle = (run) => run.mode === 'battle';
-const battleHref = (id) => `battle/index.html?run=${encodeURIComponent(id)}`;
-
-function outcomeText(run) {
-  const o = run.outcome && typeof run.outcome === 'object' ? run.outcome : null;
-  if (!o) return run.status === 'running' ? 'In progress' : run.status === 'aborted' ? 'Aborted' : 'No result';
-  const names = new Map((Array.isArray(run.nations) ? run.nations : []).map((n) => [n && n.id, str(n && n.name) || str(n && n.id)]));
-  const when = isBattle(run) ? `in round ${o.turn}` : `on turn ${o.turn}`;
-  if (o.winner) return `${names.get(o.winner) || o.winner} won ${when}`;
-  return `Draw ${when}`;
-}
-
-function renderPicker(runs) {
-  const list = clear($('runlist'));
-  if (!runs.length) {
-    list.appendChild(h('p', { class: 'empty' }, 'No runs found. Start a game with the engine and it will appear here.'));
-    return;
-  }
-  for (const run of runs) {
-    const nations = (Array.isArray(run.nations) ? run.nations : []).filter((n) => n && typeof n === 'object');
-    const card = h('a', { class: 'runcard', href: isBattle(run) ? battleHref(run.run_id) : `?run=${encodeURIComponent(run.run_id)}` },
-      h('div', { class: 'rc-top' },
-        h('span', { class: `status ${str(run.status).replace(/[^a-z]/g, '')}` }, str(run.status, '?').toUpperCase()),
-        isBattle(run) ? h('span', { class: 'status' }, 'BATTLE') : null,
-        h('span', { class: 'rc-id' }, str(run.run_id))),
-      h('div', { class: 'rc-sides' }, nations.map((n, i) => [
-        i ? h('span', { class: 'vs' }, 'versus') : null,
-        h('span', { class: 'side', style: { '--nc': safeColor(n.color) } },
-          h('span', { class: 'sw' }), str(n.name) || str(n.id),
-          h('small', null, leaderText(n.leader))),
-      ])),
-      h('div', { class: 'rc-meta' },
-        h('span', null, `${str(run.latest_turn, '?')}${run.max_turns ? ' / ' + str(run.max_turns) : ''} ${isBattle(run) ? 'rounds' : 'turns'}`),
-        h('span', null, outcomeText(run)),
-        h('span', null, typeof run.created === 'string' ? run.created.replace('T', ' ').replace('Z', ' UTC') : '')));
-    list.appendChild(card);
-  }
-}
-
-async function showPicker(runs) {
+async function showPicker() {
   $('picker').hidden = false;
-  $('runtitle').textContent = 'Select a war or a battle';
-  renderPicker(runs);
-  setInterval(async () => {
-    try { renderPicker(await fetchRuns()); } catch (e) { /* keep the old list */ }
-  }, 5000);
+  $('runtitle').textContent = 'Choose a battle or a war to watch';
+  await new RunList($('picker')).start();
 }
 
 // ---------------------------------------------------------------------------
@@ -99,6 +47,9 @@ class Game {
     this.selected = null;
     this.hover = null;
     this.metric = 'strength';
+    this.seen = 0;               // the last turn one has watched: what comes after it stays a secret
+    this.tab = null;             // what both nation panels show under their figures
+    this.read = false;           // the card about the end has been closed
     this.showAll = false;
     this.pollTimer = null;
     this.following = false; // only the user's own navigation changes this
@@ -114,8 +65,9 @@ class Game {
   async start() {
     const { store, model } = this;
     document.title = `Frontlines - ${store.runId}`;
-    $('game').hidden = false;
-    $('dateblock').hidden = false;
+    document.body.classList.add('app');
+    for (const id of ['game', 'controls', 'b-runs', 'b-help']) $(id).hidden = false;
+    this.buildPage();
 
     this.mapView = new MapView($('mapframe'), model, this.geom, this.mapHandlers(() => this.mapView, () => this.mapB), { prefix: 't' });
     $('mapframe').prepend(this.mapView.svg);
@@ -139,6 +91,41 @@ class Game {
     if (params.get('autoplay') === '1') this.play();
     this.startPolling();
   }
+
+  // ---- the page round the map -------------------------------------------------
+  buildPage() {
+    const { model } = this, ids = model.nationIds.slice(0, 2), by = (id) => leaderText(model.nation(id).leader).replace(/^local model /, '');
+    this.score = ids.length < 2 ? null : new Score($('score'), ids.map((id, i) => ({ name: model.nationName(id), by: by(id), color: safeColor(model.nationColor(id)), title: 'Show or hide its panel', onclick: () => this.togglePanel(i) })));
+    this.strip = new Timeline($('track'), $('slider'), (x) => this.stripText(Math.round(x)));
+    this.sideButtons = [['log', 'Dispatches'], ...ids.map((id, i) => [`np-${i}`, model.nationName(id)])].map(([key, label], i) => {
+      const b = h('button', { type: 'button', style: i ? { '--nc': safeColor(model.nationColor(ids[i - 1])) } : null }, i ? h('span', { class: 'sw' }) : null, label);
+      b.onclick = () => this.showSide(key);
+      $('side-tabs').appendChild(b);
+      return [key, b];
+    });
+    this.showSide('log');
+  }
+
+  /** In a narrow window: which of the three stands beside the map. */
+  showSide(key) {
+    $('game').dataset.show = key;
+    for (const [k, b] of this.sideButtons) { b.classList.toggle('on', k === key); b.setAttribute('aria-pressed', String(k === key)); }
+  }
+
+  /** A nation's panel: folded away in a wide window, chosen in a narrow one. */
+  togglePanel(i) {
+    if (narrow()) { this.showSide($('game').dataset.show === `np-${i}` ? 'log' : `np-${i}`); return; }
+    $('game').classList.toggle(`no-${i}`);
+  }
+
+  togglePanels() {
+    if (narrow()) return;
+    const cls = $('game').classList, shut = cls.contains('no-0') && cls.contains('no-1');
+    for (const c of ['no-0', 'no-1']) cls.toggle(c, !shut);
+  }
+
+  toggleKey() { $('legend-box').hidden = !$('legend-box').hidden; $('b-key').setAttribute('aria-pressed', String(!$('legend-box').hidden)); }
+  toggleHelp() { $('help').hidden = !$('help').hidden; }
 
   // ---- maps and views -------------------------------------------------------
   /** Handlers for one MapView; `mine` and `other` return the two instances. */
@@ -172,14 +159,14 @@ class Game {
     const seg = $('viewseg');
     this.viewButtons = new Map();
     const add = (key, label, nid) => {
-      const b = h('button', { type: 'button', title: nid ? `What ${label} knows (hidden enemy units and all)` : 'The true state of the war' },
+      const b = h('button', { type: 'button', title: `${nid ? 'Only what this nation knew' : 'Everything that was there'} (V)` },
         nid ? h('span', { class: 'sw', style: { '--nc': safeColor(this.model.nationColor(nid)) } }) : null, label);
       b.onclick = () => { this.chooseView(key); b.blur(); };
       seg.appendChild(b);
       this.viewButtons.set(key, b);
     };
-    add('truth', 'Truth');
-    for (const nid of this.model.nationIds.slice(0, 2)) add(nid, `${this.model.nationName(nid)}'s view`, nid);
+    add('truth', 'As it was');
+    for (const nid of this.model.nationIds.slice(0, 2)) add(nid, `As ${this.model.nationName(nid)} knew it`, nid);
     $('v-side').onclick = (e) => { this.toggleSide(); e.currentTarget.blur(); };
   }
 
@@ -203,7 +190,7 @@ class Game {
 
   afterViewChange() {
     this.syncUrl();
-    if (this.view) { this.renderMaps(); this.renderPanels(); this.renderLog(); this.updateDossier(); }
+    if (this.view) { this.renderMaps(); this.renderPanels(); this.renderLog(); this.updateDossier(); this.updateHeader(); this.renderStrip(); }
   }
 
   syncUrl() {
@@ -221,17 +208,17 @@ class Game {
   plan() {
     const { model, view } = this;
     if (!view.hasBeliefs) return [{ view, tag: null }];
-    const tagOf = (nid) => `${model.nationName(nid)}'s view`;
+    const tagOf = (nid) => `As ${model.nationName(nid)} knew it`;
     const bv = (nid) => beliefView(model, view, nid) || view;
-    if (this.side) return [{ view, tag: 'Truth' }, { view: bv(this.sideNation), tag: tagOf(this.sideNation) }];
-    if (this.viewMode === 'truth') return [{ view, tag: 'Truth' }];
+    if (this.side) return [{ view, tag: 'As it was' }, { view: bv(this.sideNation), tag: tagOf(this.sideNation) }];
+    if (this.viewMode === 'truth') return [{ view, tag: 'As it was' }];
     return [{ view: bv(this.viewMode), tag: tagOf(this.viewMode) }];
   }
 
   renderMaps() {
     const view = this.view;
     const fog = view.hasBeliefs;
-    $('viewbar').hidden = !fog;
+    $('viewseg').hidden = $('v-side').hidden = !fog;
     $('legend').querySelector('.lg-fog').hidden = !fog;
     $('legend').querySelector('.lg-eco').hidden = !view.hasEconomy;
     const sea = $('legend').querySelector('.lg-sea');
@@ -243,7 +230,7 @@ class Game {
     if (sideOn) this.ensureMapB();
     if (this.mapB) this.mapB.svg.parentNode.hidden = !sideOn;
     $('maps').classList.toggle('side', sideOn);
-    this.tagA.hidden = !plan[0].tag;
+    this.tagA.hidden = !sideOn;
     this.tagA.textContent = plan[0].tag || '';
     const effective = fog ? (this.side ? this.sideNation : this.viewMode) : 'truth';
     for (const [key, b] of this.viewButtons) {
@@ -252,8 +239,7 @@ class Game {
       b.setAttribute('aria-pressed', String(on));
     }
     $('v-side').setAttribute('aria-pressed', String(sideOn));
-    $('vb-note').textContent = !fog ? '' : sideOn ? 'Left: what happened. Right: what that nation believes.'
-      : plan[0].tag === 'Truth' ? '' : 'Showing only what this nation knows; the log below still tells the true story, except the other side’s generals and adviser.';
+    $('vb-note').textContent = fog && !sideOn && plan[0].tag !== 'As it was' ? 'The dispatches tell the true story, except the other side’s generals and adviser.' : '';
     this.mapView.render(plan[0].view);
     this.mapView.setSelected(this.selected);
     if (sideOn) {
@@ -263,7 +249,7 @@ class Game {
       this.mapB.setSelected(this.selected);
       this.mapB.setHover(this.hover);
     }
-    this.truthMap = plan[0].tag === 'Truth' || !fog ? this.mapView : null;
+    this.truthMap = plan[0].tag === 'As it was' || !fog ? this.mapView : null;
   }
 
   // ---- controls -----------------------------------------------------------
@@ -282,6 +268,9 @@ class Game {
     $('log-all').addEventListener('change', (e) => { this.showAll = e.target.checked; this.renderLog(); });
     $('m-strength').onclick = () => this.setMetric('strength');
     $('m-regions').onclick = () => this.setMetric('regions');
+    $('b-key').onclick = blur(() => this.toggleKey()); $('b-key-x').onclick = () => this.toggleKey();
+    $('b-help').onclick = blur(() => this.toggleHelp()); $('b-help-x').onclick = () => this.toggleHelp();
+    window.addEventListener('resize', () => this.scheduleStrip());
 
     document.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -289,14 +278,22 @@ class Game {
       const act = { ArrowLeft: () => this.step(-1), ArrowRight: () => this.step(1), ' ': () => this.togglePlay(),
         Home: () => this.goto(0), End: () => this.goto(this.store.latest),
         v: () => this.view && this.view.hasBeliefs && this.cycleView(),
-        s: () => this.view && this.view.hasBeliefs && this.toggleSide() }[e.key];
+        s: () => this.view && this.view.hasBeliefs && this.toggleSide(),
+        k: () => this.toggleKey(), p: () => this.togglePanels(), '?': () => this.toggleHelp(),
+        Escape: () => this.escape() }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
       if (!act) return;
       e.preventDefault();
       act();
     });
     document.addEventListener('keyup', (e) => { if (e.key === ' ') e.preventDefault(); });
-    window.addEventListener('resize', () => this.scheduleStrip());
-    if (window.ResizeObserver) new ResizeObserver(() => this.scheduleStrip()).observe($('strip'));
+  }
+
+  /** Esc closes what is open, the topmost first. */
+  escape() {
+    if (!$('help').hidden) this.toggleHelp();
+    else if (!$('outcome').hidden) this.closeOutcome();
+    else if (!$('legend-box').hidden) this.toggleKey();
+    else if (this.selected) { this.selected = null; for (const m of [this.mapView, this.mapB]) if (m) m.setSelected(null); this.updateDossier(); }
   }
 
   setMetric(m) {
@@ -398,34 +395,41 @@ class Game {
     }
     if (my !== this.token) return false;
     showError('');
+    if (n !== this.cur) this.read = false;
     this.cur = n;
+    this.seen = Math.max(this.seen, n);
     this.view = buildTurnView(this.model, turn, prev);
     this.render();
-    if (reveal) await this.runReveal(my);
+    if (reveal) { $('outcome').hidden = true; await this.runReveal(my); }
+    if (my === this.token) this.showOutcome();
     return my === this.token;
   }
 
   render() {
-    const { model, store, view } = this;
+    const { model, view } = this;
     this.renderMaps();
     this.renderPanels();
     this.renderLog();
     this.updateDossier();
     this.updateHeader();
     this.renderStrip();
-    renderOutcome($('outcome'), model, view.outcome);
+    renderOutcome($('outcome'), model, view.outcome, { close: () => this.closeOutcome(), again: () => { this.goto(0).then(() => this.play()); } });
+    this.showOutcome();
   }
+
+  showOutcome() { $('outcome').hidden = !this.view.outcome || this.read; this.updateChips(); }
+  closeOutcome() { this.read = true; this.showOutcome(); }
 
   renderPanels() {
     const { model, store, view } = this;
     model.nationIds.slice(0, 2).forEach((nid, i) => {
-      renderNationPanel($(`np-${i}`), { model, store, view, nid, lens: this.lens });
+      renderNationPanel($(`np-${i}`), { model, store, view, nid, lens: this.lens, tab: this.tab, onTab: (key) => { this.tab = key; this.renderPanels(); } });
     });
   }
 
   renderLog() {
     if (!this.view) return;
-    $('log-title').textContent = this.view.n === 0 ? 'Dispatches · starting position' : `Dispatches · turn ${this.view.n}`;
+    $('log-title').textContent = this.view.n === 0 ? 'Dispatches before the war' : `Dispatches of turn ${this.view.n}`;
     renderEventLog($('log'), this.model, this.view, { showAll: this.showAll, lens: this.lens });
   }
 
@@ -443,68 +447,66 @@ class Game {
     }
   }
 
+  /** How strong a nation is as far as the view goes: {strength, known}. `known` is false for an enemy only partly seen. */
+  strengthOf(nid) {
+    const { view, lens } = this;
+    if (lens && lens !== nid) return { strength: (view.beliefs[lens].enemy_units || []).reduce((sum, u) => sum + (Number(u.strength) || 0), 0), known: false };
+    return { strength: (view.stats[nid] || {}).strength || 0, known: true };
+  }
+
   updateHeader() {
-    const { store, view } = this;
-    const m = store.manifest;
-    $('date').textContent = dateLabel(view.date);
-    const of = m.status === 'running' && m.settings && m.settings.max_turns ? ` (of up to ${m.settings.max_turns})` : '';
-    $('turnlabel').textContent = `Turn ${view.n} of ${store.latest}${of}`;
-    $('tl-turn').textContent = `Turn ${view.n} · ${dateLabel(view.date)}`;
-    $('slider').value = String(view.n);
-    $('runtitle').textContent = `${store.runId}${store.map.name ? ' · ' + store.map.name : ''}`;
-    let totalText;
-    if (view.n >= store.latest && m.totals && typeof m.totals.cost_usd === 'number') totalText = money(m.totals.cost_usd);
-    else {
-      let sum = 0, ok = true;
-      for (const nid of this.model.nationIds) { const c = store.runningCost(nid, view.n); if (c === null) ok = false; else sum += c; }
-      totalText = ok ? money(sum) : '...';
+    const { store, view, model } = this, m = store.manifest, ids = model.nationIds.slice(0, 2);
+    const most = m.status === 'running' && m.settings && m.settings.max_turns ? `up to ${m.settings.max_turns}` : store.latest;
+    if (this.score) {
+      const both = ids.map((id) => this.strengthOf(id)), sum = both[0].strength + both[1].strength;
+      const wide = !narrow();
+      ids.forEach((id, i) => this.score.side(i, `${both[i].known ? `${wide ? 'strength ' : ''}${num(both[i].strength, 0)}` : `about ${num(both[i].strength, 0)}`}${wide ? `, ${plural((view.stats[id] || {}).regions || 0, 'region')}` : ''}`, sum ? both[i].strength / sum : 0));
+      this.score.middle(dateLabel(view.date) || `Turn ${view.n}`, `turn ${view.n} of ${most}`);
     }
-    $('tl-cost').textContent = `Cost of the war so far: ${totalText}`;
+    $('slider').value = String(view.n);
+    $('runtitle').textContent = [store.map.name, store.runId].filter(Boolean).join(', ');
     this.updateChips();
   }
 
   updateChips() {
-    const m = this.store.manifest;
-    const chips = clear($('chips'));
-    const status = m.status || 'unknown';
-    chips.appendChild(h('span', { class: `chip status-${str(status).replace(/[^a-z]/g, '')}` },
-      status === 'running' ? h('span', { class: 'live-dot' }) : null,
-      status === 'running' ? 'LIVE' : str(status).toUpperCase()));
-    const note = $('notice');
+    const m = this.store.manifest, status = m.status || 'unknown', o = this.view && this.view.outcome;
+    clear($('chips')).append(...(status === 'finished' ? [] : [h('span', { class: `chip status-${str(status).replace(/[^a-z]/g, '')}` }, status === 'running' ? h('span', { class: 'live-dot' }) : null, status === 'running' ? 'Live' : str(status))]),
+      ...(o && this.read ? [h('button', { type: 'button', class: 'btn', title: 'How the war ended', onclick: () => { this.read = false; this.showOutcome(); } }, o.winner ? `${this.model.nationName(o.winner)} won` : 'A draw')] : []));
     const reason = status === 'aborted' ? str(m.abort_reason) : '';
-    note.hidden = status !== 'aborted';
-    note.textContent = status === 'aborted'
-      ? `This run was aborted${reason ? ': ' + reason : '.'} It may be resumed; this page keeps checking for new turns.` : '';
-    if (m.outcome) {
-      const names = new Map(this.model.nationIds.map((id) => [id, this.model.nationName(id)]));
-      chips.appendChild(h('span', { class: 'chip outcome-chip' },
-        m.outcome.winner ? `${names.get(m.outcome.winner) || m.outcome.winner} won` : 'Draw'));
-    }
-    chips.appendChild(h('a', { class: 'chip link', href: '?picker=1' }, 'All runs'));
+    $('notice').hidden = status !== 'aborted';
+    $('notice').textContent = status === 'aborted' ? `This run was aborted${reason ? ': ' + reason : '.'} It may be resumed; this page keeps checking for new turns.` : '';
   }
 
-  // ---- strip ---------------------------------------------------------------
+  // ---- the strip at the bottom -------------------------------------------------
   scheduleStrip() {
     if (this._stripQueued) return;
     this._stripQueued = true;
     requestAnimationFrame(() => { this._stripQueued = false; this.renderStrip(); if (this.view) { this.updateHeader(); this.renderPanels(); } });
   }
 
+  /** Whose line may be drawn: regions are never hidden, an enemy's strength is, until the war is over and has been seen. */
+  open(nid) { return this.metric === 'regions' || !this.lens || this.lens === nid || (this.seen >= this.store.latest && !!this.store.manifest.outcome); }
+
   renderStrip() {
     if (!this.view) return;
-    const { model, store } = this;
-    renderStrip($('strip'), model, store, this.cur, this.metric, (n) => this.goto(n));
-    const sm = store.summaries.get(this.cur);
-    const leg = clear($('strip-legend'));
-    for (const nid of model.nationIds) {
-      const v = sm && sm.nations[nid] ? (this.metric === 'regions' ? sm.nations[nid].regions : Math.round(sm.nations[nid].strength * 10) / 10) : '-';
-      const clock = this.view.collapse && this.view.collapse[nid];
-      const offer = this.view.peaceOffers && this.view.peaceOffers[nid];
-      const turns = model.catalog && model.catalog.rules && model.catalog.rules.collapse_turns;
-      leg.appendChild(h('span', { class: 'sl', style: { '--nc': safeColor(model.nationColor(nid)) } }, h('i'), `${model.nationName(nid)} ${v}`,
-        clock > 0 ? h('b', { class: 'sl-badge sl-collapse' }, `collapse ${clock}/${turns ?? '?'}`) : null,
-        offer === 'peace' || offer === 'surrender' ? h('b', { class: 'sl-badge sl-offer' }, `offers ${offer}`) : null));
+    const { model, store } = this, last = store.latest, turns = [...store.summaries.values()].sort((p, q) => p.turn - q.turn);
+    const color = (nid) => safeColor(model.nationColor(nid)), ticks = [];
+    for (const sm of turns) {
+      const most = Object.entries(sm.taken).sort((p, q) => q[1] - p[1] || p[0].localeCompare(q[0]))[0];
+      if (most) ticks.push({ t: sm.turn, color: color(most[0]) });
     }
+    this.strip.draw({ end: Math.max(1, last), ticks, rules: last <= 80 ? Array.from({ length: Math.max(0, last - 1) }, (_, i) => i + 1) : [],
+      lines: model.nationIds.slice(0, 2).filter((nid) => this.open(nid)).map((nid) => ({ color: color(nid), points: turns.filter((sm) => sm.nations[nid]).map((sm) => [sm.turn, sm.nations[nid][this.metric]]) })) });
+    this.strip.move(this.cur, this.seen);
+  }
+
+  /** What to say about a turn of the strip: only its number, if one has not been there yet. */
+  stripText(n) {
+    const { model, store } = this, sm = store.summaries.get(n);
+    if (!sm || n > this.seen) return [`Turn ${n}`];
+    const count = (k) => (this.metric === 'regions' ? plural(k.regions, 'region') : num(k.strength, 0)), taken = Object.entries(sm.taken);
+    return [`Turn ${n}${sm.date ? `, ${dateLabel(sm.date)}` : ''}`, model.nationIds.slice(0, 2).filter((nid) => sm.nations[nid] && this.open(nid)).map((nid) => `${model.nationName(nid)} ${count(sm.nations[nid])}`).join(', '),
+      sm.fights ? plural(sm.fights, 'battle') : null, ...taken.map(([nid, k]) => `${model.nationName(nid)} took ${plural(k, 'region')}`)];
   }
 
   // ---- reveal animation -------------------------------------------------------
@@ -524,6 +526,8 @@ class Game {
       for (const e of els) if (+e.dataset.seq === q) e.classList.remove('pending');
       const it = this.view.items[q];
       if (it && it.kind === 'move' && this.truthMap) this.truthMap.slideMove(it, this.view, Math.max(500, step * 2.2));
+      const row = $('log').querySelector(`[data-seq="${q}"]`);
+      if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
       if (mapSeqs.has(q)) await sleep(step);
     }
     this.finishReveal();
@@ -537,6 +541,7 @@ class Game {
   focusLogRow(seq) {
     const li = $('log').querySelector(`[data-seq="${seq}"]`);
     if (!li) return;
+    if (narrow()) this.showSide('log');
     const d = li.querySelector('details');
     if (d) d.open = true;
     li.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -593,15 +598,16 @@ async function main() {
   const wanted = params.get('run');
   let runId = wanted;
   if (!runId && runs.length === 1 && !params.has('picker')) runId = runs[0].run_id;
-  if (!runId) { await showPicker(runs); return; }
-  if (runs.some((r) => r.run_id === runId && isBattle(r))) { location.replace(battleHref(runId)); return; }
+  if (!runId) { await showPicker(); return; }
+  const chosen = runs.find((r) => r.run_id === runId);
+  if (chosen && isBattle(chosen)) { location.replace(runHref(chosen)); return; }
 
   const store = new RunStore(runId);
   try {
     await store.load();
   } catch (e) {
     showError(`Could not open run "${runId}": ${e.message}`);
-    await showPicker(runs);
+    await showPicker();
     return;
   }
   const game = new Game(store);
