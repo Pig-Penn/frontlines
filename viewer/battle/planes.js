@@ -40,11 +40,11 @@ export const PLANES = {
   },
   attack_plane: {
     name: 'Ground attack plane', versions: ['bombs', 'rockets'], length: 11.5, width: 14.0, height: 3.16, up: 1.74,
-    prop: { x: 3.55, r: 1.6, blades: 3 }, seats: [{ who: 'pilot', x: 0.5, y: 0, z: -0.24, pose: 'drive', dress: 'tanker' }, { who: 'gunner', x: -1.3, y: 0, z: -0.24, pose: 'drive', dress: 'tanker', turn: Math.PI }],
+    prop: { x: 3.55, r: 1.5, blades: 3 }, seats: [{ who: 'pilot', x: 0.5, y: 0, z: -0.24, pose: 'drive', dress: 'tanker' }, { who: 'gunner', x: -1.3, y: 0, z: -0.24, pose: 'drive', dress: 'tanker', turn: Math.PI }],
     points: { engine: [2.3, 0, 0.55], 'tank left': [-0.2, 1.7, -0.35], 'tank right': [-0.2, -1.7, -0.35], tail: [-7.0, 0, 0.4], 'tip left': [-0.5, 5.3, -0.1], 'tip right': [-0.5, -5.3, -0.1] },
   },
   scout_plane: {
-    name: 'Scout plane', versions: ['standard'], length: 8.5, width: 13.0, height: 3.43, up: 1.98,
+    name: 'Scout plane', versions: ['standard'], length: 8.5, width: 13.0, height: 3.63, up: 1.98,
     prop: { x: 2.4, r: 1.15, blades: 2 }, seats: [{ who: 'pilot', x: 0.42, y: 0, z: -0.42, pose: 'drive', dress: 'tanker' }, { who: 'observer', x: -0.82, y: 0, z: -0.42, pose: 'peer', dress: 'tank commander', turn: 0.9 }],
     points: { engine: [1.9, 0, 0.3], 'tank left': [0, 1.2, 1.2], 'tank right': [0, -1.2, 1.2], tail: [-5.4, 0, 0.3], 'tip left': [-0.2, 4.9, 1.35], 'tip right': [-0.2, -4.9, 1.35] },
   },
@@ -299,8 +299,8 @@ function attackPlane(m, kit, panes) {
     kit.box(1.36, 0.03, 0.16, c(0.6), at(2.42, s * 0.535, 0.22, 0, 0, s * 0.045)).box(1.3, 0.02, 0.4, c(0.94), at(2.42, s * 0.538, -0.25, 0, 0, s * 0.045));
     for (let i = 0; i < 6; i++) pipe(kit, [[2.98, 0.5, 0.22], [2.92, 0.6, 0.21], [2.78, 0.645, 0.2]].map(([x, y, z]) => [x - i * 0.22, s * (y + i * 0.012), z]), 0.036, RUST, 6);
     for (const [x0, x1, y0, y1] of [[1.62, 0.36, 0.585, 0.635], [0.33, -0.96, 0.636, 0.635], [-0.99, -2.2, 0.634, 0.585]]) {
-      slab(kit, [[x0, s * y0, -0.5], [x1, s * y1, -0.5], [x1, s * y1, 0.28], [x0, s * y0, 0.28]], 0.022, c(1.1), [0, s, 0]);
-      for (const z of [-0.42, -0.1, 0.2]) for (const u of [0.06, 0.5, 0.94]) kit.rod(0.02, 0.02, 0.02, c(0.8), at(lerp(x0, x1, u), s * (lerp(y0, y1, u) + 0.025), z, 0, 0, Math.PI / 2), 6);
+      slab(kit, [[x0, s * y0, -0.5], [x1, s * y1, -0.5], [x1, s * y1, 0.28], [x0, s * y0, 0.28]], 0.04, c(1.14), [0, s, 0]);
+      for (const z of [-0.42, -0.1, 0.2]) for (const u of [0.06, 0.5, 0.94]) kit.rod(0.026, 0.026, 0.026, c(0.75), at(lerp(x0, x1, u), s * (lerp(y0, y1, u) + 0.05), z, 0, 0, Math.PI / 2), 6);
     }
   }
   scoop(kit, [2.75, 0, 0.54], [1.55, 0, 0.55], 0.17, 0.15, coat(0.98));
@@ -326,7 +326,7 @@ function attackPlane(m, kit, panes) {
   for (const s of [1, -1]) {
     // A pod before and under the wing with the wheel half out of it; a long cannon beside it.
     painted(kit, pod([[1.75, -0.72, 0.05, 0.06, 0.06, 0.75], [1.6, -0.72, 0.16, 0.16, 0.16, 0.75], [1.0, -0.72, 0.25, 0.27, 0.27, 0.75], [-0.2, -0.72, 0.26, 0.3, 0.3, 0.75], [-1.3, -0.72, 0.17, 0.2, 0.2, 0.75], [-1.9, -0.72, 0.04, 0.05, 0.05, 0.75]], s * gear, 16), coat(0.98));
-    wheel(m, kit, [0.55, s * gear, -1.3], 0.44, 0.24); for (const e of [1, -1]) kit.box(0.1, 0.045, 0.62, c(0.75), at(0.6, s * gear + e * 0.17, -1.03, 0, 0.12));
+    wheel(m, kit, [0.72, s * gear, -1.3], 0.44, 0.24); for (const e of [1, -1]) kit.box(0.1, 0.045, 0.62, c(0.75), at(0.77, s * gear + e * 0.17, -1.03, 0, 0.12));
     const y = 3.05, z = under(y) - 0.03; painted(kit, pod([[1.35, z, 0.05, 0.06, 0.06], [1.2, z, 0.1, 0.11, 0.11], [0.2, z, 0.12, 0.13, 0.13], [-0.8, z, 0.05, 0.06, 0.06]], s * y, 12), coat(0.95)); barrel(m, kit, [1.25, s * y, z], 1.15, 0.032, 0.5);
   }
   // The tail: a straight plane with a fin at each end.
@@ -357,28 +357,29 @@ function scoutPlane(m, kit, panes) {
   kit.rod(0.34, 0.34, 0.05, SOOTY, at(1.72), 18); radial(kit, 1.94, 0.6, 7);
   pipe(kit, Array.from({ length: 23 }, (_, i) => { const a = -0.6 + i / 22 * (Math.PI + 1.2); return [1.72, 0.47 * Math.cos(a), -0.47 * Math.sin(a)]; }), 0.035, RUST, 6); pipe(kit, [[1.72, 0.1, -0.47], [1.3, 0.14, -0.62], [0.9, 0.14, -0.66]], 0.04, RUST, 7);
   // The house: a slanting windscreen, upright windows, glass behind to look back through and in the roof between the wings.
-  tub(kit, [-1.48, 1.06], 0.44, [-0.44, 0.26], INSIDE); seat(kit, 0.38, 0, -0.04, 0.42); kit.box(0.07, 0.8, 0.28, '#24251f', at(1.0, 0, 0.36)); dials(kit, 0.96, [-0.24, -0.08, 0.08, 0.24].map((y) => [y, 0.4]));
+  tub(kit, [-1.48, 1.02], 0.4, [-0.37, 0.26], INSIDE); seat(kit, 0.38, 0, -0.04, 0.42); kit.box(0.07, 0.8, 0.28, '#24251f', at(1.0, 0, 0.36)); dials(kit, 0.96, [-0.24, -0.08, 0.08, 0.24].map((y) => [y, 0.4]));
   const sill = 0.31, high = 1.06, w = 0.485, bow = (x, z) => [x, [[w, sill], [w * 0.97, lerp(sill, z, 0.55)], [0.4, z]]];
   canopy(kit, panes, [[1.3, [[0.42, sill + 0.02], [0.4, sill + 0.06], [0.28, sill + 0.09]]], bow(0.78, high), bow(0.05, high), bow(-0.65, high), bow(-1.4, high - 0.03), [-2.05, [[0.42, sill + 0.05], [0.4, sill + 0.11], [0.26, sill + 0.17]]]], c(0.9), GLASS, { r: 0.022 });
 
+  // A bay to each side for the observer to look down from, up to the roof.
+  canopy(kit, panes, [[-0.62, [[0.48, 0.34], [0.5, 0.36], [0.41, 1.03]]], [-0.72, [[0.49, 0.34], [0.66, 0.5], [0.42, 1.045]]], [-1.22, [[0.49, 0.34], [0.66, 0.5], [0.42, 1.03]]], [-1.32, [[0.47, 0.34], [0.49, 0.36], [0.41, 1.015]]]], c(0.9), GLASS, { r: 0.012 });
   const Z = 1.13;
   wings(m, kit, { inner: { at: [0.88, 0, Z], chord: 1.85, thick: 0.13 }, outer: { at: [0.88, 6.5, 0], chord: 1.75, thick: 0.12 }, rise: 0.025, flap: [0.55, 3.2], aileron: [3.25, 6.05], cut: 4.9, hinge: 0.76 });
   for (const s of [1, -1]) {
     // A slat along the front of the wing, and the V that holds it up.
     slab(kit, [[1.12, s * 0.7, Z - 0.03], [1.12, s * 4.8, Z + 0.07], [0.93, s * 4.8, Z + 0.24], [0.93, s * 0.7, Z + 0.14]], 0.022, c(1.12), [1, 0, 1]); for (let i = 0; i < 6; i++) kit.box(0.16, 0.02, 0.06, c(0.7), at(0.88, s * (0.9 + i * 0.75), Z + 0.05 + i * 0.019));
     strut([0.12, s * 0.48, -0.36], [0.45, s * 3.1, Z + 0.02], 0.038); strut([-0.05, s * 0.48, -0.36], [-0.5, s * 3.1, Z + 0.02], 0.034); strut([0.3, s * 1.8, 0.33], [0.42, s * 1.7, Z - 0.02], 0.016); strut([-0.28, s * 1.8, 0.33], [-0.4, s * 1.7, Z - 0.02], 0.016);
-    canopy(kit, panes, [[-0.62, [[0.48, 0.34], [0.5, 0.36], [0.47, 0.9]]], [-0.72, [[0.49, 0.34], [0.66, 0.5], [0.48, 0.92]]], [-1.22, [[0.49, 0.34], [0.66, 0.5], [0.48, 0.92]]], [-1.32, [[0.47, 0.34], [0.49, 0.36], [0.46, 0.9]]]], c(0.9), GLASS, { r: 0.012 });
     // Long legs with springs: it lands on a field.
-    const hub = [0.75, s * 1.22, -1.62]; strut([0.95, s * 0.44, -0.42], hub, 0.034); strut([-0.05, s * 0.44, -0.5], hub, 0.028); pipe(kit, [[0.5, s * 0.5, 0.2], hub], 0.026, STEEL, 6); pipe(kit, [[0.55, s * 0.64, -0.16], [0.67, s * 0.98, -1.03]], 0.055, c(0.8), 8);
-    wheel(m, kit, [0.75, s * 1.36, -1.62], 0.36, 0.17);
+    const hub = [0.88, s * 1.22, -1.62]; strut([0.95, s * 0.44, -0.42], hub, 0.034); strut([-0.05, s * 0.44, -0.5], hub, 0.028); pipe(kit, [[0.5, s * 0.5, 0.2], hub], 0.026, STEEL, 6); pipe(kit, [[0.55, s * 0.64, -0.16], [0.77, s * 0.98, -1.03]], 0.055, c(0.8), 8);
+    wheel(m, kit, [0.88, s * 1.36, -1.62], 0.36, 0.17);
     // A door with its handle, and a step.
     for (const x of [0.72, 0.02]) kit.box(0.012, 0.012, 0.6, c(0.6), at(x, s * 0.503, -0.04)); kit.box(0.12, 0.03, 0.03, STEEL, at(0.12, s * 0.515, 0.08)).box(0.18, 0.12, 0.03, DARK, at(0.4, s * 0.5, -0.5));
     tail(m, kit, [{ at: [-4.72, s * 0.05, 0.36], chord: 1.2, thick: 0.08 }, { at: [-4.85, s * 1.75, 0.36], chord: 1.0, thick: 0.07 }, { at: [-4.98, s * 1.95, 0.36], chord: 0.75, thick: 0.03 }], { kind: 'elevator', side: s });
     strut([-5.1, s * 0.1, 0.16], [-5.25, s * 1.2, 0.34], 0.018);
   }
-  tail(m, kit, [{ at: [-4.5, 0, 0.4], chord: 1.55, thick: 0.07 }, { at: [-5.0, 0, 1.2], chord: 1.05, thick: 0.07 }, { at: [-5.2, 0, 1.45], chord: 0.75, thick: 0.03 }], { kind: 'rudder', upright: true });
+  tail(m, kit, [{ at: [-4.3, 0, 0.4], chord: 1.75, thick: 0.07 }, { at: [-4.8, 0, 1.35], chord: 1.25, thick: 0.07 }, { at: [-5.1, 0, 1.65], chord: 0.9, thick: 0.03 }], { kind: 'rudder', upright: true });
   pipe(kit, [[-5.2, 0, 0.14], [-5.55, 0, -0.22]], 0.026, STEEL); kit.add(new THREE.CylinderGeometry(0.12, 0.12, 0.08, 12), RUBBER, at(-5.58, 0, -0.26));
-  mast(kit, [-0.4, 0, 1.3], [-0.45, 0, 1.68], [-5.3, 0, 1.45]);
+  mast(kit, [-0.4, 0, 1.21], [-0.45, 0, 1.68], [-5.3, 0, 1.45]);
   propeller(m, (k) => k.rod(0.11, 0.1, 0.16, STEEL, at(-0.02), 12).rod(0.1, 0.03, 0.06, STEEL, at(0.09), 12)); kit.rod(0.06, 0.06, 0.3, STEEL, at(2.25), 8);
   m._number(m.frame, 0.46, at(-2.7, 0.36, 0.12, 0, 0, -0.095), at(-2.7, -0.36, 0.12, 0, 0, 0.095));
 }

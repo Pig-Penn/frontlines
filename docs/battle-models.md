@@ -207,6 +207,8 @@ Fifteen more are drawn but not in the game: six of the first faction in `planes1
 - `skin.js` holds what planes and boats share: a skin over rings, glass over a cockpit, holes, and surfaces on hinges.
 - `planes.js` exports what planes share: `wings` (`round` for round tips, `ribs` under the cloth), `tail`, `body` (lines, openings, a pale `belly`, and bands that lie on its skin), `propeller`, `cowled`, `barrel`, `hang`.
   A new kind is an entry in `PLANES1` or `PLANES2`, a function that draws it in `BODIES1` or `BODIES2`, and nothing else; to bring one into the game, move both to `planes.js` and give it an entry in `battle.json`.
+- Proportions, measured on all eighteen on 2026-12-27: a propeller clears the ground by 0.2 m or more when the plane stands level (tested) and its own plane by 0.15 m; the main wheels of a plane with a tail wheel stand 10 degrees
+  or more ahead of a quarter of the wing's chord, seen from the wheel's foot, or it tips on its nose; tail plane 12 to 25 % of the wing, fin 7 to 20 %; a head has 0.1 m or more to the glass; no cockpit floor shows through the skin.
 - `rear` and `rearUp` turn and raise all guns of a plane that look back, together; those in a bow stay as they are. The second faction's turrets are in `turrets2.js`: `lantern`, `dome`, `booth`, `reel`, `openTub`.
   A seat with `in: name` puts its man in the turret of that name, his place counted from its middle, and he turns with it; `above` draws only what of him is higher than that, since the floor of a turret hides the rest and a man has 2,200 triangles.
   The test raises the guns of every turret with a name from -0.15 to 1.1 radians and lets no barrel through its walls, glass or roof, nor through the plane; an aerial counts too, so it starts behind the turret.

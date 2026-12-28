@@ -1,4 +1,4 @@
-// Planes of the first faction that are drawn but not in the game: a dive bomber, a tank hunter with two engines, a torpedo floatplane, an assault glider,
+// Planes of the first faction that are drawn but not in the game: a dive bomber, a tank hunter built round its gun, a torpedo floatplane, an assault glider,
 // a transport with a ramp and an observation airship. planes.js shows them and has the parts they share with its three; hangar.js lists all planes. No battle loads this file.
 
 import * as THREE from '../vendor/three.module.min.js';
@@ -16,17 +16,17 @@ export const PLANES1 = {
     points: { engine: [1.7, 0, 0.4], 'tank left': [0, 1.4, -0.7], 'tank right': [0, -1.4, -0.7], tail: [-6.4, 0, 0.4], 'tip left': [-0.4, 5.0, -0.7], 'tip right': [-0.4, -5.0, -0.7] },
   },
   tank_hunter: {
-    name: 'Tank hunter', versions: ['standard'], length: 10.6, width: 14.2, height: 3.3, up: 1.6,
-    props: [[2.35, 2.35, -0.22], [2.35, -2.35, -0.22]], prop: { x: 2.35, r: 1.35, blades: 3 }, seats: [{ who: 'pilot', x: 0.78, y: 0, z: -0.36, pose: 'drive', dress: 'tanker' }],
-    points: { engine: [1.6, 2.35, 0.2], 'engine right': [1.6, -2.35, 0.2], 'tank left': [-0.2, 1.3, -0.2], 'tank right': [-0.2, -1.3, -0.2], tail: [-6.2, 0, 0.4], 'tip left': [-0.2, 5.6, 0], 'tip right': [-0.2, -5.6, 0] },
+    name: 'Tank hunter', versions: ['standard'], length: 11.1, width: 14.2, height: 3.91, up: 1.75,
+    props: [[2.35, 2.35, -0.12], [2.35, -2.35, -0.12]], prop: { x: 2.35, r: 1.35, blades: 3 }, seats: [{ who: 'pilot', x: 0.66, y: 0, z: -0.3, pose: 'drive', dress: 'tanker' }],
+    points: { engine: [1.6, 2.35, 0.2], 'engine right': [1.6, -2.35, 0.2], 'tank left': [-0.2, 1.3, -0.2], 'tank right': [-0.2, -1.3, -0.2], tail: [-5.9, 0, 0.4], 'tip left': [-0.2, 5.6, 0], 'tip right': [-0.2, -5.6, 0] },
   },
   torpedo_plane: {
-    name: 'Torpedo floatplane', versions: ['standard'], length: 10.35, width: 13.6, height: 4.41, up: 2.56,
+    name: 'Torpedo floatplane', versions: ['standard'], length: 10.35, width: 13.6, height: 4.66, up: 2.56,
     prop: { x: 2.85, r: 1.6, blades: 2 }, seats: [{ who: 'pilot', x: -1.1, y: 0, z: -0.3, pose: 'drive', dress: 'tanker' }, { who: 'gunner', x: -2.3, y: 0, z: -0.3, pose: 'drive', dress: 'tanker', turn: Math.PI }],
     points: { engine: [2.2, 0, 0.4], 'tank left': [0, 1, 1.4], 'tank right': [0, -1, 1.4], tail: [-6.4, 0, 0.4], 'tip left': [0, 5.2, 1.5], 'tip right': [0, -5.2, 1.5] },
   },
   assault_glider: {
-    name: 'Assault glider', versions: ['standard'], length: 11.75, width: 17.0, height: 3.4, up: 1.28,
+    name: 'Assault glider', versions: ['standard'], length: 11.75, width: 17.0, height: 3.58, up: 1.28,
     props: [], prop: { x: 4, r: 1, blades: 2 }, seats: [{ who: 'pilot', x: 2.35, y: 0.36, z: -0.3, pose: 'drive', dress: 'tanker' }, { who: 'second', x: 2.35, y: -0.36, z: -0.3, pose: 'drive', dress: 'tanker' }],
     points: { engine: [3, 0, 0], 'tank left': [0, 1, 1], 'tank right': [0, -1, 1], tail: [-6.8, 0, 0.6], 'tip left': [0, 6.5, 1.2], 'tip right': [0, -6.5, 1.2] },
   },
@@ -42,7 +42,7 @@ export const PLANES1 = {
   },
 };
 
-const lerp = (a, b, k) => a + (b - a) * k;
+const lerp = (a, b, k) => a + (b - a) * k, lerp3 = (a, b, k) => a.map((v, i) => lerp(v, b[i], k));
 
 /** Wings bent down and up again on legs in trousers, slats that hold it back in the dive, one great bomb on a crutch. */
 function diveBomber(m, kit, panes) {
@@ -64,9 +64,9 @@ function diveBomber(m, kit, panes) {
   wings(m, kit, { inner: { at: [0.85, 0, -0.55], chord: 2.55, thick: 0.17 }, outer: { at: [0.3, 6.5, 0], chord: 1.35, thick: 0.1 }, bend: Y, drop: 0.24, rise: 0.15, flap: [2.26, 3.95], aileron: [4.0, 5.95], cut: 5.0 });
   for (const s of [1, -1]) {
     const leg = (x, zz, chord, thick) => foil({ at: [x, s * Y, zz], chord, thick }, 0, 1, true);
-    painted(kit, skin([leg(0.72, z(Y) + 0.05, 1.5, 0.2), leg(0.62, z(Y) - 0.25, 1.15, 0.24)]), coat(0.98));
-    painted(kit, pod([[0.86, -1.48, 0.05, 0.08, 0.05], [0.72, -1.46, 0.15, 0.22, 0.14], [0.3, -1.44, 0.2, 0.28, 0.2], [-0.25, -1.4, 0.17, 0.24, 0.16], [-0.75, -1.33, 0.08, 0.12, 0.06], [-0.95, -1.3, 0.02, 0.04, 0.02]], s * Y, 14), coat(0.98));
-    wheel(m, kit, [0.3, s * Y, -1.55], 0.4, 0.2);
+    painted(kit, skin([leg(0.6, z(Y) + 0.03, 1.5, 0.17), leg(0.8, z(Y) - 0.1, 1.72, 0.2), leg(0.98, z(Y) - 0.26, 1.82, 0.22), leg(1.15, -1.5, 1.6, 0.25), leg(1.08, -1.66, 1.4, 0.27), leg(1.0, -1.7, 1.24, 0.26)]), coat(0.98));          // trousers: flat sides from the wing down to the axle
+    for (const e of [1, -1]) { slab(kit, [[0.85, s * Y + e * 0.195, -1.2], [0.13, s * Y + e * 0.185, -1.2], [0.13, s * Y + e * 0.185, -1.6], [0.85, s * Y + e * 0.195, -1.6]], 0.02, c(0.88), [0, e, 0]); kit.add(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 12), STEEL, at(0.52, s * Y + e * 0.205, -1.52)); }
+    wheel(m, kit, [0.52, s * Y, -1.55], 0.4, 0.19);
     // Slats against the air, out in the dive.
     for (const y of [2.75, 3.6, 4.45]) kit.box(0.3, 0.03, 0.05, c(0.7), at(0.28, s * y, z(y) - 0.17, 0, 0.5));
     for (const [x, d] of [[0.42, 0.17], [0.33, 0.26], [0.24, 0.35]]) kit.box(0.02, 2.0, 0.055, mark, at(x, s * 3.6, z(3.6) - d, s * 0.15, 0.25));
@@ -83,41 +83,66 @@ function diveBomber(m, kit, panes) {
   m._number(m.frame, 0.52, at(-3.2, 0.42, 0.14, 0, 0, -0.1), at(-3.2, -0.42, 0.14, 0, 0, 0.1));
 }
 
-/** Two engines and one man, all of it round a gun as long as the body: made to fly home on one of them. */
+/** One man and two engines hung round a gun: a narrow tub of flat plates with the barrel coming out of its face, its rounds in a drum behind him; from there on ordinary round sheet. */
 function tankHunter(m, kit, panes) {
-  const c = (k) => m._shade(k), { mark, coat } = coats(m), N = 2.35, H = -0.22;
-  const band = body(m, kit, [[3.0, -0.3, 0.1, 0.1, 0.12], [2.88, -0.28, 0.28, 0.26, 0.3, 0.8], [2.3, -0.16, 0.44, 0.46, 0.5, 0.66], [1.75, -0.06, 0.52, 0.58, 0.62, 0.6], [1.2, 0, 0.55, 0.65, 0.7, 0.6], [0.2, 0, 0.55, 0.65, 0.7, 0.6], [-0.9, 0.02, 0.5, 0.62, 0.64, 0.66],
-    [-3.2, 0.12, 0.33, 0.45, 0.44, 0.8], [-5.4, 0.26, 0.16, 0.26, 0.2], [-6.7, 0.36, 0.06, 0.13, 0.09], [-6.9, 0.38, 0.02, 0.05, 0.04]], { open: [4, 5, 2, 8], lines: [2.3, -0.9, -1.8, -4.2] });
-  band(-3.3, 0.42, mark);
-  // Plates round the man, bolted on.
-  for (const s of [1, -1]) for (const [x0, x1, y0, y1] of [[2.2, 1.24, 0.47, 0.565], [1.2, 0.2, 0.568, 0.568], [0.16, -0.8, 0.566, 0.525]]) {
-    slab(kit, [[x0, s * y0, -0.48], [x1, s * y1, -0.48], [x1, s * y1, 0.28], [x0, s * y0, x0 > 2 ? 0.1 : 0.28]], 0.022, c(1.1), [0, s, 0]);
-    for (const z of [-0.4, -0.12, 0.08]) for (const u of [0.07, 0.5, 0.93]) kit.rod(0.02, 0.02, 0.02, c(0.8), at(lerp(x0, x1, u), s * (lerp(y0, y1, u) + 0.025), z, 0, 0, Math.PI / 2), 6);
-  }
-  tub(kit, [0.21, 1.19], 0.43, [-0.38, 0.42], INSIDE); seat(kit, 0.74, 0, 0.02, 0.42); kit.box(0.05, 0.6, 0.9, '#4a4c42', at(0.32, 0, 0.4, 0, -0.1)); kit.box(0.06, 0.74, 0.26, '#24251f', at(1.16, 0, 0.42)); dials(kit, 1.125, [[-0.2, 0.45], [0, 0.45], [0.2, 0.45], [-0.1, 0.36], [0.1, 0.36]]);
-  const bow = (x, z1, z2) => [x, [[0.44, 0.46], [0.41, z1], [0.24, z2]]];
-  canopy(kit, panes, [[1.85, [[0.4, 0.42], [0.36, 0.47], [0.2, 0.5]]], bow(1.3, 0.88, 1.06), bow(0.78, 0.94, 1.14), bow(0.26, 0.93, 1.12)], c(0.85), GLASS, { r: 0.028 });
-  const ridge = [[0.28, 0.42, 1.12], [-0.3, 0.38, 1.04], [-1.4, 0.26, 0.82], [-2.7, 0.1, 0.58]].map(([x, w, z]) => { const h = lerp(0.3, z, 0.7); return [[x, w, 0.3], [x, w * 0.95, h], [x, w * 0.55, z], [x, 0, z + 0.012], [x, -w * 0.55, z], [x, -w * 0.95, h], [x, -w, 0.3]]; });
-  painted(kit, skin(ridge), coat()); mast(kit, [-0.7, 0, 0.95], [-0.75, 0, 1.45], [-5.7, 0, 1.68]);
-  // The gun: a long tub under the belly, a barrel past the nose, a brake at its muzzle.
-  painted(kit, skin([[2.1, -0.92, 0.1, 0.1, 0.1], [1.95, -0.92, 0.19, 0.2, 0.19, 0.8], [0.4, -0.9, 0.24, 0.3, 0.24, 0.7], [-1.2, -0.84, 0.21, 0.28, 0.22, 0.7], [-2.3, -0.66, 0.05, 0.12, 0.06]].map((h) => hoop(h, 16))), coat(0.94));
-  barrel(m, kit, [2.0, 0, -0.92], 1.75, 0.05, 0.42); kit.rod(0.095, 0.095, 0.2, DARK, at(3.68, 0, -0.92), 12); for (const x of [3.63, 3.72]) kit.box(0.03, 0.22, 0.06, SOOTY, at(x, 0, -0.92));
+  const c = (k) => m._shade(k), { mark, coat } = coats(m), N = 2.35, H = -0.12, G = -0.56;
+  // The tub. Rings of eight corners: [x, half the roof, its height, half the width, from where, to where, half the floor, its height].
+  const rings = [[2.62, 0.17, -0.2, 0.28, -0.36, -0.78, 0.17, -0.92], [1.5, 0.28, 0.44, 0.48, 0.13, -0.74, 0.3, -1.0], [1.14, 0.35, 0.5, 0.55, 0.19, -0.74, 0.34, -1.02], [0.18, 0.35, 0.5, 0.57, 0.19, -0.74, 0.34, -1.02], [-1.15, 0.34, 0.5, 0.55, 0.2, -0.68, 0.32, -0.96]]
+    .map(([x, a, top, w, z1, z0, d, low]) => [[x, a, top], [x, w, z1], [x, w, z0], [x, d, low], [x, -d, low], [x, -w, z0], [x, -w, z1], [x, -a, top]]);
+  painted(kit, skin(rings, { crease: 0.2, skip: (k, i) => k === 2 && i === 7 }), coat());
+  // Its plates, laid on and bolted: one from corner i to the next between two rings.
+  const plate = (k, i, to = k + 1, shade = 1.12) => {
+    const q = [rings[k][i], rings[to][i], rings[to][(i + 1) % 8], rings[k][(i + 1) % 8]], mid = [0, 1, 2].map((n) => q.reduce((t, p) => t + p[n], 0) / 4), at4 = (u, v) => [0, 1, 2].map((n) => lerp(lerp(q[0][n], q[1][n], u), lerp(q[3][n], q[2][n], u), v));
+    const long = Math.hypot(...q[0].map((v, n) => v - q[1][n])), e = 0.035 / long, f = 0.06, A = new THREE.Vector3(...at4(0.9, 0.1)).sub(new THREE.Vector3(...at4(0.1, 0.1))), B = new THREE.Vector3(...at4(0.1, 0.9)).sub(new THREE.Vector3(...at4(0.1, 0.1))), n = A.cross(B).normalize();
+    if (n.y * mid[1] + n.z * (mid[2] + 0.25) < 0) n.negate();
+    slab(kit, [at4(e, f), at4(1 - e, f), at4(1 - e, 1 - f), at4(e, 1 - f)], 0.035, c(shade), n.toArray());
+    const turn = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), n)), count = Math.max(2, Math.round(long / 0.33));
+    for (const v of [0.17, 0.83]) for (let j = 0; j < count; j++) { const p = at4(lerp(0.08, 0.92, j / (count - 1)), v).map((x, w) => x + 0.042 * n.getComponent(w)); kit.rod(0.021, 0.021, 0.022, c(0.8), new THREE.Matrix4().makeTranslation(...p).multiply(turn), 6); }
+  };
+  plate(0, 7, 1, 1.16); for (const i of [0, 6]) { plate(0, i); plate(2, i); } for (const i of [1, 5]) { plate(0, i); plate(1, i, 3); plate(3, i); } for (const i of [2, 4]) { plate(0, i); plate(1, i, 4); }
+  // Behind it the tail, thin and light.
+  const band = body(m, kit, [[-1.0, -0.2, 0.5, 0.67, 0.7, 0.55], [-1.5, -0.14, 0.47, 0.62, 0.68, 0.62], [-2.6, 0.02, 0.36, 0.48, 0.5, 0.8], [-4.2, 0.18, 0.22, 0.32, 0.3], [-5.8, 0.32, 0.1, 0.17, 0.14], [-6.45, 0.37, 0.03, 0.06, 0.05]], { lines: [-1.6, -2.5, -4.0, -5.0] });
+  band(-3.4, 0.42, mark);
 
-  wings(m, kit, { inner: { at: [1.1, 0, -0.4], chord: 2.7, thick: 0.17 }, outer: { at: [0.55, 7.1, 0], chord: 1.25, thick: 0.1 }, bend: N, rise: 0.1, flap: [3.0, 4.6], aileron: [4.65, 6.5], cut: 5.6 });
+  // The gun: a flange on the face, a jacket, two cylinders over it that take the kick, a barrel well past the propellers, a brake with two slots.
+  kit.rod(0.255, 0.255, 0.06, c(0.86), at(2.64, 0, G), 20).rod(0.225, 0.19, 0.26, c(1.06), at(2.78, 0, G), 20); for (let i = 0; i < 10; i++) { const a = i / 10 * 2 * Math.PI; kit.rod(0.02, 0.02, 0.03, c(1.2), at(2.68, 0.238 * Math.cos(a), G + 0.238 * Math.sin(a)), 6); }
+  kit.rod(0.145, 0.135, 0.85, c(0.92), at(3.2, 0, G), 18).rod(0.16, 0.16, 0.07, c(0.75), at(3.6, 0, G), 18).rod(0.1, 0.082, 0.95, STEEL, at(3.95, 0, G), 16);
+  for (const s of [1, -1]) kit.rod(0.05, 0.05, 0.78, STEEL, at(3.08, s * 0.105, G + 0.18), 10).rod(0.058, 0.058, 0.05, DARK, at(3.48, s * 0.105, G + 0.18), 10); kit.box(0.09, 0.34, 0.13, c(0.75), at(3.36, 0, G + 0.16));
+  kit.rod(0.13, 0.13, 0.09, DARK, at(4.33, 0, G), 16).rod(0.13, 0.13, 0.08, DARK, at(4.47, 0, G), 16).rod(0.13, 0.115, 0.08, DARK, at(4.6, 0, G), 16).rod(0.07, 0.07, 0.3, SOOTY, at(4.46, 0, G), 12).rod(0.06, 0.06, 0.01, SOOTY, at(4.645, 0, G), 12); for (const s of [1, -1]) kit.box(0.3, 0.04, 0.09, DARK, at(4.46, 0, G + s * 0.1));
+  m.size.points[`muzzle ${++m.muzzles}`] = [4.64, 0, G];
+  // Its rounds: a drum across the body that stands out on both sides, with a lid; the empty cases fall out below.
   for (const s of [1, -1]) {
-    painted(kit, pod([[1.35, H, 0.56, 0.56, 0.56], [0.7, H, 0.53, 0.52, 0.6, 0.9], [-0.6, H - 0.04, 0.42, 0.36, 0.54, 0.85], [-1.9, H - 0.02, 0.2, 0.16, 0.28], [-2.6, H + 0.02, 0.04, 0.04, 0.06]], s * N, 18), coat());
+    const x = -0.6, z = 0.02, r = 0.37; kit.add(new THREE.CylinderGeometry(r, r, 0.2, 28), c(1.0), at(x, s * 0.6, z)).add(new THREE.CylinderGeometry(r * 0.86, r * 0.86, 0.03, 28), c(1.16), at(x, s * 0.71, z)).add(new THREE.CylinderGeometry(r * 0.24, r * 0.24, 0.05, 14), c(0.8), at(x, s * 0.73, z));
+    for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * 2 * Math.PI; kit.add(new THREE.CylinderGeometry(0.022, 0.022, 0.03, 6), c(0.75), at(x + 0.75 * r * Math.cos(a), s * 0.735, z + 0.75 * r * Math.sin(a))); } kit.box(0.24, 0.03, 0.035, STEEL, at(x, s * 0.765, z));
+  }
+  kit.box(0.56, 0.36, 0.05, c(0.7), at(-0.5, 0, -1.02)).box(0.46, 0.26, 0.06, SOOTY, at(-0.5, 0, -1.03));
+
+  // The pilot sits over the breech: one thick flat pane before him, one small one on each side, steel over and behind his head.
+  tub(kit, [0.2, 1.12], 0.33, [-0.3, 0.48], INSIDE); seat(kit, 0.62, 0, 0.08, 0.4); kit.box(0.06, 0.6, 0.24, '#24251f', at(1.08, 0, 0.47)); dials(kit, 1.045, [[-0.17, 0.5], [0, 0.5], [0.17, 0.5], [-0.09, 0.41], [0.09, 0.41]]);
+  const frame = [[1.5, 0.29, 0.46, 0.26], [1.06, 0.35, 1.06, 0.27], [0.5, 0.36, 1.13, 0.27]].map(([x, w, z, t]) => [[x, w, 0.46], [x, lerp(w, t, 0.12), lerp(0.46, z, 0.12)], [x, t, z]]), [A, B, C] = frame, over = ([x, y, z]) => [x, -y, z], bar = (list, r = 0.036) => pipe(kit, list, r, c(0.88), 6);
+  slab(panes, [A[2], over(A[2]), over(B[2]), B[2]], 0.03, GLASS, [1, 0, 1]); bar([A[2], B[2], over(B[2]), over(A[2]), A[2]], 0.042); bar([lerp3(A[2], over(A[2]), 0.5), lerp3(B[2], over(B[2]), 0.5)], 0.02);
+  for (const o of [(p) => p, over]) {
+    const s = o([0, 1, 0])[1]; slab(panes, [o(B[0]), o(C[0]), o(C[2]), o(B[2])], 0.02, GLASS, [0, s, 0.2]); slab(panes, [o(A[0]), o(B[0]), o(B[2])], 0.02, GLASS, [0.3, s, 0]);
+    bar([o(A[0]), o(B[0]), o(C[0]), o(C[2]), o(B[2]), o(B[0])]); slab(kit, [o(C[0]), o([0.1, 0.37, 0.46]), o([0.1, 0.28, 1.14]), o(C[2])], 0.03, c(1.1), [0, s, 0.2]);
+  }
+  slab(kit, [[1.02, 0.29, 1.07], [1.02, -0.29, 1.07], [0.5, -0.29, 1.14], [0.5, 0.29, 1.14]], 0.035, c(1.12), [0, 0, 1]); slab(kit, [[0.5, 0.29, 1.14], [0.5, -0.29, 1.14], [0.06, -0.29, 1.15], [0.06, 0.29, 1.15]], 0.035, c(1.12), [0, 0, 1]);
+  painted(kit, skin([[0.14, 0.37, 1.13, 0.28], [-0.5, 0.35, 1.04, 0.24], [-1.5, 0.27, 0.8, 0.15], [-2.8, 0.1, 0.52, 0.04]].map(([x, w, z, t]) => [[x, w, 0.2], [x, w, 0.46], [x, t, z], [x, -t, z], [x, -w, 0.46], [x, -w, 0.2]]), { crease: 0.3 }), coat()); mast(kit, [-0.9, 0, 0.93], [-0.95, 0, 1.45], [-5.55, 0, 1.9]);
+
+  wings(m, kit, { inner: { at: [1.1, 0, -0.4], chord: 2.7, thick: 0.17 }, outer: { at: [0.6, 7.1, 0], chord: 1.45, thick: 0.1 }, bend: N, rise: 0.1, flap: [3.0, 4.6], aileron: [4.65, 6.5], cut: 5.6 });
+  for (const s of [1, -1]) {
+    painted(kit, pod([[1.35, H, 0.56, 0.56, 0.56], [0.7, H, 0.53, 0.52, 0.6, 0.85], [-0.6, H - 0.04, 0.44, 0.38, 0.56, 0.7], [-1.7, H - 0.02, 0.28, 0.22, 0.36, 0.7], [-2.1, H, 0.17, 0.14, 0.22, 0.75], [-2.16, H, 0.1, 0.08, 0.14, 0.8]], s * N, 18), coat());
     cowled(m, kit, [1.3, s * N, H], 0.85, 0.65, 7, coat, mark);
     for (const e of [1, -1]) pipe(kit, [[1.32, s * N + e * 0.5, H - 0.22], [0.95, s * N + e * 0.58, H - 0.24], [0.6, s * N + e * 0.6, H - 0.24]], 0.045, RUST, 7);
     scoop(kit, [1.55, s * N, H + 0.6], [0.4, s * N, H + 0.48], 0.14, 0.13, coat(0.98));
-    wheel(m, kit, [0.25, s * N, -1.17], 0.43, 0.26); for (const e of [1, -1]) kit.box(0.1, 0.045, 0.6, c(0.75), at(0.3, s * N + e * 0.18, -0.95, 0, 0.1));
-    painted(kit, skin([[1.05, 0.5, 0.05], [0.4, 0.7, 0.2], [-0.7, 0.72, 0.22], [-1.9, 0.46, 0.06]].map(([x, w, h]) => [[x, s * 0.3, -0.05], [x, s * (w - 0.12), -0.36 + h], [x, s * w, -0.38], [x, s * 0.3, -0.56]])), coat());
-    tail(m, kit, [{ at: [-5.45, s * 0.05, 0.92], chord: 1.25, thick: 0.1 }, { at: [-5.6, s * 2.2, 0.92], chord: 0.95, thick: 0.09 }, { at: [-5.72, s * 2.4, 0.92], chord: 0.7, thick: 0.04 }], { kind: 'elevator', side: s });
+    wheel(m, kit, [0.85, s * N, -1.29], 0.46, 0.27); for (const e of [1, -1]) kit.box(0.11, 0.045, 0.75, c(0.75), at(0.89, s * N + e * 0.185, -0.98, 0, 0.1));          // well ahead of where it balances, or it tips on its gun
+    barrel(m, kit, [0.98, s * 0.8, -0.38], 0.85, 0.024);          // to aim the great one with
+    tail(m, kit, [{ at: [-5.0, s * 0.05, 0.92], chord: 1.35, thick: 0.1 }, { at: [-5.12, s * 2.35, 0.92], chord: 1.1, thick: 0.09 }, { at: [-5.22, s * 2.5, 0.92], chord: 0.9, thick: 0.04 }], { kind: 'elevator', side: s });
   }
-  tail(m, kit, [{ at: [-4.95, 0, 0.42], chord: 1.75, thick: 0.1 }, { at: [-5.3, 0, 1.2], chord: 1.35, thick: 0.1 }, { at: [-5.52, 0, 1.7], chord: 0.9, thick: 0.05 }], { kind: 'rudder', upright: true });
-  fillet(kit, [-3.4, 0.55], [-5.2, 1.0], 0.4, 0.07, coat());
-  kit.add(new THREE.CylinderGeometry(0.14, 0.14, 0.11, 12), RUBBER, at(-6.2, 0, -0.08)); pipe(kit, [[-6.0, 0, 0.2], [-6.2, 0, -0.08]], 0.032, STEEL);
+  tail(m, kit, [{ at: [-4.3, 0, 0.42], chord: 2.2, thick: 0.1 }, { at: [-4.6, 0, 1.3], chord: 1.95, thick: 0.1 }, { at: [-4.85, 0, 2.05], chord: 1.7, thick: 0.09 }, { at: [-4.98, 0, 2.16], chord: 1.4, thick: 0.04 }], { kind: 'rudder', upright: true });
+  fillet(kit, [-3.1, 0.5], [-4.75, 1.05], 0.38, 0.07, coat());
+  kit.add(new THREE.CylinderGeometry(0.14, 0.14, 0.11, 12), RUBBER, at(-5.75, 0, -0.08)); pipe(kit, [[-5.55, 0, 0.2], [-5.75, 0, -0.08]], 0.032, STEEL);
   for (const place of m.size.props) propeller(m, (k) => k.rod(0.16, 0.15, 0.2, mark, at(-0.03), 14).rod(0.15, 0.05, 0.16, mark, at(0.15), 14), place);
-  m._number(m.frame, 0.5, at(-2.3, 0.45, 0.1, 0, 0, -0.08), at(-2.3, -0.45, 0.1, 0, 0, 0.08));
+  m._number(m.frame, 0.5, at(-2.15, 0.425, 0.0, 0, 0, -0.1), at(-2.15, -0.425, 0.0, 0, 0, 0.1));
 }
 
 /** Two wings one over the other, wires between them, two floats, and a torpedo as long as half the plane. */
@@ -130,7 +155,7 @@ function torpedoPlane(m, kit, panes) {
   painted(kit, skin([[2.12, 0.74], [2.2, 0.76], [2.46, 0.74], [2.52, 0.7], [2.44, 0.69], [2.14, 0.71]].map(([x, r]) => hoop([x, 0, r, r, r], 26)), { caps: [false, false] }), (n, p) => (p[0] > 2.44 ? mark : coat(0.95)(n)));
   for (const s of [1, -1]) pipe(kit, [[2.1, s * 0.5, -0.35], [1.7, s * 0.62, -0.42], [0.9, s * 0.66, -0.42]], 0.055, RUST, 8);
   // Two holes in the back to sit in, each with a padded edge and a small screen.
-  tub(kit, [-2.93, -0.52], 0.44, [-0.32, 0.4], INSIDE); seat(kit, -1.12, 0, 0.08, 0.42); seat(kit, -2.26, 0, 0.08, 0.38, undefined, 0); kit.box(0.06, 0.74, 0.24, '#24251f', at(-0.6, 0, 0.4)); dials(kit, -0.635, [[-0.2, 0.42], [0, 0.42], [0.2, 0.42]]);
+  tub(kit, [-2.88, -0.52], 0.38, [-0.32, 0.4], INSIDE); seat(kit, -1.12, 0, 0.08, 0.42); seat(kit, -2.26, 0, 0.08, 0.38, undefined, 0); kit.box(0.06, 0.74, 0.24, '#24251f', at(-0.6, 0, 0.4)); dials(kit, -0.635, [[-0.2, 0.42], [0, 0.42], [0.2, 0.42]]);
   for (const [x0, x1] of [[-0.48, -0.72], [-1.5, -1.92]]) for (const e of [1, -1]) slab(kit, [[x0, e * 0.46, 0.47], [x1, e * 0.45, 0.47], [x1, 0, 0.6], [x0, 0, 0.6]], 0.02, c(1), [0, 0, 1]);
   for (const s of [1, -1]) for (const [a, b] of [[-0.72, -1.5], [-1.92, -2.9]]) pipe(kit, [[a, s * 0.47, 0.47], [b, s * 0.44, 0.47]], 0.035, '#4a3f2c', 6);
   canopy(kit, panes, [[-0.5, [[0.34, 0.52], [0.28, 0.6], [0.12, 0.64]]], [-0.74, [[0.36, 0.52], [0.3, 0.82], [0.14, 0.9]]]], c(0.85), GLASS, { r: 0.014 }); rearGun(m, kit, -2.95, 0.46);
@@ -149,7 +174,7 @@ function torpedoPlane(m, kit, panes) {
     tail(m, kit, [{ at: [-5.35, s * 0.05, 0.5], chord: 1.35, thick: 0.08 }, { at: [-5.45, s * 2.0, 0.5], chord: 1.15, thick: 0.07 }, { at: [-5.62, s * 2.25, 0.5], chord: 0.8, thick: 0.03 }], { kind: 'elevator', side: s });
     strut([-5.8, s * 0.12, 0.12], [-5.85, s * 1.35, 0.47], 0.022); wire([-5.9, s * 1.4, 0.52], [-5.8, 0, 1.75]);
   }
-  tail(m, kit, [{ at: [-5.1, 0, 0.48], chord: 1.85, thick: 0.07 }, { at: [-5.45, 0, 1.35], chord: 1.5, thick: 0.07 }, { at: [-5.65, 0, 1.85], chord: 1.05, thick: 0.04 }], { kind: 'rudder', upright: true });
+  tail(m, kit, [{ at: [-4.75, 0, 0.48], chord: 2.2, thick: 0.07 }, { at: [-5.15, 0, 1.55], chord: 1.8, thick: 0.07 }, { at: [-5.4, 0, 2.1], chord: 1.3, thick: 0.04 }], { kind: 'rudder', upright: true });
   mast(kit, [0.2, 0, U + 0.12], [0.18, 0, U + 0.5], [-5.95, 0, 1.86]);
   hang(m, kit, 'torpedo', [-0.1, 0, -1.02], ([x, , z]) => { kit.box(1.9, 0.14, 0.16, c(0.7), at(x, 0, -0.7)); for (const e of [0.75, -0.75]) for (const s of [1, -1]) pipe(kit, [[x + e, s * 0.3, -0.58], [x + e, s * 0.24, z + 0.06]], 0.018, STEEL, 5); });
   kit.rod(0.08, 0.08, 0.32, STEEL, at(2.65), 10); propeller(m, (k) => k.rod(0.13, 0.12, 0.18, STEEL, at(-0.02), 12).rod(0.12, 0.04, 0.08, STEEL, at(0.11), 12));
@@ -159,27 +184,27 @@ function torpedoPlane(m, kit, panes) {
 /** A box for a squad under a very long wing: no engine, a skid to land on, a door as wide as two men on each side. */
 function assaultGlider(m, kit, panes) {
   const c = (k) => m._shade(k), { mark, coat } = coats(m), strut = (a, b, r) => pipe(kit, [a, b], r, c(1.02), 7);
-  const band = body(m, kit, [[4.1, -0.38, 0.26, 0.2, 0.24, 0.7], [3.9, -0.33, 0.5, 0.36, 0.38, 0.55], [3.35, -0.16, 0.74, 0.55, 0.62, 0.42], [2.95, -0.04, 0.82, 0.68, 0.78, 0.38], [1.75, 0, 0.86, 0.86, 0.84, 0.34], [-1.9, 0, 0.86, 0.92, 0.84, 0.34], [-2.9, 0.14, 0.72, 0.78, 0.74, 0.38],
+  const band = body(m, kit, [[4.12, -0.34, 0.56, 0.36, 0.38, 0.36], [4.0, -0.3, 0.68, 0.47, 0.5, 0.36], [3.4, -0.14, 0.8, 0.62, 0.68, 0.36], [2.95, -0.04, 0.84, 0.7, 0.79, 0.35], [1.75, 0, 0.86, 0.86, 0.84, 0.34], [-1.9, 0, 0.86, 0.92, 0.84, 0.34], [-2.9, 0.14, 0.72, 0.78, 0.74, 0.38],
     [-5.0, 0.44, 0.38, 0.46, 0.44, 0.5], [-6.8, 0.68, 0.14, 0.24, 0.22, 0.7], [-7.4, 0.74, 0.05, 0.1, 0.1]], { open: [3, 4, 2, 8], lines: [1.7, -1.9, -2.9, -3.9, -5.6] });
   band(-4.4, 0.45, mark);
   tub(kit, [1.78, 2.92], 0.7, [-0.32, 0.56], INSIDE); for (const s of [1, -1]) seat(kit, 2.31, s * 0.36, 0.08, 0.4); kit.box(0.06, 1.3, 0.24, '#24251f', at(2.86, 0, 0.5)); dials(kit, 2.825, [[-0.4, 0.54], [-0.2, 0.54], [0.2, 0.54], [0.4, 0.54]]);
-  canopy(kit, panes, [[3.55, [[0.6, 0.3], [0.52, 0.34], [0.25, 0.38]]], [2.9, [[0.74, 0.54], [0.66, 0.98], [0.34, 1.12]]], [2.35, [[0.77, 0.62], [0.7, 1.1], [0.36, 1.26]]], [1.72, [[0.79, 0.7], [0.74, 1.12], [0.38, 1.3]]]], c(0.88), GLASS, { r: 0.026 });
+  canopy(kit, panes, [[3.6, [[0.7, 0.36], [0.62, 0.41], [0.3, 0.44]]], [3.02, [[0.77, 0.54], [0.7, 1.02], [0.36, 1.16]]], [2.35, [[0.77, 0.62], [0.7, 1.1], [0.36, 1.26]]], [1.72, [[0.79, 0.7], [0.74, 1.12], [0.38, 1.3]]]], c(0.88), GLASS, { r: 0.026 });
   painted(kit, skin([[1.76, 0.78, 1.28], [1.2, 0.78, 1.3], [-0.6, 0.72, 1.24], [-2.4, 0.4, 0.98]].map(([x, w, z]) => [[x, w, 0.6], [x, w * 0.95, lerp(0.6, z, 0.75)], [x, w * 0.6, z], [x, -w * 0.6, z], [x, -w * 0.95, lerp(0.6, z, 0.75)], [x, -w, 0.6]])), coat());
   const Z = 1.2;
   wings(m, kit, { inner: { at: [1.35, 0, Z], chord: 2.3, thick: 0.15 }, outer: { at: [1.05, 8.5, 0], chord: 1.15, thick: 0.1 }, bend: 3.4, rise: 0.05, flap: [0.9, 4.0], aileron: [4.1, 7.8], cut: 6.5 });
   for (const s of [1, -1]) {
     strut([0.75, s * 0.86, -0.55], [0.85, s * 3.4, Z + 0.0], 0.05); strut([-0.35, s * 0.86, -0.55], [-0.2, s * 3.4, Z + 0.02], 0.042); strut([0.8, s * 2.1, 0.33], [0.85, s * 2.0, Z], 0.022);
-    // The door slides back on a rail; round windows; steps.
+    // The door slides back on a rail; square windows; steps.
     slab(kit, [[0.62, s * 0.868, -0.66], [-1.02, s * 0.868, -0.66], [-1.02, s * 0.868, 0.66], [0.62, s * 0.868, 0.66]], 0.02, c(0.88), [0, s, 0]);
     pipe(kit, [[0.7, s * 0.9, 0.72], [-2.0, s * 0.89, 0.72]], 0.022, STEEL, 6); pipe(kit, [[0.62, s * 0.892, -0.68], [0.62, s * 0.892, 0.68]], 0.014, c(0.6), 5); pipe(kit, [[-1.02, s * 0.892, -0.68], [-1.02, s * 0.892, 0.68]], 0.014, c(0.6), 5); kit.box(0.2, 0.05, 0.04, STEEL, at(0.38, s * 0.91, 0.0));
-    for (const x of [1.25, 0.1, -0.5, -1.5]) kit.rod(0.17, 0.17, 0.03, c(0.7), at(x, s * 0.885, 0.32, 0, 0, Math.PI / 2), 16).rod(0.13, 0.13, 0.036, '#3c4a4b', at(x, s * 0.886, 0.32, 0, 0, Math.PI / 2), 16);
+    for (const x of [1.25, 0.18, -0.58, -1.5]) kit.box(0.44, 0.03, 0.36, c(0.7), at(x, s * 0.885, 0.34)).box(0.35, 0.036, 0.27, '#3c4a4b', at(x, s * 0.886, 0.34));
     kit.box(1.2, 0.12, 0.03, DARK, at(-0.2, s * 0.92, -0.78));
     tail(m, kit, [{ at: [-5.55, s * 0.05, 0.92], chord: 1.4, thick: 0.08 }, { at: [-5.7, s * 2.3, 0.92], chord: 1.1, thick: 0.07 }, { at: [-5.85, s * 2.5, 0.92], chord: 0.8, thick: 0.03 }], { kind: 'elevator', side: s }); strut([-6.0, s * 0.18, 0.5], [-6.1, s * 1.5, 0.89], 0.026);
   }
-  tail(m, kit, [{ at: [-5.2, 0, 0.85], chord: 2.2, thick: 0.08 }, { at: [-5.75, 0, 1.6], chord: 1.7, thick: 0.08 }, { at: [-6.05, 0, 2.1], chord: 1.15, thick: 0.05 }], { kind: 'rudder', upright: true });
+  tail(m, kit, [{ at: [-5.1, 0, 0.85], chord: 2.3, thick: 0.08 }, { at: [-5.65, 0, 1.75], chord: 1.8, thick: 0.08 }, { at: [-5.95, 0, 2.3], chord: 1.25, thick: 0.05 }], { kind: 'rudder', upright: true });
   // An ash skid under the floor on rubber blocks, one more under the tail, and the hook for the rope.
   pipe(kit, [[3.6, 0, -0.78], [3.0, 0, -1.14], [2.0, 0, -1.22], [-1.6, 0, -1.22], [-2.2, 0, -1.08]], 0.075, '#7d6540', 8); for (const x of [2.4, 1.2, 0, -1.2]) kit.box(0.16, 0.12, 0.32, RUBBER, at(x, 0, -1.02)); pipe(kit, [[-6.6, 0, 0.46], [-7.0, 0, 0.2]], 0.04, '#7d6540');
-  kit.box(0.24, 0.08, 0.1, STEEL, at(4.14, 0, -0.34)).rod(0.05, 0.05, 0.06, DARK, at(4.27, 0, -0.34), 10);
+  kit.box(0.24, 0.08, 0.1, STEEL, at(4.14, 0, -0.34)).rod(0.05, 0.05, 0.06, DARK, at(4.27, 0, -0.34), 10); for (const s of [1, -1]) kit.rod(0.11, 0.11, 0.04, STEEL, at(4.11, s * 0.36, -0.34), 14).rod(0.085, 0.085, 0.05, '#d8d2b0', at(4.12, s * 0.36, -0.34), 14);
   m._number(m.frame, 0.7, at(-3.55, 0.665, 0.3, 0, 0, -0.16), at(-3.55, -0.665, 0.3, 0, 0, 0.16));
 }
 
