@@ -337,7 +337,7 @@ export class Squads3D extends Rig {
     for (const s of Object.values(this.sides)) { s.owners.length = 0; s.men.length = 0; for (const k of MESHES) s[k].count = 0; }
     this.shownIds.clear();
     for (const q of replay.squads.values()) {
-      if (!replay.drawn(view, q.id, t) || !q.n) continue;
+      if (!replay.drawn(view, q.id, t) || !q.n || q.weapon) continue;          // crews.js draws the men of a weapon's team
       this.shownIds.add(q.id);
       const men = replay.menAt(q.id, t, this.buffer[q.id] ||= {});
       const out = this.sides[q.side];

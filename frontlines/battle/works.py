@@ -327,8 +327,8 @@ def ray(world: World, start, end, solid: bool = False, leaves: bool = False) -> 
         stands = left(world, part) > 0
         if part.kind == "wall" and (solid or not stands or (leaves and part.away(start[0], start[1]) < near)):
             continue
-        if part.kind == "bunker" and stands and part.holds(start[0], start[1]):
-            continue
+        if part.kind == "bunker" and stands and part.holds(start[0], start[1]) and start[2] < part.ground + part.high:
+            continue                                        # not a bomb that comes down on the roof
         met = ray_box(start, d, *(whole if stands or part.kind == "teeth" else ruin)[:3])
         if met is not None and (best is None or met[0] < best[0]):
             best = (met[0], part, met[1])

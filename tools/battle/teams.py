@@ -1,7 +1,7 @@
 """Whether the mortar and machine gun teams do their job, and a battle with them to watch (docs/battle-teams-plan.md, section 3).
 
     python tools/battle/teams.py bench [--seeds 40] [--only trench,cross]
-    python tools/battle/teams.py show [--seed 42] [--rounds 10] [--runs-dir runs]
+    python tools/battle/teams.py show [--seed 4] [--rounds 10] [--runs-dir runs]
 
 ``bench``: small scenes without commanders on ground as the generator makes it, orders given once, and forty battles
 in which one unit more fights beside ``combined`` against ``steady``. What "a friend sees" is seen throughout: the friend is a
@@ -40,8 +40,11 @@ STAY = {"action": "hold", "fire": "free", "speed": "full"}
 QUIET = {**STAY, "fire": "hold"}
 
 
+NAMES = {"rifles": "Rifles", "mortar": "Light mortar", "heavy_mortar": "Heavy mortar", "light_mg": "Light MG", "heavy_mg": "Heavy MG"}
+
+
 def men(weapon: str) -> dict:
-    return {"name": weapon, "hull": "squad", "weapon": weapon}
+    return {"name": NAMES[weapon], "hull": "squad", "weapon": weapon}
 
 
 def add(catalog: dict, force: Force, uid: str, design: dict, x: float, y: float, heading: float) -> None:
@@ -59,7 +62,7 @@ class Ground:
 
     def __init__(self, seed: int):
         self.catalog = parts.load_catalog(teams=True)
-        self.catalog["end"].update(round_s=20, quiet_s=1e9, rounds=1000)
+        self.catalog["end"].update(round_s=20, quiet_s=1e9, hill_s=1e9, stranded_s=1e9, rounds=1000)
         self.arena, self.rng, self.seed = generate_arena(seed), random.Random(f"teams:{seed}"), seed
         dig(self.arena, self.catalog)
         self.empty = sim.new_world(self.catalog, self.arena, {s: Force(s, {}, [], []) for s in "ab"}, seed)
@@ -104,7 +107,7 @@ def play(world, seconds: float, orders: dict | None = None, shown: tuple = (), u
         told = look(w)
         for uid in shown:
             unit, side = w.squads[uid], "b" if uid[0] == "a" else "a"
-            if unit.status == FIGHTING:
+            if unit.status == FIGHTING and not w.known[side].get(uid, {}).get("seen"):
                 w.known[side][uid] = {"seen": True, "t": w.t, "pos": foot.middle(w, unit), "vel": foot.pace(unit), "status": FIGHTING,
                                       "by": [m.id for m in w.fighting(side)][:1], "men": len(unit.up()), "weapon": w.unit_spec(uid).weapon}
                 w.known[side] = {k: w.known[side][k] for k in sorted(w.known[side])}
@@ -131,15 +134,15 @@ def first(events: list, **what) -> float | None:
 
 
 def in_work(seed: int, weapon: str, kind: str, seconds: int) -> dict | None:
-    """A mortar 400 m from a rifle squad in a trench or a bunker."""
-    g = Ground(seed)
+    """A mortar 400 m, the light one 250 m, from a rifle squad in a trench or a bunker."""
+    g, far = Ground(seed), 250 if weapon == "mortar" else 400
     spots = [w for w in g.arena.works if w["kind"] == kind]
     g.rng.shuffle(spots)
     for work in spots:
         at = (work["x"], work["y"])
         friend = g.about(*at, 130, 250, lambda x, y: g.line(x, y, 2.3, *at, 1.5) and abs(
             foot.wrap(atan2(y - at[1], x - at[0]) - work["heading"])) < 0.8)
-        tube = friend and g.about(*at, 390, 410, lambda x, y: hypot(x - friend[0], y - friend[1]) > 60)
+        tube = friend and g.about(*at, far - 10, far + 10, lambda x, y: hypot(x - friend[0], y - friend[1]) > 60)
         if tube:
             break
     else:
@@ -207,12 +210,12 @@ def past(seed: int, weapon: str) -> dict | None:
     return {"lost": 8 - len(world.squads["b1"].up())}
 
 
-def cross(seed: int, weapon: str) -> dict | None:
-    """A rifle squad goes 200 m over open ground at a team, or at another rifle squad."""
+def cross(seed: int, weapon: str, far: float = 200, shown: tuple = ()) -> dict | None:
+    """A rifle squad goes ``far`` metres over open ground at a team, or at another rifle squad."""
     g = Ground(seed)
     for _ in range(200):
         at = g.somewhere()
-        start = g.about(*at, 195, 205, lambda x, y: all(
+        start = g.about(*at, far - 5, far + 5, lambda x, y: all(
             not g.arena.in_wood(at[0] + k * (x - at[0]), at[1] + k * (y - at[1])) and
             g.line(*at, 0.9, at[0] + k * (x - at[0]), at[1] + k * (y - at[1]), 1.0) for k in (0.2, 0.4, 0.6, 0.8, 1.0)))
         if start:
@@ -222,10 +225,10 @@ def cross(seed: int, weapon: str) -> dict | None:
     world = g.world([(men(weapon), at, start)], [(men("rifles"), start, at)])
     play(world, 40, {"a1": {**STAY, "fire": "return"}, "b1": QUIET})
     squad, began = world.squads["b1"], world.t
-    me, near, hit = world.squads["a1"], [200.0], None
+    me, near, hit = world.squads["a1"], [far], None
     events = []
-    for k in range(6):
-        events += play(world, 20, {"a1": STAY, "b1": {"action": "move", "to": [*at], "fire": "free", "speed": "full"}} if k == 0 else None)
+    for k in range(6 if far < 300 else 9):
+        events += play(world, 20, {"a1": STAY, "b1": {"action": "move", "to": [*at], "fire": "free", "speed": "full"}} if k == 0 else None, shown)
         x, y = squad.at() if squad.up() else start
         near.append(hypot(x - at[0], y - at[1]))
         if squad.status != FIGHTING or me.status != FIGHTING:
@@ -259,8 +262,8 @@ def _weapon(view, squad) -> str:
 
 
 class Teams:
-    """Leads a side as a scripted commander does, and its teams by a rule of thumb: machine guns to where they see
-    the ground before the hill, mortars to where they reach the hill, and on to the enemy when he is elsewhere."""
+    """Leads a side as a scripted commander does, and its teams by a rule of thumb: machine guns up on the hill,
+    from where they see what is behind it, mortars to where they reach the hill, and on to the enemy when he is elsewhere."""
 
     kind = "scripted"
 
@@ -291,7 +294,7 @@ class Teams:
                     order = {"action": "attack", "to": [*to]}
             elif view.round == 0:
                 k = guns.index(squad)
-                order = {"action": "move", "to": [hill["x"] - sign * (hill["r"] + 25), hill["y"] + (k - (len(guns) - 1) / 2) * 90]}
+                order = {"action": "move", "to": [hill["x"] - sign * 12, hill["y"] + (k - (len(guns) - 1) / 2) * 60]}
             elif view.round % 4 == 0 and not any(d < gun["reach"] for d, _, _ in foes) and foes:
                 order = {"action": "attack", "to": [*foes[0][1:]]}
             if order:
@@ -312,11 +315,11 @@ def beside(seed: int, weapon: str) -> dict:
         leaders = {"a": Teams("steady"), "b": Teams("combined")}
     own = "a" if leaders["a"].style == "combined" else "b"
     forces = {s: parts.check_force(catalog, arena, s, leaders[s].build(catalog, arena, s)) for s in "ab"}
-    x = 240.0 if own == "a" else arena.size - 240.0
+    x = 366.0 if own == "a" else arena.size - 366.0         # where infantry may start
     add(catalog, forces[own], "x1" if own == "a" else "x1", men(weapon), x, arena.hill["y"] + 70, 0.0 if own == "a" else pi)
     world, last = sim.new_world(catalog, arena, forces, seed), None
     cost = {uid: world.unit_spec(uid).cost for uid in (*world.machines, *world.squads)}
-    done, broken = 0.0, set()
+    done, broken, fielded = {"x1": 0.0, "rest": 0.0}, set(), sum(v for k, v in cost.items() if world.unit(k).side == own) - cost["x1"]
     while world.outcome is None:
         accepted = {}
         for side in "ab":
@@ -325,20 +328,21 @@ def beside(seed: int, weapon: str) -> dict:
             if weapon == "rifles" and world.round == 0 and side == own:     # led as the teams' machine guns are
                 sign = 1 if own == "a" else -1
                 hill = arena.hill
-                accepted[side]["x1"] = {"action": "move", "to": [hill["x"] - sign * (hill["r"] + 25), hill["y"]], "fire": "free", "speed": "full"}
+                accepted[side]["x1"] = {"action": "move", "to": [hill["x"] - sign * 12, hill["y"]], "fire": "free", "speed": "full"}
             elif weapon == "rifles" and side == own:
                 accepted[side].pop("x1", None)
         for e in sim.play_round(world, accepted).events:
             uid = e.get("unit")
-            if uid in cost and world.unit(uid).side != own and e.get("by") == "x1":
+            if uid in cost and world.unit(uid).side != own and e.get("by") in cost and world.unit(e["by"]).side == own:
+                who = "x1" if e["by"] == "x1" else "rest"
                 if e["type"] == "man" and e["state"] == "down" and uid not in broken:
-                    done += cost[uid] / len(world.squads[uid].men)
+                    done[who] += cost[uid] / len(world.squads[uid].men)
                 elif e["type"] == "status" and uid not in broken:
                     broken.add(uid)
                     squad = world.squads.get(uid)
-                    done += cost[uid] if squad is None else cost[uid] * len(squad.up()) / len(squad.men)
+                    done[who] += cost[uid] if squad is None else cost[uid] * len(squad.up()) / len(squad.men)
     me = world.squads["x1"]
-    return {"done": done, "cost": cost["x1"], "back": done / cost["x1"], "lost": me.status != FIGHTING, "rounds": (me.team or {}).get("rounds"),
+    return {"done": done["x1"], "cost": cost["x1"], "back": done["x1"] / cost["x1"], "rest": done["rest"] / fielded, "lost": me.status != FIGHTING, "rounds": (me.team or {}).get("rounds"),
             "won": world.outcome["winner"] == own}
 
 
@@ -365,8 +369,11 @@ SCENES = {
     "cross": (("heavy_mg", "light_mg", "rifles"), cross,
               lambda r: f"pinned or beaten: {share(r, lambda x: x['stopped'])}, pinned after {mean(r, 'after'):.0f} s; beaten {share(r, lambda x: x['beaten'])}, "
                         f"men lost {mean(r, 'lost'):.1f}, came to {mean(r, 'near'):.0f} m; it held {share(r, lambda x: x['held'])}"),
+    "far": (("heavy_mg", "light_mg", "rifles"), lambda s, w: cross(s, w, 350, ("b1",)),
+            lambda r: f"from 350 m, seen by a friend: pinned after {mean(r, 'after'):.0f} s in {share(r, lambda x: x['stopped'])}; beaten {share(r, lambda x: x['beaten'])}, "
+                      f"men lost {mean(r, 'lost'):.1f}, came to {mean(r, 'near'):.0f} m; it held {share(r, lambda x: x['held'])}"),
     "tank": (TEAMS, tank, lambda r: f"beaten by the tank: {share(r, lambda x: x['beaten'])}, men lost {mean(r, 'lost'):.1f}, at {mean(r, 't'):.0f} s"),
-    "beside": (POINTS, beside, lambda r: f"points put out for a point spent: {mean(r, 'back'):.2f} ({mean(r, 'done'):.0f} a battle); "
+    "beside": (POINTS, beside, lambda r: f"points put out for a point spent: {mean(r, 'back'):.2f} ({mean(r, 'done'):.0f} a battle), the force about it {mean(r, 'rest'):.2f}; "
                                          f"lost in {share(r, lambda x: x['lost'])}, side won {share(r, lambda x: x['won'])}, fired {mean(r, 'rounds'):.0f}"),
 }
 
@@ -399,8 +406,8 @@ def _force(side: str):
         front, rear = (366.0, 200.0) if side == "a" else (arena.size - 366.0, arena.size - 200.0)
         row = [("Tank", rear, 0), ("rifles", front, -90), ("rifles", front, 0), ("rifles", front, 90), (gun, front - 25 * sign, -50),
                (gun, front - 25 * sign, 50), (tube, front - 90 * sign, -40), (tube, front - 90 * sign, 40)]
-        return {"designs": [TANK, men("rifles"), men(gun), men(tube)], "plan": "Machine guns before the hill, mortars behind it.",
-                "force": [{"design": name, "at": [x, min(arena.size - 30, max(30.0, hill["y"] + out))]} for name, x, out in row]}
+        return {"designs": [TANK, men("rifles"), men(gun), men(tube)], "plan": "Machine guns on the hill, mortars behind it.",
+                "force": [{"design": NAMES.get(name, name), "at": [x, min(arena.size - 30, max(30.0, hill["y"] + out))]} for name, x, out in row]}
     return build
 
 
@@ -426,7 +433,7 @@ def main() -> None:
     b.add_argument("--seeds", type=int, default=40)
     b.add_argument("--only", default=",".join(SCENES))
     s = what.add_parser("show")
-    s.add_argument("--seed", type=int, default=42)
+    s.add_argument("--seed", type=int, default=4)
     s.add_argument("--rounds", type=int, default=10)
     s.add_argument("--runs-dir", default="runs")
     args = parser.parse_args()

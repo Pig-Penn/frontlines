@@ -116,7 +116,7 @@ def _gun_fires(world: World, squad: Squad) -> "_Fire | None":
 
 
 def _gun_aims(world: World, squad: Squad, gun: dict) -> "_Fire | None":
-    """Choose for a team's machine gun: what its order names, what lies within its arc, men on their feet in the open,
+    """Choose for a team's machine gun, among all that its side sees and it has a clear line to: what its order names, what lies within its arc, men on their feet in the open,
     and then what it can hurt most. For what lies outside its arc the team brings it round first."""
     from . import crewed
     rule, mind, team, t = world.catalog["small_arms"], squad.mind, squad.team, world.t
@@ -129,7 +129,7 @@ def _gun_aims(world: World, squad: Squad, gun: dict) -> "_Fire | None":
     for uid, entry in world.known[squad.side].items():
         if world.unit(uid).status != FIGHTING or not foot.soft(world, uid):
             continue
-        seen = t if foot.sees(world, squad, uid) else old["seen"] if old is not None and old["at"] == uid else NEVER
+        seen = t if entry["seen"] else old["seen"] if old is not None and old["at"] == uid else NEVER       # whoever sees him
         dx, dy = entry["pos"][0] - at[0], entry["pos"][1] - at[1]
         far, bearing = length2(dx, dy), atan2(dy, dx)
         if t - seen > rule["keep_s"] or far >= gun["reach"] or not still_there(world, uid, entry) \

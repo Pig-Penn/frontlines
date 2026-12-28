@@ -23,7 +23,12 @@ const BLEND_S = 0.35;      // seconds a man takes to change his pose
 const LIE_S = 0.55;        // and to lie down or get up from it
 export const GUNS = ['rifle', 'mg', 'rocket', 'at_rifle'];       // what a man may carry
 export const HEAVY = ['rocket', 'at_rifle'];                      // weapons that send shells, each worked by a team
-const gunKind = (g) => (GUNS.includes(g) ? g : 'rifle');
+/** Weapons that are carried in pieces and put up, each the whole of a squad of three (battle-teams contracts 17). */
+export const CREWED = ['mortar', 'heavy_mortar', 'light_mg', 'heavy_mg'];
+const gunKind = (g) => (GUNS.includes(g) || CREWED.includes(g) ? g : 'rifle');
+const TEAM = 5;            // of a team in a frame: x, y, up (0 packed, 1 ready), heading, where the weapon is laid from it
+/** A tripod's machine gun in the second a `burst` of it stands for: so many rounds, this far apart. */
+export const MG_ROUNDS = 9, MG_PERIOD = 0.11;
 
 /** How many seconds into the second of burst number `index` man number `man` (from 0) fires. The men's kick, the
  * flashes and the tracers all go by it. */
@@ -160,6 +165,9 @@ export class Replay {
       start: [Number(q.x) || 0, Number(q.y) || 0, heading], mx: new Float32Array(0), my: new Float32Array(0), mp: new Uint8Array(0),
       mg: new Float32Array(0),               // strides since the start, for his gait
       teams,                                 // [gunner, assistant], places in the squad from 0
+      weapon: CREWED.includes(kind.crewed) ? kind.crewed : null,
+      crew: null,                            // of a weapon's team: TEAM numbers for each frame of men
+      crewLog: [],                           // its `team` events, {t, state}
       hist: guns.map(() => []),              // per man: [{t, state}] from `man` events
       gunHist: guns.map(() => []),           // per man: [{t, gun}] from `takes` events
       loads: [],                             // per round: {t, rockets, stress}, as its state has them
@@ -498,9 +506,11 @@ export class Replay {
     if (e.type === 'shot' && isPoint(e.pos) && isPoint(e.vel)) {
       const squad = u ? null : this.squads.get(e.unit), plane = u || squad ? null : this.planes.get(e.unit);
       // A squad's shell has no machine's gun: a rocket, or what the man who fired carries (`small_arms`).
-      const kind = u || plane ? null : e.ammo === 'rocket' ? 'rocket' : squad ? this.gunAt(squad, Number(e.man) - 1, t) : null;
+      const bomb = !u && !plane && CREWED.includes(e.ammo);             // a mortar's: no drag, and long in the air
+      const kind = u || plane ? null : e.ammo === 'rocket' || bomb ? e.ammo : squad ? this.gunAt(squad, Number(e.man) - 1, t) : null;
       const gun = u ? table(e.aft ? table(u.spec.aft).gun : u.spec.gun) : plane ? table(table(table(this.parts.air).arms)[e.arm]) : table(table(this.parts.small_arms)[kind]);
       this.shells.set(e.shell, { id: e.shell, by: e.unit, ammo: e.ammo, kind, man: Number(e.man) || 0, calibre: gun.calibre || (kind ? 20 : 50), drag: gun.drag || 0.0002, t, pos: e.pos, vel: e.vel, end: null, last: null });
+      if (bomb) Object.assign(this.shells.get(e.shell), { bomb: true, drag: 0, flight: Number(e.flight) || 15 });
       if (e.aft) this.shells.get(e.shell).aft = true;
       if (plane) Object.assign(this.shells.get(e.shell), { air: true, arm: String(e.arm) });
       if (any) any.shots.push(e);
@@ -515,7 +525,7 @@ export class Replay {
     } else if (e.type === 'impact' && isPoint(e.pos)) {
       const shell = this.shells.get(e.shell);
       if (shell) this._stop(shell, e);
-      if (shell && shell.ammo === 'he') this._blast(e.pos, t, 10, WEAR.blast * Math.min(1.5, shell.calibre / 75), null);
+      if (shell && (shell.ammo === 'he' || shell.bomb)) this._blast(e.pos, t, 10, WEAR.blast * Math.min(1.5, shell.calibre / 75), null);
     } else if (e.type === 'part' && u) {
       this._change(u, t, (s) => { (isSeat(String(e.part)) ? s.crew : s.parts)[e.part] = e.state; });
     } else if (e.type === 'fire' && u) {
@@ -548,11 +558,12 @@ export class Replay {
       if (m && ['hurt', 'down', 'ok'].includes(e.state)) m.push({ t, state: e.state });
     } else if (e.type === 'takes' && any && any.squad) {
       const i = Number(e.man) - 1, from = Number(e.from) - 1;
-      if (any.gunHist[i] && any.gunHist[from] && i !== from && GUNS.includes(e.gun)) {
+      if (any.gunHist[i] && any.gunHist[from] && i !== from && (GUNS.includes(e.gun) || CREWED.includes(e.gun))) {
         const had = this.gunAt(any, i, t);
         any.gunHist[i].push({ t, gun: e.gun }); any.gunHist[from].push({ t, gun: had });
       }
     } else if (e.type === 'pinned' && any && any.squad) this._change(any, t, (s) => { s.pinned = e.state === 'on'; });
+    else if (e.type === 'team' && any && any.weapon) any.crewLog.push({ t, state: e.state });
     else if (e.type === 'duck' && u) u.ducks.push({ t, on: e.state === 'on', by: e.by || null });
     else if (e.type === 'hill') this.hill.push({ t, side: e.side || null, clock: Number.isFinite(e.clock) ? e.clock : 0, stopped: this.squads.has(e.stopped) ? e.stopped : null });
     else if (e.type === 'work' && ['cracked', 'broken'].includes(e.state)) this._work(e.work, Number(e.part), t, e.state, e.by || null);
@@ -718,7 +729,7 @@ export class Replay {
       }
       q.loads.push({ t: this.end, rockets: Number.isFinite(m.rockets) ? m.rockets : null, stress: Number.isFinite(m.stress) ? m.stress : null });
       list(m.men).forEach((man, i) => {
-        if (q.gunHist[i] && man && GUNS.includes(man.gun) && man.gun !== this.gunAt(q, i, this.end)) q.gunHist[i].push({ t: this.end, gun: man.gun });
+        if (q.gunHist[i] && man && (GUNS.includes(man.gun) || CREWED.includes(man.gun)) && man.gun !== this.gunAt(q, i, this.end)) q.gunHist[i].push({ t: this.end, gun: man.gun });
         const was = this.manState(q, i, this.end), now = man && man.state;
         if (q.hist[i] && ['ok', 'hurt', 'down'].includes(now) && now !== was) q.hist[i].push({ t: this.end, state: now });
       });
@@ -740,6 +751,65 @@ export class Replay {
     });
     for (let i = 0; i < rows.length; i++) this.mtimes.push(t0 + i * dt);
     for (const q of this.squads.values()) this._manFrames(q, cols.get(q) || [], rows, before);
+    for (const q of this.squads.values()) if (q.weapon) this._crewFrames(q, table(men.teams), rows.length, before);
+  }
+
+  _crewFrames(q, teams, count, before) {
+    const at = list(teams.ids).indexOf(q.id), poses = list(teams.poses), need = (before + count) * TEAM;
+    if (!q.crew || q.crew.length < need) {
+      const wider = new Float32Array(Math.max(need, (q.crew ? q.crew.length : 0) * 2));
+      if (q.crew) wider.set(q.crew);
+      q.crew = wider;
+    }
+    const [x, y, h] = q.start, start = [x, y, 0, h, 0];
+    for (let f = 0; f < count; f++) {
+      const o = (before + f) * TEAM, row = list(poses[f]);
+      for (let k = 0; k < TEAM; k++) {
+        const v = at >= 0 ? row[at * TEAM + k] : undefined;
+        q.crew[o + k] = Number.isFinite(v) ? v : before + f > 0 ? q.crew[o - TEAM + k] : start[k];
+      }
+    }
+  }
+
+  /** A team's weapon at t: {x, y, up, heading, laid, speed (m/s), rising}; `rising` whether `up` last grew. */
+  crewAt(id, t, out = {}) {
+    const q = this.squads.get(id), last = q && q.crew ? q.count - 1 : -1;
+    if (last < 0) {
+      const [x, y, heading] = q ? q.start : [0, 0, 0];
+      return Object.assign(out, { x, y, heading, up: 0, laid: 0, speed: 0, rising: true });
+    }
+    const mt = this.mtimes, i = Math.min(last, this._mframe(t)), j = Math.min(last, i + 1), span = mt[j] - mt[i], ok = span > 0 && span <= MEN_GAP;
+    const s = ok ? Math.min(1, Math.max(0, (t - mt[i]) / span)) : 0, c = q.crew, I = i * TEAM, J = (ok ? j : i) * TEAM;
+    const mid = (k) => c[I + k] + (c[J + k] - c[I + k]) * s;
+    const round_ = (k) => c[I + k] + Math.atan2(Math.sin(c[J + k] - c[I + k]), Math.cos(c[J + k] - c[I + k])) * s;
+    out.x = mid(0); out.y = mid(1); out.up = mid(2); out.heading = round_(3); out.laid = mid(4);
+    out.speed = ok ? Math.hypot(c[J] - c[I], c[J + 1] - c[I + 1]) / span : 0;
+    out.rising = true;
+    for (let k = ok ? j : i; k > 0; k--) {          // the last change of `up` by then
+      const d = c[k * TEAM + 2] - c[(k - 1) * TEAM + 2];
+      if (d) { out.rising = d > 0; break; }
+    }
+    return out;
+  }
+
+  /** The bombs a mortar has left at t: what it sets out with, less those it has sent. */
+  bombsLeft(id, t) {
+    const q = this.squads.get(id), carries = Number(table(table(this.parts.small_arms)[q && q.weapon]).carries);
+    return Number.isFinite(carries) ? Math.max(0, carries - (lastAt(q.shots, t) + 1)) : null;
+  }
+
+  /** What a team's card says at t: {phase: 'carried' | 'putting up' | 'ready' | 'packing', left (bombs, of a mortar, else null), hot}. */
+  crewState(id, t) {
+    const c = this.crewAt(id, t, (this._crew ||= {})), left = this.bombsLeft(id, t), q = this.squads.get(id);
+    const phase = c.up >= 1 ? 'ready' : c.up <= 0 ? 'carried' : c.rising ? 'putting up' : 'packing';
+    return { phase, left, hot: q.weapon.endsWith('_mg') && this.isHot(id, t) };
+  }
+
+  /** Whether a machine gun on a tripod is too hot to fire at t. */
+  isHot(id, t) {
+    const log = this.squads.get(id).crewLog;
+    for (let i = lastAt(log, t); i >= 0; i--) if (log[i].state === 'hot' || log[i].state === 'cool') return log[i].state === 'hot';
+    return false;
   }
 
   _manFrames(q, cols, rows, before) {
@@ -1044,7 +1114,7 @@ export class Replay {
   /** Where a shell is at t, or null when it is not in the air. */
   shellAt(shell, t) {
     const age = t - shell.t;
-    if (age < 0 || age > (shell.kind === 'bomb' ? BOMB_LIFE : SHELL_LIFE) || (shell.end && t > shell.end.t)) return null;
+    if (age < 0 || age > (shell.bomb ? shell.flight + 1 : shell.kind === 'bomb' ? BOMB_LIFE : SHELL_LIFE) || (shell.end && t > shell.end.t)) return null;
     return this.path(shell, age);
   }
 

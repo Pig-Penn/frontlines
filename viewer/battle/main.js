@@ -79,10 +79,12 @@ class Battle {
       u.start[2] = u.boat ? this.store.arena.sea.level : this.ground.height(u.start[0], u.start[1]) + (u.spec.hull.fixed ? 0.25 : u.spec.hull.height / 2 - u.spec.hull.hull_up + u.spec.hull.clearance);
     }
     this.squadView = new Squads3D(this.scene, this.replay, this.ground, this.colors);
+    this.crews = this.Crews3D ? new this.Crews3D(this.scene, this.replay, this.ground, this.colors) : null;
     this.aircraft = new Aircraft(this.scene, this.replay, this.ground, this.colors);
     for (const id of [...this.replay.squads.keys(), ...this.replay.planes.keys()]) this.poses.set(id, { pos: [0, 0, 0], rot: [1, 0, 0, 0] });
     this.works = new Works3D(this.scene, this.replay, this.ground, this.store.arena, this.field.land);
     this.effects = new Effects(this.scene, this.replay, this.ground, this.machines);
+    this.effects.crews = this.crews;
     this.effects.view = this.field.view = this.view;
     if (this.store.arena.sea) { this.fleet = new Fleet(this.scene, this.replay, this.store.arena, this.ground, this.machines); this.fleet.view = this.view; this.squadView.deck = (x, y, t) => this.fleet.deck(x, y, t); this.effects.level = this.store.arena.sea.level; }
     const paint = () => { this.accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#cba6f7'; };
@@ -156,6 +158,8 @@ class Battle {
     ray.setFromCamera(new THREE.Vector2((e.clientX - box.left) / box.width * 2 - 1, 1 - (e.clientY - box.top) / box.height * 2), this.camera.view);
     const hit = ray.intersectObjects([...[...this.machines.values()].filter((m) => m.shown).map((m) => m.handle), ...this.aircraft.handles], false)[0];
     const man = ray.intersectObjects(['a', 'b'].map((side) => this.squadView.sides[side].body), false)[0];       // a man of a squad
+    const crew = this.crews?.pick(ray);          // or one of a weapon's team
+    if (crew && (!hit || crew.distance < hit.distance) && (!man || crew.distance < man.distance)) return crew.id;
     if (man && (!hit || man.distance < hit.distance)) { const o = this.squadView.owner(man.object === this.squadView.sides.a.body ? 'a' : 'b', man.instanceId); if (o) return o.squad; }
     return hit ? hit.object.userData.unit : null;
   }
@@ -193,7 +197,7 @@ class Battle {
     if (!over && now < shot.look) return;
     const next = this.director.pick(t, this.speed);
     if (shot) shot.look = now + LOOK_MS;
-    if (next && shot && next.at === shot.at && !shot.wide) { shot.until = Math.max(shot.until, Director.until(next)); if (next.by) shot.by = next.by; return; }
+    if (next && shot && next.at === shot.at && next.pos === shot.pos && !shot.wide) { shot.until = Math.max(shot.until, Director.until(next)); if (next.by) shot.by = next.by; return; }
     if (next && (over || (now > shot.early && next.score > shot.score * 2.2))) this.shot = { ...next, from: t, until: Director.until(next), least: now + LEAST_MS, early: now + EARLY_MS, look: now + LOOK_MS, fresh: true };
     else if (over && !(shot && shot.wide)) this.shot = { wide: true, score: 0, from: t, until: t, least: now + EARLY_MS, early: now, look: now + LOOK_MS, fresh: true };
   }
@@ -208,13 +212,14 @@ class Battle {
       const mean = (k) => all.reduce((sum, p) => sum + p[k], 0) / all.length;
       x = mean(0); y = mean(1); distance = clamp(Math.max(...all.map((p) => Math.hypot(p[0] - x, p[1] - y))) * 1.7, 160, 700); pitch = 0.62;
     } else {
-      const at = spot(shot.at); let by = spot(shot.by);
+      const at = shot.pos || spot(shot.at); let by = spot(shot.by);          // `pos`: where a mortar's bomb comes down
       if (!at) { shot.until = -1; shot.least = 0; return; }
       const apart = by ? Math.hypot(by[0] - at[0], by[1] - at[1]) : 0;
       if (by && apart > 4) yaw = Math.atan2(by[1] - at[1], by[0] - at[0]);
       if (apart > 170) { yaw += Math.PI; by = null; }          // too far apart for one picture: from behind the one that is hit, towards where it comes from
       [x, y] = by ? [at[0] * 0.55 + by[0] * 0.45, at[1] * 0.55 + by[1] * 0.45] : at;
       distance = by ? clamp(apart * 1.05 + 24, 40, 210) : replay.planes.has(shot.at) ? 60 : apart > 170 ? 30 : 40; pitch = apart > 170 ? 0.2 : apart > 90 ? 0.38 : 0.3;
+      if (shot.pos) { distance = Math.max(distance, 55); pitch = Math.max(pitch, 0.36); }
     }
     camera.go(clamp(x, 0, size), clamp(y, 0, size), distance);
     if (!shot.fresh) return;
@@ -407,6 +412,7 @@ class Battle {
       if (m.shown) m.update(t, pose, replay.condition(id, t), shot ? t - shot.t : 99, this.effects.flight(id, t), !!replay.ducking(id, t), replay.use(id, t, this.use));
     }
     this.squadView.update(t, this.view, camera.distance);
+    this.crews?.update(t, this.view, camera.distance);
     this.aircraft.update(t, this.view, this.poses);
     if (camera.follow && !this.isDrawn(camera.follow)) {       // out of sight: no following
       if (replay.planes.has(camera.follow)) { const { x, y } = camera.want, edge = this.store.arena.size; camera.go(clamp(x, 0, edge), clamp(y, 0, edge), 260); }
@@ -425,7 +431,7 @@ class Battle {
   }
 
   /** Whether a unit is drawn in the last picture. */
-  isDrawn(id) { const m = this.machines.get(id); return m ? m.shown : this.replay.planes.has(id) ? this.aircraft.shown(id) : this.squadView.shown(id); }
+  isDrawn(id) { const m = this.machines.get(id); return m ? m.shown : this.replay.planes.has(id) ? this.aircraft.shown(id) : this.crews?.has(id) ? this.crews.shown(id) : this.squadView.shown(id); }
 
   /** Put a squad's own place, the middle of its men, on what they stand on. */
   stand(id) { const { pos } = this.replay.pose(id, this.t, this.poses.get(id)); pos[2] = this._floor(pos[0], pos[1]); }
@@ -552,6 +558,15 @@ async function main() {
   }
   const battle = new Battle(store);
   window.battle = battle;                // handy for poking at from the console
+  // Mortar and machine gun teams are drawn by code of their own, which a battle without them does not load.
+  if ([...store.replay.squads.values()].some((q) => q.weapon)) {
+    try {
+      battle.Crews3D = (await import('./crews.js')).Crews3D;
+    } catch (e) {
+      showError(`The mortar and machine gun teams cannot be drawn: ${e.message}`);
+      console.error(e);
+    }
+  }
   try {
     document.body.classList.toggle('cover', params.get('cover') === '1');
     battle.start();

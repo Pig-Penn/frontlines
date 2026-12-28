@@ -357,7 +357,7 @@ _TEAM_NUMBERS = {
               "bolder", "stands", "dares"),
 }
 _CREWED_NUMBERS = ("pinned", "turn", "lays", "house", "first", "first_side", "keep_s", "call_s", "moved", "care", "shows", "spots", "slow",
-                   "late", "old", "beside", "past", "share", "near", "stay", "line_s", "seen")
+                   "late", "old", "beside", "past", "share", "near", "stay", "line_s", "seen", "apart", "clear")
 _CREW_NUMBERS = ("up_s", "down_s", "pace", "arc", "shift_s")        # of every weapon that is put up (17), and of a mortar:
 _MORTAR_NUMBERS = ("calibre", "shell", "length", "velocity", "drag", "fuse_s", "reload", "carries", "spread", "side")
 _ROCKET_CHASE = ("rockets", "sides", "fear", "dread", "search_s", "forget_s")      # what crews do about them

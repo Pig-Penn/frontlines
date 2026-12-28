@@ -395,11 +395,29 @@ class TeamLeader(foot._Leader):
     # -- places
 
     def fits(self, x: float, y: float) -> bool:
-        """Whether the weapon can stand and fire here."""
+        """Whether the weapon can stand and fire here, outside of any field work."""
         if not self.inside(x, y, foot.EDGE + 3) or (self.tube and self.arena.in_wood(x, y)):
             return False
+        for part in works.beside(self.world, x, y) if self.world.works else ():
+            stands = part.kind in ("trench", "wire") or works.left(self.world, part) > 0
+            if stands and part.away(x, y) < (self.crews["clear"] if part.kind == "wall" and not self.tube else 1.2):
+                return False                                # a machine gun does not see over sandbags
         pad = self.crews["house"] if self.tube else 1.2
         return not any(_inside(box, pad, x, y) for box in _solid(self.world, x, y, 20.0))
+
+    def taken(self, x: float, y: float) -> bool:
+        """Whether another team of its side stands there or is on its way there."""
+        for squad in self.world.squads_of(self.squad.side):
+            if squad.team is not None and squad is not self.squad:
+                at = squad.mind.get("go") or {}
+                px, py = at["goal"] if at else (squad.team["x"], squad.team["y"])
+                if length2(px - x, py - y) < self.crews["apart"]:
+                    return True
+        return False
+
+    def suits(self, x: float, y: float) -> bool:
+        """Whether to go there to put the weapon up."""
+        return self.fits(x, y) and not self.taken(x, y)
 
     def rings(self, x: float, y: float, reach: float, step: float):
         """Places about a point, the nearest first."""
@@ -420,7 +438,7 @@ class TeamLeader(foot._Leader):
         """The nearest place where a mortar can stand that no known enemy sees; else the nearest where it can stand."""
         eyes, first = self.eyes()[:3], None
         for px, py in self.rings(x, y, self.crews["stay"], 12.0):
-            if self.fits(px, py):
+            if self.suits(px, py):
                 if self.hidden(px, py, eyes):
                     return px, py
                 first = first or (px, py)
@@ -437,7 +455,7 @@ class TeamLeader(foot._Leader):
                 if self.inside(a, b, foot.EDGE) and not self.arena.in_wood(a, b):
                     marks.append([a, b, self.arena.height(a, b) + 0.9])
         for px, py in self.rings(x, y, far, 10.0):
-            if not self.fits(px, py):
+            if not self.suits(px, py):
                 continue
             worth = self.overlooks(px, py, marks) / max(1, len(marks)) + 0.4 * foot.cover(self.world, px, py, threat) \
                 - 0.3 * length2(px - x, py - y) / max(far, 1.0)
@@ -450,7 +468,7 @@ class TeamLeader(foot._Leader):
         threat = self.threat()
         if self.world.works and self.dig_in(x, y, threat):
             return
-        spot = next(((px, py) for px, py in self.rings(x, y, 30.0, 3.0) if self.fits(px, py)), None)
+        spot = next(((px, py) for px, py in self.rings(x, y, 30.0, 3.0) if self.suits(px, py)), None)
         x, y = spot or (x, y)
         self.mind["post"] = {"x": x, "y": y, "to": threat, "hide": hide, "t": self.t, "fits": spot is not None,
                              "heading": atan2(threat[1] - y, threat[0] - x)}
@@ -492,20 +510,20 @@ class TeamLeader(foot._Leader):
 
     # -- what orders mean
 
-    def _bunker(self) -> bool:
-        """Whether a mortar was sent into a bunker, where it cannot fire."""
-        wid = works.wanted(self.world, self.squad) if self.world.works and self.tube else None
-        return wid is not None and works.lie(self.world).works[wid][0].kind == "bunker"
+    def misfit(self) -> bool:
+        """Whether it was sent to a work that is of no use to it: a mortar into a bunker, a machine gun behind sandbags."""
+        wid = works.wanted(self.world, self.squad) if self.world.works else None
+        return wid is not None and works.lie(self.world).works[wid][0].kind not in self.works
 
     def may_go_in(self) -> bool:
-        return not self._bunker() and super().may_go_in()
+        return not self.misfit() and super().may_go_in()
 
     def goal(self) -> tuple[float, float] | None:
         order = self.squad.order
         if self.tube and order["action"] == "attack" and "to" in order:
             return self.throwing_spot(*order["to"])
-        if self._bunker():
-            return self.apart(*self.tucked(*order["to"]))
+        if self.misfit():
+            return self.haven(*order["to"])
         return super().goal()
 
     def reach(self) -> tuple[float, float]:
@@ -529,7 +547,7 @@ class TeamLeader(foot._Leader):
         for cost, px, py in found:
             if best is not None and cost >= best[0]:
                 break
-            if self.fits(px, py):
+            if self.fits(px, py) and (cost == 0 or not self.taken(px, py)):
                 cost += 0.0 if self.hidden(px, py, eyes) else self.crews["seen"]
                 if best is None or cost < best[0]:
                     best = (cost, px, py)

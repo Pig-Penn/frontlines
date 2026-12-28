@@ -297,7 +297,8 @@ def test_no_battle_loads_the_vehicles_that_are_not_in_the_game_yet():
               "hangar.js", "planes1.js", "planes2.js", "turrets2.js"}
     for path in (VIEWER / "battle").glob("*.js"):
         if path.name not in theirs:
-            assert not theirs & loads(path.read_text(encoding="utf-8")), path
+            allowed = {"teams.js"} if path.name == "crews.js" else set()        # itself loaded only by a battle with teams
+            assert not (theirs - allowed) & loads(path.read_text(encoding="utf-8")), path
     assert loads("import './a.js'; import x from \"./b.js\"; const c = await import(`./c.js`); export { d } from './d.js'") == {"a.js", "b.js", "c.js", "d.js"}
 
 
