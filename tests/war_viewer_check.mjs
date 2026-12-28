@@ -40,6 +40,16 @@ game.chooseView('valmark'); assert.deepEqual(says(), ['valmark']);
 game.toggleSide(); assert.deepEqual(says(), ['ardenia', 'valmark'], 'side by side with the truth');
 game.chooseView('truth'); assert.deepEqual(says(), ['ardenia', 'valmark']);
 
+// Through one side's eyes the enemy's strength is what that side knows of it, and the strip has no line for it.
+const lines = () => $('track').querySelectorAll('.tl-line').length, strengths = () => $('score').querySelectorAll('.sc-num').map((e) => e.textContent);
+await sleep(20); assert.equal(lines(), 2); assert.ok(strengths().every((x) => /^strength \d/.test(x)), strengths().join());
+game.chooseView('ardenia'); await sleep(20);
+assert.equal(lines(), 1); assert.match(strengths()[0], /^strength \d/); assert.match(strengths()[1], /^about 0,/);
+// What is ahead stays untold: a turn one has not been to is only a number, and the end is told at the end.
+assert.deepEqual(game.stripText(5), ['Turn 5']); assert.ok(game.stripText(2).length > 2);
+assert.ok(!$('chips').textContent.includes('won') && !$('outcome').textContent);
+game.chooseView('truth');
+
 // Pause and play again before the next turn: one playback goes on, and every turn is shown to its end.
 await game.goto(0);
 const shown = [], show = game.showTurn.bind(game);
@@ -49,5 +59,6 @@ while (!shown.length) await sleep(5);
 game.pause(); game.play();
 while (game.playing) await sleep(20);
 assert.deepEqual(shown, [1, 2, 3, 4, 5].map((n) => [n, true]));
+assert.ok($('outcome').textContent.includes('Valmark'), 'the end of the war is told');
 console.log('ok');
 process.exit(0);          // the page would go on looking for turns
