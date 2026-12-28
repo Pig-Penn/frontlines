@@ -534,7 +534,7 @@ def test_a_plane_that_falls_on_a_machine_hurts_it():
 
 @pytest.fixture(scope="module")
 def battle(tmp_path_factory):
-    """Hunter with its bomber against ambusher with its gun, two rounds."""
+    """Hunter with its bomber and its scout against ambusher with its gun, two rounds."""
     root, specs = tmp_path_factory.mktemp("air"), {"a": {"kind": "scripted", "strategy": "hunter"}, "b": {"kind": "scripted", "strategy": "ambusher"}}
     commanders = runner.make_commanders(specs)
     run = runner.create_battle(root, "w1", 5, specs, commanders, rounds=3, planes=True)
@@ -552,9 +552,10 @@ def test_a_state_that_was_written_and_read_goes_on_the_same(battle):
 
 def test_the_files_have_planes_only_where_there_are_any(battle, tmp_path):
     forces, first = read_json(battle / "forces.json"), read_json(runner.round_path(battle, 1))
-    assert len(forces["a"]["planes"]) == 1 and "planes" not in forces["b"] and read_json(battle / "run.json")["settings"]["planes"] is True
-    uid = forces["a"]["planes"][0]["id"]
-    assert first["planes"]["ids"] == [uid] and len(first["planes"]["poses"]) == len(first["frames"]["poses"]) and all(len(p) == 8 for p in first["planes"]["poses"])
+    assert len(forces["a"]["planes"]) == 2 and "planes" not in forces["b"] and read_json(battle / "run.json")["settings"]["planes"] is True
+    uids = [p["id"] for p in forces["a"]["planes"]]
+    uid = uids[0]
+    assert first["planes"]["ids"] == uids and len(first["planes"]["poses"]) == len(first["frames"]["poses"]) and all(len(p) == 16 for p in first["planes"]["poses"])
     assert uid in {p["id"] for p in first["state"]["planes"]} and uid not in first["state"]["known"]["b"]
 
 
@@ -575,7 +576,7 @@ def test_commanders_build_and_order_without_refusals(style):
         for side in "ab":
             commander, plain = ScriptedCommander(style), ScriptedCommander(style)
             built = parts.check_force(CATALOG, arena, side, commander.build(CATALOG, arena, side))
-            assert not built.rejections and bool(built.planes) == (style in ("hunter", "raider"))
+            assert not built.rejections and [p["design"] for p in built.planes] == {"hunter": ["Hammer", "Eye"], "raider": ["Falcon"]}.get(style, [])
             guns = [s for s in built.specs.values() if s.turret.get("sky")]
             assert bool(guns) == (style in ("ambusher", "combined"))
             plain.air = False

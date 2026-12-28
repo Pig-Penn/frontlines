@@ -1,6 +1,6 @@
 # Where Frontlines stands
 
-Last updated 2026-12-27. One page: a finished stage changes a few lines here, its details stay in its own plan. Choices made on the way: [decisions.md](decisions.md).
+Last updated 2026-12-28. One page: a finished stage changes a few lines here, its details stay in its own plan. Choices made on the way: [decisions.md](decisions.md).
 
 ## Now
 
@@ -18,8 +18,7 @@ Nothing is being built, and no branch waits to be merged. The war game is comple
 
 ## Next, in this order
 
-1. **Gaps of the scripted commanders**: nobody guards the beach against `marine`; nobody brings a scout plane; nobody brings an assault gun (tried with `hunter` and `combined`: a third of what a tank does, or less).
-2. **Machines that are drawn but not in the game** (the table below). Nobody has asked for them yet.
+1. **Machines that are drawn but not in the game** (the table below). Nobody has asked for them yet.
 
 ## What works
 
@@ -30,7 +29,7 @@ Nothing is being built, and no branch waits to be merged. The war game is comple
 | **Themes** | Catppuccin; One Dark, Nord and Kanagawa in the menu behind the three dots. |
 | **War viewer (2D)** | One window: map, dispatches, a panel for each nation, strength over time; truth against belief, documents, staff. |
 | **Battle engine** | Tanks, guns without a turret, fixed guns and cars; field works, planes and anti-aircraft guns; gunboats, torpedo boats and landing craft; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
-| **Scripted battle commanders** | Five, all with squads that have a measured job ([battle-commanders-plan.md](battle-commanders-plan.md)). A battle ends 90 s after the last machine that could drive is lost. |
+| **Scripted battle commanders** | Five, all with squads that have a measured job ([battle-commanders-plan.md](battle-commanders-plan.md)); by the sea a squad meets those who land. None brings an assault gun: three trials failed. A battle ends 90 s after the last machine that could drive is lost. |
 | **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars, field guns, crews, infantry and field works. The camera follows the action; score, strength over time, news, a card before and after the battle. |
 | **Drawn, not in the game** | Two trucks, prime mover, utility car, two tankettes, an infantry tank, infantry gun, mortar and machine gun teams, a dive bomber, a tank hunter, a torpedo floatplane, an assault glider, a transport plane and an observation airship; of a second faction, a heavy, a medium and a light tank, a tankette, a truck, a light car, an armoured car, three half-tracks, an assault gun, a tank destroyer, a heavy truck, nine planes, a flying boat among them, and infantry and crews in a dress of their own ([battle-factions.md](battle-factions.md)). |
 | **AI battle commanders** | Local models and Claude build and order tanks, guns, cars and squads. Rifle squads go for guns, and squads use trenches and bunkers. |
@@ -43,7 +42,8 @@ Nothing is being built, and no branch waits to be merged. The war game is comple
 - Of the scripted commanders `hunter` wins 44% against the other four, `ambusher` 47%, `combined` 52%, `raider` 53%, `steady` 54%, each +- 9 (2026-12-26, 300 battles).
 - The anti-aircraft gun is strong: eight planes of ten that meet one are lost or go home for good. The bomber is worth a little more than its 150 points.
 - Machines and squads in the open do not take cover from planes.
-- By the sea `combined` wins 65%, as on land, and `steady` 28% +- 13 with boats on both sides. Battles of `marine` take about half as much engine time again for each minute as others by the sea. Planes seldom sink a boat, and torpedo boats seldom hit with their torpedoes.
+- The scout plane of `hunter` is worth its look more than its points, and is lost or sent home early by whoever has a fighter or an anti-aircraft gun.
+- By the sea `combined` wins 65%, as on land, and `steady` 28% +- 13 with boats on both sides. `marine` is by far the weakest commander (16% +- 6): his men get ashore after about a minute, but only one squad in eleven reaches the hill. Battles of `marine` take about half as much engine time again for each minute as others by the sea. Planes seldom sink a boat, and torpedo boats seldom hit with their torpedoes.
 - Boats are lost in seven to nine battles of ten: from the first shell that goes through to the engine being out it takes a second. A medium tank is lost in six of ten.
 - A boat that is met by a torpedo from dead ahead or astern runs along its course and is hit. A torpedo boat whose engine is out does not fire.
 - Rifles of `hunter` and `combined` still run at men in a trench or bunker.

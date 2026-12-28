@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from frontlines.battle import crew, foot, parts, runner, sea, sim, water
+from frontlines.battle import admirals, crew, foot, parts, runner, sea, sim, water
 from frontlines.battle.admirals import BOATS, commander
 from frontlines.battle.coast import generate_coast
 from frontlines.battle.commanders import DESIGNS, STYLES
@@ -239,6 +239,60 @@ def test_marine_flees_to_a_beach_ahead_of_a_craft_that_goes():
     view.known["b9"] = {"hull": "torpedo_boat", "pos": [m.pos[0] + 200.0, m.pos[1], 0.0], "status": FIGHTING, "t": 40.0, "seen": True}
     order = next(o for o in commander("marine").command(view)["orders"] if o["units"] == ["a2"])
     assert m.vel[0] > 6 and order["action"] == "land" and 30 < order["to"][0] - m.pos[0] < 60
+
+
+def test_marine_sails_at_once_and_its_tanks_wait_for_the_men():
+    arena = generate_coast(4)
+    made = {side: parts.check_force(CATALOG, arena, side, commander(name).build(CATALOG, arena, side)) for side, name in (("a", "marine"), ("b", "raider"))}
+    view = sim.view_of(sim.new_world(CATALOG, arena, made, 4), "a")
+    orders = {uid: o for o in commander("marine").command(view)["orders"] for uid in o["units"]}
+    lands = [o for o in orders.values() if o["action"] == "land"]
+    assert len(lands) == 2 and all(abs(o["to"][0] - arena.hill["x"]) < 100 for o in lands)
+    assert [orders[m.id]["action"] for m in view.machines if view.specs[m.spec[2:]].hull_id == "medium"] == ["cover", "cover"]
+    assert not {q.id for q in view.squads} & set(orders)                    # who is aboard has nothing to do yet
+
+
+def meeting(name, known, t=60.0, seed=4, side="b"):
+    """What each squad of ``name`` is told when it knows of these, and its view."""
+    arena, foe = generate_coast(seed), "a" if side == "b" else "b"
+    made = {side: parts.check_force(CATALOG, arena, side, commander(name).build(CATALOG, arena, side)),
+            foe: parts.check_force(CATALOG, arena, foe, commander("marine").build(CATALOG, arena, foe))}
+    view = replace(sim.view_of(sim.new_world(CATALOG, arena, made, seed), side), t=t)
+    out = -1.0 if arena.sea["side"] == "south" else 1.0
+    shore = next(y for k in range(100) if water.depth(arena, arena.hill["x"], y := arena.hill["y"] + 5.0 * k * out) > 0)
+    for uid, (hull, off, speed) in known.items():                           # ``off``: metres inland from the water's edge at the hill
+        view.known[uid] = {"hull": hull, "pos": [arena.hill["x"], shore - off * out, 6.0], "vel": [speed, 0.0, 0.0], "status": FIGHTING, "t": t, "seen": True}
+    orders = {uid: o for o in commander(name).command(view)["orders"] for uid in o["units"]}
+    return view, orders, shore, out
+
+
+@pytest.mark.parametrize("name", STYLES)
+@pytest.mark.parametrize("seed", (4, 5))
+def test_one_squad_meets_those_who_come_by_sea(name, seed):
+    def to_the_beach(view, orders, shore):
+        return [s.id for s in view.squads if s.id in orders and orders[s.id]["action"] == "cover" and "to" in orders[s.id]
+                and 60 < abs(orders[s.id]["to"][1] - shore) < 130]
+    view, orders, shore, _ = meeting(name, {}, seed=seed)
+    assert not to_the_beach(view, orders, shore)
+    view, orders, shore, _ = meeting(name, {"a4": ("landing_craft", -40, 5.0)}, seed=seed)
+    sent = to_the_beach(view, orders, shore)
+    armed = {s.id for s in view.squads if view.squad_specs[s.spec[2:]].weapon != "rockets"}
+    assert len(sent) == (name != "raider") and set(sent) <= armed
+    view, orders, _, _ = meeting(name, {"a4": ("landing_craft", -40, 0.0), "a6": ("squad", 60, 0.0)}, seed=seed)
+    assert [s for s in armed if orders.get(s, {}).get("target") == "a6"] or name == "raider"
+    view, orders, shore, _ = meeting(name, {"a4": ("landing_craft", -40, -8.0)}, t=200.0, seed=seed)       # nobody comes so late
+    assert not to_the_beach(view, orders, shore)
+
+
+def test_who_must_stop_the_clock_does_not_go_to_the_beach():
+    view, _, _, _ = meeting("steady", {"a4": ("landing_craft", -40, 5.0)})
+    assert admirals._meets(view)[0] is not None
+    view.hill["side"] = "a"
+    assert admirals._meets(view) == (None, [])                              # its only squad without rockets
+    view, _, _, _ = meeting("hunter", {"a4": ("landing_craft", -40, 5.0)})
+    view.hill["side"], hill = "a", view.arena.hill
+    nearest = min(view.squads, key=lambda s: (length2(s.at()[0] - hill["x"], s.at()[1] - hill["y"]), s.id))
+    assert admirals._meets(view)[0] not in (None, nearest)
 
 
 def test_a_craft_just_off_the_beach_does_not_turn_back_for_a_few_metres():

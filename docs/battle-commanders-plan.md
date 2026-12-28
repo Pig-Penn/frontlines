@@ -381,3 +381,109 @@ Most of the new behaviour had no test. Now it has: each of 17 pieces, taken out 
 The rule had no exception for a commander that is too strong today, so this stays a failure. One may still want the change: the five now lie between 37 and 57%, where they lay between 33 and 66%. It was not tuned further. The coordinator, to whom the owner has left such choices, merged it for that reason on 2026-12-25.
 
 What was hoped for did not come. `hunter` stays the weakest and has nothing new, and the gain of `steady` in round 1 (+11 ± 11) did not show again. No single gain of the three is larger than its margin: works change what the battles look like, not clearly who wins.
+
+## 9. The gaps: the beach, the scout plane, the assault gun (2026-12-28)
+
+Nobody guards the beach against `marine`, nobody brings a scout plane, and nobody brings an assault gun.
+
+### Fixed before anything was measured
+
+- **Seeds:** tuning on 71001 to 71012, every version on the same ones, the changed commander against the other four from both sides: 96 battles a version, and `marine` against all five: 120. The final test on 73001 to 73015, once, with whatever is kept.
+- **At most two rounds of tuning.** Everything with field works, as battles are played.
+- **Known before:** in six landings looked at, the defenders saw the craft some 40 s before the men were ashore. That is too late to line the beach, but the men then walk 300 m to the hill.
+- **`marine` is already the weakest** (16 ± 7%). So a guard is not there to make him lose more: it is kept if a landing becomes a fight, and he may lose at most 10 points by it.
+
+| Version | What changes | Kept if |
+|---|---|---|
+| Beach 1 | On a coast, once a landing craft is seen, the nearest squad without rockets goes to meet it between the beach and the hill, and fights whoever comes ashore | fewer of the squads that landed still fight at the end, or reach the hill, by more than the margin; no guard wins less than today by more than the margin; `marine` loses no more than 10 points |
+| Beach 2 | The same with the nearest tank, for as long as somebody can be aboard | the same |
+| Scout 1 | With planes, `steady` leaves its AT rifles at home for a scout plane | it wins no less than today by more than the margin, and knows of more enemies 90 s into the battle, by more than the margin |
+| Scout 2 | With planes, `hunter` leaves a rifle squad at home for one: its bomber strikes only at what somebody sees | the same |
+| Scout 3 | As 1, but the rockets stay at home | the same |
+| Assault gun | `steady`, who fights from behind a crest, brings one with a front of 120 mm for one of its two medium tanks, and a second rocket squad for its AT rifles, as a force has only four designs; it is the first to be sent at squads | it wins no less than today by more than the margin, and puts out as much for a point as the tank it replaces, less the margin. This is its third trial (section 7); if it fails, no scripted commander gets one, and the matter is closed |
+
+If two versions of one kind pass, the one that wins more is kept. In the final test, all pairs of the five with planes, nobody may win more than 65%, unless the margin reaches below that.
+
+### Round 1, the beach: a guard changes nothing, because a landing changes nothing
+
+120 battles each on 71001 to 71012.
+
+| | `marine` wins | Against today | Squads landed, of 240 | Of these alive at the end | Reached the hill |
+|---|---|---|---|---|---|
+| Today | 23 ± 8% | | 223 | 50% | 7% |
+| Beach 1, a squad | 23 ± 8% | 0 ± 7 | 214 | 50% | 4% |
+| Beach 2, a tank | 28 ± 8% | +5 ± 7 | 218 | 45% | 6% |
+
+Nearly everybody gets ashore, after some two minutes, and then has 300 m to go; a hill held for 60 s ends the battle after about 200. So the gap is not that nobody guards the beach: the men who land come too late for anything.
+
+Round 2, the last, written down before it was played: first `marine` lands sooner, on the same battlefields, without guards.
+
+| Version | What changes |
+|---|---|
+| Marine 1 | The craft sail at once, not after 30 s and more behind the gunboat |
+| Marine 2 | And they land level with the hill, not 140 m behind it: some 15 s less to sail |
+| Marine 3 | And the tanks wait under cover for 90 s, as those of `hunter` do for their men |
+
+The one that wins most is kept if more of its squads reach the hill than today, by more than the margin, and it wins no less than today by more than the margin. Beach 1 and 2 are then played against it, by the rule above.
+
+### Round 2, the beach: the landing sooner, then the guards
+
+| `marine` | Wins | Against today | Of its landed squads reached the hill |
+|---|---|---|---|
+| Today | 23 ± 8% | | 15 of 223 |
+| Marine 1, at once | 26 ± 8% | +3 ± 9 | 26 of 239 |
+| Marine 2, and level with the hill | 31 ± 8% | +8 ± 9 | 40 of 239 |
+| **Marine 3, and the tanks wait** | **32 ± 8%** | +8 ± 10 | **46 of 238**, +0.26 ± 0.14 a battle |
+
+| Against marine 3 | `marine` wins | Difference | Reached the hill | Difference a battle |
+|---|---|---|---|---|
+| **Beach 1, a squad** | 26 ± 8% | -5 ± 9 | 24 of 237 | -0.18 ± 0.12 |
+| Beach 2, a tank | 27 ± 8% | -5 ± 10 | 25 of 239 | -0.18 ± 0.12 |
+
+Marine 3 is kept, and Beach 1, by which the guards win a hair more; the tanks stay at the hill. No guard wins less than without; `steady` gains most, +27 ± 21. `raider` has only rockets and sends nobody.
+
+### Round 1, the scout plane and the assault gun (96 battles each)
+
+| Version | Wins | Against today | Enemies known after 90 s | Put out for a point |
+|---|---|---|---|---|
+| **Scout 1**, `steady` without AT rifles | 51 ± 10% | -8 ± 12 | **+1.6 ± 0.4**, on 4.4 | |
+| Scout 2, `hunter` with one rifle squad less | 45 ± 10% | 0 ± 13 | +0.2 ± 0.1, on 6.0 | the bomber 0.75 ± 0.22, today 0.70 ± 0.24 |
+| Scout 3, `steady` without rockets | 26 ± 9% | **-34 ± 12** | +1.6 ± 0.4 | |
+| Assault gun, `steady` | 52 ± 10% | -5 ± 12 | -0.4 ± 0.2 | **0.23 ± 0.10**; the tank it replaces 0.42 ± 0.10 |
+
+- **`steady` goes into the final test with the scout plane.** Scout 1 and 2 pass, and 1 wins more; it also is the one whose side learns something from it. That it wins no less than today is shown to 12 points only. `hunter` sees nearly as much without one, as its bomber looks about as well.
+- **No assault gun, and the matter is closed.** It puts out about half of what the tank did and is lost in 78% of battles.
+
+### The review, before the final test
+
+A fresh reader played 630 battles: no crash and no refused order, but faults in when the guard goes. All of these were mended before the final test:
+
+- The guard was sometimes the very squad that should have stopped the enemy's clock on the hill (17 of 82 battles where that could happen). Now that one stays.
+- It was let go while men were ashore out of sight, and sent again: 48 of 320 battles. Now it stays until 150 s, and while men were seen there in the last 120 s.
+- It waited some 105 m too far along the beach. Now it reckons with 13 s of sailing, not 25.
+- The plan that `marine` told was that of `hunter`, bombers did not know where the guard was, and the contract was wrong in places.
+
+Left: the scout plane is shot down or sent home for good within 90 s by whoever has a fighter or an anti-aircraft gun, in 72 of 72 battles.
+
+### The final test (73001 to 73015, played once)
+
+**The beach: passed.** 150 battles each.
+
+| | `marine` wins | Landed squads that reached the hill |
+|---|---|---|
+| Today | 22 ± 7% | 32 of 295 |
+| `marine` as in version 3, no guards | 26 ± 7% | 45 of 299 |
+| **And the guards** | **16 ± 6%** | **26 of 299** |
+
+- With guards against without, battle by battle: `marine` -10 ± 7 points, just at the limit; squads that reach the hill -0.13 ± 0.09 a battle; no guard wins less, `hunter` +38 ± 24.
+- What version 3 gains by itself is not confirmed: +4 ± 9 points, +0.09 ± 0.12 squads on the hill. It stays, as it loses nothing and more of the men get to do something.
+- `marine` stays by far the weakest commander, as before.
+
+**The scout plane with `steady`: failed.** With planes, all pairs, 120 battles for each commander: `steady` falls from 62 to 48%, **-14 ± 11**. The -8 ± 12 of the tuning was real. It stays as it was, with its AT rifles.
+
+Written down before it was played: Scout 2, `hunter` with one rifle squad less, passed the tuning as well. It gets a final test of its own, on 74001 to 74015, 120 battles before and after, by the same rule. If it fails, nobody brings a scout plane.
+
+**The scout plane with `hunter`: passed.** 48 ± 9% with it, 50 ± 9% without, -3 ± 11; its side knows of +0.2 ± 0.1 more enemies after 90 s. `hunter` brings one with planes. It is there for the look of it more than for what it finds: a small gain in what is known, and none in battles won.
+The five were not played against each other again with it.
+
+Seeds 71001 to 71012, 73001 to 73015 and 74001 to 74015 are used up; the review played 72001 to 72040.

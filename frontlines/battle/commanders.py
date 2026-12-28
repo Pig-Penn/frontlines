@@ -14,8 +14,10 @@ of its own (docs/battle-contracts.md section 8).
   in ambush on both sides of the hill, while the tanks wait out of sight behind it until
   the guns are busy or the enemy is on the hill.
 
-In a battle with planes (section 14.1) ``hunter`` brings a ground attack plane for its light tank and ``raider`` a fighter for its
-car; ``ambusher`` and ``combined`` bring an anti-aircraft gun for one squad with rockets; ``steady`` stays as it is, and has none.
+In a battle with planes (section 14.1) ``hunter`` brings a ground attack plane for its light tank and a scout plane for one
+rifle squad, ``raider`` a fighter for its car; ``ambusher`` and ``combined`` bring an anti-aircraft gun for one squad with rockets; ``steady`` stays
+as it is, and has none.
+None brings an assault gun: three trials found it worth a third to a half of a tank (docs/battle-commanders-plan.md, sections 7 and 9).
 
 ``ambusher``, ``steady`` and ``raider`` know where the field works lie (section 13), as the map shows them, and who holds one only
 from what their side has seen: they put squads into works; rifles leave a trench with the enemy in it to the tanks while there are any, and
@@ -89,11 +91,11 @@ SQUADS = {                  # what each brings, in this order; ``combined`` plac
 
 
 _FLAK = {"turret": "flak_mount", "gun": "37aa", "armour": {"turret": {"front": 10}}}
-AIR = {                     # with planes: the design that is left out, and what comes for one of it
-    "hunter": ("Hound", {"name": "Hammer", "hull": "attack_plane", "stores": "bombs"}),
-    "raider": ("Raider", {"name": "Falcon", "hull": "fighter"}),
-    "ambusher": (ROCKETS, {"name": "Flak", "hull": "flak_gun", **_FLAK}),
-    "combined": (ROCKETS, {"name": "Flak truck", "hull": "flak_truck", "engine": "e100", "tracks": "tyres", **_FLAK}),
+AIR = {                     # with planes: each design that is left out, and what comes for one of it
+    "hunter": (("Hound", {"name": "Hammer", "hull": "attack_plane", "stores": "bombs"}), (RIFLES, {"name": "Eye", "hull": "scout_plane"})),
+    "raider": (("Raider", {"name": "Falcon", "hull": "fighter"}),),
+    "ambusher": ((ROCKETS, {"name": "Flak", "hull": "flak_gun", **_FLAK}),),
+    "combined": ((ROCKETS, {"name": "Flak truck", "hull": "flak_truck", "engine": "e100", "tracks": "tyres", **_FLAK}),),
 }
 
 DIGGERS = ("ambusher", "steady", "raider")     # those that know of field works
@@ -166,11 +168,12 @@ class ScriptedCommander:
 
 
 def _with_air(name: str, designs: list[dict], force: list[tuple], at: list[float]) -> tuple[list, list]:
-    """The force with its plane, or with its anti-aircraft gun, behind the middle, instead of what that costs."""
-    gone, new = AIR[name]
-    last = max((i for i, entry in enumerate(force) if entry[0] == gone), default=None)
-    force = [entry for i, entry in enumerate(force) if i != last]
-    return [d for d in designs if any(entry[0] == d["name"] for entry in force)] + [new], force + [(new["name"], at)]
+    """The force with its planes, or with its anti-aircraft gun, behind the middle, instead of what those cost."""
+    for gone, new in AIR[name]:
+        last = max((i for i, entry in enumerate(force) if entry[0] == gone), default=None)
+        force = [entry for i, entry in enumerate(force) if i != last] + [(new["name"], at)]
+        designs = [d for d in designs if any(entry[0] == d["name"] for entry in force)] + [new]
+    return designs, force
 
 
 def _men_of_combined(catalog: dict, arena: Arena, side: str, x: float, y: float) -> list[tuple]:

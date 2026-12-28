@@ -5,10 +5,11 @@ boat for one of its machines.
   fires at whoever comes near the hill or the shore; that of ``combined`` has an anti-aircraft gun astern.
 - ``hunter`` leaves its light tank and ``raider`` its car for a torpedo boat, that waits behind the islet
   for the enemy's boats, falls on them, and then helps with its gun.
-- ``marine`` is only here: two medium tanks and a gunboat, and once that has cleared the way two landing craft that bring
-  rockets and rifles ashore behind the hill.
+- ``marine`` is only here: two medium tanks and a gunboat, and two landing craft that bring rockets and rifles ashore beside
+  the hill, while the tanks wait.
 
 What is on land does as on any other field: those commanders are not told of boats, and their gunners fire at them all the same.
+But when a landing craft is seen, one squad goes to meet the men it brings (``_meets``).
 """
 
 from __future__ import annotations
@@ -25,7 +26,9 @@ _GUNBOAT = {"name": "Gunboat", "hull": "armoured_gunboat", "turret": "medium", "
 _FLAKBOAT = {**_GUNBOAT, "gun": "75l", "aft": {"turret": "flak_mount", "gun": "37aa"}}
 _TORPEDO = {"name": "Torpedo boat", "hull": "torpedo_boat"}
 _CRAFT = {"name": "Landing craft", "hull": "landing_craft"}
-WAITS_S = 30.0              # how long landing craft leave the water to the gunboat, and twice that if it has company
+LANDS_S, ASHORE_S = 150.0, 120.0    # until when those who guard the beach expect a craft, and how long they look for men seen there
+LEAD_S = 13.0               # how far ahead of a craft under way they wait
+INLAND, MEETS = 90.0, 260.0     # metres from the water at which they wait, and how far around it those who land are their business
 LIES_S, NEAR = 150.0, 330.0       # until when a torpedo boat waits, and for a boat how near
 BOATS = {                   # the design of which one stays at home, and the boat that comes for it
     "hunter": ("Hound", _TORPEDO), "raider": ("Raider", _TORPEDO), "ambusher": ("Striker", _GUNBOAT),
@@ -58,15 +61,45 @@ class CoastCommander(ScriptedCommander):
 
     def command(self, view: View) -> dict:
         boats = [m for m in view.machines if floats(view, view.specs[m.spec[2:]].hull_id)]
-        ashore = replace(view, machines=[m for m in view.machines if m not in boats],
+        guard, meets = _meets(view)
+        ashore = replace(view, machines=[m for m in view.machines if m not in boats], squads=[s for s in view.squads if s is not guard],
                          known={uid: e for uid, e in view.known.items() if not floats(view, e["hull"])})
-        out = super().command(ashore)
-        out["orders"] = out["orders"] + [_boat(view, m) for m in boats if m.status == FIGHTING] + _bombers(view)
+        out = super().command(ashore, [] if guard is None else [guard.at()])
+        out["orders"] = out["orders"] + meets + [_boat(view, m) for m in boats if m.status == FIGHTING] + _bombers(view)
         return out
 
 
+def _meets(view: View) -> tuple:
+    """The squad that goes to meet those who come by sea, and its order; or (None, []). It goes when a landing craft was seen, and stays
+    until none is likely to come any more and no enemy squad was lately seen between hill and sea: a craft does not show whether it is empty.
+    Squads with rockets have better things to do, and so has the one that is to stop the enemy's clock."""
+    arena, hill = view.arena, view.arena.hill
+    craft = [e for e in view.known.values() if e["hull"] == "landing_craft"]
+    squads = [s for s in view.squads if s.status == FIGHTING and view.squad_specs[s.spec[2:]].weapon != "rockets"]
+    if view.hill["side"] not in (None, view.side) and squads:
+        stops = min(squads, key=lambda s: (length2(s.at()[0] - hill["x"], s.at()[1] - hill["y"]), s.id))
+        squads = [s for s in squads if s is not stops]
+    if not craft or not squads:
+        return None, []
+    out = -1.0 if arena.sea["side"] == "south" else 1.0
+    ends = [e["pos"][0] + LEAD_S * e["vel"][0] for e in craft if e["status"] == FIGHTING]      # where they will be ashore, if near the hill
+    x, y = min((x for x in ends if abs(x - hill["x"]) < 200), key=lambda x: (abs(x - hill["x"]), x), default=hill["x"]), hill["y"]
+    while water.depth(arena, x, y) < 0:
+        y += 8.0 * out
+    spot = [round(x, 1), round(y - INLAND * out, 1)]
+    men = {uid: e["pos"] for uid, e in view.known.items() if e["hull"] == "squad" and e["status"] == FIGHTING and view.t - e["t"] < ASHORE_S
+           and (e["pos"][1] - hill["y"]) * out > hill["r"] and length2(e["pos"][0] - spot[0], e["pos"][1] - spot[1]) < MEETS}
+    if view.t >= LANDS_S and not men:
+        return None, []
+    one = min(squads, key=lambda s: (length2(s.at()[0] - spot[0], s.at()[1] - spot[1]), s.id))
+    if men:
+        prey = min(men, key=lambda uid: (length2(men[uid][0] - one.at()[0], men[uid][1] - one.at()[1]), uid))
+        return one, [{"units": [one.id], "action": "attack", "target": prey}]
+    return one, [{"units": [one.id], "action": "cover", "to": spot, "face": [spot[0], round(spot[1] + 100 * out, 1)]}]
+
+
 class Marine(ScriptedCommander):
-    """Its tanks do as those of ``hunter``; its men come by sea, and go for the hill from behind."""
+    """Its tanks do as those of ``hunter``, who wait a while for the men; those come by sea, and go for the hill from the beach."""
 
     def __init__(self):
         super().__init__("hunter")
@@ -82,16 +115,22 @@ class Marine(ScriptedCommander):
         men = [rockets, rifles] if "squads" in catalog else []
         return {"designs": [d for d in build["designs"] if d["name"] == "Hunter"] + men + [_GUNBOAT, _CRAFT],
                 "force": force + [{"design": "Landing craft", "at": "start"} for _ in men] + [{"design": d["name"], "at": "aboard"} for d in men],
-                "plan": "The gunboat clears the way, the men land behind the enemy, and the tanks hunt round the low side of the hill."}
+                "plan": "The men land beside the hill at once, the gunboat covers them, and the tanks come when they are ashore."}
 
     def command(self, view: View) -> dict:
         craft = [m for m in view.machines if floats(view, view.specs[m.spec[2:]].hull_id)]
         aboard = {boat.cargo.id for boat in view.boats if boat.cargo is not None}
         landed = [q for q in view.squads if q.id not in aboard and q.status == FIGHTING]
         self.name = "hunter"
-        out = super().command(replace(view, machines=[m for m in view.machines if m not in craft], squads=[],
+        out = super().command(replace(view, machines=[m for m in view.machines if m not in craft],
                                       known={uid: e for uid, e in view.known.items() if not floats(view, e["hull"])}))
         self.name = "marine"
+        men = {q.id for q in view.squads}                       # they are only shown to it so that its tanks wait
+        out["orders"] = [order for order in out["orders"] if not men & set(order["units"])]
+        if all(m.status != FIGHTING or m in craft for m in view.machines):
+            out["plan"] = "The men go on alone."
+        elif out["plan"].startswith("The rifles"):
+            out["plan"] = "The men land; the tanks wait for them."
         hill, orders = [view.arena.hill["x"], view.arena.hill["y"]], []
         foes = [e["pos"] for e in view.known.values() if floats(view, e["hull"]) and e["status"] == FIGHTING and view.t - e["t"] < 40]
         carries = {boat.id for boat in view.boats if boat.cargo is not None and boat.cargo.status == FIGHTING}
@@ -106,7 +145,7 @@ class Marine(ScriptedCommander):
             if near < 300 and view.t > 0:                   # ashore, before that one comes, and without turning about
                 ahead = min(max(m.pos[0] + 5.0 * m.vel[0], 0.0), view.arena.size)
                 orders.append({"units": [m.id], "action": "land", "to": [ahead, hill[1]]})
-            elif view.t >= WAITS_S and not foes or view.t >= 2 * WAITS_S:
+            else:
                 orders.append({"units": [m.id], "action": "land", "to": _landing(view, sorted(carries).index(m.id))})
         for squad in landed:
             orders.append(_from_behind(view, squad, hill))
@@ -114,11 +153,11 @@ class Marine(ScriptedCommander):
 
 
 def _landing(view: View, k: int) -> list[float]:
-    """As far behind the hill as there is nobody known of who could be waiting; boat ``k`` beside the others."""
+    """Level with the hill, or a little before it if somebody is known of who could be waiting; boat ``k`` beside the others."""
     hill, ahead = view.arena.hill, 1 if view.side == "a" else -1
     size, sea = view.arena.size, view.arena.sea["side"]
     foes = [e["pos"] for e in view.known.values() if e["status"] == FIGHTING and view.t - e["t"] < 60 and not floats(view, e["hull"])]
-    for far in (140, 80, 20, -60):
+    for far in (20, -60):
         x = hill["x"] + ahead * far
         y = 180.0 if sea == "south" else size - 180.0
         if all(length2(x - at[0], y - at[1]) > 200 for at in foes):
