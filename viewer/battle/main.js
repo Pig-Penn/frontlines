@@ -1,10 +1,14 @@
 // The battle page: one clock drives everything on it. Each picture is the field,
-// the machines, the effects and the paper, all asked for the same moment.
+// the machines, the effects and what stands around them, all asked for the same moment.
 
 import * as THREE from '../vendor/three.module.min.js';
-import { h, s, clear, clamp, safeColor } from '../util.js';
+import { h, clear, clamp, safeColor } from '../util.js';
+import { Score } from '../score.js';
+import { Timeline } from '../timeline.js';
 import { BattleStore } from './data.js';
 import { Ground, clock, lastAt } from './replay.js';
+import { Director } from './director.js';
+import { Feed } from './feed.js';
 import { Field } from './field.js';
 import { Machine3D } from './machines.js';
 import { SKY_GUNS, SkyGun3D } from './skyguns.js';
@@ -15,29 +19,16 @@ import { Works3D } from './works.js';
 import { Effects } from './effects.js';
 import { Camera } from './camera.js';
 import { Ribbon } from './shapes.js';
-import { SidePanel, UnitPanel, hitWord, put, renderOutcome, squadKind, story, watchFrom } from './panels.js';
+import { renderIntro, renderOutcome } from './report.js';
+import { Tags } from './tags.js';
+import { SidePanel, UnitPanel, leaderText, put, story, watchFrom } from './panels.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const POLL_MS = 2000, PAPER_MS = 100, HILL_S = 60, CLOSE = 26, CLOSE_PLANE = 48;
-const MARK_FROM = 55, MARK_FULL = 110;      // metres from the camera: a squad's symbol fades in between them
-const GLYPHS = {      // what is on a squad's symbol: rifles a cross, rockets a pointed shell, an anti-tank rifle a long bar with its bipod
-  rifles: ['M2 2L22 14', 'M22 2L2 14'],
-  rockets: ['M5 14L12 3L19 14', 'M12 3L12 14'],
-  at_rifle: ['M3 8L21 8', 'M16 8L13 14', 'M16 8L19 14'],
-};
-
-/** The symbol of a squad, the same size on the screen however far off: its side's colour, its kind, and a bar of the men up. */
-function squadMark(kind) {
-  const bar = s('rect', { class: 'up', x: 1, y: 18, height: 3, width: 22 });
-  const svg = s('svg', { class: 'mk', viewBox: '-1 -1 26 24', width: 26, height: 24 },
-    s('rect', { class: 'flag', x: 0, y: 0, width: 24, height: 16 }), GLYPHS[kind].map((d) => s('path', { class: 'glyph', d })),
-    s('rect', { class: 'of', x: 1, y: 18, height: 3, width: 22 }), bar, s('path', { class: 'struck', d: 'M-1 17L25 -1' }));
-  return { svg, bar, key: '', fade: -1 };
-}
-
-/** Over a plane's name: one from above. */
-function planeMark() { return s('svg', { class: 'mk pl', viewBox: '0 0 24 18', width: 22, height: 16 }, s('path', { d: 'M12 0L13.6 6L24 10V12L13.6 10.5L13 15L16 17V18H8V17L11 15L10.4 10.5L0 12V10L10.4 6Z' })); }
+const LEAST_MS = 4500, EARLY_MS = 2200, LOOK_MS = 400;      // how long the camera stays with one thing at least, how long if something far better turns up, and how often it looks
+const NARROW = '(max-width: 760px)';       // as in battle.css: a panel then covers the field
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function showError(text) { $('error').hidden = !text; $('error').textContent = text || ''; }
 
@@ -48,6 +39,9 @@ class Battle {
     this.replay.places = store.arena.places;
     this.replay.works = store.arena.works || [];
     this.t = 0; this.playing = false; this.selected = null; this.names = true;
+    this.seen = 0;                       // how far one has watched: what is ahead stays a secret
+    this.hot = null;                     // the unit the pointer is on in a panel
+    this.rate = 1; this.directing = false; this.shot = null; this.director = new Director(this.replay);
     this.view = ['a', 'b'].includes(params.get('view')) ? params.get('view') : 'both';     // whose eyes (contracts 9.3)
     this.colors = { a: safeColor(this.replay.sides.a.nation.color, '#b5483a'), b: safeColor(this.replay.sides.b.nation.color, '#3a6ea5') };
     this.ground = new Ground(store.arena);
@@ -91,7 +85,7 @@ class Battle {
     this.ring = new Ribbon(49, '#e8c987', 0.95); this.line = new Ribbon(60, '#e8c987', 0.55);
     this.ring.mesh.visible = this.line.mesh.visible = false;
     this.scene.add(this.ring.mesh, this.line.mesh);
-    this._paper(); this._controls();
+    this._paper(); this._controls(); this._panels(matchMedia(NARROW).matches);
     new ResizeObserver(() => this._resize()).observe(box);
     this._resize();
     this.lastPaper = 0; this.slow = 0;
@@ -108,25 +102,18 @@ class Battle {
   // ---- the page -------------------------------------------------------------------
 
   _paper() {
-    const { replay } = this, arena = this.store.arena;
+    const { replay, colors } = this, arena = this.store.arena;
     document.title = `${arena.name} - Frontlines battle`;
-    $('runtitle').textContent = `${arena.name} · ${this.store.runId}`;
-    this.sides = ['a', 'b'].map((side) => new SidePanel($(`side-${side}`), replay, side, this.colors[side], (id) => this.visit(id)));
-    this.unitPanel = new UnitPanel($('unit'), replay, this.colors, {
-      close: () => this.select(null), follow: () => this.toggleFollow(), jump: (t) => { this.seek(t); if (this.selected) this.visit(this.selected); } });
-    const labels = clear($('labels'));
-    this.tags = new Map();
-    for (const u of [...replay.units.values(), ...replay.squads.values(), ...replay.planes.values()]) {
-      const mark = u.squad ? squadMark(squadKind(u)) : null;
-      const word = h('i'), tag = h('button', { type: 'button', class: 'tag', tabindex: '-1', style: { '--nc': this.colors[u.side] }, onclick: () => (u.squad || u.plane ? this.visit(u.id) : this.select(u.id)) }, word, mark && mark.svg, u.plane && planeMark(), h('b', null, u.id));
-      labels.appendChild(tag); this.tags.set(u.id, { tag, word, mark });
-    }
-    this.places = arena.places.map((p) => {
-      const el = h('span', { class: `place ${p.kind === 'hill' ? 'hill' : ''}` }, p.name);
-      const up = p.kind === 'wood' ? 14 : p.kind === 'house' ? 11 : 5;
-      labels.prepend(el);
-      return { el, at: new THREE.Vector3(p.x, p.y, this.top.height(p.x, p.y) + up) };
-    });
+    $('runtitle').textContent = `${arena.name}, ${this.store.runId}`;
+    const visit = (id) => { this.direct(false); this.visit(id); };
+    this.sides = ['a', 'b'].map((side) => new SidePanel($(`side-${side}`), replay, side, colors[side], visit, (id) => { this.hot = id; }));
+    this.score = new Score($('score'), ['a', 'b'].map((side) => ({ name: replay.sides[side].name, by: leaderText(replay.sides[side].nation.leader).replace(/^local model /, ''), color: colors[side], title: 'Show or hide its panel', onclick: () => this.togglePanel(side) })));
+    this.full = { a: replay.strength('a', 0).cost || 1, b: replay.strength('b', 0).cost || 1 };
+    this.unitPanel = new UnitPanel($('unit'), replay, colors, {
+      close: () => this.select(null), follow: () => this.toggleFollow(), jump: (t) => { this.seek(t); if (this.selected) visit(this.selected); } });
+    this.feed = new Feed($('story'), $('log'), replay, colors, (n) => { this.direct(false); this.seek(watchFrom(replay, n, this.view)); if (n.unit) this.visit(n.unit); });
+    this.tags = new Tags($('labels'), this, (id) => (replay.units.has(id) ? this.select(id) : visit(id)));
+    this.strip = new Timeline($('track'), $('slider'), (t) => this._moment(t));
   }
 
   _controls() {
@@ -135,22 +122,27 @@ class Battle {
     $('b-prev').onclick = blur(() => this.stepRound(-1));
     $('b-next').onclick = blur(() => this.stepRound(1));
     $('b-map').onclick = blur(() => this.wholeField());
+    $('b-direct').onclick = blur(() => this.direct(!this.directing));
+    $('b-log').onclick = blur(() => this.toggleLog());
+    $('b-help').onclick = blur(() => this.toggleHelp()); $('b-help-x').onclick = () => this.toggleHelp();
     $('speed').onchange = (e) => e.target.blur();
     const names = { both: 'Both sides', a: this.replay.sides.a.name, b: this.replay.sides.b.name }, words = { both: 'Both sides together', a: `As ${names.a} knows it`, b: `As ${names.b} knows it` };
     this.radios = ['both', 'a', 'b'].map((v) => h('input', { type: 'radio', name: 'view', value: v, checked: v === this.view, onchange: (e) => { if (e.target.checked) this.setView(v); } }));
-    clear($('views')).append('View (V) ', ...['both', 'a', 'b'].map((v, i) => h('label', { title: words[v], style: v === 'both' ? {} : { '--nc': this.colors[v] } }, this.radios[i], h('span', null, names[v]))));
+    clear($('views')).append(...['both', 'a', 'b'].map((v, i) => h('label', { title: `${words[v]} (V)`, style: v === 'both' ? {} : { '--nc': this.colors[v] } }, this.radios[i], h('span', null, v === 'both' ? null : h('i', { class: 'sw' }), v === 'both' ? names[v] : `${names[v]}’s eyes`))));
     $('names').onchange = blur((e) => { this.names = e.target.checked; });
     $('slider').addEventListener('input', (e) => this.seek(Number(e.target.value)));
     this.camera.onLetGo = () => this.paperNow();
-    this.camera.onClick = (e) => { const id = this._pick(e); if (id && !this.replay.units.has(id)) this.visit(id); else this.select(id); };       // a click on a man follows his squad
+    this.camera.onHand = () => this.direct(false);
+    this.camera.onClick = (e) => { const id = this._pick(e); if (id && !this.replay.units.has(id)) { this.direct(false); this.visit(id); } else this.select(id); };       // a click on a man follows his squad
     window.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || (e.target && /^(SELECT|TEXTAREA)$/.test(e.target.tagName))) return;
       if (e.target && e.target.type === 'radio' && /^Arrow/.test(e.key)) return;          // the view's own keys
       const act = { ' ': () => this.togglePlay(), ArrowLeft: () => this.seek(this.t - 2), ArrowRight: () => this.seek(this.t + 2),
         PageUp: () => this.stepRound(-1), PageDown: () => this.stepRound(1), Home: () => this.seek(0), End: () => this.seek(this.replay.end),
-        f: () => this.toggleFollow(), h: () => this.wholeField(), Escape: () => this.select(null),
+        f: () => this.toggleFollow(), h: () => this.wholeField(), c: () => this.direct(!this.directing), l: () => this.toggleLog(), p: () => this.togglePanels(), '?': () => this.toggleHelp(),
+        Escape: () => { if (!$('help').hidden) this.toggleHelp(); else if (!$('log').hidden) this.toggleLog(); else if (!$('intro').hidden) this._begin(); else this.select(null); },
         n: () => { this.names = !this.names; $('names').checked = this.names; },
-        v: () => this.setView({ both: 'a', a: 'b', b: 'both' }[this.view]) }[e.key];
+        v: () => this.setView({ both: 'a', a: 'b', b: 'both' }[this.view]) }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
       if (!act) return;
       e.preventDefault(); act();
     });
@@ -167,7 +159,75 @@ class Battle {
     return hit ? hit.object.userData.unit : null;
   }
 
-  get speed() { return Number($('speed').value) || 1; }
+  /** What is chosen; on `auto` the pace of the battle, reached little by little. */
+  get speed() { return $('speed').value === 'auto' ? this.rate : Number($('speed').value) || 1; }
+
+  // ---- panels, list and help --------------------------------------------------------
+
+  /** Which side's panel is folded away. In a small window one is open at most. */
+  _panels(a, b = a) { this.shut = { a, b }; for (const side of ['a', 'b']) $(`col-${side}`).classList.toggle('shut', this.shut[side]); }
+  togglePanel(side) { const open = this.shut[side], other = matchMedia(NARROW).matches && open ? true : this.shut[side === 'a' ? 'b' : 'a']; if (other && matchMedia(NARROW).matches) this.select(null); side === 'a' ? this._panels(!open, other) : this._panels(other, !open); }
+  togglePanels() { if (matchMedia(NARROW).matches) { this.togglePanel('a'); return; } this._panels(!(this.shut.a && this.shut.b)); }
+  toggleLog() { $('log').hidden = !$('log').hidden; $('b-log').setAttribute('aria-pressed', String(!$('log').hidden)); this.paperNow(); }
+  toggleHelp() { $('help').hidden = !$('help').hidden; }
+
+  /** Before the first shot: who meets whom. Whatever is done next takes it away. */
+  intro() {
+    renderIntro($('intro'), this.replay, { name: this.store.arena.name, view: this.view, colors: this.colors, look: () => this._begin(), watch: () => { this._begin(); $('speed').value = 'auto'; this.direct(true); this.playing = true; this.paperNow(); } }).focus({ preventScroll: true });
+  }
+  _begin() { $('intro').hidden = true; }
+
+  // ---- the camera by itself -----------------------------------------------------------
+
+  /** Let the camera go where the fighting is, or stop that. */
+  direct(on) {
+    if (on === this.directing) return;
+    this.directing = on; this.shot = null;
+    if (on) { this.camera.follow = null; this._begin(); }
+    $('b-direct').setAttribute('aria-pressed', String(on));
+  }
+
+  /** What to look at now: stay with it for a while, unless something far better happens. */
+  _look(now) {
+    const { shot, t } = this, over = !shot || t < shot.from - 0.5 || (now > shot.least && t > shot.until);
+    if (!over && now < shot.look) return;
+    const next = this.director.pick(t, this.speed);
+    if (shot) shot.look = now + LOOK_MS;
+    if (next && shot && next.at === shot.at && !shot.wide) { shot.until = Math.max(shot.until, Director.until(next)); if (next.by) shot.by = next.by; return; }
+    if (next && (over || (now > shot.early && next.score > shot.score * 2.2))) this.shot = { ...next, from: t, until: Director.until(next), least: now + LEAST_MS, early: now + EARLY_MS, look: now + LOOK_MS, fresh: true };
+    else if (over && !(shot && shot.wide)) this.shot = { wide: true, score: 0, from: t, until: t, least: now + EARLY_MS, early: now, look: now + LOOK_MS, fresh: true };
+  }
+
+  /** Hold the camera on both who fires and who is hit, from behind the one who fires; or on all who fight. */
+  _aim() {
+    const { shot, camera, replay, t, view } = this, size = this.store.arena.size, spot = (id) => (id && replay.drawn(view, id, t) ? replay.pose(id, t).pos.slice() : null);
+    let x, y, distance, pitch = 0.4, yaw = null;
+    if (shot.wide) {
+      const all = [...this.poses.keys()].filter((id) => replay.condition(id, t).status === 'fighting' && !replay.planes.has(id)).map(spot).filter(Boolean);
+      if (!all.length) return;
+      const mean = (k) => all.reduce((sum, p) => sum + p[k], 0) / all.length;
+      x = mean(0); y = mean(1); distance = clamp(Math.max(...all.map((p) => Math.hypot(p[0] - x, p[1] - y))) * 1.7, 160, 700); pitch = 0.62;
+    } else {
+      const at = spot(shot.at); let by = spot(shot.by);
+      if (!at) { shot.until = -1; shot.least = 0; return; }
+      const apart = by ? Math.hypot(by[0] - at[0], by[1] - at[1]) : 0;
+      if (by && apart > 4) yaw = Math.atan2(by[1] - at[1], by[0] - at[0]);
+      if (apart > 170) { yaw += Math.PI; by = null; }          // too far apart for one picture: from behind the one that is hit, towards where it comes from
+      [x, y] = by ? [at[0] * 0.55 + by[0] * 0.45, at[1] * 0.55 + by[1] * 0.45] : at;
+      distance = by ? clamp(apart * 1.05 + 24, 40, 210) : replay.planes.has(shot.at) ? 60 : apart > 170 ? 30 : 40; pitch = apart > 170 ? 0.2 : apart > 90 ? 0.38 : 0.3;
+    }
+    camera.go(clamp(x, 0, size), clamp(y, 0, size), distance);
+    if (!shot.fresh) return;
+    shot.fresh = false;
+    const far = Math.hypot(camera.target.x - x, camera.target.y - y) > Math.max(120, camera.distance * 1.1);
+    if (yaw !== null) {          // a little to one side of the line of fire, whichever is the smaller turn
+      const turn = (to) => { const d = (to - camera.yaw) % (2 * Math.PI); return d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d; };
+      const [p, q] = [turn(yaw + 0.5), turn(yaw - 0.5)];
+      camera.wantYaw = camera.yaw + (Math.abs(p) < Math.abs(q) ? p : q);
+    }
+    camera.wantPitch = pitch;
+    if (far) { camera.settle(); if (!still) camera.distance *= 1.14; }        // a cut, and then a little closer
+  }
 
   paperNow() { this.lastPaper = 0; }
 
@@ -184,7 +244,9 @@ class Battle {
     this.field.setView(view, this.replay);
     for (const r of this.radios) r.checked = r.value === view;
     if (this.selected && !this.knows(this.selected)) this.select(null);
-    this.newsKey = null; this._marks(); this.paperNow(); this._address();
+    this.director.setView(view); this.shot = null;
+    if (!$('intro').hidden) this.intro();
+    this._strip(); this.paperNow(); this._address();
   }
 
   select(id) {
@@ -192,6 +254,11 @@ class Battle {
     if (!id && this.camera.follow) this.camera.follow = null;
     if (id && this.camera.follow && this.camera.follow !== id) this.camera.follow = id;
     this.selected = id;
+    if (id) {                 // its panel stands under its own side's
+      const { side } = this.replay.who(id);
+      $(`col-${side}`).appendChild($('unit'));
+      if (matchMedia(NARROW).matches) this._panels(true);
+    }
     this.unitPanel.show(id); this.paperNow(); this._address();
   }
 
@@ -206,20 +273,21 @@ class Battle {
 
   toggleFollow() {
     if (!this.selected) return;
+    this.direct(false);
     if (this.camera.follow === this.selected) this.camera.follow = null; else this.visit(this.selected);
     this.paperNow();
   }
 
   wholeField() {
     const size = this.store.arena.size;
-    this.camera.follow = null;
+    this.direct(false); this.camera.follow = null;
     this.camera.go(size / 2, size * 0.47, 900); this.camera.wantPitch = 0.72; this.camera.wantYaw = -Math.PI / 2;
     this.paperNow();
   }
 
   // ---- the clock ----------------------------------------------------------------------
 
-  seek(t) { this.t = clamp(t, 0, this.replay.end); $('slider').value = String(this.t); this.paperNow(); this._address(); }
+  seek(t) { this.t = clamp(t, 0, this.replay.end); this.shot = null; if (t > 0) this._begin(); $('slider').value = String(this.t); this.paperNow(); this._address(); }
 
   stepRound(d) {
     const { rounds } = this.replay;
@@ -231,7 +299,7 @@ class Battle {
   }
 
   togglePlay() {
-    this.playing = !this.playing;
+    this.playing = !this.playing; this._begin();
     if (this.playing && this.t >= this.replay.end - 0.01 && this.store.manifest.status !== 'running') this.t = 0;
     this._address(); this.paperNow();
   }
@@ -262,28 +330,42 @@ class Battle {
     }
     this.effects.sync();
     if (this.fleet) this.fleet.sync();
-    renderOutcome($('outcome'), replay, this.colors);
-    this._marks();
+    renderOutcome($('outcome'), replay, this.colors, { close: () => { this.read = true; this.paperNow(); }, again: () => { this.seek(0); this.playing = true; }, visit: (id, t) => { this.playing = false; this.direct(false); this.seek(t - 2.5); this.visit(id); } });
+    this._strip();
     $('slider').max = String(replay.end);
     this.paperNow();
   }
 
-  _marks() {
-    const { replay } = this, svg = clear($('marks')), end = replay.end || 1, x = (t) => (t / end * 1000).toFixed(1);
-    const line = (t, y1, y2, cls, color) => svg.appendChild(s('line', { x1: x(t), x2: x(t), y1, y2, class: cls, stroke: color }));
-    const { view } = this, one = view === 'a' || view === 'b';
-    for (const r of replay.rounds) if (r.t > 0) line(r.t, 0, 20, 'rd');
-    for (const e of replay.events) {
-      if (e.type === 'shot' && replay.shown(view, e.unit, e.t)) line(e.t, 13, 20, 'sh');
-      else if (e.type === 'sea' && e.what === 'torpedo' && replay.shown(view, e.unit, e.t)) line(e.t, 10, 20, 'sh');
-      else if (e.type === 'status' && replay.who(e.unit) && (!one || replay.who(e.unit).side === view)) line(e.t, 2, 18, 'kl', this.colors[replay.who(e.unit).side]);
+  /** What the strip at the bottom shows: how strong both sides were, who held the hill, and when somebody was put out.
+   * Through one side's eyes the other's strength is not drawn before the end has been seen. */
+  _strip() {
+    const { replay, colors, view } = this, { end } = replay, one = view === 'a' || view === 'b', times = new Set([0]), ticks = [];
+    for (const u of [...replay.units.values(), ...replay.squads.values(), ...replay.planes.values()]) {
+      const out = u.states.find((c) => c.status !== 'fighting');
+      if (out) times.add(out.since);
+      if (one && u.side !== view) {       // an enemy is out when it is known to be, which may be after it was
+        const k = replay.sight(view, u.id, Infinity);
+        if (k.state === 'wreck') ticks.push({ t: k.since, color: colors[u.side] });
+      } else if (out) ticks.push({ t: out.since, color: colors[u.side] });
     }
-    if (one) {       // an enemy is out when it is known to be, which may be after it was
-      for (const u of [...replay.units.values(), ...replay.squads.values(), ...replay.planes.values()]) {
-        const k = u.side === view ? null : replay.sight(view, u.id, Infinity);
-        if (k && k.state === 'wreck') line(k.since, 2, 18, 'kl', this.colors[u.side]);
-      }
-    }
+    const steps = [...times].sort((p, q) => p - q), hill = replay.hill;
+    this.lines = ['a', 'b'].filter((side) => replay.open(view, side, this.seen)).map((side) => {
+      const points = []; let was = replay.strength(side, 0).cost;
+      for (const t of steps) { const now = replay.strength(side, t).cost; if (now !== was) points.push([t, was]); if (!t || now !== was) points.push([t, now]); was = now; }
+      points.push([end, was]);
+      return { side, color: colors[side], points };
+    });
+    const bands = hill.map((k, i) => ({ from: Math.max(0, k.t), to: i + 1 < hill.length ? hill[i + 1].t : end, side: k.side, off: !!k.stopped })).filter((b) => b.side && b.to > b.from).map((b) => ({ ...b, color: colors[b.side] }));
+    this.strip.draw({ end, lines: this.lines, ticks, bands, rules: replay.rounds.filter((r) => r.t > 0).map((r) => r.t) });
+    this.strip.move(this.t, this.seen);
+  }
+
+  /** What to say about a moment of the strip: only its time, if one has not been there yet. */
+  _moment(t) {
+    const { replay, view } = this, round = replay.round(t), when = `${clock(t)}${round ? `, round ${round.n}` : ''}`;
+    if (t > this.seen + 0.5) return [when];
+    const near = replay.end / 120, news = story(replay, t + near, 12, view).filter((n) => !n.minor && n.t > t - near).slice(0, 3).reverse();
+    return [when, this.lines.map((l) => `${replay.sides[l.side].name} ${replay.strength(l.side, t).cost}`).join(', ') + ' points', ...news.map((n) => `${clock(n.t)} ${n.text}`)];
   }
 
   _tick(now) {
@@ -292,10 +374,12 @@ class Battle {
     try {
       this._sync();
       if (this.playing) {
+        this.rate += (this.director.pace(this.t) - this.rate) * Math.min(1, dt * 4);
         this.t = Math.min(this.replay.end, this.t + dt * this.speed);
         if (this.t >= this.replay.end && !this.store.running && this.store.complete) { this.playing = false; this._address(); this.paperNow(); }
       }
-      this.draw(dt);
+      if (this.directing) { this._look(now); if (this.shot) this._aim(); }
+      this.draw(dt, now);
       if (now - this.lastPaper > PAPER_MS) { this.lastPaper = now; this._writePaper(); }
       this._ease(dt);
     } catch (e) {
@@ -315,7 +399,7 @@ class Battle {
     }
   }
 
-  draw(dt) {
+  draw(dt, now = performance.now()) {
     const { t, replay, camera } = this;
     for (const [id, m] of this.machines) {
       const pose = replay.pose(id, t, this.poses.get(id)), u = replay.units.get(id), shot = u.shots[lastAt(u.shots, t)];
@@ -324,7 +408,7 @@ class Battle {
     }
     this.squadView.update(t, this.view, camera.distance);
     this.aircraft.update(t, this.view, this.poses);
-    if (camera.follow && !this._drawn(camera.follow)) {       // out of sight: no following
+    if (camera.follow && !this.isDrawn(camera.follow)) {       // out of sight: no following
       if (replay.planes.has(camera.follow)) { const { x, y } = camera.want, edge = this.store.arena.size; camera.go(clamp(x, 0, edge), clamp(y, 0, edge), 260); }
       camera.follow = null;
     }
@@ -337,11 +421,14 @@ class Battle {
     this.effects.update(t, camera.view, camera.distance);
     this._pointers();
     this.renderer.render(this.scene, camera.view);
-    this._tags();
+    this.tags.update($('scene').clientWidth, $('scene').clientHeight, now);
   }
 
-  /** Whether a machine or a squad is drawn in the last picture. */
-  _drawn(id) { const m = this.machines.get(id); return m ? m.shown : this.replay.planes.has(id) ? this.aircraft.shown(id) : this.squadView.shown(id); }
+  /** Whether a unit is drawn in the last picture. */
+  isDrawn(id) { const m = this.machines.get(id); return m ? m.shown : this.replay.planes.has(id) ? this.aircraft.shown(id) : this.squadView.shown(id); }
+
+  /** Put a squad's own place, the middle of its men, on what they stand on. */
+  stand(id) { const { pos } = this.replay.pose(id, this.t, this.poses.get(id)); pos[2] = this._floor(pos[0], pos[1]); }
 
   /** What men stand on at a place: the ground, or the floor of the boat they are in. */
   _floor(x, y) { const deck = this.fleet ? this.fleet.deck(x, y, this.t) : null; return deck === null ? this.ground.height(x, y) : Array.isArray(deck) ? deck[0] : deck; }
@@ -349,7 +436,7 @@ class Battle {
   /** The ring round the selected machine or squad and the line to where its order sends it. */
   _pointers() {
     const { selected: id, ring, line } = this;
-    ring.mesh.visible = !!id && this._drawn(id); line.mesh.visible = false;
+    ring.mesh.visible = !!id && this.isDrawn(id); line.mesh.visible = false;
     if (!ring.mesh.visible) return;
     const u = this.replay.who(id), wide = clamp(this.camera.distance * 0.004, 0.1, 3);
     let r;
@@ -375,83 +462,39 @@ class Battle {
     line.lay((i) => { const k = from + (to - from) * i / 59; return over(pos[0] + dx * k, pos[1] + dy * k); }, wide * 0.6);
   }
 
-  _tags() {
-    const view = this.camera.view, w = $('scene').clientWidth, hh = $('scene').clientHeight, p = new THREE.Vector3();
-    const place = (el, v) => {
-      p.copy(v).project(view);
-      const seen = p.z < 1 && Math.abs(p.x) < 1.1 && Math.abs(p.y) < 1.1;
-      el.hidden = !seen;
-      if (seen) el.style.transform = `translate(${((p.x + 1) * w / 2).toFixed(1)}px, ${((1 - p.y) * hh / 2).toFixed(1)}px) translate(-50%, -100%)`;
-    };
-    const v = new THREE.Vector3();
-    for (const [id, { tag, word, mark }] of this.tags) {
-      if (!this._drawn(id)) {        // not in sight: a lost enemy is a marker where it was last seen, any other is nothing
-        const k = this.replay.sight(this.view, id, this.t);
-        if (k.state !== 'lost' || !k.pos) { tag.hidden = true; continue; }
-        place(tag, v.set(k.pos[0], k.pos[1], k.pos[2] + 2.7));
-        if (mark) this._mark(mark, id, view.position.distanceTo(v), false);
-        const cls = `tag lost${id === this.selected ? ' on' : ''}`;
-        if (tag.className !== cls) tag.className = cls;
-        put(word, `${Math.round(this.t - k.since)} s ago`); word.className = '';
-        continue;
-      }
-      const squad = this.replay.squads.has(id), c = this.replay.condition(id, this.t), hit = squad ? null : hitWord(this.replay.who(id), this.t);
-      if (squad) { const p = this.replay.pose(id, this.t, this.poses.get(id)).pos; p[2] = this._floor(p[0], p[1]); }
-      const { pos } = this.poses.get(id);
-      v.set(pos[0], pos[1], pos[2] + (squad ? 3 : this.replay.planes.has(id) ? 3.6 : this.replay.units.get(id).boat ? 5.5 : 2.7));
-      const symbol = squad ? this._mark(mark, id, view.position.distanceTo(v), c.pinned) : 0;      // with names off the symbols stay
-      if (!this.names && !hit && !symbol) { tag.hidden = true; continue; }
-      place(tag, v);
-      const cls = `tag${c.status !== 'fighting' ? ' out' : ''}${c.fire !== null && c.status === 'fighting' ? ' fire' : ''}${id === this.selected ? ' on' : ''}${squad && !this.names ? ' bare' : ''}${symbol > 0.5 ? ' far' : ''}`;
-      if (tag.className !== cls) tag.className = cls;
-      put(word, hit ? hit.text : squad && c.pinned && c.status === 'fighting' ? 'pinned' : ''); word.className = hit ? hit.result : '';
-    }
-    const far = this.names && this.camera.distance > 150;
-    for (const { el, at } of this.places) if (far) place(el, at); else el.hidden = true;
-  }
-
-  /** A squad's symbol at `distance` from the camera: how strongly it shows (0 near by), its bar and its state. */
-  _mark(mark, id, distance, pinned) {
-    const fade = Math.round(clamp((distance - MARK_FROM) / (MARK_FULL - MARK_FROM), 0, 1) * 20) / 20;
-    if (fade !== mark.fade) { mark.fade = fade; mark.svg.style.opacity = String(fade); mark.svg.style.display = fade ? '' : 'none'; }
-    if (!fade) return 0;
-    const m = this.replay.muster(id, this.t), known = this._drawn(id), out = this.replay.condition(id, this.t).status !== 'fighting';
-    const key = `${known ? m.up : ''}${pinned}${out && known}`;
-    if (key !== mark.key) {
-      mark.key = key;
-      mark.bar.setAttribute('width', String(known && m.n ? 22 * m.up / m.n : 0));
-      mark.svg.setAttribute('class', `mk${pinned && !out ? ' pinned' : ''}${out && known ? ' beaten' : ''}`);
-    }
-    return fade;
-  }
-
-  // ---- the paper, ten times a second -----------------------------------------------------
+  // ---- what stands around the field, ten times a second -----------------------------------------------------
 
   _writePaper() {
     const { t, replay, store } = this, round = replay.round(t), running = store.manifest.status === 'running';
     for (const side of this.sides) side.update(t, this.selected, this.view);
     this.unitPanel.update(t, !!this.selected && this.camera.follow === this.selected, this.view);
     if (document.activeElement !== $('slider') || this.playing) $('slider').value = String(t);
-    const total = running ? `${store.latest} so far` : `${replay.rounds.length}`;
-    put($('time'), round ? `${clock(t)} / ${clock(replay.end)} · round ${round.n} of ${total}` : 'Waiting for the first round');
+    const known = this.lines && this.lines.length;
+    if (t > this.seen) this.seen = t;
+    if (known === 1 && replay.over(this.seen)) this._strip();       // the end: the other side's strength is no secret any more
+    this.strip.move(t, this.seen);
+    ['a', 'b'].forEach((side, i) => {
+      if (replay.open(this.view, side, t)) { const { count, cost } = replay.strength(side, t); this.score.side(i, `${count} of ${this.sides[i].rows.size}`, cost / this.full[side]); }
+      else { const n = this.sides[i].known || {}; this.score.side(i, `${n.seen || 0} in sight, ${n.wreck || 0} out`, null); }
+    });
+    const total = running ? `${store.latest} so far` : `${replay.rounds.length}`, auto = $('speed').value === 'auto' && this.playing ? Math.round(this.rate) : 1;
+    this.score.middle(clock(t), !round ? 'waiting for round 1' : auto > 1 ? `quiet, ${auto}x speed` : `round ${round.n} of ${total}`);
     $('b-play').classList.toggle('playing', this.playing);
     $('b-play').setAttribute('aria-label', this.playing ? 'Pause' : 'Play');
-    const news = story(replay, t, 5, this.view).reverse(), key = news.map((n) => n.t + n.text).join('|');
-    if (key !== this.newsKey) {
-      this.newsKey = key;
-      clear($('story')).append(...news.map((n) => h('li', null, h('button', { type: 'button', style: { '--nc': n.side ? this.colors[n.side] : '#8a7a5a' }, title: 'Watch this',
-        onclick: () => { this.seek(watchFrom(replay, n, this.view)); if (n.unit) this.visit(n.unit); } }, h('time', null, clock(n.t)), n.text))));
-    }
+    this.feed.update(t, this.view);
+    if ($('log').hidden) $('b-log').setAttribute('aria-pressed', 'false');
     const hill = replay.hillAt(t), over = replay.outcome && t >= replay.outcome.t - 0.05;
     const need = (store.parts.end && store.parts.end.hill_s) || HILL_S;
-    $('hillbox').hidden = !hill.side || over;
+    $('hillbox').hidden = !hill.side || over || !$('intro').hidden;
     if (hill.side) {
       $('hillbox').style.setProperty('--nc', this.colors[hill.side]);
       $('hillbox').classList.toggle('stopped', !!hill.stopped);
-      put($('hillbox'), hill.stopped ? `${replay.sides[hill.side].name}'s hill clock is stopped at ${Math.floor(hill.clock)} of ${need} s by ${replay.shown(this.view, hill.stopped, t) ? hill.stopped : 'an unseen squad'}`
-        : `${replay.sides[hill.side].name} holds the hill ${Math.floor(hill.clock)} of ${need} s`);
+      $('hillbox').lastElementChild.style.width = `${Math.min(100, hill.clock / need * 100).toFixed(1)}%`;
+      put($('hillbox').firstElementChild, hill.stopped ? `${replay.shown(this.view, hill.stopped, t) ? hill.stopped : 'An unseen squad'} stops ${replay.sides[hill.side].name}’s hill clock at ${Math.floor(hill.clock)} of ${need} s`
+        : `${replay.sides[hill.side].name} holds the hill, ${Math.floor(hill.clock)} of ${need} s`);
     }
-    $('outcome').hidden = !over;
+    if (!over) this.read = false;
+    $('outcome').hidden = !over || this.read;
     const wait = t >= replay.end - 0.01 && !over;
     $('waiting').hidden = !(wait && (running || !store.complete));
     put($('waiting'), store.complete ? 'Waiting for the next round' : 'Loading');
@@ -462,8 +505,7 @@ class Battle {
     const status = String(this.store.manifest.status || 'unknown'), reason = this.store.manifest.abort_reason;
     if (status === this.chipKey) return;
     this.chipKey = status;
-    clear($('chips')).append(h('span', { class: `chip status-${status.replace(/[^a-z]/g, '')}` }, status === 'running' ? h('span', { class: 'live-dot' }) : null, status === 'running' ? 'LIVE' : status.toUpperCase()),
-      h('a', { class: 'chip link', href: '../index.html?picker=1' }, 'All runs'));
+    clear($('chips')).append(...(status === 'finished' ? [] : [h('span', { class: `chip status-${status.replace(/[^a-z]/g, '')}` }, status === 'running' ? h('span', { class: 'live-dot' }) : null, status === 'running' ? 'Live' : status)]));
     if (status === 'aborted') showError(`This battle was aborted${reason ? ': ' + reason : '.'}`);
     else if ($('error').textContent.startsWith('This battle was aborted')) showError('');      // it was taken up again
   }
@@ -498,6 +540,7 @@ async function main() {
     if (battle.placed || (wanted !== null ? replay.end < wanted && !store.complete : live && !store.complete)) return;
     battle.placed = true;
     if (params.get('autoplay') === '1' || (live && wanted === null)) battle.playing = true;
+    if (params.get('autoplay') !== '1' && wanted === null && !live && !unit) battle.intro();
     battle.seek(wanted ?? (live && replay.rounds.length ? replay.rounds[replay.rounds.length - 1].t : 0));
     if (unit && replay.who(unit)) { battle.visit(unit); battle.draw(0); battle.camera.settle(); }
   };

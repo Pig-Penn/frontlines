@@ -1,8 +1,10 @@
-// The paper beside the battlefield: both sides with their plans, the selected
-// machine cut open, and what has happened so far. Text from commanders goes in
-// through text nodes only.
+// What stands beside the battlefield: both sides with their plans and units, the
+// selected machine cut open, and what has happened so far. Text from commanders
+// goes in through text nodes only.
 
 import { h, s, clear, num, plural, titleCase } from '../util.js';
+import { tipFor } from '../tip.js';
+import { kindOf, sign, squadKind } from './icons.js';
 import { AFT, CREW, HEAVY, clock, lastAt } from './replay.js';
 
 export const RESULT = {
@@ -11,18 +13,8 @@ export const RESULT = {
 };
 const SHORT = { through: 'Penetrated', stopped: 'Stopped', ricochet: 'Bounced', track: 'Track hit', wheel: 'Wheel hit', barrel: 'Barrel hit', blast: 'Blast' };
 const PART = { track_l: 'left track', track_r: 'right track', ring: 'turret ring', ammo: 'ammunition', fuel: 'fuel tank', wing_l: 'left wing', wing_r: 'right wing', control: 'controls', tank: 'fuel tank' };
-const ENDS = {
-  destroyed: 'the enemy has no machine left that can fight', hill: 'held the hill',
-  time: 'time ran out with more left fighting', stalemate: 'nobody could move or fire; more left fighting',
-  stranded: 'no machine on either side could drive any more; more left fighting',
-};
 const GUN_WORD = { rifle: 'rifle', mg: 'light machine gun', rocket: 'rocket launcher', at_rifle: 'anti-tank rifle' };
 const gunWord = (g) => GUN_WORD[g] || 'rifle';
-const DRAWS = {
-  destroyed: 'neither side has a machine left that can fight', time: 'time ran out with the sides even',
-  stalemate: 'nobody could move or fire, and the sides were even',
-  stranded: 'no machine on either side could drive any more, and the sides were even',
-};
 const table = (x) => (x && typeof x === 'object' ? x : {});
 const BOXES = { bridge: 'bridge', aft: 'after turret' };
 const partName = (p) => (p.startsWith(AFT) ? `after ${partName(p.slice(AFT.length))}` : BOXES[p] || PART[p] || wheelName(p) || String(p));
@@ -76,9 +68,6 @@ export function planeWord(replay, id, t) {
 /** What a side calls the thing: a hull, a squad or a plane. */
 const sortOf = (u) => (u.squad ? 'Infantry squad' : u.plane ? u.name : String(u.spec.hull.name || 'machine'));
 
-/** The kind of squad, by what its men carried at the start. */
-export function squadKind(q) { return q.guns.includes('rocket') ? 'rockets' : q.guns.includes('at_rifle') ? 'at_rifle' : 'rifles'; }
-
 /** The heavy weapon by whose shell `by` last hit `unit`, within a moment of t: 'rocket', 'anti-tank rifle' or ''. */
 function shellOf(replay, unit, by, t) {
   const u = replay.units.get(unit);
@@ -100,7 +89,10 @@ function landed(replay, boat, e, sees) {
   return lost ? `${e.cargo} gets ashore from the wreck of ${boat.id}` : `${e.cargo} comes ashore from ${boat.id}`;
 }
 
-/** What is worth telling, up to t, newest first: {t, text, side, unit}. Through one side's eyes
+/** News one can do without when much is going on: nobody was put out by it. */
+const isMinor = (e) => ['pinned', 'duck', 'takes', 'falls_back', 'backs_off', 'ram', 'work'].includes(e.type) || (e.type === 'hit' && e.result !== 'through') || (e.type === 'air' && (e.what === 'comes' || e.what === 'goes'));
+
+/** What is worth telling, up to t, newest first: {t, text, side, unit, minor}. Through one side's eyes
  * only what it saw, and an enemy's end once it is known to be out (contracts 9.3). */
 export function story(replay, t, count, view = 'both') {
   const out = [], one = view === 'a' || view === 'b';
@@ -110,54 +102,54 @@ export function story(replay, t, count, view = 'both') {
     const e = replay.events[i], u = replay.who(e.unit), by = replay.who(e.by);
     if (u && u.plane && (e.type === 'air' || e.type === 'status')) {
       const told = planeNews(replay, u, by, e, name, !one || u.side === view);
-      if (told && !out.some((o) => o.text === told && o.t - e.t < 3)) out.push({ t: e.t, unit: u.id, side: e.type === 'status' && by ? by.side : u.side, text: told });
+      if (told && !out.some((o) => o.text === told && o.t - e.t < 3)) out.push({ t: e.t, minor: isMinor(e), unit: u.id, side: e.type === 'status' && by ? by.side : u.side, text: told });
     } else if (e.type === 'sea' && u) {
       const who = by && name(by.id, e.t);
       if (one && u.side !== view && !sees(u.id, e.t)) continue;
       const text = { torpedo: `${u.id} fires a torpedo`, struck: `A torpedo${who ? ` of ${who}` : ''} strikes ${u.id}`, aground: `${u.id} runs aground`, sinks: `${u.id} goes down`, ashore: e.what === 'ashore' && landed(replay, u, e, sees) }[e.what];
-      if (text) out.push({ t: e.t, unit: u.id, side: e.what === 'struck' && who ? by.side : u.side, text });
+      if (text) out.push({ t: e.t, minor: isMinor(e), unit: u.id, side: e.what === 'struck' && who ? by.side : u.side, text });
     } else if (e.type === 'status' && u && u.squad) {
       if (one && u.side !== view && replay.sight(view, u.id, t).state !== 'wreck') continue;
       const who = by && by !== u && name(by.id, e.t);
-      out.push({ t: e.t, unit: u.id, side: by && who ? by.side : u.side, text: `${u.id} gave up${who ? ` under fire from ${who}` : ''}${(!one || u.side === view || sees(u.id, e.t)) && e.reason ? `: ${e.reason}` : ''}` });
+      out.push({ t: e.t, minor: isMinor(e), unit: u.id, side: by && who ? by.side : u.side, text: `${u.id} gave up${who ? ` under fire from ${who}` : ''}${(!one || u.side === view || sees(u.id, e.t)) && e.reason ? `: ${e.reason}` : ''}` });
     } else if (e.type === 'pinned' && e.state === 'on' && u && u.squad && sees(u.id, e.t)) {
-      out.push({ t: e.t, unit: u.id, side: u.side, text: `${u.id} is pinned down${by && name(by.id, e.t) ? ` by ${by.id}` : ''}` });
+      out.push({ t: e.t, minor: isMinor(e), unit: u.id, side: u.side, text: `${u.id} is pinned down${by && name(by.id, e.t) ? ` by ${by.id}` : ''}` });
     } else if (e.type === 'duck' && e.state === 'on' && u && !u.squad && sees(u.id, e.t)) {
       const who = by && name(by.id, e.t);
-      out.push({ t: e.t, unit: u.id, side: u.side, text: `The crew of ${u.id} ducks under fire from ${who || 'men it cannot see'}` });
+      out.push({ t: e.t, minor: isMinor(e), unit: u.id, side: u.side, text: `The crew of ${u.id} ducks under fire from ${who || 'men it cannot see'}` });
     } else if (e.type === 'status' && u) {
       if (one && u.side !== view && replay.sight(view, u.id, t).state !== 'wreck') continue;
       const known = !one || u.side === view || sees(u.id, e.t), who = by && by !== u && name(by.id, e.t);
       const why = known && e.reason ? `: ${e.reason}` : '';
       const weapon = who && by.squad ? shellOf(replay, u.id, by.id, e.t) : '';
       const doer = weapon ? `${who}’s ${weapon}` : who;
-      out.push({ t: e.t, unit: u.id, side: by && who ? by.side : u.side, text: e.status === 'destroyed' && e.reason === 'sunk' ? `${who ? `${who} sank ${u.id}` : `${u.id} is sunk`}` : e.status === 'destroyed' ? `${u.id} blew up${weapon ? ` under ${doer}` : ''}` : `${who ? `${doer} knocked out ${u.id}` : `${u.id} is out`}${why}` });
+      out.push({ t: e.t, minor: isMinor(e), unit: u.id, side: by && who ? by.side : u.side, text: e.status === 'destroyed' && e.reason === 'sunk' ? `${who ? `${who} sank ${u.id}` : `${u.id} is sunk`}` : e.status === 'destroyed' ? `${u.id} blew up${weapon ? ` under ${doer}` : ''}` : `${who ? `${doer} knocked out ${u.id}` : `${u.id} is out`}${why}` });
     } else if (e.type === 'hit' && u && !u.squad && e.result !== 'blast' && by && by.squad && replay.shells.get(e.shell)?.kind && sees(u.id, e.t)) {
       const word = replay.shells.get(e.shell).kind === 'rocket' ? 'A rocket' : 'An anti-tank round', who = name(by.id, e.t), from = who ? ` from ${who}` : '';
       const what = { through: `went through the armour of ${u.id}`, stopped: `was stopped by the armour of ${u.id}`, ricochet: `bounced off ${u.id}`, track: `hit a track of ${u.id}`, wheel: `hit a wheel of ${u.id}`, barrel: `hit the gun of ${u.id}` }[e.result];
-      if (what) out.push({ t: e.t, unit: u.id, side: by.side, text: `${word}${from} ${what}` });
+      if (what) out.push({ t: e.t, minor: isMinor(e), unit: u.id, side: by.side, text: `${word}${from} ${what}` });
     } else if (e.type === 'takes' && u && u.squad && HEAVY.includes(e.gun) && Number(e.man) >= 1 && Number(e.man) <= u.n && sees(u.id, e.t)) {
-      out.push({ t: e.t, unit: u.id, side: u.side, text: `${u.id}: man ${Number(e.man)} takes over the ${gunWord(e.gun)}` });
+      out.push({ t: e.t, minor: isMinor(e), unit: u.id, side: u.side, text: `${u.id}: man ${Number(e.man)} takes over the ${gunWord(e.gun)}` });
     } else if (e.type === 'hit' && u && !u.squad && (e.result === 'track' || e.result === 'wheel' || e.result === 'ricochet') && sees(u.id, e.t)) {
       const shooter = name(e.by, e.t);
-      out.push({ t: e.t, unit: u.id, side: by ? by.side : u.side, text: e.result === 'track' || e.result === 'wheel' ? `${shooter || 'An enemy'} hit a ${e.result} of ${u.id}` : `A shell from ${shooter || 'an unseen gun'} bounced off ${u.id}` });
+      out.push({ t: e.t, minor: isMinor(e), unit: u.id, side: by ? by.side : u.side, text: e.result === 'track' || e.result === 'wheel' ? `${shooter || 'An enemy'} hit a ${e.result} of ${u.id}` : `A shell from ${shooter || 'an unseen gun'} bounced off ${u.id}` });
     } else if (e.type === 'ram' && Array.isArray(e.units)) {
       const first = replay.units.get(e.units[0]);
-      if (first && e.units.some((id) => sees(id, e.t))) out.push({ t: e.t, unit: first.id, side: first.side, text: `${e.units.filter((id) => id && sees(id, e.t)).join(' and ')} collided` });
+      if (first && e.units.some((id) => sees(id, e.t))) out.push({ t: e.t, minor: isMinor(e), unit: first.id, side: first.side, text: `${e.units.filter((id) => id && sees(id, e.t)).join(' and ')} collided` });
     } else if ((e.type === 'falls_back' || e.type === 'backs_off') && u && sees(u.id, e.t)) {
-      out.push({ t: e.t, unit: u.id, side: u.side, text: e.type === 'backs_off' ? `${u.id} was noticed and backs out of sight` : `${u.id} falls back out of the fire` });
+      out.push({ t: e.t, minor: isMinor(e), unit: u.id, side: u.side, text: e.type === 'backs_off' ? `${u.id} was noticed and backs out of sight` : `${u.id} falls back out of the fire` });
     } else if (e.type === 'work' && (e.state === 'broken' || e.state === 'cracked')) {
       const work = replay.works.find((w) => w && w.id === e.work), who = name(e.by, e.t);
       if (!work || (one && !who)) continue;
       const word = work.kind === 'bunker' ? (e.state === 'cracked' ? 'cracks' : 'breaks open') : e.how === 'tracks' ? 'drives over' : 'breaks';
       const text = `${who || 'A shell'} ${word} the ${work.name}`;
-      if (!out.some((o) => o.text === text && o.t - e.t < 3)) out.push({ t: e.t, unit: who, side: by ? by.side : null, text });
+      if (!out.some((o) => o.text === text && o.t - e.t < 3)) out.push({ t: e.t, minor: isMinor(e), unit: who, side: by ? by.side : null, text });
     } else if (e.type === 'hill') {
       const was = replay.hill[Math.max(0, lastAt(replay.hill, e.t) - 1)], same = !!e.side && was.side === e.side && e.t > was.t;       // the same holder, with the clock stopped or running on
       const who = name(e.stopped, e.t);
       const word = !e.side ? 'The hill is nobody’s' : same && e.stopped ? `${who || 'An unseen squad'} stops the hill clock of ${replay.sides[e.side].name} at ${Math.floor(e.clock || 0)} s`
         : same ? `The hill clock of ${replay.sides[e.side].name} runs on` : `${replay.sides[e.side].name} took the hill`;
-      out.push({ t: e.t, unit: same && who && replay.squads.has(who) ? who : null, side: e.side, text: word });
+      out.push({ t: e.t, minor: same, unit: same && who && replay.squads.has(who) ? who : null, side: e.side, text: word });
     }
   }
   return out;
@@ -226,18 +218,22 @@ export function taskText(task) {
   return task.place ? `${titleCase(String(task.task))} ${task.place}` : titleCase(String(task.task));
 }
 
+const MANY = 10;           // units from which on a side is shown as a board of signs, without the orders
+
 export class SidePanel {
-  constructor(root, replay, side, color, pick) {
+  /** `pick(id)` is called when a unit is chosen, `point(id or null)` when the pointer comes to one or leaves it. */
+  constructor(root, replay, side, color, pick, point = () => {}) {
     Object.assign(this, { root, replay, side: replay.sides[side], pick, key: '' });
     root.style.setProperty('--nc', color);
     this.count = h('span', { class: 'sd-count' });
-    this.label = h('small', { class: 'sd-label' });
+    this.label = h('div', { class: 'from' });
     this.plan = h('p', { class: 'sd-plan' });
+    this.slip = h('div', { class: 'slip' }, this.label, this.plan);
     this.missed = h('p', { class: 'sd-missed' });
     this.refused = h('details', { class: 'sd-refused' }, h('summary'), h('div'));
-    this.build = h('details', { class: 'sd-build' }, h('summary', null, 'The build'), buildNotes(this.side));
+    this.build = h('details', { class: 'sd-build' }, h('summary', null, 'How the force was built'), buildNotes(this.side));
     this.rows = new Map();
-    const list = h('ul', { class: 'sd-units' });
+    this.list = h('ul', { class: 'sd-units' });
     // Machines and squads in the order of their ids, which are one series.
     const ids = [...this.side.units, ...this.side.squads, ...this.side.planes].sort((p, q) => Number(p.slice(1)) - Number(q.slice(1)));
     // In a larger battle under their companies, in whose order the ids are (contracts 16).
@@ -246,19 +242,29 @@ export class SidePanel {
     for (const id of ids) {
       const u = replay.who(id);
       if (u.company && !this.companies.has(u.company)) {
-        const left = h('span', { class: 'su-state' }), task = tasks.length ? h('span', { class: 'sd-task' }) : null;
+        const left = h('span', { class: 'sd-left' }), task = tasks.length ? h('span', { class: 'sd-task' }) : null;
         const item = h('li', { class: 'sd-company' }, h('b', null, `Company ${u.company}`), h('span', null, styles[(u.company - 1) % styles.length]), left, task);
         this.companies.set(u.company, { item, left, task, ids: [] });
-        list.appendChild(item);
+        this.list.appendChild(item);
       }
       if (u.company) this.companies.get(u.company).ids.push(id);
-      const name = h('span', { class: 'su-name' }), state = h('span', { class: 'su-state' }), order = h('span', { class: 'su-order' });
-      const row = h('button', { type: 'button', class: 'su', onclick: () => pick(id) }, h('b', null, id), name, state, order), item = h('li', null, row);
-      this.rows.set(id, { row, item, name, state, order, design: u.designName, squad: !!u.squad, plane: !!u.plane, hull: sortOf(u) });
-      list.appendChild(item);
+      const name = h('span', { class: 'su-name' }), state = h('span', { class: 'su-state' }), order = h('span', { class: 'su-order' }), up = u.squad ? h('i', { class: 'su-up' }) : null;
+      const row = h('button', { type: 'button', class: 'su', 'aria-label': id, onclick: () => pick(id), onpointerenter: () => point(id), onpointerleave: () => point(null) }, h('span', { class: 'su-sign' }, sign(kindOf(u)), up), h('b', null, id), name, state, order), item = h('li', null, row);
+      tipFor(row, () => [`${id} ${name.textContent}`, state.textContent, order.textContent]);
+      this.rows.set(id, { row, item, name, state, order, up, design: u.designName, squad: !!u.squad, plane: !!u.plane, hull: sortOf(u) });
+      this.list.appendChild(item);
     }
-    clear(root).append(h('header', null, h('span', { class: 'sw' }), h('h2', null, this.side.name), h('small', null, leaderText(this.side.nation.leader)), this.count),
-      this.label, this.plan, this.missed, this.refused, this.build, list);
+    this.toggle = h('button', { type: 'button', class: 'plain sd-toggle', onclick: () => this.setCompact(!this.compact) });
+    clear(root).append(h('header', null, h('span', { class: 'sw' }), h('h2', null, this.side.name), h('small', { title: leaderText(leader) }, leaderText(leader).replace(/^local model /, '')), this.toggle),
+      this.slip, this.missed, this.refused, this.build, this.count, this.list);
+    this.setCompact(ids.length > MANY);
+  }
+
+  /** Whether the units are a board of signs, or a list with everyone's state and order. */
+  setCompact(on) {
+    this.compact = on;
+    this.list.classList.toggle('board', on);
+    this.toggle.textContent = on ? 'Show orders' : 'Show signs';
   }
 
   update(t, selected, view = 'both') {
@@ -283,11 +289,11 @@ export class SidePanel {
     if (!open) {
       this.label.textContent = ''; this.label.hidden = true;
       this.plan.textContent = 'Its plans, orders and refusals stay hidden until the battle is over.';
-      this.plan.classList.add('hidden');
+      this.slip.classList.add('none');
       this.missed.hidden = this.refused.hidden = true;
       return;
     }
-    this.label.hidden = false; this.plan.classList.remove('hidden');
+    this.label.hidden = false; this.slip.classList.remove('none');
     const model = given.model && typeof given.model === 'object' ? given.model : null, missed = model && model.missed, plan = typeof given.plan === 'string' ? given.plan : '';
     this.label.textContent = round ? `Plan for round ${round.n}` : 'Plan at the build';
     this.plan.textContent = plan ? `“${plan}”` : round ? (missed ? 'No plan this round.' : 'No plan given.') : side.plan ? `“${side.plan}”` : 'No plan given.';
@@ -296,21 +302,21 @@ export class SidePanel {
     const rej = rejects(given.rejections);
     const refused = new Set(rej.map((r) => String((r && r.path) || '').split('.')[0])).size;
     this.refused.hidden = !rej.length;
-    this.refused.firstChild.textContent = `${plural(refused, 'order')} refused, in whole or part`;
+    this.refused.firstChild.textContent = `${plural(refused, 'order')} refused, wholly or in part`;
     this.refused.lastChild.replaceChildren(rej.length ? refusals(rej) : '');
   }
 
   /** A side as its commander sees it: all its machines, orders and damage. */
   _open(t, selected) {
     const { replay, side } = this, { count, cost } = replay.strength(side.id, t);
-    put(this.count, `${count} of ${this.rows.size} fighting, worth ${cost}`);
-    for (const [id, { row, item, name, state, order, design, squad, plane }] of this.rows) {
+    put(this.count, `${count} of ${this.rows.size} fighting, worth ${cost} points`);
+    for (const [id, { row, item, name, state, order, up, design, squad, plane }] of this.rows) {
       if (plane) { this._plane(id, t, selected, { row, item, name, state, order, design }); continue; }
-      if (squad) { this._squad(id, t, selected, { row, item, name, state, order, design }); continue; }
+      if (squad) { this._squad(id, t, selected, { row, item, name, state, order, up, design }); continue; }
       const c = replay.condition(id, t), last = replay.order(id, t), broken = Object.entries(c.parts).filter(([, v]) => v === 'out').length;
       const word = c.status !== 'fighting' ? titleCase(c.status) : c.fire !== null ? 'On fire' : broken ? 'Damaged' : Object.values(c.crew).some((v) => v !== 'ok') ? 'Hurt' : 'Ready';
       item.hidden = false; put(name, design);
-      put(state, word); state.dataset.is = word;
+      put(state, word); state.dataset.is = row.dataset.is = word;
       put(order, c.status === 'fighting' ? orderText(last && last.order, replay.places, replay.falling(id, t)) : c.reason);
       row.classList.toggle('out', c.status !== 'fighting');
       row.classList.toggle('on', id === selected);
@@ -318,13 +324,14 @@ export class SidePanel {
   }
 
   /** A squad's card: its name, the men up of all of them, pinned or given up, and its order in words. */
-  _squad(id, t, selected, { row, item, name, state, order, design }) {
+  _squad(id, t, selected, { row, item, name, state, order, up, design }) {
     const { replay } = this, c = replay.condition(id, t), last = replay.order(id, t), m = replay.muster(id, t);
     const word = c.status !== 'fighting' ? 'Gave up' : c.pinned ? 'Pinned' : m.hurt || m.down ? 'Hurt' : 'Ready';
     item.hidden = false; put(name, design);
     const rockets = replay.rocketsLeft(id, t);
     put(state, `${word === 'Pinned' ? 'Pinned, ' : ''}${m.up} of ${m.n} up${rockets === null ? '' : `, ${plural(rockets, 'rocket')}`}`);
-    state.dataset.is = word;
+    state.dataset.is = row.dataset.is = word;
+    if (up) { const share = `${m.n ? Math.round(m.up / m.n * 100) : 0}%`; if (up.style.width !== share) up.style.width = share; }
     put(order, c.status === 'fighting' ? orderText(last && last.order, replay.places, replay.falling(id, t)) : `gave up at ${clock(c.since)}`);
     row.classList.toggle('out', c.status !== 'fighting');
     row.classList.toggle('on', id === selected);
@@ -335,7 +342,7 @@ export class SidePanel {
     const { replay } = this, u = replay.planes.get(id), last = replay.order(id, t), c = replay.condition(id, t), word = planeWord(replay, id, t), here = replay.flying(id, t) === 'here', left = replay.storesLeft(id, t);
     item.hidden = false; put(name, design);
     put(state, here && u.full && word === 'In the air' ? `In the air, ${plural(left, u.spec.stores.slice(0, -1))}` : word);
-    state.dataset.is = c.status !== 'fighting' ? 'Destroyed' : /fire/.test(word) ? 'On fire' : /amaged/.test(word) ? 'Damaged' : 'Ready';
+    state.dataset.is = row.dataset.is = c.status !== 'fighting' ? 'Destroyed' : /fire/.test(word) ? 'On fire' : /amaged/.test(word) ? 'Damaged' : 'Ready';
     put(order, c.status === 'fighting' ? orderText(last && last.order, replay.places) : c.reason);
     row.classList.toggle('out', c.status !== 'fighting');
     row.classList.toggle('on', id === selected);
@@ -344,19 +351,21 @@ export class SidePanel {
   /** The other side through one side's eyes: only what has been seen of it, and no more. */
   _guess(t, selected, view) {
     const { replay, side } = this, n = { seen: 0, lost: 0, wreck: 0, unknown: 0 };
-    for (const [id, { row, item, name, state, order, hull, plane }] of this.rows) {
+    for (const [id, { row, item, name, state, order, up, hull, plane }] of this.rows) {
       const k = replay.sight(view, id, t), sight = replay.who(id).side === view ? 'unknown' : k.state;
       n[sight] += 1;
       item.hidden = sight === 'unknown';
       if (item.hidden) continue;
       put(name, hull);
       const word = sight === 'seen' ? 'In sight' : sight === 'lost' && plane ? 'Away' : sight === 'lost' ? `Lost ${Math.round(t - k.since)} s` : 'Out';
-      put(state, word); state.dataset.is = sight === 'seen' ? 'Ready' : word;
+      put(state, word); state.dataset.is = row.dataset.is = sight === 'seen' ? 'Ready' : sight === 'lost' ? 'Lost' : word;
+      if (up) up.style.width = '0%';
       put(order, sight === 'lost' && !plane ? `last seen ${whereabouts(k.pos || [0, 0], replay.places)} at ${clock(k.since)}` : '');
       row.classList.toggle('out', sight === 'wreck');
       row.classList.toggle('on', id === selected);
     }
-    put(this.count, `${n.seen} in sight, ${n.lost} lost, ${n.wreck} out, ${n.unknown} not seen yet`);
+    this.known = n;
+    put(this.count, `${n.seen} in sight, ${n.lost} out of sight, ${n.wreck} knocked out, ${n.unknown} not seen yet`);
   }
 }
 
@@ -613,17 +622,4 @@ export class UnitPanel {
     h('table', null, h('thead', null, h('tr', null, h('th', null, 'Armour, mm'), h('th', null, 'Front'), h('th', null, 'Side'), h('th', null, 'Rear'))),
       h('tbody', null, spec.hull.fixed ? null : h('tr', null, h('th', null, 'Hull'), plates('hull')), hull.boat && hull.boat.hold ? null : h('tr', null, h('th', null, spec.hull.fixed ? 'Shield' : 'Turret'), plates('turret')))));
   }
-}
-
-// ---- the end ------------------------------------------------------------------------
-
-export function renderOutcome(root, replay, colors) {
-  const o = replay.outcome;
-  clear(root);
-  if (!o) return;
-  const side = replay.sides[o.winner], left = o.left || {};
-  root.style.setProperty('--nc', side ? colors[o.winner] : '#5a4b36');
-  const why = o.type === 'hill' ? `${side ? side.name : ''} held the hill for a minute` : titleCase((side ? ENDS : DRAWS)[o.type] || String(o.type || ''));
-  root.append(h('b', null, side ? `${side.name} wins` : 'A draw'), h('span', null, `${why} (${clock(o.t)}).`),
-    h('small', null, `Left fighting, by cost: ${['a', 'b'].map((k) => `${replay.sides[k].name} ${left[k] ?? '-'}`).join(', ')}`));
 }
