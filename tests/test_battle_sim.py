@@ -221,9 +221,9 @@ def test_every_end_has_words_on_the_command_line_and_in_the_viewer(how):
         said = cli._battle_outcome({"outcome": {"type": how, "winner": winner, "turn": 3, "t": 90.0}, "latest_turn": 3,
                                     "nations": [{"id": "a", "name": "Ardenia"}, {"id": "b", "name": "Valmark"}]})
         assert not said.endswith(f": {how}")
-    panels = (Path(__file__).resolve().parents[1] / "viewer" / "battle" / "panels.js").read_text(encoding="utf-8")
+    report = (Path(__file__).resolve().parents[1] / "viewer" / "battle" / "report.js").read_text(encoding="utf-8")
     for table in ("ENDS", "DRAWS"):
-        assert f"{how}: '" in panels.split(f"const {table} = {{")[1].split("};")[0]
+        assert f"{how}: '" in report.split(f"const {table} = {{")[1].split("};")[0]
 
 
 def test_a_stand_off():
