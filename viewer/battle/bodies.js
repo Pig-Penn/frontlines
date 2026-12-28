@@ -9,7 +9,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at } from './shapes.js';
 
-export const THIGH = 0.4, LIMB = 0.3;         // thigh and shin; upper arm and forearm
+// A man of 1.70 m without his helmet: hips at 0.87 m, shoulders 0.49 m across his sleeves, chin a hand above them.
+export const THIGH = 0.425, SOLE = 0.455, LIMB = 0.3;         // hip to knee, knee to the ground he stands on; upper arm, and forearm to the grip
 export const SKIN = '#c4946f', LEATHER = '#3d3022', BOOT = '#29231c', STEEL = '#2e2f2c', WOOD = '#694628', CANVAS = '#6d6848', OLIVE = '#474d34', BRASS = '#a8843c';
 
 // ---- solids ---------------------------------------------------------------------
@@ -89,13 +90,13 @@ export function headphones(kit, y) {
 // ---- bodies ---------------------------------------------------------------------
 
 // The chest from belt to collar: height, half its depth, half its width, how far it is set forward.
-export const CHEST = [[0.08, 0.11, 0.15, 0], [0.2, 0.12, 0.162, 0], [0.34, 0.136, 0.18, 0.006], [0.44, 0.132, 0.19, 0.002], [0.51, 0.108, 0.192, -0.006], [0.555, 0.08, 0.148, -0.008], [0.585, 0.066, 0.075, -0.004]];
+export const CHEST = [[0.08, 0.102, 0.136, 0], [0.2, 0.111, 0.147, 0], [0.34, 0.126, 0.163, 0.006], [0.43, 0.122, 0.168, 0.002], [0.49, 0.1, 0.168, -0.006], [0.535, 0.076, 0.134, -0.008], [0.575, 0.06, 0.07, -0.004]];
 
 /** Hips to collar. `skirt` is how far a jacket hangs below the belt, `full` how thick its cloth is. */
 export function trunk(kit, cloth, trousers, skirt, full = 1) {
   const r = (z, rx, ry, x = 0) => ring(z, rx * full, ry * full, x, 0, 10, 0.12);
-  kit.add(shell([r(-0.075, 0.085, 0.13), r(-0.02, 0.11, 0.16, -0.006), r(0.1, 0.108, 0.148)]), trousers);
-  if (skirt) kit.add(shell([r(-skirt, 0.15, 0.206, -0.004), r(0.035, 0.138, 0.196, -0.002), r(0.1, 0.112, 0.152)]), cloth);
+  kit.add(shell([r(-0.075, 0.085, 0.122), r(-0.02, 0.108, 0.152, -0.006), r(0.1, 0.101, 0.135)]), trousers);
+  if (skirt) kit.add(shell([r(-skirt, 0.142, 0.188, -0.004), r(0.02, 0.129, 0.175, -0.002), r(0.1, 0.104, 0.138)]), cloth);
   kit.add(shell(CHEST.map((c) => r(...c))), cloth);
 }
 
@@ -123,50 +124,53 @@ export function strip(kit, color, points, wide, thick = 0.012) {
   }
 }
 
+/** Half the depth and half the width of a belt round his waist. */
+export const WAIST = [0.112, 0.148];
+
 export function belt(kit) {
-  kit.add(shell([ring(0.082, 0.121, 0.163, 0, 0, 10, 0.12), ring(0.122, 0.121, 0.163, 0, 0, 10, 0.12)]), LEATHER);
-  kit.box(0.012, 0.04, 0.034, BRASS, at(0.122, 0, 0.102));
+  kit.add(shell([ring(0.082, ...WAIST, 0, 0, 10, 0.12), ring(0.122, ...WAIST, 0, 0, 10, 0.12)]), LEATHER);
+  kit.box(0.012, 0.04, 0.034, BRASS, at(WAIST[0] + 0.001, 0, 0.102));
 }
 
-export function collar(kit, color) { kit.add(shell([ring(0.548, 0.08, 0.09, -0.004), ring(0.612, 0.062, 0.066, 0.002)]), color); }
+export function collar(kit, color) { kit.add(shell([ring(0.54, 0.074, 0.084, -0.004), ring(0.597, 0.058, 0.062, 0)]), color); }
 
 /** Straps over both shoulders, from belt to belt. */
 export function straps(kit, wide = 0.034) {
-  const up = [0.12, 0.2, 0.34, 0.44, 0.51];
-  for (const y of [0.09, -0.09]) {
-    strip(kit, LEATHER, [...up.map((z) => onChest(1, y, z)), new THREE.Vector3(0.045, y, 0.572), new THREE.Vector3(-0.055, y, 0.572), ...up.reverse().map((z) => onChest(-1, y, z))], wide);
+  const up = [0.12, 0.2, 0.34, 0.43, 0.49];
+  for (const y of [0.08, -0.08]) {
+    strip(kit, LEATHER, [...up.map((z) => onChest(1, y, z)), new THREE.Vector3(0.04, y, 0.562), new THREE.Vector3(-0.052, y, 0.562), ...up.reverse().map((z) => onChest(-1, y, z))], wide);
     up.reverse();
   }
 }
 
-export const down = (kit, color, wide, full = 1) => strip(kit, color, [0.12, 0.2, 0.34, 0.44, 0.52].map((z) => onChest(1, 0, z, full)), wide);      // where a front closes
+export const down = (kit, color, wide, full = 1) => strip(kit, color, [0.12, 0.2, 0.34, 0.43, 0.51].map((z) => onChest(1, 0, z, full)), wide);      // where a front closes
 
 /** The patch pockets on his chest. */
 export function pockets(kit, color, high, z, full = 1) {
-  for (const y of [0.075, -0.075]) strip(kit, color, [onChest(1, y, z - high / 2, full), onChest(1, y, z + high / 2, full)], 0.075, 0.014);
+  for (const y of [0.07, -0.07]) strip(kit, color, [onChest(1, y, z - high / 2, full), onChest(1, y, z + high / 2, full)], 0.075, 0.014);
 }
 
 // ---- limbs ----------------------------------------------------------------------
 
 export function thigh(cloth) {
-  return new Kit().add(shell([ring(-THIGH - 0.03, 0.045, 0.045, 0.004), ring(-THIGH, 0.064, 0.062, 0.004), ring(-0.2, 0.079, 0.078), ring(-0.02, 0.09, 0.084, -0.004), ring(0.05, 0.062, 0.058, -0.006)]), cloth);
+  return new Kit().add(shell([ring(-THIGH - 0.03, 0.045, 0.045, 0.004), ring(-THIGH, 0.063, 0.06, 0.004), ring(-0.21, 0.079, 0.074), ring(-0.05, 0.089, 0.079, -0.004), ring(0.04, 0.062, 0.056, -0.006)]), cloth);
 }
 
 /** Shin and boot. `high` is where the boot or its gaiter ends, `cover` what that is made of. */
 export function shin(cloth, high, cover) {
   const kit = new Kit();
-  kit.add(shell([ring(high - 0.02, 0.056, 0.054, -0.006), ring(-0.14, 0.066, 0.062, -0.012), ring(-0.02, 0.063, 0.061, 0.002), ring(0.04, 0.044, 0.044, 0.004)]), cloth);
-  kit.add(shell([ring(-0.345, 0.046, 0.043, -0.002), ring(-0.31, 0.049, 0.046, -0.004), ring(high, 0.06, 0.057, -0.008)]), cover);
-  kit.add(shell([ring(-0.412, 0.118, 0.048, 0.05, 0, 8, 0.12), ring(-0.38, 0.116, 0.049, 0.05, 0, 8, 0.1), ring(-0.35, 0.082, 0.045, 0.02), ring(-0.31, 0.049, 0.046, -0.002)]), BOOT);
-  kit.add(shell([ring(-0.426, 0.122, 0.05, 0.05, 0, 8, 0.12), ring(-0.408, 0.124, 0.052, 0.05, 0, 8, 0.12)]), '#17140f');      // the sole
+  kit.add(shell([ring(high - 0.02, 0.055, 0.053, -0.006), ring(-0.15, 0.065, 0.061, -0.014), ring(-0.02, 0.062, 0.059, 0.002), ring(0.04, 0.044, 0.044, 0.004)]), cloth);
+  kit.add(shell([ring(-0.374, 0.046, 0.043, -0.002), ring(-0.335, 0.049, 0.046, -0.004), ring(high, 0.06, 0.057, -0.008)]), cover);
+  kit.add(shell([ring(-0.441, 0.133, 0.05, 0.06, 0, 8, 0.12), ring(-0.406, 0.13, 0.051, 0.058, 0, 8, 0.1), ring(-0.372, 0.088, 0.046, 0.022), ring(-0.33, 0.051, 0.048, -0.002)]), BOOT);
+  kit.add(shell([ring(-SOLE, 0.137, 0.052, 0.06, 0, 8, 0.12), ring(-SOLE + 0.018, 0.139, 0.054, 0.06, 0, 8, 0.12)]), '#17140f');      // the sole
   return kit;
 }
 
 /** The upper arm, with the side's band round it; `rolled`: the sleeve ends in a roll above the elbow. */
 export function upper(cloth, band, rolled = false) {
   const kit = new Kit();
-  kit.add(shell([ring(-LIMB - 0.02, 0.036, 0.036), ring(-LIMB, 0.049, 0.048), ring(-0.14, 0.056, 0.055), ring(-0.035, 0.065, 0.062), ring(0.02, 0.055, 0.053), ring(0.048, 0.028, 0.028)]), cloth);
-  kit.add(shell([ring(-0.18, 0.0585, 0.0575), ring(-0.105, 0.0625, 0.0615)]), band);
+  kit.add(shell([ring(-LIMB - 0.02, 0.036, 0.036), ring(-LIMB, 0.048, 0.047), ring(-0.14, 0.054, 0.052), ring(-0.04, 0.061, 0.057), ring(0.012, 0.054, 0.051), ring(0.046, 0.026, 0.026)]), cloth);
+  kit.add(shell([ring(-0.18, 0.0565, 0.0545), ring(-0.105, 0.0605, 0.0575)]), band);
   if (rolled) kit.add(shell([ring(-0.31, 0.058, 0.058), ring(-0.25, 0.061, 0.06)]), cloth);
   return kit;
 }

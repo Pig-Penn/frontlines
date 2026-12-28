@@ -13,8 +13,8 @@ import { secondFaction } from './men2.js';
 /** The steel helmet: dome and rim are one turned solid, with a strip in the side's colour and a strap under the chin. */
 function helmet(kit, dye) {
   const put = at(-0.004, 0, 0.128, 0, 0.05);
-  kit.add(turned([[0.126, 0.002], [0.158, -0.006], [0.162, 0.004], [0.133, 0.03], [0.129, 0.062], [0.112, 0.1], [0.074, 0.13], [0, 0.142]], 14, 1.12), dye.helmet, put);
-  kit.add(turned([[0.1345, 0.03], [0.131, 0.064]], 14, 1.12), dye.band, put);
+  kit.add(turned([[0.114, 0.002], [0.141, -0.007], [0.145, 0.002], [0.12, 0.026], [0.117, 0.058], [0.102, 0.093], [0.067, 0.119], [0, 0.129]], 14, 1.13), dye.helmet, put);
+  kit.add(turned([[0.1215, 0.026], [0.1188, 0.059]], 14, 1.13), dye.band, put);
   for (const s of [1, -1]) strip(kit, LEATHER, [[0.012, 0.08, 0.14], [0.03, 0.058, 0.04], [0.05, 0.02, -0.003]].map(([x, y, z]) => new THREE.Vector3(x, s * y, z)), 0.014, 0.008);
 }
 
@@ -49,9 +49,9 @@ function infantryBody(dye) {
   trunk(kit, dye.jacket, dye.trousers, 0.06);
   collar(kit, dye.dark); belt(kit); straps(kit);
   down(kit, dye.dark, 0.016); pockets(kit, dye.dark, 0.03, 0.4);
-  for (const s of [1, -1]) for (const y of [0.045, 0.108]) {                                  // ammunition pouches
-    const x = 0.128 - y * y * 3.2, turn = s * y * 3.4;
-    kit.box(0.05, 0.056, 0.085, LEATHER, at(x, s * y, 0.095, 0, 0, turn)).box(0.056, 0.06, 0.024, BOOT, at(x + 0.002, s * y, 0.136, 0, 0, turn));
+  for (const s of [1, -1]) for (const y of [0.045, 0.1]) {                                  // ammunition pouches
+    const x = 0.119 - y * y * 3.4, turn = s * y * 3.4;
+    kit.box(0.05, 0.05, 0.085, LEATHER, at(x, s * y, 0.095, 0, 0, turn)).box(0.056, 0.054, 0.024, BOOT, at(x + 0.002, s * y, 0.136, 0, 0, turn));
   }
   return kit;
 }
@@ -61,8 +61,8 @@ function overalls(dye, leader) {
   trunk(kit, dye.overall, dye.overall, 0.03, full);
   collar(kit, dye.dark); belt(kit);
   down(kit, STEEL, 0.016, full); pockets(kit, dye.dark, 0.09, 0.34, full);                    // one long fastener
-  kit.box(0.09, 0.045, 0.15, LEATHER, at(0.02, -0.18, 0.02, 0.1)).box(0.03, 0.028, 0.07, WOOD, at(-0.01, -0.176, 0.12, 0, -0.4));      // a pistol in its holster
-  if (leader) kit.box(0.1, 0.03, 0.12, LEATHER, at(-0.02, 0.182, 0.02));                      // a map case
+  kit.box(0.09, 0.045, 0.15, LEATHER, at(0.02, -0.168, 0.02, 0.1)).box(0.03, 0.028, 0.07, WOOD, at(-0.01, -0.164, 0.12, 0, -0.4));      // a pistol in its holster
+  if (leader) kit.box(0.1, 0.03, 0.12, LEATHER, at(-0.02, 0.168, 0.02));                      // a map case
   return kit;
 }
 
@@ -72,10 +72,10 @@ function gunnerBody(dye, leader) {
   trunk(kit, leader ? dye.jacket : dye.shirt, dye.trousers, leader ? 0.06 : 0);
   collar(kit, leader ? dye.dark : dye.shirt); belt(kit);
   if (leader) {
-    kit.box(0.11, 0.03, 0.14, LEATHER, at(-0.02, 0.188, 0));                                  // a map case, its strap from the other shoulder
+    kit.box(0.11, 0.03, 0.14, LEATHER, at(-0.02, 0.172, 0));                                  // a map case, its strap from the other shoulder
     down(kit, dye.dark, 0.016); pockets(kit, dye.dark, 0.03, 0.4);
-    const slant = [[0.12, 0.12], [0.2, 0.07], [0.3, 0.01], [0.4, -0.045], [0.51, -0.1]];
-    strip(kit, LEATHER, [...slant.map(([z, y]) => onChest(1, y, z)), new THREE.Vector3(0.04, -0.11, 0.566), new THREE.Vector3(-0.055, -0.11, 0.566), ...slant.reverse().map(([z, y]) => onChest(-1, y, z))], 0.028, 0.014);
+    const slant = [[0.12, 0.11], [0.2, 0.066], [0.3, 0.01], [0.4, -0.045], [0.49, -0.09]];
+    strip(kit, LEATHER, [...slant.map(([z, y]) => onChest(1, y, z)), new THREE.Vector3(0.036, -0.1, 0.552), new THREE.Vector3(-0.05, -0.1, 0.552), ...slant.reverse().map(([z, y]) => onChest(-1, y, z))], 0.028, 0.014);
   } else straps(kit, 0.026);
   return kit;
 }
@@ -83,7 +83,7 @@ function gunnerBody(dye, leader) {
 // ---- what infantry has on its back ------------------------------------------------
 
 function bottle(kit) {
-  kit.add(shell([ring(-0.07, 0.03, 0.04), ring(-0.05, 0.036, 0.052), ring(0.03, 0.034, 0.05), ring(0.06, 0.014, 0.016), ring(0.085, 0.014, 0.016)]), OLIVE, at(-0.07, -0.205, 0.03));
+  kit.add(shell([ring(-0.07, 0.03, 0.04), ring(-0.05, 0.036, 0.052), ring(0.03, 0.034, 0.05), ring(0.06, 0.014, 0.016), ring(0.085, 0.014, 0.016)]), OLIVE, at(-0.07, -0.188, 0.03));
 }
 
 /** A full pack with a blanket strapped on top. */
@@ -106,7 +106,7 @@ function lightPack() {
   kit.add(shell([r(0.05, 0.042, 0.115, -0.185), r(0.1, 0.055, 0.12, -0.19), r(0.25, 0.045, 0.115, -0.18)]), CANVAS);
   kit.box(0.014, 0.2, 0.09, '#5b573b', at(-0.252, 0, 0.2, 0, -0.12));
   across(kit, 0.042, 0.3, '#5e5a45', -0.18, 0, 0.3);
-  kit.box(0.02, 0.12, 0.16, STEEL, at(-0.1, 0.2, 0.02, 0, 0, 1.2)).post(0.013, 0.013, 0.24, WOOD, at(-0.1, 0.2, -0.1), 6);
+  kit.box(0.02, 0.12, 0.16, STEEL, at(-0.09, 0.184, 0.02, 0, 0, 1.2)).post(0.013, 0.013, 0.24, WOOD, at(-0.09, 0.184, -0.1), 6);
   bottle(kit);
   return kit;
 }
@@ -214,23 +214,26 @@ export function partsOf(side, dress = 'infantry') {
   return built.get(key);
 }
 
+/** A load laid close against his back. */
+const close = (kit) => new Kit().merge(kit.geometry(), at(0.018));
+
 function soldier(dye) {
   const head = new Kit();
   face(head); helmet(head, dye);
-  return { body: infantryBody(dye), head, thigh: thigh(dye.trousers), shin: shin(dye.trousers, -0.2, CANVAS), upper: upper(dye.jacket, dye.band), fore: fore(dye.jacket),
-    pack: fullPack(), light: lightPack(), pouch: rocketPack(), rounds: roundsPack(), rifle: rifle(), mg: machineGun(), tube: launcher(), atr: tankRifle() };
+  return { body: infantryBody(dye), head, thigh: thigh(dye.trousers), shin: shin(dye.trousers, -0.215, CANVAS), upper: upper(dye.jacket, dye.band), fore: fore(dye.jacket),
+    pack: close(fullPack()), light: close(lightPack()), pouch: close(rocketPack()), rounds: close(roundsPack()), rifle: rifle(), mg: machineGun(), tube: launcher(), atr: tankRifle() };
 }
 
 function tankMan(dye, leader) {
   const head = new Kit();
   face(head);
   if (leader) cap(head, dye); else crash(head, dye);
-  return { body: overalls(dye, leader), head, thigh: thigh(dye.overall), shin: shin(dye.overall, -0.29, BOOT), upper: upper(dye.overall, dye.band), fore: fore(dye.overall) };
+  return { body: overalls(dye, leader), head, thigh: thigh(dye.overall), shin: shin(dye.overall, -0.31, BOOT), upper: upper(dye.overall, dye.band), fore: fore(dye.overall) };
 }
 
 function gunner(dye, dress) {
   const head = new Kit(), leader = dress === 'gun commander';
   face(head); helmet(head, dye);
-  return { body: gunnerBody(dye, leader), head, thigh: thigh(dye.trousers), shin: shin(dye.trousers, -0.27, BOOT),
+  return { body: gunnerBody(dye, leader), head, thigh: thigh(dye.trousers), shin: shin(dye.trousers, -0.285, BOOT),
     upper: upper(leader ? dye.jacket : dye.shirt, dye.band, !leader), fore: leader ? fore(dye.jacket) : fore(SKIN, dress === 'loader' ? LEATHER : null) };
 }

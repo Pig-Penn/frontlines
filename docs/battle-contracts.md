@@ -639,7 +639,7 @@ battle's id there. What the pages share is in `docs/contracts.md` 6.11. The page
   takes a round from the rack and puts it in; the assault gun's goes down into his hatch.
 - Guns and open turrets show their crew in poses that follow the seat, the shots
   and the crew's condition. They have the skeleton of the infantry's men
-  (`squads.js`) and clothes of their own (`men.js`; a second faction's, not in the game, are in `men2.js`): overalls and a padded helmet
+  (`squads.js`), with legs a little shorter for those in a machine (`crew.js`), and clothes of their own (`men.js`; a second faction's, not in the game, are in `men2.js`): overalls and a padded helmet
   in tanks and cars, helmets and shirtsleeves at field guns, with the commander
   dressed a little differently.
 - **A lost machine shows what happened to it** (`wrecks.js`), as its state at the

@@ -137,6 +137,10 @@ A **new vehicle** is named in these places:
 5. `tools/battle/models/accepted.json`, by `check.py KIND --record`, after you have looked at each touch.
 6. The table in `battle-factions.md`, and a comment at the top of its file that says what it draws.
 
+**The men** (`bodies.js`, joints in `squads.js`) are 1.70 m tall without a helmet: hips at 0.87 m, 0.49 m across the sleeves, a waist narrower than the chest, a hand of neck.
+Every seat, floor and gun ring is fitted to a man with shorter legs, so those who sit or stand in a machine have legs 0.94 as long: `INSIDE` and `SHORT` in `crew.js`. A new pose for a man
+in a machine goes into `INSIDE`; one on the ground does not. After a change of the body, run `check.py` for all and look at `showroom/serve.py --only portraits`, `lineup`, `squad-` and `crew`.
+
 ## 5. Reading the check
 
 - **test**: `tests/battle_vehicle_check.mjs`. Sizes in `SIZES`, wheels on the ground, heads, floors under boots.

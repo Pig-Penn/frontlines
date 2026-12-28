@@ -11,22 +11,22 @@
 // way from one row to another.
 
 import * as THREE from '../vendor/three.module.min.js';
-import { LIMB, THIGH } from './bodies.js';
+import { LIMB, SOLE, THIGH } from './bodies.js';
 import { partsOf } from './men.js';
 import { Kit } from './shapes.js';
 import { HEAVY, lastAt, noise, shotDelay } from './replay.js';
 
 const CAP = 128;                  // men a side can show
-const HIP = 0.1, SHOULDER = 0.22, CHEST = 0.5, NECK = 0.58;
+const HIP = 0.092, SHOULDER = 0.185, CHEST = 0.487, NECK = 0.595;
 
 // The row of numbers. `P` names its places, for those who pose a man of their own.
 const HZ = 0, LEAN = 1, THA = 2, THB = 3, KNA = 4, KNB = 5, ROLL = 6, LYING = 7, SPLAY = 8, TWIST = 9,
   GX = 10, GY = 11, GZ = 12, GP = 13, GYAW = 14, GROLL = 15, LX = 16, LY = 17, LZ = 18, RX = 19, RY = 20, RZ = 21, HEAD = 22, SIZE = 23;
 
 //                hips  lean   thighs        knees       roll lying splay twist head
-const STAND = [0.81, 0.05, -0.14, 0.14, 0.12, 0.04, 0, 0, 0.09, 0, 0.05];
-const RUN = [0.77, 0.36, -0.05, 0.05, 0.35, 0.35, 0, 0, 0.04, 0, 0.1];
-const KNEEL = [0.5, 0.17, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.13, 0, 0.08];
+const STAND = [0.865, 0.05, -0.14, 0.14, 0.12, 0.04, 0, 0, 0.09, 0, 0.05];
+const RUN = [0.825, 0.36, -0.05, 0.05, 0.35, 0.35, 0, 0, 0.04, 0, 0.1];
+const KNEEL = [0.53, 0.17, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.13, 0, 0.08];
 const PRONE = [0.16, 1.34, 1.52, 1.56, 0.06, 0.1, 0, 1, 0.24, 0, 0.15];
 const CRAWL = [0.17, 1.43, 1.36, 1.58, 0.55, 0.1, 0, 1, 0.3, 0, 0.3];
 const FALLEN = [        // on his face, on his back, on his side, on his back over his pack
@@ -103,35 +103,36 @@ export function posture(P, pose, gun, aim, crawl, shoulder, v) {
     right(P, P[GX] - 0.02, P[GY] - 0.03, P[GZ] - 0.02); left(P, 0.08 - 0.25 * v.sw, 0.3, hz + 0.05);
   } else if (pose === 2) {
     const k = gun === 'at_rifle' ? 0 : 0.4 + 0.6 * aim;
-    weapon(P, 0.17 + 0.08 * k, -0.1, 0.78 + 0.23 * k, 0.28 * (1 - k), 0.3 * (1 - k) + v.a * 0.08);
+    weapon(P, 0.17 + 0.08 * k, -0.1, 0.81 + 0.27 * k, 0.28 * (1 - k), 0.3 * (1 - k) + v.a * 0.08);
     hold(P, right, 0); hold(P, left, 0.3);
   } else if (pose === 1) {
-    weapon(P, 0.2, -0.08, 1.02, -0.4 + v.b * 0.2, 0.75);
+    weapon(P, 0.2, -0.08, 1.075, -0.4 + v.b * 0.2, 0.75);
     hold(P, right, 0); hold(P, left, 0.3);
   } else {
     const k = aim, hip = gun === 'mg' ? 1 : 0;
-    weapon(P, 0.13 + 0.1 * k, -0.12, 0.99 + (0.37 - 0.24 * hip) * k, (-0.45 + v.b * 0.3) * (1 - k), (0.5 + v.a * 0.4) * (1 - k));
+    weapon(P, 0.13 + 0.1 * k, -0.12, 1.045 + (0.4 - 0.27 * hip) * k, (-0.45 + v.b * 0.3) * (1 - k), (0.5 + v.a * 0.4) * (1 - k));
     hold(P, right, 0); hold(P, left, 0.3);
   }
+  if (gun === 'rifle') P[HEAD] += 0.12 * aim;           // his cheek goes down to the stock
   return P;
 }
 
-const TOE = Math.atan2(0.17, 0.426), FOOT = Math.hypot(0.17, 0.426), SOFT = 0.04;      // knee to toe; how far a boot sinks in
+const TIP = 0.197, HEEL = 0.077, TOE = Math.atan2(TIP, SOLE), FOOT = Math.hypot(TIP, SOLE), SOFT = 0.04;      // knee to toe; how far a boot sinks in
 
 /** Keep a man's legs out of the ground, as halfway between two poses: a knee that is too low lifts him, with what he
  * holds, and a boot that is too low bends the knee, so that he goes down on his knees to lie. One who is on his feet is
- * lowered if both boots are more than `most` above the ground, as at full stride. */
-export function settle(P, most = Infinity) {
+ * lowered if both boots are more than `most` above the ground, as at full stride. `legs`: how long his are, 1 for a rifleman's. */
+export function settle(P, most = Infinity, legs = 1) {
   const lift = (by) => { P[HZ] += by; P[GZ] += by; P[LZ] += by; P[RZ] += by; };
-  const knee = (leg) => P[HZ] - THIGH * Math.cos(P[leg ? THB : THA]);
+  const knee = (leg) => P[HZ] - THIGH * legs * Math.cos(P[leg ? THB : THA]);
   const deep = 0.06 - SOFT - Math.min(knee(0), knee(1));
   if (deep > 0) lift(deep);
   let low = Infinity;
   for (let leg = 0; leg < 2; leg++) {
-    const a = P[leg ? THB : THA], bend = leg ? KNB : KNA, k = knee(leg), toe = () => k - FOOT * Math.cos(a + P[bend] - TOE);
+    const a = P[leg ? THB : THA], bend = leg ? KNB : KNA, k = knee(leg), toe = () => k - FOOT * legs * Math.cos(a + P[bend] - TOE);
     const under = -SOFT - toe();
-    if (under > 0) P[bend] += (TOE + Math.acos(Math.min(1, (k + SOFT) / FOOT)) - a - P[bend]) * Math.min(1, under / 0.08);
-    low = Math.min(low, k - 0.06, toe(), k - 0.426 * Math.cos(a + P[bend]) + 0.066 * Math.sin(a + P[bend]));
+    if (under > 0) P[bend] += (TOE + Math.acos(Math.min(1, (k + SOFT) / (FOOT * legs))) - a - P[bend]) * Math.min(1, under / 0.08);
+    low = Math.min(low, k - 0.06, toe(), k - SOLE * legs * Math.cos(a + P[bend]) + HEEL * Math.sin(a + P[bend]));
   }
   if (low < -SOFT) lift(-SOFT - low); else if (low > most) lift(most - low);
   return P;
@@ -150,6 +151,7 @@ export class Rig {
     this.up = new THREE.Vector3(0, 0, 1); this.down = new THREE.Vector3(0, 0, -1); this.dir = v();
     this.euler = new THREE.Euler(0, 0, 0, 'ZYX');
     this.P = new Float32Array(SIZE);
+    this.legs = 1; this.leg = m();                          // how long his legs are, 1 for a rifleman's
     this.shoulderAt = v(); this.handAt = v(); this.elbow = v(); this.neck = v();
   }
 
@@ -171,9 +173,9 @@ export class Rig {
     for (let side = 1; side >= -1; side -= 2) {
       local.copy(hips).multiply(step.makeTranslation(0, side * HIP, 0)).multiply(step.makeRotationZ(-side * P[SPLAY] * lying))
         .multiply(step.makeRotationX(side * P[SPLAY] * (1 - lying))).multiply(step.makeRotationY(side > 0 ? P[THA] : P[THB]));
-      this._put(out.thigh, local);
-      local.multiply(step.makeTranslation(0, 0, -THIGH)).multiply(step.makeRotationY(side > 0 ? P[KNA] : P[KNB]));
-      this._put(out.shin, local);
+      this._leg(out.thigh, local);
+      local.multiply(step.makeTranslation(0, 0, -THIGH * this.legs)).multiply(step.makeRotationY(side > 0 ? P[KNA] : P[KNB]));
+      this._leg(out.shin, local);
     }
     // Arms, from the shoulder to where the hand is to be.
     for (let side = 1; side >= -1; side -= 2) {
@@ -190,6 +192,8 @@ export class Rig {
     mesh.count += 1;
   }
 
+  _leg(mesh, local) { this._put(mesh, this.legs === 1 ? local : this.leg.copy(local).multiply(this.step.makeScale(1, 1, this.legs))); }
+
   /** The arm from `shoulderAt` to `handAt`: upper arm and forearm, the elbow down and out. */
   _arm(out, side, lying) {
     const { shoulderAt: a, handAt: b, elbow, dir } = this;
@@ -198,7 +202,7 @@ export class Rig {
     dir.divideScalar(long);
     b.copy(a).addScaledVector(dir, reach);
     // The way the elbow sticks out, square to the arm.
-    let px = -0.25, py = side * (0.6 + lying), pz = -1 + lying * 0.6;
+    let px = -0.25, py = side * (0.32 + 1.28 * lying), pz = -1 + lying * 0.6;
     const d = px * dir.x + py * dir.y + pz * dir.z;
     px -= dir.x * d; py -= dir.y * d; pz -= dir.z * d;
     const n = Math.hypot(px, py, pz) || 1, out2 = Math.sqrt(Math.max(0, LIMB * LIMB - reach * reach / 4)) / n;
@@ -222,9 +226,10 @@ export function loadOf(gun, serves, light) { return serves ? (serves === 'at_rif
 let rig = null;
 
 /** One man as a single solid, posed by the row `P`, feet at the origin and facing +x: for those who do not move as
- * squads do, such as the crew of a gun. `dress` is one of men.js; `gun` and `load` are what an infantryman carries. */
-export function manGeometry(color, P, { dress = 'infantry', gun = null, load = null } = {}) {
+ * squads do, such as the crew of a gun. `dress` is one of men.js; `gun` and `load` are what an infantryman carries; `legs` how long his legs are, 1 for a rifleman's. */
+export function manGeometry(color, P, { dress = 'infantry', gun = null, load = null, legs = 1 } = {}) {
   rig ||= new Rig();
+  rig.legs = legs;
   const kit = new Kit(), shapes = partsOf(color, dress), out = {};
   for (const name of Object.keys(shapes)) out[name] = { count: 0, setMatrixAt: (i, m) => kit.merge(shapes[name], m) };
   rig.P.set(P);
