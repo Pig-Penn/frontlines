@@ -34,3 +34,5 @@ otherwise; newest last. Those of the war are in `Project Brainstormings.md`.
 - **`hunter` brings the scout plane, not `steady`** (2026-12-28): `steady` won 14 +- 11 points less with it. With `hunter` it costs nothing that can be measured and finds little; it is there to be seen.
 - **No scripted commander gets an assault gun** (2026-12-28): the third trial, with `steady`, failed like the two before it. AI commanders may still buy one.
 - **Eight fixed battles were recorded anew on 2026-12-28** for this: the six with planes that `hunter` leads, and both landings.
+- **Mortars fire at what others see** (2026-12-28), the one exception to the rule that nobody shoots at what only others see: without it they would have to stand in the open, and lose what they are for. They pay with a wait and a poor first bomb.
+- **Mortar and machine gun teams stay behind a switch, `--teams`,** until commanders are shown to use them (2026-12-28), so that nothing that exists changes meanwhile. All four weapons are built, as the owner wished; one that turns out to have no job is told to the owner.

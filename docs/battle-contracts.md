@@ -872,3 +872,7 @@ Water, wading, gunboats, torpedo boats and torpedoes: in [battle-sea-contracts.m
 ## 16. Larger battles
 
 Two to four companies a side, behind `--companies`: in [battle-large-contracts.md](battle-large-contracts.md).
+
+## 17. Mortar and machine gun teams
+
+Three men and a weapon that has to be put up, behind `--teams`: in [battle-teams-contracts.md](battle-teams-contracts.md).

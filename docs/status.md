@@ -4,7 +4,7 @@ Last updated 2026-12-28. One page: a finished stage changes a few lines here, it
 
 ## Now
 
-Nothing is being built, and no branch waits to be merged. The war game is complete. Battle mode has all that was asked for up to 2026-12-24:
+Being built: mortar and machine gun teams in battle mode, four weapons (the owner, 2026-12-28). They are drawn and their rules are written ([battle-teams-plan.md](battle-teams-plan.md)); stage 1, engine and viewer, comes next. No branch waits to be merged. The war game is complete. Battle mode has all that was asked for up to 2026-12-24:
 
 | In battle mode | How it is played | For AI commanders | Details |
 |---|---|---|---|
@@ -18,7 +18,8 @@ Nothing is being built, and no branch waits to be merged. The war game is comple
 
 ## Next, in this order
 
-1. **Machines that are drawn but not in the game** (the table below). Nobody has asked for them yet.
+1. **Mortar and machine gun teams in the game**: rules, scripted commanders, then AI commanders.
+2. **The other machines that are drawn but not in the game** (the table below). Nobody has asked for them yet.
 
 ## What works
 
@@ -31,7 +32,7 @@ Nothing is being built, and no branch waits to be merged. The war game is comple
 | **Battle engine** | Tanks, guns without a turret, fixed guns and cars; field works, planes and anti-aircraft guns; gunboats, torpedo boats and landing craft; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
 | **Scripted battle commanders** | Five, all with squads that have a measured job ([battle-commanders-plan.md](battle-commanders-plan.md)); by the sea a squad meets those who land. None brings an assault gun: three trials failed. A battle ends 90 s after the last machine that could drive is lost. |
 | **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars, field guns, crews, infantry and field works. The camera follows the action; score, strength over time, news, a card before and after the battle. |
-| **Drawn, not in the game** | Two trucks, prime mover, utility car, two tankettes, an infantry tank, infantry gun, mortar and machine gun teams, a dive bomber, a tank hunter, a torpedo floatplane, an assault glider, a transport plane and an observation airship; of a second faction, a heavy, a medium and a light tank, a tankette, a truck, a light car, an armoured car, three half-tracks, an assault gun, a tank destroyer, a heavy truck, nine planes, a flying boat among them, and infantry and crews in a dress of their own ([battle-factions.md](battle-factions.md)). |
+| **Drawn, not in the game** | Two trucks, prime mover, utility car, two tankettes, an infantry tank, infantry gun, teams with a light and a heavy mortar and an air-cooled and a water-cooled machine gun, a dive bomber, a tank hunter, a torpedo floatplane, an assault glider, a transport plane and an observation airship; of a second faction, a heavy, a medium and a light tank, a tankette, a truck, a light car, an armoured car, three half-tracks, an assault gun, a tank destroyer, a heavy truck, nine planes, a flying boat among them, and infantry and crews in a dress of their own ([battle-factions.md](battle-factions.md)). |
 | **AI battle commanders** | Local models and Claude build and order tanks, guns, cars and squads. Rifle squads go for guns, and squads use trenches and bunkers. |
 | **Claude without an API key** | `claude-code:` plays on the owner's Claude plan, in wars (with `--no-memory`) and battles. |
 
@@ -68,6 +69,7 @@ Nothing is being built, and no branch waits to be merged. The war game is comple
 - Crews inside vehicles have shorter legs than infantry, 94% as long, because seats, floors and gun rings are fitted to the old body. The owner will mend this some day: `INSIDE` and `SHORT` in `viewer/battle/crew.js`, then every seat and floor that `tools/battle/models/check.py` names.
 - Boots do not bend at the ankle, so a man's heel comes up a little early when he walks or runs (`stride` in `viewer/battle/squads.js`).
 - A slung rocket launcher hangs a little off the back.
+- Teams (`viewer/battle/teams.js`): two men who fall often lie on each other; if one falls while the weapon is set up, his piece goes to its place with nobody holding it; hands and loads brush through each other for a moment.
 - The frame rate of a large battle has not been measured with the new men. Working out the poses of 44 takes about 0.5 ms a picture.
 
 **Tests**
