@@ -9,7 +9,7 @@ import copy
 import pickle
 
 from ..model import rng_for
-from . import air, crew, damage, foot, physics, pilots, rockets, sea, sight, smallarms, works
+from . import air, crew, crewed, damage, foot, mortars, physics, pilots, rockets, sea, sight, smallarms, works
 from .maths import length2
 from .model import DT, FIGHTING, SIDES, TICKS_PER_S, Bump, Force, Machine, RoundResult, Squad, View, World
 
@@ -74,13 +74,16 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
     think, harm, fires = (rng_for(world.seed, number, f"battle:{stream}")
                           for stream in ("crew", "damage", "burn"))
     events: list[dict] = []
-    men = launchers = None
+    men = launchers = tubes = None
     # those aboard have their places in the files from the start of the round, also if they come ashore in it
     squads = [*world.squads.values(), *(u for u in world.aboard.values() if isinstance(u, Squad))]
     machines = [*world.machines.values(), *(u for u in world.aboard.values() if not isinstance(u, Squad))]
     crowd = (squads,) if world.boats else ()
     if any(rockets.heavy(world, squad) for squad in squads):
         launchers = rng_for(world.seed, number, "battle:rockets")
+    teams = [squad for squad in squads if squad.team is not None]
+    if any(crewed.is_mortar(world, squad) for squad in teams):
+        tubes = rng_for(world.seed, number, "battle:mortars")
     flies = rng_for(world.seed, number, "battle:air") if world.planes else None
     floods = rng_for(world.seed, number, "battle:sea") if world.boats else None
     digs = rng_for(world.seed, number, "battle:works") if world.works else None
@@ -90,6 +93,8 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
                "dt": MEN_TICKS / TICKS_PER_S,
                "ids": [f"{s.id}.{i + 1}" for s in squads for i in range(len(s.men))],
                "poses": [foot.poses(world, *crowd)] if world.tick == 0 else []}
+        if teams:
+            men["teams"] = {"ids": [s.id for s in teams], "poses": [crewed.poses(teams)] if world.tick == 0 else []}
     first = world.tick == 0                     # the battle's first frame shows it at rest
     poses = [_pose(machines)] if first else []
     start = world.tick + (0 if first else FRAME_TICKS)
@@ -106,8 +111,12 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
             events += crew.think(world, think)
             if world.squads:
                 events += foot.think(world, walks)
+                if teams:
+                    events += crewed.think(world)
             if launchers is not None:
                 events += rockets.think(world, launchers)
+            if tubes is not None:
+                events += mortars.think(world, tubes)
             if world.works:
                 events += works.crush(world)
         crashes: list = []
@@ -159,6 +168,8 @@ def play_round(world: World, orders: dict[str, dict]) -> RoundResult:
                 afloat.append(sea.pose(world))
         if men is not None and world.tick % MEN_TICKS == 0:
             men["poses"].append(foot.poses(world, *crowd))
+            if teams:
+                men["teams"]["poses"].append(crewed.poses(teams))
         if world.outcome is not None:
             events.append({"type": "end", "t": round(world.t, 3), "outcome": copy.deepcopy(world.outcome)})
             break
@@ -209,7 +220,7 @@ def _stopper(world: World, holder: str, before: str | None) -> str | None:
     not pinned. The one that did goes on doing so as long as it can."""
     hill, found = world.arena.hill, []
     for squad in world.squads.values():
-        if squad.side != holder and squad.status == FIGHTING and not squad.pinned:
+        if squad.side != holder and squad.status == FIGHTING and not squad.pinned and (squad.team is None or squad.team["up"] >= 1):
             x, y = squad.at()
             if length2(x - hill["x"], y - hill["y"]) <= hill["r"]:
                 found.append(squad.id)
@@ -290,7 +301,7 @@ def _outcome(world: World, number: int) -> dict | None:
 # -- what a commander may know ---------------------------------------------------------
 
 OWN = ("shot", "part", "fire", "status", "explode", "stuck", "arrived", "falls_back", "backs_off",
-       "burst", "man", "pinned", "duck", "takes")
+       "burst", "man", "pinned", "duck", "takes", "team")
 OWN_AIR = ("goes", "part", "fire", "drop")         # of the events of planes, ``what`` their own side is told
 OWN_SEA = ("torpedo", "struck")    # and of those of boats; holes and the like it sees on the boat
 SECRET = ("shell", "next", "vel", "turret")
@@ -363,6 +374,7 @@ def view_of(world: World, side: str, last: dict | None = None) -> View:
     for squad in squads:
         for man in squad.men:
             man.mind.pop("errors", None)
+        squad.mind.get("lay", {}).pop("wrong", None)
         if squad.hit_by is not None and squad.hit_by not in named and world.unit(squad.hit_by).side != side:
             squad.hit_by = None
     planes = [copied(p) for p in world.planes.values() if p.side == side]

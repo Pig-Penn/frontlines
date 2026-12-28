@@ -283,7 +283,7 @@ def _shooter(world: World, uid: str) -> tuple[list | None, float]:
     """Where a unit fires at a plane from and how much it fires; nothing if it has better to do."""
     if uid in world.squads:
         squad = world.squads[uid]
-        if squad.status != FIGHTING or squad.pinned or "aim" in squad.mind or squad.order.get("fire", "free") != "free":
+        if squad.status != FIGHTING or squad.pinned or (squad.team is not None and squad.team["up"] > 0) or "aim" in squad.mind or squad.order.get("fire", "free") != "free":
             return None, 0.0
         weight = 0.0
         for man in squad.up():

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from . import foot, rockets, works
 from .damage import _Blow, _box, _face, _span, charged
-from .maths import add, axes, length2, norm, scale, sub, to_body, to_world, unit
+from .maths import add, atan2, axes, length2, norm, scale, sub, to_body, to_world, unit
 from .model import FIGHTING, Impact, Machine, Man, Squad, World, munition
 from .sight import clear_line
 
@@ -69,6 +69,10 @@ def strength(world: World, kind: str, far: float) -> tuple[float, float]:
 
 def _squad_fires(world: World, squad: Squad) -> "_Fire | None":
     """Choose a target for the squad, and gather the men who can fire at it now."""
+    if squad.team is not None:
+        from . import crewed                                # which builds on ``foot``
+        if not crewed.rifles_fire(world, squad):
+            return _gun_fires(world, squad)
     mind, order, t = squad.mind, squad.order.get("fire", "free"), world.t
     if order == "hold" or (order == "return" and t - squad.hit_at >= world.catalog["crew"]["return_s"]):
         mind.pop("aim", None)
@@ -84,6 +88,88 @@ def _squad_fires(world: World, squad: Squad) -> "_Fire | None":
             return fire
     mind.pop("aim", None)
     return None
+
+
+def _gun_fires(world: World, squad: Squad) -> "_Fire | None":
+    """A team's machine gun (17.4), if it is up: its fire of this second, and its heat."""
+    from . import crewed
+    gun, team, mind = crewed.table(world, squad), squad.team, squad.mind
+    if "he" in gun:                                         # a mortar: see ``mortars``
+        return None
+    fire = _gun_aims(world, squad, gun) if crewed.ready(world, squad) and "hot" not in mind else None
+    if fire is not None and len(squad.up()) == 1 and int(world.t + 0.5) % 2:
+        fire = None                                         # he sees to the belt
+    if fire is None:
+        team["hot"] = max(0.0, team["hot"] - gun["hot_s"] / gun["cool_s"]) if "hot_s" in gun else 0.0
+        if team["hot"] < 1e-9 and mind.pop("hot", False):
+            team["hot"] = 0.0
+            crewed.tell(world, squad, "cool")
+        return None
+    squad.fired_at = world.t
+    team["rounds"] += 1
+    if "hot_s" in gun:
+        team["hot"] += 1.0
+        if team["hot"] >= gun["hot_s"]:
+            mind["hot"] = True
+            crewed.tell(world, squad, "hot")
+    return fire
+
+
+def _gun_aims(world: World, squad: Squad, gun: dict) -> "_Fire | None":
+    """Choose for a team's machine gun: what its order names, what lies within its arc, men on their feet in the open,
+    and then what it can hurt most. For what lies outside its arc the team brings it round first."""
+    from . import crewed
+    rule, mind, team, t = world.catalog["small_arms"], squad.mind, squad.team, world.t
+    old, fire_rule = mind.get("aim"), squad.order.get("fire", "free")
+    if fire_rule == "hold" or (fire_rule == "return" and t - squad.hit_at >= world.catalog["crew"]["return_s"]):
+        mind.pop("aim", None)
+        return None
+    gunner = crewed.gunner(world, squad)
+    at, kind, found = foot.eyes_of(world, gunner), crewed.kind_of(world, squad), []
+    for uid, entry in world.known[squad.side].items():
+        if world.unit(uid).status != FIGHTING or not foot.soft(world, uid):
+            continue
+        seen = t if foot.sees(world, squad, uid) else old["seen"] if old is not None and old["at"] == uid else NEVER
+        dx, dy = entry["pos"][0] - at[0], entry["pos"][1] - at[1]
+        far, bearing = length2(dx, dy), atan2(dy, dx)
+        if t - seen > rule["keep_s"] or far >= gun["reach"] or not still_there(world, uid, entry) \
+                or not crewed.may_point(world, squad, bearing):
+            continue
+        worth = strength(world, kind, min(far, 0.95 * gun["reach"]))[0] * rule["worth"][_sort(world, uid, -dx, -dy, far)] \
+            * (1.5 if old is not None and old["at"] == uid else 1.0)
+        found.append((uid != squad.order.get("target"), abs(crewed.off(team, bearing)) > gun["arc"], not _upright(world, uid),
+                      -worth, uid, seen, bearing))
+    found.sort()
+    for _, outside, _, _, uid, seen, bearing in found[:5]:
+        fire = _Fire(world, squad.id, "mg", uid)
+        marks = foot.points(world, fire.foe) if uid in world.squads \
+            else [add(fire.foe.pos, to_world(axes(fire.foe.rot), world.spec(fire.foe).turret_at))]
+        mark = next((mark for mark in marks if clear_line(world, at, mark, (uid,))), None)
+        if mark is None or own_men_between(world, squad.side, squad.id, at, mark):
+            continue
+        mind["aim"] = {"at": uid, "seen": seen}
+        if outside:
+            crewed.turn_to(world, squad, bearing)
+            return None
+        mind["laid"] = crewed.off(team, atan2(mark[1] - team["y"], mark[0] - team["x"]))
+        hits, scares = strength(world, kind, length2(mark[0] - at[0], mark[1] - at[1]))
+        share = (rule["harm"]["hurt"] if gunner.state == "hurt" else 1.0) * (rule["harm"]["pinned"] if squad.pinned else 1.0)
+        fire.guns.append((at, hits * share, scares * share, mark))
+        fire.beats = True
+        return fire if scares > 0 else None
+    mind.pop("aim", None)
+    return None
+
+
+def _upright(world: World, uid: str) -> bool:
+    """Whether a third of a squad's men are on their feet in the open."""
+    squad = world.squads.get(uid)
+    if squad is None:
+        return False
+    men, bare = squad.up(), 0
+    for man in men:
+        bare += man.pose in ("stand", "run") and not world.arena.in_wood(man.x, man.y) and not (world.works and works.hidden(world, man))
+    return 3 * bare >= max(1, len(men))
 
 
 def _targets(world: World, squad: Squad) -> list[tuple[float, str, float]]:
@@ -167,6 +253,7 @@ class _Fire:
         self.world, self.by, self.what, self.at = world, by, what, at
         self.rule = world.catalog["small_arms"]
         self.foe = world.unit(at)
+        self.beats = False                      # whether it beats the ground about its target too (17.4)
         self.guns: list[tuple] = []             # who fires: (place, what it hits, how it frightens, what he sees)
 
     def load(self, squad: Squad) -> bool:
@@ -213,6 +300,8 @@ class _Fire:
         events.append({"type": "burst", "t": round(self.world.t, 3), "unit": self.by, "with": self.what,
                        "at": self.at, "pos": _rounded(at), "to": _rounded(to)})
         (self.on_squad if isinstance(self.foe, Squad) else self.on_crew)(rng, events)
+        if self.beats:
+            self.beside()
 
     def middle(self) -> list[float]:
         x = y = z = 0.0
@@ -243,6 +332,28 @@ class _Fire:
         for i, down in struck:
             events += foot.wound(world, squad, i, down, self.by)
         events += foot.settle(world, squad, self.by)
+
+    def beside(self) -> None:
+        """Men of other enemy squads close to the line of fire near its target are frightened too, and not harmed."""
+        world, rule, crews = self.world, self.rule["harm"], self.world.catalog["squads"]["crewed"]
+        at, _, scares, to = self.guns[0]
+        dx, dy = to[0] - at[0], to[1] - at[1]
+        far = max(length2(dx, dy), 0.1)
+        dx, dy = dx / far, dy / far
+        for squad in world.squads.values():
+            if squad.status != FIGHTING or squad.id == self.at or squad.side == world.squads[self.by].side:
+                continue
+            men, felt = squad.up(), 0.0
+            for man in men:
+                along, out = (man.x - at[0]) * dx + (man.y - at[1]) * dy, (man.y - at[1]) * dx - (man.x - at[0]) * dy
+                if abs(along - far) < crews["past"] and abs(out) < crews["beside"]:
+                    open_ = _open(world, at, man) * rule["pose"][man.pose]
+                    felt += (rule["least"] * (1.0 if open_ > 0 else rule["past"]) + (1 - rule["least"]) * open_) / len(men)
+            if felt > 0:
+                calm = works.steady(world, squad) if world.works else 1.0
+                x, y, z = foot.middle(world, squad)
+                foot.strain(world, squad, scares * rule["fright"] * felt * crews["share"] * calm,
+                            unit([at[0] - x, at[1] - y, at[2] - z]), self.by)
 
     def on_crew(self, rng, events: list) -> None:
         """The crew of a gun or an open turret ducks, and whoever is not behind the shield

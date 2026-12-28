@@ -58,6 +58,9 @@ def check_orders(world: World, side: str, raw: object) -> tuple[dict, list[dict]
                     order["action"] not in ("hold", "attack") or "to" in order):
                 reject(f"{path}.units", f"{uid} is a fixed gun: it can only hold, or attack a target")
                 continue
+            if order["action"] == "scout" and uid in world.squads and world.squads[uid].team is not None:
+                reject(f"{path}.units", f"{uid} is a team with a heavy weapon: it cannot scout")
+                continue
             flies = uid in world.planes
             if flies != (order["action"] in AIR_ACTIONS) and order["action"] != "hold":
                 reject(f"{path}.units", f"{uid} is a plane: it can only strike, patrol or hold (stay away)" if flies

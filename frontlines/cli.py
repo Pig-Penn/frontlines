@@ -948,7 +948,7 @@ def _cmd_battle(args: argparse.Namespace) -> int:
         commanders = battles.make_commanders(specs, args.deadline, args.field, args.companies)
         run_dir = battles.create_battle(runs_dir, run_id, args.seed, specs, commanders, args.rounds,
                                         args.round_seconds, args.deadline, args.max_cost, not args.no_works, args.planes, args.field,
-                                        args.companies)
+                                        args.companies, args.teams)
     except FileExistsError:
         raise CliError(f"run '{run_id}' already exists in {runs_dir}; "
                        f"choose another --run-id") from None
@@ -1195,6 +1195,8 @@ def build_parser() -> argparse.ArgumentParser:
     battle.add_argument("--planes", action="store_true",
                         help="offer planes and anti-aircraft guns; hunter brings two planes, raider one, "
                              "ambusher and combined a gun; AI commanders choose for themselves")
+    battle.add_argument("--teams", action="store_true",
+                        help="offer mortar and machine gun teams; the scripted commanders do not bring any yet")
     battle.add_argument("--companies", type=int, default=1, metavar="N",
                         help="a larger battle: 2 to 4 companies a side, each with the points and units of a whole side "
                              "otherwise; scripted commanders lead one each, as in "

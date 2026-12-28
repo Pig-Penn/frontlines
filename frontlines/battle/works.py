@@ -600,12 +600,12 @@ def wanted(world: World, squad: Squad) -> str | None:
     return named(world, *order["to"]) if "to" in order and order["action"] != "hold" else None
 
 
-def shelter(world: World, squad: Squad, x: float, y: float, far: float, threat) -> dict | None:
-    """The best free work within ``far`` metres that protects a squad against ``threat``. The one it is in or was
+def shelter(world: World, squad: Squad, x: float, y: float, far: float, threat, kinds: tuple = SHELTERS) -> dict | None:
+    """The best free work of these ``kinds`` within ``far`` metres that protects a squad against ``threat``. The one it is in or was
     sent to is good enough when it does so by half: a trench that is fired along, the blind side of a bunker."""
     best, own = None, (squad.mind.get("post", {}).get("work"), wanted(world, squad))
     for work in world.arena.works:
-        if work["kind"] not in SHELTERS or work.get("pit"):
+        if work["kind"] not in kinds or work.get("pit"):
             continue
         away = length2(work["x"] - x, work["y"] - y)
         if away > far or (best is not None and away >= best[0] + 12):

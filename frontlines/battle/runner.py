@@ -178,7 +178,7 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
                   commanders: dict, rounds: int | None = None,
                   round_s: int | None = None, deadline_s: float | None = None,
                   max_cost_usd: float | None = None, works: bool = True, planes: bool = False,
-                  field: str = "land", companies: int = 1) -> Path:
+                  field: str = "land", companies: int = 1, teams: bool = False) -> Path:
     """Draw the battlefield, let both commanders build, and write everything but
     the rounds. Returns the run's directory. ``round_s`` sets how many
     seconds pass between orders (the catalog's ``end.round_s`` if None); the
@@ -186,7 +186,7 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
     ``rounds`` makes the battle shorter than that. ``works`` puts field works on the battlefield,
     ``planes`` offers planes and the guns against them. ``field`` "coast" is a battlefield by
     the sea, with boats on offer, though not to models (section 15). More than one of the
-    ``companies`` makes a larger battle, on land (section 16). Raises ValueError for an
+    ``companies`` makes a larger battle, on land (section 16). ``teams`` offers mortar and machine gun teams (section 17). Raises ValueError for an
     unusable run id, round length or number of rounds and FileExistsError if the run exists, before writing anything."""
     if (not isinstance(run_id, str) or not run_id or run_id in (".", "..")
             or any(char in run_id for char in '/\\:')):
@@ -202,7 +202,7 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
         raise ValueError(f"no battlefield {field!r}; choose one of {', '.join(FIELDS)}")
     if companies != 1:
         _check_large(field)
-    raw_catalog = parts.battle_json(planes, field == "coast", companies)
+    raw_catalog = parts.battle_json(planes, field == "coast", companies, teams)
     end = raw_catalog["end"]
     if round_s is not None:
         low, high = ROUND_S
@@ -251,6 +251,8 @@ def create_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict
         manifest["settings"]["works"] = True
     if planes:
         manifest["settings"]["planes"] = True
+    if teams:
+        manifest["settings"]["teams"] = True
     if field != "land":
         manifest["settings"]["field"] = field
     if companies != 1:
@@ -328,7 +330,7 @@ def _play_round(world: World, commanders: dict, last: dict | None, cost: float,
     if result.boats is not None:
         data["boats"] = result.boats
     for key in ("frames", "men", "planes", "boats"):
-        if key in data and not all(all(map(isfinite, pose)) for pose in data[key]["poses"]):
+        if key in data and not all(all(map(isfinite, pose)) for pose in data[key]["poses"] + data[key].get("teams", {}).get("poses", [])):
             raise ValueError(f"the {key} of round {number} hold a number that is not finite")
     return data
 
@@ -382,9 +384,9 @@ def run_battle(runs_root: Path, run_id: str, seed: int, specs: dict[str, dict],
                on_round: Callable[[dict], None] | None = None, rounds: int | None = None,
                round_s: int | None = None, deadline_s: float | None = None,
                max_cost_usd: float | None = None, works: bool = True, planes: bool = False,
-               field: str = "land", companies: int = 1) -> dict:
+               field: str = "land", companies: int = 1, teams: bool = False) -> dict:
     """Play a whole battle and return its manifest."""
     commanders = make_commanders(specs, deadline_s, field, companies)
     run_dir = create_battle(runs_root, run_id, seed, specs, commanders, rounds, round_s, deadline_s,
-                            max_cost_usd, works, planes, field, companies)
+                            max_cost_usd, works, planes, field, companies, teams)
     return play_battle(run_dir, commanders, on_round)
