@@ -23,11 +23,11 @@ const BRASS = '#a8843c', OLIVE = '#565d42', BOX = '#4d5338', BRIGHT = '#6e706a';
 
 //  hips, lean, thighs (left, right), knees, roll, lying, splay, twist, head
 const BODY = {
-  walk: [0.79, 0.16, -0.1, 0.1, 0.2, 0.16, 0, 0, 0.06, 0, 0.04],
-  laden: [0.78, 0.3, -0.12, 0.08, 0.26, 0.2, 0, 0, 0.07, 0, -0.06],
-  kneel: [0.5, 0.2, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.13, 0, 0.12],
-  knees: [0.5, 0.3, 0.12, 0.06, 1.6, 1.6, 0, 0, 0.16, 0, 0.2],
-  stoop: [0.5, 0.46, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.14, 0, 0.3],
+  walk: [0.845, 0.16, -0.1, 0.1, 0.2, 0.16, 0, 0, 0.06, 0, 0.04],
+  laden: [0.835, 0.3, -0.12, 0.08, 0.26, 0.2, 0, 0, 0.07, 0, -0.06],
+  kneel: [0.53, 0.2, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.13, 0, 0.12],
+  knees: [0.525, 0.3, 0.12, 0.06, 1.6, 1.6, 0, 0, 0.16, 0, 0.2],
+  stoop: [0.53, 0.46, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.14, 0, 0.3],
   sit: [0.15, 0.24, -1.88, -1.84, 1.02, 0.98, 0, 0, 0.42, 0, 0.02],
   lie: [0.16, 1.32, 1.52, 1.56, 0.06, 0.1, 0, 1, 0.24, 0, 0.1],
 };
@@ -35,7 +35,7 @@ const BODY = {
 /** The pieces and the men of a team. The weapon stands at the origin and points along x.
  *
  * pieces: `make` draws one in axes of its own; `up` is its place when the weapon stands; `on` is the man who carries it and
- *   `there` its place on his chest (hips at the origin, shoulders at 0.5). `gone`: not to be seen while carried.
+ *   `there` its place on his chest (hips at the origin, shoulders at 0.49). `gone`: not to be seen while carried.
  * men: `post` [x, y, the way he faces] and `body` when it is up, `march` and `load` on the move; hands [left, right] are
  *   points of the weapon's when it is up, and of his chest on the move. `rifle`: slung on his back. */
 const TEAMS = {

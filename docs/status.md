@@ -63,6 +63,10 @@ Nothing is being built, and no branch waits to be merged. The war game is comple
 - Some weak bursts pass a fixed gun's shield. Mending it would change every old battle, so it was left.
 - A medium tank between two weaker enemies can waver without firing, at some angles. Mending it would change old battles.
 
+**Drawn men**
+
+- Crews inside vehicles have shorter legs than infantry, 94% as long, because seats, floors and gun rings are fitted to the old body. The owner will mend this some day: `INSIDE` and `SHORT` in `viewer/battle/crew.js`, then every seat and floor that `tools/battle/models/check.py` names.
+
 **Viewer**, for want of something in the run files
 
 - A run has no title: the list makes one of its folder's name.

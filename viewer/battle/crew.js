@@ -5,7 +5,7 @@
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at } from './shapes.js';
-import { P_AT, manGeometry, posture, settle } from './squads.js';
+import { P_AT, manGeometry, posture, settle, stride } from './squads.js';
 
 const { HZ, LX, LY, LZ, RX, RY, RZ, SIZE, TWIST, HEAD } = P_AT;
 const BRASS = '#b08a3c', STEEL = '#2b2a26';
@@ -13,15 +13,15 @@ const BRASS = '#b08a3c', STEEL = '#2b2a26';
 // hips, lean, thighs (left, right), knees, roll, lying, splay, twist, head; then each hand [x, y, z].
 const POSES = {
   // standing in an open turret
-  look: [[0.81, 0.02, -0.14, 0.14, 0.12, 0.04, 0, 0, 0.09, 0, -0.02], [0.17, 0.08, 1.45], [0.17, -0.08, 1.45], 'glasses'],
+  look: [[0.81, 0.02, -0.14, 0.14, 0.12, 0.04, 0, 0, 0.09, 0, -0.02], [0.17, 0.08, 1.465], [0.17, -0.08, 1.465], 'glasses'],
   lay: [[0.81, 0.3, -0.14, 0.14, 0.12, 0.04, 0, 0, 0.1, 0, -0.12], [0.45, 0.13, 1.14], [0.45, -0.13, 1.1]],
   // kneeling behind a shield
-  peer: [[0.5, 0.1, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.13, 0, -0.05], [0.21, 0.08, 1.14], [0.21, -0.08, 1.14], 'glasses'],
-  sight: [[0.5, 0.34, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.14, 0, -0.18], [0.44, 0.17, 0.86], [0.43, -0.1, 0.9]],
-  hold: [[0.5, 0.14, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.14, 0, 0.1], [0.34, 0.1, 0.8], [0.22, -0.17, 0.82], 'shell'],
-  reach: [[0.47, 0.95, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.16, 0, -0.2], [0.56, 0.12, 0.34], [0.54, -0.14, 0.34]],
-  ram: [[0.5, 0.56, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.16, 0, -0.1], [0.66, 0.07, 0.86], [0.5, -0.14, 0.86], 'ramming'],
-  flinch: [[0.46, 0.42, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.14, 0.55, 0.45], [0.22, 0.17, 1.13], [0.22, -0.17, 1.13]],
+  peer: [[0.53, 0.1, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.13, 0, -0.05], [0.21, 0.08, 1.185], [0.21, -0.08, 1.185], 'glasses'],
+  sight: [[0.53, 0.34, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.14, 0, -0.18], [0.44, 0.17, 0.86], [0.43, -0.1, 0.9]],
+  hold: [[0.53, 0.14, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.14, 0, 0.1], [0.34, 0.1, 0.8], [0.22, -0.17, 0.82], 'shell'],
+  reach: [[0.5, 0.95, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.16, 0, -0.2], [0.56, 0.12, 0.34], [0.54, -0.14, 0.34]],
+  ram: [[0.53, 0.56, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.16, 0, -0.1], [0.66, 0.07, 0.86], [0.5, -0.14, 0.86], 'ramming'],
+  flinch: [[0.49, 0.42, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.14, 0.55, 0.45], [0.22, 0.17, 1.13], [0.22, -0.17, 1.13]],
   // under fire
   duck: [[0.27, 1.22, -1.75, -1.45, 2.55, 2.45, 0, 0, 0.22, 0, 0.1], [0.56, 0.14, 0.62], [0.56, -0.14, 0.62]],
   // lost in an open turret: sat against the wall
@@ -40,21 +40,24 @@ const POSES = {
   stoop: [[0.74, 0.95, -0.55, -0.3, 0.9, 0.7, 0, 0, 0.16, 0, -0.45], [0.55, 0.12, 0.6], [0.55, -0.14, 0.6]],
   thrust: [[0.78, 0.5, -0.45, 0.2, 0.45, 0.1, 0, 0, 0.14, 0, -0.15], [0.66, 0.07, 0.9], [0.5, -0.14, 0.9], 'ramming'],
 };
+/** Who sits or stands in a machine: every seat, floor and ring is fitted to a man with legs this much shorter than an infantryman's. */
+const INSIDE = new Set(['look', 'lay', 'drive', 'ride', 'crouch', 'post', 'serve', 'swing', 'grip', 'levers', 'watch', 'stoop', 'thrust', 'duck', 'slump']), SHORT = 0.94;
 /** Moving a gun by hand, a whole stride each: at its wheels, and at its trail. */
 export const STRIDE = 8;
 for (const [name, lean, x, y, z] of [['shove', 0.62, 0.58, 0.05, 0.72], ['heave', 0.46, 0.48, 0.07, 0.77]]) {
   for (let i = 0; i < STRIDE; i++) {
     const a = i / STRIDE * Math.PI * 2, s = Math.sin(a), c = Math.cos(a);
-    POSES[`${name}${i}`] = [[0.73, lean, 0.1 + 0.42 * s, 0.1 - 0.42 * s, 0.34 + 0.6 * Math.max(0, -c), 0.34 + 0.6 * Math.max(0, c), 0, 0, 0.06, 0, 0.06], [x, y, z], [x, -y, z]];
+    POSES[`${name}${i}`] = [[0.785, lean, 0.1 + 0.42 * s, 0.1 - 0.42 * s, 0.34 + 0.6 * Math.max(0, -c), 0.34 + 0.6 * Math.max(0, c), 0, 0, 0.06, 0, 0.06], [x, y, z], [x, -y, z]];
   }
 }
 
-/** Getting away from a machine: a whole stride, one pose after the other. */
+/** Getting away from a machine at so many metres a second: a whole stride, one pose after the other. */
+export const RUN_SPEED = 4.2;
 export const RUN = Array.from({ length: 10 }, (_, i) => `run${i}`);
 RUN.forEach((name, i) => {
-  const a = i / RUN.length * Math.PI * 2, s = Math.sin(a), c = Math.cos(a), arm = (side, k) => [0.26 + 0.24 * k, side * 0.27, 1 + 0.05 * k];
-  // The leg that comes forward bends, and each arm swings against its leg.
-  POSES[name] = [[0.77, 0.36, -0.12 + 0.74 * s, -0.12 - 0.74 * s, 0.4 + 1.1 * Math.max(0, -c), 0.4 + 1.1 * Math.max(0, c), 0, 0, 0.04, 0, -0.1], arm(1, s), arm(-1, -s)];
+  const c = Math.cos(i / RUN.length * Math.PI * 2), arm = (side, k) => [0.2 + 0.26 * k, side * 0.25, 1.02 + 0.08 * k];
+  // His legs are put in place by `stride`; each arm swings against its leg, and his chest turns with them.
+  POSES[name] = [[0.825, 0.3, 0, 0, 0, 0, 0, 0, 0.04, 0, -0.1, 0.24 * c], arm(1, -c), arm(-1, c)];
 });
 
 /** A round of a calibre in millimetres: case and shot, lying along x with its middle at the origin. */
@@ -91,16 +94,17 @@ export function crewGeometry(color, pose, dress, calibre = 75) {
     posture(row, 4, 'rifle', 0, 0, false, { a: 0.15, b: 0.2, way: pose === 'fallen' ? 0 : 1 });
     out = manGeometry(color, row, { dress });
   } else {
-    const [body, left, right] = POSES[pose];
+    const [body, left, right] = POSES[pose], legs = INSIDE.has(pose) ? SHORT : 1;
     row.fill(0);
     posture(row, 0, 'rifle', 0, 0, false, { a: 0, b: 0 });
     row.set(body.slice(0, 9), HZ);
     row[TWIST] = body[9]; row[HEAD] = body[10];
     row[LX] = left[0]; row[LY] = left[1]; row[LZ] = left[2]; row[RX] = right[0]; row[RY] = right[1]; row[RZ] = right[2];
-    if (/^(run|shove|heave)/.test(pose)) settle(row, 0.03);
-    else if (/^(stoop|thrust)$/.test(pose)) settle(row);          // bent legs, and the boots stay on the floor
-    else if (!dress.startsWith('tank')) settle(row);       // he is on the ground, not on a turret's floor
-    out = manGeometry(color, row, { dress });
+    if (RUN.includes(pose)) { row[P_AT.TURN] = body[11]; settle(stride(row, RUN.indexOf(pose) / RUN.length, RUN_SPEED), 0.06); }
+    else if (/^(shove|heave)/.test(pose)) settle(row, 0.03, legs);
+    else if (/^(stoop|thrust)$/.test(pose)) settle(row, Infinity, legs);          // bent legs, and the boots stay on the floor
+    else if (!dress.startsWith('tank')) settle(row, Infinity, legs);       // he is on the ground, not on a turret's floor
+    out = manGeometry(color, row, { dress, legs });
     if (holds) out = withThing(out, holds, calibre);
   }
   cache.set(key, out);
@@ -111,7 +115,7 @@ export function crewGeometry(color, pose, dress, calibre = 75) {
 function withThing(man, holds, calibre) {
   const kit = new Kit().merge(man, new THREE.Matrix4());
   if (holds === 'glasses') {
-    const [x, z] = row[HZ] > 0.6 ? [0.2, 1.49] : [0.24, 1.18];
+    const [x, z] = row[HZ] > 0.6 ? [0.2, 1.505] : [0.24, 1.225];
     for (const y of [0.042, -0.042]) kit.rod(0.028, 0.036, 0.11, STEEL, at(x, y, z), 6);
     kit.box(0.04, 0.09, 0.025, STEEL, at(x - 0.01, 0, z));
   } else if (holds === 'shell') round(kit, calibre, at(0.34, -0.03, row[HZ] > 0.6 ? 1.18 : 0.87, 0, -0.1, 0.25));

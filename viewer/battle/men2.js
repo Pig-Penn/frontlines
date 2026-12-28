@@ -6,7 +6,7 @@
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at } from './shapes.js';
-import { BOOT, BRASS, CANVAS, LEATHER, LIMB, OLIVE, SKIN, STEEL, THIGH, WOOD, across, along, collar, down, dyes, face, fore, headphones, onChest, pockets, ring, shell, shin, strip, thigh, trunk, turned, upper } from './bodies.js';
+import { BOOT, BRASS, CANVAS, LEATHER, LIMB, OLIVE, SKIN, STEEL, THIGH, WAIST, WOOD, across, along, collar, down, dyes, face, fore, headphones, onChest, pockets, ring, shell, shin, strip, thigh, trunk, turned, upper } from './bodies.js';
 
 const WEB = '#8b7f5a', HIDE = '#5a4229', BLANKET = '#9a9479', LID = '#54583c';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -18,10 +18,10 @@ const roll = (kit, color, points, r, closed = true, steps = 16) => kit.add(new T
 /** The steel helmet: tall and without a rim, a short peak, and a cloth that falls over the neck. */
 function helmet(kit, dye) {
   const put = at(-0.006, 0, 0.122, 0, 0.04);
-  kit.add(turned([[0.112, -0.004], [0.122, 0], [0.125, 0.06], [0.117, 0.112], [0.092, 0.15], [0.05, 0.17], [0, 0.175]], 12, 1.12), dye.helmet, put);
-  kit.add(turned([[0.1265, 0.012], [0.1265, 0.044]], 12, 1.12), dye.band, put);
-  kit.add(shell([ring(-0.004, 0.05, 0.085, 0.01), ring(0.006, 0.048, 0.083, 0.006)]), dye.helmet, at(0.1, 0, 0.12, 0, 0.3));
-  kit.add(shell([ring(-0.085, 0.075, 0.145, -0.085), ring(-0.02, 0.055, 0.118, -0.085), ring(0.06, 0.05, 0.106, -0.075), ring(0.14, 0.055, 0.108, -0.07)]), dye.cloth);
+  kit.add(turned([[0.104, -0.004], [0.113, 0], [0.116, 0.056], [0.108, 0.102], [0.085, 0.136], [0.046, 0.153], [0, 0.158]], 12, 1.13), dye.helmet, put);
+  kit.add(turned([[0.1165, 0.012], [0.1172, 0.042]], 12, 1.13), dye.band, put);
+  kit.add(shell([ring(-0.004, 0.05, 0.08, 0.01), ring(0.006, 0.048, 0.078, 0.006)]), dye.helmet, at(0.092, 0, 0.12, 0, 0.3));
+  kit.add(shell([ring(-0.085, 0.066, 0.122, -0.08), ring(-0.02, 0.05, 0.104, -0.078), ring(0.06, 0.047, 0.097, -0.07), ring(0.14, 0.052, 0.1, -0.065)]), dye.cloth);
   for (const s of [1, -1]) strip(kit, LEATHER, [V(0.02, s * 0.079, 0.13), V(0.034, s * 0.058, 0.04), V(0.05, s * 0.02, -0.003)], 0.014, 0.008);
 }
 
@@ -55,16 +55,16 @@ function sideCap(kit, dye) {
 
 /** A web belt with a square buckle, and a brace that forks behind: nothing is crossed in front. */
 function harness(kit, full = 1) {
-  kit.add(shell([ring(0.08, 0.121 * full, 0.163 * full, 0, 0, 10, 0.12), ring(0.128, 0.121 * full, 0.163 * full, 0, 0, 10, 0.12)]), WEB);
-  kit.box(0.012, 0.05, 0.05, STEEL, at(0.123 * full, 0, 0.104));
+  kit.add(shell([ring(0.08, WAIST[0] * full, WAIST[1] * full, 0, 0, 10, 0.12), ring(0.128, WAIST[0] * full, WAIST[1] * full, 0, 0, 10, 0.12)]), WEB);
+  kit.box(0.012, 0.05, 0.05, STEEL, at((WAIST[0] + 0.002) * full, 0, 0.104));
 }
 
 function coatBody(dye) {
   const kit = new Kit(), full = 1.09;
   trunk(kit, dye.coat, dye.coat, 0.1, full); harness(kit, full);
-  kit.add(shell([ring(0.53, 0.104, 0.125, -0.01), ring(0.585, 0.09, 0.105, -0.008), ring(0.64, 0.088, 0.092, -0.012)]), dye.dark);         // the collar stands up
+  kit.add(shell([ring(0.52, 0.094, 0.115, -0.01), ring(0.565, 0.08, 0.092, -0.008), ring(0.625, 0.077, 0.081, -0.01)]), dye.dark);         // the collar stands up
   for (const y of [0.05, -0.05]) for (const z of [0.2, 0.3, 0.4]) { const p = onChest(1, y, z, full); kit.box(0.014, 0.02, 0.02, BRASS, at(p.x, p.y, p.z)); }      // two rows of buttons
-  for (const s of [1, -1]) kit.box(0.07, 0.1, 0.12, HIDE, at(0.128, s * 0.1, 0.075, 0, 0, s * 0.34)).box(0.076, 0.106, 0.03, BOOT, at(0.13, s * 0.1, 0.128, 0, 0, s * 0.34));      // a box of rounds each side
+  for (const s of [1, -1]) kit.box(0.07, 0.1, 0.12, HIDE, at(0.12, s * 0.095, 0.075, 0, 0, s * 0.34)).box(0.076, 0.106, 0.03, BOOT, at(0.122, s * 0.095, 0.128, 0, 0, s * 0.34));      // a box of rounds each side
   return kit;
 }
 
@@ -72,11 +72,11 @@ function coatBody(dye) {
 function jacketBody(dye, cloth, lower, { leader = false, open = false } = {}) {
   const kit = new Kit(), full = 1.07;
   trunk(kit, cloth, lower, 0, full);
-  kit.add(shell([ring(0.045, 0.13, 0.17, 0, 0, 10, 0.12), ring(0.12, 0.132, 0.174, 0, 0, 10, 0.12)]), open ? WEB : HIDE);                        // it ends in a band at the waist
-  kit.add(shell([ring(0.525, 0.112, 0.15, -0.012), ring(0.57, 0.1, 0.122, -0.012), ring(0.615, 0.068, 0.076, -0.004)]), open ? cloth : dye.padding);
-  if (open) { for (const y of [0.085, -0.085]) strip(kit, dye.dark, [0.13, 0.24, 0.36, 0.46, 0.52].map((z) => onChest(1, y, z, full)), 0.05, 0.016); } else { down(kit, STEEL, 0.018, full); pockets(kit, dye.dark, 0.06, 0.24, full); }
-  if (leader) kit.box(0.12, 0.035, 0.13, LEATHER, at(-0.02, 0.19, -0.02)).box(0.016, 0.05, 0.05, '#8fa3a0', at(0.14, 0.04, 0.38));      // a map case, and a lamp on his chest
-  else kit.box(0.1, 0.05, 0.06, LEATHER, at(0.03, -0.185, 0.03));
+  kit.add(shell([ring(0.045, 0.12, 0.158, 0, 0, 10, 0.12), ring(0.12, 0.121, 0.159, 0, 0, 10, 0.12)]), open ? WEB : HIDE);                        // it ends in a band at the waist
+  kit.add(shell([ring(0.51, 0.1, 0.135, -0.012), ring(0.555, 0.09, 0.106, -0.012), ring(0.6, 0.063, 0.069, -0.004)]), open ? cloth : dye.padding);
+  if (open) { for (const y of [0.078, -0.078]) strip(kit, dye.dark, [0.13, 0.24, 0.36, 0.43, 0.5].map((z) => onChest(1, y, z, full)), 0.05, 0.016); } else { down(kit, STEEL, 0.018, full); pockets(kit, dye.dark, 0.06, 0.24, full); }
+  if (leader) kit.box(0.12, 0.035, 0.13, LEATHER, at(-0.02, 0.176, -0.02)).box(0.016, 0.05, 0.05, '#8fa3a0', at(0.131, 0.04, 0.38));      // a map case, and a lamp on his chest
+  else kit.box(0.1, 0.05, 0.06, LEATHER, at(0.03, -0.172, 0.03));
   return kit;
 }
 
@@ -86,7 +86,7 @@ function jacketBody(dye, cloth, lower, { leader = false, open = false } = {}) {
 function coatTail(dye) {
   const r = (z, rx, ry) => ring(z, rx, ry, -0.01, 0, 8, 0.2);           // wide enough for the two halves to meet between the legs
   return new Kit().add(shell([ring(-THIGH - 0.03, 0.05, 0.05, 0.004), ring(-0.2, 0.079, 0.078)]), dye.trousers)
-    .add(shell([r(-0.5, 0.14, 0.158), r(-0.3, 0.13, 0.135), r(-0.12, 0.112, 0.108), r(-0.02, 0.108, 0.096), r(0.06, 0.075, 0.066)]), dye.coat);
+    .add(shell([r(-0.52, 0.13, 0.138), r(-0.3, 0.12, 0.118), r(-0.12, 0.105, 0.097), r(-0.02, 0.1, 0.087), r(0.06, 0.073, 0.062)]), dye.coat);
 }
 
 /** Breeches: wide over the thigh, close at the knee. */
@@ -103,25 +103,25 @@ function cuffed(cloth, cuff, glove = null) {
 
 /** The blanket slung over the left shoulder, tied at the right hip. */
 function blanket(kit) {
-  roll(kit, BLANKET, [[0.165, -0.09, 0.2], [0.19, 0.03, 0.35], [0.13, 0.13, 0.5], [-0.01, 0.15, 0.625], [-0.145, 0.11, 0.5], [-0.17, 0, 0.32], [-0.145, -0.12, 0.17], [-0.03, -0.215, 0.05], [0.09, -0.19, 0.09]], 0.05);
-  for (const [x, y, z, a] of [[0.183, 0.0, 0.31, 0.9], [-0.17, 0.0, 0.32, 0.9]]) kit.box(0.09, 0.02, 0.1, LEATHER, at(x, y, z, a));
+  roll(kit, BLANKET, [[0.152, -0.085, 0.2], [0.178, 0.03, 0.35], [0.12, 0.112, 0.485], [-0.01, 0.13, 0.592], [-0.135, 0.095, 0.485], [-0.158, 0, 0.32], [-0.135, -0.11, 0.17], [-0.03, -0.195, 0.05], [0.085, -0.172, 0.09]], 0.044);
+  for (const [x, y, z, a] of [[0.171, 0.0, 0.31, 0.9], [-0.158, 0.0, 0.32, 0.9]]) kit.box(0.09, 0.02, 0.1, LEATHER, at(x, y, z, a));
 }
-function flask(kit) { kit.add(new THREE.CylinderGeometry(0.062, 0.062, 0.05, 10), LID, at(-0.05, 0.2, 0.0)).box(0.02, 0.02, 0.04, STEEL, at(-0.05, 0.2, 0.075)); }
+function flask(kit) { kit.add(new THREE.CylinderGeometry(0.062, 0.062, 0.05, 10), LID, at(-0.05, 0.188, 0.0)).box(0.02, 0.02, 0.04, STEEL, at(-0.05, 0.188, 0.075)); }
 
 /** Full order: the blanket, and a hide box on the back with a spade upright beside it. */
 function fullPack() {
   const kit = new Kit();
   blanket(kit); flask(kit);
-  kit.box(0.1, 0.27, 0.25, HIDE, at(-0.21, 0, 0.245)).box(0.108, 0.278, 0.09, '#6d5232', at(-0.21, 0, 0.34)).box(0.012, 0.03, 0.19, LEATHER, at(-0.265, 0.07, 0.25)).box(0.012, 0.03, 0.19, LEATHER, at(-0.265, -0.07, 0.25));
-  kit.box(0.02, 0.14, 0.18, STEEL, at(-0.272, -0.005, 0.2)).post(0.013, 0.013, 0.36, WOOD, at(-0.272, -0.005, 0.47), 6).box(0.022, 0.1, 0.024, WOOD, at(-0.272, -0.005, 0.65));
+  kit.box(0.1, 0.27, 0.25, HIDE, at(-0.198, 0, 0.245)).box(0.108, 0.278, 0.09, '#6d5232', at(-0.198, 0, 0.34)).box(0.012, 0.03, 0.19, LEATHER, at(-0.253, 0.07, 0.25)).box(0.012, 0.03, 0.19, LEATHER, at(-0.253, -0.07, 0.25));
+  kit.box(0.02, 0.14, 0.18, STEEL, at(-0.26, -0.005, 0.2)).post(0.013, 0.013, 0.36, WOOD, at(-0.26, -0.005, 0.47), 6).box(0.022, 0.1, 0.024, WOOD, at(-0.26, -0.005, 0.65));
   return kit;
 }
 /** Light order: the blanket, a round mess tin on the back and a bag at the hip. */
 function lightPack() {
   const kit = new Kit();
   blanket(kit); flask(kit);
-  kit.add(new THREE.CylinderGeometry(0.085, 0.085, 0.07, 12).rotateZ(Math.PI / 2), LID, at(-0.2, -0.02, 0.15));
-  kit.box(0.16, 0.07, 0.16, CANVAS, at(-0.09, -0.21, -0.03, 0.08)).box(0.166, 0.076, 0.06, '#5b573b', at(-0.09, -0.21, 0.025, 0.08));
+  kit.add(new THREE.CylinderGeometry(0.085, 0.085, 0.07, 12).rotateZ(Math.PI / 2), LID, at(-0.188, -0.02, 0.15));
+  kit.box(0.16, 0.07, 0.16, CANVAS, at(-0.09, -0.196, -0.03, 0.08)).box(0.166, 0.076, 0.06, '#5b573b', at(-0.09, -0.196, 0.025, 0.08));
   return kit;
 }
 /** An assistant's rockets: two tall round cases side by side, their lids over his shoulders. */

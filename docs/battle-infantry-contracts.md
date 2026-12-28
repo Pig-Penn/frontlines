@@ -239,7 +239,7 @@ the same shell. Every 60 ticks `smallarms.volley` comes before `damage.burn`. Ev
 ### 12.10 The viewer
 
 Men are drawn from `men`, all of a side in one go: they stand, run, kneel, lie and crawl, and stay
-lying when down. A `burst` is a few thin lines from `pos` to `to`. A one-sided view hides squads it does not
+lying when down. Each man's build, skin and dress come from his number and his squad's id, not from the run files, and never change. A `burst` is a few thin lines from `pos` to `to`. A one-sided view hides squads it does not
 see, as machines (9.3), and bursts of units it does not see. A squad has a card in the
 side's panel with its men up, pinned or not, and its order.
 
