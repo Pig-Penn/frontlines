@@ -672,8 +672,8 @@ battle's id there. What the pages share is in `docs/contracts.md` 6.11. The page
   `vehicles.js` has their measurements, from which a catalog entry can be written. They have no wrecks and take no hit marks yet.
   It draws the light tank destroyer and the assault gun as well, which are in battles (above);
   a test holds the sizes `casemates.js` has against `SIZES`.
-  `Team3D.update(pose, use, up)` shows a team anywhere between carrying its weapon (`up` 0)
-  and ready to fire (1); no time is given for the change, which would be a rule of the game.
+  `Team3D.update(pose, use, up, how)` shows one of the four teams (`mortar`, `heavy_mortar`, `tripod_gun`, `heavy_tripod_gun`) anywhere between carrying its weapon (`up` 0) and ready to fire (1); `how`, all optional, has `speed`, `gait`,
+  `since`, `until`, `rounds`, `men` (up, hurt or down) and `ground`, as the head of `teams.js` says; `at('muzzle')` and `dispose()` are as of planes and boats. No time is given for the change, which would be a rule of the game.
 
 - **The camera follows the action** until one takes it in hand, and again after `C`. `director.js` gives every event a worth and a place, prefers
   what has others near it, looks 5 seconds ahead, so that a shot is seen being fired, and holds a look for a moment after it. Through

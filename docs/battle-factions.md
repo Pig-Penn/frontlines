@@ -47,8 +47,10 @@ armour in `SIZES` are suggestions that nobody has balanced.
 | Tankette, one-man turret: an upright box far forward, a square turret on the right, a low engine deck behind | 3.4 m | 2 | - | 20 mm |
 | Infantry tank: thick on every side and slow. Plates hang the whole length of its sides, with openings for the mud; on them a box with an upright face and a square turret well forward; behind, a flat deck with benches and rails to ride on and a telephone at the tail | 6.6 m long, 3.45 m wide, 2.9 m high: longer and broader than the medium tank, shorter than the heavy | 5: driver, machine gunner; gunner, loader, commander | plain | 75 mm short, all round, 8 degrees down to 20 up, with a machine gun beside it and one in the hull; plates suggested at 100 mm in front and on the turret, 70 at the sides, 50 behind |
 | Light infantry support gun | 2.2 m | 4 | firing, pushed by hand | 75 mm short |
-| Light mortar; a second drawing, `b`, of a heavier one on a square plate | - | 3 | set up, changing, carried | 60 mm; `b` 81 mm |
-| Machine gun on a tripod; a second drawing, `b`, water-cooled, with a can for the water | - | 3 | set up, changing, carried | machine gun |
+| Light mortar | - | 3 | set up, changing, carried | 60 mm |
+| Heavy mortar, on a square plate | - | 3 | set up, changing, carried | 81 mm |
+| Machine gun on a tripod, air-cooled | - | 3 | set up, changing, carried | machine gun |
+| Water-cooled machine gun on a tripod, with a can for the water | - | 3 | set up, changing, carried | machine gun |
 | Light anti-aircraft gun on a turning mount, a shield in two halves | 3.8 m | 3 | set up | 37 mm automatic, all round, 5 degrees down to 85 up |
 | Utility truck with that gun on a flat bed | 6.5 m | 4 | plain | the same; over the cab, 25 degrees to each side, no lower than 5 up |
 

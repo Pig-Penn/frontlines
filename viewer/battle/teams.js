@@ -1,6 +1,5 @@
-// Weapons that a team of infantry carries in pieces and puts up: a mortar and a machine
-// gun on a tripod, each drawn in two ways for the owner to choose from (a, the light one,
-// and b, the heavy one). Like the vehicles (vehicles.js, whose SIZES has their
+// Weapons that a team of infantry carries in pieces and puts up: a light and a heavy mortar,
+// and a machine gun on a tripod, air-cooled and water-cooled. Like the vehicles (vehicles.js, whose SIZES has their
 // measurements) they are not in the game yet.
 //
 // Every man is a row of numbers on the infantry's skeleton (squads.js), and looks his own
@@ -19,8 +18,20 @@
 //   how    speed: m/s on the march (default 1.1; 0 stands). gait: strides walked, as a squad's
 //          `men.gait`; without it, pose.left is counted in strides of `strideAt(speed)`.
 //          since: seconds since the last round left. until: seconds until the next one does
-//          (the mortar only: the loader starts 1.2 s before it). Both are left out when
+//          (mortars only: the loader starts 1.2 s before it). Both are left out when
 //          there is no such shot, and count only at up 1.
+//          rounds: how many rounds have been fired, for the machine guns' belt; between bursts
+//          it stays the same and the belt stands still. It may have a fraction.
+//          men: [gunner, loader, third], each 'up' (or left out), 'hurt', 'down', or
+//          {state, since, at}: since, the seconds since he fell; at, [x, y, heading] in the
+//          world where he lies, which the caller gives once the team has moved on (else he
+//          lies beside his place). One who is down lets go of what he held. At up 1 the others
+//          take over: the gunner's place first, then the loader's; a lone man at a mortar
+//          does both. With none left the weapon stands or lies where it is.
+//   ground anything with height(x, y), in the world: men, boxes and the weapon's legs stand on
+//          it and the weapon follows its slope. pose.pos is expected on it. Without it, flat.
+//
+// team.at('muzzle') is the muzzle in the world, for flash and smoke. team.dispose() frees it.
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at, loft } from './shapes.js';
@@ -55,11 +66,12 @@ const HOW = { 'set up': 1, changing: 0.72, carried: 0 };
 const FRESH = { dirt: 0, wear: 0, powder: 0 };
 const RAD = Math.PI / 180;
 
+const smooth = (k) => k * k * (3 - 2 * k);
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 /** How much of the time from `a` to `b` is over, without a jerk at either end. */
 const part = (t, a, b) => { const k = clamp((t - a) / (b - a)); return k * k * (3 - 2 * k); };
 const mix = (a, b, k) => a + (b - a) * k;
-const M = new THREE.Matrix4(), N = new THREE.Matrix4(), V = new THREE.Vector3(), W = new THREE.Vector3();
+const point_ = new THREE.Vector3(), M = new THREE.Matrix4(), N = new THREE.Matrix4(), V = new THREE.Vector3(), W = new THREE.Vector3();
 const place = () => ({ p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() }), from = place(), to = place();
 
 /** The way from one place to another, by a bow `lift` out of the straight line, so that a piece goes round a man and not through him. */
@@ -80,17 +92,19 @@ function toward(p, axis) {
 const round = (x, y, by) => at(x, y, 0, 0, 0, by).multiply(at(-x, -y, 0));
 const points = (...list) => list.map((p) => new THREE.Vector3(...p));
 
-/** The pieces and the men of a team. The weapon stands at the origin and points along x.
+/** The pieces and the men of a team: the gunner, the loader and the third man, in that order. The weapon stands at the origin and
+ * points along x.
  *
  * pieces: `make` draws one in axes of its own and may give further parts that move on it ({kit, name, pose}); `up(now)` is its
  *   place when the weapon stands; `on` is the man who carries it, `there` its place on his chest (hips at the origin, shoulders
  *   at 0.49), or `held` the hand (0 left, 1 right) it hangs from; `grips` are the points of it his hands take, `carried` the hands
  *   that are on it all the way; `off` is from and to which `up` it leaves him; `lift` bows its way out, round him.
- * men: `march` [x, y] on the move, `drop` where he sets his piece down, `post` [x, y, the way he faces] where he serves the
- *   weapon from; `go`, `down`, `shift` from and to which `up` he gets to each; `hands` [left, right] what each hand is on then. */
-const TEAMS = {
-  mortar(gun, weapon) {
-    const b = weapon === 'b', r = b ? 0.047 : 0.033, long = gun.length, foot = [-0.24, 0, 0.05], reach = b ? 0.6 : 0.42;
+ * men: `march` [x, y] on the move, carrying as `load`; `path` the steps to his place, in turn, each [from `up`, to `up`, x, y, the
+ *   way he faces, his posture, a bow out of the straight line]; `ready` from and to which `up` he takes up his work (`takes`: his
+ *   hands, if at another time); `hands` [left, right] what each hand is on then. */
+const MAKE = {
+  mortar(gun, b) {
+    const r = b ? 0.047 : 0.033, long = gun.length, foot = [-0.24, 0, 0.05], reach = b ? 0.6 : 0.42;
     const rest = gun.rest * RAD, along = (d, a = rest) => [foot[0] + d * Math.cos(a), 0, foot[2] + d * Math.sin(a)];
     /** A point of the tube's own axes that is at (x, z) from the collar, as the world has it, when the tube rests. */
     const fromCollar = (x, y, z) => [reach + x * Math.cos(rest) + z * Math.sin(rest), y, z * Math.cos(rest) - x * Math.sin(rest)];
@@ -99,26 +113,26 @@ const TEAMS = {
     const swung = (now) => round(foot[0], foot[1], now.turn);
     const tubeAt = (now) => swung(now).multiply(at(...foot, 0, -now.rise)).multiply(at(-0.035 * kick(now)));
     const lx = b ? 0.3 : 0.1, ly = b ? -0.52 : -0.55;                  // the loader's place
-    const third = b ? [-0.7, -0.62] : [-0.88, -0.66];
+    const third = b ? [-0.74, -0.68] : [-0.88, -0.68];
     const box = [third[0] + 0.42, third[1] - 0.22], spare = [third[0] + 0.04, third[1] - 0.42];
     const pieces = [
-      { name: 'plate', make: (kit, paint) => plate(kit, paint, b), up: () => at(foot[0], 0, 0.012), on: 2, there: at(b ? -0.215 : -0.23, 0, 0.31, 0, Math.PI / 2), off: [0.32, 0.57], lift: [0.05, -0.45, 0.15], grips: { 0: [0, b ? 0.2 : 0.16, 0.02], 1: [0, b ? -0.2 : -0.16, 0.02] } },
-      { name: 'tube', group: GUN, make: (kit, paint) => tube(kit, paint, gun, reach, sight, wheel, b), up: tubeAt, on: 0, there: at(b ? -0.6 : -0.32, -0.245, 0.565 + r, Math.PI, -0.04), off: [0.5, 0.68], lift: [0.15, -0.1, 0.12], carried: [1], grips: { 1: [b ? 0.86 : 0.6, 0, r + 0.012] } },
-      { name: 'bipod', make: (kit, paint) => bipod(kit, paint, rest, along(reach), b), up: (now) => swung(now).multiply(at(...along(reach, now.rise))), on: 1, there: at(-0.2, -0.24, 0.59), off: [0.62, 0.78], lift: [0.1, -0.15, 0.1], carried: [1], grips: { 1: [0.44, 0, -0.035] } },
-      { name: 'box', make: (kit) => bombs(kit, b), up: () => at(box[0], box[1], 0, 0, 0, 0.3), on: 2, held: 0, off: [0.74, 0.86], grips: { 0: [0, 0, 0.29] } },
-      { name: 'spare box', make: (kit) => bombs(kit, b, true), up: () => at(spare[0], spare[1], 0, 0, 0, 1.0), on: 2, held: 1, off: [0.75, 0.87], grips: { 1: [0, 0, 0.29] } },
+      { name: 'plate', make: (kit, paint) => plate(kit, paint, b), up: () => at(foot[0], 0, 0.012), on: 2, there: at(b ? -0.215 : -0.23, 0, 0.31, 0, Math.PI / 2), off: [0.37, 0.46], lift: [0.05, -0.55, 0.22], rests: 0.03, grips: { 0: [0, b ? 0.2 : 0.16, 0.02], 1: [0, b ? -0.2 : -0.16, 0.02] } },
+      { name: 'tube', group: GUN, make: (kit, paint) => tube(kit, paint, gun, reach, sight, wheel, b), up: tubeAt, on: 0, there: at(b ? -0.45 : -0.32, -0.245, 0.565 + r, Math.PI, -0.04), off: [0.56, 0.68], via: at(b ? 0.24 : 0.3, -0.24, b ? 0.14 : 0.2, 0, -1.3), rests: r, carried: [1], sets: { 1: [b ? 0.5 : 0.42, 0, r + 0.012] }, grips: { 1: [b ? 0.7 : 0.55, 0, r + 0.012] } },
+      { name: 'bipod', make: (kit, paint) => bipod(kit, paint, rest, along(reach), b), up: (now) => swung(now).multiply(at(...along(reach, now.rise))), on: 1, there: at(-0.2, -0.24, 0.59), off: [0.72, 0.85], lift: [0.1, -0.15, 0.1], rests: 0.05, carried: [1], grips: { 1: [0.44, 0, -0.035] } },
+      { name: 'box', make: (kit) => bombs(kit, b), up: () => at(box[0], box[1], 0, 0, 0, 0.3), on: 2, held: 0, lift: [0.1, 0.26, 0.04], own: true, off: [0.21, 0.28], grips: { 0: [0, 0, 0.29] } },
+      { name: 'spare box', make: (kit) => bombs(kit, b, true), up: () => at(spare[0], spare[1], 0, 0, 0, 1.0), on: 2, held: 1, lift: [0.1, -0.26, 0.04], own: true, off: [0.22, 0.29], grips: { 1: [0, 0, 0.29] } },
     ];
     // The loading: the next bomb goes over the muzzle and down; the loader ducks, and takes another from the third man.
-    const team = { pieces, pivot: [foot[0], foot[1]], bomb: new THREE.Matrix4(), next: new THREE.Matrix4(), shown: true, k: null };
-    pieces.push({ name: 'round', make: (kit) => bomb(kit, b), up: () => team.bomb, shows: (now) => now.up > 0.985 && team.shown });
-    pieces.push({ name: 'next round', make: (kit) => bomb(kit, b), up: () => team.next, shows: (now) => now.up > 0.985 && team.k.next });
+    const team = { pieces, lone: true, box: [box[0], box[1]], pivot: [foot[0], foot[1]], bomb: new THREE.Matrix4(), next: new THREE.Matrix4(), shown: true, k: null };
+    pieces.push({ name: 'round', make: (kit) => bomb(kit, b), up: () => team.bomb, shows: (now) => now.up > 0.985 && team.shown && now.holder });
+    pieces.push({ name: 'next round', make: (kit) => bomb(kit, b), up: () => team.next, shows: (now) => now.up > 0.985 && team.k.next && now.supply });
     const ready = [[lx - 0.02, ly + 0.4, 0.74], [0, 0.35, 1]], hand = [[(lx + third[0]) / 2 + 0.03, (ly + third[1]) / 2 + 0.02, 0.76], [0.6, 0.2, 0.75]];
     const held = [[third[0] + 0.45, third[1] + 0.02, 0.66], [0.7, 0.1, 0.7]], dip = [[box[0], box[1], 0.34], [0, 0, 1]];
     team.cycle = (now) => {
       const { since: s, until: u } = now, A = [Math.cos(now.rise), 0, Math.sin(now.rise)], m = along(long, now.rise);
       const muzzle = (d) => new THREE.Vector3(m[0] + A[0] * d, m[1], m[2] + A[2] * d).applyMatrix4(swung(now)).toArray();
       const axis = new THREE.Vector3(...A).applyAxisAngle(new THREE.Vector3(0, 0, 1), now.turn).toArray();
-      const k = { duck: 0, hold: 1, twist: 0, give: 0, dip: 0, shown: true, next: true };
+      const k = { duck: 0, hold: 1, twist: 0, give: 0, dip: 0, shuffle: 0, shown: true, next: true };
       let pose = toward(...ready), next = toward(...held);
       if (u < 1.2) {                          // over the muzzle, down it, and away
         const lift = part(-u, -1.2, -0.55), slide = part(-u, -0.36, -0.08);
@@ -134,15 +148,23 @@ const TEAMS = {
         k.shown = s >= 1.15; k.next = s < 1.15 || s > 1.75;
         next = s < 1.2 ? between(toward(...held), toward(...hand), k.give, new THREE.Matrix4()) : between(toward(...held), toward(...dip), k.dip, new THREE.Matrix4());
         pose = between(toward(...hand), toward(...ready), part(s, 1.15, 1.8), new THREE.Matrix4());
+        if (!now.supply) {                      // nobody to hand him one: he shuffles to the box and takes it himself
+          k.shuffle = part(s, 0.5, 1.05) * (1 - part(s, 1.4, 2.0));
+          k.twist = k.shuffle;
+          pose = between(toward(...dip), toward(...ready), part(s, 1.2, 1.9), new THREE.Matrix4(), new THREE.Vector3(0, 0, 0.2));
+        }
       }
+      pose.premultiply(now.tilt); next.premultiply(now.tilt);
       team.bomb.copy(pose); team.next.copy(next); team.shown = k.shown; team.k = k;
     };
     const onBomb = (side, wide, what = team.bomb) => new THREE.Vector3(0.05, (side ? -1 : 1) * wide, 0).applyMatrix4(what);
     const wide = b ? 0.052 : 0.042;
     team.men = [
-      { who: 'gunner', march: [0.45, 0.3], load: 'walk', drop: { at: [-0.44, 0.52, -0.95], body: 'stoop' }, post: [-0.45, 0.62, -0.98], body: 'crouch', go: [0, 0.3], down: [0.26, 0.45], shift: [0.74, 0.94],
+      { who: 'gunner', march: [0.45, 0.3], load: 'walk', ready: [0.8, 0.92], takes: [0.74, 0.8],
+        path: [[0, 0.2, 0.1, 1.2, -0.5, 'walk'], [0.47, 0.55, -0.42, 0.58, -0.95, 'walk'], [0.53, 0.6, -0.42, 0.58, -0.95, 'crouch'], [0.68, 0.74, -0.45, 0.62, -0.98, 'crouch']],
         rifle: true, pack: 'light', swings: 1, hands: [{ on: 'tube', p: [sight[0] - 0.02, sight[1] + 0.035, sight[2] - 0.05] }, { on: 'tube', p: [wheel[0], wheel[1] + 0.045, wheel[2]] }] },
-      { who: 'loader', march: [-0.75, -0.4], load: 'walk', drop: { at: [lx + 0.2, ly - 0.05, 1.9], body: 'knees' }, post: [lx, ly, 1.57], body: 'knees', go: [0.06, 0.45], down: [0.4, 0.58], shift: [0.8, 0.97],
+      { who: 'loader', march: [-0.75, -0.4], load: 'walk', ready: [0.86, 0.97],
+        path: [[0, 0.12, 0.5, -1.1, 1.2, 'walk'], [0.65, 0.72, lx + 0.2, ly - 0.05, 1.9, 'walk'], [0.69, 0.75, lx + 0.2, ly - 0.05, 1.9, 'knees'], [0.86, 0.93, lx, ly, 1.57, 'knees']],
         rifle: true, pack: 'light',
         adjust: (P, now) => {
           const k = team.k, live = part(now.up, 0.92, 1), low = k.duck * live;
@@ -156,7 +178,8 @@ const TEAMS = {
           const knee = new THREE.Vector3(0.28, s * 0.2, P[HZ] + 0.14).applyMatrix4(man.root), away = new THREE.Vector3(0.3, s * 0.16, P[HZ] + 0.28).applyMatrix4(man.root);
           return { at: knee.lerp(held, team.k.hold).lerp(away, team.k.duck).toArray() };
         } },
-      { who: 'ammunition', march: [-1.95, -0.15], load: 'laden', drop: { at: [-0.78, -0.12, 0.1], body: 'kneel' }, post: [third[0], third[1], 0.12], body: 'stoop', go: [0, 0.32], down: [0.24, 0.38], shift: [0.56, 0.74],
+      { who: 'third', march: [-1.95, -0.15], load: 'laden', ready: [0.86, 0.96],
+        path: [[0.1, 0.2, third[0], third[1], 0.12, 'laden'], [0.17, 0.22, third[0], third[1], 0.12, 'crouch'], [0.29, 0.36, -0.62, -0.08, 0.1, 'crouch'], [0.46, 0.53, third[0], third[1], 0.12, 'stoop']],
         adjust: (P, now) => { const live = part(now.up, 0.92, 1), down = now.since < 3 ? live * part(now.since, 0.02, 0.3) * (1 - part(now.since, 0.35, 0.7)) : 0; P[LEAN] += down * 0.45 + live * (team.k.dip * 0.6 - team.k.give * 0.12); P[HEAD] += live * team.k.dip * 0.15; },
         working: (side) => {
           // His hands are round the bomb he holds ready; they wait at the loader's while he gives it up.
@@ -167,38 +190,52 @@ const TEAMS = {
     return team;
   },
 
-  tripod_gun(gun, weapon) {
-    const b = weapon === 'b', [, , z] = gun.at, head = [0, 0, z - (b ? 0.105 : 0.085)];
+  tripodGun(gun, b) {
+    const [, , z] = gun.at, head = [0, 0, z - (b ? 0.105 : 0.085)];
     const flash = (now) => (now.since < 0.07 ? 1 - now.since / 0.07 : 0);
-    const gunAt = (now) => at(0, 0, z, 0, 0, now.turn).multiply(at(0, 0, 0, 0, -now.rise)).multiply(at(-0.016 * flash(now)));
-    const box = [-0.1, 0.4], can = [-0.52, -0.74];
+    const gunAt = (now) => now.tilt.clone().multiply(at(0, 0, z, 0, 0, now.turn)).multiply(at(0, 0, 0, 0, -now.rise)).multiply(at(-0.016 * flash(now)));
+    const box = [-0.1, 0.4], can = [-0.55, -0.74];
     const pieces = [
-      { name: 'tripod', make: (kit, paint) => tripod(kit, paint, head, b), up: () => at(...head), on: 1, there: at(b ? -0.18 : -0.2, -0.245, 0.605), off: [0.4, 0.58], lift: [0.1, -0.2, 0.12], carried: [1], grips: { 1: [0.46, 0, -0.035] } },
-      { name: 'gun', group: GUN, make: (kit, paint) => (b ? waterGun : airGun)(kit, paint, gun), up: gunAt, on: 0, there: at(b ? -0.02 : 0, b ? -0.265 : -0.232, b ? 0.63 : 0.605, 0, -0.03), off: [0.58, 0.74], lift: [0.1, -0.15, 0.14], carried: [1], grips: { 1: b ? [0.3, 0, -0.1] : [0.29, 0, -0.045] } },
-      { name: 'box', make: (kit) => ammunition(kit), up: () => at(box[0], box[1], 0), on: 2, held: 0, off: [0.34, 0.46], grips: { 0: [0, 0, 0.245] } },
-      b ? { name: 'water can', make: waterCan, up: () => at(can[0], can[1], 0, 0, 0, 0.35), on: 2, held: 1, off: [0.73, 0.84], grips: { 1: [0, 0, 0.305] } }
-        : { name: 'spare box', make: (kit) => ammunition(kit, true), up: () => at(-1.3, -0.68, 0, 0, 0, -0.5), on: 2, held: 1, off: [0.73, 0.84], grips: { 1: [0, 0, 0.245] } },
-      { name: 'belt', make: link, links: 30, pitch: 0.021, shows: (now) => now.up > 0.93, moves: (now) => -flash(now),
-        curve: (now) => { const g = gunAt(now); return [...points([-0.1, 0.035, 0.004], [-0.1, 0.11, 0.012]).map((p) => p.applyMatrix4(g)), ...points([-0.105, 0.27, z * 0.72], [-0.1, box[1] - 0.05, 0.29], [-0.1, box[1] - 0.02, 0.17])]; } },
+      { name: 'tripod', make: (kit, paint) => tripod(kit, paint, head, b), up: () => at(...head), on: 1, there: at(b ? -0.18 : -0.2, -0.245, 0.605), off: [0.38, 0.5], lift: [0.1, -0.1, 0.15], rests: 0.06, carried: [1], sets: { 1: [0, -0.07, 0.02] }, grips: { 1: [0.46, 0, -0.035] } },
+      { name: 'gun', group: GUN, make: (kit, paint) => (b ? waterGun : airGun)(kit, paint, gun), up: gunAt, on: 0, there: at(b ? -0.02 : 0, b ? -0.265 : -0.232, b ? 0.63 : 0.605, 0, -0.03), off: [0.66, 0.76], lift: [0.3, -0.05, 0.22], rests: b ? 0.1 : 0.06, carried: [1], sets: { 1: [-0.37, -0.045, 0] }, grips: { 1: b ? [0.3, 0, -0.1] : [0.29, 0, -0.045] } },
+      { name: 'box', make: (kit) => ammunition(kit), up: () => at(box[0], box[1], 0), on: 2, held: 0, lift: [0.1, 0.26, 0.04], own: true, off: [0.18, 0.27], grips: { 0: [0, 0, 0.245] } },
+      b ? { name: 'water can', make: waterCan, up: () => at(can[0], can[1], 0, 0, 0, 0.35), on: 2, held: 1, lift: [0.1, -0.26, 0.04], own: true, off: [0.46, 0.54], grips: { 1: [0, 0, 0.305] } }
+        : { name: 'spare box', make: (kit) => ammunition(kit, true), up: () => at(-0.86, -0.56, 0, 0, 0, -0.5), on: 2, held: 1, lift: [0.1, -0.26, 0.04], own: true, off: [0.46, 0.54], grips: { 1: [0, 0, 0.245] } },
+      // The belt, from the box into the gun; every fifth round has a red tip, by which it is seen to run.
+      { name: 'belt', make: link, links: 30, pitch: 0.021, shows: (now) => now.up > 0.93, moves: (now) => -(now.rounds % 1), marked: (i, now) => (i + Math.floor(now.rounds)) % 5 === 0,
+        curve: (now) => { const g = gunAt(now); return [...points([-0.1, 0.035, 0.004], [-0.1, 0.11, 0.012]).map((p) => p.applyMatrix4(g)), ...points([-0.105, 0.27, z * 0.72]).map((p) => p.applyMatrix4(now.tilt)), ...points([-0.1, box[1] - 0.05, 0.29], [-0.1, box[1] - 0.02, 0.17]).map((p) => p.applyMatrix4(now.lift(...box)))]; } },
+      // And out on the other side empty, as much of it as has been fired.
+      { name: 'spent belt', make: (kit) => kit.box(0.04, 0.017, 0.008, OLIVE, at()).box(0.012, 0.019, 0.012, DARK, at(-0.012)), links: 30, pitch: 0.021, fed: true, shows: (now) => now.up > 0.93 && now.rounds >= 1,
+        curve: (now) => { const g = gunAt(now); return [...points([-0.1, -0.035, 0.004], [-0.1, -0.1, -0.015]).map((p) => p.applyMatrix4(g)), ...points([-0.11, -0.19, z * 0.45], [-0.14, -0.25, 0.03], [-0.24, -0.31, 0.012], [-0.38, -0.34, 0.012], [-0.52, -0.33, 0.012]).map((p) => p.applyMatrix4(now.tilt))]; } },
     ];
     if (b) pieces.push({ name: 'hose', make: (kit) => kit.rod(0.016, 0.016, 0.055, '#23221d', at(0, 0, 0, 0, 0, Math.PI / 2), 6), links: 56, shows: (now) => now.up > 0.93,
-      curve: (now) => [...points([0.46, -0.035, -0.08], [0.45, -0.11, -0.16]).map((p) => p.applyMatrix4(gunAt(now))), ...points([0.3, -0.3, 0.03], [-0.1, -0.56, 0.045], [can[0] + 0.14, can[1] + 0.05, 0.34], [can[0] + 0.055, can[1], 0.27])] });
-    const after = (now, man) => part(now.up, ...man.shift);
+      curve: (now) => [...points([0.46, -0.035, -0.08], [0.45, -0.11, -0.16]).map((p) => p.applyMatrix4(gunAt(now))), ...points([0.3, -0.3, 0.03], [-0.1, -0.56, 0.045]).map((p) => p.applyMatrix4(now.tilt)),
+        ...points([can[0] + 0.14, can[1] + 0.05, 0.34], [can[0] + 0.055, can[1], 0.27]).map((p) => p.applyMatrix4(now.lift(...can)))] });
+    const after = (now, man) => part(now.up, ...man.ready);
     return {
       pieces, pivot: [0, 0],
       men: [
-        { who: 'gunner', march: [0.35, -0.25], load: 'walk', drop: { at: [-0.33, -0.39, 0.85], body: 'kneel' }, post: [-0.99, 0, 0], body: 'sit', go: [0.08, 0.5], down: [0.44, 0.6], shift: [0.76, 0.96],
+        { who: 'gunner', march: [0.35, -0.25], load: 'walk', ready: [0.8, 0.9], takes: [0.86, 0.91],
+          path: [[0, 0.14, 0.3, -1.3, 1.57, 'walk'], [0.56, 0.64, -0.45, -0.55, 0.85, 'walk'], [0.62, 0.68, -0.45, -0.55, 0.85, 'crouch'], [0.8, 0.9, -0.99, 0, 0, 'sit']],
           pack: 'pack', swings: 0.35, adjust: (P, now, man) => { const k = after(now, man); P[LEAN] += k * ((b ? 0.2 : 0.04) + now.rise * 0.9 - 0.012 * flash(now)); P[HEAD] += k * ((b ? 0.06 : 0) - 0.02 * flash(now)); },
           hands: [{ on: 'gun', p: [-0.41, 0.043, 0] }, { on: 'gun', p: [-0.41, -0.043, 0] }] },
-        { who: 'loader', march: [-0.75, 0.35], load: 'laden', drop: { at: [0.1, 0.52, -2.2], body: 'kneel' }, post: [-0.8, 0.82, -0.72], body: 'lie', go: [0, 0.34], down: [0.26, 0.42], shift: [0.68, 0.94],
+        { who: 'loader', march: [-0.75, 0.35], load: 'laden', ready: [0.86, 0.97],
+          path: [[0.08, 0.3, -0.02, -0.56, 1.5, 'laden'], [0.3, 0.38, -0.02, -0.56, 1.5, 'crouch'], [0.52, 0.7, -0.8, 0.82, -0.72, 'lie', [-0.9, 0]]],
           pack: 'light', adjust: (P, now, man) => { P[HEAD] += after(now, man) * (0.06 + 0.08 * flash(now)); P[LEAN] -= after(now, man) * 0.05; },
           hands: [{ chain: 'belt', u: 0.66 }, { chain: 'belt', u: 0.24 }] },
-        { who: 'ammunition', march: [-1.85, -0.2], load: 'walk', drop: { at: [-0.52, 0.66, -0.75], body: 'kneel' }, post: [-1.02, -0.98, -0.62], body: 'lie', go: [0, 0.28], down: [0.2, 0.34], shift: [0.36, 0.72], rest: [0.84, 0.97], takes: [0.84, 0.97], via: [-0.6, 0],
-          rifle: true, watches: true, pack: 'light', adjust: (P, now, man) => { P[HEAD] += after(now, man) * 0.06; },
+        { who: 'third', march: [-1.85, -0.2], load: 'walk', ready: [0.9, 0.98], watches: true,
+          path: [[0, 0.15, -0.5, 0.76, -0.75, 'walk', [0, 0.4]], [0.12, 0.18, -0.5, 0.76, -0.75, 'crouch'], [0.3, 0.42, -1.0, -0.96, -0.62, 'walk', [-0.75, 0]], [0.4, 0.46, -1.0, -0.96, b ? 0.9 : 2.9, 'crouch'],
+            [0.9, 0.98, -1.02, -0.98, -0.62, 'lie']],
+          rifle: true, pack: 'light', adjust: (P, now, man) => { P[HEAD] += after(now, man) * 0.06; },
           hands: [{ rifle: 0.28 }, { rifle: 0 }] },
       ],
     };
   },
+};
+
+const TEAMS = {
+  mortar: (gun) => MAKE.mortar(gun, false), heavy_mortar: (gun) => MAKE.mortar(gun, true),
+  tripod_gun: (gun) => MAKE.tripodGun(gun, false), heavy_tripod_gun: (gun) => MAKE.tripodGun(gun, true),
 };
 
 // ---- the pieces ------------------------------------------------------------------
@@ -250,7 +287,7 @@ function bipod(kit, paint, rest, collar, b) {
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(ahead, s * out, -collar[2]).normalize());
     const flat = new THREE.Matrix4().makeRotationFromQuaternion(q.invert()).setPosition(long, 0, 0);
     leg.box(b ? 0.085 : 0.06, b ? 0.085 : 0.06, 0.016, STEEL, flat).post(thick * 0.9, thick * 0.6, 0.025, STEEL, flat.clone().multiply(at(0, 0, 0.018)), 7);
-    return { kit: leg, name: 'leg', pose: (m, now, off) => {
+    return { kit: leg, name: 'leg', length: long, pose: (m, now, off) => {
       const zc = collar[2] + (b ? 0.6 : 0.42) * (Math.sin(now.rise) - Math.sin(rest));
       const to = new THREE.Vector3(ahead, s * out, -zc), stretch = mix(1, to.length() / long, off);
       const open = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), to.normalize());
@@ -302,7 +339,7 @@ function tripod(kit, paint, head, b) {
     // A broad shoe that lies flat on the ground when the leg stands, with a spike under it.
     const flat = new THREE.Matrix4().makeRotationFromQuaternion(open.clone().invert().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), yaw))).setPosition(long, 0, 0);
     leg.box(b ? 0.14 : 0.095, b ? 0.11 : 0.08, 0.02, STEEL, flat.clone().multiply(at(0, 0, -0.016))).post(0.008, 0.016, 0.03, STEEL, flat.clone().multiply(at(0, 0, -0.038)), 6);
-    return { kit: leg, name: 'leg', pose: (m, now, off) => {
+    return { kit: leg, name: 'leg', length: long, pose: (m, now, off) => {
       const k = part(off, 0.25, 0.95), shut = new THREE.Quaternion();
       m.compose(new THREE.Vector3(...side).multiplyScalar(b ? 1.4 : 1), shut.slerp(open, k), new THREE.Vector3(1, 1, 1));
     } };
@@ -369,14 +406,17 @@ function ammunition(kit, spare = false) {
 
 // ---- the team --------------------------------------------------------------------
 
+const UP = new THREE.Vector3(0, 0, 1), LEVEL = new THREE.Matrix4(), QUIET = new THREE.Quaternion();
+/** The short way round from angle `a` to `b`. */
+const turnTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+
 export class Team3D extends Drawn3D {
-  /** `kind` and `version` are of SIZES: a weapon with `team`. A version that starts with `b ` is the weapon's other drawing. */
+  /** `kind` and `version` are of SIZES: a weapon with `team`. */
   constructor(kind, color, { id = 'a1', version = SIZES[kind].versions[0] } = {}) {
     super(id, color, 0);
-    const weapon = version.startsWith('b ') ? 'b' : 'a';
-    this.size = sizeOf(kind, weapon); this.kind = kind; this.version = version; this.weapon = weapon;
+    this.size = sizeOf(kind, version); this.kind = kind; this.version = version;
     const paint = new THREE.Color(OLIVE).lerp(new THREE.Color(color), 0.16);
-    Object.assign(this, TEAMS[kind](this.size.gun, weapon));
+    Object.assign(this, TEAMS[kind](this.size.gun));
     this.byName = {};
     for (const p of this.pieces) {
       this.byName[p.name] = p;
@@ -388,7 +428,7 @@ export class Team3D extends Drawn3D {
       } else {
         const kit = new Kit(), more = p.make(kit, paint) || [];
         p.mesh = this._mesh(kit, this.frame, p.group ?? TURRET);
-        p.turns = more.map(({ kit: k, name, pose }) => { const mesh = this._mesh(k, p.mesh, p.group ?? TURRET); mesh.name = name; mesh.matrixAutoUpdate = false; return { mesh, pose }; });
+        p.turns = more.map(({ kit: k, name, pose, length }) => { const mesh = this._mesh(k, p.mesh, p.group ?? TURRET); mesh.name = name; mesh.matrixAutoUpdate = false; return { mesh, pose, length }; });
       }
       p.mesh.name = p.name; p.mesh.matrixAutoUpdate = false;
       p.now = p.mesh.matrix;
@@ -403,16 +443,17 @@ export class Team3D extends Drawn3D {
     }
     const seed = (id.charCodeAt(0) || 0) * 7 + (parseInt(id.slice(1), 10) || 0) * 31 + kind.length;
     this.men.forEach((man, i) => {
-      man.looks = looksOf(i, seed);
+      man.i = i; man.looks = looksOf(i, seed);
       man.P = new Float32Array(SIZE); man.root = new THREE.Matrix4(); man.back = new THREE.Matrix4(); man.chest = new THREE.Matrix4(); man.holds = [null, null];
       man.worn = 0.9 + 0.2 * noise(i + 5, seed + 6); man.warm = 0.06 * (noise(i + 9, seed + 8) - 0.5);
+      man.falls = { a: noise(i + 1, seed) - 0.5, b: noise(i + 1, seed + 1) - 0.5, way: noise(i + 7, seed + 2) < 0.6 ? 0 : 2, sw: 0, stroke: 0 };
     });
     this.row = new Float32Array(SIZE);
     this.update({ pos: [0, 0, 0], rot: [1, 0, 0, 0], left: 0 });
   }
 
   /** Show it: see the head of this file. */
-  update(pose, use = FRESH, up = HOW[this.version.replace(/^b /, '')], how = {}) {
+  update(pose, use = FRESH, up = HOW[this.version], how = {}) {
     how ||= {};
     this.root.position.set(...pose.pos);
     this.root.quaternion.set(pose.rot[1], pose.rot[2], pose.rot[3], pose.rot[0]);
@@ -421,14 +462,16 @@ export class Team3D extends Drawn3D {
       up, turn: clamp(pose.turret || 0, -gun.traverse * RAD, gun.traverse * RAD) * part(up, 0.85, 1),
       rise: mix(gun.rest * RAD, pose.gun ? clamp(pose.gun, gun.elevation[0] * RAD, gun.elevation[1] * RAD) : gun.rest * RAD, part(up, 0.85, 1)),
       since: ready && how.since >= 0 ? how.since : Infinity, until: ready && how.until >= 0 ? how.until : Infinity,
-      walked: pose.left || 0, speed: how.speed ?? 1.1, gait: how.gait,
+      rounds: how.rounds || 0, walked: pose.left || 0, speed: how.speed ?? 1.1, gait: how.gait,
     };
+    this._ground(pose, how.ground);
+    this._places(now, how.men || []);
     this.cycle?.(now);
-    this.men.forEach((man, i) => this._body(man, i));
+    for (const man of this.men) this._body(man);
     for (const p of this.pieces) if (!p.links) this._piece(p, now);
     for (const p of this.pieces) if (p.links) this._chain(p, now);
     for (const name of WORN) this.meshes[name].count = 0;
-    this.men.forEach((man) => this._man(man));
+    for (const man of this.men) this._man(man);
     for (const name of WORN) {
       const mesh = this.meshes[name];
       mesh.instanceMatrix.needsUpdate = true; mesh.visible = mesh.count > 0;
@@ -437,82 +480,219 @@ export class Team3D extends Drawn3D {
     this._use(use);
   }
 
-  /** Where a man stands and how, with his hands as they swing when empty. On the way up he walks to where he puts his piece down,
-   * gets down, and then moves to where he serves the weapon from. */
-  _body(man, i) {
-    const { now } = this, P = man.P, { up } = now, tall = man.looks.tall;
-    const [g0, g1] = man.go, [d0, d1] = man.down, [s0, s1] = man.shift;
-    const go = part(up, g0, g1), down = part(up, d0, d1), shift = part(up, s0, s1);
-    const a = BODY[man.load], b = BODY[man.drop.body], c = BODY[man.body];
-    P.fill(0);
-    const rest = part(up, ...(man.rest || man.shift));
-    for (let k = 0; k < 11; k++) P[k] = mix(mix(a[k], b[k], down), c[k], rest);
-    man.turned = now.turn * (man.swings || 0);
-    man.adjust?.(P, now, man);
-    let bow = 0;                              // over what he sets down
-    for (const p of this.pieces) if (p.on === i && p.off) bow = Math.max(bow, Math.sin(Math.PI * part(up, p.off[0] - 0.05, p.off[1] + 0.06)));
-    P[LEAN] += bow * 0.6 * (1 - P[LYING]);
-    // Where he is, and how far along his stride.
-    const [x0, y0] = man.march, [x1, y1, t1] = man.drop.at, [x2, y2, t2] = man.post;
-    const [vx, vy] = man.via || [0, 0], bend = Math.sin(Math.PI * shift);      // a way round, where the straight one is through the weapon
-    let x = mix(mix(x0, x1, go), x2, shift) + vx * bend, y = mix(mix(y0, y1, go), y2, shift) + vy * bend, yaw = mix(mix(0, t1, go), t2, shift);
-    if (man.turned) {                        // round the weapon's pivot with it
-      const [px, py] = this.pivot, co = Math.cos(man.turned), si = Math.sin(man.turned), dx = x - px, dy = y - py;
-      x = px + dx * co - dy * si; y = py + dx * si + dy * co; yaw += man.turned;
-    }
-    const goes = clamp((now.speed - 0.15) / 0.5) * (1 - part(up, 0, 0.12));
-    // Between his places he steps too, as far as he has come.
-    const stepping = Math.max(Math.sin(Math.PI * go), Math.sin(Math.PI * shift) * (man.body === 'sit' ? 0 : 1)) * 0.8 * (1 - down);
-    const own = Math.hypot(x1 - x0, y1 - y0) * go + Math.hypot(x2 - x1, y2 - y1) * shift;
-    const speed = goes > 0 ? now.speed : 0.9, phase = (now.gait ?? now.walked / (strideAt(speed) * tall)) + own / strideAt(0.9) + i * 0.37;
-    const k = Math.max(goes, stepping);
-    if (k > 0) stride(P, phase, speed, k);
-    settle(P, 0.03);
-    man.swing = Math.cos(phase * Math.PI * 2) * (goes * (0.35 + 0.65 * clamp((now.speed - 0.4) / 3)));
-    man.root.compose(V.set(x, y, 0), from.q.setFromAxisAngle(W.set(0, 0, 1), yaw), from.s.setScalar(tall));
-    man.back.copy(man.root).invert();
-    man.chest.copy(man.root).multiply(M.makeTranslation(0, 0, P[HZ])).multiply(N.makeRotationZ(P[TURN])).multiply(M.makeRotationY(P[LEAN]));
-    // Empty hands.
-    const walking = goes, sw = man.swing;
-    [LX, RX].forEach((h, side) => {
-      const s = side ? -1 : 1;
-      P[h] = mix(0.3, 0.05 - s * 0.26 * sw, walking); P[h + 1] = s * mix(0.2, 0.3, walking); P[h + 2] = P[HZ] + mix(0.12, 0.02 + 0.06 * Math.abs(sw), walking);
-    });
+  /** The ground under the team, in the team's own frame: `height` of a point over that of the team, and `lift`, which takes what
+   * stands on the flat at (x, y) to where it stands on the ground, tipped as far as `by` says. */
+  _ground(pose, ground) {
+    const { now } = this;
+    if (!ground) { now.height = () => 0; now.tip = () => QUIET; now.lift = () => LEVEL; now.tilt = LEVEL; return; }
+    const ahead = new THREE.Vector3(1, 0, 0).applyQuaternion(this.root.quaternion), yaw = Math.atan2(ahead.y, ahead.x), co = Math.cos(yaw), si = Math.sin(yaw);
+    const [px, py] = pose.pos, base = ground.height(px, py);
+    now.height = (x, y) => ground.height(px + co * x - si * y, py + si * x + co * y) - base;
+    now.tip = (x, y, by = 1) => {
+      const d = 0.6, n = new THREE.Vector3((now.height(x - d, y) - now.height(x + d, y)) / (2 * d), (now.height(x, y - d) - now.height(x, y + d)) / (2 * d), 1).normalize();
+      return new THREE.Quaternion().setFromUnitVectors(UP, n).slerp(QUIET, 1 - by);
+    };
+    now.lift = (x, y, by = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, now.height(x, y)), now.tip(x, y, by), new THREE.Vector3(1, 1, 1)).multiply(at(-x, -y, 0));
+    now.tilt = now.lift(...this.pivot);
   }
 
-  /** Where a piece is: on the man who carries it, standing where it belongs, or on the way. */
+  /** Who is up, hurt or down, and whose place each takes: `man.role` is how much of each of the three places is his. */
+  _places(now, states) {
+    const list = this.men.map((man, i) => {
+      const given = states[i] || 'up', one = typeof given === 'string' ? { state: given } : given;
+      return { down: one.state === 'down', hurt: one.state === 'hurt', since: one.since ?? Infinity, at: one.at };
+    });
+    // Whose the places are with these men on their feet: the gunner's goes first, then the loader's, and the third man's is left.
+    const shares = (alive) => {
+      const g = [0, 1, 2].find((i) => alive[i]), l = [1, 2].find((i) => alive[i] && i !== g), share = [{}, {}, {}];
+      if (g !== undefined) share[g][0] = 1;
+      if (l !== undefined) share[l][1] = 1;
+      if (alive[2] && g !== 2 && l !== 2) share[2][2] = 1;
+      if (this.lone && g !== undefined && l === undefined) {         // one man at a mortar: over to the muzzle for a round, and back to lay it
+        const loading = Math.max(1 - part(now.until, 1.6, 2.6), 1 - part(now.since, 2.5, 3.5));
+        share[g] = { 0: 1 - loading, 1: loading };
+      }
+      return share;
+    };
+    const fallen = [0, 1, 2].filter((i) => list[i].down).sort((a, b) => list[b].since - list[a].since || a - b);
+    if (fallen.length === 3) { now.since = Infinity; now.until = Infinity; }
+    const alive = [true, true, true], died = [null, null, null];
+    let share = shares(alive), before = share, latest = Infinity;
+    for (const i of fallen) { died[i] = share[i]; before = share; alive[i] = false; share = shares(alive); latest = list[i].since; }
+    const k = part(latest, 1, 3.5), working = part(now.up, 0.9, 1);
+    this.men.forEach((man, i) => {
+      const state = list[i];
+      const role = [0, 1, 2].map((r) => {
+        const got = state.down ? died[i][r] || 0 : mix(before[i][r] || 0, share[i][r] || 0, k);
+        return mix(r === i ? 1 : 0, got, working);
+      });
+      man.state = state; man.role = role;
+      // How far he is on the way from one place to another.
+      const changes = !state.down && [0, 1, 2].some((r) => (before[i][r] || 0) !== (share[i][r] || 0));
+      const lone = !state.down && role[0] > 0 && role[1] > 0 ? Math.sin(Math.PI * role[1] / (role[0] + role[1])) : 0;
+      man.moving = Math.max(changes ? Math.sin(Math.PI * k) : 0, lone) * working;
+    });
+    now.holder = this.men.some((man) => !man.state.down && man.role[1] > 0.95);
+    now.supply = this.men.some((man) => !man.state.down && man.role[2] > 0.95);
+  }
+
+  /** Where a man stands and how, with his hands as they swing when empty: along the steps to his place, or in the place he has
+   * taken over, or falling and fallen. */
+  _body(man) {
+    const { now } = this, P = man.P, { up } = now, tall = man.looks.tall, i = man.i, { down, since, at: lies, hurt } = man.state;
+    let [x, y] = man.march, yaw = 0, row = BODY[man.load].slice(), own = 0, stepping = 0;
+    for (const [a, b, sx, sy, syaw, body, bow] of man.path) {
+      const k = part(up, a, b);
+      if (k <= 0) continue;
+      const far = Math.hypot(sx - x, sy - y), round_ = bow ? Math.sin(Math.PI * k) : 0;
+      own += far * k;
+      if (far > 0.05) stepping = Math.max(stepping, Math.sin(Math.PI * k) * 0.8);
+      x = mix(x, sx, k) + (bow ? bow[0] * round_ : 0); y = mix(y, sy, k) + (bow ? bow[1] * round_ : 0);
+      yaw += turnTo(yaw, syaw) * k;
+      row = row.map((v, n) => mix(v, BODY[body][n], k));
+    }
+    // In another's place: as far from his own as that place is from it.
+    const home = man.path[man.path.length - 1];
+    let dx = 0, dy = 0, dyaw = 0;
+    const drow = row.map(() => 0);
+    man.role.forEach((w, r) => {
+      if (!w || r === i) return;
+      const post = this.men[r].path[this.men[r].path.length - 1];
+      dx += w * (post[2] - home[2]); dy += w * (post[3] - home[3]); dyaw += w * turnTo(home[4], post[4]);
+      for (let n = 0; n < drow.length; n++) drow[n] += w * (BODY[post[5]][n] - BODY[home[5]][n]);
+    });
+    const moving = man.moving;
+    x += dx - 0.55 * moving; y += dy; yaw += dyaw;           // round behind the weapon
+    P.fill(0);
+    row.forEach((v, n) => { P[n] = mix(v + drow[n], BODY.kneel[n], 0.8 * moving); });
+    let turned = 0;
+    man.role.forEach((w, r) => { turned += w * (this.men[r].swings || 0); });
+    man.turned = now.turn * turned;
+    // What the work of his place does to him.
+    const base = P.slice();
+    man.role.forEach((w, r) => {
+      const other = this.men[r];
+      if (!w || !other.adjust) return;
+      const Q = base.slice();
+      other.adjust(Q, now, other);
+      for (let n = 0; n < SIZE; n++) P[n] += w * (Q[n] - base[n]);
+    });
+    let lean = 0;                             // over what he sets down
+    for (const p of this.pieces) if (p.on === i && p.off) lean = Math.max(lean, Math.sin(Math.PI * part(up, p.off[0] - 0.04, p.off[1] + 0.04)));
+    P[LEAN] += lean * 0.6 * (1 - P[LYING]);
+    if (this.box && this.k?.shuffle) { const by = 0.45 * this.k.shuffle * man.role[1]; x += (this.box[0] - x) * by; y += (this.box[1] - y) * by; }
+    if (man.turned) {                        // round the weapon's pivot with it
+      const [px, py] = this.pivot, co = Math.cos(man.turned), si = Math.sin(man.turned), ex = x - px, ey = y - py;
+      x = px + ex * co - ey * si; y = py + ex * si + ey * co; yaw += man.turned;
+    }
+    const goes = clamp((now.speed - 0.15) / 0.5) * (1 - part(up, 0, 0.1));
+    const speed = goes > 0 ? now.speed : 0.9, phase = (now.gait ?? now.walked / (strideAt(speed) * tall)) + own / strideAt(0.9) + i * 0.37;
+    const k = down ? 0 : Math.max(goes, stepping * (1 - P[LYING]), moving);
+    if (k > 0) stride(P, phase + moving * 2, speed, k);
+    if (hurt) { P[LEAN] += 0.14 * (1 - P[LYING]); P[HEAD] += 0.16; }
+    settle(P, down ? Infinity : 0.03);
+    man.swing = Math.cos(phase * Math.PI * 2) * (goes * (0.35 + 0.65 * clamp((now.speed - 0.4) / 3)));
+    // Empty hands.
+    const sw = man.swing;
+    [LX, RX].forEach((h, side) => {
+      const s = side ? -1 : 1;
+      P[h] = mix(0.3, 0.05 - s * 0.26 * sw, goes); P[h + 1] = s * mix(0.2, 0.3, goes); P[h + 2] = P[HZ] + mix(0.03, 0.02 + 0.06 * Math.abs(sw), goes);
+    });
+    let fall = 0;
+    if (down) {                              // beside his place, and away from the weapon
+      fall = clamp(since / 0.7) ** 2;
+      const [px, py] = this.pivot, away = Math.atan2(y - py, x - px);
+      let tx = x + 1.15 * Math.cos(away), ty = y + 1.15 * Math.sin(away), tyaw = away;
+      if (lies) [tx, ty, tyaw] = this._local(lies);
+      const to = posture(this.row.fill(0), 4, man.rifle ? 'rifle' : null, 0, 0, false, man.falls);
+      for (let n = 0; n < SIZE - 1; n++) P[n] = mix(P[n], to[n], fall);
+      x = mix(x, tx, fall); y = mix(y, ty, fall); yaw += turnTo(yaw, tyaw) * fall;
+      settle(P);
+    }
+    man.fall = fall; man.x = x; man.y = y; man.yaw = yaw;
+    // On the ground: a man on his feet stays upright, one who kneels, sits or lies at the weapon goes with the slope.
+    const tip = now.tip(x, y, Math.max(part(up, 0.15, 0.6), fall));
+    man.root.compose(V.set(x, y, now.height(x, y)), from.q.copy(tip).multiply(to.q.setFromAxisAngle(UP, yaw)), from.s.setScalar(tall));
+    man.back.copy(man.root).invert();
+    man.chest.copy(man.root).multiply(M.makeTranslation(0, 0, P[HZ])).multiply(N.makeRotationZ(P[TURN])).multiply(M.makeRotationY(P[LEAN]));
+  }
+
+  /** A point and a heading of the world, in the team's frame. */
+  _local([x, y, heading = 0]) {
+    const inverse = this.root.quaternion.clone().invert(), there = new THREE.Vector3(x - this.root.position.x, y - this.root.position.y, 0).applyQuaternion(inverse);
+    const way = new THREE.Vector3(Math.cos(heading), Math.sin(heading), 0).applyQuaternion(inverse);
+    return [there.x, there.y, Math.atan2(way.y, way.x)];
+  }
+
+  /** Where a piece is: on the man who carries it, standing where it belongs, on the way, or lying where he fell with it. */
   _piece(p, now) {
     const off = p.off ? part(now.up, ...p.off) : 1, man = this.men[p.on];
     const stands = p.up(now, this);
+    if (p.on !== undefined) {
+      if (p.own) { const spot = new THREE.Vector3().setFromMatrixPosition(stands); stands.premultiply(now.lift(spot.x, spot.y)); }
+      else if (p.name !== 'gun') stands.premultiply(now.tilt);          // the gun has the slope already
+    }
     if (off < 1 && p.on !== undefined) {
+      const carried = new THREE.Matrix4();
       if (p.held !== undefined) {           // hangs from his hand
         const h = p.held ? RX : LX, P = man.P, s = p.held ? -1 : 1;
-        P[h] = 0.02 + 0.05 * man.swing * -s; P[h + 1] = s * 0.285; P[h + 2] = P[HZ] - 0.075;
+        if (!man.state.down) { P[h] = 0.02 + 0.05 * man.swing * -s; P[h + 1] = s * 0.285; P[h + 2] = P[HZ] - 0.075; }
         V.set(P[h], P[h + 1], P[h + 2]).applyMatrix4(man.root);
-        N.copy(man.root).multiply(M.makeTranslation(P[h], P[h + 1], P[h + 2])).decompose(from.p, from.q, from.s);
-        N.compose(V, from.q, from.s.set(1, 1, 1)).multiply(M.makeTranslation(-p.grips[p.held][0], -p.grips[p.held][1], -p.grips[p.held][2]));
-      } else { N.copy(man.chest).multiply(p.there); N.decompose(from.p, from.q, from.s); N.compose(from.p, from.q, from.s.set(1, 1, 1)); }
-      if (p.lift) W.set(...p.lift).transformDirection(man.root).multiplyScalar(Math.hypot(...p.lift));
-      between(N, stands, off, p.now, p.lift ? W.clone() : null);
+        carried.copy(man.root).multiply(M.makeTranslation(P[h], P[h + 1], P[h + 2])).decompose(from.p, from.q, from.s);
+        carried.compose(V, from.q, from.s.set(1, 1, 1)).multiply(M.makeTranslation(-p.grips[p.held][0], -p.grips[p.held][1], -p.grips[p.held][2]));
+      } else { carried.copy(man.chest).multiply(p.there); carried.decompose(from.p, from.q, from.s); carried.compose(from.p, from.q, from.s.set(1, 1, 1)); }
+      if (man.fall > 0) {                    // it goes to the ground with him, beside him
+        const n = this.pieces.filter((q) => q.on === p.on).indexOf(p), co = Math.cos(man.yaw), si = Math.sin(man.yaw);
+        const x = man.x - 0.3 * co - (0.55 + 0.4 * n) * si, y = man.y - 0.3 * si + (0.55 + 0.4 * n) * co;
+        between(carried, now.lift(x, y).clone().multiply(at(x, y, p.rests || 0, 0, 0, man.yaw)), man.fall, carried);
+      }
+      if (p.via && !man.fall) {              // round by a point before him: up on end, then down
+        const via = man.root.clone().multiply(p.via);
+        if (off < 0.5) between(carried, via, smooth(off * 2), p.now, null);
+        else between(via, stands, smooth(off * 2 - 1), p.now, null);
+      } else {
+      const lift = p.lift && !man.fall ? new THREE.Vector3(...p.lift).transformDirection(man.root).multiplyScalar(Math.hypot(...p.lift)) : null;
+      between(carried, stands, off, p.now, lift);
+      }
     } else p.now.copy(stands);
     p.mesh.visible = p.shows ? p.shows(now) : true;
-    for (const { mesh, pose } of p.turns) pose(mesh.matrix, now, off);
+    for (const { mesh, pose, length } of p.turns) {
+      pose(mesh.matrix, now, off);
+      if (length && off > 0) this._reach(p, mesh.matrix, length, off);
+    }
     p.mesh.matrixWorldNeedsUpdate = true;
+  }
+
+  /** A leg of the tripod or bipod reaches for the ground under it, where that is not the plane the weapon stands on. */
+  _reach(p, leg, length, off) {
+    const { now } = this, shoe = new THREE.Vector3(length, 0, 0).applyMatrix4(leg), world = shoe.clone().applyMatrix4(p.now);
+    const [px, py] = this.pivot, middle = new THREE.Vector3(px, py, 0).applyMatrix4(now.tilt), n = UP.clone().applyQuaternion(now.tip(px, py));
+    const plane = middle.z - (n.x * (world.x - middle.x) + n.y * (world.y - middle.y)) / n.z;
+    const by = (now.height(world.x, world.y) - plane) * off;
+    if (Math.abs(by) < 0.001) return;
+    world.z += by;
+    const hinge = new THREE.Vector3().setFromMatrixPosition(leg), to = world.applyMatrix4(N.copy(p.now).invert()).sub(hinge), was = shoe.sub(hinge), stretch = to.length() / was.length();
+    leg.decompose(from.p, from.q, from.s);
+    from.q.premultiply(new THREE.Quaternion().setFromUnitVectors(was.normalize(), to.normalize()));
+    from.s.x *= stretch;
+    leg.compose(from.p, from.q, from.s);
   }
 
   /** A belt or a hose between two points that move. */
   _chain(p, now) {
     p.mesh.visible = p.shows(now);
     const points = p.curve(now, this), curve = p.path = new THREE.CatmullRomCurve3(points), length = curve.getLength(), step = p.pitch || length / p.links;
-    const count = Math.min(p.links, Math.floor(length / step)), shift = p.moves ? p.moves(now) : 0;
+    const count = Math.min(p.links, Math.floor(length / step), p.fed ? Math.floor(now.rounds) : Infinity), shift = p.moves ? p.moves(now) : 0;
     for (let i = 0; i < count; i++) {
-      const u = clamp((i + shift) / count), at_ = curve.getPointAt(u), way = curve.getTangentAt(u);
-      p.mesh.setMatrixAt(i, M.compose(at_, from.q.setFromUnitVectors(W.set(0, 1, 0), way), from.s.set(1, 1, 1)));
+      const u = clamp((i + shift) * step / length), there = curve.getPointAt(u), way = curve.getTangentAt(u);
+      p.mesh.setMatrixAt(i, M.compose(there, from.q.setFromUnitVectors(W.set(0, 1, 0), way), from.s.set(1, 1, 1)));
+      if (p.marked) p.mesh.setColorAt(i, p.marked(i, now) ? RED_TIP : PLAIN);
     }
+    if (p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
     p.mesh.count = count; p.mesh.instanceMatrix.needsUpdate = true;
   }
 
-  /** A point of a hold, in the team's frame: on a piece, on the ground of the team, or in the man's own frame. */
+  /** A point of a hold, in the team's frame: on a piece, on a belt, a point as it is, or in the man's own frame. */
   _point(man, hold, out) {
     if (hold.on) return out.set(...hold.p).applyMatrix4(this.byName[hold.on].now);
     if (hold.chain) return out.copy(this.byName[hold.chain].path.getPointAt(hold.u));
@@ -522,50 +702,65 @@ export class Team3D extends Drawn3D {
 
   /** His hands, his rifle, and the man himself on the meshes. */
   _man(man) {
-    const { now, rig } = this, P = man.P, { up } = now, shift = part(up, ...man.shift);
+    const { now } = this, P = man.P, { up } = now, i = man.i;
+    man.holds[0] = man.holds[1] = null;
+    if (man.state.down) { this._draw(man); return; }        // as he fell
     // A slung rifle, and for one who watches with it, the rifle in his hands.
     if (man.rifle) {
       V.set(-0.17, 0.215, -0.1).applyMatrix4(M.copy(man.back).multiply(man.chest));
       const slung = [V.x, V.y, V.z, -1.47 + P[LEAN], 0, 0.3];
-      if (man.watches) {
-        const row = this.row;
-        row.fill(0); posture(row, 3, 'rifle', 1, 0, false, { a: 0, b: 0 });
-        const k = part(up, 0.72, 0.95);
-        [GX, GY, GZ, GP, GYAW, GROLL].forEach((n, j) => { P[n] = mix(slung[j], row[n], k); });
-        P[GY] -= 0.3 * Math.sin(Math.PI * k);
-      } else [GX, GY, GZ, GP, GYAW, GROLL].forEach((n, j) => { P[n] = slung[j]; });
+      const row = this.row, k = part(up, 0.9, 0.99) * this.men.reduce((sum, other, r) => sum + (other.watches ? man.role[r] : 0), 0);
+      row.fill(0); posture(row, 3, 'rifle', 1, 0, false, { a: 0, b: 0 });
+      [GX, GY, GZ, GP, GYAW, GROLL].forEach((n, j) => { P[n] = mix(slung[j], row[n], k); });
+      P[GY] -= 0.3 * Math.sin(Math.PI * k);
     }
+    const takes = part(up, ...(man.takes || man.ready));
     [LX, RX].forEach((h, side) => {
       const s = side ? -1 : 1;
       V.set(P[h], P[h + 1], P[h + 2]).applyMatrix4(man.root);                 // empty
       // The piece he carried in this hand, or lifts off: the hand stays on it until it stands.
       let held = 0;
       for (const p of this.pieces) {
-        if (p.on === undefined || this.men[p.on] !== man || !p.grips?.[side]) continue;
-        const [a, b] = p.off, on = (p.held !== undefined || p.carried?.includes(side) ? 1 : part(up, a - 0.1, a)) * (1 - part(up, b, b + 0.08));
-        if (on > held) { held = on; W.set(...p.grips[side]).applyMatrix4(p.now); V.lerp(W, on); }
+        if (p.on !== i || !p.grips?.[side]) continue;
+        const [a, b] = p.off, on = (p.held !== undefined || p.carried?.includes(side) ? 1 : part(up, a - 0.08, a)) * (1 - part(up, b, b + 0.06));
+        if (on > held) {
+          held = on; W.set(...p.grips[side]);
+          if (p.sets?.[side]) W.lerp(point_.set(...p.sets[side]), part(up, a, mix(a, b, 0.7)));
+          V.lerp(W.applyMatrix4(p.now), on);
+        }
       }
-      let work = man.working?.(side, man) || man.hands[side];
-      const k = part(up, ...(man.takes || [man.shift[0], man.shift[1]]));
       man.holds[side] = held === 1 ? V.clone() : null;
-      if (work.rifle !== undefined) {           // on his own rifle
-        const along = work.rifle, c = Math.cos(P[GP]);
-        W.set(P[GX] + Math.cos(P[GYAW]) * c * along, P[GY] + Math.sin(P[GYAW]) * c * along, P[GZ] - Math.sin(P[GP]) * along - 0.03).applyMatrix4(man.root);
-      } else this._point(man, work, W);
-      if (k > 0 && held < 1) V.lerp(W, k * (1 - held));
-      if (k === 1 && held === 0) man.holds[side] = W.clone();
+      // The work of the place, or places, he is in.
+      const work = new THREE.Vector3(), point = new THREE.Vector3();
+      let total = 0, one = false;
+      man.role.forEach((w, r) => {
+        if (!w) return;
+        const other = this.men[r], hold = other.working?.(side, man) || other.hands[side];
+        if (hold.rifle !== undefined) {           // on his own rifle
+          if (!man.rifle) return;
+          const along = hold.rifle, c = Math.cos(P[GP]);
+          point.set(P[GX] + Math.cos(P[GYAW]) * c * along, P[GY] + Math.sin(P[GYAW]) * c * along, P[GZ] - Math.sin(P[GP]) * along - 0.03).applyMatrix4(man.root);
+        } else this._point(man, hold, point);
+        work.addScaledVector(point, w); total += w;
+        if (w === 1) one = true;
+      });
+      const k = takes * clamp(total);
+      if (k > 0 && held < 1) V.lerp(work.divideScalar(total), k * (1 - held));
+      if (k === 1 && held === 0 && one && !man.moving) man.holds[side] = V.clone();
       V.applyMatrix4(man.back);
       P[h] = V.x; P[h + 1] = V.y; P[h + 2] = V.z;
       if (k > 0 && k < 1) P[h + 1] += s * 0.04 * Math.sin(Math.PI * k);
     });
-    this._draw(man, shift);
+    this._draw(man);
   }
 
   _draw(man) {
     const { rig, meshes } = this, { looks } = man;
     rig.P.set(man.P); rig.root.copy(man.root); rig.broad = looks.broad;
     const worn = man.worn, warm = man.warm;
-    COLOR.setRGB(worn + warm, worn, worn - warm); SKIN.setRGB(...looks.skin);
+    // One who is hurt is paler, one who is down darker, as in a squad.
+    const { down, hurt } = man.state, tint = down ? [0.6, 0.6, 0.58] : hurt ? [1, 0.84, 0.7] : [1, 1, 1];
+    COLOR.setRGB((worn + warm) * tint[0], worn * tint[1], (worn - warm) * tint[2]); SKIN.setRGB(looks.skin[0] * tint[0], looks.skin[1] * tint[1], looks.skin[2] * tint[2]);
     const out = {
       body: looks.open ? [meshes.body, meshes.open] : meshes.body, head: [meshes.head, meshes.face], thigh: meshes.thigh, shin: meshes.shin,
       upper: looks.rolled ? meshes.rolled : meshes.upper, fore: [looks.rolled ? meshes.bare : meshes.fore, meshes.hand], rifle: meshes.rifle,
@@ -575,9 +770,27 @@ export class Team3D extends Drawn3D {
       mesh.setColorAt(mesh.count, color);
       if (set !== out.body && set !== out.head) mesh.setColorAt(mesh.count + 1, color);
     }
-    rig._body(out, man.rifle ? 'rifle' : null, clamp(man.P[LYING]), man.look?.(man) || 0);
+    rig._body(out, man.rifle ? 'rifle' : null, clamp(man.P[LYING]), down ? 0 : man.look?.(man) || 0);
     if (man.pack && looks.packed) rig._put(meshes[man.pack], rig.trunk);
+  }
+
+  /** A named point in the world: 'muzzle', for flash and smoke. */
+  at(name) {
+    if (name !== 'muzzle') return null;
+    this.root.updateMatrixWorld(true);
+    const piece = this.byName.tube || this.byName.gun;
+    return this.frame.localToWorld(new THREE.Vector3(this.size.gun.length, 0, 0).applyMatrix4(piece.now));
+  }
+
+  /** Free what is this team's own; the men's parts are shared by all. */
+  dispose() {
+    this.frame.traverse((o) => {
+      if (o.isInstancedMesh) o.dispose();
+      if (o.isMesh && o.name !== 'man') o.geometry.dispose();
+    });
+    this.material.dispose();
+    this.root.removeFromParent();
   }
 }
 
-const COLOR = new THREE.Color(), SKIN = new THREE.Color();
+const COLOR = new THREE.Color(), SKIN = new THREE.Color(), PLAIN = new THREE.Color(1, 1, 1), RED_TIP = new THREE.Color(1.9, 0.35, 0.25);

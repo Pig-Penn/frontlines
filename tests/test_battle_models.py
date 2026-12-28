@@ -16,7 +16,7 @@ RECORD = "look at its touches, then: python tools/battle/models/check.py KIND --
 
 def test_every_vehicle_has_its_list_of_accepted_touches():
     known, accepted = check.kinds_of(), json.loads(check.ACCEPTED.read_text(encoding="utf-8"))
-    assert {"mortar", "tripod_gun"} <= check.teams() < set(known)
+    assert {"mortar", "heavy_mortar", "tripod_gun", "heavy_tripod_gun"} <= check.teams() < set(known)
     assert set(accepted) == {f"{kind}:{version}" for kind in known if kind not in check.teams() for version in known[kind]}, RECORD
 
 

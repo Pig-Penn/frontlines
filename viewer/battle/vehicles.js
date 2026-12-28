@@ -272,14 +272,20 @@ export const SIZES = {
     bed: { from: -3.05, to: -0.1, wide: 2.06, floor: 1.18, flat: true }, hook: [-3.17, 0.72],
   },
   mortar: {
-    name: 'Light mortar (3 men)', versions: ['set up', 'changing', 'carried', 'b set up', 'b changing', 'b carried'], team: true, crew: 3,
+    name: 'Light mortar (3 men)', versions: ['set up', 'changing', 'carried'], team: true, crew: 3,
     length: 1.6, width: 1.7, height: 0.9, gun: { calibre: 60, length: 0.68, elevation: [45, 80], rest: 65, traverse: 8, reload: 3 },
-    as: { b: { name: 'Heavy mortar (3 men)', height: 1.15, gun: { calibre: 81, length: 1.1, elevation: [45, 80], rest: 65, traverse: 8, reload: 4 } } },
+  },
+  heavy_mortar: {
+    name: 'Heavy mortar (3 men)', versions: ['set up', 'changing', 'carried'], team: true, crew: 3,
+    length: 1.6, width: 1.7, height: 1.15, gun: { calibre: 81, length: 1.1, elevation: [45, 80], rest: 65, traverse: 8, reload: 4 },
   },
   tripod_gun: {
-    name: 'Machine gun on a tripod (3 men)', versions: ['set up', 'changing', 'carried', 'b set up', 'b changing', 'b carried'], team: true, crew: 3,
+    name: 'Machine gun on a tripod (3 men)', versions: ['set up', 'changing', 'carried'], team: true, crew: 3,
     length: 2.2, width: 2.0, height: 0.8, gun: { at: [0, 0, 0.55], calibre: 8, length: 0.66, elevation: [-8, 15], rest: 0, traverse: 20, reload: 0.1 },
-    as: { b: { name: 'Water-cooled machine gun on a tripod (3 men)', gun: { at: [0, 0, 0.45], calibre: 8, length: 0.7, elevation: [-6, 12], rest: 0, traverse: 20, reload: 0.12 } } },
+  },
+  heavy_tripod_gun: {
+    name: 'Water-cooled machine gun on a tripod (3 men)', versions: ['set up', 'changing', 'carried'], team: true, crew: 3,
+    length: 2.2, width: 2.0, height: 0.8, gun: { at: [0, 0, 0.45], calibre: 8, length: 0.7, elevation: [-6, 12], rest: 0, traverse: 20, reload: 0.12 },
   },
 };
 /** The sizes of one version. */

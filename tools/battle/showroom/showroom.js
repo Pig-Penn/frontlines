@@ -271,7 +271,7 @@ function besideOthers({ color, machines, suspension }) {
 function secondLineup({ color, machines, suspension }) {
   const letter = color === COLORS[0] ? 'a' : 'b', things = [];
   const row = [['infantry_tank', 0, 15.8], [machines[0], 0, 11.6], ['assault_gun', 0, 7.4], ['heavy_truck', 0, 3.6], ['truck', 0, 0.2], [machines[1], 0, -3.4], ['turret_tankette', 0, -6.7], ['tankette', 0, -9.3],
-    ['infantry_gun', 5.4, 3.0], ['mortar', 5.4, 0.2], ['tripod_gun', 5.4, -2.8]];
+    ['infantry_gun', 5.4, 3.0], ['mortar', 5.4, 0.2], ['tripod_gun', 5.4, -2.8], ['heavy_mortar', 9.0, 0.2], ['heavy_tripod_gun', 9.0, -2.8]];
   row.forEach(([what, x, across], i) => {
     const id = `${letter}${i + 1}`, y = across - 4;
     if (typeof what === 'string') { things.push(vehicle({ kind: what, version: SIZES[what].versions[0] }, { color, id, place: [x, y, 0] })); return; }
@@ -315,7 +315,7 @@ function towing({ spec, color }) {
 
 async function notInTheGame(list) {
   const middling = (hull, turret, gun) => list.machines.find((m) => m.hull === hull && m.turret === turret && m.gun === gun).spec, near = { front: 10.5, back: 10.5, side: 13, above: 13.5 };
-  const closer = { utility_car: [0.62, 0.8], heavy_truck: [1.2, 1.2], tankette: [0.5, 0.6], turret_tankette: [0.58, 0.8], infantry_gun: [0.46, 0.6], flak: [0.55, 0.9], flak_truck: [1, 1.4], mortar: [0.42, 0.55], tripod_gun: [0.44, 0.5], cutter: [0.5, 0.85], barge: [0.95, 1.4], skiff: [0.62, 1.15], monitor: [0.76, 1.5], launch: [0.8, 1.3], gunboat: [0.8, 1.4], tug: [0.8, 1.3], bombard: [1, 1.5], culverin: [0.9, 1.3], freighter: [1.2, 1.4] };
+  const closer = { utility_car: [0.62, 0.8], heavy_truck: [1.2, 1.2], tankette: [0.5, 0.6], turret_tankette: [0.58, 0.8], infantry_gun: [0.46, 0.6], flak: [0.55, 0.9], flak_truck: [1, 1.4], mortar: [0.42, 0.55], heavy_mortar: [0.45, 0.6], tripod_gun: [0.44, 0.5], heavy_tripod_gun: [0.44, 0.5], cutter: [0.5, 0.85], barge: [0.95, 1.4], skiff: [0.62, 1.15], monitor: [0.76, 1.5], launch: [0.8, 1.3], gunboat: [0.8, 1.4], tug: [0.8, 1.3], bombard: [1, 1.5], culverin: [0.9, 1.3], freighter: [1.2, 1.4] };
   const closeUps = (kinds) => NOT_YET.filter((row) => kinds.includes(row.kind)).flatMap((row) => COLORS.map((color, k) => ({ ...row, color, id: `${'ab'[k]}${k + 1}` })));
   const closeUp = (row) => {
     const team = SIZES[row.kind].team, [near_, up] = closer[row.kind] || [1, 1.1], carried = row.version.endsWith('carried'), k = carried ? 0.58 : near_, thing = vehicle(row, { ...row, place: [carried ? 0.7 : row.kind === 'infantry_gun' || team ? 0.5 : 0, 0, 0] });
