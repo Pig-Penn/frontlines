@@ -66,6 +66,14 @@ Nothing is being built, and no branch waits to be merged. The war game is comple
 **Drawn men**
 
 - Crews inside vehicles have shorter legs than infantry, 94% as long, because seats, floors and gun rings are fitted to the old body. The owner will mend this some day: `INSIDE` and `SHORT` in `viewer/battle/crew.js`, then every seat and floor that `tools/battle/models/check.py` names.
+- Boots do not bend at the ankle, so a man's heel comes up a little early when he walks or runs (`stride` in `viewer/battle/squads.js`).
+- A slung rocket launcher hangs a little off the back.
+- Teams that carry a mortar or a machine gun still have the old walk, of their own in `viewer/battle/teams.js`.
+- The frame rate of a large battle has not been measured with the new men. Working out the poses of 44 takes about 0.5 ms a picture.
+
+**Tests**
+
+- `test_a_whole_game_of_ollama_leaders_and_generals` can fail by chance on a slow machine, as on GitHub on 2026-12-28 (`assert 2.0 < 2.0`): turn 3 has to begin within about 0.4 s. Run the job again; if it comes back, make the test less strict.
 
 **Viewer**, for want of something in the run files
 
