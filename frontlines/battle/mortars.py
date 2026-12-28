@@ -4,10 +4,11 @@
 best target its side sees, by whoever's eyes, lays the tube and drops a bomb: a real ``Shell`` with ``ammo`` "he" and the
 weapon's key as ``gun``, so that everything about bursts holds for it. Notes in ``Squad.mind``:
 
-- ``lay``: whom it fires at (``at``), since when (``t``), where he was as the range was found (``x``, ``y``), and by what share of the
-  distance the next bomb goes ``wrong``, in range and to the left;
+- ``lay``: whom it fires at (``at``), since when (``t``), where he was as the range was found (``x``, ``y``), by what share of the
+  distance the next bomb goes ``wrong``, in range and to the left, its number ``n``, and since when there is nothing to fire
+  at (``idle``): it is kept for ``keep_s`` in case he comes to rest; ``lays``: how many there were;
 - ``reload``: seconds until the next bomb can go;
-- ``bombs``: whom each bomb in the air is meant for;
+- ``bombs``: with which lay each bomb in the air was fired;
 - ``near``: an enemy is closer than the steepest shot, and there is nothing else to fire at.
 """
 
@@ -42,13 +43,27 @@ def corrects(world: World, impact: Impact) -> None:
     squad = world.squads[impact.shell.by]
     meant = squad.mind.get("bombs", {}).pop(str(impact.shell.id), None)
     note = squad.mind.get("lay")
-    if note is None or meant != note["at"] or squad.status != FIGHTING:
+    if note is None or meant != note["n"] or squad.status != FIGHTING:
         return
     at, far = [impact.pos[0], impact.pos[1], impact.pos[2] + 1.5], world.catalog["squads"]["crewed"]["spots"]
     eyes = [foot.eye(world, own) for own in world.squads_of(squad.side)]
     eyes += [sight.eye(world, m) for m in world.fighting(squad.side)]
     if any(length2(e[0] - at[0], e[1] - at[1]) < far and sight.clear_line(world, e, at) for e in eyes):
         note["wrong"] = [share / 2 for share in note["wrong"]]
+
+
+def safe(world: World, gun: dict, uid: str, entry: dict) -> bool:
+    """Whether the bombs of ``gun`` do nothing to an enemy where he is: under more concrete than they go through."""
+    if uid not in world.squads or gun["he"]["pen"] > world.catalog["works"]["bunker"]["safe"]:
+        return False
+    work = _work_at(world, entry)
+    return work is not None and work["kind"] == "bunker"
+
+
+def _work_at(world: World, entry: dict) -> dict | None:
+    """The work an enemy was seen in, if it still stands."""
+    work = works.holding(world.arena, entry["pos"][0], entry["pos"][1]) if world.works else None
+    return work if work is not None and any(left > 0 for left in world.works[work["id"]]) else None
 
 
 def think(world: World, rng) -> list[dict]:
@@ -82,7 +97,7 @@ class _Tube:
         if fresh:
             self.choose()
         note = mind.get("lay")
-        if note is None or "reload" in mind or self.squad.pinned or not crewed.ready(self.world, self.squad):
+        if note is None or "idle" in note or "reload" in mind or self.squad.pinned or not crewed.ready(self.world, self.squad):
             return
         if not foot.sees(self.world, self.squad, note["at"]) and self.t - note["t"] < self.rule["call_s"]:
             return                                          # somebody has to come and tell them
@@ -115,15 +130,20 @@ class _Tube:
                 best = (ranked, uid, entry["pos"], at)
         mind.pop("near", None)
         if best is None:
-            mind.pop("lay", None)
+            if old is not None and t - old.setdefault("idle", t) >= self.rule["keep_s"]:
+                mind.pop("lay")
             if near:
                 mind["near"] = True
             return
         _, uid, (x, y, _), at = best
+        if old is not None:
+            old.pop("idle", None)
         if old is None or old["at"] != uid:
-            mind["lay"] = {"at": uid, "t": t, "x": x, "y": y, "wrong": self.guess(uid)}
+            mind["lays"] = mind.get("lays", 0) + 1
+            mind["lay"] = {"at": uid, "n": mind["lays"], "t": t, "x": x, "y": y, "wrong": self.guess(uid)}
         elif length2(x - old["x"], y - old["y"]) > self.rule["moved"]:
-            old.update(x=x, y=y, wrong=[share / 2 for share in self.guess(uid)])
+            mind["lays"] += 1
+            old.update(n=mind["lays"], x=x, y=y, wrong=[share / 2 for share in self.guess(uid)])
         bearing = atan2(at[1] - self.team["y"], at[0] - self.team["x"])
         if abs(crewed.off(self.team, bearing)) > self.gun["arc"]:
             crewed.turn_to(world, squad, bearing)
@@ -145,26 +165,20 @@ class _Tube:
                 return 1.0 if named and not moves else 0.0
             much = table["gun" if spec.fixed else "other"]
         else:
-            much, squad, work = table["other"], world.squads[uid], self.work_at(entry)
+            if safe(world, self.gun, uid, entry):
+                return 0.0
+            much, squad, work = table["other"], world.squads[uid], _work_at(world, entry)
             men = squad.up()
             if work is not None:
-                if work["kind"] == "bunker" and self.gun["he"]["pen"] <= world.catalog["works"]["bunker"]["safe"]:
-                    return 0.0                              # nothing they have goes through that
                 much = table["dug"]
             elif squad.pinned or 2 * len([man for man in men if man.pose == "lie"]) > len(men):
                 much = table["down"]
         return much * (self.rule["late"] if moves else 1.0)
 
-    def work_at(self, entry: dict) -> dict | None:
-        """The work he was seen in, if it still stands."""
-        world = self.world
-        work = works.holding(world.arena, entry["pos"][0], entry["pos"][1]) if world.works else None
-        return work if work is not None and any(left > 0 for left in world.works[work["id"]]) else None
-
     def point(self, uid: str, entry: dict) -> list[float]:
         """Where to drop the bombs: into a trench part by part, on the middle of a bunker, else among the men."""
         x, y = entry["pos"][0], entry["pos"][1]
-        work = self.work_at(entry) if uid in self.world.squads else None
+        work = _work_at(self.world, entry) if uid in self.world.squads else None
         if work is not None and work["kind"] != "wall":
             parts, held = works.lie(self.world).works[work["id"]], []
             if entry["seen"]:
@@ -222,7 +236,7 @@ class _Tube:
         self.team["rounds"] -= 1
         squad.fired_at = self.t
         self.mind["reload"] = float(gun["reload"])
-        self.mind.setdefault("bombs", {})[str(shell.id)] = note["at"]
+        self.mind.setdefault("bombs", {})[str(shell.id)] = note["n"]
         self.events.append({"type": "shot", "t": round(self.t, 3), "unit": squad.id, "shell": shell.id,
                             "man": squad.men.index(crewed.gunner(world, squad)) + 1, "ammo": self.kind,
                             "pos": [round(v, 2) for v in shell.pos], "vel": [round(v, 2) for v in shell.vel],

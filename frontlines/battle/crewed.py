@@ -10,7 +10,9 @@ the weapon round, take over from who falls. Whom the weapon fires at is decided 
 Notes in ``Squad.mind`` besides those in ``foot``:
 
 - ``begun``: it is putting up or packing, and finishes that unless its order changes;
-- ``seat``: the field work the weapon stands in: ``work``, its part ``n``, and the ``side`` of it that it looks to (1 its front);
+- ``seat``: the field work the weapon is up in: ``work``, its part ``n``, and the ``side`` of it that it looks to (1 its front); a
+  ``post`` in a work has one too, for when they get there;
+- ``meets``: when it last could fire at the enemies for whom it stopped on its way; ``met``: when it went on;
 - ``turn``: the heading it wants; ``shift``: the men bring it round: ``from``, ``to``, for ``s`` seconds so far;
 - ``laid``: where the weapon is to point, radians to the left of its heading; ``lies``: where it does by now;
 - ``hot``: it is silent until it has cooled; ``said``: events for ``think`` to pass on;
@@ -28,6 +30,8 @@ from .sight import clear_line
 # In a field work: how far ahead of its part's middle the weapon stands, and the posts of the men in the part's own frame.
 TRENCH = {False: (1.3, ((0.35, 0.0), (0.35, 0.85), (0.35, -1.0))),      # a machine gun on the edge, the men on the step;
           True: (0.0, ((-0.15, 0.75), (0.15, -0.65), (-0.1, -1.45)))}   # a mortar on the floor
+NEAR = 10.0                     # a weapon that is up so near to where it should be stays there
+OUT = 96.0                      # how far to look for a place that will do at all: out of the middle of any wood
 BUNKER = (2.1, ((1.1, 0.0), (1.0, 0.95), (0.4, -0.95)))
 
 
@@ -77,9 +81,16 @@ def off(team: dict, bearing: float) -> float:
     return wrap(bearing - team["heading"])
 
 
-def _limits(world: World, squad: Squad) -> tuple[float, float] | None:
+def _seat(squad: Squad) -> dict | None:
+    """The field work it stands in, or will put up in."""
+    if squad.team["up"] > 0 or squad.team["to"]:
+        return squad.mind.get("seat")
+    return squad.mind.get("post", {}).get("seat")
+
+
+def _limits(world: World, squad: Squad, seat: dict | None) -> tuple[float, float] | None:
     """In a work: the middle of what a machine gun can be made to point at, and how far to either side. None elsewhere."""
-    seat, gun = squad.mind.get("seat"), table(world, squad)
+    gun = table(world, squad)
     if seat is None or "he" in gun:
         return None
     part = works.lie(world).works[seat["work"]][seat["n"]]
@@ -89,17 +100,22 @@ def _limits(world: World, squad: Squad) -> tuple[float, float] | None:
 
 def may_point(world: World, squad: Squad, bearing: float) -> bool:
     """Whether the weapon can be brought round that far where it stands."""
-    limits = _limits(world, squad)
+    limits = _limits(world, squad, _seat(squad))
     return limits is None or abs(wrap(bearing - limits[0])) <= limits[1]
+
+
+def _bound(world: World, squad: Squad, seat: dict | None, bearing: float) -> float:
+    """The heading nearest to a bearing that a weapon can have there."""
+    limits = _limits(world, squad, seat)
+    if limits is not None:
+        most = max(0.0, limits[1] - table(world, squad)["arc"])
+        bearing = limits[0] + min(most, max(-most, wrap(bearing - limits[0])))
+    return wrap(bearing)
 
 
 def turn_to(world: World, squad: Squad, bearing: float) -> None:
     """Have the men bring the weapon round, as far as its place lets them."""
-    limits = _limits(world, squad)
-    if limits is not None:
-        most = max(0.0, limits[1] - table(world, squad)["arc"])
-        bearing = limits[0] + min(most, max(-most, wrap(bearing - limits[0])))
-    squad.mind["turn"] = wrap(bearing)
+    squad.mind["turn"] = _bound(world, squad, _seat(squad), bearing)
 
 
 def tell(world: World, squad: Squad, state: str) -> None:
@@ -184,9 +200,10 @@ def _take_over(world: World, squad: Squad, events: list) -> None:
 
 
 def _standing(squad: Squad) -> bool:
-    """Whether the team is where it means to put up, looking that way."""
+    """Whether the team is where it means to put up, looking that way; one that is up can still be brought round."""
     team, post = squad.team, squad.mind["post"]
-    return length2(post["x"] - team["x"], post["y"] - team["y"]) < 0.1 and abs(wrap(post["heading"] - team["heading"])) < 0.05
+    return length2(post["x"] - team["x"], post["y"] - team["y"]) < 0.1 \
+        and (team["up"] > 0 or abs(wrap(post["heading"] - team["heading"])) < 0.05)
 
 
 def _wants_up(squad: Squad) -> bool:
@@ -194,7 +211,7 @@ def _wants_up(squad: Squad) -> bool:
     if "go" in mind or "away" in mind or "post" not in mind or order.get("fire") == "hold" \
             or order["action"] in ("cover", "retreat") or not mind["post"].get("fits", True):
         return False
-    return squad.team["up"] > 0 or _standing(squad)
+    return _standing(squad)
 
 
 def _change(world: World, squad: Squad, events: list) -> None:
@@ -206,6 +223,10 @@ def _change(world: World, squad: Squad, events: list) -> None:
             team["to"] = to
             for note in ("shift", "turn", "lay", "laid", "near"):
                 mind.pop(note, None)
+            if to and team["up"] == 0:
+                mind.pop("seat", None)
+                if "seat" in mind["post"]:
+                    mind["seat"] = dict(mind["post"]["seat"])
         if team["up"] != to:
             mind["begun"] = True
     if team["up"] == team["to"]:
@@ -285,6 +306,39 @@ class TeamLeader(foot._Leader):
 
     def crawl_off(self) -> None:
         """Nor do they leave it if the fire goes on."""
+
+    def decide(self) -> None:
+        if self.tube or not self.meets():
+            super().decide()
+
+    def meets(self) -> bool:
+        """A machine gun that comes upon enemies on its way puts up there and then, and goes on when it has seen none for a while."""
+        mind, go, note, far = self.mind, self.mind.get("go"), self.mind.get("meets"), self.crews["meets"]
+        if note is None and (go is None or go["why"] in ("away", "hide") or self.team["up"] > 0 or self.team["to"]
+                             or self.squad.order["action"] not in ("move", "attack") or self.squad.order.get("fire") == "hold"):
+            return False
+        if self.falls_back():
+            mind.pop("meets", None)
+            return True
+        near = any(foot.sees(self.world, self.squad, uid) and foot.soft(self.world, uid) and away < far * (1.0 if note is None else 1.5)
+                   and self.serves(uid) for _, away, uid in self.foes())
+        if note is None:
+            if not near or self.t - mind.get("met", NEVER) < self.crews["line_s"]:
+                return False
+            mind.pop("go")
+            mind.pop("hunt", None)
+            mind["meets"] = self.t
+            self.post(self.team["x"], self.team["y"])
+            return True
+        if near or self.t - self.squad.fired_at < 2:
+            mind["meets"] = self.t
+        elif self.t - note > self.crews["line_s"]:
+            mind.pop("meets")
+            mind.pop("post", None)
+            mind["met"] = self.t
+            return False
+        self.keep_watch()
+        return True
 
     # -- walking
 
@@ -437,7 +491,9 @@ class TeamLeader(foot._Leader):
     def tucked(self, x: float, y: float) -> tuple[float, float]:
         """The nearest place where a mortar can stand that no known enemy sees; else the nearest where it can stand."""
         eyes, first = self.eyes()[:3], None
-        for px, py in self.rings(x, y, self.crews["stay"], 12.0):
+        for px, py in self.rings(x, y, OUT, 12.0):
+            if first is not None and length2(px - x, py - y) > self.crews["stay"]:
+                break
             if self.suits(px, py):
                 if self.hidden(px, py, eyes):
                     return px, py
@@ -468,10 +524,20 @@ class TeamLeader(foot._Leader):
         threat = self.threat()
         if self.world.works and self.dig_in(x, y, threat):
             return
-        spot = next(((px, py) for px, py in self.rings(x, y, 30.0, 3.0) if self.suits(px, py)), None)
+        team = self.team
+        if team["up"] > 0 and "hunt" not in self.mind and length2(x - team["x"], y - team["y"]) < NEAR and self.fits(team["x"], team["y"]):
+            x, y = team["x"], team["y"]                     # a new order to the same place is no reason to pack
+        spot = next(((px, py) for px, py in self.rings(x, y, OUT, 3.0) if self.suits(px, py)), None)
         x, y = spot or (x, y)
         self.mind["post"] = {"x": x, "y": y, "to": threat, "hide": hide, "t": self.t, "fits": spot is not None,
                              "heading": atan2(threat[1] - y, threat[0] - x)}
+        self.face_post()
+
+    def face_post(self) -> None:
+        """A weapon that is up where it is to be needs only to be brought round."""
+        post = self.mind["post"]
+        if self.team["up"] > 0 and _standing(self.squad):
+            turn_to(self.world, self.squad, post["heading"])
 
     def dig_in(self, x: float, y: float, threat) -> bool:
         world = self.world
@@ -486,10 +552,10 @@ class TeamLeader(foot._Leader):
         if "hunt" in self.mind and not self.tube and not clear_line(
                 world, [px, py, self.arena.height(px, py) + (1.3 if part.kind == "bunker" else 0.5)], threat):
             return False
-        self.mind["seat"] = {"work": work["id"], "n": part.n, "side": side}
-        turn_to(world, self.squad, atan2(threat[1] - py, threat[0] - px))
-        self.mind["post"] = {"x": px, "y": py, "to": threat, "hide": False, "t": self.t, "work": work["id"], "men": 0,
-                             "heading": self.mind.pop("turn")}
+        seat = {"work": work["id"], "n": part.n, "side": side}
+        self.mind["post"] = {"x": px, "y": py, "to": threat, "hide": False, "t": self.t, "work": work["id"], "men": 0, "seat": seat,
+                             "heading": _bound(world, self.squad, seat, atan2(threat[1] - py, threat[0] - px))}
+        self.face_post()
         return True
 
     def keep_watch(self) -> None:
@@ -532,7 +598,9 @@ class TeamLeader(foot._Leader):
 
     def throwing_spot(self, tx: float, ty: float) -> tuple[float, float] | None:
         """Where a mortar goes to reach a place: near by, unseen, and not at the end of its reach. None if it is there."""
+        from .mortars import lay                            # which builds on this module
         near, far = self.reach()
+        target = [tx, ty, self.arena.height(tx, ty)]
         near, far, eyes, found = 1.15 * near, 0.9 * far, self.eyes()[:3], []
         x, y = self.team["x"], self.team["y"]
         for ring in range(5):
@@ -547,14 +615,20 @@ class TeamLeader(foot._Leader):
         for cost, px, py in found:
             if best is not None and cost >= best[0]:
                 break
-            if self.fits(px, py) and (cost == 0 or not self.taken(px, py)):
+            if self.fits(px, py) and (cost == 0 or not self.taken(px, py)) \
+                    and lay(self.world, self.weapon, [px, py, self.arena.height(px, py) + 1.0], target) is not None:
                 cost += 0.0 if self.hidden(px, py, eyes) else self.crews["seen"]
                 if best is None or cost < best[0]:
                     best = (cost, px, py)
         return None if best is None or best[1:] == (x, y) else best[1:]
 
     def quarry(self) -> str | None:
-        return None if self.tube and "target" not in self.squad.order else super().quarry()
+        """Whom it goes after; a mortar only on an order, and nobody whom its bombs cannot hurt where he is."""
+        if not self.tube:
+            return super().quarry()
+        from .mortars import safe
+        uid = super().quarry() if "target" in self.squad.order else None
+        return None if uid is None or safe(self.world, self.weapon, uid, self.known[uid]) else uid
 
     def stands_off(self, rule: dict) -> dict:
         return {**rule, "near": self.crews["near"], "far": 0.9 * self.weapon["good"]}
@@ -564,13 +638,18 @@ class TeamLeader(foot._Leader):
         x, y, target = self.team["x"], self.team["y"], self.aim_at(uid)
         far = length2(target[0] - x, target[1] - y)
         if self.tube:
-            near, most = self.reach()
-            return 1.05 * near <= far <= 0.95 * most and self.fits(x, y)
-        seat = self.mind.get("seat")
-        up = 1.3 if seat is not None and seat["work"].startswith("bunker") else 0.8
-        return far <= self.weapon["reach" if self.team["up"] > 0 else "good"] \
-            and may_point(self.world, self.squad, atan2(target[1] - y, target[0] - x)) \
-            and clear_line(self.world, [x, y, self.arena.height(x, y) + up], target, (uid,))
+            from .mortars import lay
+            seat, (near, most) = _seat(self.squad), self.reach()
+            return 1.05 * near <= far <= 0.97 * most and (seat is not None or self.fits(x, y)) \
+                and lay(self.world, self.weapon, [x, y, self.arena.height(x, y) + 1.0], [target[0], target[1], self.arena.height(*target[:2])]) is not None
+        if far > self.weapon["reach" if self.team["up"] > 0 else "good"] \
+                or not may_point(self.world, self.squad, atan2(target[1] - y, target[0] - x)):
+            return False
+        man, marks = gunner(self.world, self.squad), [target]
+        at = foot.eyes_of(self.world, man) if self.team["up"] >= 1 and man is not None else [x, y, self.arena.height(x, y) + 0.9]
+        if self.known[uid]["seen"] and uid in self.world.squads:
+            marks = foot.points(self.world, self.world.squads[uid])         # as smallarms aims
+        return any(clear_line(self.world, at, mark, (uid,)) for mark in marks)
 
     def hunt(self, uid: str) -> None:
         """Go to where the weapon reaches the enemy it is after, and stay as long as it does."""
@@ -583,8 +662,10 @@ class TeamLeader(foot._Leader):
             if length2(x - note["x"], y - note["y"]) > 40 and self.t - note["t"] > 10:
                 note.update(x=x, y=y, bad=[], t=self.t, line=self.t)
                 self.close_in(uid, note)
-        elif self.serves(uid):
-            note["line"] = self.t
+        elif self.serves(uid) and (self.tube or self.team["up"] < 1 or self.squad.order.get("fire", "free") != "free"
+                                   or self.t - note["line"] <= self.crews["line_s"]):
+            if self.tube or self.team["up"] < 1 or self.t - self.squad.fired_at < 2:
+                note["line"] = self.t                       # what counts is that it does fire
             if "post" not in mind:
                 self.post(self.team["x"], self.team["y"])
         elif self.t - note["line"] > self.crews["line_s"] and len(note["bad"]) < self.rule["attack"]["tries"]:

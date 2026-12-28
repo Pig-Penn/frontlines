@@ -146,7 +146,7 @@ export function story(replay, t, count, view = 'both') {
       const doer = weapon ? `${who}’s ${weapon}` : who;
       out.push({ t: e.t, minor: isMinor(e), unit: u.id, side: by && who ? by.side : u.side, text: e.status === 'destroyed' && e.reason === 'sunk' ? `${who ? `${who} sank ${u.id}` : `${u.id} is sunk`}` : e.status === 'destroyed' ? `${u.id} blew up${weapon ? ` under ${doer}` : ''}` : `${who ? `${doer} knocked out ${u.id}` : `${u.id} is out`}${why}` });
     } else if (e.type === 'hit' && u && !u.squad && e.result !== 'blast' && by && by.squad && replay.shells.get(e.shell)?.kind && sees(u.id, e.t)) {
-      const word = replay.shells.get(e.shell).kind === 'rocket' ? 'A rocket' : 'An anti-tank round', who = name(by.id, e.t), from = who ? ` from ${who}` : '';
+      const word = replay.shells.get(e.shell).kind === 'rocket' ? 'A rocket' : CREWED.includes(replay.shells.get(e.shell).kind) ? 'A mortar bomb' : 'An anti-tank round', who = name(by.id, e.t), from = who ? ` from ${who}` : '';
       const what = { through: `went through the armour of ${u.id}`, stopped: `was stopped by the armour of ${u.id}`, ricochet: `bounced off ${u.id}`, track: `hit a track of ${u.id}`, wheel: `hit a wheel of ${u.id}`, barrel: `hit the gun of ${u.id}` }[e.result];
       if (what) out.push({ t: e.t, minor: isMinor(e), unit: u.id, side: by.side, text: `${word}${from} ${what}` });
     } else if (e.type === 'team' && u && u.weapon && sees(u.id, e.t)) {

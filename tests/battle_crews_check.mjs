@@ -54,6 +54,16 @@ const teams = [...replay.squads.values()].filter((q) => q.weapon);
 assert.ok(teams.length >= 2 && teams.every((q) => CREWED.includes(q.weapon) && whole.crews.has(q.id)), 'every team is drawn by crews.js');
 assert.ok(teams.every((q) => ['mortar', 'mg_team'].includes(squadKind(q))));
 
+// ---- men stand in the drawing where the files have them (17.2) ----------------------
+for (const [id, { q, team }] of whole.crews.teams) {
+  const { posts, march } = parts.small_arms[q.weapon];
+  team.men.forEach((man, i) => {
+    const home = man.path.at(-1);
+    assert.ok(Math.hypot(home[2] - posts[i][0], home[3] - posts[i][1]) < 0.3, `${id}: man ${i + 1} at the weapon is drawn elsewhere`);
+    assert.ok(Math.hypot(man.march[0] - march[i][0], man.march[1] - march[i][1]) < 0.3, `${id}: man ${i + 1} on the march is drawn elsewhere`);
+  });
+}
+
 // ---- the same time, the same picture ------------------------------------------------
 const bombs = [...replay.shells.values()].filter((s) => s.bomb);
 assert.ok(bombs.length > 0, 'no bomb was fired');

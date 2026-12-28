@@ -84,7 +84,7 @@ def new_order(squad: Squad, order: dict, world: World | None = None) -> None:
     if squad.order == order and ("go" in squad.mind or "done" in squad.mind or stalks) and "stuck" not in squad.mind:
         return
     squad.order = order
-    for note in ("go", "done", "stuck", "told", "hunt", "away", "scout", "begun"):
+    for note in ("go", "done", "stuck", "told", "hunt", "away", "scout", "begun", "meets"):
         squad.mind.pop(note, None)
     if order["action"] != "attack":
         squad.mind.pop("still", None)
@@ -192,7 +192,9 @@ def shown(world: World, squad: Squad) -> float:
     if 3 * upright >= max(1, len(men)):
         far *= own["upright"]
     if world.t - squad.fired_at < rule["fired_s"]:
-        far *= rule["fired"] if "bombs" not in squad.mind else 1 + (rule["fired"] - 1) * world.catalog["squads"]["crewed"]["shows"]
+        far *= rule["fired"]
+        if squad.team is not None and "bombs" in squad.mind and squad.team["up"] >= 1 and "near" not in squad.mind:     # its bombs, not rifles
+            far *= (1 + (rule["fired"] - 1) * world.catalog["squads"]["crewed"]["shows"]) / rule["fired"]
         if "flash" in squad.mind:
             gun = rockets.table(world, squad)
             if world.t - squad.mind["flash"] < gun["flash_s"]:

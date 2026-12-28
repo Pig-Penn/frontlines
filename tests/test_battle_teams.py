@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+from types import SimpleNamespace
 
 import pytest
 
@@ -31,8 +32,8 @@ def world_of(a, b=((MEN, 1000, 1000, 3.14),), made=(), catalog=CATALOG, **more):
 
 
 def play(world, rounds=1, until=None, **orders):
-    """Rounds of 30 s; orders by unit for the first."""
-    events = []
+    """Rounds of 30 s; orders by unit for the first. No battle ends for want of fighting."""
+    events, world.catalog = [], {**world.catalog, "end": {**world.catalog["end"], "quiet_s": 1e9, "stranded_s": 1e9}}
     for _ in range(rounds):
         given = {side: {uid: {**STAY, **order} for uid, order in orders.items() if uid[0] == side} for side in "ab"}
         events += sim.play_round(world, given).events
@@ -84,7 +85,7 @@ def test_the_four_are_on_offer_with_the_switch():
 
 
 def test_places_are_those_that_are_drawn():
-    """Where the men walk in the files is where viewer/battle/teams.js has them."""
+    """Where the men walk in the files is where viewer/battle/teams.js has them; at the weapon, see battle_crews_check.mjs."""
     text = (tool.ROOT / "viewer" / "battle" / "teams.js").read_text(encoding="utf-8")
     drawn = [json.loads(part.split("]")[0] + "]") for part in text.split("march: ")[1:7]]
     raw = parts.battle_json(False, False, 1, True)["small_arms"]
@@ -207,7 +208,7 @@ def test_it_leaves_alone_who_moves_and_whoever_is_close_to_its_own_men():
     assert squad.mind["lay"]["at"] == "b1"
     entry["vel"] = [1.5, 0.0, 0.0]
     tube.choose()
-    assert "lay" not in squad.mind
+    assert squad.mind["lay"]["idle"] == 0.0                         # not at who walks, but the range is kept a while
 
 
 def test_too_near_for_the_tube_they_take_their_rifles():
@@ -300,7 +301,8 @@ def test_a_team_takes_up_a_work(kind, place):
 def test_a_machine_gun_does_not_stand_behind_sandbags():
     world = world_of([(team("heavy_mg"), 470, 500, 0.0)], made=[work("wall", count=1)])
     squad = world.squads["a1"]
-    play(world, 3, a1={"action": "move", "to": [498.0, 500.0], "face": [800.0, 500.0]})
+    events = play(world, 5, a1={"action": "move", "to": [498.0, 500.0], "face": [800.0, 500.0]})
+    assert len(of(events, "team")) == 1                             # nor does it pack and try again
     wall = works.lie(world).works["wall1"][0]
     assert squad.team["up"] == 1 and wall.away(squad.team["x"], squad.team["y"]) >= 5
 
@@ -310,6 +312,175 @@ def test_a_mortar_does_not_go_into_a_bunker():
     squad = world.squads["a1"]
     play(world, 3, a1={"action": "move", "to": [500.0, 500.0], "face": [800.0, 500.0]})
     assert squad.team["up"] == 1 and all(works.inside(world, man.x, man.y) is None for man in squad.men)
+
+
+def at_the_weapon(squad):
+    return max(math.dist((man.x, man.y), (squad.team["x"], squad.team["y"])) for man in squad.up()) < 3
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_men_stay_with_the_weapon_when_the_order_changes(kind):
+    """On the way to a trench they are sent elsewhere; or they are up near it and then told to hold."""
+    trench = [work("trench", count=1)]
+    world = world_of([(team(kind), 400, 500, 0.0)], made=trench)
+    play(world, 1, a1={"action": "move", "to": [500.0, 500.0]})
+    play(world, 5, a1={"action": "move", "to": [380.0, 420.0]})
+    assert world.squads["a1"].team["up"] == 1 and at_the_weapon(world.squads["a1"])
+    world = world_of([(team(kind), 480, 500, 0.0)], made=[])
+    put_up(world)
+    world.arena.works = trench
+    world.works = world_of([(team(kind), 480, 500, 0.0)], made=trench).works
+    play(world, 4, a1={"action": "hold"})
+    assert world.squads["a1"].team["up"] == 1 and at_the_weapon(world.squads["a1"])
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_same_order_again_does_not_make_it_pack(kind):
+    world = world_of([(team(kind), 200, 500, 0.0)])
+    put_up(world)
+    events = []
+    for k in range(4):
+        events += play(world, 1, a1={"action": "hold", "face": [900.0, 500.0 + k]})
+    assert not of(events, "team")
+
+
+# -- what is not allowed --------------------------------------------------------------------------
+
+def fires(world, uid="a1", rounds=1, **order):
+    """Whether its weapon fires at who lies still, with the weapon up from the start."""
+    put_up(world, uid)
+    world.squads[uid].team["heading"] = 0.0
+    quiet = {u: dict(QUIET) for u in world.squads if u != uid}
+    events = play(world, rounds, **{uid: order}, **quiet)
+    return [e for e in events if e.get("unit") == uid and (e["type"] == "shot" or e["type"] == "burst" and e["with"] == "mg")]
+
+
+@pytest.mark.parametrize("kind, far", [("mortar", 250), ("light_mg", 120)])
+def test_it_holds_its_fire_when_told(kind, far):
+    foe = [(MEN, 200 + far, 500, 3.14)]
+    friend = (TANK, 100 + far, 520, 0.0)
+    assert fires(world_of([(team(kind), 200, 500, 0.0), friend], foe))
+    assert not fires(world_of([(team(kind), 200, 500, 0.0), friend], foe), fire="hold")
+
+
+def test_a_house_or_a_friend_in_the_line_stops_a_machine_gun():
+    here, foe = (team("light_mg"), 400, 500, 0.0), [(MEN, 540, 500, 3.14)]
+    friend = (TANK, 540, 400, 1.57)                                 # who sees them for it
+    assert fires(world_of([here, friend], foe))
+    assert not fires(world_of([here, friend], foe, houses=[(470, 500)]))
+    shots, squad = [], (MEN, 430, 500, 0.0)
+    world = world_of([here, friend, squad], foe)
+    for man in world.squads["a3"].men:
+        man.y = 500 + (man.y - 500) / 10                            # all of them in the line
+    put_up(world)
+    sight.update(world)
+    world.squads["a1"].order = dict(STAY)
+    shots += smallarms.volley(world, rng_for(1, 1, "x"))
+    assert not of(shots, "burst", unit="a1")
+
+
+def test_a_house_close_before_the_tube_stops_a_mortar():
+    world = world_of([(team("heavy_mortar"), 200, 500, 0.0)], [(MEN, 500, 500, 3.14)], houses=[(212, 500)])
+    squad = put_up(world)
+    squad.team.update(x=200.0, y=500.0)
+    tube = mortars._Tube(world, squad, rng_for(1, 1, "x"), [])
+    tube.start = [200.0, 500.0, 1.0]
+    assert not tube.rises([500.0, 500.0, 0.0], math.radians(46))
+    assert tube.rises([200.0, 800.0, 0.0], math.radians(46))
+
+
+@pytest.mark.parametrize("radius", [30, 70])
+def test_a_mortar_goes_out_of_a_wood_however_large(radius):
+    world = world_of([(team("mortar"), 200, 500, 0.0)], woods=[(260, 500, radius)])
+    squad = world.squads["a1"]
+    play(world, 5, a1={"action": "move", "to": [260.0, 500.0]})
+    assert squad.team["up"] == 1 and not world.arena.in_wood(squad.team["x"], squad.team["y"])
+
+
+@pytest.mark.parametrize("kind, near, far", [("mortar", 200, 260), ("light_mg", 60, 90)])
+def test_the_one_named_comes_first(kind, near, far):
+    for name, x in (("b1", near), ("b2", far)):
+        world = world_of([(team(kind), 200, 500, 0.0), (TANK, 180 + near, 570, 0.0)], [(MEN, 200 + near, 500, 3.14), (MEN, 200 + far, 510, 3.14)])
+        put_up(world)
+        events = play(world, 1, a1={"action": "attack", "target": name}, a2=dict(QUIET), b1=dict(QUIET), b2=dict(QUIET))
+        bursts = of(events, "burst", unit="a1", **{"with": "mg"})
+        assert (bursts[0] if bursts else world.squads["a1"].mind["lay"])["at"] == name
+
+
+def test_a_light_mortar_does_not_wait_for_men_in_a_bunker():
+    """Its bombs do nothing to them, so it fires at others, even when ordered."""
+    world = world_of([(team("mortar"), 250, 500, 0.0), (TANK, 440, 580, 0.0)], [(MEN, 500, 500, 3.14), (MEN, 500, 580, 3.14)], made=[work("bunker", heading=3.14)])
+    put_up(world)
+    for man in world.squads["b1"].men:
+        man.x, man.y = 500.0, 500.0
+    events = play(world, 2, a1={"action": "attack", "target": "b1"}, a2=dict(QUIET), b1=dict(QUIET), b2=dict(QUIET))
+    assert of(events, "shot", unit="a1") and world.squads["a1"].mind["lay"]["at"] == "b2"
+
+
+def came_down(number):
+    shell = Shell(id=number, by="a1", ammo="he", pos=[460.0, 500.0, 0.0], vel=[10.0, 0.0, -50.0], gun="mortar", muzzle=62.0)
+    return Impact(shell, shell.pos, shell.vel, "ground")
+
+
+def test_a_few_steps_do_not_cost_the_range():
+    world = world_of([(team("mortar"), 200, 500, 0.0)], [(MEN, 450, 500, 3.14)])
+    squad = put_up(world)
+    entry = {"seen": True, "t": 0.0, "pos": [450.0, 500.0, 0.0], "vel": [0.0, 0.0, 0.0], "status": FIGHTING, "by": ["a1"]}
+    world.known["a"]["b1"] = entry
+    tube = mortars._Tube(world, squad, rng_for(1, 1, "x"), [])
+    tube.choose()
+    first = dict(squad.mind["lay"])
+    entry["vel"] = [3.0, 0.0, 0.0]
+    tube.choose()
+    entry.update(vel=[0.0, 0.0, 0.0], pos=[460.0, 500.0, 0.0])
+    tube.choose()
+    assert squad.mind["lay"] == first                               # ten metres
+    squad.mind["bombs"] = {"7": first["n"], "8": first["n"]}
+    mortars.corrects(world, came_down(7))
+    assert squad.mind["lay"]["wrong"] == [share / 2 for share in first["wrong"]] and first["wrong"][0]
+    entry["pos"] = [480.0, 500.0, 0.0]
+    tube.choose()
+    again = dict(squad.mind["lay"])
+    assert again["n"] != first["n"]                                 # thirty: a new range
+    mortars.corrects(world, came_down(8))
+    assert squad.mind["lay"]["wrong"] == again["wrong"]             # that one was laid before
+
+
+def test_it_cools_while_it_is_carried():
+    world = world_of([(team("light_mg"), 400, 500, 0.0)])
+    squad = world.squads["a1"]
+    squad.team["hot"] = 9.0
+    play(world, 1, a1={"action": "move", "to": [600.0, 500.0]})
+    assert squad.team["up"] == 0 and squad.team["hot"] == 0
+
+
+def test_a_machine_gun_that_meets_the_enemy_puts_up_there():
+    world = world_of([(team("light_mg"), 400, 500, 0.0)], [(MEN, 560, 500, 3.14)])
+    events = play(world, 2, a1={"action": "move", "to": [900.0, 500.0]}, b1=dict(QUIET))
+    assert of(events, "team", state="up") and of(events, "burst", unit="a1", **{"with": "mg"})
+    assert 440 < world.squads["a1"].team["x"] < 520
+
+
+def test_it_stops_for_who_it_can_hit_and_not_twice_in_a_few_steps():
+    def met(turned=False, **mind):
+        world = world_of([(team("light_mg"), 400, 500, 0.0)], [(MEN, 480, 500, 3.14)])
+        squad, entry = world.squads["a1"], {"seen": True, "t": 0.0, "pos": [480.0, 500.0, 0.0], "vel": [0.0, 0.0, 0.0], "status": FIGHTING, "by": ["a1"]}
+        world.known["a"]["b1"], squad.order = entry, {**STAY, "action": "move", "to": [900.0, 500.0]}
+        leader = crewed.TeamLeader(world, squad, None, [])
+        leader.mid = squad.at()
+        leader.march((900.0, 500.0), "move")
+        squad.mind.update(mind)
+        if turned:
+            leader.serves = lambda uid: False                       # seen, but nothing to be done from here
+        return leader.meets()
+    assert met() and not met(turned=True) and not met(met=-5.0) and met(met=-20.0)
+
+
+def test_a_team_does_not_go_by_boat():
+    catalog = parts.load_catalog(sea=True, teams=True)
+    boat = SimpleNamespace(hull=catalog["hulls"]["landing_craft"])
+    assert parts._carried(catalog, parts.make_squad(catalog, MEN)[0], boat)
+    assert not any(parts._carried(catalog, parts.make_squad(catalog, team(kind))[0], boat) for kind in KINDS)
 
 
 # -- files ---------------------------------------------------------------------------------------
@@ -354,7 +525,7 @@ def test_the_same_again_when_taken_up_and_on_every_machine(tmp_path):
     for name in sorted(whole):
         if "parts" not in name:
             digest.update(whole[name])
-    assert digest.hexdigest() == "4fc15c916b008079824cd2555528fe9433d91266a49242d12636c8f40c9678dc"
+    assert digest.hexdigest() == "2fc65535a81016663d040f5cf5c27449b53167b43ea3d50c44258f11d4798a5b"
 
 
 def test_a_model_commander_would_be_told_something(tmp_path):

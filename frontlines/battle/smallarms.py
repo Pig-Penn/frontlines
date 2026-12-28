@@ -73,6 +73,7 @@ def _squad_fires(world: World, squad: Squad) -> "_Fire | None":
         from . import crewed                                # which builds on ``foot``
         if not crewed.rifles_fire(world, squad):
             return _gun_fires(world, squad)
+        _cools(world, squad)
     mind, order, t = squad.mind, squad.order.get("fire", "free"), world.t
     if order == "hold" or (order == "return" and t - squad.hit_at >= world.catalog["crew"]["return_s"]):
         mind.pop("aim", None)
@@ -90,20 +91,28 @@ def _squad_fires(world: World, squad: Squad) -> "_Fire | None":
     return None
 
 
+def _cools(world: World, squad: Squad) -> None:
+    """A second without fire for a team's machine gun, up or carried."""
+    from . import crewed
+    gun, team = crewed.table(world, squad), squad.team
+    team["hot"] = max(0.0, team["hot"] - gun["hot_s"] / gun["cool_s"]) if "hot_s" in gun else 0.0
+    if team["hot"] < 1e-9 and squad.mind.pop("hot", False):
+        team["hot"] = 0.0
+        crewed.tell(world, squad, "cool")
+
+
 def _gun_fires(world: World, squad: Squad) -> "_Fire | None":
     """A team's machine gun (17.4), if it is up: its fire of this second, and its heat."""
     from . import crewed
     gun, team, mind = crewed.table(world, squad), squad.team, squad.mind
     if "he" in gun:                                         # a mortar: see ``mortars``
+        mind.pop("aim", None)                               # which their rifles left
         return None
     fire = _gun_aims(world, squad, gun) if crewed.ready(world, squad) and "hot" not in mind else None
     if fire is not None and len(squad.up()) == 1 and int(world.t + 0.5) % 2:
         fire = None                                         # he sees to the belt
     if fire is None:
-        team["hot"] = max(0.0, team["hot"] - gun["hot_s"] / gun["cool_s"]) if "hot_s" in gun else 0.0
-        if team["hot"] < 1e-9 and mind.pop("hot", False):
-            team["hot"] = 0.0
-            crewed.tell(world, squad, "cool")
+        _cools(world, squad)
         return None
     squad.fired_at = world.t
     team["rounds"] += 1

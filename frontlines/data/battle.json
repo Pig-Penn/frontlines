@@ -328,7 +328,7 @@
         "march": [[0.35, -0.25], [-0.75, 0.35], [-1.85, -0.2]], "posts": [[-0.99, 0.0], [-0.8, 0.82], [-1.02, -0.98]], "poses": ["kneel", "lie", "lie"]}
     },
     "crewed": {
-      "slower": [2.5, 1.5, 1.0], "pinned": 2.0, "turn": 1.5, "lays": 0.6, "house": 3.0, "apart": 12.0, "clear": 5.0,
+      "slower": [2.5, 1.5, 1.0], "pinned": 2.0, "turn": 1.5, "lays": 0.6, "house": 3.0, "apart": 12.0, "clear": 5.0, "meets": 100.0,
       "first": 0.1, "first_side": 0.04, "keep_s": 8.0, "call_s": 6.0, "moved": 15.0, "care": 1.5, "shows": 0.4, "spots": 500.0,
       "slow": 1.0, "late": 0, "old": 1.5, "worth": {"dug": 3.0, "gun": 2.5, "down": 2.0, "other": 1.0},
       "beside": 6.0, "past": 20.0, "share": 0.4,

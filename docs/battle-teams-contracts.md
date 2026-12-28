@@ -32,13 +32,17 @@ seeing, nerves, wounds, cover, field works, the hill, orders.
 - `up_s` and `down_s` are the seconds to put up and to pack, with three men. With two it takes 1.5 times as long, with one 2.5 times; pinned, twice as long on top.
   Once begun a change is finished, unless the order changes. A weapon that is not all the way up does not fire, one that is not packed does not move.
 - It puts up where it stops, if it may fire at all (`fire` is not `hold`): where its order sent it, or on an `attack` where it reaches the target. Two teams of a side keep `apart` (12) metres.
+  One that is up and is sent, or told to hold, within 10 m of where it stands does not pack for that; if its new place is further off or in a work, it packs, moves and puts up again.
+- A machine gun on its way (`move` or `attack`) that itself sees infantry or guns within `meets` (100) metres, and could hit them from there, puts up and goes on when there have been none for `line_s` (12)
+  seconds; for as long again it does not stop anew. Others fight on their feet; it could not.
 - The weapon points at `heading` and covers `arc` degrees to either side. For anything else the team shifts it, which takes `shift_s`, not pack and put up.
 - **Losses.** The gunner's place is filled first, then the loader's, after `squads.team.takes_s`, with a `takes` event. Two men work at full pace, one takes `squads.team.alone`
   times as long for each round (mortars) or fires half the time (machine guns). A weapon with nobody left stays where it is; nobody else takes it up.
 - A team that falls back packs first. One that is pinned stays with its weapon, lying.
 - In a trench a machine gun stands on the edge, its men on the step, and it can be brought round to 60 degrees either way besides its `arc`; in a bunker it stands at the slit and covers the slit's arc and no more. It does not
   go behind sandbags, nor within `clear` (5) metres of them: it does not see over them. A mortar goes into a trench or behind sandbags, never into a bunker or a wood, nor within `house` (3) metres of a house: there it cannot
-  fire. A team sent to a work that is no use to it puts up near by.
+  fire. A team sent to a work that is no use to it puts up near by, and a mortar
+  sent into a wood, however large, beside it.
 
 ## 17.3 Mortars (mortars.py)
 
@@ -59,12 +63,13 @@ seeing, nerves, wounds, cover, field works, the hill, orders.
 - **The bomb is a `Shell`** in the physics of section 5, with `ammo` `"he"` and `gun` the weapon's key: `munition` looks in `small_arms` for a gun that is not in `guns`. So it is HE to every rule there is. (With `ammo` the
   weapon's key, `charged` would take it for a rocket.) The tables have no `pen` of their own, by which a rocket launcher is known. `fuse_s` takes the place of the 6 seconds other shells live, and without
   `drag` the high arc has an exact solution, `lay`. It flies 9 to 17 seconds, passes over hills, houses, woods and sandbags, and strikes from above: whether it comes down in a trench (13.3) is worked out, not rolled. On a
-  bunker's roof only what goes beyond `works.bunker.safe` counts, so the light one does nothing to it. On a machine the roof decides, by the rules there are. It is not fired if a house stands in its way up.
+  bunker's roof only what goes beyond `works.bunker.safe` counts, so the light one does nothing to it, and does not fire at men in one: ordered to, it takes others. (For this `works.ray` leaves a bunker out only for
+  a shell that starts below its roof, from its slit; before, steep ones fell through.) On a machine the roof decides, by the rules there are. It is not fired if a house stands in its way up.
 - **It fires at what others see.** This is the one exception to "nobody shoots at what only others see" (12.4). A target is an enemy squad, team, fixed gun or open machine in `world.known` of its side that somebody of its
   side sees, or saw in the last `keep_s` (8) seconds. Closed machines only if the order names them, and only while they stand.
 - **Finding the range.** The first bomb at a target errs by `first` (0.10) of the distance in range and `first_side` (0.04) to the side, one draw for the target, with half of
-  that if the team sees it itself. Each bomb whose fall somebody of its side sees halves the error (`corrects`), once it has landed: those still in the air were laid before. If the target
-  has moved more than 15 m, it begins anew with half of the first error. `spread` comes on top for each bomb and never shrinks.
+  that if the team sees it itself. Each bomb whose fall somebody of its side sees halves the error (`corrects`), once it has landed: those still in the air were laid before. A target that walks is not fired at, but the range found
+  is kept for `keep_s` in case he stops. If he has moved more than 15 m (`moved`), it begins anew with half of the first error. `spread` comes on top for each bomb and never shrinks.
 - `call_s` (6) seconds pass between a target that only others see and the first bomb.
 - **Choosing.** What the order names, else the best of: men in a trench or behind sandbags, guns, squads that are pinned or lie, all others (`worth`). Whoever moves faster than `slow` (1) m/s is worth `late` (0) of that, so nobody fires at him unless ordered to: the bomb comes too late, and one that falls near
   pins walkers down, who are then hit. The old target counts one and a half times (`old`). At a trench they aim at the parts that are held, in turn.
@@ -85,7 +90,7 @@ seeing, nerves, wounds, cover, field works, the hill, orders.
 | `arc`, `shift_s` | - | - | 20, 2 | 20, 4 |
 
 - It fires in `volley` as the men of a squad do, once a second, as one gun of its `weight`, with what that already does to men, open crews and nerves. The two others fire their rifles only while the weapon is not up.
-- **Heat.** After `hot_s` seconds of fire it is silent for `cool_s`; pauses in between cool it at the same rate. A weapon without `hot_s` does not get hot.
+- **Heat.** After `hot_s` seconds of fire it is silent for `cool_s`; pauses in between cool it at the same rate, also while it is carried. A weapon without `hot_s` does not get hot.
 - **The beaten ground.** Men of other enemy squads within `beside` (6) metres of the line to its target, from 20 m before the target to 20 m behind it, get `share` (0.4) of its fright, and no harm.
 - **It fires at what its side sees now**, if it has a clear line itself. A squad is only made out from 125 to 175 metres (12.4), so without this its reach would be a number on paper.
 - **Choosing**: what the order names, then what lies within `arc`, then men on their feet in the open, then as a squad (12.5). For a target outside its arc it is brought round first.
@@ -131,6 +136,7 @@ def poses(teams) -> list[float]: ...               # one frame of men.teams
 
 # mortars.py
 def think(world, rng) -> list[dict]: ...           # after rockets.think: choose, lay, fire
+def safe(world, gun, uid, entry) -> bool: ...      # whether its bombs can do nothing to him where he is
 def lay(world, gun: dict, start, to) -> tuple[float, float] | None: ...    # elevation and seconds of flight on the high arc, None if out of reach
 def corrects(world, impact) -> None: ...           # called by crew.splash for every bomb that ends
 ```
