@@ -1,7 +1,7 @@
 // The gunners' places in the second faction's planes (planes2.js), a shape for each place: a lantern on a broad back, a dome of
 // glass in a heavy frame on a narrow one, an upright cabin at the end of a tail, a ball of glass between two tail booms, an open tub with a shield in a ship's bow.
 // So does the number of guns: one machine gun where room or weight is short, two where a plane has nothing else behind, one `heavy` gun where the turret is broad enough for it.
-// Each is made of a part that turns, with the gunner in it, and in that one that rises with the guns. `yaw` 0 looks ahead, PI back; all that look back
+// Each is made of a part that turns, with the gunner in it, and in that one that rises with the guns; in the ball he rises too. `yaw` 0 looks ahead, PI back; all that look back
 // follow the plane's pose (`rear`, `rearUp`). `name` is how a seat says that its man turns with it: `in: name`, his place then counted from the middle of it.
 
 import * as THREE from '../vendor/three.module.min.js';
@@ -98,30 +98,48 @@ export function booth(m, [x, y, z], r, high, { yaw = Math.PI, count = 1, long = 
   cradle(gun, r * 0.66, w, reach, count, c(0.98), heavy); p.done();
 }
 
-/** A ball of glass in a riveted ring, held by an arm on each side: it rolls up and down with the gun, and the ring turns. Panes before, above and to both sides of the gunner; plates low in front,
- * and behind him a plate that stands still, under which the ball rolls. [x, y, z] is the middle of the ball, R its radius, `foot` how far below that the ring stands. */
-export function ball(m, [x, y, z], R, { yaw = 0, count = 1, long = 0.95, foot = 0.64, name = '' } = {}) {
-  const c = (k) => m._shade(k), { mark } = coats(m), p = post(m, name, [x, y, z], yaw, [0, 0], R + long), { kit, gun } = p, r = R + 0.045, EDGE = -0.22, END = 61;
-  const spot = (up, side, q = R) => [q * Math.cos(side * RAD) * Math.cos(up * RAD), q * Math.sin(side * RAD), q * Math.cos(side * RAD) * Math.sin(up * RAD)];          // `up` from ahead over the crown, `side` towards an arm
-  const sheet = (to, ups, sides, color, q) => cloth(to, ups.map((u) => sides.map((v) => spot(u, v, q))), color, true), fan = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n);
-  drum(kit, r, -foot, EDGE, c(1), { belt: 0.12 }); kit.post(r * 0.97, r * 0.97, 0.012, INSIDE, at(0, 0, EDGE + 0.006), 24); pipe(kit, circle(r * 0.99, EDGE + 0.012), 0.026, mark, 5);
-  // The arms: a plate that narrows upwards, a rib on it, and the bearing the ball hangs in.
+/** A ball that closes the end of a body, hung there like a globe: a ring round it turns on a pin above and one below, and in the ring's two bearings the whole ball tips up and down
+ * with the gun, its gunner strapped in it, so that he always looks along the gun and nothing moves past his legs. Glass before him and over him, plates behind and below, a box for his boots under the gun.
+ * [x, y, z] is the middle of the ball, R its radius, `mouth` how far ahead of that the body ends in a round riveted rim. */
+export function ball(m, kit0, [x, y, z], R, { yaw = Math.PI, count = 1, long = 0.95, mouth = 0.24, name = '' } = {}) {
+  const c = (k) => m._shade(k), { mark } = coats(m), p = post(m, name, [x, y, z], yaw, [0, 0], R + long), { kit, gun } = p, END = 61, RING = R + 0.04, OVER = RING + 0.045;
+  if (name) m.posts[name] = p.rise;          // he tips with the ball
+  const spot = (up, side, q = R) => [q * Math.cos(side * RAD) * Math.cos(up * RAD), q * Math.sin(side * RAD), q * Math.cos(side * RAD) * Math.sin(up * RAD)];          // `up` from ahead over the crown and on round, `side` towards a bearing
+  const fan = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n), upright2 = (q, z0 = 0) => circle(q, 0).map(([a, b]) => [z0, a, b]);
+  // What stays with the plane: the rim, dark inside, and two brackets that carry the pins.
+  const way = -Math.sign(Math.cos(yaw)), ahead = way * mouth, rim = R + 0.045, stay = new Kit();
+  stay.rod(rim + 0.012, rim + 0.012, 0.13, c(0.92), at(ahead + way * 0.065), 24).rod(rim - 0.02, rim - 0.02, 0.012, INSIDE, at(ahead - way * 0.004), 24); pipe(stay, upright2(rim - 0.004, ahead), 0.03, mark, 6);
+  for (let i = 0; i < 20; i++) { const a = (i + 0.5) * TURN / 20; rivet(stay, [ahead + way * 0.075, (rim + 0.014) * Math.cos(a), (rim + 0.014) * Math.sin(a)], [0, Math.cos(a), Math.sin(a)], c(1.28), 0.026); }
   for (const s of [1, -1]) {
-    const e = (h, v) => [h, s * R * 0.9, v]; slab(kit, [e(-0.21, EDGE - 0.02), e(0.21, EDGE - 0.02), e(0.1, 0.04), e(-0.1, 0.04)], 0.035, c(1.1), [0, s, 0]);
-    upright(0.115, s * R * 0.87, s * (R * 0.9 + 0.05), c(1.1), kit, 16); upright(0.045, s * R * 0.9, s * (R * 0.9 + 0.066), STEEL, kit, 8);
-    for (const [h, v] of [[-0.14, EDGE + 0.05], [0.14, EDGE + 0.05]]) rivet(kit, [h, s * (R * 0.9 + 0.035), v], [0, s, 0], c(1.28), 0.024);
+    const root = ahead + way * 0.17, e = (h) => [[root, -0.17, h], [root, 0.17, h], [0, 0.075, h], [0, -0.075, h]].map(([a, b, d]) => [a, b, s * d]);
+    slab(stay, e(OVER), 0.04, c(1.08), [0, 0, s]); stay.box(0.2, 0.34, 0.13, c(1.0), at(ahead + way * 0.08, 0, s * (OVER - 0.055)));
+    stay.post(0.075, 0.075, 0.06, c(1.08), at(0, 0, s * (OVER + 0.02)), 14).post(0.036, 0.036, 0.1, STEEL, at(0, 0, s * (OVER + 0.03)), 8);
+    for (const h of [-0.11, 0.11]) rivet(stay, [ahead + way * 0.1, h, s * (OVER + 0.04)], [0, 0, s], c(1.28), 0.026);
   }
-  sheet(kit, fan(-42, -14, 2), fan(-56, 56, 5), c(0.8), R - 0.025);          // stands still inside, and closes the gap under the ball when the gun is high
-  sheet(kit, fan(136, 206, 4), fan(-62, 62, 6), c(1.0), R + 0.03); pipe(kit, fan(-62, 62, 6).map((v) => spot(136, v, R + 0.03)), 0.02, c(0.86), 5);
-  for (const v of [-45, -15, 15, 45]) rivet(kit, spot(146, v, R + 0.035), spot(146, v, 1), c(1.28), 0.024);
-  // What rolls: glass from just over the gun to behind the crown, with a broad pane in the middle to aim through.
-  const own = new Kit(), glass = new Kit(), SIDES = [-END, -40, -15, 15, 40, END], LOW = 13, HIGH = 133, ups = fan(LOW, HIGH, 5);
-  sheet(own, fan(-86, LOW, 5), SIDES, c(1.0)); sheet(own, fan(HIGH, 150, 1), SIDES, c(1.0));
+  kit0.merge(stay.geometry(HULL), at(x, y, z));
+  // The ring that turns, and the ball's bearings in it.
+  const edge = (q, h) => Array.from({ length: 41 }, (_, i) => { const a = i * TURN / 40; return [h, q * Math.cos(a), q * Math.sin(a)]; });
+  cloth(kit, [edge(RING, -0.045), edge(RING + 0.032, -0.045), edge(RING + 0.032, 0.045), edge(RING, 0.045), edge(RING, -0.045)], c(1.08), true);
+  const flat = R * Math.sin(END * RAD);
+  for (const s of [1, -1]) { upright(0.1, s * (RING - 0.02), s * (RING + 0.045), c(1.08), kit, 16); upright(0.042, s * flat, s * (RING + 0.062), STEEL, kit, 8); kit.post(0.075, 0.075, 0.03, c(1.08), at(0, 0, s * (RING + 0.022)), 12); }
+  // The ball: glass from just over the gun to behind the crown, with a broad pane in the middle to aim through, and plates on round from there.
+  const own = new Kit(), glass = new Kit(), SIDES = [-END, -40, -15, 15, 40, END], LOW = 13, HIGH = 133, ups = fan(LOW, HIGH, 5), dull = c(0.84);
+  cloth(own, fan(HIGH, 360 + LOW, 12).map((u) => SIDES.map((v) => spot(u, v))), c(1.02), true);
   for (let i = 0; i < 5; i++) for (let k = 0; k < 5; k++) cloth(glass, [[spot(ups[i], SIDES[k]), spot(ups[i], SIDES[k + 1])], [spot(ups[i + 1], SIDES[k]), spot(ups[i + 1], SIDES[k + 1])]], GLASS);
-  for (const v of SIDES.slice(1, -1)) pipe(own, ups.map((u) => spot(u, v)), 0.017, c(0.84), 5);
-  for (const [i, u] of ups.entries()) pipe(own, SIDES.map((v) => spot(u, v)), i % 5 ? 0.017 : 0.024, c(0.84), 5);
-  for (const s of [1, -1]) { upright(R * Math.cos(END * RAD) + 0.012, s * R * Math.sin(END * RAD) - s * 0.012, s * R * Math.sin(END * RAD) + s * 0.012, c(0.8), own, 20); }
-  for (const v of [-50, -27, 27, 50]) for (const u of [2, -20]) rivet(own, spot(u, v, R + 0.004), spot(u, v, 1), c(1.28), 0.024);
+  for (const v of SIDES.slice(1, -1)) pipe(own, ups.map((u) => spot(u, v)), 0.017, dull, 5);
+  for (const [i, u] of ups.entries()) pipe(own, SIDES.map((v) => spot(u, v)), i % 5 ? 0.017 : 0.024, dull, 5);
+  for (const u of [193, 313]) pipe(own, SIDES.map((v) => spot(u, v)), 0.014, c(0.9), 5);
+  for (const u of [146, 180, 206, 326, 2]) for (const v of [-50, -27, 27, 50]) rivet(own, spot(u, v, R + 0.002), spot(u, v, 1), c(1.28), 0.026);
+  for (const s of [1, -1]) {
+    upright(R * Math.cos(END * RAD) + 0.012, s * (flat - 0.012), s * (flat + 0.012), c(0.86), own, 20); upright(0.13, s * flat, s * (flat + 0.04), c(1.0), own, 14);
+    for (let i = 0; i < 8; i++) { const a = (i + 0.5) * TURN / 8; rivet(own, [0.27 * Math.cos(a), s * (flat + 0.012), 0.27 * Math.sin(a)], [0, s, 0], c(1.28), 0.026); }
+  }
+  // The box for his boots, which clears the ring when the gun points down, his seat and its back.
+  const side = [[0.1, -R + 0.005], [0.4, -R - 0.025], [0.53, -0.4], [0.2, -0.4]], wall = (w) => side.map(([a, b]) => [a, w, b]);
+  for (const w of [1, -1]) slab(own, wall(w * 0.2), 0.012, c(0.98), [0, w, 0]);
+  for (const [k, out] of [[0, [0, 0, -1]], [1, [1, 0, 0]]]) slab(own, [wall(-0.21)[k], wall(-0.21)[k + 1], wall(0.21)[k + 1], wall(0.21)[k]], 0.012, c(0.94), out);
+  for (const w of [-0.14, 0, 0.14]) rivet(own, [0.485, w, -0.53], [1, 0, -0.4], c(1.28), 0.026);
+  own.box(0.34, 0.4, 0.05, PAD, at(-0.2, 0, -0.4)).box(0.06, 0.4, 0.5, PAD, at(-0.4, 0, -0.12, 0, -0.12));
   m._mesh(own, p.rise, HULL); glazed(p.rise, glass);
   const shaft = new Kit(); block(shaft, -0.03, 0.07, count > 1 ? 0.105 : 0.07, c(0.98)); guns(shaft, 0.02, long - 0.02, count, 0.05); gun.merge(shaft.geometry(GUN), at(R)); gun.box(0.36, 0.075, 0.12, '#2f302b', at(R - 0.2)); p.done();
 }

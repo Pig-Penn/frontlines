@@ -143,9 +143,14 @@ for (const [kind, size] of Object.entries(HANGAR)) for (const version of size.ve
       }
     }
     // Nor through the walls, the glass or the roof of its own turret, from as low as they go to as high.
-    for (const [name, turn] of Object.entries(p.posts)) {
-      const rise = turn.children.find((o) => !o.isMesh), walls = turn.children.filter((o) => o.isMesh && o.name !== 'man'), box = new THREE.Box3(); for (const m of rise.children) box.union(m.geometry.boundingBox || (m.geometry.computeBoundingBox(), m.geometry.boundingBox));
+    for (const [name, place] of Object.entries(p.posts)) {
+      const tips = place.children.every((o) => o.isMesh), turn = tips ? place.parent : place, rise = turn.children.find((o) => !o.isMesh), walls = turn.children.filter((o) => o.isMesh && o.name !== 'man'), box = new THREE.Box3(); for (const m of rise.children) box.union(m.geometry.boundingBox || (m.geometry.computeBoundingBox(), m.geometry.boundingBox));
       assert.ok(walls.length, `${kind}: the ${name} turret has walls`);
+      if (tips) {          // a gunner who tips with his ball sits in it from his cap to his knees, with air to the glass
+        const man = place.children.find((o) => o.name === 'man'), glass = place.children.find((o) => o.name === 'glass').geometry.attributes.position, at = man.geometry.attributes.position; let far = 0, pane = 0;
+        for (let i = 0; i < at.count; i++) if (at.getZ(i) + man.position.z > -0.2) far = Math.max(far, Math.hypot(at.getX(i) + man.position.x, at.getY(i), at.getZ(i) + man.position.z));
+        for (let i = 0; i < glass.count; i++) pane = Math.max(pane, Math.hypot(glass.getX(i), glass.getY(i), glass.getZ(i))); assert.ok(pane - far > 0.07, `${kind}: ${(pane - far).toFixed(2)} m from the ${man.name} to the glass`);
+      }
       let wide = 0; for (const { geometry: { attributes: { position: at } } } of rise.children) for (let i = 0; i < at.count; i++) if (at.getX(i) > box.max.x - 0.1) wide = Math.max(wide, Math.abs(at.getY(i)) + 0.01);          // as wide as the muzzles
       for (let up = -0.15; up <= 1.101; up += 0.05) for (const y of [-wide, 0, wide]) for (const z of [-0.045, 0.045]) {
         rise.rotation.y = -up; p.root.updateMatrixWorld(true); rise.localToWorld(from.set(box.max.x, y, z)); rise.localToWorld(way.set(0.08, y, z)).sub(from); ray.far = way.length(); ray.set(from, way.normalize());
