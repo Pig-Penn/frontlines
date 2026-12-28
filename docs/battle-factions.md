@@ -155,7 +155,8 @@ engines in riveted barrels with a radiator behind upright bars, wheels in casing
 - **Lantern:** a ring of upright panes under a round roof, its gunner in it, with a view all round. For a broad back.
 - **Dome:** glass in a heavy frame on a low ring. For a narrow back or a bow.
 - **Cabin:** upright, plates below, tall panes above, a flat lid. It is the end of the strategic bomber's body.
-- **Ball:** glass, held by an arm on each side in a riveted ring; the ball rolls up and down with its gun, the ring turns, and the plate behind the gunner stands still. On a round shelf between the booms of the heavy fighter.
+- **Ball:** the end of the heavy fighter's body, which stops in a round riveted rim. A ring round the ball turns on a pin above and one below, and in the ring's two bearings the whole ball tips with the gun and the gunner in it,
+  so that he always looks along the gun and nothing moves past his legs; a box under the gun holds his boots. It stood on a shelf behind the body first; the owner found that weird, rightly (2026-12-27).
   It took the place of a cable reel on its side, which the owner found ridiculous (2026-12-27): it had spokes and a hub for show, and its closed cheeks left the gunner blind to both sides.
 - **Tub:** open, with a padded edge, and in it a man who stands at a machine gun behind a bent shield. In the bow of the flying boat.
 

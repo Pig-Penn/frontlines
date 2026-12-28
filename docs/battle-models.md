@@ -211,6 +211,7 @@ Fifteen more are drawn but not in the game: six of the first faction in `planes1
   or more ahead of a quarter of the wing's chord, seen from the wheel's foot, or it tips on its nose; tail plane 12 to 25 % of the wing, fin 7 to 20 %; a head has 0.1 m or more to the glass; no cockpit floor shows through the skin.
 - `rear` and `rearUp` turn and raise all guns of a plane that look back, together; those in a bow stay as they are. The second faction's turrets are in `turrets2.js`: `lantern`, `dome`, `booth`, `ball`, `openTub`.
   A seat with `in: name` puts its man in the turret of that name, his place counted from its middle, and he turns with it; `above` draws only what of him is higher than that, since the floor of a turret hides the rest and a man has 2,200 triangles.
+  In a `ball` he tips with the gun as well; the test wants 0.07 m or more from him to its glass.
   The test raises the guns of every turret with a name from -0.15 to 1.1 radians and lets no barrel through its walls, glass or roof, nor through the plane; an aerial counts too, so it starts behind the turret.
 - `props` in an entry places several propellers, or none: `[]` is a glider. A kind without a list in `HITS` gets its holes spread over its wings and body by itself.
 - Sides are told apart by colour, factions by shape: the first faction's wings are cut off square with a band before the tip, the second's are round with the whole tip in the side's colour.
