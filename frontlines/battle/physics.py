@@ -934,11 +934,11 @@ def fire(world: World, machine: Machine, ammo: str, direction: list) -> Shell:
     return shell
 
 
-def launch(world: World, by: str, kind: str, at: list, direction: list) -> Shell:
+def launch(world: World, by: str, kind: str, at: list, direction: list, ammo: str | None = None) -> Shell:
     """Put a round of a man's weapon (``kind`` in ``small_arms``) in flight from its muzzle
-    ``at``. It kicks nobody."""
+    ``at``. It kicks nobody. ``ammo`` is "he" for a mortar's bomb, which bursts like any HE shell."""
     speed = world.catalog["small_arms"][kind]["velocity"]
-    shell = Shell(id=world.next_shell, by=by, ammo=kind, gun=kind, pos=list(at), vel=scale(direction, speed),
+    shell = Shell(id=world.next_shell, by=by, ammo=ammo or kind, gun=kind, pos=list(at), vel=scale(direction, speed),
                   muzzle=float(speed))
     world.next_shell += 1
     world.shells.append(shell)

@@ -4,7 +4,7 @@ Last updated 2026-12-28. One page: a finished stage changes a few lines here, it
 
 ## Now
 
-Being built: mortar and machine gun teams in battle mode, four weapons (the owner, 2026-12-28). They are drawn and their rules are written ([battle-teams-plan.md](battle-teams-plan.md)); stage 1, engine and viewer, comes next. No branch waits to be merged. The war game is complete. Battle mode has all that was asked for up to 2026-12-24:
+Being built: mortar and machine gun teams in battle mode, four weapons (the owner, 2026-12-28). Stage 1 is done: rules, engine and viewer, behind `--teams`, which is off ([battle-teams-plan.md](battle-teams-plan.md), section 4). No commander buys them yet; `tools/battle/teams.py show` plays a battle with all four. No branch waits to be merged. The war game is complete. Battle mode has all that was asked for up to 2026-12-24:
 
 | In battle mode | How it is played | For AI commanders | Details |
 |---|---|---|---|
@@ -14,11 +14,12 @@ Being built: mortar and machine gun teams in battle mode, four weapons (the owne
 | Planes, anti-aircraft guns | `--planes` | yes | sections 7 and 11 there |
 | Coast, gunboats, torpedo boats | `--field coast` | yes | sections 8, 12 and 15 there |
 | Larger battles, 2 to 4 companies a side | `--companies N`, on land | yes, they order companies | [battle-large-plan.md](battle-large-plan.md) |
+| Mortar and machine gun teams | `--teams`, off; no commander brings them yet | no | [battle-teams-plan.md](battle-teams-plan.md) |
 | Landing craft, `scripted:marine` | `--field coast` | no: tried and left out | sections 9 and 13 there; code on the branch `claude/landing-test` |
 
 ## Next, in this order
 
-1. **Mortar and machine gun teams in the game**: rules, scripted commanders, then AI commanders.
+1. **Mortar and machine gun teams**: scripted commanders (stage 2), then AI commanders (stage 3).
 2. **The other machines that are drawn but not in the game** (the table below). Nobody has asked for them yet.
 
 ## What works
@@ -32,7 +33,7 @@ Being built: mortar and machine gun teams in battle mode, four weapons (the owne
 | **Battle engine** | Tanks, guns without a turret, fixed guns and cars; field works, planes and anti-aircraft guns; gunboats, torpedo boats and landing craft; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
 | **Scripted battle commanders** | Five, all with squads that have a measured job ([battle-commanders-plan.md](battle-commanders-plan.md)); by the sea a squad meets those who land. None brings an assault gun: three trials failed. A battle ends 90 s after the last machine that could drive is lost. |
 | **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars, field guns, crews, infantry and field works. The camera follows the action; score, strength over time, news, a card before and after the battle. |
-| **Drawn, not in the game** | Two trucks, prime mover, utility car, two tankettes, an infantry tank, infantry gun, teams with a light and a heavy mortar and an air-cooled and a water-cooled machine gun, a dive bomber, a tank hunter, a torpedo floatplane, an assault glider, a transport plane and an observation airship; of a second faction, a heavy, a medium and a light tank, a tankette, a truck, a light car, an armoured car, three half-tracks, an assault gun, a tank destroyer, a heavy truck, nine planes, a flying boat among them, and infantry and crews in a dress of their own ([battle-factions.md](battle-factions.md)). |
+| **Drawn, not in the game** | Two trucks, prime mover, utility car, two tankettes, an infantry tank, infantry gun, a dive bomber, a tank hunter, a torpedo floatplane, an assault glider, a transport plane and an observation airship; of a second faction, a heavy, a medium and a light tank, a tankette, a truck, a light car, an armoured car, three half-tracks, an assault gun, a tank destroyer, a heavy truck, nine planes, a flying boat among them, and infantry and crews in a dress of their own ([battle-factions.md](battle-factions.md)). |
 | **AI battle commanders** | Local models and Claude build and order tanks, guns, cars and squads. Rifle squads go for guns, and squads use trenches and bunkers. |
 | **Claude without an API key** | `claude-code:` plays on the owner's Claude plan, in wars (with `--no-memory`) and battles. |
 
@@ -69,6 +70,8 @@ Being built: mortar and machine gun teams in battle mode, four weapons (the owne
 - Crews inside vehicles have shorter legs than infantry, 94% as long, because seats, floors and gun rings are fitted to the old body. The owner will mend this some day: `INSIDE` and `SHORT` in `viewer/battle/crew.js`, then every seat and floor that `tools/battle/models/check.py` names.
 - Boots do not bend at the ankle, so a man's heel comes up a little early when he walks or runs (`stride` in `viewer/battle/squads.js`).
 - A slung rocket launcher hangs a little off the back.
+- Teams, behind `--teams`: the heavy mortar returned a third of a rifle squad's points in open battle, the heavy machine gun a little less than half; the light machine gun was not shown to stop an attack better than rifles.
+- A mortar in a trench: one man is drawn standing on its edge, though by the rules he is inside.
 - Teams (`viewer/battle/teams.js`): two men who fall often lie on each other; if one falls while the weapon is set up, his piece goes to its place with nobody holding it; hands and loads brush through each other for a moment.
 - The frame rate of a large battle has not been measured with the new men. Working out the poses of 44 takes about 0.5 ms a picture.
 

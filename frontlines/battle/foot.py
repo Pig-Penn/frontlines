@@ -18,6 +18,7 @@ they remember is plain JSON. In ``Squad.mind``:
 - ``away``: when it began to lie low after it fell back; ``fled``: when it last did;
 - ``scout``: as a machine's: ``mode`` (``go`` or ``hide``) and since when (``t``).
 
+A mortar or machine gun team (section 17) is led by a ``_Leader`` of its own, in ``crewed``.
 ``tank``, ``shots``, ``flash`` and some notes of single men belong to ``rockets``.
 
 In ``Man.mind``: ``slot``, his place in the moving group (metres back, metres left);
@@ -68,6 +69,9 @@ def place(world: World, sid: str, side: str, key: str, x: float, y: float, headi
         if gunner is not None and rockets.works(world, gunner):
             far = world.catalog["squads"]["team"]["apart"]
             man.x, man.y = _free(world, solid, gunner.x - far * c, gunner.y - far * s)
+    if "crewed" in world.squad_specs[key].kind:
+        from . import crewed                                # which builds on this module
+        crewed.form(world, squad, x, y, heading)
     return squad
 
 
@@ -80,7 +84,7 @@ def new_order(squad: Squad, order: dict, world: World | None = None) -> None:
     if squad.order == order and ("go" in squad.mind or "done" in squad.mind or stalks) and "stuck" not in squad.mind:
         return
     squad.order = order
-    for note in ("go", "done", "stuck", "told", "hunt", "away", "scout"):
+    for note in ("go", "done", "stuck", "told", "hunt", "away", "scout", "begun", "meets"):
         squad.mind.pop(note, None)
     if order["action"] != "attack":
         squad.mind.pop("still", None)
@@ -92,7 +96,10 @@ def think(world: World, rng) -> list[dict]:
     beat, turn = world.tick // 6, {"a": 0, "b": 0}
     for squad in world.squads.values():
         if squad.status == FIGHTING:                        # the first of both sides at the same time
-            _Leader(world, squad, rng, events).work(beat, turn[squad.side])
+            leader = _Leader
+            if squad.team is not None:
+                from .crewed import TeamLeader as leader
+            leader(world, squad, rng, events).work(beat, turn[squad.side])
         turn[squad.side] += 1
     return events
 
@@ -186,6 +193,8 @@ def shown(world: World, squad: Squad) -> float:
         far *= own["upright"]
     if world.t - squad.fired_at < rule["fired_s"]:
         far *= rule["fired"]
+        if squad.team is not None and "bombs" in squad.mind and squad.team["up"] >= 1 and "near" not in squad.mind:     # its bombs, not rifles
+            far *= (1 + (rule["fired"] - 1) * world.catalog["squads"]["crewed"]["shows"]) / rule["fired"]
         if "flash" in squad.mind:
             gun = rockets.table(world, squad)
             if world.t - squad.mind["flash"] < gun["flash_s"]:
@@ -225,14 +234,20 @@ def wound(world: World, squad: Squad, i: int, down: bool, by: str | None) -> lis
 def settle(world: World, squad: Squad, by: str | None) -> list[dict]:
     """After losses: whether the squad gives up the fight."""
     up = len(squad.up())
+    if squad.team is not None and up:                       # one man still works the weapon (17.1)
+        return []
     if squad.status != FIGHTING or not (up < world.catalog["squads"]["fewest"]
                                         or (squad.pinned and 2 * up <= len(squad.men))):
         return []
     squad.status = ABANDONED
     for man in squad.up():
         man.pose, man.vx, man.vy = "kneel", 0.0, 0.0
-    return [{"type": "status", "t": round(world.t, 3), "unit": squad.id, "status": ABANDONED,
+    told = [{"type": "status", "t": round(world.t, 3), "unit": squad.id, "status": ABANDONED,
              "reason": "too many losses", "by": by}]
+    if squad.team is not None:
+        told.append({"type": "team", "t": round(world.t, 3), "unit": squad.id, "state": "abandoned",
+                     "pos": _rounded(world, squad.team["x"], squad.team["y"])})
+    return told
 
 
 def cover(world: World, x: float, y: float, threat) -> float:
@@ -366,6 +381,8 @@ def _rounded(world: World, x: float, y: float) -> list[float]:
 
 class _Leader:
     """One squad for one tenth of a second."""
+
+    works = works.SHELTERS                                  # what it takes up
 
     def __init__(self, world: World, squad: Squad, rng, events: list):
         self.world, self.squad, self.rng, self.events = world, squad, rng, events
@@ -671,7 +688,7 @@ class _Leader:
             return None
         use, stays = self.world.catalog["works"]["use"], self.squad.order["action"] == "hold"
         own = works.shelter(self.world, self.squad, x, y,
-                            use["beside" if stays or (self.gun is not None and "he" in self.gun) else "near"], threat)
+                            use["beside" if stays or (self.gun is not None and "he" in self.gun) else "near"], threat, self.works)
         return None if own is None else works.way_in(self.world, own["id"], own["x"], own["y"])
 
     def covered(self, x: float, y: float, far: float) -> tuple[float, float]:
@@ -920,8 +937,11 @@ class _Leader:
     def advance(self, go: dict) -> None:
         """The squad's place on its route moves on; near the end the men spread out."""
         go["s"] += go["v"] * THINK_S
-        if go["along"][-1] - go["s"] > 20:
-            return
+        if go["along"][-1] - go["s"] <= 20:
+            self.arrive(go)
+
+    def arrive(self, go: dict) -> None:
+        """Take up places where the way ends."""
         self.mind.pop("go")
         why = go["why"]
         if why == "away":
@@ -1122,6 +1142,10 @@ class _Leader:
         foe = self.world.machines.get(uid)
         return self.gun is not None and foe is not None and not self.world.spec(foe).fixed and uid not in self.world.boats
 
+    def stands_off(self, rule: dict) -> dict:
+        """The rule for how far from a target to shoot."""
+        return rule
+
     def firing_spot(self, uid: str, bad: list) -> tuple[float, float]:
         """Where to shoot at an enemy from: within good range and with a free line, for a
         fixed gun beside its arc and its shield, in cover, seen by few others, and not too
@@ -1139,6 +1163,7 @@ class _Leader:
             front, arc = atan2(way[3], way[2]), world.spec(foe).turret["arc"]
         if self.gun is not None and foe is not None:        # a gun, with rockets: nearer
             rule = {**rule, "near": self.gun["near"] - 10, "far": self.gun["far"] + 10}
+        rule = self.stands_off(rule)
         rings = [rule["near"] + 10 + ring * (rule["far"] - rule["near"] - 20) / 3 for ring in range(4)]
         for far in [rule["in_wood"]] + rings:               # the nearest only for one deep in a wood
             for k in range(20):

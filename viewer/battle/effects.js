@@ -5,7 +5,7 @@
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, pixels, smooth } from './shapes.js';
-import { HEAVY, lastAt, noise, shotDelay, strideAt } from './replay.js';
+import { CREWED, HEAVY, MG_PERIOD, MG_ROUNDS, lastAt, noise, shotDelay, strideAt } from './replay.js';
 import { RUN, RUN_SPEED, crewGeometry, dressOf } from './crew.js';
 import { coaxAt } from './machines.js';
 import { weatheredMaterial } from './weather.js';
@@ -157,7 +157,7 @@ export class Effects {
   sync() {
     const { replay } = this;
     for (; this.read < replay.events.length; this.read++) this._event(replay.events[this.read], this.read);
-    this.shells = [...replay.shells.values()];
+    this.shells = [...replay.shells.values()].filter((s) => !s.bomb);        // crews.js flies a mortar's bombs
     this.rounds.clear();
   }
 
@@ -171,6 +171,7 @@ export class Effects {
     if (e.type === 'impact' && e.what === 'water') return;           // fleet.js has the sea splash
     if (e.type === 'sea') { if (e.what === 'struck' && ok) add(this._burst(e.pos, 2.2, seed, true, [0.75, 0.78, 0.76])); return; }
     if (shell && shell.air && this._fromAbove(e, shell, seed, add)) return;
+    if (shell && shell.bomb && this._mortar(e, shell, seed, add)) return;
     if (e.type === 'shot' && ok && Array.isArray(e.vel)) {
       const way = norm(e.vel);
       // A gun in a casemate is drawn a little beside the engine's: its flash comes out of the muzzle that is seen.
@@ -203,6 +204,37 @@ export class Effects {
     else if (e.what === 'hit' && ok) add(this._airburst(e.pos, (this.replay.shells.get(e.shell)?.calibre || 37) < 30 ? 0.38 : 1.15, seed), [e.unit]);
     else if (e.what === 'crash' && ok) { this._scar(e, 6, [e.unit]); add(this._explosion(e, seed), [e.unit]); add(this._burst(e.pos, 1.8, seed + 1, true, [0.36, 0.3, 0.21]), [e.unit]); }
     else if (e.what === 'tracer' && ok && Array.isArray(e.to)) this.volleys.push({ ...e, sky: true, with: 'mg' });
+  }
+
+  /** A mortar: a thump at its muzzle, and where its bomb comes down a burst of high explosive sized by it. False for the rest. */
+  _mortar(e, shell, seed, add) {
+    const k = shell.calibre > 70 ? 1.6 : 0.95;
+    if (e.type === 'shot' && Array.isArray(e.vel)) { add(this._thump(this.crews?.muzzle(e.unit, e.t) || e.pos, norm(e.vel), k, seed), [e.unit]); return true; }
+    if (e.type !== 'impact' || !Array.isArray(e.pos) || e.what === 'gone') return false;
+    const built = e.what === 'house' || e.what === 'work';
+    if (!built) this._scar(e, k * 2.2, null);
+    add(this._burst(e.pos, k, seed, true, built ? [0.62, 0.52, 0.42] : [0.36, 0.3, 0.21]));
+    return true;
+  }
+
+  /** A mortar firing: a short flash at the muzzle, a puff that goes up after the bomb, dust about the plate. */
+  _thump(p, d, k, seed) {
+    const floor = this.ground.floor(p[0], p[1]);
+    return (age) => {
+      if (age < 0.1) { const f = 1 - age / 0.1; this.glow.add(p[0] + d[0] * 0.2, p[1] + d[1] * 0.2, p[2] + d[2] * 0.2, 0.55 * k * (0.6 + f), seed, 1, 0.72, 0.32, f); this._lamp(p, 6 * k * f); }
+      if (age < 2.6) {
+        const f = 1 - age / 2.6;
+        for (let i = 0; i < 9; i++) {
+          const n = noise(seed, i), out = grown(age, 4) * (0.2 + i * 0.2) * k, a = noise(seed, i + 40) * 6.28, wide = (0.12 + age * 0.25) * k;
+          this.smoke.add(p[0] + d[0] * out + Math.cos(a) * wide * 0.5 + WIND[0] * age * 0.6, p[1] + d[1] * out + Math.sin(a) * wide * 0.5 + WIND[1] * age * 0.6, p[2] + d[2] * out + age * 0.3,
+            (0.12 + grown(age, 1.8) * 0.6 * (0.6 + n)) * k, n * 6.28, 0.83, 0.82, 0.78, 0.5 * f * f);
+        }
+        for (let i = 0; i < 7; i++) {
+          const a = i * 0.9 + noise(seed, i + 9), r = (0.3 + grown(age, 3) * 0.9) * k;
+          this.smoke.add(p[0] - d[0] * 0.6 + Math.cos(a) * r, p[1] - d[1] * 0.6 + Math.sin(a) * r, floor + 0.12 + age * 0.2, (0.2 + grown(age, 1.4) * 0.5) * k, a, 0.62, 0.56, 0.43, 0.3 * f * f);
+        }
+      }
+    };
   }
 
   /** Bombs, rockets and cannon of planes. False for what is drawn as any other shell. */
@@ -578,6 +610,7 @@ export class Effects {
     for (let i = lastAt(this.bursts, t); i >= 0; i--) { const b = this.bursts[i]; if (this.sees(b.who, b.t)) b.draw(t - b.t); }
     if (replay.planes.size) this._trails(t);
     this._fires(t); this._dust(t); this._tracers(t, camera, distance); this._men(t);
+    this.crews?.flying(t, this.view, camera);
     for (const b of this.belts) b.mesh.visible = t >= b.t && this.sees([b.unit], t);
     let n = 0;
     for (let i = 0, last = lastAt(this.scarList, t); i <= last; i++) { const c = this.scarList[i]; if (this.sees(c.who, c.t)) this.scars.setMatrixAt(n++, c.m); }
@@ -730,11 +763,15 @@ export class Effects {
       const to = [x, y, Math.max(this.level, ground.height(x, y)) + 0.1], length = Math.hypot(x - from[0], y - from[1], to[2] - from[2]);
       out.push({ begin, from, to, mg: heavy, seed, flight: Math.min(0.45, Math.max(0.06, length / 380)) });
     };
+    if (mg && q && q.weapon && this.crews) {          // a tripod's gun, from its own muzzle
+      const from = this.crews.muzzle(q.id, e.t + 0.5);
+      for (let k = 0; k < MG_ROUNDS; k++) shot(k * MG_PERIOD, from, 4, true);
+    }
     if (q && q.n && !mg) {
       const men = replay.menAt(q.id, e.t, this.menBuffer);
       for (let m = 0; m < men.n; m++) {
         const gun = replay.gunAt(q, m, e.t), pose = men.pose[m];
-        if (men.state[m] === 2 || pose === 1 || pose === 4 || men.speed[m] > 1.2 || HEAVY.includes(gun)) continue;
+        if (men.state[m] === 2 || pose === 1 || pose === 4 || men.speed[m] > 1.2 || HEAVY.includes(gun) || CREWED.includes(gun)) continue;
         const ahead = MUZZLE_AHEAD[pose], x = men.x[m] + Math.cos(men.face[m]) * ahead, y = men.y[m] + Math.sin(men.face[m]) * ahead;
         const from = [x, y, ground.floor(x, y) + MUZZLE_UP[pose]], begin = shotDelay(e.index, m);
         if (gun === 'mg') for (let k = 0; k < MG_SHOTS; k++) shot(begin * 0.5 + k * 0.11, from, 6, true);

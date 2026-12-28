@@ -108,6 +108,10 @@ def splash(world: World, impact: Impact) -> None:
                 m.id == impact.unit or norm(sub(m.pos, impact.pos)) < near):
             m.mind["under"] = world.t
     if shell.by in world.squads:
+        if world.squads[shell.by].team is not None:
+            from . import mortars                           # which builds on those who come after this
+            mortars.corrects(world, impact)
+            return
         rockets.corrects(world, impact)
         return
     meant = shooter.mind.get("shots", {}).pop(str(shell.id), None)

@@ -327,8 +327,8 @@ def ray(world: World, start, end, solid: bool = False, leaves: bool = False) -> 
         stands = left(world, part) > 0
         if part.kind == "wall" and (solid or not stands or (leaves and part.away(start[0], start[1]) < near)):
             continue
-        if part.kind == "bunker" and stands and part.holds(start[0], start[1]):
-            continue
+        if part.kind == "bunker" and stands and part.holds(start[0], start[1]) and start[2] < part.ground + part.high:
+            continue                                        # not a bomb that comes down on the roof
         met = ray_box(start, d, *(whole if stands or part.kind == "teeth" else ruin)[:3])
         if met is not None and (best is None or met[0] < best[0]):
             best = (met[0], part, met[1])
@@ -600,12 +600,12 @@ def wanted(world: World, squad: Squad) -> str | None:
     return named(world, *order["to"]) if "to" in order and order["action"] != "hold" else None
 
 
-def shelter(world: World, squad: Squad, x: float, y: float, far: float, threat) -> dict | None:
-    """The best free work within ``far`` metres that protects a squad against ``threat``. The one it is in or was
+def shelter(world: World, squad: Squad, x: float, y: float, far: float, threat, kinds: tuple = SHELTERS) -> dict | None:
+    """The best free work of these ``kinds`` within ``far`` metres that protects a squad against ``threat``. The one it is in or was
     sent to is good enough when it does so by half: a trench that is fired along, the blind side of a bunker."""
     best, own = None, (squad.mind.get("post", {}).get("work"), wanted(world, squad))
     for work in world.arena.works:
-        if work["kind"] not in SHELTERS or work.get("pit"):
+        if work["kind"] not in kinds or work.get("pit"):
             continue
         away = length2(work["x"] - x, work["y"] - y)
         if away > far or (best is not None and away >= best[0] + 12):

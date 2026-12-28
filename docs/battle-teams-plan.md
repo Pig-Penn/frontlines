@@ -41,4 +41,41 @@ With 40 seeds a share is good to about 15 points.
 
 ## 4. What was measured
 
-Nothing yet.
+Stage 1, 2026-12-28, with `tools/battle/teams.py bench` (seeds 26001 to 26040; 40 scenes each, so a share is good to about 15 points, 6 of 40). Two rounds of changed numbers, as allowed, and then
+mended code: the last column is the code and the numbers as they are now.
+
+| Scene | Expected | First numbers | Round 1 | Now | |
+|---|---|---|---|---|---|
+| `heavy_mortar`, squad in a trench, beaten or out in 120 s | 20 of 40 | 6 | 14 | 23 | passed, within the margin |
+| `heavy_mortar`, bunker cracked or broken | 20 of 40 | 0 | 15 | 31 | passed |
+| `mortar`, squad behind a crest pinned in 60 s | 27 of 40 | 40 | | 40, after 34 s | passed |
+| a squad that walks past, men lost of eight | under 1 | 1.85 and 1.73 | 0.00 | 0.00 | passed because they no longer fire at it, see below |
+| `heavy_mg`, squad that crosses 200 m pinned or beaten | 30 of 40 | 40 | | 40; beaten 39 | passed |
+| `light_mg` in its place | clearly less than the heavy one, more than rifles | | | 40; beaten 36, rifles 32 | **not shown** |
+| each against a tank | the tank wins | 39 to 40 of 40 | | 39 to 40 of 40 | passed |
+| points put out for a point spent, beside `combined` | 0.33 to 1.32, half to twice the rifle squad | | | below | **`heavy_mortar` failed, `heavy_mg` just** |
+
+| One unit more beside `combined`, 40 battles | Points put out for a point spent | Against the rifle squad | Lost in |
+|---|---|---|---|
+| rifle squad | 0.66 +- 0.22 | | 7 |
+| `mortar` | 0.81 +- 0.21 | 1.2 | 0 |
+| `light_mg` | 0.79 +- 0.32 | 1.2 | 6 |
+| `heavy_mg` | 0.30 +- 0.14 | 0.45 | 3 |
+| `heavy_mortar` | 0.22 +- 0.09 | 0.3 | 0 |
+
+All five were led by the same rule of thumb, with the same follow-up orders, and started at the infantry's line. Fear is not counted: who is pinned costs the enemy no points here.
+
+**Changed numbers.** Round 1: `heavy_mortar` reload 6 to 5 s, `pen` 22 to 30, less spread; `light_mg` weight 9 to 12, `heavy_mg` 12 to 17; `late` 0.25 to 0. Round 2: spread of `heavy_mortar` once more, to 0.01 and 0.006.
+
+**What it says of each weapon.**
+
+- `mortar` has a job: it pins whoever is behind a crest and pays as well as anything.
+- `heavy_mortar` does its job on trenches and bunkers, the first only just. In an open battle it returns a third of a rifle squad's points. Stage 2 should bring it only against an enemy who sits in works, or not at all.
+- `heavy_mg` holds ground, from 350 m too (39 of 40 beaten there, `light_mg` 16, rifles 32). In a moving battle it comes late and returns less than half of what rifles
+  do, a little below the band; 40 battles cannot tell that from half.
+- `light_mg` is **the doubtful one**, as feared. It returns about what a rifle squad does for each point and costs 35 instead of 55. But the scene that was to show it better than rifles does not: all three stop the squad there. What is its own is reach: from
+  350 m it pins after 11 s, rifles after 53. That scene was added afterwards and is no pass.
+- The walk-past scene cannot fail any more, now that mortars leave alone who moves. Before, the bombs pinned the walkers, who were then hit lying down.
+
+**Seen on the way**: a bomb fell through a bunker's roof (`works.ray`, mended); no machine gun fired at anything beyond 125 to 175 m until it could use what others see; a review by a fresh agent found ten faults, among them men who left a firing mortar behind.
+All are mended and have tests. Left: a team ordered at men deep in a bunker to whom nobody has a line stays up near by and waits.

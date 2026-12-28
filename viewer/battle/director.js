@@ -9,6 +9,7 @@ const LINGER = 1.8;        // seconds to stay after what one came for
 const QUIET = 0.45;        // of what is usual in the battle: below it time goes at double speed, and at four times with next to nothing going on
 
 const HIT = { through: 5, track: 2, wheel: 2, barrel: 2.5, ricochet: 2, stopped: 2, blast: 0.8 };
+const BOMB = 3.5;          // a mortar's bomb coming down
 const AIR = { drop: 5, hit: 1.5, crash: 7, down: 8, comes: 1 };
 const SEA = { torpedo: 4, struck: 10, sinks: 9, aground: 3, ashore: 3 };
 
@@ -35,6 +36,11 @@ function worth(e) {
 export function moments(replay, view = 'both') {
   const out = [];
   for (const e of replay.events) {
+    const bomb = e.type === 'impact' && replay.shells.get(e.shell);
+    if (bomb && bomb.bomb && Array.isArray(e.pos)) {          // where a mortar's bomb comes down, which all see: a place, not a unit
+      out.push({ t: e.t, w: BOMB, at: null, pos: e.pos, by: replay.shown(view, bomb.by, bomb.t) ? bomb.by : null });
+      continue;
+    }
     const m = worth(e);
     if (!m || !m.at || !replay.who(m.at) || !replay.shown(view, m.at, e.t)) continue;
     out.push({ t: e.t, w: m.w, at: m.at, by: m.by && m.by !== m.at && replay.who(m.by) && replay.shown(view, m.by, e.t) ? m.by : null });
@@ -71,15 +77,15 @@ export class Director {
   pick(t, speed = 1) {
     this._sync();
     const { list, replay, view } = this, ahead = AHEAD * Math.max(1, speed), from = lastAt(list, t - 0.4) + 1, soon = [];
-    for (let i = from; i < list.length && list[i].t <= t + ahead; i++) if (replay.drawn(view, list[i].at, t)) soon.push(list[i]);
+    for (let i = from; i < list.length && list[i].t <= t + ahead; i++) if (list[i].pos || replay.drawn(view, list[i].at, t)) soon.push(list[i]);
     if (!soon.length) return null;
-    const where = new Map(), at = (id) => { if (!where.has(id)) where.set(id, replay.pose(id, t).pos.slice()); return where.get(id); };
+    const where = new Map(), at = (m) => { if (m.pos) return m.pos; if (!where.has(m.at)) where.set(m.at, replay.pose(m.at, t).pos.slice()); return where.get(m.at); };
     const heavy = soon.filter((m) => m.w >= 1), pool = heavy.length ? heavy : soon;
     let best = null;
     for (const m of pool) {
-      const p = at(m.at), late = 1 - 0.6 * Math.max(0, m.t - t) / (ahead + 3);
+      const p = at(m), late = 1 - 0.6 * Math.max(0, m.t - t) / (ahead + 3);
       let score = m.w * late;
-      for (const o of heavy) if (o !== m) { const q = at(o.at); if (Math.hypot(p[0] - q[0], p[1] - q[1]) < NEAR) score += o.w * 0.25; }
+      for (const o of heavy) if (o !== m) { const q = at(o); if (Math.hypot(p[0] - q[0], p[1] - q[1]) < NEAR) score += o.w * 0.25; }
       if (!best || score > best.score) best = { ...m, score };
     }
     return best;

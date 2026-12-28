@@ -5,7 +5,7 @@
 import { h, s, clear, num, plural, shortLeader, titleCase } from '../util.js';
 import { tipFor } from '../tip.js';
 import { kindOf, sign, squadKind } from './icons.js';
-import { AFT, CREW, HEAVY, clock, lastAt } from './replay.js';
+import { AFT, CREW, CREWED, HEAVY, clock, lastAt } from './replay.js';
 
 export const RESULT = {
   through: 'Went through', stopped: 'Stopped by the armour', ricochet: 'Bounced off', track: 'Hit the track', wheel: 'Hit a wheel',
@@ -13,7 +13,28 @@ export const RESULT = {
 };
 const SHORT = { through: 'Penetrated', stopped: 'Stopped', ricochet: 'Bounced', track: 'Track hit', wheel: 'Wheel hit', barrel: 'Barrel hit', blast: 'Blast' };
 const PART = { track_l: 'left track', track_r: 'right track', ring: 'turret ring', ammo: 'ammunition', fuel: 'fuel tank', wing_l: 'left wing', wing_r: 'right wing', control: 'controls', tank: 'fuel tank' };
-const GUN_WORD = { rifle: 'rifle', mg: 'light machine gun', rocket: 'rocket launcher', at_rifle: 'anti-tank rifle' };
+const GUN_WORD = { rifle: 'rifle', mg: 'light machine gun', rocket: 'rocket launcher', at_rifle: 'anti-tank rifle', mortar: 'light mortar', heavy_mortar: 'heavy mortar', light_mg: 'machine gun', heavy_mg: 'heavy machine gun' };
+const SQUAD_WORD = { rifles: 'Rifle squad', rockets: 'Rocket squad', at_rifle: 'Anti-tank squad', mortar: 'Mortar team', mg_team: 'Machine gun team' };
+/** A team's weapon in a word. */
+const weaponWord = (weapon) => (weapon.endsWith('mortar') ? 'mortar' : 'machine gun');
+
+/** What a team is about, in few words: 'carried', 'putting up', 'ready, 14 bombs', 'gun hot'... */
+export function crewWord(replay, id, t) {
+  const s = replay.crewState(id, t);
+  return [s.hot && s.phase === 'ready' ? 'gun hot' : s.phase, s.left === null ? null : plural(s.left, 'bomb')].filter(Boolean).join(', ');
+}
+
+/** The same for a row of the side's list, which is narrow: a ready mortar says its bombs, and men only when some are down. */
+function rowWord(replay, id, t, m) {
+  const s = replay.crewState(id, t), word = s.phase === 'ready' && s.left !== null ? plural(s.left, 'bomb') : crewWord(replay, id, t);
+  return m.up < m.n ? `${word}, ${m.up} up` : word;
+}
+
+/** The news of a `team` event, in words, or ''. */
+function teamNews(q, state) {
+  const what = weaponWord(q.weapon), words = { up: `${q.id} has its ${what} up`, packed: `${q.id} packs up its ${what}`, hot: `The ${what} of ${q.id} runs hot`, cool: `The ${what} of ${q.id} has cooled`, abandoned: `${q.id} leaves its ${what}` };
+  return Object.hasOwn(words, state) ? words[state] : '';
+}
 const gunWord = (g) => GUN_WORD[g] || 'rifle';
 const table = (x) => (x && typeof x === 'object' ? x : {});
 const BOXES = { bridge: 'bridge', aft: 'after turret' };
@@ -90,7 +111,7 @@ function landed(replay, boat, e, sees) {
 }
 
 /** News one can do without when much is going on: nobody was put out by it. */
-const isMinor = (e) => ['pinned', 'duck', 'takes', 'falls_back', 'backs_off', 'ram', 'work'].includes(e.type) || (e.type === 'hit' && e.result !== 'through') || (e.type === 'air' && (e.what === 'comes' || e.what === 'goes'));
+const isMinor = (e) => (e.type === 'team' && e.state !== 'abandoned') || ['pinned', 'duck', 'takes', 'falls_back', 'backs_off', 'ram', 'work'].includes(e.type) || (e.type === 'hit' && e.result !== 'through') || (e.type === 'air' && (e.what === 'comes' || e.what === 'goes'));
 
 /** What is worth telling, up to t, newest first: {t, text, side, unit, minor}. Through one side's eyes
  * only what it saw, and an enemy's end once it is known to be out (contracts 9.3). */
@@ -125,10 +146,13 @@ export function story(replay, t, count, view = 'both') {
       const doer = weapon ? `${who}’s ${weapon}` : who;
       out.push({ t: e.t, minor: isMinor(e), unit: u.id, side: by && who ? by.side : u.side, text: e.status === 'destroyed' && e.reason === 'sunk' ? `${who ? `${who} sank ${u.id}` : `${u.id} is sunk`}` : e.status === 'destroyed' ? `${u.id} blew up${weapon ? ` under ${doer}` : ''}` : `${who ? `${doer} knocked out ${u.id}` : `${u.id} is out`}${why}` });
     } else if (e.type === 'hit' && u && !u.squad && e.result !== 'blast' && by && by.squad && replay.shells.get(e.shell)?.kind && sees(u.id, e.t)) {
-      const word = replay.shells.get(e.shell).kind === 'rocket' ? 'A rocket' : 'An anti-tank round', who = name(by.id, e.t), from = who ? ` from ${who}` : '';
+      const word = replay.shells.get(e.shell).kind === 'rocket' ? 'A rocket' : CREWED.includes(replay.shells.get(e.shell).kind) ? 'A mortar bomb' : 'An anti-tank round', who = name(by.id, e.t), from = who ? ` from ${who}` : '';
       const what = { through: `went through the armour of ${u.id}`, stopped: `was stopped by the armour of ${u.id}`, ricochet: `bounced off ${u.id}`, track: `hit a track of ${u.id}`, wheel: `hit a wheel of ${u.id}`, barrel: `hit the gun of ${u.id}` }[e.result];
       if (what) out.push({ t: e.t, minor: isMinor(e), unit: u.id, side: by.side, text: `${word}${from} ${what}` });
-    } else if (e.type === 'takes' && u && u.squad && HEAVY.includes(e.gun) && Number(e.man) >= 1 && Number(e.man) <= u.n && sees(u.id, e.t)) {
+    } else if (e.type === 'team' && u && u.weapon && sees(u.id, e.t)) {
+      const text = teamNews(u, e.state);
+      if (text) out.push({ t: e.t, minor: isMinor(e), unit: u.id, side: u.side, text });
+    } else if (e.type === 'takes' && u && u.squad && (HEAVY.includes(e.gun) || CREWED.includes(e.gun)) && Number(e.man) >= 1 && Number(e.man) <= u.n && sees(u.id, e.t)) {
       out.push({ t: e.t, minor: isMinor(e), unit: u.id, side: u.side, text: `${u.id}: man ${Number(e.man)} takes over the ${gunWord(e.gun)}` });
     } else if (e.type === 'hit' && u && !u.squad && (e.result === 'track' || e.result === 'wheel' || e.result === 'ricochet') && sees(u.id, e.t)) {
       const shooter = name(e.by, e.t);
@@ -329,7 +353,8 @@ export class SidePanel {
     const word = c.status !== 'fighting' ? 'Gave up' : c.pinned ? 'Pinned' : m.hurt || m.down ? 'Hurt' : 'Ready';
     item.hidden = false; put(name, design);
     const rockets = replay.rocketsLeft(id, t);
-    put(state, `${word === 'Pinned' ? 'Pinned, ' : ''}${rockets === null ? `${m.up} of ${m.n} up` : `${m.up}/${m.n} up, ${plural(rockets, 'rocket')}`}`);
+    const crew = replay.squads.get(id).weapon && c.status === 'fighting' ? rowWord(replay, id, t, m) : '';
+    put(state, `${word === 'Pinned' ? 'Pinned, ' : ''}${crew ? crew : rockets === null ? `${m.up} of ${m.n} up` : `${m.up}/${m.n} up, ${plural(rockets, 'rocket')}`}`);
     state.dataset.is = row.dataset.is = word;
     if (up) { const share = `${m.n ? Math.round(m.up / m.n * 100) : 0}%`; if (up.style.width !== share) up.style.width = share; }
     put(order, c.status === 'fighting' ? orderText(last && last.order, replay.places, replay.falling(id, t)) : `gave up at ${clock(c.since)}`);
@@ -416,8 +441,8 @@ export class UnitPanel {
     const c = replay.condition(id, t), m = replay.muster(id, t), order = replay.order(id, t), fall = replay.falling(id, t);
     const states = Array.from({ length: q.n }, (_, i) => replay.manState(q, i, t)), guns = states.map((_, i) => replay.gunAt(q, i, t));
     const rockets = replay.rocketsLeft(id, t), nerves = replay.nerves(id, t), done = replay.putOut(view, id, t);
-    const target = this._target(q, c, t, view), rocket = this._lastRocket(q, t, view);
-    const key = [id, 'squad', states.join(''), guns.join(), c.pinned, c.status, order && order.round, following, fall && fall.type, view, rockets, nerves && nerves.t, done.length, target, rocket].join();
+    const target = this._target(q, c, t, view), rocket = this._lastRocket(q, t, view), crew = q.weapon ? crewWord(replay, id, t) : '';
+    const key = [id, 'squad', states.join(''), guns.join(), c.pinned, c.status, order && order.round, following, fall && fall.type, view, rockets, nerves && nerves.t, done.length, target, rocket, crew].join();
     if (key !== this.key) {
       this.key = key;
       const open = this._opened(), root = clear(this.root);
@@ -429,7 +454,7 @@ export class UnitPanel {
       const line = (label, text) => (text ? h('p', { class: 'u-line' }, h('b', null, label), text) : null);
       const man = (i) => {
         const st = states[i], team = replay.team(q, i, t);
-        const role = team ? (team.gunner === i ? (team.took ? ', took over as gunner' : ', gunner') : team.took ? '' : ', assistant') : '';
+        const role = team ? (team.gunner === i ? (team.took ? ', took over as gunner' : ', gunner') : team.took ? '' : ', assistant') : CREWED.includes(guns[i]) ? (i ? ', took over as gunner' : ', gunner') : '';
         return h('li', { class: `pt ${st === 'ok' ? 'ok' : st === 'hurt' ? 'hurt' : 'out'}` }, h('i'), `${i + 1}: ${gunWord(guns[i])}${role}`, h('span', null, st === 'ok' ? 'ok' : st));
       };
       // The teams first, gunner then assistant, then the others by number.
@@ -447,7 +472,8 @@ export class UnitPanel {
           h('button', { type: 'button', class: 'x', title: 'Close (Esc)', 'aria-label': 'Close', onclick: act.close }, '×')),
         h('p', { class: 'u-status', 'data-is': c.status !== 'fighting' || c.pinned ? 'out' : 'in' }, word),
         h('p', { class: 'u-line' }, h('b', null, 'Order '), c.status === 'fighting' ? orderText(order && order.order, replay.places, fall) : 'none, it has given up'),
-        h('p', { class: 'u-line dim' }, `${{ rifles: 'Rifle squad', rockets: 'Rocket squad', at_rifle: 'Anti-tank squad' }[squadKind(q)]}: ${m.up} of ${m.n} men up${m.hurt ? `, ${m.hurt} hurt` : ''}${m.down ? `, ${m.down} down` : ''}`),
+        h('p', { class: 'u-line dim' }, `${SQUAD_WORD[squadKind(q)]}: ${m.up} of ${m.n} men up${m.hurt ? `, ${m.hurt} hurt` : ''}${m.down ? `, ${m.down} down` : ''}`),
+        crew ? line(`${q.weapon.endsWith('mortar') ? 'Mortar' : 'Machine gun'} `, c.status === 'fighting' ? crew : 'left where it stands') : null,
         rockets === null ? null : h('p', { class: 'u-line dim' }, `${plural(rockets, 'rocket')} left`),
         shaken ? h('p', { class: 'u-line dim' }, shaken) : null,
         line('Firing at ', target), line('Last rocket ', rocket),

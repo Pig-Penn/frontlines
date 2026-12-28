@@ -304,6 +304,37 @@
     "teeth": {"name": "Concrete teeth", "size": [1.2, 1.2, 1.0], "count": 6, "apart": 2.9, "cover": 0.4},
     "use": {"near": 70.0, "beside": 25.0, "gun": 70.0, "shows": 0.7}
   },
+  "teams": {
+    "weapons": {
+      "mortar": {"name": "Light mortar team (3 men, 60 mm)", "cost": 40, "men": ["mortar", "rifle", "rifle"], "crewed": "mortar"},
+      "heavy_mortar": {"name": "Heavy mortar team (3 men, 81 mm)", "cost": 65, "men": ["heavy_mortar", "rifle", "rifle"], "crewed": "heavy_mortar"},
+      "light_mg": {"name": "Light machine gun team (3 men, air-cooled, on a tripod)", "cost": 35, "men": ["light_mg", "rifle", "rifle"], "crewed": "light_mg"},
+      "heavy_mg": {"name": "Heavy machine gun team (3 men, water-cooled, on a tripod)", "cost": 50, "men": ["heavy_mg", "rifle", "rifle"], "crewed": "heavy_mg"}
+    },
+    "small_arms": {
+      "mortar": {"calibre": 60, "shell": 1.4, "length": 0.68, "velocity": 62, "drag": 0.0, "fuse_s": 30, "elevation": [45, 80], "reload": 4.0, "carries": 30,
+        "he": {"pen": 10, "blast": 4.5, "velocity": 62}, "spread": 0.03, "side": 0.012,
+        "up_s": 6.0, "down_s": 4.0, "pace": 0.9, "runs": true, "arc": 8, "shift_s": 2.0,
+        "march": [[0.45, 0.3], [-0.75, -0.4], [-1.95, -0.15]], "posts": [[-0.45, 0.62], [0.1, -0.55], [-0.88, -0.68]], "poses": ["kneel", "kneel", "kneel"]},
+      "heavy_mortar": {"calibre": 81, "shell": 3.4, "length": 1.1, "velocity": 85, "drag": 0.0, "fuse_s": 30, "elevation": [45, 80], "reload": 5.0, "carries": 24,
+        "he": {"pen": 30, "blast": 8.0, "velocity": 85}, "spread": 0.01, "side": 0.006,
+        "up_s": 14.0, "down_s": 9.0, "pace": 0.6, "runs": false, "arc": 8, "shift_s": 4.0,
+        "march": [[0.45, 0.3], [-0.75, -0.4], [-1.95, -0.15]], "posts": [[-0.45, 0.62], [0.3, -0.52], [-0.74, -0.68]], "poses": ["kneel", "kneel", "kneel"]},
+      "light_mg": {"good": 250, "reach": 450, "weight": 12.0, "hot_s": 12.0, "cool_s": 8.0,
+        "up_s": 5.0, "down_s": 3.0, "pace": 0.85, "runs": true, "arc": 20, "shift_s": 2.0,
+        "march": [[0.35, -0.25], [-0.75, 0.35], [-1.85, -0.2]], "posts": [[-0.99, 0.0], [-0.8, 0.82], [-1.02, -0.98]], "poses": ["kneel", "lie", "lie"]},
+      "heavy_mg": {"good": 300, "reach": 550, "weight": 17.0,
+        "up_s": 12.0, "down_s": 8.0, "pace": 0.6, "runs": false, "arc": 20, "shift_s": 4.0,
+        "march": [[0.35, -0.25], [-0.75, 0.35], [-1.85, -0.2]], "posts": [[-0.99, 0.0], [-0.8, 0.82], [-1.02, -0.98]], "poses": ["kneel", "lie", "lie"]}
+    },
+    "crewed": {
+      "slower": [2.5, 1.5, 1.0], "pinned": 2.0, "turn": 1.5, "lays": 0.6, "house": 3.0, "apart": 12.0, "clear": 5.0, "meets": 100.0,
+      "first": 0.1, "first_side": 0.04, "keep_s": 8.0, "call_s": 6.0, "moved": 15.0, "care": 1.5, "shows": 0.4, "spots": 500.0,
+      "slow": 1.0, "late": 0, "old": 1.5, "worth": {"dug": 3.0, "gun": 2.5, "down": 2.0, "other": 1.0},
+      "beside": 6.0, "past": 20.0, "share": 0.4,
+      "near": 110.0, "stay": 60.0, "line_s": 12.0, "seen": 150.0
+    }
+  },
   "air": {
     "hulls": {
       "flak_gun": {"name": "Anti-aircraft gun on the ground (fixed)", "fixed": true, "turrets": ["flak_mount"], "mass": 700, "max_mass": 8000, "cost": 25, "length": 2.8, "width": 1.8, "height": 0.3, "clearance": 0.0, "hull_up": 0.0,

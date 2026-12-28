@@ -232,6 +232,7 @@ class Squad:
     order: dict = field(default_factory=lambda: {"action": "hold", "fire": "free", "speed": "full"})
     mind: dict = field(default_factory=dict)              # its leader's notes; JSON only
     rockets: int = 0             # rounds left for its heavy weapons
+    team: dict | None = None     # of a mortar or machine gun team (section 17): where its weapon is and how far it is put up
 
     def up(self) -> list[Man]:
         """The men who are not down, in order."""
@@ -296,7 +297,7 @@ class Shell:
     id: int
     by: str                      # machine or squad id
     ammo: str                    # "ap" | "he" | "rocket" | "at_rifle"
-    gun: str                     # gun id in the catalog, or as ``ammo`` for a weapon of men
+    gun: str                     # gun id in the catalog, or as ``ammo`` for a weapon of men; of a mortar's "he" its key in ``small_arms``
     pos: list[float]
     vel: list[float]
     muzzle: float                # speed relative to the gun when fired
@@ -311,7 +312,7 @@ def munition(catalog: dict, shell: Shell) -> dict:
         return catalog["small_arms"][shell.gun]
     if "air" in catalog and shell.gun in catalog["air"]["arms"]:
         return catalog["air"]["arms"][shell.gun]
-    return catalog["guns"][shell.gun]
+    return catalog["guns"][shell.gun] if shell.gun in catalog["guns"] else catalog["small_arms"][shell.gun]     # a mortar's bomb is HE
 
 
 @dataclass
@@ -487,7 +488,7 @@ class World:
             "known": {side: {uid: dict(entry) for uid, entry in self.known[side].items()}
                       for side in SIDES},
             "hill": dict(self.hill), "outcome": self.outcome,
-            **({"squads": [asdict(s) for s in self.squads.values()]} if self.squads else {}),
+            **({"squads": [_squad(asdict(s)) for s in self.squads.values()]} if self.squads else {}),
             **({"stranded": self.stranded} if self.stranded is not None else {}),
             **({"works": {wid: list(parts) for wid, parts in self.works.items()}} if self.works else {}),
             **({"planes": [asdict(p) for p in self.planes.values()],
@@ -500,6 +501,8 @@ class World:
     def _boat(self, boat: Boat) -> dict:
         """As the files have it: who is aboard and the ramp only of one that carries."""
         out = asdict(boat)
+        if out["cargo"] is not None and "men" in out["cargo"]:
+            _squad(out["cargo"])
         if "hold" not in self.spec(self.machines[boat.id]).hull["boat"]:
             for name in ("cargo", "ramp", "out"):
                 del out[name]
@@ -530,6 +533,13 @@ class World:
         self.torpedoes = [dict(t) for t in data.get("torpedoes", [])]
         self.tasks = {side: [dict(t) for t in tasks] for side, tasks in data.get("tasks", {}).items()}
         self.sky = {side: {uid: dict(e) for uid, e in data.get("sky", {}).get(side, {}).items()} for side in SIDES}
+
+
+def _squad(out: dict) -> dict:
+    """As the files have it: ``team`` only of a team."""
+    if out["team"] is None:
+        del out["team"]
+    return out
 
 
 def _cargo(data: dict | None) -> Machine | Squad | None:

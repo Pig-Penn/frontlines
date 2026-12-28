@@ -65,22 +65,28 @@ def _is_number(v: object) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def load_catalog(planes: bool = False, sea: bool = False, companies: int = 1) -> dict:
+def load_catalog(planes: bool = False, sea: bool = False, companies: int = 1, teams: bool = False) -> dict:
     """The parts catalog, ready to use. A fresh copy every call."""
-    return ready(battle_json(planes, sea, companies))
+    return ready(battle_json(planes, sea, companies, teams))
 
 
 AIR_PARTS = ("hulls", "turrets", "guns")            # what the table ``air`` adds to the parts
 
 
-def battle_json(planes: bool = False, sea: bool = False, companies: int = 1) -> dict:
+def battle_json(planes: bool = False, sea: bool = False, companies: int = 1, teams: bool = False) -> dict:
     """``battle.json`` as a battle takes it, not yet ``ready``: without planes it has no table ``air``, with
     them the anti-aircraft guns of that table are among the parts (contracts 14.1). With the ``sea`` boats are
     among the hulls, and their anti-aircraft mount among the turrets (15.1). With more than one of the ``companies``
-    a side has as many times the points, units and designs, and the battle more time (16.1)."""
+    a side has as many times the points, units and designs, and the battle more time (16.1). With ``teams`` mortar and machine
+    gun teams are among the squads, their weapons among the small arms and what they share in ``squads.crewed`` (17.1)."""
     with open(DATA, encoding="utf-8") as handle:
         cat = json.load(handle)
     air, water, large = cat.pop("air", None), cat.pop("sea", None), cat.pop("large", None)
+    crews = cat.pop("teams", None)
+    if teams and crews is not None:
+        cat["squads"]["weapons"].update(crews["weapons"])
+        cat["squads"]["crewed"] = crews["crewed"]
+        cat["small_arms"].update(crews["small_arms"])
     if sea and water is not None:
         cat["hulls"].update(water.pop("hulls"))
         cat["sight"]["size"].update(water.pop("sizes"))
@@ -350,6 +356,10 @@ _TEAM_NUMBERS = {
               "most", "bad", "walk", "drives", "bare", "front", "close", "trees", "mates", "detour", "spare",
               "bolder", "stands", "dares"),
 }
+_CREWED_NUMBERS = ("pinned", "turn", "lays", "house", "first", "first_side", "keep_s", "call_s", "moved", "care", "shows", "spots", "slow",
+                   "late", "old", "beside", "past", "share", "near", "stay", "line_s", "seen", "apart", "clear", "meets")
+_CREW_NUMBERS = ("up_s", "down_s", "pace", "arc", "shift_s")        # of every weapon that is put up (17), and of a mortar:
+_MORTAR_NUMBERS = ("calibre", "shell", "length", "velocity", "drag", "fuse_s", "reload", "carries", "spread", "side")
 _ROCKET_CHASE = ("rockets", "sides", "fear", "dread", "search_s", "forget_s")      # what crews do about them
 
 
@@ -387,6 +397,10 @@ def _ready_infantry(cat: dict) -> None:
         if not _is_number(weapon.get("cost")):
             raise _bad(f"squads.weapons.{wid}.cost", "must be a number")
         men = weapon.get("men")
+        if "crewed" in weapon:
+            if not (isinstance(men, list) and men == [weapon["crewed"], "rifle", "rifle"]):
+                raise _bad(f"squads.weapons.{wid}.men", "must be the weapon it is crewed for and two rifles")
+            continue
         if not (isinstance(men, list) and men and all(g in ("rifle", "mg") + HEAVY for g in men)):
             raise _bad(f"squads.weapons.{wid}.men", f"must be a list of rifle, mg and {_name_list(HEAVY)}")
         teams, taken = weapon.get("teams", []), []
@@ -419,6 +433,25 @@ def _ready_infantry(cat: dict) -> None:
         numbers(squads.get(path), f"squads.{path}", keys)
     if used:
         squads["stalk"]["guess"] = _radians(squads["stalk"]["guess"])
+    crewed = [weapon["crewed"] for weapon in weapons.values() if "crewed" in weapon]
+    if crewed:
+        numbers(squads.get("crewed"), "squads.crewed", _CREWED_NUMBERS)
+        numbers(squads["crewed"].get("worth"), "squads.crewed.worth", ("dug", "gun", "down", "other"))
+        numbers(squads.get("team"), "squads.team", _TEAM_NUMBERS["team"])
+    for kind in crewed:
+        gun, name = cat["small_arms"].get(kind), f"small_arms.{kind}"
+        numbers(gun, name, _CREW_NUMBERS)
+        if "he" in gun:
+            numbers(gun, name, _MORTAR_NUMBERS)
+            numbers(gun["he"], f"{name}.he", ("pen", "blast", "velocity"))
+            gun["elevation"] = [_radians(degrees) for degrees in gun["elevation"]]
+        else:
+            numbers(gun, name, ("good", "reach", "weight"))
+        for places in ("march", "posts"):
+            if not (isinstance(gun.get(places), list) and len(gun[places]) == 3
+                    and all(isinstance(at, list) and len(at) == 2 and all(map(_is_number, at)) for at in gun[places])):
+                raise _bad(f"{name}.{places}", "must be three places [ahead, left]")
+        gun["arc"] = _radians(gun["arc"])
 
 
 def without_squads(catalog: dict) -> dict:
@@ -835,7 +868,9 @@ def _carried(catalog: dict, spec: Spec | SquadSpec, boat: Spec) -> bool:
     room, rule = boat.hull["boat"].get("hold"), catalog["sea"].get("landing")
     if room is None or rule is None or is_afloat(spec):
         return False
-    return isinstance(spec, SquadSpec) or bool(spec.wheels) and spec.mass <= rule["carries"] and spec.hull["length"] <= room["to"] - room["from"] \
+    if isinstance(spec, SquadSpec):
+        return "crewed" not in spec.kind                    # no room for a weapon in pieces (17.1)
+    return bool(spec.wheels) and spec.mass <= rule["carries"] and spec.hull["length"] <= room["to"] - room["from"] \
         and spec.hull["width"] + 2 * spec.tracks["width"] <= room["wide"]
 
 

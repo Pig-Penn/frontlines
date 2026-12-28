@@ -36,3 +36,7 @@ otherwise; newest last. Those of the war are in `Project Brainstormings.md`.
 - **Eight fixed battles were recorded anew on 2026-12-28** for this: the six with planes that `hunter` leads, and both landings.
 - **Mortars fire at what others see** (2026-12-28), the one exception to the rule that nobody shoots at what only others see: without it they would have to stand in the open, and lose what they are for. They pay with a wait and a poor first bomb.
 - **Mortar and machine gun teams stay behind a switch, `--teams`,** until commanders are shown to use them (2026-12-28), so that nothing that exists changes meanwhile. All four weapons are built, as the owner wished; one that turns out to have no job is told to the owner.
+- **Machine gun teams fire at what their side sees too** (2026-12-28), if they have a clear line themselves. Written was "as a squad"; but men in the open are only made out from 125 to 175 m, and a reach of 550 m would have been a number on paper.
+- **Mortars do not fire at who walks** (2026-12-28), unless he stops: their bombs come too late, and pinned walkers in the open, who then lost two men of eight.
+- **Three of the four teams keep their numbers though each missed a check** (2026-12-28): the heavy mortar returns a third of a rifle squad's points in open battle, the heavy machine gun a little less than half, and the light one was not shown to stop an attack better than rifles. The two rounds of
+  changes were used up; stage 2 shows whether a commander has a use for them.

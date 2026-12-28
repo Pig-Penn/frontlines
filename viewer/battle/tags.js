@@ -3,7 +3,7 @@
 
 import * as THREE from '../vendor/three.module.min.js';
 import { h, clear, clamp } from '../util.js';
-import { hitWord, put } from './panels.js';
+import { crewWord, hitWord, put } from './panels.js';
 import { kindOf, sign } from './icons.js';
 
 const PLACES_FROM = 150;                    // metres of the camera from its target: names of places show from further off
@@ -62,7 +62,10 @@ export class Tags {
       tag.off = false; tag.rank = mine ? 4 : hit ? 3 : out ? 0 : 2;
       const small = (tag.tight || !names) && !mine;
       this._class(tag, `tag${out ? ' out' : ''}${c.fire !== null && !out ? ' fire' : ''}${c.pinned && !out ? ' pinned' : ''}${id === selected ? ' on' : ''}${id === hot ? ' hot' : ''}${far ? ' far' : ''}${small ? ' tight' : ''}`);
-      put(word, hit ? hit.text : ''); if (word.className !== (hit ? hit.result : '')) word.className = hit ? hit.result : '';
+      // A team says what it is about: all of it when one looks at it, near by also when it changes or its gun is hot.
+      const crew = u.weapon && !out && (mine || !far) ? replay.crewState(id, t) : null;
+      const note = !crew ? '' : mine ? crewWord(replay, id, t) : crew.hot ? 'gun hot' : crew.phase === 'putting up' || crew.phase === 'packing' ? crew.phase : '';
+      put(word, hit ? hit.text : note); if (word.className !== (hit ? hit.result : '')) word.className = hit ? hit.result : '';
       if (tag.up) { const m = replay.muster(id, t), share = `${m.n ? Math.round(clamp(m.up / m.n, 0, 1) * 100) : 0}%`; if (tag.up.style.width !== share) tag.up.style.width = share; }
     }
     if (now - this.sorted > SORT_MS) { this.sorted = now; this._sort(); }
