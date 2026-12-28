@@ -56,10 +56,10 @@ armour in `SIZES` are suggestions that nobody has balanced.
 
 | Plane | Length, span | Men | Shown with |
 |---|---|---|---|
-| Dive bomber: wings bent down and up again, legs in trousers, slats that hold it back in the dive | 9.9 m, 13.0 m | 2 | one heavy bomb on a crutch, a gun behind |
-| Tank hunter: two engines and one man | 10.6 m, 14.2 m | 1 | a gun as long as its body |
+| Dive bomber: wings bent down and up again, legs in deep flat trousers, slats that hold it back in the dive | 9.9 m, 13.0 m | 2 | one heavy bomb on a crutch, a gun behind |
+| Tank hunter: a narrow tub of bolted plates round one great gun, a small cockpit with flat panes over the breech, behind that an ordinary round tail; two engines | 11.1 m, 14.2 m | 1 | the gun, its barrel out past the propellers, fed from a drum across the body; two machine guns to aim it with |
 | Torpedo floatplane: two wings one over the other with wires between, two floats | 10.4 m, 13.6 m | 2 | one torpedo, a gun behind |
-| Assault glider: a box for a squad under a long wing, a skid to land on, a wide door on each side | 11.8 m, 17.0 m | 2, and a squad | nothing |
+| Assault glider: a box for a squad under a long wing, a flat nose with two lamps, square windows, a skid to land on, a wide door on each side | 11.8 m, 17.0 m | 2, and a squad | nothing |
 | Transport: a van with wings, square and flat-faced; the wing on its roof, two fins held high, and between them a ramp that comes down | 14.7 m, 21.0 m | 2 | boxes tied down in front, room for a utility car or a squad behind |
 | Observation airship: a bag of cloth over ribs, a cabin and two pushing engines under it | 26.2 m long, 10.4 m across its fins | none drawn | nothing |
 
@@ -69,6 +69,8 @@ So that additions fit, and a second faction can differ on purpose:
 
 - The 1940s in feeling, of our own design: no copy of one real vehicle, no real markings.
 - Flat welded plates with clear slopes at the front (35 to 45 degrees on tanks), angular turrets, a muzzle brake on the big guns.
+- Planes with straight wings, tips and fins cut off square, open round engines. Flat plates only where they have a reason: armour round a man or a gun, a hold that has to be square. The factions differ in
+  how things are built, not in everything (the owner, 2026-12-27: they need not be opposites, planes need not look like tanks, and plain is not always bad).
 - Trucks and cars with a hood in front, an upright grille, separate fenders and canvas.
 - Army paint with the side's colour in it, a white number, a thin aerial.
 - Men in round, brimmed steel helmets and braces; tank crews in padded caps with goggles.
@@ -139,7 +141,7 @@ engines in riveted barrels with a radiator behind upright bars, wheels in casing
 | Plane | Length, span | Men | Shown with |
 |---|---|---|---|
 | Light fighter: wings that rise from the shoulders like a gull's, the pilot in the open behind them | 7.9 m, 10.6 m | 1 | two guns on the hood |
-| Fast fighter: long and pointed, the radiator in a barrel of its own under the belly | 9.6 m, 10.4 m | 1 | four guns in the wings and one through the propeller |
+| Fast fighter: a racer with guns, all engine in front and the pilot far back under a low hood that runs into the fin; the radiator in a barrel of its own under the belly | 9.6 m, 10.4 m | 1 | four guns in the wings and one through the propeller |
 | Heavy fighter: two engines, each running back into a tail boom, a cabin between them | 10.9 m, 14.6 m | 2 | four guns in the nose, a cable reel behind |
 | Scout: a pulpit in front with nothing before it, the engine on top of the wing, pushing | 8.4 m, 13.4 m | 2 | nothing |
 | Cargo glider: a fat body on four wheels whose nose opens | 15.0 m, 21.0 m | 2 | room for a car or a gun |

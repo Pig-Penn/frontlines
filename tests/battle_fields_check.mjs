@@ -105,6 +105,7 @@ for (const [kind, size] of Object.entries(HANGAR)) for (const version of size.ve
   const p = new Plane3D(kind, RED, { version }), what = `${kind}, ${version}`, still = level(size.up), box = boxSeen(p.root), long = box.getSize(new THREE.Vector3());
   near(long.x, size.length, 0.12, `${what}: length`); near(long.y, size.width, 0.06, `${what}: span`); near(box.min.y, -box.max.y, 0.06, `${what}: the same on both sides`);
   p.update({ ...still, spin: 1 }); near(boxSeen(p.root).min.z, 0, 0.05, `${what}: rests on the ground`); near(boxSeen(p.root).max.z, size.height, 0.1, `${what}: height`);
+  if (kind !== 'fighter') for (const [, , z] of size.props || [[0, 0, 0]]) assert.ok(size.up + z - size.prop.r > 0.2, `${what}: a propeller ${(size.up + z - size.prop.r).toFixed(2)} m over the ground`);          // the fighter's wheels are folded away
   const n = triangles(p.root); assert.ok(n < 30000, `${what}: ${n} triangles`); console.log(what, n, 'triangles');
   // What it does follows from what it is told alone.
   const states = [[{ ...still, spin: 1, prop: 2, aileron: 1, elevator: 1, rudder: 1, flaps: 1, rear: 0.5, rearUp: 0.3 }, {}], [still, { stores: 1, holes: 0.5, tips: 'left' }], [still, { stores: 0, holes: 1, tips: 'both', bent: true, burn: 1, crew: false, wear: 1 }]];
