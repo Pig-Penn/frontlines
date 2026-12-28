@@ -63,7 +63,7 @@ PowerShell, from the project root. Always use the project's interpreter, in `FRO
 - **Contracts and code agree.** A change to a format, rule or pinned interface changes its contract in the
   same commit. Signatures pinned there are not renamed or dropped.
 - **Standard library only.** Exceptions: `anthropic`, in `frontlines/leaders/claude.py` alone and imported
-  lazily, and three.js in `viewer/vendor/`. The viewer loads nothing from the internet.
+  lazily, and three.js and the themes' fonts in `viewer/vendor/`. The viewer loads nothing from the internet.
 - **Deterministic.** Randomness only from `model.rng_for(seed, turn, stream)`; no clock, no unsorted dict or set
   order that can change an outcome. The same state and orders give byte-identical files. Battle mode is
   stricter still (`docs/battle-contracts.md`, section 1).

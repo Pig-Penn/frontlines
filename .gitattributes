@@ -1,2 +1,2 @@
 * text=auto eol=lf
-viewer/vendor/* -text linguist-vendored
+viewer/vendor/** -text linguist-vendored

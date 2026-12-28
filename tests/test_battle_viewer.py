@@ -301,6 +301,19 @@ def test_no_battle_loads_the_vehicles_that_are_not_in_the_game_yet():
     assert loads("import './a.js'; import x from \"./b.js\"; const c = await import(`./c.js`); export { d } from './d.js'") == {"a.js", "b.js", "c.js", "d.js"}
 
 
+def test_every_font_a_theme_names_is_there_with_its_licence():
+    css, fonts = (VIEWER / "themes.css").read_text(encoding="utf-8"), VIEWER / "vendor" / "fonts"
+    named = set(re.findall(r'url\("vendor/fonts/([^"]+)"\)', css))
+    assert named == {p.name for p in fonts.glob("*.woff2")}
+    assert all((fonts / name).read_bytes()[:4] == b"wOF2" for name in named)
+    families = set(re.findall(r'@font-face \{ font-family: "([^"]+)"', css))
+    first = {f.strip('"') for f in re.findall(r'--(?:ui|head): ("[^"]+"|\w+)', css)}
+    assert families == first
+    for family in families:
+        licence = fonts / f"OFL-{family.lower().replace(' ', '')}.txt"
+        assert "SIL Open Font License, Version 1.1" in licence.read_text(encoding="utf-8")
+
+
 def test_the_viewer_loads_nothing_from_elsewhere_and_writes_no_html():
     files = [p for p in VIEWER.rglob("*") if p.suffix in (".js", ".html", ".css") and "vendor" not in p.parts]
     assert any(p.parent.name == "battle" for p in files)

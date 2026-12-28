@@ -1018,7 +1018,7 @@ phase added; where one of them names a place on the page or a wording that diffe
 
 - **One look, four themes**: `viewer/look.css` for both, `viewer.css` and `battle/battle.css` for what only one has. A theme (`themes.css`) is a list of
   values and nothing else: colours, fonts, the size and width of headings, corners, gaps, and which of the two sets of unit signs shows
-  (`signs.js`: shapes, or the signs of staff maps). Catppuccin is what one gets; One Dark, Nord and Kanagawa are chosen in the menu. `data-theme` on
+  (`signs.js`: shapes, or the signs of staff maps). Catppuccin is what one gets; One Dark, Nord and Kanagawa are chosen in the menu. The fonts lie in `viewer/vendor/fonts/`, each with its licence. `data-theme` on
   `<html>` says which; the browser keeps it as `frontlines.theme`, and every page puts it on in its head. Whoever paints with a theme's colours himself
   listens for `themechange` on the window. No style names a colour of its own, but for what is drawn on a side's colour. A side is drawn in its own colour, and named in a lighter one of the same hue.
 - **The menu** (`menu.js`) behind the three dots at the top right: the theme, what else a page puts there, its keys, and the place and run it shows.
