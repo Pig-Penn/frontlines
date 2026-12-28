@@ -79,6 +79,20 @@ def _no_constants(name: str):
     raise ValueError(f"{name} is not valid JSON")
 
 
+_places: dict[Path, str | None] = {}      # an arena.json never changes once written
+
+
+def _place(run: Path) -> str | None:
+    """The name of a battle's ground, so that the list need not fetch every arena."""
+    if run not in _places:
+        try:
+            name = json.loads((run / "arena.json").read_text(encoding="utf-8")).get("name")
+        except (OSError, ValueError, AttributeError, RecursionError):
+            return None                    # perhaps not written yet: look again next time
+        _places[run] = name if isinstance(name, str) else None
+    return _places[run]
+
+
 def list_runs(runs_root: Path) -> list[dict]:
     """Summaries of every run directory with a readable run.json, newest first."""
     found: list[dict] = []
@@ -115,6 +129,7 @@ def list_runs(runs_root: Path) -> list[dict]:
                 "settings": settings if isinstance(settings, dict) else {},
                 "nations": nations,
                 "outcome": manifest.get("outcome"),
+                "place": _place(entry) if manifest.get("mode") == "battle" else None,
             }
             json.dumps(summary, allow_nan=False)   # must survive the trip to the browser
             found.append(summary)

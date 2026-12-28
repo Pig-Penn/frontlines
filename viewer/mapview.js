@@ -3,14 +3,13 @@
 // overlay of this turn's action. A second instance can be created with a
 // different `view` (e.g. what one side believes) in the next phase.
 
-import { s, clear, clamp, luminance, safeColor } from './util.js';
+import { s, clear, clamp, safeColor } from './util.js';
 import { frontPath, polygonBBox, coastSegments, riverSegments, zoneGeometry } from './geometry.js';
-import { countByType, countShips, generalColor } from './model.js';
+import { generalColor, isOutOfSupply } from './model.js';
+import { signPaths } from './signs.js';
 
-const INK = '#2a2118';
-const PAPER = '#efe5c8';
-const SEA = '#a9c4cc';
-const RIVER = '#3f7392';
+// The theme's colours (themes.css), as far as they are given here and not in viewer.css.
+const INK = 'var(--bg)', TEXT = 'var(--text)';
 
 /** <defs> with one pattern per terrain. `k` scales the texture; `prefix` namespaces ids. */
 export function terrainDefs(prefix, k = 1) {
@@ -18,7 +17,7 @@ export function terrainDefs(prefix, k = 1) {
   const ink = { stroke: INK, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
   return s('defs', null,
     s('pattern', { id: `${prefix}-plains`, width: 18, height: 18, patternUnits: 'userSpaceOnUse', patternTransform: pt },
-      s('g', { fill: INK, opacity: 0.32 },
+      s('g', { fill: INK, opacity: 0.5 },
         s('circle', { cx: 4, cy: 5, r: 0.6 }), s('circle', { cx: 13, cy: 12, r: 0.6 }), s('circle', { cx: 9, cy: 16, r: 0.45 }))),
     s('pattern', { id: `${prefix}-forest`, width: 22, height: 22, patternUnits: 'userSpaceOnUse', patternTransform: pt },
       s('g', { ...ink, 'stroke-width': 0.9, opacity: 0.6 },
@@ -33,115 +32,44 @@ export function terrainDefs(prefix, k = 1) {
         s('path', { d: 'M2 14L8 4L14 14' }), s('path', { d: 'M8 4L14 14H8Z', fill: INK, 'fill-opacity': 0.45 }),
         s('path', { d: 'M14 23L20 13L26 23' }), s('path', { d: 'M20 13L26 23H20Z', fill: INK, 'fill-opacity': 0.45 }))),
     s('pattern', { id: `${prefix}-peaks`, width: 14, height: 14, patternUnits: 'userSpaceOnUse', patternTransform: pt },
-      s('rect', { width: 14, height: 14, fill: '#b3a789' }),
-      s('path', { d: 'M-1 15L15 -1M-1 8L8 -1M6 15L15 6', stroke: INK, 'stroke-width': 1.1, 'stroke-opacity': 0.5, fill: 'none' })),
+      s('rect', { width: 14, height: 14, fill: 'var(--raised)' }),
+      s('path', { d: 'M-1 15L15 -1M-1 8L8 -1M6 15L15 6', stroke: INK, 'stroke-width': 1.1, 'stroke-opacity': 0.7, fill: 'none' })),
     s('pattern', { id: `${prefix}-fog`, width: 9, height: 9, patternUnits: 'userSpaceOnUse', patternTransform: `rotate(45) scale(${k})` },
-      s('rect', { width: 9, height: 9, fill: '#d6cfb8', 'fill-opacity': 0.34 }),
-      s('path', { d: 'M0 4.5H9', stroke: INK, 'stroke-width': 1.1, 'stroke-opacity': 0.34 })),
+      s('rect', { width: 9, height: 9, fill: INK, 'fill-opacity': 0.5 }),
+      s('path', { d: 'M0 4.5H9', stroke: TEXT, 'stroke-width': 1, 'stroke-opacity': 0.13 })),
     s('pattern', { id: `${prefix}-urban`, width: 8, height: 8, patternUnits: 'userSpaceOnUse', patternTransform: pt },
       s('rect', { x: 1, y: 1, width: 4.4, height: 4.4, fill: INK, opacity: 0.3 })));
 }
 
-/** Glyph for a unit type inside a counter of size w x h (origin top-left). */
-export function unitGlyph(type, w, h, fg, k = 1) {
-  const a = { stroke: fg, fill: 'none', 'stroke-width': 1.5 * k, 'stroke-linecap': 'round' };
-  switch (type) {
-    case 'infantry':
-      return s('g', a, s('path', { d: `M${w * 0.12} ${h * 0.14}L${w * 0.88} ${h * 0.86}M${w * 0.88} ${h * 0.14}L${w * 0.12} ${h * 0.86}` }));
-    case 'cavalry':
-      return s('g', a, s('path', { d: `M${w * 0.1} ${h * 0.88}L${w * 0.9} ${h * 0.12}` }));
-    case 'artillery':
-      return s('circle', { cx: w / 2, cy: h / 2, r: h * 0.24, fill: fg });
-    case 'tank':
-      return s('rect', { ...a, x: w * 0.2, y: h * 0.3, width: w * 0.6, height: h * 0.4, rx: h * 0.2 });
-    // Phase 5 types, by family: infantry-like, tank-like and gun-like.
-    case 'motorized':     // infantry X over a wheel-base line
-      return s('g', a, s('path', { d: `M${w * 0.18} ${h * 0.12}L${w * 0.82} ${h * 0.68}M${w * 0.82} ${h * 0.12}L${w * 0.18} ${h * 0.68}M${w * 0.1} ${h * 0.88}H${w * 0.9}` }));
-    case 'machinegun':    // infantry X crossed by a vertical bar (a star)
-      return s('g', a, s('path', { d: `M${w * 0.18} ${h * 0.14}L${w * 0.82} ${h * 0.86}M${w * 0.82} ${h * 0.14}L${w * 0.18} ${h * 0.86}M${w * 0.5} ${h * 0.08}V${h * 0.92}` }));
-    case 'mechanized':    // infantry X inside a tank hull
-      return s('g', a,
-        s('rect', { x: w * 0.14, y: h * 0.14, width: w * 0.72, height: h * 0.72, rx: h * 0.22 }),
-        s('path', { d: `M${w * 0.34} ${h * 0.32}L${w * 0.66} ${h * 0.68}M${w * 0.66} ${h * 0.32}L${w * 0.34} ${h * 0.68}` }));
-    case 'medium_tank':   // tank hull with a gun barrel
-      return s('g', a,
-        s('rect', { x: w * 0.14, y: h * 0.32, width: w * 0.5, height: h * 0.4, rx: h * 0.18 }),
-        s('path', { d: `M${w * 0.64} ${h * 0.46}H${w * 0.9}` }));
-    case 'heavy_tank':    // a thicker hull, double outline, barrel
-      return s('g', { ...a, 'stroke-width': 1.5 * k },
-        s('rect', { x: w * 0.1, y: h * 0.2, width: w * 0.6, height: h * 0.6, rx: h * 0.2 }),
-        s('rect', { x: w * 0.24, y: h * 0.36, width: w * 0.32, height: h * 0.28, rx: h * 0.1, fill: fg }),
-        s('path', { d: `M${w * 0.7} ${h * 0.5}H${w * 0.93}`, 'stroke-width': 2.6 * k }));
-    case 'howitzer':      // artillery disc with a barrel raised up and right
-      return s('g', a,
-        s('circle', { cx: w * 0.38, cy: h * 0.62, r: h * 0.22, fill: fg }),
-        s('path', { d: `M${w * 0.38} ${h * 0.62}L${w * 0.88} ${h * 0.14}`, 'stroke-width': 2.2 * k }));
-    case 'antitank':      // a filled wedge pointing right, like a gun shield
-      return s('path', { d: `M${w * 0.22} ${h * 0.2}L${w * 0.8} ${h * 0.5}L${w * 0.22} ${h * 0.8}Z`, fill: fg, stroke: fg, 'stroke-width': k, 'stroke-linejoin': 'round' });
-    case 'sp_gun':        // artillery disc on tracks
-      return s('g', a,
-        s('circle', { cx: w * 0.5, cy: h * 0.38, r: h * 0.2, fill: fg }),
-        s('rect', { x: w * 0.16, y: h * 0.66, width: w * 0.68, height: h * 0.22, rx: h * 0.11 }));
-    default:
-      return s('text', { x: w / 2, y: h * 0.72, 'text-anchor': 'middle', 'font-size': h * 0.62, fill: fg, 'font-weight': 700 },
-        String(type || '?').charAt(0).toUpperCase());
-  }
+// Units on the map stand together by kind: which sign each type wears.
+const SIGN_OF = {
+  infantry: 'rifles', motorized: 'rifles', machinegun: 'rifles', mechanized: 'car', cavalry: 'cavalry', tank: 'tank', medium_tank: 'tank', heavy_tank: 'tank',
+  artillery: 'artillery', howitzer: 'artillery', sp_gun: 'artillery', antitank: 'gun', transport: 'craft', destroyer: 'ship', cruiser: 'ship', battleship: 'ship',
+};
+const HIGH = 24;         // a marker's height
+
+/** The sign of a type; a design of a nation's own wears its base's (contract 19.11). */
+function signOf(model, type, ship = false) {
+  const def = ship ? null : model.unitDef(type);
+  return SIGN_OF[def && def.design ? def.base : type] || (ship ? 'ship' : 'rifles');
 }
 
-/**
- * A unit's glyph by type id, for a run that may hold designs (contract 19.11): a design draws its base's glyph and a small
- * dot at the glyph's upper right, a light tint of the counter's colour. Anything else is exactly unitGlyph.
- */
-function typeGlyph(model, type, w, h, col, k = 1) {
-  const d = model.unitDef(type);
-  if (!d || !d.design) return unitGlyph(type, w, h, col.fg, k);
-  const mark = s('circle', { class: 'design-mark', cx: w * 0.68, cy: h * 0.2, r: 2.3 * k, fill: tint(col.fill), stroke: col.fg, 'stroke-width': 0.6 * k });
-  return s('g', null, unitGlyph(d.base, w, h, col.fg, k), mark);
-}
-/** A colour mixed 70% of the way to white. */
-function tint(hex) {
-  const m = /^#([0-9a-f]{6})$/i.exec(String(hex));
-  if (!m) return '#f6efdb';
-  const n = parseInt(m[1], 16);
-  const mix = (c) => Math.round(c + (255 - c) * 0.7);
-  return `#${[n >> 16, (n >> 8) & 255, n & 255].map((c) => mix(c & 255).toString(16).padStart(2, '0')).join('')}`;
+/** The signs of a group of units or ships, the strongest first and three at most. */
+function signsOf(model, units, ship = false) {
+  const sums = new Map();
+  for (const u of units) { const k = signOf(model, u.type, ship); sums.set(k, (sums.get(k) || 0) + (Number(u.strength) || 0)); }
+  return [...sums].sort((p, q) => q[1] - p[1] || (p[0] < q[0] ? -1 : 1)).slice(0, 3).map(([k]) => k);
 }
 
-/** Glyph for a ship type inside a counter of size w x h (origin top-left): a hull in profile, with what sets the type apart. */
-export function shipGlyph(type, w, h, fg, k = 1) {
-  const a = { stroke: fg, fill: 'none', 'stroke-width': 1.4 * k, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
-  const hull = (x0, x1, yTop, yBot, fill) => s('path', {
-    d: `M${w * x0} ${h * yTop}H${w * x1}L${w * (x1 - 0.1)} ${h * yBot}H${w * (x0 + 0.1)}Z`, ...a, ...(fill ? { fill: fg } : {}),
-  });
-  switch (type) {
-    case 'destroyer':   // a slim hull, a small bridge and a mast
-      return s('g', a, hull(0.06, 0.94, 0.66, 0.9, false),
-        s('rect', { x: w * 0.38, y: h * 0.4, width: w * 0.24, height: h * 0.26 }),
-        s('path', { d: `M${w * 0.5} ${h * 0.4}V${h * 0.12}` }));
-    case 'battleship':  // a solid hull with two turrets and their barrels
-      return s('g', a, hull(0.04, 0.96, 0.52, 0.9, true),
-        s('rect', { x: w * 0.2, y: h * 0.26, width: w * 0.2, height: h * 0.26, fill: fg }),
-        s('rect', { x: w * 0.58, y: h * 0.26, width: w * 0.2, height: h * 0.26, fill: fg }),
-        s('path', { d: `M${w * 0.4} ${h * 0.37}H${w * 0.5}M${w * 0.78} ${h * 0.37}H${w * 0.9}` }));
-    case 'cruiser':     // a mid hull with one turret and a funnel
-      return s('g', a, hull(0.06, 0.94, 0.6, 0.9, false),
-        s('rect', { x: w * 0.2, y: h * 0.36, width: w * 0.22, height: h * 0.24, fill: fg }),
-        s('rect', { x: w * 0.56, y: h * 0.28, width: w * 0.12, height: h * 0.32 }));
-    case 'transport':   // a broad hull carrying a box
-      return s('g', a, hull(0.08, 0.92, 0.6, 0.9, false),
-        s('rect', { x: w * 0.26, y: h * 0.18, width: w * 0.48, height: h * 0.42 }),
-        s('path', { d: `M${w * 0.5} ${h * 0.18}V${h * 0.6}M${w * 0.26} ${h * 0.39}H${w * 0.74}` }));
-    default:            // an unknown type: a plain hull with its initial
-      return s('g', a, hull(0.08, 0.92, 0.66, 0.9, false),
-        s('text', { x: w / 2, y: h * 0.58, 'text-anchor': 'middle', 'font-size': h * 0.5, fill: fg, stroke: 'none', 'font-weight': 700 },
-          String(type || '?').charAt(0).toUpperCase()));
-  }
+/** A marker: signs and a number on a side's colour, from its top left corner. Its width is `markerWidth`. */
+function marker({ signs, text, color, ring = null, cls = '' }, k) {
+  const w = markerWidth({ signs, text });
+  return s('g', { class: `marker ${cls}`, transform: `scale(${k})`, style: { '--nc': color } },
+    s('rect', { class: 'mk-plate', width: w, height: HIGH, rx: 4 }), ring ? s('rect', { class: 'general-ring', x: -1, y: -1, width: w + 2, height: HIGH + 2, rx: 5, stroke: ring, 'stroke-width': 3 }) : null,
+    signs.map((kind, i) => s('g', { transform: `translate(${5 + i * 24} 4.7) scale(0.92)` }, signPaths(kind))),
+    s('text', { class: 'mk-n', x: w - 6, y: 17.4, 'font-size': 15.5, 'text-anchor': 'end' }, text));
 }
-
-export function counterColors(nationColor) {
-  const c = safeColor(nationColor);
-  return { fill: c, fg: luminance(c) > 0.62 ? INK : '#f6efdb' };
-}
+const markerWidth = ({ signs, text }) => 11 + signs.length * 24 + text.length * 9;
 
 function arrowGeometry(a, b, bend, cutA, cutB) {
   const dx = b[0] - a[0], dy = b[1] - a[1];
@@ -222,7 +150,6 @@ export class MapView {
     this.gFleets = s('g', { class: 'fleets' });
     this.gMarks = s('g', { class: 'marks' });
     this.svg.append(this.gRegions, this.gFeatures, this.gCoast, this.gFog, this.gLinks, this.gRivers, this.gFront, this.gHl, this.gLabels, this.gZoneNames, this.gBuildings, this.gArrows, this.gTrays, this.gFleets, this.gMarks);
-    this.svg.appendChild(this._neatline());
 
     const graph = this.geom.mode === 'graph';
     const R = 40 * k;
@@ -324,22 +251,6 @@ export class MapView {
         s('path', { class: 'river-core', d, 'stroke-width': 5.5 * k }),
         s('title', null, rv.name)));
     }
-  }
-
-  _neatline() {
-    const { width: W, height: H } = this.geom;
-    const k = this.k;
-    const g = s('g', { class: 'neatline' });
-    g.appendChild(s('rect', { x: 0, y: 0, width: W, height: H, fill: 'none', stroke: INK, 'stroke-width': 2.2 * k }));
-    g.appendChild(s('rect', { x: -9 * k, y: -9 * k, width: W + 18 * k, height: H + 18 * k, fill: 'none', stroke: INK, 'stroke-width': 0.8 * k }));
-    const step = Math.max(50, Math.round(Math.max(W, H) / 20 / 50) * 50);
-    for (let x = step; x < W; x += step) {
-      g.appendChild(s('path', { d: `M${x} ${-9 * k}V0M${x} ${H}V${H + 9 * k}`, stroke: INK, 'stroke-width': 0.8 * k }));
-    }
-    for (let y = step; y < H; y += step) {
-      g.appendChild(s('path', { d: `M${-9 * k} ${y}H0M${W} ${y}H${W + 9 * k}`, stroke: INK, 'stroke-width': 0.8 * k }));
-    }
-    return g;
   }
 
   _buildLabels() {
@@ -514,7 +425,7 @@ export class MapView {
     const defs = s('defs', null);
     for (const nid of this.model.nationIds) {
       defs.appendChild(s('pattern', { id: `${this.pid}-cut-${nid}`, width: 9, height: 9, patternUnits: 'userSpaceOnUse', patternTransform: `rotate(45) scale(${k})` },
-        s('path', { d: 'M0 4.5H9', stroke: '#1d1a14', 'stroke-width': 4.4, 'stroke-opacity': 0.55 }),
+        s('path', { d: 'M0 4.5H9', stroke: INK, 'stroke-width': 4.4, 'stroke-opacity': 0.7 }),
         s('path', { d: 'M0 4.5H9', stroke: safeColor(this.model.nationColor(nid)), 'stroke-width': 2.6 })));
     }
     return defs;
@@ -536,7 +447,7 @@ export class MapView {
 
     for (const [rid, el] of this.regionEls) {
       const owner = view.owners[rid];
-      el.tint.setAttribute('fill', owner ? safeColor(model.nationColor(owner)) : '#999999');
+      el.tint.style.setProperty('--nc', owner ? safeColor(model.nationColor(owner)) : '#777777');
       const isCut = !!(view.hasSupply && owner && view.cutOff.get(owner) && view.cutOff.get(owner).has(rid));
       if (isCut) el.cut.setAttribute('fill', `url(#${this.pid}-cut-${owner})`);
       el.cut.style.display = isCut ? 'inline' : 'none';
@@ -545,8 +456,8 @@ export class MapView {
     clear(this.gFront);
     const d = frontPath(geom, view.owners);
     if (d) {
-      this.gFront.appendChild(s('path', { class: 'front-case', d, 'stroke-width': 6.2 * k }));
-      this.gFront.appendChild(s('path', { class: 'front-core', d, 'stroke-width': 3 * k, 'stroke-dasharray': `${7 * k} ${5 * k}` }));
+      this.gFront.appendChild(s('path', { class: 'front-case', d, 'stroke-width': 8.5 * k }));
+      this.gFront.appendChild(s('path', { class: 'front-core', d, 'stroke-width': 4 * k }));
     }
 
     this._renderFog(view);
@@ -573,70 +484,24 @@ export class MapView {
       const owner = view.seaControl && view.seaControl[id];
       const col = owner ? safeColor(this.model.nationColor(owner)) : null;
       for (const c of el.cells.childNodes) { c.setAttribute('fill', col || 'none'); c.setAttribute('stroke', col || 'none'); c.setAttribute('stroke-width', 0.8 * k); }
-      el.cells.setAttribute('opacity', col ? 0.16 : 0);
-      el.line.setAttribute('stroke', col || '#2a2118');
-      el.line.setAttribute('stroke-opacity', col ? 0.7 : 0.28);
+      el.cells.setAttribute('opacity', col ? 0.28 : 0);
+      el.line.style.stroke = col || TEXT;
+      el.line.setAttribute('stroke-opacity', col ? 0.9 : 0.12);
       el.line.setAttribute('stroke-width', (col ? 2.2 : 1.5) * k);
       el.g.classList.toggle('controlled', !!col);
     }
     this._renderFleets(view);
   }
 
-  /** One marker per zone: each nation's ships there as counters by type, nations side by side. */
+  /** The ships in a zone: a marker for each nation, and one for each turn on which it saw others last. */
   _renderFleets(view) {
     const k = this.k, model = this.model;
-    const nationOrder = model.nationIds;
     for (const [zid, ships] of view.shipsByZone || []) {
       const z = this.zoneGeo.get(zid);
-      if (!z) continue;
-      const blocks = [];
-      for (const nid of [...new Set([...nationOrder, ...ships.map((x) => x.nation)])]) {
-        const all = ships.filter((x) => x.nation === nid);
-        const seenTurns = [...new Set(all.filter((x) => x.stale).map((x) => x.seen_turn))].sort((a, b) => b - a);
-        const groups = [{ mine: all.filter((x) => !x.stale), seen: null }, ...seenTurns.map((tn) => ({ mine: all.filter((x) => x.stale && x.seen_turn === tn), seen: tn }))];
-        for (const { mine, seen } of groups) if (mine.length) blocks.push({ nid, seen, types: countShips(mine) });
-      }
-      if (!blocks.length) continue;
-      const cw = 24 * k, ch = 14 * k, px = 30 * k, py = 23 * k, pad = 4 * k, gap = 5 * k;
-      for (const b of blocks) {
-        b.cols = b.types.length <= 2 ? 1 : 2;
-        b.rows = Math.ceil(b.types.length / b.cols);
-        b.w = (b.cols - 1) * px + cw + 5 * k;
-        b.h = (b.rows - 1) * py + ch + 4 * k + 4 * k;
-      }
-      const W = blocks.reduce((tot, b) => tot + b.w, 0) + gap * (blocks.length - 1) + 2 * pad;
-      const Hh = Math.max(...blocks.map((b) => b.h)) + 2 * pad;
-      const x0 = z.center[0] - W / 2, y0 = z.center[1] - Hh / 2;
-      this.fleetBox.set(zid, { x: x0, y: y0, w: W, h: Hh });
-      const fleet = s('g', { class: 'fleet', 'data-fleet': zid });
-      fleet.appendChild(s('rect', { class: 'plate fleet-plate', x: x0, y: y0, width: W, height: Hh, rx: 6 * k, 'stroke-width': 0.9 * k }));
-      let bx = x0 + pad;
-      for (const b of blocks) {
-        const nc = safeColor(model.nationColor(b.nid));
-        const col = counterColors(nc);
-        const bg = s('g', { class: b.seen === null ? 'blk' : 'blk stale' });
-        b.types.forEach((ty, i) => {
-          const gx = bx + (i % b.cols) * px, gy = y0 + pad + Math.floor(i / b.cols) * py;
-          const g = s('g', { transform: `translate(${gx} ${gy})` });
-          g.appendChild(s('rect', { class: 'counter', width: cw, height: ch, rx: 4 * k, fill: col.fill, 'stroke-width': 1 * k }));
-          g.appendChild(shipGlyph(ty.type, cw, ch, col.fg, k));
-          const frac = clamp(ty.strength / (ty.count * model.maxStrength(ty.type)), 0, 1);
-          g.appendChild(s('rect', { class: 'bar-track', x: 0, y: ch + 1.5 * k, width: cw, height: 2.6 * k }));
-          g.appendChild(s('rect', { class: 'bar-fill' + (frac < 0.4 ? ' low' : ''), x: 0, y: ch + 1.5 * k, width: cw * frac, height: 2.6 * k }));
-          g.appendChild(s('circle', { class: 'badge', cx: cw, cy: 1 * k, r: 6.2 * k, 'stroke-width': 0.9 * k }));
-          g.appendChild(s('text', { class: 'badge-n', x: cw, y: 1 * k + 3.2 * k, 'font-size': 9.5 * k, 'text-anchor': 'middle' }, String(ty.count)));
-          g.appendChild(s('title', null, `${model.unitName(ty.type)} x${ty.count}, strength ${fmt(ty.strength)} in ${model.zoneName(zid)}${b.seen === null ? '' : ` (last seen turn ${b.seen})`}`));
-          if (b.seen !== null && i === 0) {
-            g.appendChild(s('rect', { class: 'seen-tag', x: -4 * k, y: -6 * k, width: 17 * k, height: 9.5 * k, rx: 2 * k, 'stroke-width': 0.8 * k }));
-            g.appendChild(s('text', { class: 'seen-n', x: 4.5 * k, y: 1.3 * k, 'font-size': 7.6 * k, 'text-anchor': 'middle' }, `T${b.seen}`));
-          }
-          bg.appendChild(g);
-        });
-        const ty = y0 + Hh - pad - 1.5 * k;
-        bg.appendChild(s('rect', { class: 'nation-tick', x: bx, y: ty, width: b.w - 5 * k, height: 1.6 * k, fill: nc }));
-        fleet.appendChild(bg);
-        bx += b.w + gap;
-      }
+      if (!z || !ships.length) continue;
+      const fleet = s('g', { class: 'fleet', 'data-fleet': zid }), blocks = this._blocks(ships, null, true);
+      this.fleetBox.set(zid, this._stack(fleet, blocks, z.center[0], z.center[1] - blocks.length * (HIGH + 3) * k / 2));
+      fleet.appendChild(s('title', null, blocks.map((b) => `${model.nationName(b.nation)}: ${b.list.length} ship(s), strength ${b.text}${b.seen === null ? '' : ` (last seen turn ${b.seen})`}`).join('\n')));
       this.gFleets.appendChild(fleet);
     }
     // Zone names sit just above a fleet marker, or on the zone's centre when nothing is there.
@@ -664,7 +529,7 @@ export class MapView {
         const col = safeColor(model.nationColor(ev.nation));
         const side = nIndex(ev.nation) % 2 === 0 ? 1 : -1;
         const g = arrowGeometry(a, b, side * (Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.1 + 4 * k), 26 * k, 30 * k);
-        const grp = s('g', { class: 'arrow sail', 'data-seq': it.seq });
+        const grp = s('g', { style: { '--nc': col }, class: 'arrow sail', 'data-seq': it.seq });
         const d = `M${g.p0[0]} ${g.p0[1]}Q${g.c[0]} ${g.c[1]} ${g.p2[0]} ${g.p2[1]}`;
         grp.appendChild(s('path', { class: 'sail-case', d, 'stroke-width': 4.4 * k }));
         grp.appendChild(s('path', { class: 'sail-line', d, stroke: col, 'stroke-width': 2.2 * k, 'stroke-dasharray': `${2 * k} ${4.5 * k}` }));
@@ -677,7 +542,7 @@ export class MapView {
         const col = safeColor(model.nationColor(ev.nation));
         const cnt = Math.max(1, (ev.units || []).length);
         const p0 = edge(port, zc, 18 * k);
-        const grp = s('g', { class: `arrow landing${it.kind === 'landing' ? '' : ' cancelled'}`, 'data-seq': it.seq });
+        const grp = s('g', { style: { '--nc': col }, class: `arrow landing${it.kind === 'landing' ? '' : ' cancelled'}`, 'data-seq': it.seq });
         let at;
         if (it.kind === 'landing' && target) {
           const p2 = edge(target, zc, 30 * k);
@@ -715,7 +580,7 @@ export class MapView {
             const zc = Z(zid), p2 = edge(target, zc, 16 * k);
             const mid = [(zc[0] + p2[0]) / 2 - (p2[1] - zc[1]) * 0.1 * side, (zc[1] + p2[1]) / 2 + (p2[0] - zc[0]) * 0.1 * side];
             const d = `M${zc[0]} ${zc[1]}Q${mid[0]} ${mid[1]} ${p2[0]} ${p2[1]}`;
-            const grp = s('g', { class: 'arrow bombard', 'data-seq': it.seq });
+            const grp = s('g', { style: { '--nc': col }, class: 'arrow bombard', 'data-seq': it.seq });
             grp.appendChild(s('path', { class: 'bombard-case', d, 'stroke-width': 4.6 * k }));
             grp.appendChild(s('path', { class: 'bombard-line', d, stroke: col, 'stroke-width': 2.4 * k, 'stroke-dasharray': `${1.2 * k} ${4 * k}` }));
             let burst = '';
@@ -734,7 +599,7 @@ export class MapView {
         const box = this.fleetBox.get(ev.zone);
         const pos = box ? [box.x + box.w + 15 * k, zc[1]] : [zc[0], zc[1]];
         const grp = s('g', { class: 'battle sea-battle', 'data-seq': it.seq, 'data-battle': it.seq, transform: `translate(${pos[0]} ${pos[1]})` });
-        const wcol = ev.winner ? safeColor(model.nationColor(ev.winner)) : '#8b8575';
+        const wcol = ev.winner ? safeColor(model.nationColor(ev.winner)) : 'var(--soft)';
         grp.appendChild(s('circle', { class: 'clash-ring', r: 11.5 * k, stroke: wcol, 'stroke-width': 3.6 * k }));
         grp.appendChild(s('path', { class: 'clash-x', d: `M${-6 * k} ${-6 * k}L${6 * k} ${6 * k}M${6 * k} ${-6 * k}L${-6 * k} ${6 * k}`, 'stroke-width': 2.4 * k }));
         const wx = 0, wy = 17 * k;
@@ -815,7 +680,7 @@ export class MapView {
       const c = this.geom.centers[rid];
       if (!c) continue;
       const has = view.unitsByRegion.has(rid);
-      const y = has ? c[1] - 21 * k : c[1] + 4 * k;
+      const y = has ? c[1] - 8 * k : c[1] + 4 * k;
       l.text.setAttribute('y', y);
       l.text.classList.toggle('hidden', !l.fits);
       clear(l.marker);
@@ -850,7 +715,7 @@ export class MapView {
       const stale = !!(view.fog && !view.fog.visible.has(rid) && view.owners[rid] !== view.fog.nation);
       const g = s('g', { class: 'bld' + (stale ? ' stale' : ''), 'data-bld': rid });
       list.forEach((kind, i) => {
-        const x = c[0] - total / 2 + i * (pw + gap), y = c[1] - 56 * k;
+        const x = c[0] - total / 2 + i * (pw + gap), y = c[1] - 47 * k;
         const sub = s('g', { transform: `translate(${x} ${y})` });
         sub.appendChild(s('rect', { class: 'bld-plate', width: pw, height: ph, rx: 2.4 * k, 'stroke-width': 1 * k }));
         sub.appendChild(buildingGlyph(kind, 3 * k, 4 * k, k * 1.1));
@@ -890,7 +755,7 @@ export class MapView {
       const g = s('g', { class: 'dep', 'data-dep': r.id });
       list.forEach((kind, i) => {
         const amount = Number(res[kind]);
-        const sub = s('g', { transform: `translate(${x0 + i * (cw + gap)} ${c[1] - 56 * k})` });
+        const sub = s('g', { transform: `translate(${x0 + i * (cw + gap)} ${c[1] - 47 * k})` });
         sub.appendChild(s('rect', { class: 'dep-plate', width: cw, height: 16 * k, rx: 2.4 * k, 'stroke-width': 1 * k }));
         sub.appendChild(depositGlyph(kind, 4 * k, 3.6 * k, k * 0.95));
         if (amount > 1) sub.appendChild(s('text', { class: 'bld-n', x: cw - 2 * k, y: 16 * k - 2.4 * k, 'font-size': 8.5 * k, 'text-anchor': 'end' }, String(amount)));
@@ -901,69 +766,38 @@ export class MapView {
     }
   }
 
+  /** Units or ships of one place as markers: by nation, by general, and by the turn on which they were last seen. */
+  _blocks(units, view, ship = false) {
+    const { model } = this, groups = new Map(), order = [...new Set([...model.nationIds, ...units.map((u) => u.nation)])];
+    for (const u of units) {
+      const seen = u.stale ? u.seen_turn : null, general = typeof u.general === 'string' ? u.general : null, key = JSON.stringify([u.nation, seen, general]);
+      if (!groups.has(key)) groups.set(key, { nation: u.nation, seen, general, list: [] });
+      groups.get(key).list.push(u);
+    }
+    return [...groups.values()].sort((p, q) => order.indexOf(p.nation) - order.indexOf(q.nation) || (p.seen !== null) - (q.seen !== null) || q.seen - p.seen
+      || (p.general === null) - (q.general === null) || String(p.general).localeCompare(String(q.general), 'en', { numeric: true })).map((b) => ({ ...b,
+      signs: signsOf(model, b.list, ship), text: String(Math.round(b.list.reduce((sum, u) => sum + (Number(u.strength) || 0), 0))), color: safeColor(model.nationColor(b.nation)),
+      ring: b.general && view ? generalColor(b.general, view) : null, cls: `${b.seen === null ? '' : 'stale'}${view && b.list.every((u) => isOutOfSupply(view, u)) ? ' oos' : ''}` }));
+  }
+
+  /** Markers one under the other, two abreast if they are many, from `y` down round `x`. Returns the box they fill. */
+  _stack(into, blocks, x, y) {
+    const k = this.k, cols = blocks.length > 3 ? 2 : 1, wide = Math.max(...blocks.map(markerWidth));
+    blocks.forEach((b, i) => {
+      const w = markerWidth(b), left = x + (cols === 1 ? -w / 2 : i % 2 ? 1.5 : -w - 1.5) * k, top = y + Math.floor(i / cols) * (HIGH + 3) * k;
+      into.appendChild(s('g', { transform: `translate(${left} ${top})` }, marker(b, k),
+        b.seen === null ? null : s('g', { transform: `translate(${(w - 8) * k} ${-7 * k}) scale(${k})` }, s('rect', { class: 'seen-tag', width: 8 + 7 * String(b.seen).length, height: 13, rx: 3 }), s('text', { class: 'seen-n', x: 4 + 3.5 * String(b.seen).length, y: 10, 'font-size': 10.5, 'text-anchor': 'middle' }, `${b.seen}`))));
+    });
+    const w = (cols === 1 ? wide : 2 * wide + 3) * k;
+    return { x: x - w / 2, y, w, h: Math.ceil(blocks.length / cols) * (HIGH + 3) * k };
+  }
+
   _renderTrays(view) {
-    const k = this.k;
-    const nationOrder = this.model.nationIds;
     for (const [rid, units] of view.unitsByRegion) {
       const c = this.geom.centers[rid];
-      if (!c) continue;
-      const blocks = [];
-      for (const nid of [...new Set([...nationOrder, ...units.map((u) => u.nation)])]) {
-        const all = units.filter((u) => u.nation === nid);
-        // Units last seen on an earlier turn (belief views) get their own faded block per turn.
-        const seenTurns = [...new Set(all.filter((u) => u.stale).map((u) => u.seen_turn))].sort((a, b) => b - a);
-        const groups = [{ mine: all.filter((u) => !u.stale), seen: null }, ...seenTurns.map((t) => ({ mine: all.filter((u) => u.stale && u.seen_turn === t), seen: t }))];
-        for (const { mine, seen } of groups) {
-          // Phase 6: units of different generals get their own counters, each ringed in its general's colour.
-          const gens = [...new Set(mine.map((u) => (typeof u.general === 'string' ? u.general : null)))].sort((a, b) => (a === null) - (b === null) || String(a).localeCompare(String(b), 'en', { numeric: true }));
-          const types = gens.length <= 1 && gens[0] === null ? countByType(mine, view)
-            : gens.flatMap((gid) => countByType(mine.filter((u) => (typeof u.general === 'string' ? u.general : null) === gid), view).map((t) => ({ ...t, general: gid })));
-          if (mine.length) blocks.push({ nid, seen, types, total: mine.reduce((t, u) => t + (Number(u.strength) || 0), 0), count: mine.length });
-        }
-      }
-      if (!blocks.length) continue;
-      const cw = 26 * k, ch = 17 * k, px = 32 * k, py = 25 * k, pad = 4 * k, gap = 5 * k, totH = 12 * k;
-      for (const b of blocks) {
-        b.cols = b.types.length <= 1 ? 1 : 2;
-        b.rows = Math.ceil(b.types.length / b.cols);
-        b.w = (b.cols - 1) * px + cw + 5 * k;
-        b.h = (b.rows - 1) * py + ch + 4 * k + totH;
-      }
-      const W = blocks.reduce((t, b) => t + b.w, 0) + gap * (blocks.length - 1) + 2 * pad;
-      const Hh = Math.max(...blocks.map((b) => b.h)) + 2 * pad;
-      const x0 = c[0] - W / 2, y0 = c[1] - 12 * k;
+      if (!c || !units.length) continue;
       const tray = s('g', { class: 'tray', 'data-tray': rid });
-      tray.appendChild(s('rect', { class: 'plate', x: x0, y: y0, width: W, height: Hh, rx: 3 * k, 'stroke-width': 0.9 * k }));
-      let bx = x0 + pad;
-      for (const b of blocks) {
-        const nc = safeColor(this.model.nationColor(b.nid));
-        const bg = s('g', { class: b.seen === null ? 'blk' : 'blk stale' });
-        tray.appendChild(bg);
-        const col = counterColors(nc);
-        b.types.forEach((t, i) => {
-          const gx = bx + (i % b.cols) * px, gy = y0 + pad + Math.floor(i / b.cols) * py;
-          const g = s('g', { transform: `translate(${gx} ${gy})` });
-          if (t.oos && t.oos === t.count) g.setAttribute('class', 'oos');
-          g.appendChild(s('rect', { class: 'counter', width: cw, height: ch, rx: 1.5 * k, fill: col.fill, 'stroke-width': 1 * k }));
-          g.appendChild(typeGlyph(this.model, t.type, cw, ch, col, k));
-          if (t.general) g.appendChild(s('rect', { class: 'general-ring', x: -2 * k, y: -2 * k, width: cw + 4 * k, height: ch + 4 * k, rx: 3 * k, fill: 'none', stroke: generalColor(t.general, view), 'stroke-width': 2.4 * k }));
-          const frac = clamp(t.strength / (t.count * this.model.maxStrength(t.type)), 0, 1);
-          g.appendChild(s('rect', { class: 'bar-track', x: 0, y: ch + 1.5 * k, width: cw, height: 2.6 * k }));
-          g.appendChild(s('rect', { class: 'bar-fill' + (frac < 0.4 ? ' low' : ''), x: 0, y: ch + 1.5 * k, width: cw * frac, height: 2.6 * k }));
-          g.appendChild(s('circle', { class: 'badge', cx: cw, cy: 1 * k, r: 6.4 * k, 'stroke-width': 0.9 * k }));
-          g.appendChild(s('text', { class: 'badge-n', x: cw, y: 1 * k + 3.2 * k, 'font-size': 9.5 * k, 'text-anchor': 'middle' }, String(t.count)));
-          g.appendChild(s('title', null, `${this.model.unitName(t.type)} x${t.count}, strength ${fmt(t.strength)}${t.oos ? (t.oos === t.count ? ', out of supply' : `, ${t.oos} out of supply`) : ''}${t.general ? `, under ${(view.generalNames && view.generalNames.get(t.general)) || t.general}` : ''}${b.seen === null ? '' : ` (last seen turn ${b.seen})`}`));
-          if (b.seen !== null && i === 0) {
-            g.appendChild(s('rect', { class: 'seen-tag', x: -4 * k, y: -6 * k, width: 17 * k, height: 9.5 * k, rx: 2 * k, 'stroke-width': 0.8 * k }));
-            g.appendChild(s('text', { class: 'seen-n', x: 4.5 * k, y: 1.3 * k, 'font-size': 7.6 * k, 'text-anchor': 'middle' }, `T${b.seen}`));
-          }
-          bg.appendChild(g);
-        });
-        const ty = y0 + pad + (b.rows - 1) * py + ch + 4 * k + 8.6 * k;
-        bg.appendChild(s('text', { class: 'tot', x: bx + (b.w - 5 * k) / 2, y: ty, 'font-size': 9.6 * k, 'text-anchor': 'middle' }, fmt(b.total)));
-        bg.appendChild(s('rect', { class: 'nation-tick', x: bx, y: ty + 2 * k, width: b.w - 5 * k, height: 1.6 * k, fill: nc }));
-        bx += b.w + gap;
-      }
+      this._stack(tray, this._blocks(units, view), c[0], c[1] - 1 * this.k);
       this.gTrays.appendChild(tray);
     }
   }
@@ -973,14 +807,8 @@ export class MapView {
     const a = this.geom.centers[it.from], b = this.geom.centers[it.to];
     if (!a || !b || typeof SVGElement.prototype.animate !== 'function') return;
     const k = this.k;
-    const info = view.unitIndex.get(it.units[0]);
-    const col = counterColors(this.model.nationColor(it.nation));
-    const cw = 26 * k, ch = 17 * k;
-    const inner = s('g', { transform: `translate(${b[0] - cw / 2} ${b[1] - 4 * k})` },
-      s('rect', { class: 'counter', width: cw, height: ch, rx: 1.5 * k, fill: col.fill, 'stroke-width': 1 * k }),
-      typeGlyph(this.model, info ? info.type : 'infantry', cw, ch, col, k),
-      s('circle', { class: 'badge', cx: cw, cy: 1 * k, r: 6.4 * k, 'stroke-width': 0.9 * k }),
-      s('text', { class: 'badge-n', x: cw, y: 4.2 * k, 'font-size': 9.5 * k, 'text-anchor': 'middle' }, String(it.units.length)));
+    const info = view.unitIndex.get(it.units[0]), it0 = { signs: [signOf(this.model, info ? info.type : 'infantry')], text: String(it.units.length), color: safeColor(this.model.nationColor(it.nation)) };
+    const inner = s('g', { transform: `translate(${b[0] - markerWidth(it0) / 2 * k} ${b[1] - 1 * k})` }, marker(it0, k));
     const g = s('g', { class: 'ghost' }, inner);
     this.gMarks.appendChild(g);
     const from = `translate(${a[0] - b[0]}px, ${a[1] - b[1]}px)`;
@@ -1009,7 +837,7 @@ export class MapView {
       const g = arrowGeometry(a, b, bend, 18 * k, 30 * k);
       const cnt = Math.max(1, it.units.length);
       const w = (2.4 + Math.min(cnt, 8) * 0.45) * k;
-      const grp = s('g', { class: `arrow ${it.kind}`, 'data-seq': it.seq });
+      const grp = s('g', { style: { '--nc': col }, class: `arrow ${it.kind}`, 'data-seq': it.seq });
       const d = `M${g.p0[0]} ${g.p0[1]}Q${g.c[0]} ${g.c[1]} ${g.p2[0]} ${g.p2[1]}`;
       const hs = (it.kind === 'move' ? 9 + Math.min(cnt, 6) : 8) * k;
       let mid = g.mid;
@@ -1046,7 +874,7 @@ export class MapView {
       const g = arrowGeometry(a, b, 0, 20 * k, 26 * k);
       const d = `M${g.p0[0]} ${g.p0[1]}L${g.p2[0]} ${g.p2[1]}`;
       const cnt = Math.max(1, (ev.units || []).length);
-      const grp = s('g', { class: 'arrow rail', 'data-seq': it.seq });
+      const grp = s('g', { style: { '--nc': col }, class: 'arrow rail', 'data-seq': it.seq });
       grp.appendChild(s('path', { class: 'rail-case', d, 'stroke-width': 6.4 * k }));
       grp.appendChild(s('path', { class: 'rail-core', d, stroke: col, 'stroke-width': 3.4 * k }));
       grp.appendChild(s('path', { class: 'rail-ties', d, 'stroke-width': 6.4 * k, 'stroke-dasharray': `${1.8 * k} ${6.2 * k}` }));
@@ -1072,7 +900,7 @@ export class MapView {
       const rid = it.ev.region, c = C(rid);
       if (!c) continue;
       const col = safeColor(model.nationColor(it.ev.to_owner));
-      const grp = s('g', { class: 'capture', 'data-seq': it.seq });
+      const grp = s('g', { style: { '--nc': col }, class: 'capture', 'data-seq': it.seq });
       const o = this._outline(rid, 'capture-hl');
       if (o) { o.setAttribute('stroke', col); o.setAttribute('stroke-width', 4.2 * k); grp.appendChild(o); }
       const fx = c[0] - 58 * k, fy = c[1] - 46 * k;
@@ -1093,13 +921,13 @@ export class MapView {
       } else if (pos) {
         const idx = battlesAt.get(ev.region) || 0;
         battlesAt.set(ev.region, idx + 1);
-        pos = [pos[0] + 54 * k, pos[1] + 12 * k + (idx % 2 ? -1 : 1) * Math.ceil(idx / 2) * 26 * k];
+        pos = [pos[0] + (46 + idx * 24) * k, pos[1] - 33 * k];
       }
       if (!pos) continue;
       const grp = s('g', { class: 'battle', 'data-seq': it.seq, 'data-battle': it.seq, transform: `translate(${pos[0]} ${pos[1]})` });
       const aCol = safeColor(model.nationColor(ev.attacker)), dCol = safeColor(model.nationColor(ev.defender));
       if (isClash) {
-        const wcol = ev.winner ? safeColor(model.nationColor(ev.winner)) : '#8b8575';
+        const wcol = ev.winner ? safeColor(model.nationColor(ev.winner)) : 'var(--soft)';
         grp.appendChild(s('circle', { class: 'clash-ring', r: 11.5 * k, stroke: wcol, 'stroke-width': 3.6 * k }));
         grp.appendChild(s('path', { class: 'clash-x', d: `M${-6 * k} ${-6 * k}L${6 * k} ${6 * k}M${6 * k} ${-6 * k}L${-6 * k} ${6 * k}`, 'stroke-width': 2.4 * k }));
       } else if (ev.result === 'attacker_won') {
@@ -1194,122 +1022,43 @@ function chevronPath(tip, ang, size) {
   return `M${bx + nx} ${by + ny}L${tip[0]} ${tip[1]}L${bx - nx} ${by - ny}`;
 }
 
-/** The sea war's part of the legend: ships, ports, sea control, landings. Hidden unless the turn has ships. */
-function seaCol(model, row, h) {
-  const ships = Object.keys((model.catalog && model.catalog.ships) || {});
-  if (!ships.length || !model.zones.size) return h('div', { class: 'lg-sea', hidden: true });
-  const col = counterColors('#4a5a6a');
-  const shipSw = (t) => row(model.unitName(t), s('g', { transform: 'translate(2 1)' },
-    s('rect', { width: 26, height: 16, rx: 4, fill: col.fill, stroke: INK, 'stroke-width': 1 }),
-    shipGlyph(t, 26, 16, col.fg, 1)));
-  const pcol = counterColors('#9a4a3a');
-  return h('div', { class: 'lg-col lg-sea', hidden: true }, h('div', { class: 'lg-h' }, 'The sea'),
-    ships.map(shipSw),
-    row('Port', s('g', null,
-      s('rect', { x: 1, y: 2, width: 20, height: 14, rx: 2.4, fill: PAPER, stroke: INK, 'stroke-width': 1 }),
-      buildingGlyph('port', 6, 5, 1)), 24),
-    row('Sea control', s('g', null,
-      s('rect', { x: 1, y: 2, width: 28, height: 14, fill: '#9a4a3a', 'fill-opacity': 0.3, stroke: '#9a4a3a', 'stroke-opacity': 0.7, 'stroke-width': 2, 'stroke-dasharray': '5 3' }))),
-    row('Fleet at sea', s('g', null,
-      s('path', { d: 'M2 9H22', stroke: pcol.fill, 'stroke-width': 2.2, 'stroke-dasharray': '2 4.5', 'stroke-linecap': 'round' }),
-      s('path', { d: 'M20 5L28 9L20 13Z', fill: pcol.fill, stroke: INK, 'stroke-width': 1 }))),
-    row('Landing', s('g', null,
-      s('path', { d: 'M2 9H22', stroke: INK, 'stroke-width': 5, 'stroke-linecap': 'butt' }),
-      s('path', { d: 'M2 9H22', stroke: pcol.fill, 'stroke-width': 3, 'stroke-dasharray': '7 3' }),
-      s('path', { d: 'M20 4L28 9L20 14Z', fill: pcol.fill, stroke: INK, 'stroke-width': 1 }))),
-    row('Landing called off', s('g', null,
-      s('path', { d: 'M2 9H18', stroke: pcol.fill, 'stroke-width': 2.2, 'stroke-dasharray': '3 3' }),
-      s('path', { d: 'M20 3V15', stroke: INK, 'stroke-width': 2.8, 'stroke-linecap': 'round' }))),
-    !model.portsEarn ? null : row('Port blockaded', s('g', null,
-      s('rect', { x: 0, y: 1, width: 24, height: 16, rx: 3, fill: PAPER, stroke: pcol.fill, 'stroke-width': 2.4 }),
-      buildingGlyph('port', 7, 5, 1),
-      s('path', { d: 'M3 15L21 3', stroke: '#8c2a1e', 'stroke-width': 2, 'stroke-linecap': 'round' })), 28),
-    !model.shipsBombard ? null : row('Shore bombardment', s('g', null,
-      s('path', { d: 'M2 9H16', stroke: pcol.fill, 'stroke-width': 2.4, 'stroke-dasharray': '1.2 4', 'stroke-linecap': 'round' }),
-      s('path', { d: 'M22 1L24 6L29 5L26 9L29 13L24 12L22 17L20 12L15 13L18 9L15 5L20 6Z', fill: pcol.fill, stroke: INK, 'stroke-width': 1 }))),
-    row('Sea battle', s('g', null,
-      s('circle', { cx: 15, cy: 9, r: 7, fill: '#cfe0e4', stroke: '#8b8575', 'stroke-width': 3 }),
-      s('path', { d: 'M11 5L19 13M19 5L11 13', stroke: INK, 'stroke-width': 2, 'stroke-linecap': 'round' }))),
-    h('div', { class: 'lg-note' }, 'The number on a ship is how many; the tinted zone is held by that side.'));
-}
-
-/** Fill `el` with a small key to terrain and unit symbols. */
+/** Fill `el` with a small key to the signs on the map. */
 export function buildLegend(el, model, h) {
-  const row = (label, svgChild, w = 30) => {
-    const svg = s('svg', { width: w, height: 18, viewBox: `0 0 ${w} 18` }, svgChild);
-    return h('div', { class: 'lg-row' }, svg, h('span', null, label));
+  const row = (label, drawn, w = 30) => h('div', { class: 'lg-row' }, s('svg', { width: w, height: 18, viewBox: `0 0 ${w} 18` }, drawn), h('span', null, label));
+  const land = (...on) => s('g', null, s('rect', { x: 1, y: 1, width: 28, height: 16, class: 'lg-land' }), on), col = (cls, title, ...rows) => h('div', { class: `lg-col ${cls}` }, h('div', { class: 'lg-h' }, title), rows);
+  const over = (fill) => s('rect', { x: 1, y: 1, width: 28, height: 16, fill }), sample = safeColor(model.nationColor(model.nationIds[0]));
+  const signs = (types, ship) => {                 // one row for each sign, with the names of all that wear it
+    const by = new Map();
+    for (const t of types) { const k = signOf(model, t, ship); by.set(k, [...(by.get(k) || []), model.unitName(t)]); }
+    return [...by].map(([kind, names]) => row(names.join(', '), s('g', { class: 'lg-sign', transform: 'translate(2 1)' }, signPaths(kind))));
   };
-  const tsw = (t) => row(t, s('g', null,
-    s('rect', { x: 1, y: 1, width: 28, height: 16, class: 'lg-land', stroke: INK, 'stroke-width': 0.8 }),
-    s('rect', { x: 1, y: 1, width: 28, height: 16, fill: `url(#lg-${t})` })));
-  const defs = s('svg', { width: 0, height: 0, style: { position: 'absolute' } }, terrainDefs('lg', 0.8));
-  const unitSw = (t) => {
-    const col = counterColors('#4a5a6a');
-    return row(model.unitName(t), s('g', { transform: 'translate(2 1)' },
-      s('rect', { width: 26, height: 16, rx: 1.5, fill: col.fill, stroke: INK, 'stroke-width': 1 }),
-      unitGlyph(t, 26, 16, col.fg, 1)));
-  };
-  const types = Object.keys((model.catalog && model.catalog.units) || {});
-  const unitTypes = types.length ? types : ['infantry', 'cavalry', 'artillery', 'tank'];
-  const mp = model.map || {};
-  const geoRows = [];
-  if (Array.isArray(mp.rivers) && mp.rivers.length) {
-    geoRows.push(row('River', s('path', { d: 'M1 12Q9 4 15 9T29 6', stroke: RIVER, 'stroke-width': 3, fill: 'none', 'stroke-linecap': 'round' })));
-  }
-  const kinds = new Set((Array.isArray(mp.features) ? mp.features : []).map((f) => f && f.kind));
-  if (kinds.has('peaks')) {
-    geoRows.push(row('Peaks', s('rect', { x: 1, y: 1, width: 28, height: 16, stroke: INK, 'stroke-width': 0.8, fill: 'url(#lg-peaks)' })));
-  }
-  if (kinds.has('lake')) {
-    geoRows.push(row('Lake', s('rect', { x: 1, y: 1, width: 28, height: 16, rx: 6, fill: SEA, stroke: INK, 'stroke-width': 0.8 })));
-  }
-  const bcat = (model.catalog && model.catalog.buildings) || {};
-  const bnames = (kind) => (bcat[kind] && bcat[kind].name) || kind;
-  const bsw = (kind) => row(bnames(kind), s('g', null,
-    s('rect', { x: 1, y: 2, width: 26, height: 14, rx: 2.4, fill: PAPER, stroke: INK, 'stroke-width': 1 }),
-    buildingGlyph(kind, 4, 5, 1),
-    s('text', { x: 24, y: 13.6, 'font-size': 10, 'text-anchor': 'end', fill: INK, 'font-family': 'Bahnschrift, sans-serif', 'font-weight': 700 }, '1')));
-  const depKinds = new Set();
-  for (const r of mp.regions || []) for (const d of DEPOSITS) if (r && r.resources && Number(r.resources[d]) > 0) depKinds.add(d);
-  const hasDeposits = depKinds.size > 0;
+  const mp = model.map || {}, cat = model.catalog || {}, types = Object.keys(cat.units || {}), ships = Object.keys(cat.ships || {}), kinds = new Set((Array.isArray(mp.features) ? mp.features : []).map((f) => f && f.kind));
+  const line = (cls, d, w, dash = null) => s('path', { class: cls, d, fill: 'none', 'stroke-width': w, 'stroke-dasharray': dash }), mine = (d, w, dash = null) => s('path', { d, fill: 'none', stroke: sample, 'stroke-width': w, 'stroke-dasharray': dash, 'stroke-linecap': 'round' });
+  const tip = (d) => s('path', { d, fill: sample });
+  const plate = (glyph, level) => s('g', null, s('rect', { x: 1, y: 1, width: 27, height: 16, rx: 3, class: 'bld-plate' }), glyph, level ? s('text', { x: 24, y: 13.4, 'font-size': 11, 'text-anchor': 'end', class: 'bld-n' }, '1') : null);
+  const names = cat.buildings || {}, deposits = DEPOSITS.filter((d) => (mp.regions || []).some((r) => r && r.resources && Number(r.resources[d]) > 0));
   el.append(...[
-    defs,
-    h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Terrain'),
-      ['plains', 'forest', 'hills', 'mountains', 'urban'].map(tsw)),
-    geoRows.length ? h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Geography'), geoRows) : null,
-    h('div', { class: 'lg-col lg-eco', hidden: true }, h('div', { class: 'lg-h' }, 'Buildings'),
-      ['fort', 'factory', 'rail'].map(bsw),
-      row('By rail', s('g', null,
-        s('path', { d: 'M2 9H22', stroke: INK, 'stroke-width': 6 }),
-        s('path', { d: 'M2 9H22', stroke: '#4a5a6a', 'stroke-width': 3.4 }),
-        s('path', { d: 'M2 9H22', stroke: INK, 'stroke-width': 6, 'stroke-dasharray': '1.8 6.2' }),
-        s('path', { d: 'M20 4L28 9L20 14Z', fill: '#4a5a6a', stroke: INK, 'stroke-width': 1 }))),
-      h('div', { class: 'lg-note' }, 'The number is the level.')),
-    hasDeposits ? h('div', { class: 'lg-col lg-dep' }, h('div', { class: 'lg-h' }, 'Deposits'),
-      DEPOSITS.filter((d) => depKinds.has(d)).map((d) => row(`${d.charAt(0).toUpperCase()}${d.slice(1)}`, s('g', null,
-        s('rect', { x: 1, y: 1, width: 18, height: 16, rx: 2.4, fill: PAPER, stroke: INK, 'stroke-width': 1 }),
-        depositGlyph(d, 5, 4.5, 1)), 22)),
-      h('div', { class: 'lg-note' }, 'Yield a turn to the holder.')) : null,
-    h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Units'), unitTypes.map(unitSw)),
-    seaCol(model, row, h),
-    h('div', { class: 'lg-col lg-fog', hidden: true }, h('div', { class: 'lg-h' }, 'Fog of war'),
-      row('Not visible', s('g', null,
-        s('rect', { x: 1, y: 1, width: 28, height: 16, class: 'lg-land', stroke: INK, 'stroke-width': 0.8 }),
-        s('rect', { x: 1, y: 1, width: 28, height: 16, fill: 'url(#lg-fog)' }))),
-      row('Last seen unit (turn)', s('g', null,
-        s('g', { opacity: 0.55, transform: 'translate(4 1)' },
-          s('rect', { width: 22, height: 15, rx: 1.5, fill: '#4a5a6a', stroke: INK, 'stroke-width': 1, 'stroke-dasharray': '3 2' }),
-          unitGlyph('infantry', 22, 15, '#f6efdb', 1)),
-        s('rect', { x: 0, y: 0, width: 15, height: 8.5, rx: 2, fill: PAPER, stroke: INK, 'stroke-width': 0.8 }),
-        s('text', { x: 7.5, y: 6.7, 'font-size': 7, 'text-anchor': 'middle', fill: INK, 'font-family': 'Bahnschrift, sans-serif', 'font-weight': 700 }, 'T7')), 30),
-      row('Recon cover', s('g', null,
-        s('rect', { x: 1, y: 1, width: 28, height: 16, class: 'lg-land', stroke: '#7a2a1c', 'stroke-width': 2, 'stroke-dasharray': '3 3' }),
-        s('path', { d: 'M22 5L27 9L22 13L17 9Z', fill: '#e8c987', stroke: INK, 'stroke-width': 0.9 }))),
-      h('div', { class: 'lg-note' }, 'Ownership and the front line are never hidden.')),
-    h('div', { class: 'lg-col' }, h('div', { class: 'lg-h' }, 'Marks'),
-      row('Capital', s('path', { d: starPath(15, 9, 7.5, 3.1), fill: '#8a7a5a', stroke: INK, 'stroke-width': 0.8 })),
-      row('City', s('g', null, s('circle', { cx: 15, cy: 9, r: 4.4, fill: PAPER, stroke: INK, 'stroke-width': 1 }), s('circle', { cx: 15, cy: 9, r: 1.7, fill: INK }))),
-      row('Front line', s('g', null, s('path', { d: 'M2 9H28', stroke: INK, 'stroke-width': 5, 'stroke-linecap': 'round' }), s('path', { d: 'M3 9H27', stroke: '#e8c987', 'stroke-width': 2.4, 'stroke-dasharray': '5 4' }))),
-      row('Retreat', s('g', null, s('path', { d: 'M2 9H24', stroke: INK, 'stroke-width': 1.6, 'stroke-dasharray': '4 3' }), s('path', { d: 'M20 4L27 9L20 14', stroke: INK, fill: 'none', 'stroke-width': 1.8 })))),
+    h('div', { class: 'lg-defs' }, s('svg', { width: 0, height: 0 }, terrainDefs('lg', 0.8))),
+    col('', 'Land', ['plains', 'forest', 'hills', 'mountains', 'urban'].map((t) => row(t, land(over(`url(#lg-${t})`)))),
+      Array.isArray(mp.rivers) && mp.rivers.length ? row('River', line('river-core', 'M1 12Q9 4 15 9T29 6', 3)) : null,
+      kinds.has('peaks') ? row('Peaks, no way over', over('url(#lg-peaks)')) : null, kinds.has('lake') ? row('Lake', s('rect', { x: 1, y: 1, width: 28, height: 16, rx: 6, class: 'lake' })) : null),
+    col('', 'Units', signs(types.length ? types : ['infantry', 'cavalry', 'artillery', 'tank'], false), h('div', { class: 'lg-note' }, 'The number is their strength. Point at a region to see every unit.')),
+    col('', 'Marks',
+      row('Capital', s('path', { d: starPath(15, 9, 8, 3.3), class: 'star' })), row('City', s('g', null, s('circle', { cx: 15, cy: 9, r: 4.6, class: 'city' }), s('circle', { cx: 15, cy: 9, r: 1.7, class: 'city-dot' }))),
+      row('Front', s('g', null, line('front-case', 'M2 9H28', 8), line('front-core', 'M3 9H27', 4))), row('Clash', s('g', { transform: 'translate(15 9) scale(0.7)' }, s('circle', { r: 11, class: 'clash-ring' }), line('clash-x', 'M-5 -5L5 5M5 -5L-5 5', 3))),
+      row('Attack won', s('path', { d: burstPath(15, 9, 8.5, 4.6, 8), fill: sample })), row('Defended', s('path', { d: 'M8 1H22V9Q22 15 15 17.4Q8 15 8 9Z', fill: sample })),
+      row('Retreat', s('g', null, mine('M2 9H24', 1.8, '4 3'), mine('M20 4L27 9L20 14', 1.8)))),
+    h('div', { class: 'lg-col lg-eco', hidden: true }, h('div', { class: 'lg-h' }, 'Buildings'), ['fort', 'factory', 'rail'].map((b) => row((names[b] && names[b].name) || b, plate(buildingGlyph(b, 5, 5, 1), true))),
+      row('Moved by rail', s('g', null, mine('M2 9H22', 3.4), line('rail-ties', 'M2 9H22', 7, '1.8 6.2'), tip('M20 4L28 9L20 14Z'))), h('div', { class: 'lg-note' }, 'The number is the level.')),
+    deposits.length ? h('div', { class: 'lg-col lg-dep' }, h('div', { class: 'lg-h' }, 'Deposits'), deposits.map((d) => row(d, plate(depositGlyph(d, 10, 4.5, 1))))) : null,
+    ships.length && model.zones.size ? h('div', { class: 'lg-col lg-sea', hidden: true }, h('div', { class: 'lg-h' }, 'The sea'), signs(ships, true), row('Port', plate(buildingGlyph('port', 10, 5, 1))),
+      row('Sea held by that side', s('rect', { x: 1, y: 2, width: 28, height: 14, fill: sample, 'fill-opacity': 0.35, stroke: sample, 'stroke-width': 2, 'stroke-dasharray': '5 3' })),
+      row('Fleet sailed', s('g', null, mine('M2 9H22', 2.2, '2 4.5'), tip('M20 5L28 9L20 13Z'))), row('Landing', s('g', null, mine('M2 9H20', 3, '7 4'), tip('M20 4L28 9L20 14Z'))),
+      row('Landing called off', s('g', null, mine('M2 9H18', 2.2, '3 3'), line('blockbar', 'M21 3V15', 3))),
+      model.portsEarn ? row('Port blockaded', s('g', null, plate(buildingGlyph('port', 10, 5, 1)), line('bld-strike', 'M4 15L25 3', 2.4))) : null,
+      model.shipsBombard ? row('Shelled from the sea', s('g', null, mine('M2 9H14', 2.4, '1.2 4'), tip(burstPath(22, 9, 7, 3.6, 8)))) : null) : null,
+    h('div', { class: 'lg-col lg-fog', hidden: true }, h('div', { class: 'lg-h' }, 'What one side knew'), row('Out of sight', land(over('url(#lg-fog)'))),
+      row('Seen last on that turn', s('g', null, s('rect', { x: 1, y: 5, width: 20, height: 12, rx: 3, fill: sample, opacity: 0.55 }), s('rect', { x: 14, y: 1, width: 15, height: 12, rx: 3, class: 'seen-tag' }), s('text', { x: 21.5, y: 10.4, 'font-size': 10, 'text-anchor': 'middle', class: 'seen-n' }, '7'))),
+      row('Scouted', s('g', { class: 'recon-mark' }, s('path', { d: 'M15 2L22 9L15 16L8 9Z' }), s('circle', { cx: 15, cy: 9, r: 1.8 })))),
   ].filter(Boolean));
 }

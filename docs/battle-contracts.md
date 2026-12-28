@@ -601,7 +601,7 @@ events follow it. A viewer ignores types it does not know.
 
 The list links a battle to that page, and the war viewer sends `?run=` with a
 battle's id there. What the pages share is in `docs/contracts.md` 6.11. The page also reads `t` (seconds), `unit`, `speed` and
-`autoplay=1` from its address.
+`autoplay=1` from its address. With `cover=1` it shows nothing but one picture, for the list of runs.
 
 ### 9.2 The 3D viewer
 
@@ -681,7 +681,7 @@ battle's id there. What the pages share is in `docs/contracts.md` 6.11. The page
 - **Speed "Auto"** plays at normal speed where at least about half as much goes on as is usual in that battle, else at double or four times the speed.
 - **On the page**: the score with what is left of both sides and the clock of the hill, a panel for each side, names over the units, the newest news at the edge
   (at most five, the loss of a unit before small things), all news in a list (`L`), a card before the battle with both forces and one after it with
-  the losses and the best units. `P` folds the panels, `?` shows the keys.
+  the losses and the best units. `P` folds the panels, `?` opens the menu with the theme, the names over the units, the whole field and the keys.
 - Panels, names and strip are brought up to date ten times a second, the field with every picture.
 
 ### 9.3 Fog, and what the commanders said
@@ -696,7 +696,7 @@ battle's id there. What the pages share is in `docs/contracts.md` 6.11. The page
   - `wreck`: drawn, from the moment it was put out of the fight while `seen`,
     or else from the end of the first round whose `state.known` has it out. If a `lost_sight`
     follows, nobody on that side saw it out of the fight: it was never a wreck to them, but `seen` until then and `lost` after.
-- The score then says of the enemy how many are in sight and out of the fight, without a bar, and the strip has no line for it, until the battle is over
+- The score then says of the enemy how many are in sight and out of the fight, the front at the top is grey, and the strip shows only one's own strength, until the battle is over
   at the time shown.
 - Shots, shells, hits, fire and dust of a machine that is not drawn are not
   drawn either. A shell from an unseen gun shows only where it strikes.

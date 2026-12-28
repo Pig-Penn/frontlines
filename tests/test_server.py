@@ -189,6 +189,8 @@ def test_api_runs_lists_a_battle(env, monkeypatch):
     assert [(n["id"], n["name"]) for n in battle["nations"]] == [("a", "Red"), ("b", "Blue")]
     assert battle["outcome"]["winner"] == "a" and battle["outcome"]["turn"] == 2
     assert (battle["mode"], listed["sample_run"]["mode"]) == ("battle", "war")
+    arena = json.loads(get(srv, "/runs/fight/arena.json")[2])
+    assert (battle["place"], listed["sample_run"]["place"]) == (arena.get("name"), None)
     for name in ("arena.json", "parts.json", "forces.json", "rounds/round_0001.json", "rounds/round_0002.json"):
         status, headers, body = get(srv, f"/runs/fight/{name}")
         assert status == 200 and headers["Cache-Control"] == "no-store", name

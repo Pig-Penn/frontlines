@@ -2,7 +2,7 @@
 // and how the war ended. Everything is built with
 // DOM calls (never innerHTML) because names and commentary are model-written.
 
-import { h, s, clear, int, num, money, dateLabel, titleCase, plural, safeColor } from './util.js';
+import { h, s, clear, int, num, money, titleCase, plural, safeColor } from './util.js';
 import { renderDocuments } from './documents.js';
 import { describe, orderText, outcomeSentence, CATEGORY_TITLES, countByType, countShips, buildingText, techFieldName, generalColor } from './model.js';
 
@@ -54,7 +54,7 @@ function stat(label, value, cls) {
 
 const TABS = { staff: 'Staff', economy: 'Economy', research: 'Research', papers: 'Papers', costs: 'Costs' };
 
-/** What a nation panel can show under its figures in this run. Both panels show the same one. */
+/** What a nation panel can fold out under its figures in this run. Both panels show the same one. */
 function tabsOf(view) {
   const designs = Object.values((view.state && view.state.nations) || {}).some((n) => n && n.designs && Object.keys(n.designs).length);
   return Object.keys(TABS).filter((k) => ({ staff: view.hasStaff || view.hasAdvisers, economy: true, research: view.hasTech || designs, papers: !!view.workspaces, costs: true })[k]);
@@ -67,12 +67,17 @@ export function named(model, text) {
 
 const figure = (label, value, unknown) => h('div', { class: unknown ? 'unk' : null }, h('dt', null, label), h('dd', null, value));
 
-/** What a leader wrote, on paper, under what it is. */
+/** What a leader wrote, under what it is. */
 function slip(cls, from, text, none) {
-  return h('div', { class: `slip ${cls}${text ? '' : ' none'}` }, h('div', { class: 'from' }, from), h('p', null, text || none));
+  return h('div', { class: `slip ${cls}${text ? '' : ' none'}` }, from ? h('div', { class: 'from' }, from) : null, h('p', null, text || none));
 }
 
 const refused = new Set();       // nations whose refused orders are folded out; survives turn changes
+
+/** A heading that folds out what is under it. `note` says the gist while it is shut. */
+function fold(title, note, open, onclick, body, attrs = {}) {
+  return h('div', { class: `fold ${attrs.class || ''}` }, h('button', { type: 'button', 'data-tab': attrs.key, 'aria-expanded': String(!!open), onclick }, h('span', null, title), note && !open ? h('span', { class: 'note' }, note) : null), open ? h('div', { class: 'fold-body' }, body) : null);
+}
 
 /** `ctx`: {model, store, view, nid, lens, tab, onTab}. `lens` is the nation through whose eyes the map is seen, or null. */
 export function renderNationPanel(host, ctx) {
@@ -83,11 +88,12 @@ export function renderNationPanel(host, ctx) {
   const down = host.scrollTop, active = document.activeElement, focus = active && host.contains && host.contains(active) ? active.dataset.tab : null;
   clear(host);
   host.style.setProperty('--nc', safeColor(nation.color));
-  host.appendChild(h('header', null, h('span', { class: 'sw' }), h('h2', null, nation.name), h('small', { title: leaderLine(nation.leader, rec) }, leaderLine(nation.leader, rec))));
+  host.setAttribute('aria-label', nation.name);
+  host.appendChild(h('div', { class: 'np-by' }, leaderLine(nation.leader, rec)));
 
   if (rec && rec.missed_deadline) host.appendChild(h('p', { class: 'missed' }, h('b', null, 'Missed the deadline'), `: ${rec.miss_reason ? String(rec.miss_reason) : 'no reason given'}`));
   const text = rec && typeof rec.commentary === 'string' ? rec.commentary.trim() : '';
-  host.appendChild(slip('diary', 'War diary', named(model, text), view.n === 0 ? 'The armies stand ready.' : 'No entry this turn.'));
+  host.appendChild(slip('diary', '', named(model, text), view.n === 0 ? 'The armies stand ready.' : 'Nothing in its war diary this turn.'));
   if (view.messages) {          // sent to the other side this turn (fog games only)
     const m = typeof view.messages[nid] === 'string' ? view.messages[nid].trim() : '', to = model.otherNation(nid);
     if (m) host.appendChild(slip('message', `Message${to ? ' to ' + model.nationName(to) : ''}`, named(model, m)));
@@ -112,14 +118,11 @@ export function renderNationPanel(host, ctx) {
 
   const rej = (view.record.rejections || {})[nid] || [];
   if (rej.length) {
-    host.appendChild(h('details', { class: 'rejections', open: refused.has(nid), ontoggle: (e) => { if (e.target.open) refused.add(nid); else refused.delete(nid); } },
-      h('summary', null, `${plural(rej.length, 'order')} refused`),
-      h('ul', null, rej.map((r) => h('li', null, h('span', { class: 'rej-order' }, describeOrder(model, r && r.order)), h('span', { class: 'rej-why' }, (r && r.reason) ? String(r.reason) : 'no reason given'))))));
+    host.appendChild(fold(`${plural(rej.length, 'order')} refused`, null, refused.has(nid), () => { if (!refused.delete(nid)) refused.add(nid); renderNationPanel(host, ctx); },
+      h('ul', { class: 'rejections' }, rej.map((r) => h('li', null, h('span', { class: 'rej-order' }, describeOrder(model, r && r.order)), h('span', { class: 'rej-why' }, (r && r.reason) ? String(r.reason) : 'no reason given')))), { class: 'bad', key: 'refused' }));
   }
 
-  const tabs = tabsOf(view), open = tabs.includes(ctx.tab) ? ctx.tab : tabs[0];
-  host.appendChild(h('div', { class: 'tabs', role: 'group', 'aria-label': `More about ${nation.name}` },
-    tabs.map((k) => h('button', { type: 'button', 'data-tab': k, class: k === open ? 'on' : null, 'aria-pressed': String(k === open), onclick: () => ctx.onTab && ctx.onTab(k) }, TABS[k]))));
+  const tabs = tabsOf(view), open = tabs.includes(ctx.tab) ? ctx.tab : null;
   const body = h('div', { class: 'tab-body' }), hidden = (what) => body.appendChild(h('p', { class: 'none' }, `${what} not known from here.`));
   if (open === 'staff') {
     const staff = view.hasStaff && view.staff[nid], adviser = view.hasAdvisers && view.advisers[nid];
@@ -135,8 +138,9 @@ export function renderNationPanel(host, ctx) {
   } else if (open === 'papers') {
     if (!own) hidden('Its papers are'); else renderDocuments(body, ctx, rec);
     if (!body.childNodes.length) body.appendChild(h('p', { class: 'none' }, 'This nation keeps no papers.'));
-  } else body.appendChild(costsPanel(ctx, rec));
-  host.appendChild(body);
+  } else if (open) body.appendChild(costsPanel(ctx, rec));
+  const men = own && view.hasStaff && view.staff[nid], spent = rec && Number(rec.cost_usd), gist = { staff: men && men.length ? plural(men.length, 'general') : null, costs: spent > 0 ? money(spent) : null };
+  host.append(...tabs.map((k) => fold(TABS[k], gist[k], k === open, () => ctx.onTab && ctx.onTab(k === open ? null : k), body, { key: k })));
   host.scrollTop = down;
   if (focus) { const b = host.querySelector(`[data-tab="${focus}"]`); if (b && b.focus) b.focus(); }
 }
@@ -329,7 +333,7 @@ function designsPanel(model, view, nid) {
   if (!ds || typeof ds !== 'object' || Array.isArray(ds)) return null;
   const ids = Object.keys(ds).sort((a, b) => (parseInt(String(a).split('_d').pop(), 10) || 0) - (parseInt(String(b).split('_d').pop(), 10) || 0));
   if (!ids.length) return null;
-  return h('div', { class: 'designpanel' }, h('h3', null, 'Designs'),
+  return h('div', { class: 'designpanel' }, h('h3', null, 'Own designs'),
     h('ul', { class: 'design-list' }, ids.map((id) => {
       const d = ds[id] || {};
       const retired = d.retired !== null && d.retired !== undefined;
@@ -340,7 +344,7 @@ function designsPanel(model, view, nid) {
 
 function techPanel(ctx, st, lens) {
   const { model, store, view, nid } = ctx;
-  const box = h('div', { class: 'techpanel' }, h('h3', null, 'Technology'));
+  const box = h('div', { class: 'techpanel' });
   const fields = (model.catalog && model.catalog.tech && model.catalog.tech.fields) || {};
   const ids = Object.keys(fields).sort();
   if (lens) {
@@ -598,18 +602,18 @@ export function renderOutcome(host, model, outcome, { close = () => {}, again = 
   clear(host);
   if (!outcome) return;
   const { winner, type } = outcome, by = outcome.by ? model.nationName(outcome.by) : '';
-  host.style.setProperty('--nc', safeColor(winner ? model.nationColor(winner) : '#8a8a78'));
+  if (winner) host.style.setProperty('--nc', safeColor(model.nationColor(winner)));
   const headline = type === 'collapse' ? `${by} collapses` : type === 'surrender' ? `${by} surrenders` : type === 'peace' ? 'Peace is signed'
     : winner ? `${model.nationName(winner)} wins` : 'A draw';
   const strength = outcome.strength || {}, ids = model.nationIds.filter((n) => strength[n]);
   const row = (label, key, say = int) => h('tr', null, h('th', null, label), ids.map((id) => h('td', null, say(strength[id][key]))));
-  host.append(h('button', { type: 'button', class: 'x', title: 'Close', 'aria-label': 'Close', onclick: close }, '×'),
-    h('h2', null, headline), h('p', null, outcomeSentence(model, outcome).replace(/^Game over on t/, 'T')));
+  host.append(h('div', { class: `cd-head${winner ? '' : ' plain'}` }, h('h2', null, headline), h('p', null, outcomeSentence(model, outcome).replace(/^Game over on t/, 'T')),
+    h('button', { type: 'button', class: 'x', title: 'Close', 'aria-label': 'Close', onclick: close }, '×')));
   if (ids.length) {
-    host.appendChild(h('table', null, h('thead', null, h('tr', null, h('th', null, 'At the end'), ids.map((id) => h('th', { style: { '--nc': safeColor(model.nationColor(id)) } }, h('span', { class: 'sw' }), model.nationName(id))))),
-      h('tbody', null, row('Strength', 'total_strength', num), row('Units', 'units'), row('Regions', 'regions'), row('Points', 'production_points'))));
+    host.appendChild(h('div', { class: 'cd-body' }, h('table', null, h('thead', null, h('tr', null, h('th', null, 'At the end'), ids.map((id) => h('th', { style: { '--nc': safeColor(model.nationColor(id)) } }, model.nationName(id))))),
+      h('tbody', null, row('Strength', 'total_strength', num), row('Units', 'units'), row('Regions', 'regions'), row('Points', 'production_points')))));
   }
-  host.appendChild(h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn main', onclick: again }, 'Watch it again')));
+  host.appendChild(h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn main', onclick: again }, 'Watch it again'), h('a', { class: 'btn', href: '?picker=1' }, 'Another war')));
 }
 
 export { countByType };
