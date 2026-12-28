@@ -475,7 +475,7 @@ class Battle {
     this.strip.move(t, this.seen);
     ['a', 'b'].forEach((side, i) => {
       if (replay.open(this.view, side, t)) { const { count, cost } = replay.strength(side, t); this.score.side(i, `${count} of ${this.sides[i].rows.size}`, cost / this.full[side]); }
-      else { const n = this.sides[i].known || {}; this.score.side(i, `${n.seen || 0} in sight, ${n.wreck || 0} out`, null); }
+      else { const n = this.sides[i].known || {}; this.score.side(i, `${n.seen || 0} in sight, ${n.wreck || 0} knocked out`, null); }
     });
     const total = running ? `${store.latest} so far` : `${replay.rounds.length}`, auto = $('speed').value === 'auto' && this.playing ? Math.round(this.rate) : 1;
     this.score.middle(clock(t), !round ? 'waiting for round 1' : auto > 1 ? `quiet, ${auto}x speed` : `round ${round.n} of ${total}`);

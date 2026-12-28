@@ -600,7 +600,7 @@ events follow it. A viewer ignores types it does not know.
 | `/battle/index.html?run=<run_id>` | the 3D viewer, a static page |
 
 The list links a battle to that page, and the war viewer sends `?run=` with a
-battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
+battle's id there. What the pages share is in `docs/contracts.md` 6.11. The page also reads `t` (seconds), `unit`, `speed` and
 `autoplay=1` from its address.
 
 ### 9.2 The 3D viewer
@@ -675,6 +675,15 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
   `Team3D.update(pose, use, up)` shows a team anywhere between carrying its weapon (`up` 0)
   and ready to fire (1); no time is given for the change, which would be a rule of the game.
 
+- **The camera follows the action** until one takes it in hand, and again after `C`. `director.js` gives every event a worth and a place, prefers
+  what has others near it, looks 5 seconds ahead, so that a shot is seen being fired, and holds a look for a moment after it. Through
+  one side's eyes it knows only the events that side saw (9.3), and never goes to what is not drawn.
+- **Speed "Auto"** plays at normal speed where at least about half as much goes on as is usual in that battle, else at double or four times the speed.
+- **On the page**: the score with what is left of both sides and the clock of the hill, a panel for each side, names over the units, the newest news at the edge
+  (at most five, the loss of a unit before small things), all news in a list (`L`), a card before the battle with both forces and one after it with
+  the losses and the best units. `P` folds the panels, `?` shows the keys.
+- Panels, names and strip are brought up to date ten times a second, the field with every picture.
+
 ### 9.3 Fog, and what the commanders said
 
 - The page can show the field as **both** sides together (the default), or as
@@ -687,6 +696,8 @@ battle's id there. The page also reads `t` (seconds), `unit`, `speed` and
   - `wreck`: drawn, from the moment it was put out of the fight while `seen`,
     or else from the end of the first round whose `state.known` has it out. If a `lost_sight`
     follows, nobody on that side saw it out of the fight: it was never a wreck to them, but `seen` until then and `lost` after.
+- The score then says of the enemy how many are in sight and out of the fight, without a bar, and the strip has no line for it, until the battle is over
+  at the time shown.
 - Shots, shells, hits, fire and dust of a machine that is not drawn are not
   drawn either. A shell from an unseen gun shows only where it strikes.
 - Orders, plans, rejections and missed answers of the other side are hidden in a

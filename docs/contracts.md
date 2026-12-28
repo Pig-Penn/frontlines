@@ -1004,12 +1004,36 @@ Standard-library HTTP server bound to `127.0.0.1`.
 | Path | Serves |
 |---|---|
 | `/` and static paths | files from `viewer/` |
-| `/api/runs` | JSON list of `{run_id, mode, status, latest_turn, max_turns, created, nations, outcome}`, newest first; `mode` is `"war"` unless the manifest says otherwise |
+| `/api/runs` | JSON list of `{run_id, mode, status, latest_turn, max_turns, created, settings, nations, outcome}`, newest first; `mode` is `"war"` unless the manifest says otherwise; `settings` is the manifest's, `{}` without one |
 | `/runs/<run_id>/run.json`, `map.json`, `catalog.json`, `turns/turn_NNNN.json` | the run's files |
 | a battle's files, `/battle/index.html` | see `docs/battle-contracts.md` 9.1 |
 
 Paths are resolved and checked to stay inside `viewer/` and `runs/`. JSON
 responses send `Cache-Control: no-store` so a live game is always fresh.
+
+### 6.11 The pages (2026-12-27)
+
+What the pages of wars and of battles share. The sections called "Viewer" further down say what each
+phase added; where one of them names a place on the page or a wording that differs, this section holds.
+
+- **One look**: `viewer/look.css` for both, `viewer.css` and `battle/battle.css` for what only one has. What the
+  program counts stands on dark green; only what people of the game made (maps, plans, diaries, messages, papers)
+  is on paper. Yellow means "you are here" or "you chose this".
+- **The list of runs** (`runs.js`): a card for each run with its battlefield or map drawn small (read from `arena.json`
+  or `map.json` when the card comes near), who led, what kind of game it was (from `settings`), and who won. Games being
+  played come first. Filter, search, and "Hide results", which the browser remembers. The list is asked for every 5 seconds;
+  a card is made anew only if its run changed.
+- **The score** (`score.js`) at the top: both sides, the time between them, and a bar each. In a war a bar is the side's share of
+  the strength of both; through one nation's eyes the enemy's is what that nation knows of, with "about" before it.
+- **The strip** (`timeline.js`) at the bottom: the time, and in it the strength (in a war also the regions) of both sides. What has not
+  been watched yet is told without saying whom it befell: grey ticks and no lines. An enemy's strength has no line through one side's eyes
+  until the end was seen.
+- **A war's page** fills the window: map in the middle, dispatches under it, a nation on either side with its diary, message, figures, the marks of 18.11 (close to collapse, offers peace) and the tabs Staff, Economy, Research,
+  Papers and Costs (each only if the run has it; both nations show the same one). Up to 1180 px wide there is one column beside the map, up to 760 px under it.
+- **Dispatches** leave out moves, orders and production unless one asks for them: the map shows the moves. The id of a region
+  in a text a leader wrote is shown as the region's name (`named` in `panels.js`); the file keeps the id.
+- **The end** is a card with the figures of both sides, shown when one gets there and not before. The banners of 18.11 are its heading, in sentence case.
+- Keys: Space, arrows, Home, End, V (whose eyes), S (side by side), K (map key), P (panels), ? (help), Esc.
 
 ## 7. Phase 2: hidden information
 

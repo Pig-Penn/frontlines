@@ -27,10 +27,11 @@ Nothing is being built, and no branch waits to be merged. The war game is comple
 | Part | State |
 |---|---|
 | **War game** | All seven phases, geography and the navy are built (2026-12-15). Scripted, local and Claude leaders. |
-| **War viewer (2D)** | Map, truth against belief, documents, staff. |
+| **List of runs** | Cards with a drawn map, filter, search, results that can be hidden. |
+| **War viewer (2D)** | One window: map, dispatches, a panel for each nation, strength over time; truth against belief, documents, staff. |
 | **Battle engine** | Tanks, guns without a turret, fixed guns and cars; field works, planes and anti-aircraft guns; gunboats, torpedo boats and landing craft; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
 | **Scripted battle commanders** | Five, all with squads that have a measured job ([battle-commanders-plan.md](battle-commanders-plan.md)). A battle ends 90 s after the last machine that could drive is lost. |
-| **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars, field guns, crews, infantry and field works. |
+| **Battle viewer (3D)** | Everything above, with the finished look of tanks, cars, field guns, crews, infantry and field works. The camera follows the action; score, strength over time, news, a card before and after the battle. |
 | **Drawn, not in the game** | Two trucks, prime mover, utility car, two tankettes, an infantry tank, infantry gun, mortar and machine gun teams, a dive bomber, a tank hunter, a torpedo floatplane, an assault glider, a transport plane and an observation airship; of a second faction, a heavy, a medium and a light tank, a tankette, a truck, a light car, an armoured car, three half-tracks, an assault gun, a tank destroyer, a heavy truck, nine planes, a flying boat among them, and infantry and crews in a dress of their own ([battle-factions.md](battle-factions.md)). |
 | **AI battle commanders** | Local models and Claude build and order tanks, guns, cars and squads. Rifle squads go for guns, and squads use trenches and bunkers. |
 | **Claude without an API key** | `claude-code:` plays on the owner's Claude plan, in wars (with `--no-memory`) and battles. |
@@ -60,6 +61,11 @@ Nothing is being built, and no branch waits to be merged. The war game is comple
 - Infantry did not make AI commanders win more either: 27 against 37 of 96 without it. The loss is that of the smallest local model, which buys squads instead of tanks.
 - Some weak bursts pass a fixed gun's shield. Mending it would change every old battle, so it was left.
 - A medium tank between two weaker enemies can waver without firing, at some angles. Mending it would change old battles.
+
+**Viewer**, for want of something in the run files
+
+- A run has no title: the list makes one of its folder's name.
+- A war's events do not say who saw them, so through one nation's eyes the dispatches still tell the true story, but for the other's generals and adviser.
 
 **War game**
 
