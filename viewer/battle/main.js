@@ -2,9 +2,10 @@
 // the machines, the effects and what stands around them, all asked for the same moment.
 
 import * as THREE from '../vendor/three.module.min.js';
-import { h, clear, clamp, safeColor } from '../util.js';
+import { h, clear, clamp, safeColor, shortLeader } from '../util.js';
 import { Score } from '../score.js';
 import { Timeline } from '../timeline.js';
+import { Menu } from '../menu.js';
 import { BattleStore } from './data.js';
 import { Ground, clock, lastAt } from './replay.js';
 import { Director } from './director.js';
@@ -27,6 +28,8 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const POLL_MS = 2000, PAPER_MS = 100, HILL_S = 60, CLOSE = 26, CLOSE_PLANE = 48;
 const LEAST_MS = 4500, EARLY_MS = 2200, LOOK_MS = 400;      // how long the camera stays with one thing at least, how long if something far better turns up, and how often it looks
+const KEYS = [['Play or pause', 'Space'], ['2 seconds back or on', 'Left, Right'], ['A round back or on', 'Page up, Page down'], ['Let the camera follow the action', 'C'], ['Turn round', 'Drag'], ['Move over the field', 'Right drag, W A S D'], ['Closer or further off', 'Wheel'],
+  ['Select a unit', 'Click'], ['Let it go', 'Esc'], ['Follow it', 'F'], ['The whole field', 'H'], ['Through whose eyes', 'V'], ['All that has happened', 'L'], ['Hide the panels', 'P'], ['Hide the names', 'N']];
 const NARROW = '(max-width: 760px)';       // as in battle.css: a panel then covers the field
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -82,7 +85,9 @@ class Battle {
     this.effects = new Effects(this.scene, this.replay, this.ground, this.machines);
     this.effects.view = this.field.view = this.view;
     if (this.store.arena.sea) { this.fleet = new Fleet(this.scene, this.replay, this.store.arena, this.ground, this.machines); this.fleet.view = this.view; this.squadView.deck = (x, y, t) => this.fleet.deck(x, y, t); this.effects.level = this.store.arena.sea.level; }
-    this.ring = new Ribbon(49, '#e8c987', 0.95); this.line = new Ribbon(60, '#e8c987', 0.55);
+    const paint = () => { this.accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#cba6f7'; };
+    paint(); window.addEventListener('themechange', () => { paint(); this.ring.mesh.material.color.set(this.accent); });
+    this.ring = new Ribbon(49, this.accent, 0.95); this.line = new Ribbon(60, this.accent, 0.55);
     this.ring.mesh.visible = this.line.mesh.visible = false;
     this.scene.add(this.ring.mesh, this.line.mesh);
     this._paper(); this._controls(); this._panels(matchMedia(NARROW).matches);
@@ -104,11 +109,9 @@ class Battle {
   _paper() {
     const { replay, colors } = this, arena = this.store.arena;
     document.title = `${arena.name} - Frontlines battle`;
-    $('runtitle').textContent = `${arena.name}, ${this.store.runId}`;
     const visit = (id) => { this.direct(false); this.visit(id); };
     this.sides = ['a', 'b'].map((side) => new SidePanel($(`side-${side}`), replay, side, colors[side], visit, (id) => { this.hot = id; }));
-    this.score = new Score($('score'), ['a', 'b'].map((side) => ({ name: replay.sides[side].name, by: leaderText(replay.sides[side].nation.leader).replace(/^local model /, ''), color: colors[side], title: 'Show or hide its panel', onclick: () => this.togglePanel(side) })));
-    this.full = { a: replay.strength('a', 0).cost || 1, b: replay.strength('b', 0).cost || 1 };
+    this.score = new Score($('score'), ['a', 'b'].map((side) => ({ name: replay.sides[side].name, by: shortLeader(leaderText(replay.sides[side].nation.leader)), color: colors[side], title: 'Show or hide its panel', onclick: () => this.togglePanel(side) })));
     this.unitPanel = new UnitPanel($('unit'), replay, colors, {
       close: () => this.select(null), follow: () => this.toggleFollow(), jump: (t) => { this.seek(t); if (this.selected) visit(this.selected); } });
     this.feed = new Feed($('story'), $('log'), replay, colors, (n) => { this.direct(false); this.seek(watchFrom(replay, n, this.view)); if (n.unit) this.visit(n.unit); });
@@ -121,27 +124,25 @@ class Battle {
     $('b-play').onclick = blur(() => this.togglePlay());
     $('b-prev').onclick = blur(() => this.stepRound(-1));
     $('b-next').onclick = blur(() => this.stepRound(1));
-    $('b-map').onclick = blur(() => this.wholeField());
+    this.nameBox = h('input', { type: 'checkbox', checked: true, onchange: () => { this.names = this.nameBox.checked; } });
+    this.menu = new Menu($('help'), $('b-help'), { keys: KEYS, extra: [h('button', { type: 'button', class: 'btn', onclick: () => { this.menu.toggle(false); this.wholeField(); } }, 'The whole field'), h('label', { class: 'chk' }, this.nameBox, 'Names of units and places')] });
+    this.menu.where.textContent = `${this.store.arena.name}, saved as ${this.store.runId}`;
     $('b-direct').onclick = blur(() => this.direct(!this.directing));
     $('b-log').onclick = blur(() => this.toggleLog());
-    $('b-help').onclick = blur(() => this.toggleHelp()); $('b-help-x').onclick = () => this.toggleHelp();
     $('speed').onchange = (e) => e.target.blur();
-    const names = { both: 'Both sides', a: this.replay.sides.a.name, b: this.replay.sides.b.name }, words = { both: 'Both sides together', a: `As ${names.a} knows it`, b: `As ${names.b} knows it` };
-    this.radios = ['both', 'a', 'b'].map((v) => h('input', { type: 'radio', name: 'view', value: v, checked: v === this.view, onchange: (e) => { if (e.target.checked) this.setView(v); } }));
-    clear($('views')).append(...['both', 'a', 'b'].map((v, i) => h('label', { title: `${words[v]} (V)`, style: v === 'both' ? {} : { '--nc': this.colors[v] } }, this.radios[i], h('span', null, v === 'both' ? null : h('i', { class: 'sw' }), v === 'both' ? names[v] : `${names[v]}’s eyes`))));
-    $('names').onchange = blur((e) => { this.names = e.target.checked; });
+    $('views').append(...[['both', 'Both sides'], ['a', `${this.replay.sides.a.name}’s eyes`], ['b', `${this.replay.sides.b.name}’s eyes`]].map(([v, label]) => h('option', { value: v }, label)));
+    $('views').value = this.view; $('views').onchange = blur((e) => this.setView(e.target.value));
     $('slider').addEventListener('input', (e) => this.seek(Number(e.target.value)));
     this.camera.onLetGo = () => this.paperNow();
     this.camera.onHand = () => this.direct(false);
     this.camera.onClick = (e) => { const id = this._pick(e); if (id && !this.replay.units.has(id)) { this.direct(false); this.visit(id); } else this.select(id); };       // a click on a man follows his squad
     window.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || (e.target && /^(SELECT|TEXTAREA)$/.test(e.target.tagName))) return;
-      if (e.target && e.target.type === 'radio' && /^Arrow/.test(e.key)) return;          // the view's own keys
       const act = { ' ': () => this.togglePlay(), ArrowLeft: () => this.seek(this.t - 2), ArrowRight: () => this.seek(this.t + 2),
         PageUp: () => this.stepRound(-1), PageDown: () => this.stepRound(1), Home: () => this.seek(0), End: () => this.seek(this.replay.end),
-        f: () => this.toggleFollow(), h: () => this.wholeField(), c: () => this.direct(!this.directing), l: () => this.toggleLog(), p: () => this.togglePanels(), '?': () => this.toggleHelp(),
-        Escape: () => { if (!$('help').hidden) this.toggleHelp(); else if (!$('log').hidden) this.toggleLog(); else if (!$('intro').hidden) this._begin(); else this.select(null); },
-        n: () => { this.names = !this.names; $('names').checked = this.names; },
+        f: () => this.toggleFollow(), h: () => this.wholeField(), c: () => this.direct(!this.directing), l: () => this.toggleLog(), p: () => this.togglePanels(), '?': () => this.menu.toggle(),
+        Escape: () => { if (this.menu.open) this.menu.toggle(false); else if (!$('log').hidden) this.toggleLog(); else if (!$('intro').hidden) this._begin(); else this.select(null); },
+        n: () => { this.names = !this.names; this.nameBox.checked = this.names; },
         v: () => this.setView({ both: 'a', a: 'b', b: 'both' }[this.view]) }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
       if (!act) return;
       e.preventDefault(); act();
@@ -169,7 +170,6 @@ class Battle {
   togglePanel(side) { const open = this.shut[side], other = matchMedia(NARROW).matches && open ? true : this.shut[side === 'a' ? 'b' : 'a']; if (other && matchMedia(NARROW).matches) this.select(null); side === 'a' ? this._panels(!open, other) : this._panels(other, !open); }
   togglePanels() { if (matchMedia(NARROW).matches) { this.togglePanel('a'); return; } this._panels(!(this.shut.a && this.shut.b)); }
   toggleLog() { $('log').hidden = !$('log').hidden; $('b-log').setAttribute('aria-pressed', String(!$('log').hidden)); this.paperNow(); }
-  toggleHelp() { $('help').hidden = !$('help').hidden; }
 
   /** Before the first shot: who meets whom. Whatever is done next takes it away. */
   intro() {
@@ -242,7 +242,7 @@ class Battle {
     this.view = this.effects.view = view;
     if (this.fleet) this.fleet.view = view;
     this.field.setView(view, this.replay);
-    for (const r of this.radios) r.checked = r.value === view;
+    $('views').value = view;
     if (this.selected && !this.knows(this.selected)) this.select(null);
     this.director.setView(view); this.shot = null;
     if (!$('intro').hidden) this.intro();
@@ -345,8 +345,8 @@ class Battle {
       if (out) times.add(out.since);
       if (one && u.side !== view) {       // an enemy is out when it is known to be, which may be after it was
         const k = replay.sight(view, u.id, Infinity);
-        if (k.state === 'wreck') ticks.push({ t: k.since, color: colors[u.side] });
-      } else if (out) ticks.push({ t: out.since, color: colors[u.side] });
+        if (k.state === 'wreck') ticks.push({ t: k.since, upper: u.side === 'b' });
+      } else if (out) ticks.push({ t: out.since, upper: u.side === 'b' });
     }
     const steps = [...times].sort((p, q) => p - q), hill = replay.hill;
     this.lines = ['a', 'b'].filter((side) => replay.open(view, side, this.seen)).map((side) => {
@@ -457,7 +457,7 @@ class Battle {
     const dx = goal[0] - pos[0], dy = goal[1] - pos[1], far = Math.hypot(dx, dy);
     if (far < r + 6) return;
     line.mesh.visible = true;
-    line.mesh.material.color.set(order.action === 'attack' || order.action === 'strike' ? '#e0563f' : '#e8c987');
+    line.mesh.material.color.set(order.action === 'attack' || order.action === 'strike' ? '#ff6b52' : this.accent);
     const from = r / far, to = 1 - (order.target ? 6 : 1) / far;
     line.lay((i) => { const k = from + (to - from) * i / 59; return over(pos[0] + dx * k, pos[1] + dy * k); }, wide * 0.6);
   }
@@ -474,8 +474,8 @@ class Battle {
     if (known === 1 && replay.over(this.seen)) this._strip();       // the end: the other side's strength is no secret any more
     this.strip.move(t, this.seen);
     ['a', 'b'].forEach((side, i) => {
-      if (replay.open(this.view, side, t)) { const { count, cost } = replay.strength(side, t); this.score.side(i, `${count} of ${this.sides[i].rows.size}`, cost / this.full[side]); }
-      else { const n = this.sides[i].known || {}; this.score.side(i, `${n.seen || 0} in sight, ${n.wreck || 0} knocked out`, null); }
+      if (replay.open(this.view, side, t)) { const { count, cost } = replay.strength(side, t); this.score.side(i, String(cost), `points left, ${count} of ${this.sides[i].rows.size} units`, cost); }
+      else { const n = this.sides[i].known || {}; this.score.side(i, '', `${n.seen || 0} in sight, ${n.wreck || 0} knocked out`, null); }
     });
     const total = running ? `${store.latest} so far` : `${replay.rounds.length}`, auto = $('speed').value === 'auto' && this.playing ? Math.round(this.rate) : 1;
     this.score.middle(clock(t), !round ? 'waiting for round 1' : auto > 1 ? `quiet, ${auto}x speed` : `round ${round.n} of ${total}`);
@@ -513,6 +513,33 @@ class Battle {
 
 // ---------------------------------------------------------------------------------------
 
+/**
+ * One picture for the list of runs (../covers.js): one of the first machines to fire, as it fires or just after. Nothing of how it
+ * ends. Which machine, from where and when goes by the name of the run, so that the list is not the same picture many times over.
+ */
+async function cover(battle) {
+  const { store, replay, camera, renderer } = battle, shots = [], few = Math.min(4, replay.units.size), chance = [...store.runId].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const gather = (among) => { for (const e of replay.events) if (e.type === 'shot' && Array.isArray(e.vel) && among.has(e.unit) && shots.length < few && !shots.some((o) => o.unit === e.unit)) shots.push(e); };
+  store.onRound = () => { gather(replay.units); if (shots.length >= few || (shots.length && replay.rounds.length >= 4)) throw new Error('enough'); };          // the rounds after that are not needed
+  await store.loadRounds().catch((e) => { if (!shots.length) throw e; });
+  if (!shots.length) gather(replay.squads);
+  const views = [[0.75, 16, 0.15], [2.5, 19, 0.2], [-0.6, 24, 0.22], [-2.35, 17, 0.17], [1.5, 21, 0.12], [-1.4, 28, 0.26]], fixed = [...(store.arena.trees || []), ...(store.arena.houses || []).map((o) => [o.x, o.y])], after = [0.05, 0.6, 1.6][chance % 3];
+  let best = null;
+  for (let i = 0; i < Math.max(1, shots.length) * views.length && !(best && best.free); i++) {
+    const shot = shots.length ? shots[(chance + i) % shots.length] : null, [turn, distance, pitch] = views[((chance >>> 3) + i) % views.length];
+    const id = shot ? shot.unit : replay.units.keys().next().value, later = shot ? shot.t + after : 0, t = replay.condition(id, later).status === 'fighting' ? later : shot ? shot.t + 0.05 : 0, { pos: [x, y] } = replay.pose(id, t), yaw = (shot ? Math.atan2(shot.vel[1], shot.vel[0]) : 0) + turn;
+    const others = [...replay.units.keys()].filter((k) => k !== id).map((k) => replay.pose(k, t).pos);
+    const free = ![...fixed, ...others].some(([p, q]) => { const along = clamp((p - x) * Math.cos(yaw) + (q - y) * Math.sin(yaw), 0, distance + 4); return Math.hypot(p - x - along * Math.cos(yaw), q - y - along * Math.sin(yaw)) < 6; });
+    if (free || !best) best = { free, t, x, y, distance, yaw, pitch };
+  }
+  battle.t = best.t;
+  camera.go(best.x, best.y, best.distance); camera.wantYaw = best.yaw; camera.wantPitch = best.pitch; camera.settle();
+  renderer.setPixelRatio(1); battle._resize();
+  battle._sync(); battle.draw(0); battle.draw(0.016);
+  const blob = await new Promise((done) => renderer.domElement.toBlob(done, 'image/jpeg', 0.84));
+  window.parent.postMessage({ cover: store.runId, blob }, location.origin);
+}
+
 async function main() {
   const runId = params.get('run');
   if (!runId) { location.replace('../index.html?picker=1'); return; }
@@ -526,12 +553,14 @@ async function main() {
   const battle = new Battle(store);
   window.battle = battle;                // handy for poking at from the console
   try {
+    document.body.classList.toggle('cover', params.get('cover') === '1');
     battle.start();
   } catch (e) {
     showError(`The 3D picture could not start: ${e.message}`);
     console.error(e);
     return;
   }
+  if (params.get('cover') === '1') { battle.renderer.setAnimationLoop(null); await cover(battle).catch((e) => { window.parent.postMessage({ cover: runId, blob: null }, location.origin); console.warn(e); }); return; }
   if (params.has('speed') && [...$('speed').options].some((o) => o.value === params.get('speed'))) $('speed').value = params.get('speed');
   battle.wholeField(); battle.camera.settle();
   const live = store.running, wanted = params.has('t') ? Number(params.get('t')) || 0 : null, unit = params.get('unit');

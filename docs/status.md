@@ -26,7 +26,8 @@ Nothing is being built, and no branch waits to be merged. The war game is comple
 | Part | State |
 |---|---|
 | **War game** | All seven phases, geography and the navy are built (2026-12-15). Scripted, local and Claude leaders. |
-| **List of runs** | Cards with a drawn map, filter, search, results that can be hidden. |
+| **Start page** | The newest run over the whole width, a card with a real picture for each battle and the map for each war, filter, search, results that can be hidden. |
+| **Themes** | Catppuccin; One Dark, Nord and Kanagawa in the menu behind the three dots. |
 | **War viewer (2D)** | One window: map, dispatches, a panel for each nation, strength over time; truth against belief, documents, staff. |
 | **Battle engine** | Tanks, guns without a turret, fixed guns and cars; field works, planes and anti-aircraft guns; gunboats, torpedo boats and landing craft; rifle, rocket and AT rifle squads (tests: rifles and AT rifles passed; rockets met one of two conditions, accepted by the owner). |
 | **Scripted battle commanders** | Five, all with squads that have a measured job ([battle-commanders-plan.md](battle-commanders-plan.md)). A battle ends 90 s after the last machine that could drive is lost. |

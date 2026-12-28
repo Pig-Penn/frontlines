@@ -4,96 +4,63 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Frontlines</title>
+<link rel="stylesheet" href="themes.css">
 <link rel="stylesheet" href="look.css">
 <link rel="stylesheet" href="viewer.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%232b3025'/%3E%3Cpath d='M4 22L12 8l6 10 4-6 6 10z' fill='%23f4c542'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M0 0H18L13 32H0Z' fill='%23b5483a'/%3E%3Cpath d='M18 0H32V32H13Z' fill='%233a6ea5'/%3E%3Cpath d='M18 0L13 32' stroke='%23fff' stroke-width='4'/%3E%3C/svg%3E">
+<script>try { document.documentElement.dataset.theme = localStorage.getItem('frontlines.theme') || ''; } catch (e) { /* the first theme */ }</script>
 </head>
 <body>
-<header id="masthead">
-  <div class="mh-left"><a class="brand" href="?picker=1" title="All runs">Frontlines</a><div class="runtitle" id="runtitle"></div></div>
+<header id="masthead" hidden>
+  <a class="icon" href="?picker=1" title="All battles and wars" aria-label="All battles and wars"><svg viewBox="0 0 20 20" width="20" height="20"><path d="M12 4L6 10L12 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
   <div class="score" id="score"></div>
-  <div class="chips"><span id="chips"></span><a class="btn" id="b-runs" href="?picker=1" hidden>All runs</a><button type="button" class="btn" id="b-help" title="Keys and mouse (?)" aria-label="Keys and mouse" hidden>?</button></div>
+  <div class="chips"><span id="chips"></span><button type="button" class="icon" id="b-help" title="Theme and keys (?)" aria-label="Theme and keys"><svg viewBox="0 0 20 20" width="22" height="22"><path d="M2.2 10A1.8 1.8 0 1 1 5.8 10A1.8 1.8 0 1 1 2.2 10ZM8.2 10A1.8 1.8 0 1 1 11.8 10A1.8 1.8 0 1 1 8.2 10ZM14.2 10A1.8 1.8 0 1 1 17.8 10A1.8 1.8 0 1 1 14.2 10Z" fill="currentColor"/></svg></button></div>
 </header>
 <div id="notice" class="notice" hidden></div>
 <div id="error" class="error" hidden></div>
 
-<section id="picker" hidden>
-</section>
+<div id="picker" hidden></div>
 
 <main id="game" data-show="log" hidden>
-  <div id="viewbar">
-    <span class="seg" role="group" aria-label="Whose map" id="viewseg"></span>
-    <button type="button" class="btn" id="v-side" aria-pressed="false" title="What happened next to what one nation knows (S)">Side by side<kbd>S</kbd></button>
-    <button type="button" class="btn" id="b-key" aria-pressed="false" title="What the signs on the map mean (K)">Map key<kbd>K</kbd></button>
-  </div>
-
   <div class="maps" id="maps">
     <div class="mapframe" id="mapframe">
-      <div class="zoom" aria-label="Map zoom">
-        <button type="button" id="zin" title="Closer (wheel)" aria-label="Closer">+</button>
-        <button type="button" id="zout" title="Further off (wheel)" aria-label="Further off">&minus;</button>
-        <button type="button" id="zreset" title="The whole map (double-click)" aria-label="The whole map"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
-      </div>
       <aside id="dossier" class="dossier" hidden></aside>
     </div>
+  </div>
+  <div class="zoom" id="zoom" role="group" aria-label="Map">
+    <button type="button" class="icon" id="zin" title="Closer (wheel)" aria-label="Closer"><svg viewBox="0 0 20 20" width="18" height="18"><path d="M10 3V17M3 10H17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+    <button type="button" class="icon" id="zout" title="Further off (wheel)" aria-label="Further off"><svg viewBox="0 0 20 20" width="18" height="18"><path d="M3 10H17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+    <button type="button" class="icon" id="zreset" title="The whole map (double-click)" aria-label="The whole map"><svg viewBox="0 0 20 20" width="18" height="18"><path d="M3 7V3H7M13 3H17V7M17 13V17H13M7 17H3V13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg></button>
+    <button type="button" class="icon" id="b-key" aria-pressed="false" title="What the signs on the map mean (K)" aria-label="What the signs on the map mean"><svg viewBox="0 0 20 20" width="18" height="18"><path d="M3 4H6V7H3ZM3 13H6V16H3ZM10 5.5H17M10 14.5H17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
   </div>
   <section id="legend-box" hidden aria-label="Map key"><button type="button" class="x" id="b-key-x" title="Close" aria-label="Close">&times;</button><div id="legend" class="legend"></div></section>
 
   <div id="side-tabs" class="seg" role="group" aria-label="What to show beside the map"></div>
   <aside id="np-0" class="sheet nation-panel"></aside>
   <aside id="np-1" class="sheet nation-panel"></aside>
-  <section id="log-card" class="sheet" aria-label="Dispatches">
-    <header><h2 id="log-title">Dispatches</h2><span class="vb-note" id="vb-note"></span><label class="chk"><input type="checkbox" id="log-all"> Moves, orders and production too</label></header>
+  <section id="log-card" class="sheet" aria-label="What happened">
+    <header><h2 id="log-title">What happened</h2><span class="vb-note" id="vb-note"></span><label class="chk"><input type="checkbox" id="log-all"> Moves and production too</label></header>
     <ol id="log" class="log"></ol>
   </section>
 
   <section id="outcome" class="card" hidden aria-label="How the war ended"></section>
-  <section id="help" class="help" hidden aria-label="Keys and mouse">
-    <header><h2>Keys and mouse</h2><button type="button" class="x" id="b-help-x" title="Close" aria-label="Close">&times;</button></header>
-    <dl>
-      <dt>Space</dt><dd>play or pause</dd>
-      <dt>Left, right</dt><dd>a turn back or on</dd>
-      <dt>Home, End</dt><dd>the first or the last turn</dd>
-      <dt>Drag, wheel</dt><dd>move the map, closer or further off</dd>
-      <dt>Double-click</dt><dd>the whole map again</dd>
-      <dt>Click a region</dt><dd>keep its details open; Esc closes them</dd>
-      <dt>Click a battle</dt><dd>read how it went</dd>
-      <dt>V</dt><dd>see it as it was, or as one nation knew it</dd>
-      <dt>S</dt><dd>both of these side by side</dd>
-      <dt>K</dt><dd>what the signs on the map mean</dd>
-      <dt>P</dt><dd>hide or show the panels of both nations</dd>
-    </dl>
-  </section>
 </main>
 
 <footer id="controls" hidden>
   <div class="tl-row">
-    <button type="button" id="b-first" title="First turn (Home)" aria-label="First turn">
-      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M3 2v12M14 2L6 8l8 6z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>
-    <button type="button" id="b-prev" title="Back a turn (Left)" aria-label="Back a turn">
-      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12 2L4 8l8 6z" fill="currentColor"/></svg></button>
-    <button type="button" id="b-play" class="play" title="Play or pause (Space)" aria-label="Play">
-      <svg class="i-play" viewBox="0 0 16 16" width="18" height="18"><path d="M4 2l10 6-10 6z" fill="currentColor"/></svg>
-      <svg class="i-pause" viewBox="0 0 16 16" width="18" height="18"><path d="M3 2h4v12H3zM9 2h4v12H9z" fill="currentColor"/></svg></button>
-    <button type="button" id="b-next" title="On a turn (Right)" aria-label="On a turn">
-      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M4 2l8 6-8 6z" fill="currentColor"/></svg></button>
-    <button type="button" id="b-last" title="Latest turn (End)" aria-label="Latest turn">
-      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M13 2v12M2 2l8 6-8 6z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>
+    <button type="button" id="b-prev" class="icon" title="Back a turn (Left)" aria-label="Back a turn"><svg viewBox="0 0 20 20" width="20" height="20"><path d="M15 4L7 10L15 16ZM4 4H5.8V16H4Z" fill="currentColor"/></svg></button>
+    <button type="button" id="b-play" class="icon play" title="Play or pause (Space)" aria-label="Play">
+      <svg class="i-play" viewBox="0 0 20 20" width="22" height="22"><path d="M5 3L17 10L5 17Z" fill="currentColor"/></svg>
+      <svg class="i-pause" viewBox="0 0 20 20" width="22" height="22"><path d="M4 3H8V17H4ZM12 3H16V17H12Z" fill="currentColor"/></svg></button>
+    <button type="button" id="b-next" class="icon" title="On a turn (Right)" aria-label="On a turn"><svg viewBox="0 0 20 20" width="20" height="20"><path d="M5 4L13 10L5 16ZM14.2 4H16V16H14.2Z" fill="currentColor"/></svg></button>
     <div class="track" id="track"><input type="range" id="slider" min="0" max="0" value="0" step="1" aria-label="Turn"></div>
-    <span class="seg" role="group" aria-label="What the strip shows">
-      <button type="button" id="m-strength" class="on" title="The strip shows how strong both armies were">Strength</button>
-      <button type="button" id="m-regions" title="The strip shows how many regions both held">Regions</button>
-    </span>
-    <label class="speed"><span>Speed</span>
-      <select id="speed">
-        <option value="0.5">0.5x</option>
-        <option value="1" selected>1x</option>
-        <option value="2">2x</option>
-        <option value="4">4x</option>
-      </select>
-    </label>
+    <label><span class="away">Speed</span><select id="speed"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option></select></label>
+    <label><span class="away">What the strip shows</span><select id="metric" title="What the strip shows"><option value="strength">Strength</option><option value="regions">Regions</option></select></label>
+    <button type="button" id="v-side" class="btn" aria-pressed="false" title="What happened next to what one nation knew (S)">Two maps</button>
+    <label class="push"><span class="away">Whose map</span><select id="viewseg" title="Whose map (V)"></select></label>
   </div>
 </footer>
+<section id="help" class="help" hidden aria-label="Theme and keys"></section>
 <script type="module" src="viewer.js"></script>
 </body>
 </html>

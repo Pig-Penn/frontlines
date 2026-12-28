@@ -10,7 +10,7 @@ import { page } from './viewer_dom.mjs';
 const [viewer, run] = process.argv.slice(2), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const document = page(), $ = (id) => document.getElementById(id);
 Object.assign(globalThis, {
-  window: { addEventListener() {} }, location: { search: '?run=war', pathname: '/', hash: '' }, history: { replaceState() {} },
+  window: { addEventListener() {}, dispatchEvent() {} }, location: { search: '?run=war', pathname: '/', hash: '' }, history: { replaceState() {} },
   requestAnimationFrame: (fn) => setTimeout(fn, 1), SVGElement: class {},
   fetch: async (url) => {
     const body = url === '/api/runs' ? [{ run_id: 'war', mode: 'war' }] : JSON.parse(readFileSync(join(run, url.replace('/runs/war/', '')), 'utf8'));
@@ -40,15 +40,23 @@ game.chooseView('valmark'); assert.deepEqual(says(), ['valmark']);
 game.toggleSide(); assert.deepEqual(says(), ['ardenia', 'valmark'], 'side by side with the truth');
 game.chooseView('truth'); assert.deepEqual(says(), ['ardenia', 'valmark']);
 
-// Through one side's eyes the enemy's strength is what that side knows of it, and the strip has no line for it.
-const lines = () => $('track').querySelectorAll('.tl-line').length, strengths = () => $('score').querySelectorAll('.sc-num').map((e) => e.textContent);
-await sleep(20); assert.equal(lines(), 2); assert.ok(strengths().every((x) => /^strength \d/.test(x)), strengths().join());
+// Through one side's eyes the enemy's strength is what that side knows of it: the strip has no share for it, and the front at the top says nothing.
+const areas = () => $('track').querySelectorAll('.tl-area').length, dark = () => $('score').querySelector('.sc-front').classList.contains('unknown'), strengths = () => $('score').querySelectorAll('.sc-num').map((e) => e.textContent);
+await sleep(20); assert.equal(areas(), 2); assert.ok(strengths().every((x) => /^[1-9]\d*$/.test(x)) && !dark(), strengths().join());
 game.chooseView('ardenia'); await sleep(20);
-assert.equal(lines(), 1); assert.match(strengths()[0], /^strength \d/); assert.match(strengths()[1], /^about 0,/);
+assert.equal(areas(), 1); assert.match(strengths()[0], /^[1-9]/); assert.equal(strengths()[1], 'about 0'); assert.ok(dark());
 // What is ahead stays untold: a turn one has not been to is only a number, and the end is told at the end.
 assert.deepEqual(game.stripText(5), ['Turn 5']); assert.ok(game.stripText(2).length > 2);
 assert.ok(!$('chips').textContent.includes('won') && !$('outcome').textContent);
 game.chooseView('truth');
+
+// What a panel folds out opens in both, one thing at a time, and shuts again.
+const folded = () => ['np-0', 'np-1'].map((id) => $(id).querySelectorAll('.fold-body').length), press = (key) => $('np-0').querySelector(`[data-tab="${key}"]`).click();
+assert.deepEqual(folded(), [0, 0]); press('economy'); assert.deepEqual(folded(), [1, 1]); press('costs'); assert.deepEqual(folded(), [1, 1]); press('costs'); assert.deepEqual(folded(), [0, 0]);
+// The menu: shut at first, with the themes and where the run is saved; the choice holds for the whole page.
+assert.ok($('help').hidden && $('help').textContent.includes('saved as war')); $('b-help').click(); assert.ok(!$('help').hidden);
+const themes = $('help').querySelectorAll('.theme'); assert.deepEqual(themes.map((b) => b.textContent), ['Catppuccin', 'One Dark', 'Nord', 'Kanagawa']);
+themes[2].click(); assert.equal(document.documentElement.dataset.theme, 'nord'); assert.deepEqual(themes.map((b) => b.getAttribute('aria-pressed')), ['false', 'false', 'true', 'false']);
 
 // Pause and play again before the next turn: one playback goes on, and every turn is shown to its end.
 await game.goto(0);

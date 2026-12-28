@@ -23,7 +23,13 @@ export class Feed {
   }
 
   _line(n) {
-    return h('li', { class: n.minor ? 'minor' : null }, h('button', { type: 'button', style: { '--nc': n.side ? this.colors[n.side] : '#9a9983' }, title: 'Watch this', onclick: () => this.watch(n) }, h('time', null, clock(n.t)), n.text));
+    return h('li', { class: n.minor ? 'minor' : null }, h('button', { type: 'button', title: 'Watch this', onclick: () => this.watch(n) }, h('time', null, clock(n.t)), this._told(n.text)));
+  }
+
+  /** The words, with every unit and side in its colour. */
+  _told(text) {
+    const { sides } = this.replay, side = (word) => ['a', 'b'].find((k) => word === sides[k].name) || (/^[ab]\d+$/.test(word) && this.replay.who(word) ? word[0] : null);
+    return text.split(/(\s+|[,.:;()]+)/).map((word) => { const k = side(word); return k ? h('span', { class: 'who', style: { '--nc': this.colors[k] } }, word) : word; });
   }
 
   update(t, view) {

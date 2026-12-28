@@ -2,7 +2,7 @@
 // selected machine cut open, and what has happened so far. Text from commanders
 // goes in through text nodes only.
 
-import { h, s, clear, num, plural, titleCase } from '../util.js';
+import { h, s, clear, num, plural, shortLeader, titleCase } from '../util.js';
 import { tipFor } from '../tip.js';
 import { kindOf, sign, squadKind } from './icons.js';
 import { AFT, CREW, HEAVY, clock, lastAt } from './replay.js';
@@ -226,9 +226,8 @@ export class SidePanel {
     Object.assign(this, { root, replay, side: replay.sides[side], pick, key: '' });
     root.style.setProperty('--nc', color);
     this.count = h('span', { class: 'sd-count' });
-    this.label = h('div', { class: 'from' });
     this.plan = h('p', { class: 'sd-plan' });
-    this.slip = h('div', { class: 'slip' }, this.label, this.plan);
+    this.slip = h('div', { class: 'slip' }, this.plan);
     this.missed = h('p', { class: 'sd-missed' });
     this.refused = h('details', { class: 'sd-refused' }, h('summary'), h('div'));
     this.build = h('details', { class: 'sd-build' }, h('summary', null, 'How the force was built'), buildNotes(this.side));
@@ -249,14 +248,15 @@ export class SidePanel {
       }
       if (u.company) this.companies.get(u.company).ids.push(id);
       const name = h('span', { class: 'su-name' }), state = h('span', { class: 'su-state' }), order = h('span', { class: 'su-order' }), up = u.squad ? h('i', { class: 'su-up' }) : null;
-      const row = h('button', { type: 'button', class: 'su', 'aria-label': id, onclick: () => pick(id), onpointerenter: () => point(id), onpointerleave: () => point(null) }, h('span', { class: 'su-sign' }, sign(kindOf(u)), up), h('b', null, id), name, state, order), item = h('li', null, row);
+      const row = h('button', { type: 'button', class: 'su', 'aria-label': id, onclick: () => pick(id), onpointerenter: () => point(id), onpointerleave: () => point(null) }, h('span', { class: 'su-sign' }, sign(kindOf(u), 28), up), name, h('b', null, id), state, order), item = h('li', null, row);
       tipFor(row, () => [`${id} ${name.textContent}`, state.textContent, order.textContent]);
       this.rows.set(id, { row, item, name, state, order, up, design: u.designName, squad: !!u.squad, plane: !!u.plane, hull: sortOf(u) });
       this.list.appendChild(item);
     }
     this.toggle = h('button', { type: 'button', class: 'plain sd-toggle', onclick: () => this.setCompact(!this.compact) });
-    clear(root).append(h('header', null, h('span', { class: 'sw' }), h('h2', null, this.side.name), h('small', { title: leaderText(leader) }, leaderText(leader).replace(/^local model /, '')), this.toggle),
-      this.slip, this.missed, this.refused, this.build, this.count, this.list);
+    clear(root).append(h('header', null, h('small', { title: leaderText(leader) }, shortLeader(leaderText(leader))), this.toggle),
+      this.slip, this.missed, this.refused, this.count, this.list, this.build);
+    root.setAttribute('aria-label', this.side.name);
     this.setCompact(ids.length > MANY);
   }
 
@@ -287,15 +287,15 @@ export class SidePanel {
     if (key === this.key) return;
     this.key = key;
     if (!open) {
-      this.label.textContent = ''; this.label.hidden = true;
       this.plan.textContent = 'Its plans, orders and refusals stay hidden until the battle is over.';
       this.slip.classList.add('none');
       this.missed.hidden = this.refused.hidden = true;
       return;
     }
-    this.label.hidden = false; this.slip.classList.remove('none');
+    this.slip.classList.remove('none');
     const model = given.model && typeof given.model === 'object' ? given.model : null, missed = model && model.missed, plan = typeof given.plan === 'string' ? given.plan : '';
-    this.label.textContent = round ? `Plan for round ${round.n}` : 'Plan at the build';
+    this.slip.title = round ? `Plan for round ${round.n}` : 'Plan at the build';
+    this.slip.classList.toggle('none', !plan && !(side.plan && !round));
     this.plan.textContent = plan ? `“${plan}”` : round ? (missed ? 'No plan this round.' : 'No plan given.') : side.plan ? `“${side.plan}”` : 'No plan given.';
     this.missed.hidden = !missed;
     this.missed.textContent = missed ? `No answer this round (${String(missed).slice(0, 400)}); the old ${side.tasks.length ? 'tasks' : 'orders'} stand.` : '';
@@ -308,8 +308,8 @@ export class SidePanel {
 
   /** A side as its commander sees it: all its machines, orders and damage. */
   _open(t, selected) {
-    const { replay, side } = this, { count, cost } = replay.strength(side.id, t);
-    put(this.count, `${count} of ${this.rows.size} fighting, worth ${cost} points`);
+    const { replay } = this;
+    this.count.hidden = true;           // the score says it
     for (const [id, { row, item, name, state, order, up, design, squad, plane }] of this.rows) {
       if (plane) { this._plane(id, t, selected, { row, item, name, state, order, design }); continue; }
       if (squad) { this._squad(id, t, selected, { row, item, name, state, order, up, design }); continue; }
@@ -329,7 +329,7 @@ export class SidePanel {
     const word = c.status !== 'fighting' ? 'Gave up' : c.pinned ? 'Pinned' : m.hurt || m.down ? 'Hurt' : 'Ready';
     item.hidden = false; put(name, design);
     const rockets = replay.rocketsLeft(id, t);
-    put(state, `${word === 'Pinned' ? 'Pinned, ' : ''}${m.up} of ${m.n} up${rockets === null ? '' : `, ${plural(rockets, 'rocket')}`}`);
+    put(state, `${word === 'Pinned' ? 'Pinned, ' : ''}${rockets === null ? `${m.up} of ${m.n} up` : `${m.up}/${m.n} up, ${plural(rockets, 'rocket')}`}`);
     state.dataset.is = row.dataset.is = word;
     if (up) { const share = `${m.n ? Math.round(m.up / m.n * 100) : 0}%`; if (up.style.width !== share) up.style.width = share; }
     put(order, c.status === 'fighting' ? orderText(last && last.order, replay.places, replay.falling(id, t)) : `gave up at ${clock(c.since)}`);
@@ -364,7 +364,7 @@ export class SidePanel {
       row.classList.toggle('out', sight === 'wreck');
       row.classList.toggle('on', id === selected);
     }
-    this.known = n;
+    this.known = n; this.count.hidden = false;
     put(this.count, `${n.seen} in sight, ${n.lost} out of sight, ${n.wreck} knocked out, ${n.unknown} not seen yet`);
   }
 }
@@ -443,7 +443,7 @@ export class UnitPanel {
       const rest = states.map((_, i) => i).filter((i) => !paired.has(i));
       if (rest.length) lists.push(h('h3', null, lists.length ? 'Others' : 'Men'), h('ul', null, rest.map(man)));
       root.append(...[
-        h('header', null, h('span', { class: 'sw' }), h('h2', null, q.id, ' ', h('span', null, q.name)),
+        h('header', null, h('h2', null, q.id, ' ', h('span', null, q.name)),
           h('button', { type: 'button', class: 'x', title: 'Close (Esc)', 'aria-label': 'Close', onclick: act.close }, '×')),
         h('p', { class: 'u-status', 'data-is': c.status !== 'fighting' || c.pinned ? 'out' : 'in' }, word),
         h('p', { class: 'u-line' }, h('b', null, 'Order '), c.status === 'fighting' ? orderText(order && order.order, replay.places, fall) : 'none, it has given up'),
@@ -476,7 +476,7 @@ export class UnitPanel {
       const chip = (name, state) => h('li', { class: `pt ${state}` }, h('i'), partName(name), h('span', null, { ok: '', damaged: 'damaged', out: 'lost' }[state] ?? String(state)));
       const from = [...new Set(u.hits.slice(0, hits).map((e) => replay.shooter(view, e) || 'an unseen gun'))];
       root.append(...[
-        h('header', null, h('span', { class: 'sw' }), h('h2', null, u.id, ' ', h('span', null, u.designName)),
+        h('header', null, h('h2', null, u.id, ' ', h('span', null, u.designName)),
           h('button', { type: 'button', class: 'x', title: 'Close (Esc)', 'aria-label': 'Close', onclick: act.close }, '×')),
         h('p', { class: 'u-status', 'data-is': c.status !== 'fighting' || c.fire !== null ? 'out' : 'in' }, c.status !== 'fighting' ? `${word}${c.reason ? `: ${c.reason}` : ''}` : word),
         h('p', { class: 'u-line' }, h('b', null, 'Order '), c.status === 'fighting' ? orderText(order && order.order, replay.places) : 'none, it is out of the battle'),
@@ -523,7 +523,7 @@ export class UnitPanel {
     const status = { seen: 'In sight', lost: u.plane ? 'Away' : `Out of sight for ${age} s`, wreck: 'Out of the fight', unknown: 'Not seen yet' }[k.state] || '';
     const line = k.state === 'lost' && !u.plane ? `Last seen ${whereabouts(k.pos || [0, 0], replay.places)} at ${clock(k.since)}.` : k.state === 'unknown' ? 'Nothing is known of it yet.' : '';
     root.append(
-      h('header', null, h('span', { class: 'sw' }), h('h2', null, u.id, ' ', h('span', null, sortOf(u))),
+      h('header', null, h('h2', null, u.id, ' ', h('span', null, sortOf(u))),
         h('button', { type: 'button', class: 'x', title: 'Close (Esc)', 'aria-label': 'Close', onclick: act.close }, '×')),
       h('p', { class: 'u-status', 'data-is': gone ? 'out' : 'in' }, status), ...(line ? [h('p', { class: 'u-line' }, line)] : []),
       h('p', { class: 'u-line dim' }, 'Its orders, damage and design stay hidden until the battle is over.'),
@@ -545,7 +545,7 @@ export class UnitPanel {
     const chip = (name, state) => h('li', { class: `pt ${state}` }, h('i'), partName(name), h('span', null, { ok: '', damaged: 'damaged', out: 'broken', hurt: 'hurt', lost: 'lost' }[state] ?? String(state)));
     const seats = [...CREW, ...CREW.map((seat) => AFT + seat)].filter((seat) => seat in c.crew);
     root.append(
-      h('header', null, h('span', { class: 'sw' }), h('h2', null, u.id, ' ', h('span', null, u.designName)),
+      h('header', null, h('h2', null, u.id, ' ', h('span', null, u.designName)),
         h('button', { type: 'button', class: 'x', title: 'Close (Esc)', 'aria-label': 'Close', onclick: act.close }, '×')),
       h('p', { class: 'u-status', 'data-is': c.status !== 'fighting' || c.fire !== null ? 'out' : 'in' }, statusText(c)),
       h('p', { class: 'u-line' }, h('b', null, 'Order '), c.status === 'fighting' ? orderText(order && order.order, this.replay.places, falling) : 'none, it is out of the battle'),

@@ -8,7 +8,7 @@ import { kindOf, sign } from './icons.js';
 
 const PLACES_FROM = 150;                    // metres of the camera from its target: names of places show from further off
 const FAR = 90;                             // metres from the camera: a label is a small one from there on
-const WIDE = 46, SMALL = 25, HIGH = 19;     // pixels a label takes, whole and shrunk
+const WIDE = 56, SMALL = 28, HIGH = 23;     // pixels a label takes, whole and shrunk
 const SORT_MS = 120;
 
 export class Tags {
@@ -18,7 +18,7 @@ export class Tags {
     clear(root);
     this.units = [...replay.units.values(), ...replay.squads.values(), ...replay.planes.values()].map((u) => {
       const word = h('i'), up = u.squad ? h('u') : null;
-      const node = h('button', { type: 'button', class: 'tag', tabindex: '-1', hidden: true, style: { '--nc': colors[u.side] }, onclick: () => pick(u.id) }, word, h('span', { class: 'pill' }, sign(kindOf(u), 18), h('b', null, u.id), up && h('span', { class: 'men' }, up)));
+      const node = h('button', { type: 'button', class: 'tag', tabindex: '-1', hidden: true, style: { '--nc': colors[u.side] }, onclick: () => pick(u.id) }, word, h('span', { class: 'pill' }, sign(kindOf(u), 21), h('b', null, u.id), up && h('span', { class: 'men' }, up)));
       root.appendChild(node);
       return { id: u.id, u, node, word, up, x: 0, y: 0, tight: false, off: true };
     });
