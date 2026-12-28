@@ -72,10 +72,10 @@ class CoastCommander(ScriptedCommander):
 def _meets(view: View) -> tuple:
     """The squad that goes to meet those who come by sea, and its order; or (None, []). It goes when a landing craft was seen, and stays
     until none is likely to come any more and no enemy squad was lately seen between hill and sea: a craft does not show whether it is empty.
-    Squads with rockets have better things to do, and so has the one that is to stop the enemy's clock."""
+    Squads with rockets have better things to do, mortar and machine gun teams are too slow, and so has the one that is to stop the enemy's clock."""
     arena, hill = view.arena, view.arena.hill
     craft = [e for e in view.known.values() if e["hull"] == "landing_craft"]
-    squads = [s for s in view.squads if s.status == FIGHTING and view.squad_specs[s.spec[2:]].weapon != "rockets"]
+    squads = [s for s in view.squads if s.status == FIGHTING and s.team is None and view.squad_specs[s.spec[2:]].weapon != "rockets"]
     if view.hill["side"] not in (None, view.side) and squads:
         stops = min(squads, key=lambda s: (length2(s.at()[0] - hill["x"], s.at()[1] - hill["y"]), s.id))
         squads = [s for s in squads if s is not stops]

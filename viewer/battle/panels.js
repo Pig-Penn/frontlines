@@ -485,7 +485,8 @@ export class UnitPanel {
       this._reopen(open);
     }
     const volleys = lastAt(q.bursts, t) + 1, shots = lastAt(q.shots, t) + 1;
-    if (this.tally) put(this.tally, [plural(volleys, 'burst'), shots ? plural(shots, 'shot') : ''].filter(Boolean).join(' and ') + ' fired');
+    const fired = q.weapon && q.weapon.endsWith('mortar') ? [plural(shots, 'bomb'), volleys ? `${plural(volleys, 'burst')} from rifles` : ''] : [plural(volleys, 'burst'), shots ? plural(shots, 'shot') : ''];
+    if (this.tally) put(this.tally, fired.filter(Boolean).join(' and ') + ' fired');
   }
 
   /** A plane: how it flies, what it carries, what is broken, and what it has done. */

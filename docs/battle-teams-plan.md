@@ -79,3 +79,33 @@ All five were led by the same rule of thumb, with the same follow-up orders, and
 
 **Seen on the way**: a bomb fell through a bunker's roof (`works.ray`, mended); no machine gun fired at anything beyond 125 to 175 m until it could use what others see; a review by a fresh agent found ten faults, among them men who left a firing mortar behind.
 All are mended and have tests. Left: a team ordered at men deep in a bunker to whom nobody has a line stays up near by and waits.
+
+## 5. Stage 2: the scripted commanders (2026-12-28)
+
+### Fixed before the first battle
+
+A commander has 1000 points, eight units and four designs, so each brings one kind of team at most. Teams are led by orders of their own (`_teams` in `commanders.py`); the orders of everybody else stay as they are, but for not
+going into a work that a team has.
+
+| Version | Brings | Paid with | What for |
+|---|---|---|---|
+| `hunter` 1 | `light_mg` | 40 points that were left over | goes with the beaters: up beside the hill where the enemy's squads cross, then after them |
+| `hunter` 2 | `mortar` | the same | bombs on whoever the beaters find lying in ambush |
+| `hunter` 3 | `light_mg` | a rifle squad | as 1; tells what the gun is worth **against a rifle squad** |
+| `ambusher` 1 | `heavy_mortar` | the rocket squad, 65 points as well | stands behind the destroyers, bombs works, guns and squads that lie about the hill |
+| `steady` 1 | `heavy_mg` | the AT rifles | holds a work of the hill, or its shoulder on the low side |
+| `raider` 1 | `light_mg` | one of two rocket squads | covers the ground on which the enemy's men come for the other |
+| `combined` 1 | `mortar` | thinner fronts of its three tanks, 95 to 88 and 105 to 95 mm | behind the hill, for squads behind the crest and in trenches |
+| `combined` 2 | `mortar` | a rifle squad | tells what the mortar is worth against a rifle squad |
+
+- **With planes** a commander who would need a fifth design leaves the team at home (`hunter`, `ambusher`, `combined`).
+- **Seeds**: tuning on 81001 to 81020, all with field works. Each version alone against the other four without teams, from both sides, 160 battles; and all five versions 1 together against all five as today, all pairs, 400 battles in each arm. The final test on 83001 to
+  83040, once: 800 battles without teams and 800 with whatever is kept, 320 for each commander, good to about 6 points. 80001 to 80020 are for finding mistakes.
+- **At most two rounds of tuning.** The numbers of the weapons may change once, for a reason seen in these battles.
+- **It passes** if in the final test
+  1. no commander wins less with teams than without by more than the margin of the difference, battle by battle;
+  2. the best of the five wins at most 65%, missed only by more than the margin;
+  3. each team brought does something one can see, counted a battle: at least 0.5 times an enemy squad is pinned or beaten mostly by it (at least half of the fright of the 6 s before is its own), or driven out of a work within 30 s of that;
+  4. battles ended by time stay within 8 in 100, and the mean battle grows by no more than 30 s.
+- **A weapon has a use** if some commander does no worse with it than with what it replaces, by more than the margin, and condition 3 holds for it. If not, nobody brings it, and it stays in the game. For `light_mg` that is asked of `hunter` 3 and `raider` 1, where
+  it takes the place of a squad: points that were left over prove nothing.
