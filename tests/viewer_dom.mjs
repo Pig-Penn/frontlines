@@ -15,6 +15,7 @@ export class Node {
   get firstChild() { return this.childNodes[0] || null; }
   get lastChild() { return this.childNodes[this.childNodes.length - 1] || null; }
   get isConnected() { return true; }
+  contains(node) { for (let n = node; n; n = n.parentNode) if (n === this) return true; return false; }
   removeChild(kid) { this.childNodes.splice(this.childNodes.indexOf(kid), 1); kid.parentNode = null; return kid; }
   remove() { if (this.parentNode) this.parentNode.removeChild(this); }
   appendChild(kid) { kid.remove(); this.childNodes.push(kid); kid.parentNode = this; return kid; }
@@ -69,7 +70,7 @@ export class Element extends Node {
 export function page() {
   const body = new Element('body'), known = new Map();
   const make = (id) => { const e = new Element('div'); e.setAttribute('id', id); body.appendChild(e); known.set(id, e); return e; };
-  const document = { body, listeners: {}, createElement: (tag) => new Element(tag), createElementNS: (_, tag) => new Element(tag), createTextNode: (text) => new Text(text),
+  const document = { body, documentElement: new Element('html'), listeners: {}, createElement: (tag) => new Element(tag), createElementNS: (_, tag) => new Element(tag), createTextNode: (text) => new Text(text),
     getElementById: (id) => known.get(id) || make(id), querySelectorAll: (sel) => body.querySelectorAll(sel),
     addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); } };
   Object.assign(globalThis, { document, Node });

@@ -15,6 +15,7 @@ function applyAttrs(node, attrs, isSvg) {
       }
     }
     else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v);
+    else if (isSvg && typeof v === 'string' && v.startsWith('var(--')) node.style.setProperty(k, v);       // an attribute cannot hold one of the theme's colours
     else node.setAttribute(k, v === true ? '' : String(v));
   }
 }
@@ -103,3 +104,6 @@ export function luminance(hex) {
 export function safeColor(c, fallback = '#777777') {
   return /^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? c : fallback;
 }
+
+/** Who leads in few words, from what `leaderText` says: "Claude Haiku 5.5", "gemma4:12b", "scripted hunter". */
+export const shortLeader = (text) => text.replace(/^local model /, '').replace(/^claude(?:-code)? claude-([a-z])([a-z]*)-(\d+)-(\d{1,2})(?!\d)/, (_, a, rest, x, y) => `Claude ${a.toUpperCase()}${rest} ${x}.${y}`);

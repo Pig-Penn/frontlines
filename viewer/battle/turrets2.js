@@ -1,6 +1,7 @@
 // The gunners' places in the second faction's planes (planes2.js), a shape for each place: a lantern on a broad back, a dome of
-// glass in a heavy frame on a narrow one, an upright cabin at the end of a tail, a cable reel between two tail booms, an open tub with a shield in a ship's bow.
-// Each is made of a part that turns, with the gunner in it, and in that one that rises with the guns. `yaw` 0 looks ahead, PI back; all that look back
+// glass in a heavy frame on a narrow one, an upright cabin at the end of a tail, a ball of glass between two tail booms, an open tub with a shield in a ship's bow.
+// So does the number of guns: one machine gun where room or weight is short, two where a plane has nothing else behind, one `heavy` gun where the turret is broad enough for it.
+// Each is made of a part that turns, with the gunner in it, and in that one that rises with the guns; in the ball he rises too. `yaw` 0 looks ahead, PI back; all that look back
 // follow the plane's pose (`rear`, `rearUp`). `name` is how a seat says that its man turns with it: `in: name`, his place then counted from the middle of it.
 
 import * as THREE from '../vendor/three.module.min.js';
@@ -32,13 +33,20 @@ function block(kit, x0, x1, r, color) {
   const long = x1 - x0; kit.rod(r * 1.16, r * 1.16, long * 0.5, color.clone().multiplyScalar(0.86), at(x0 + long * 0.25), 14).rod(r, r, long, color, at((x0 + x1) / 2), 14).rod(r * 0.8, r * 0.8, 0.012, SOOTY, at(x1 + 0.002), 12);
   for (let i = 0; i < 6; i++) { const a = (i + 0.5) * TURN / 6; rivet(kit, [x1 - 0.012, r * 0.92 * Math.cos(a), r * 0.92 * Math.sin(a)], [1, 0, 0], color.clone().multiplyScalar(1.2), 0.026); }
 }
-/** One machine gun or two side by side, from x0 on: a jacket with two rings and a thin barrel. */
-function guns(kit, x0, long, count, apart) {
+/** One machine gun or two side by side, from x0 on: a jacket with two rings and a thin barrel. `heavy` is one autocannon: a thick sleeve, the spring that takes its kick, a plain thick barrel. */
+function guns(kit, x0, long, count, apart, heavy = false) {
+  if (heavy) {
+    kit.rod(0.066, 0.066, long * 0.34, DARK, at(x0 + long * 0.17), 10).rod(0.035, 0.031, long, '#2a2b28', at(x0 + long / 2), 10).rod(0.045, 0.045, 0.09, DARK, at(x0 + long - 0.045), 10).rod(0.072, 0.072, 0.03, STEEL, at(x0 + long * 0.34), 10);
+    for (let i = 0; i < 6; i++) kit.rod(0.052, 0.052, long * 0.018, STEEL, at(x0 + long * (0.385 + i * 0.034)), 8);
+    kit.rod(0.056, 0.056, 0.03, DARK, at(x0 + long * 0.6), 10); return;
+  }
   for (const y of count > 1 ? [apart, -apart] : [0]) {
     kit.rod(0.042, 0.042, long * 0.6, DARK, at(x0 + long * 0.3, y, 0), 8).rod(0.021, 0.021, long, '#2a2b28', at(x0 + long / 2, y, 0), 8).rod(0.034, 0.028, 0.08, DARK, at(x0 + long - 0.04, y, 0), 8);
     for (const u of [0.18, 0.44]) kit.rod(0.046, 0.046, 0.02, STEEL, at(x0 + long * u, y, 0), 6);
   }
 }
+/** Half the width of the slot, as a part of the radius: no wider than the guns need, since the wind comes in by it. */
+const slot = (count, heavy) => (heavy ? 0.2 : count > 1 ? 0.25 : 0.16);
 /** What the lantern, the dome and the tail cabin share: walls and a roof with a slot in front, `w` to each side of the middle, from the sill up over the roof as far as `back`,
  * so that the guns can rise in it. A ring at radius q and height z runs from one edge of the slot round behind to the other, over n points. */
 const ring = (w, q, z, n) => { const a = Math.asin(w / q), step = TURN / n; return [on(a, q, z), ...Array.from({ length: n - 2 }, (_, i) => on(Math.min(TURN - a, Math.max(a, (i + 1.5) * step)), q, z)), on(-a, q, z)]; };
@@ -54,64 +62,86 @@ function roof(kit, w, rows, foot, top, color, mark) {
   for (let i = 0; i < 8; i++) rivet(kit, on((i + 1) * TURN / 9, rows[1][0], rows[1][1] + 0.012), [Math.cos((i + 1) * TURN / 9) * 0.4, Math.sin((i + 1) * TURN / 9) * 0.4, 1], color.clone().multiplyScalar(1.22), 0.026);
 }
 /** The guns on their pivot inside the turret, and the bent shield that slides in the slot with them, `r` from the pivot. */
-function cradle(gun, r, w, long, count, color) {
+function cradle(gun, r, w, long, count, color, heavy) {
   const side = w - 0.016, e = (a, y) => [r * Math.cos(a), y, r * Math.sin(a)], from = -24 * RAD, step = 14 * RAD;
   for (let i = 0; i < 4; i++) { const a = from + i * step, b = a + step; slab(gun, [e(a, -side), e(a, side), e(b, side), e(b, -side)], 0.02, color, [Math.cos((a + b) / 2), 0, Math.sin((a + b) / 2)]); }
-  const apart = 0.05; for (const y of count > 1 ? [apart, -apart] : [0]) gun.box(0.3, 0.075, 0.12, '#2f302b', at(0.04, y, 0)); gun.rod(0.024, 0.024, 2 * side, STEEL, at(0, 0, 0, 0, 0, Math.PI / 2), 8);
-  guns(gun, 0.16, long - 0.16, count, apart);
+  const apart = 0.05; for (const y of count > 1 ? [apart, -apart] : [0]) gun.box(heavy ? 0.42 : 0.3, heavy ? 0.12 : 0.075, heavy ? 0.15 : 0.12, '#2f302b', at(0.04, y, 0)); gun.rod(0.024, 0.024, 2 * side, STEEL, at(0, 0, 0, 0, 0, Math.PI / 2), 8);
+  guns(gun, 0.16, long - 0.16, count, apart, heavy);
 }
 
 /** A round turret for a broad back: a riveted wall, a ring of upright panes, a round roof. Whoever sits in it sees all round.
  * [x, y, z] is the foot of the wall; `floor` is how high above that the dark inside begins, above the back of the plane; `long` is how far the muzzles stand out. */
-export function lantern(m, [x, y, z], r, { yaw = 0, count = 2, long = 1.0, high = 0.5, floor = 0.16, name = '' } = {}) {
-  const c = (k) => m._shade(k), { mark } = coats(m), WALL = 0.3, top = WALL + high, N = 12, w = r * 0.24, px = r * 0.25, pz = WALL + high * 0.4, reach = r * 0.7 + long, p = post(m, name, [x, y, z], yaw, [px, pz], reach), { kit, gun } = p;
+export function lantern(m, [x, y, z], r, { yaw = 0, count = 1, long = 1.0, high = 0.5, floor = 0.16, heavy = false, name = '' } = {}) {
+  const c = (k) => m._shade(k), { mark } = coats(m), WALL = 0.3, top = WALL + high, N = 12, w = r * slot(count, heavy), px = r * 0.25, pz = WALL + high * 0.4, reach = r * 0.7 + long, p = post(m, name, [x, y, z], yaw, [px, pz], reach), { kit, gun } = p;
   drum(kit, r, 0, WALL, c(1), { belt: 0.12 }); kit.post(r * 0.96, r * 0.96, 0.012, INSIDE, at(0, 0, floor), 20); sill(kit, r, WALL + 0.012, c(0.86));
   windows(p, [ring(w, r * 0.98, WALL, N), ring(w, r * 0.95, top, N)], c(0.86), 0.02);
   roof(kit, w, [[r * 0.99, top - 0.02], [r * 0.99, top + 0.04], [r * 0.88, top + r * 0.17], [r * 0.68, top + r * 0.29], [r * 0.42, top + r * 0.37]], [[r * 0.98, WALL]], top + r * 0.4, c(1.05), mark);
-  cradle(gun, r * 0.66, w, reach, count, c(0.98)); p.done();
+  cradle(gun, r * 0.66, w, reach, count, c(0.98), heavy); p.done();
 }
 
 /** A dome of glass in a heavy frame on a low riveted ring, for a narrow back or a bow. [x, y, z] is the foot of the ring; `floor` and `long` as for the lantern. */
-export function dome(m, [x, y, z], r, { yaw = 0, count = 2, long = 1.0, floor = 0.14, name = '' } = {}) {
-  const c = (k) => m._shade(k), { mark } = coats(m), WALL = 0.2, N = 8, w = r * 0.25, px = r * 0.25, pz = WALL + r * 0.3, reach = r * 0.7 + long, p = post(m, name, [x, y, z], yaw, [px, pz], reach), { kit, gun } = p;
+export function dome(m, [x, y, z], r, { yaw = 0, count = 1, long = 1.0, floor = 0.14, heavy = false, name = '' } = {}) {
+  const c = (k) => m._shade(k), { mark } = coats(m), WALL = 0.2, N = 8, w = r * slot(count, heavy), px = r * 0.25, pz = WALL + r * 0.3, reach = r * 0.7 + long, p = post(m, name, [x, y, z], yaw, [px, pz], reach), { kit, gun } = p;
   const spot = (tilt) => [r * 0.97 * Math.cos(tilt * RAD), WALL + r * 1.06 * Math.sin(tilt * RAD)];
   drum(kit, r, 0, WALL, c(1), { belt: 0.1 }); kit.post(r * 0.95, r * 0.95, 0.012, INSIDE, at(0, 0, floor), 20); sill(kit, r, WALL + 0.01, mark);
   windows(p, [0, 34, 60].map((t) => ring(w, ...spot(t), N)), c(0.86), 0.026);
   roof(kit, w, [59, 70].map(spot).map(([a, b]) => [a, b + 0.02]), [0, 17, 34].map(spot), WALL + r * 1.1, c(1.02), c(0.95));
-  cradle(gun, r * 0.66, w, reach, count, c(0.98)); p.done();
+  cradle(gun, r * 0.66, w, reach, count, c(0.98), heavy); p.done();
 }
 
 /** A gunner's cabin at the end of the tail: a barrel that stands upright, plates below, tall panes between upright bars above, a flat lid. [x, y, z] is its foot. */
-export function booth(m, [x, y, z], r, high, { yaw = Math.PI, count = 2, long = 0.8, name = '' } = {}) {
-  const c = (k) => m._shade(k), { mark } = coats(m), SILL = high * 0.565, N = 10, top = high - 0.1, w = r * 0.29, px = r * 0.25, pz = SILL + 0.16, reach = r * 0.7 + long, p = post(m, name, [x, y, z], yaw, [px, pz], reach), { kit, gun } = p;
+export function booth(m, [x, y, z], r, high, { yaw = Math.PI, count = 1, long = 0.8, heavy = false, name = '' } = {}) {
+  const c = (k) => m._shade(k), { mark } = coats(m), SILL = high * 0.565, N = 10, top = high - 0.1, w = r * slot(count, heavy) * 1.16, px = r * 0.25, pz = SILL + 0.16, reach = r * 0.7 + long, p = post(m, name, [x, y, z], yaw, [px, pz], reach), { kit, gun } = p;
   drum(kit, r, 0.1, SILL, c(1), { belt: 0.1 }); kit.post(r * 0.62, r * 1.02, 0.12, c(0.92), at(0, 0, 0.05), 20); sill(kit, r, SILL + 0.01, c(0.86)); kit.post(r * 0.95, r * 0.95, 0.012, INSIDE, at(0, 0, SILL - 0.05), 20);
   windows(p, [ring(w, r * 0.98, SILL, N), ring(w, r * 0.98, top, N)], c(0.86), 0.02);
   roof(kit, w, [[r * 1.03, top - 0.01], [r * 1.03, top + 0.06], [r * 0.8, top + 0.13], [r * 0.42, top + 0.14]], [[r * 0.98, SILL]], top + 0.145, c(1.04), mark);
-  cradle(gun, r * 0.66, w, reach, count, c(0.98)); p.done();
+  cradle(gun, r * 0.66, w, reach, count, c(0.98), heavy); p.done();
 }
 
-/** A cable reel on a turntable: two round cheeks and between them a drum, half of it glass, that rolls up and down with the guns. [x, y, z] is its axle. */
-export function reel(m, [x, y, z], r, wide, { yaw = 0, count = 2, long = 0.85, name = '' } = {}) {
-  const c = (k) => m._shade(k), { mark } = coats(m), p = post(m, name, [x, y, z], yaw, [0, 0], r + long), { kit, gun } = p, R = r * 0.9, W = wide - 0.004, table = Math.hypot(r * 0.62, wide + 0.06);
-  kit.post(table, table, 0.07, c(0.86), at(0, 0, -r - 0.01), 24); for (let i = 0; i < 16; i++) { const a = i * TURN / 16; rivet(kit, on(a, table * 0.93, -r + 0.025), [0, 0, 1], c(1.28), 0.024); }
+/** A ball that closes the end of a body, hung there like a globe: a ring round it turns on a pin above and one below, and in the ring's two bearings the whole ball tips up and down
+ * with the gun, its gunner strapped in it, so that he always looks along the gun and nothing moves past his legs. Glass before him and over him, plates behind and below, a box for his boots under the gun.
+ * [x, y, z] is the middle of the ball, R its radius, `mouth` how far ahead of that the body ends in a round riveted rim. */
+export function ball(m, kit0, [x, y, z], R, { yaw = Math.PI, count = 1, long = 0.95, mouth = 0.24, name = '' } = {}) {
+  const c = (k) => m._shade(k), { mark } = coats(m), p = post(m, name, [x, y, z], yaw, [0, 0], R + long), { kit, gun } = p, END = 61, RING = R + 0.04, OVER = RING + 0.045;
+  if (name) m.posts[name] = p.rise;          // he tips with the ball
+  const spot = (up, side, q = R) => [q * Math.cos(side * RAD) * Math.cos(up * RAD), q * Math.sin(side * RAD), q * Math.cos(side * RAD) * Math.sin(up * RAD)];          // `up` from ahead over the crown and on round, `side` towards a bearing
+  const fan = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n), upright2 = (q, z0 = 0) => circle(q, 0).map(([a, b]) => [z0, a, b]);
+  // What stays with the plane: the rim, dark inside, and two brackets that carry the pins.
+  const way = -Math.sign(Math.cos(yaw)), ahead = way * mouth, rim = R + 0.045, stay = new Kit();
+  stay.rod(rim + 0.012, rim + 0.012, 0.13, c(0.92), at(ahead + way * 0.065), 24).rod(rim - 0.02, rim - 0.02, 0.012, INSIDE, at(ahead - way * 0.004), 24); pipe(stay, upright2(rim - 0.004, ahead), 0.03, mark, 6);
+  for (let i = 0; i < 20; i++) { const a = (i + 0.5) * TURN / 20; rivet(stay, [ahead + way * 0.075, (rim + 0.014) * Math.cos(a), (rim + 0.014) * Math.sin(a)], [0, Math.cos(a), Math.sin(a)], c(1.28), 0.026); }
   for (const s of [1, -1]) {
-    upright(r, s * wide, s * (wide + 0.05), c(1.0), kit, 28); upright(r * 0.86, s * (wide + 0.045), s * (wide + 0.056), c(0.9), kit, 24); upright(r * 0.3, s * (wide + 0.04), s * (wide + 0.1), mark, kit, 16); upright(r * 0.1, s * (wide + 0.08), s * (wide + 0.14), STEEL, kit, 8);
-    pipe(kit, Array.from({ length: 29 }, (_, i) => { const a = i / 28 * TURN; return [r * Math.cos(a), s * (wide + 0.025), r * Math.sin(a)]; }), 0.034, c(0.88), 6);
-    for (let i = 0; i < 6; i++) { const a = (i + 0.5) * TURN / 6; kit.box(r * 0.52, 0.03, 0.06, c(1.06), at(r * 0.57 * Math.cos(a), s * (wide + 0.06), r * 0.57 * Math.sin(a), 0, -a)); }
-    for (let i = 0; i < 14; i++) { const a = i * TURN / 14; rivet(kit, [r * 0.93 * Math.cos(a), s * (wide + 0.05), r * 0.93 * Math.sin(a)], [0, s, 0], c(1.28), 0.024); }
+    const root = ahead + way * 0.17, e = (h) => [[root, -0.17, h], [root, 0.17, h], [0, 0.075, h], [0, -0.075, h]].map(([a, b, d]) => [a, b, s * d]);
+    slab(stay, e(OVER), 0.04, c(1.08), [0, 0, s]); stay.box(0.2, 0.34, 0.13, c(1.0), at(ahead + way * 0.08, 0, s * (OVER - 0.055)));
+    stay.post(0.075, 0.075, 0.06, c(1.08), at(0, 0, s * (OVER + 0.02)), 14).post(0.036, 0.036, 0.1, STEEL, at(0, 0, s * (OVER + 0.03)), 8);
+    for (const h of [-0.11, 0.11]) rivet(stay, [ahead + way * 0.1, h, s * (OVER + 0.04)], [0, 0, s], c(1.28), 0.026);
   }
-  kit.box(r * 0.95, 2 * wide, r * 0.32, c(0.8), at(0, 0, -r * 0.85));          // the saddle it stands on, round the gunner's boots
-  // The drum: panes from over the guns to the crown, plates before and behind, and open below and behind the gunner, for his legs and as his way in; a fixed plate before his shins closes the gap when the guns are high.
-  for (let i = 0; i < 3; i++) { const a = (-66 + i * 16) * RAD, b = a + 16 * RAD, e = (q, s) => [R * 0.95 * Math.cos(q), s * W, R * 0.95 * Math.sin(q)]; slab(kit, [e(a, -1), e(a, 1), e(b, 1), e(b, -1)], 0.012, c(0.9), [Math.cos(a), 0, Math.sin(a)]); }
-  const own = new Kit(), glass = new Kit(), N = 20, spot = (a, k, s) => [k * Math.cos(a), s * W, k * Math.sin(a)];
-  for (let i = 0; i < N; i++) {
-    const a = (i - 0.5) * TURN / N, b = a + TURN / N, mid = (a + b) / 2 / RAD, clear = (mid > 10 && mid < 130), into = clear ? glass : own; if (mid > 150 && mid < 300) continue;
-    slab(into, [spot(a, R, -1), spot(a, R, 1), spot(b, R, 1), spot(b, R, -1)], clear ? 0.004 : 0.02, clear ? GLASS : c(1.03), [Math.cos((a + b) / 2), 0, Math.sin((a + b) / 2)]);
-    if (mid > -10 && mid < 145) pipe(own, [spot(a, R, -1), spot(a, R, 1)], 0.02, c(0.84), 5); else for (const s of [0.9, 0.3, -0.3, -0.9]) rivet(own, spot(a, R + 0.02, s), [Math.cos(a), 0, Math.sin(a)], c(1.28), 0.024);
+  kit0.merge(stay.geometry(HULL), at(x, y, z));
+  // The ring that turns, and the ball's bearings in it.
+  const edge = (q, h) => Array.from({ length: 41 }, (_, i) => { const a = i * TURN / 40; return [h, q * Math.cos(a), q * Math.sin(a)]; });
+  cloth(kit, [edge(RING, -0.045), edge(RING + 0.032, -0.045), edge(RING + 0.032, 0.045), edge(RING, 0.045), edge(RING, -0.045)], c(1.08), true);
+  const flat = R * Math.sin(END * RAD);
+  for (const s of [1, -1]) { upright(0.1, s * (RING - 0.02), s * (RING + 0.045), c(1.08), kit, 16); upright(0.042, s * flat, s * (RING + 0.062), STEEL, kit, 8); kit.post(0.075, 0.075, 0.03, c(1.08), at(0, 0, s * (RING + 0.022)), 12); }
+  // The ball: glass from just over the gun to behind the crown, with a broad pane in the middle to aim through, and plates on round from there.
+  const own = new Kit(), glass = new Kit(), SIDES = [-END, -40, -15, 15, 40, END], LOW = 13, HIGH = 133, ups = fan(LOW, HIGH, 5), dull = c(0.84);
+  cloth(own, fan(HIGH, 360 + LOW, 12).map((u) => SIDES.map((v) => spot(u, v))), c(1.02), true);
+  for (let i = 0; i < 5; i++) for (let k = 0; k < 5; k++) cloth(glass, [[spot(ups[i], SIDES[k]), spot(ups[i], SIDES[k + 1])], [spot(ups[i + 1], SIDES[k]), spot(ups[i + 1], SIDES[k + 1])]], GLASS);
+  for (const v of SIDES.slice(1, -1)) pipe(own, ups.map((u) => spot(u, v)), 0.017, dull, 5);
+  for (const [i, u] of ups.entries()) pipe(own, SIDES.map((v) => spot(u, v)), i % 5 ? 0.017 : 0.024, dull, 5);
+  for (const u of [193, 313]) pipe(own, SIDES.map((v) => spot(u, v)), 0.014, c(0.9), 5);
+  for (const u of [146, 180, 206, 326, 2]) for (const v of [-50, -27, 27, 50]) rivet(own, spot(u, v, R + 0.002), spot(u, v, 1), c(1.28), 0.026);
+  for (const s of [1, -1]) {
+    upright(R * Math.cos(END * RAD) + 0.012, s * (flat - 0.012), s * (flat + 0.012), c(0.86), own, 20); upright(0.13, s * flat, s * (flat + 0.04), c(1.0), own, 14);
+    for (let i = 0; i < 8; i++) { const a = (i + 0.5) * TURN / 8; rivet(own, [0.27 * Math.cos(a), s * (flat + 0.012), 0.27 * Math.sin(a)], [0, s, 0], c(1.28), 0.026); }
   }
-  for (const y of [-W / 3, W / 3]) pipe(own, Array.from({ length: 7 }, (_, i) => { const a = (0.5 + i) * TURN / N; return [R * Math.cos(a), y, R * Math.sin(a)]; }), 0.016, c(0.84), 5);
+  // The box for his boots, which clears the ring when the gun points down, his seat and its back.
+  const side = [[0.1, -R + 0.005], [0.4, -R - 0.025], [0.53, -0.4], [0.2, -0.4]], wall = (w) => side.map(([a, b]) => [a, w, b]);
+  for (const w of [1, -1]) slab(own, wall(w * 0.2), 0.012, c(0.98), [0, w, 0]);
+  for (const [k, out] of [[0, [0, 0, -1]], [1, [1, 0, 0]]]) slab(own, [wall(-0.21)[k], wall(-0.21)[k + 1], wall(0.21)[k + 1], wall(0.21)[k]], 0.012, c(0.94), out);
+  for (const w of [-0.14, 0, 0.14]) rivet(own, [0.485, w, -0.53], [1, 0, -0.4], c(1.28), 0.026);
+  own.box(0.34, 0.4, 0.05, PAD, at(-0.2, 0, -0.4)).box(0.06, 0.4, 0.5, PAD, at(-0.4, 0, -0.12, 0, -0.12));
   m._mesh(own, p.rise, HULL); glazed(p.rise, glass);
-  const shaft = new Kit(); block(shaft, 0, 0.12, 0.115, c(0.98)); guns(shaft, 0.06, long, count, 0.055); gun.merge(shaft.geometry(GUN), at(R)); p.done();
+  const shaft = new Kit(); block(shaft, -0.03, 0.07, count > 1 ? 0.105 : 0.07, c(0.98)); guns(shaft, 0.02, long - 0.02, count, 0.05); gun.merge(shaft.geometry(GUN), at(R)); gun.box(0.36, 0.075, 0.12, '#2f302b', at(R - 0.2)); p.done();
 }
 
 /** An open tub with a padded edge, and on a ring in it a machine gun behind a bent shield, which its gunner walks round with. [x, y, z] is the foot of its wall, `rim` how high that is. */

@@ -1,0 +1,57 @@
+/* The themes: one design, four dresses. A theme is this list of values and nothing else; look.css and the pages say what
+   they are for. Catppuccin is what one gets without choosing. The picker is in theme.js. Colours are the published ones of
+   each theme (Mocha, One Dark, Nord, Wave), a few a little lighter, so that small text can be read. The fonts are at the end.
+
+   --bg behind everything, --panel, --raised a button on a panel, --hover, --line; --text, --soft for what matters less;
+   --accent where one is and what one may press; --sea of the war map; --r and --r2 corners, --gap round the panels;
+   --hw, --hs and --stretch the weight, size and width of headings; --shape and --staff which set of unit signs shows. */
+
+:root {
+  --bg: #11111b; --panel: #1e1e2e; --raised: #313244; --hover: #45475a; --line: #45475a;
+  --text: #cdd6f4; --soft: #a6adc8; --faint: #7f849c; --accent: #cba6f7; --accent-2: #dcc2fa;
+  --good: #a6e3a1; --warn: #fab387; --bad: #f38ba8; --sea: #181825; --river: #74c7ec;
+  --ui: Figtree, "Segoe UI Variable Text", "Segoe UI", system-ui, "Helvetica Neue", Arial, sans-serif;
+  --head: Figtree, "Segoe UI Variable Display", "Segoe UI", system-ui, "Helvetica Neue", Arial, sans-serif;
+  --hw: 700; --hs: 0.94; --stretch: 100%; --r: 16px; --r2: 9px; --gap: 10px; --shape: inline; --staff: none;
+}
+
+[data-theme="onedark"] {
+  --bg: #1e2227; --panel: #282c34; --raised: #333842; --hover: #3e4451; --line: #454c59;
+  --text: #d7dae0; --soft: #a0a7b4; --faint: #828997; --accent: #e5c07b; --accent-2: #f0d196;
+  --good: #98c379; --warn: #e0a66c; --bad: #f08088; --sea: #21262e; --river: #61afef;
+  --ui: "IBM Plex Sans", "Segoe UI", system-ui, "Helvetica Neue", Arial, sans-serif;
+  --head: "IBM Plex Sans Condensed", Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif;
+  --hw: 600; --hs: 0.96; --stretch: 87.5%; --r: 6px; --r2: 4px; --gap: 6px; --shape: none; --staff: inline;
+}
+
+[data-theme="nord"] {
+  --bg: #242933; --panel: #2e3440; --raised: #3b4252; --hover: #434c5e; --line: #4c566a;
+  --text: #eceff4; --soft: #c0c8d6; --faint: #98a2b5; --accent: #88c0d0; --accent-2: #a5d2df;
+  --good: #a3be8c; --warn: #ebcb8b; --bad: #ee929a; --sea: #29303d; --river: #88c0d0;
+  --ui: Barlow, Bahnschrift, "DIN Alternate", "Roboto Condensed", "Segoe UI", sans-serif;
+  --head: "Barlow Condensed", Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif;
+  --hw: 600; --hs: 1.14; --stretch: 75%; --r: 2px; --r2: 2px; --gap: 8px; --shape: none; --staff: inline;
+}
+
+[data-theme="kanagawa"] {
+  --bg: #16161d; --panel: #1f1f28; --raised: #2a2a37; --hover: #363646; --line: #3d3d50;
+  --text: #dcd7ba; --soft: #a6a69c; --faint: #85847a; --accent: #e6c384; --accent-2: #f0d5a3;
+  --good: #98bb6c; --warn: #ffa066; --bad: #f0808c; --sea: #1a2130; --river: #7fb4ca;
+  --ui: "Source Sans 3", "Segoe UI", system-ui, "Helvetica Neue", Arial, sans-serif;
+  --head: Newsreader, "Sitka Heading", Sitka, Constantia, Georgia, serif;
+  --hw: 500; --hs: 1.06; --stretch: 100%; --r: 4px; --r2: 3px; --gap: 8px; --shape: inline; --staff: none;
+}
+
+/* The fonts, from Google Fonts (2026-12-28), all under the Open Font License (vendor/fonts/OFL-*.txt). Only what a theme uses is loaded. They hold
+   the letters of western Europe; for others the next font in a theme's list steps in. */
+@font-face { font-family: "Barlow"; font-weight: 400; font-display: swap; src: url("vendor/fonts/barlow-400.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Barlow"; font-weight: 600; font-display: swap; src: url("vendor/fonts/barlow-600.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Barlow"; font-weight: 700; font-display: swap; src: url("vendor/fonts/barlow-700.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Barlow Condensed"; font-weight: 500; font-display: swap; src: url("vendor/fonts/barlow-condensed-500.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap; src: url("vendor/fonts/barlow-condensed-600.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Figtree"; font-weight: 400 700; font-display: swap; src: url("vendor/fonts/figtree.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400 700; font-display: swap; src: url("vendor/fonts/ibm-plex-sans.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "IBM Plex Sans Condensed"; font-weight: 400; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-condensed-400.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "IBM Plex Sans Condensed"; font-weight: 600; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-condensed-600.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Newsreader"; font-weight: 400 700; font-display: swap; src: url("vendor/fonts/newsreader.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Source Sans 3"; font-weight: 400 700; font-display: swap; src: url("vendor/fonts/source-sans-3.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }

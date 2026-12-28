@@ -138,11 +138,14 @@ across and set back between the tracks, where the heavy one's is an upright roun
 **Its planes** (2026-12-27, asked for by the owner), in `viewer/battle/planes2.js`, are drawn only, like the rest of this faction. What marks them: round wing tips, tails and fins, the whole tip in the side's colour;
 engines in riveted barrels with a radiator behind upright bars, wheels in casings, ribs along the body, turrets of five shapes. No copy of one real plane.
 
+The owner on style (2026-12-27): the factions do not need to be opposites, though their styles would likely not be identical; planes do not need to look exactly like the tanks and cars;
+generic is not always bad.
+
 | Plane | Length, span | Men | Shown with |
 |---|---|---|---|
 | Light fighter: wings that rise from the shoulders like a gull's, the pilot in the open behind them | 7.9 m, 10.6 m | 1 | two guns on the hood |
 | Fast fighter: a racer with guns, all engine in front and the pilot far back under a low hood that runs into the fin; the radiator in a barrel of its own under the belly | 9.6 m, 10.4 m | 1 | four guns in the wings and one through the propeller |
-| Heavy fighter: two engines, each running back into a tail boom, a cabin between them | 10.9 m, 14.6 m | 2 | four guns in the nose, a cable reel behind |
+| Heavy fighter: two engines, each running back into a tail boom, a cabin between them | 10.9 m, 14.6 m | 2 | four guns in the nose, one in a ball of glass behind |
 | Scout: a pulpit in front with nothing before it, the engine on top of the wing, pushing | 8.4 m, 13.4 m | 2 | nothing |
 | Cargo glider: a fat body on four wheels whose nose opens | 15.0 m, 21.0 m | 2 | room for a car or a gun |
 | Transport: a thin body on three long legs, with a riveted cask between them that it lands with, lets go of and leaves behind | 17.25 m, 24.0 m | 3 | the cask, 6.5 m long and 2.5 m across, with doors behind; a dome on the back |
@@ -155,13 +158,19 @@ engines in riveted barrels with a radiator behind upright bars, wheels in casing
 - **Lantern:** a ring of upright panes under a round roof, its gunner in it, with a view all round. For a broad back.
 - **Dome:** glass in a heavy frame on a low ring. For a narrow back or a bow.
 - **Cabin:** upright, plates below, tall panes above, a flat lid. It is the end of the strategic bomber's body.
-- **Reel:** a cable reel on a turntable, half of its drum glass, which rolls up and down with the guns. On a round shelf between the booms of the heavy fighter.
+- **Ball:** the end of the heavy fighter's body, which stops in a round riveted rim. A ring round the ball turns on a pin above and one below, and in the ring's two bearings the whole ball tips with the gun and the gunner in it,
+  so that he always looks along the gun and nothing moves past his legs; a box under the gun holds his boots. It stood on a shelf behind the body first; the owner found that weird, rightly (2026-12-27).
+  It took the place of a cable reel on its side, which the owner found ridiculous (2026-12-27): it had spokes and a hub for show, and its closed cheeks left the gunner blind to both sides.
 - **Tub:** open, with a padded edge, and in it a man who stands at a machine gun behind a bent shield. In the bow of the flying boat.
 
 In lantern, dome and cabin the guns turn on a pivot inside, and rise in an open slot that runs from the sill up over the roof; a bent shield goes up and down in it with them.
 The owner asked for that (2026-12-27): a turret has to be able to raise its guns, and the first lantern, with a closed front under a brim, could not. A diver's helmet with round windows
 was also drawn first and redesigned at the owner's word. Measures (the owner asked, 2026-12-27): a turret on the body is 60 to 85 % as wide as the body under it (the open tub half), for a gunner 0.7 m across;
-his head has 0.1 to 0.3 m to the roof, and he looks over the guns, not into them. The reel's drum is open below and behind, for his legs and as his way in.
+his head has 0.1 to 0.3 m to the roof, and he looks over the guns, not into them.
+
+Not every turret has two guns (the owner, 2026-12-27). Of eight, two have: the tactical bomber's back, the only guns it has behind, and the strategic bomber's tail, where most attacks come from. The backs of the
+strategic bomber and the flying boat have one autocannon, `heavy`, with the spring that takes its kick in sight: broad turrets on big planes. The heavy fighter, the cask transport and both bows have one machine gun,
+since room or weight is short there. The slot is as wide as the guns need.
 
 **Its men** (`men2.js`) have the first faction's skeleton, poses, kinds of squad and places for hands and muzzles, so they can stand in for them, and a dress of their own, a suggestion:
 

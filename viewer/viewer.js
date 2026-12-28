@@ -1,7 +1,7 @@
 // Frontlines viewer: run picker, timeline, playback and wiring between the
 // data store, the map and the panels.
 
-import { h, clear, sleep, clamp, dateLabel, num, plural, safeColor } from './util.js';
+import { h, clear, sleep, clamp, dateLabel, num, plural, safeColor, shortLeader } from './util.js';
 import { fetchRuns, RunStore } from './data.js';
 import { RunList, isBattle, leaderText, runHref } from './runs.js';
 import { RunModel, buildTurnView, beliefView } from './model.js';
@@ -10,11 +10,14 @@ import { MapView, buildLegend } from './mapview.js';
 import { renderNationPanel, renderEventLog, renderDossier, renderOutcome } from './panels.js';
 import { Score } from './score.js';
 import { Timeline } from './timeline.js';
+import { Menu } from './menu.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const POLL_MS = 2000;
 const NARROW = '(max-width: 1180px)';      // as in viewer.css: one column beside the map, or under it, instead of two
+const KEYS = [['Play or pause', 'Space'], ['A turn back or on', 'Left, Right'], ['The first or the last turn', 'Home, End'], ['Move the map', 'Drag'], ['Closer or further off', 'Wheel'], ['The whole map', 'Double-click'], ['Hold on to a region', 'Click'],
+  ['Whose map', 'V'], ['Two maps side by side', 'S'], ['Signs on the map', 'K'], ['Hide the panels', 'P'], ['Close what is open', 'Esc']];
 const narrow = () => !!window.matchMedia && window.matchMedia(NARROW).matches;
 
 function showError(msg) {
@@ -27,7 +30,6 @@ const str = (x) => (typeof x === 'string' || typeof x === 'number' ? String(x) :
 
 async function showPicker() {
   $('picker').hidden = false;
-  $('runtitle').textContent = 'Choose a battle or a war to watch';
   await new RunList($('picker')).start();
 }
 
@@ -48,7 +50,7 @@ class Game {
     this.hover = null;
     this.metric = 'strength';
     this.seen = 0;               // the last turn one has watched: what comes after it stays a secret
-    this.tab = null;             // what both nation panels show under their figures
+    this.tab = null;             // what is folded out in both nation panels
     this.read = false;           // the card about the end has been closed
     this.showAll = false;
     this.pollTimer = null;
@@ -66,7 +68,7 @@ class Game {
     const { store, model } = this;
     document.title = `Frontlines - ${store.runId}`;
     document.body.classList.add('app');
-    for (const id of ['game', 'controls', 'b-runs', 'b-help']) $(id).hidden = false;
+    for (const id of ['masthead', 'game', 'controls']) $(id).hidden = false;
     this.buildPage();
 
     this.mapView = new MapView($('mapframe'), model, this.geom, this.mapHandlers(() => this.mapView, () => this.mapB), { prefix: 't' });
@@ -94,8 +96,10 @@ class Game {
 
   // ---- the page round the map -------------------------------------------------
   buildPage() {
-    const { model } = this, ids = model.nationIds.slice(0, 2), by = (id) => leaderText(model.nation(id).leader).replace(/^local model /, '');
+    const { model } = this, ids = model.nationIds.slice(0, 2), by = (id) => shortLeader(leaderText(model.nation(id).leader));
     this.score = ids.length < 2 ? null : new Score($('score'), ids.map((id, i) => ({ name: model.nationName(id), by: by(id), color: safeColor(model.nationColor(id)), title: 'Show or hide its panel', onclick: () => this.togglePanel(i) })));
+    this.menu = new Menu($('help'), $('b-help'), { keys: KEYS });
+    this.menu.where.textContent = `${this.store.map.name || 'A war'}, saved as ${this.store.runId}`;
     this.strip = new Timeline($('track'), $('slider'), (x) => this.stripText(Math.round(x)));
     this.sideButtons = [['log', 'Dispatches'], ...ids.map((id, i) => [`np-${i}`, model.nationName(id)])].map(([key, label], i) => {
       const b = h('button', { type: 'button', style: i ? { '--nc': safeColor(model.nationColor(ids[i - 1])) } : null }, i ? h('span', { class: 'sw' }) : null, label);
@@ -125,7 +129,6 @@ class Game {
   }
 
   toggleKey() { $('legend-box').hidden = !$('legend-box').hidden; $('b-key').setAttribute('aria-pressed', String(!$('legend-box').hidden)); }
-  toggleHelp() { $('help').hidden = !$('help').hidden; }
 
   // ---- maps and views -------------------------------------------------------
   /** Handlers for one MapView; `mine` and `other` return the two instances. */
@@ -156,17 +159,9 @@ class Game {
   }
 
   buildViewBar() {
-    const seg = $('viewseg');
-    this.viewButtons = new Map();
-    const add = (key, label, nid) => {
-      const b = h('button', { type: 'button', title: `${nid ? 'Only what this nation knew' : 'Everything that was there'} (V)` },
-        nid ? h('span', { class: 'sw', style: { '--nc': safeColor(this.model.nationColor(nid)) } }) : null, label);
-      b.onclick = () => { this.chooseView(key); b.blur(); };
-      seg.appendChild(b);
-      this.viewButtons.set(key, b);
-    };
-    add('truth', 'As it was');
-    for (const nid of this.model.nationIds.slice(0, 2)) add(nid, `As ${this.model.nationName(nid)} knew it`, nid);
+    const all = [['truth', 'As it was'], ...this.model.nationIds.slice(0, 2).map((nid) => [nid, `As ${this.model.nationName(nid)} knew it`])];
+    $('viewseg').append(...all.map(([value, label]) => h('option', { value }, label)));
+    $('viewseg').onchange = (e) => { this.chooseView(e.target.value); e.target.blur(); };
     $('v-side').onclick = (e) => { this.toggleSide(); e.currentTarget.blur(); };
   }
 
@@ -233,11 +228,7 @@ class Game {
     this.tagA.hidden = !sideOn;
     this.tagA.textContent = plan[0].tag || '';
     const effective = fog ? (this.side ? this.sideNation : this.viewMode) : 'truth';
-    for (const [key, b] of this.viewButtons) {
-      const on = key === 'truth' ? !this.side && effective === 'truth' : effective === key;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', String(on));
-    }
+    $('viewseg').value = effective;
     $('v-side').setAttribute('aria-pressed', String(sideOn));
     $('vb-note').textContent = fog && !sideOn && plan[0].tag !== 'As it was' ? 'The dispatches tell the true story, except the other side’s generals and adviser.' : '';
     this.mapView.render(plan[0].view);
@@ -255,10 +246,8 @@ class Game {
   // ---- controls -----------------------------------------------------------
   bindControls() {
     const blur = (fn) => (e) => { fn(e); if (e && e.currentTarget && e.currentTarget.blur) e.currentTarget.blur(); };
-    $('b-first').onclick = blur(() => this.goto(0));
     $('b-prev').onclick = blur(() => this.step(-1));
     $('b-next').onclick = blur(() => this.step(1));
-    $('b-last').onclick = blur(() => this.goto(this.store.latest));
     $('b-play').onclick = blur(() => this.togglePlay());
     $('slider').addEventListener('input', (e) => this.goto(parseInt(e.target.value, 10)));
     $('speed').addEventListener('change', (e) => e.target.blur());
@@ -266,10 +255,8 @@ class Game {
     $('zout').onclick = () => this.mapView.zoomBy(1 / 0.75);
     $('zreset').onclick = () => this.mapView.resetView();
     $('log-all').addEventListener('change', (e) => { this.showAll = e.target.checked; this.renderLog(); });
-    $('m-strength').onclick = () => this.setMetric('strength');
-    $('m-regions').onclick = () => this.setMetric('regions');
+    $('metric').onchange = blur((e) => { this.metric = e.target.value; this.renderStrip(); });
     $('b-key').onclick = blur(() => this.toggleKey()); $('b-key-x').onclick = () => this.toggleKey();
-    $('b-help').onclick = blur(() => this.toggleHelp()); $('b-help-x').onclick = () => this.toggleHelp();
     window.addEventListener('resize', () => this.scheduleStrip());
 
     document.addEventListener('keydown', (e) => {
@@ -279,7 +266,7 @@ class Game {
         Home: () => this.goto(0), End: () => this.goto(this.store.latest),
         v: () => this.view && this.view.hasBeliefs && this.cycleView(),
         s: () => this.view && this.view.hasBeliefs && this.toggleSide(),
-        k: () => this.toggleKey(), p: () => this.togglePanels(), '?': () => this.toggleHelp(),
+        k: () => this.toggleKey(), p: () => this.togglePanels(), '?': () => this.menu.toggle(),
         Escape: () => this.escape() }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
       if (!act) return;
       e.preventDefault();
@@ -290,17 +277,10 @@ class Game {
 
   /** Esc closes what is open, the topmost first. */
   escape() {
-    if (!$('help').hidden) this.toggleHelp();
+    if (this.menu.open) this.menu.toggle(false);
     else if (!$('outcome').hidden) this.closeOutcome();
     else if (!$('legend-box').hidden) this.toggleKey();
     else if (this.selected) { this.selected = null; for (const m of [this.mapView, this.mapB]) if (m) m.setSelected(null); this.updateDossier(); }
-  }
-
-  setMetric(m) {
-    this.metric = m;
-    $('m-strength').classList.toggle('on', m === 'strength');
-    $('m-regions').classList.toggle('on', m === 'regions');
-    this.renderStrip();
   }
 
   setSliderMax() {
@@ -458,13 +438,11 @@ class Game {
     const { store, view, model } = this, m = store.manifest, ids = model.nationIds.slice(0, 2);
     const most = m.status === 'running' && m.settings && m.settings.max_turns ? `up to ${m.settings.max_turns}` : store.latest;
     if (this.score) {
-      const both = ids.map((id) => this.strengthOf(id)), sum = both[0].strength + both[1].strength;
-      const wide = !narrow();
-      ids.forEach((id, i) => this.score.side(i, `${both[i].known ? `${wide ? 'strength ' : ''}${num(both[i].strength, 0)}` : `about ${num(both[i].strength, 0)}`}${wide ? `, ${plural((view.stats[id] || {}).regions || 0, 'region')}` : ''}`, sum ? both[i].strength / sum : 0));
+      const both = ids.map((id) => this.strengthOf(id));
+      ids.forEach((id, i) => this.score.side(i, `${both[i].known ? '' : 'about '}${num(both[i].strength, 0)}`, `strength, ${plural((view.stats[id] || {}).regions || 0, 'region')}`, both[i].known ? both[i].strength : null));
       this.score.middle(dateLabel(view.date) || `Turn ${view.n}`, `turn ${view.n} of ${most}`);
     }
     $('slider').value = String(view.n);
-    $('runtitle').textContent = [store.map.name, store.runId].filter(Boolean).join(', ');
     this.updateChips();
   }
 
@@ -493,7 +471,7 @@ class Game {
     const color = (nid) => safeColor(model.nationColor(nid)), ticks = [];
     for (const sm of turns) {
       const most = Object.entries(sm.taken).sort((p, q) => q[1] - p[1] || p[0].localeCompare(q[0]))[0];
-      if (most) ticks.push({ t: sm.turn, color: color(most[0]) });
+      if (most) ticks.push({ t: sm.turn, upper: most[0] === model.nationIds[1] });
     }
     this.strip.draw({ end: Math.max(1, last), ticks, rules: last <= 80 ? Array.from({ length: Math.max(0, last - 1) }, (_, i) => i + 1) : [],
       lines: model.nationIds.slice(0, 2).filter((nid) => this.open(nid)).map((nid) => ({ color: color(nid), points: turns.filter((sm) => sm.nations[nid]).map((sm) => [sm.turn, sm.nations[nid][this.metric]]) })) });
