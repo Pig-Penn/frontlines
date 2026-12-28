@@ -35,7 +35,7 @@ import { between, canopy, foil, hinged, holesIn, hoop, painted, skin, tub } from
 export const PLANES = {
   fighter: {
     name: 'Fighter', versions: ['standard'], length: 9.0, width: 10.5, height: 2.79, up: 0.91,
-    prop: { x: 2.62, r: 1.45, blades: 3 }, seats: [{ who: 'pilot', x: -0.62, y: 0, z: -0.36, pose: 'drive', dress: 'tanker' }],
+    prop: { x: 2.62, r: 1.45, blades: 3 }, seats: [{ who: 'pilot', x: -0.62, y: 0, z: -0.31, pose: 'drive', dress: 'tanker' }],
     points: { engine: [1.5, 0, 0.5], 'tank left': [0, 1.2, -0.3], 'tank right': [0, -1.2, -0.3], tail: [-5.4, 0, 0.3], 'tip left': [-0.2, 3.95, -0.1], 'tip right': [-0.2, -3.95, -0.1] },
   },
   attack_plane: {
@@ -45,7 +45,7 @@ export const PLANES = {
   },
   scout_plane: {
     name: 'Scout plane', versions: ['standard'], length: 8.5, width: 13.0, height: 3.63, up: 1.98,
-    prop: { x: 2.4, r: 1.15, blades: 2 }, seats: [{ who: 'pilot', x: 0.42, y: 0, z: -0.42, pose: 'drive', dress: 'tanker' }, { who: 'observer', x: -0.82, y: 0, z: -0.42, pose: 'peer', dress: 'tank commander', turn: 0.9 }],
+    prop: { x: 2.4, r: 1.15, blades: 2 }, seats: [{ who: 'pilot', x: 0.42, y: 0, z: -0.42, pose: 'drive', dress: 'tanker' }, { who: 'observer', x: -0.82, y: 0, z: -0.42, pose: 'peer', dress: 'tank commander', turn: 0.35 }],
     points: { engine: [1.9, 0, 0.3], 'tank left': [0, 1.2, 1.2], 'tank right': [0, -1.2, 1.2], tail: [-5.4, 0, 0.3], 'tip left': [-0.2, 4.9, 1.35], 'tip right': [-0.2, -4.9, 1.35] },
   },
 };
@@ -248,7 +248,7 @@ export function rearGun(m, kit, x, sill) {
 /** Blunt and square: a big round engine, a straight wing cut off at its ends, the cockpit far up with a ridge behind it. */
 function fighter(m, kit, panes) {
   const c = (k) => m._shade(k), { mark, pale, coat } = coats(m), under = (k) => pale.clone().multiplyScalar(k);
-  const band = body(m, kit, [[1.32, 0, 0.62, 0.62, 0.62], [0.7, 0, 0.61, 0.63, 0.68, 0.92], [0.12, 0, 0.58, 0.64, 0.74, 0.86], [-0.2, 0, 0.57, 0.65, 0.76, 0.84], [-1.2, 0.0, 0.53, 0.7, 0.74, 0.84], [-1.9, 0.02, 0.46, 0.64, 0.66, 0.88],
+  const band = body(m, kit, [[1.32, 0, 0.62, 0.62, 0.62], [0.7, 0, 0.61, 0.63, 0.68, 0.92], [0.12, 0, 0.58, 0.64, 0.74, 0.86], [-0.1, 0, 0.575, 0.65, 0.755, 0.84], [-1.2, 0.0, 0.53, 0.7, 0.74, 0.84], [-1.9, 0.02, 0.46, 0.64, 0.66, 0.88],
     [-3.4, 0.1, 0.32, 0.46, 0.46, 0.92], [-5.0, 0.2, 0.17, 0.28, 0.24], [-6.0, 0.3, 0.07, 0.15, 0.1], [-6.22, 0.32, 0.03, 0.08, 0.05]], { open: [3, 4, 2, 8], lines: [0.55, -1.9, -2.7, -4.1] });
   band(-3.4, 0.4, mark);
   // The cowling: a ring with a rounded lip, open in front, gills behind, and the engine in it.
@@ -260,8 +260,8 @@ function fighter(m, kit, panes) {
   scoop(kit, [2.3, 0, 0.71], [0.55, 0, 0.6], 0.17, 0.17, coat(0.98)); scoop(kit, [1.2, 0, -0.7], [-0.7, 0, -0.62], 0.27, 0.17, () => pale, -1);
 
   // Cockpit: the glass runs into a ridge that falls away to the fin.
-  tub(kit, [-1.19, -0.21], 0.43, [-0.38, 0.42], INSIDE); seat(kit, -0.66, 0, 0.02, 0.42); kit.box(0.05, 0.5, 0.75, '#4a4c42', at(-1.05, 0, 0.32, 0, -0.1)).box(0.1, 0.24, 0.16, '#4a3f2c', at(-1.0, 0, 0.8));
-  kit.box(0.06, 0.74, 0.26, '#24251f', at(-0.24, 0, 0.42)); dials(kit, -0.275, [[-0.2, 0.45], [0, 0.45], [0.2, 0.45], [-0.1, 0.36], [0.1, 0.36]]);
+  tub(kit, [-1.19, -0.11], 0.43, [-0.38, 0.42], INSIDE); seat(kit, -0.66, 0, 0.07, 0.42); kit.box(0.05, 0.5, 0.75, '#4a4c42', at(-1.05, 0, 0.32, 0, -0.1)).box(0.1, 0.24, 0.16, '#4a3f2c', at(-1.0, 0, 0.8));
+  kit.box(0.06, 0.74, 0.26, '#24251f', at(-0.14, 0, 0.42)); dials(kit, -0.175, [[-0.2, 0.45], [0, 0.45], [0.2, 0.45], [-0.1, 0.36], [0.1, 0.36]]);
   const bow = (x, z0, z1, z2) => [x, [[0.44, z0], [0.405, z1], [0.22, z2]]];
   canopy(kit, panes, [[0.2, [[0.42, 0.44], [0.38, 0.52], [0.16, 0.635]]], bow(-0.16, 0.42, 0.82, 1.03), bow(-0.62, 0.42, 0.86, 1.09), bow(-1.1, 0.43, 0.86, 1.08)], c(0.85), GLASS);
   const ridge = [[-1.08, 0.42, 1.08], [-1.5, 0.4, 1.04], [-2.4, 0.3, 0.9], [-3.6, 0.17, 0.7], [-4.9, 0.05, 0.5]].map(([x, w, z]) => { const h = lerp(0.3, z, 0.72); return [[x, w, 0.3], [x, w * 0.95, h], [x, w * 0.55, z], [x, 0, z + 0.012], [x, -w * 0.55, z], [x, -w * 0.95, h], [x, -w, 0.3]]; });
@@ -351,13 +351,13 @@ function attackPlane(m, kit, panes) {
 /** Slow and light: a wing on top of a house of glass, an engine nobody covered, long legs. */
 function scoutPlane(m, kit, panes) {
   const c = (k) => m._shade(k), { mark } = coats(m), strut = (a, b, r) => pipe(kit, [a, b], r, c(1.02), 7);
-  const band = body(m, kit, [[1.72, 0, 0.3, 0.32, 0.34, 0.8], [1.6, 0, 0.36, 0.36, 0.42, 0.6], [1.08, 0, 0.46, 0.42, 0.52, 0.36], [-0.2, 0, 0.5, 0.42, 0.55, 0.32], [-1.5, 0.02, 0.48, 0.42, 0.52, 0.32], [-2.2, 0.06, 0.41, 0.42, 0.44, 0.36],
+  const band = body(m, kit, [[1.72, 0, 0.3, 0.32, 0.34, 0.8], [1.6, 0, 0.36, 0.36, 0.42, 0.6], [1.08, 0, 0.49, 0.42, 0.52, 0.34], [-0.2, 0, 0.5, 0.42, 0.55, 0.32], [-1.5, 0.02, 0.48, 0.42, 0.52, 0.32], [-2.2, 0.06, 0.41, 0.42, 0.44, 0.36],
     [-4.0, 0.16, 0.24, 0.3, 0.27, 0.45], [-5.4, 0.25, 0.1, 0.17, 0.14, 0.6], [-5.95, 0.28, 0.04, 0.1, 0.08, 0.8]], { open: [2, 4, 1, 9], lines: [-2.2, -2.8, -3.8, -4.6] });
   band(-3.4, 0.36, mark);
   kit.rod(0.34, 0.34, 0.05, SOOTY, at(1.72), 18); radial(kit, 1.94, 0.6, 7);
   pipe(kit, Array.from({ length: 23 }, (_, i) => { const a = -0.6 + i / 22 * (Math.PI + 1.2); return [1.72, 0.47 * Math.cos(a), -0.47 * Math.sin(a)]; }), 0.035, RUST, 6); pipe(kit, [[1.72, 0.1, -0.47], [1.3, 0.14, -0.62], [0.9, 0.14, -0.66]], 0.04, RUST, 7);
   // The house: a slanting windscreen, upright windows, glass behind to look back through and in the roof between the wings.
-  tub(kit, [-1.48, 1.02], 0.4, [-0.37, 0.26], INSIDE); seat(kit, 0.38, 0, -0.04, 0.42); kit.box(0.07, 0.8, 0.28, '#24251f', at(1.0, 0, 0.36)); dials(kit, 0.96, [-0.24, -0.08, 0.08, 0.24].map((y) => [y, 0.4]));
+  tub(kit, [-1.48, 1.02], 0.42, [-0.37, 0.26], INSIDE); seat(kit, 0.38, 0, -0.04, 0.42); kit.box(0.07, 0.8, 0.28, '#24251f', at(1.0, 0, 0.36)); dials(kit, 0.96, [-0.24, -0.08, 0.08, 0.24].map((y) => [y, 0.4]));
   const sill = 0.31, high = 1.06, w = 0.485, bow = (x, z) => [x, [[w, sill], [w * 0.97, lerp(sill, z, 0.55)], [0.4, z]]];
   canopy(kit, panes, [[1.3, [[0.42, sill + 0.02], [0.4, sill + 0.06], [0.28, sill + 0.09]]], bow(0.78, high), bow(0.05, high), bow(-0.65, high), bow(-1.4, high - 0.03), [-2.05, [[0.42, sill + 0.05], [0.4, sill + 0.11], [0.26, sill + 0.17]]]], c(0.9), GLASS, { r: 0.022 });
 

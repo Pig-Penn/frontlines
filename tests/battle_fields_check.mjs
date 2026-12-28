@@ -123,6 +123,25 @@ for (const [kind, size] of Object.entries(HANGAR)) for (const version of size.ve
   p.update({ pos: [10, 20, 30], rot: [Math.SQRT1_2, 0, 0, Math.SQRT1_2] });
   for (const [name, [x, y, z]] of Object.entries(p.size.points)) assert.ok(p.at(name).distanceTo(new THREE.Vector3(10 - y, 20 + x, 30 + z)) < 1e-6, `${what}: ${name}`);
 }
+{ // Everybody fits: his elbows are clear of the walls, his hands of the instruments, two pilots of each other, and his boots are inside the skin.
+  const ray = new THREE.Raycaster(), Y = new THREE.Vector3(), of = (man) => { const at = man.geometry.attributes.position; return Array.from({ length: at.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(at, i)); };
+  for (const kind of Object.keys(HANGAR)) {
+    const p = new Plane3D(kind, RED), walls = []; p.update({ pos: [0, 0, 0], rot: [1, 0, 0, 0] }); p.root.updateMatrixWorld(true); p.root.traverse((o) => { if (o.isMesh && o.visible && o.name !== 'man') { o.material.side = THREE.DoubleSide; walls.push(o); } });
+    const first = (man, from, dir, far) => { ray.set(man.localToWorld(from.clone()), Y.copy(dir).transformDirection(man.matrixWorld)); ray.far = far; return ray.intersectObjects(walls, false)[0]; };
+    for (const { who, in: post, pose } of p.size.seats) {
+      if (post) continue; const man = p.crew.get(who), all = of(man), what = `${kind}: the ${who}`;
+      if (pose === 'drive') {
+        for (const s of [1, -1]) { const elbow = all.reduce((a, q) => (q.y * s > a.y * s ? q : a)); assert.ok(!first(man, new THREE.Vector3(elbow.x, 0, elbow.z), new THREE.Vector3(0, s, 0), Math.abs(elbow.y) + 0.015), `${what} has an elbow in the wall`); }
+        const hand = all.filter((q) => q.z > 0.45 && q.z < 0.85).reduce((a, q) => (q.x > a.x ? q : a)); assert.ok(!first(man, new THREE.Vector3(0.22, hand.y, hand.z), new THREE.Vector3(1, 0, 0), hand.x - 0.22 + 0.02), `${what} has his hands in the instruments`);
+      }
+      for (const end of [(q) => q.x, (q) => -q.x, (q) => q.y, (q) => -q.y, (q) => -q.z]) {
+        const boot = all.filter((q) => q.z < 0.2).reduce((a, q) => (end(q) > end(a) ? q : a)), y = Math.sign(man.localToWorld(Y.copy(boot)).y) || 1;
+        ray.far = 4; for (const way of [[0, 0, -1], [0, y, 0]]) { ray.set(man.localToWorld(boot.clone()), new THREE.Vector3(...way)); assert.ok(ray.intersectObjects(walls, false).length, `${what} has a boot outside the skin`); }
+      }
+    }
+    const [a, b] = ['pilot', 'second'].map((who) => p.crew.get(who) && new THREE.Box3().setFromObject(p.crew.get(who), true)); if (b) assert.ok(a.min.y - b.max.y > 0.02, `${kind}: the pilots ${(a.min.y - b.max.y).toFixed(2)} m apart`);
+  }
+}
 { // The transport's ramp comes down to the ground it stands on; the other's cask hangs clear of the ground and between the legs, and can be left behind.
   const still = { pos: [0, 0, 0], rot: [1, 0, 0, 0] }, van = new Plane3D('transport_plane', RED), ends = () => { van.root.updateMatrixWorld(true); return new THREE.Box3().setFromObject(van.surfaces.find((s) => s.kind === 'ramp').mesh, true); };
   van.update({ ...still, ramp: 0 }); assert.ok(ends().min.z > -1.3); van.update({ ...still, ramp: 1 }); near(ends().min.z, -van.size.up, 0.12, 'the ramp'); assert.ok(ends().max.y - ends().min.y > 1.9);
