@@ -28,3 +28,7 @@ otherwise; newest last. Those of the war are in `Project Brainstormings.md`.
 - **The dispatches of a war leave out moves** (2026-12-27) unless asked for, since they pushed the battles out of sight and the map shows them.
 - **Photos of battles in the list show the first shots, never the end** (2026-12-27). The browser takes them itself, about two seconds each, the first time a card is seen.
 - **Units on the map of a war stand as one marker with the sum of their strength** (2026-12-27) instead of one for each kind, so that names and fronts can be read; the panel of a region lists every unit.
+- **A squad meets those who land, though `marine` was the weakest already** (2026-12-28): he loses 10 +- 7 points by it. A landing nobody answers looked wrong, and `hunter` would lose two battles in three to the quicker one below. To make up for some of it his men now land a minute sooner, beside the hill.
+- **`hunter` brings the scout plane, not `steady`** (2026-12-28): `steady` won 14 +- 11 points less with it. With `hunter` it costs nothing that can be measured and finds little; it is there to be seen.
+- **No scripted commander gets an assault gun** (2026-12-28): the third trial, with `steady`, failed like the two before it. AI commanders may still buy one.
+- **Eight fixed battles were recorded anew on 2026-12-28** for this: the six with planes that `hunter` leads, and both landings.

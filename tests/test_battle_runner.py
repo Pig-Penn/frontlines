@@ -13,7 +13,7 @@ from dataclasses import asdict
 import pytest
 
 from battle_machines import Machines
-from frontlines.battle import parts, runner
+from frontlines.battle import companies, parts, runner      # noqa: F401  companies: loaded before the stand-ins take the place of what it needs
 from frontlines.battle.admirals import CoastCommander
 from frontlines.battle.arena import generate_arena
 from frontlines.battle.digging import dig
@@ -293,7 +293,7 @@ def test_a_real_battle(tmp_path):
     (Machines, ("hunter", "steady"), False, False, "land", "cdf20160ab5ed2dff52bd74b992d2e7845a240a2362b93b682b36eaff000a671"),
     (ScriptedCommander, ("combined", "steady"), False, False, "land", "8bde61b76f5c4d40bf72eafd1fb7479dfc565bd80d35a76d1ee9333a20228436"),    # squads of all kinds
     (ScriptedCommander, ("steady", "combined"), True, False, "land", "5cc42745820f6b37bdebed1e0741db3010715a6db3ef7818c9cd1aff96a66ccd"),      # with field works
-    (ScriptedCommander, ("hunter", "ambusher"), True, True, "land", "8e214b64e3432b4881d850236fef8882bef546848a495dd70014ebcdec3c14cf"),     # with planes and a gun against them
+    (ScriptedCommander, ("hunter", "ambusher"), True, True, "land", "4ecbde12491818bc37afecb93c87a7a6fa24630bce1b73b7f14f872dad85e928"),     # with planes and a gun against them
     (CoastCommander, ("raider", "ambusher"), True, False, "coast", "a49ca2833392cd370ff2828825d9ee7a7a32a296a8ab7f870c5033db265c1109"),     # by the sea, with a torpedo boat and a gunboat
 ])
 def test_the_same_on_every_machine(tmp_path, commander, styles, works, planes, field, fingerprint):

@@ -270,10 +270,12 @@ def test_a_plane_that_is_home_for_good_counts_no_more():
     for uid, number in world.companies.items():
         if uid.startswith("a") and number == 2 and uid not in world.planes:
             world.unit(uid).status = "destroyed" if uid in world.machines else "gave_up"
-    plane = next(p for p in world.planes.values() if p.side == "a" and world.companies[p.id] == 2)
+    planes = [p for p in world.planes.values() if p.side == "a" and world.companies[p.id] == 2]
+    assert len(planes) == 2                                 # a bomber and a scout
     view = sim.view_of(world, "a")
-    assert briefing_large.alive_companies(view) == [1, 2, 3] and "1 of 6 units fight: attack plane" in briefing_large.orders_text(view)
-    plane.back, plane.on = None, False
+    assert briefing_large.alive_companies(view) == [1, 2, 3] and "2 of 6 units fight: attack plane (away), scout plane (away)" in briefing_large.orders_text(view)
+    for plane in planes:
+        plane.back, plane.on = None, False
     view = sim.view_of(world, "a")
     assert briefing_large.alive_companies(view) == [1, 3] and told(view, an((2, "wait")))[1]
 

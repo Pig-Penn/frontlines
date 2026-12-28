@@ -7,7 +7,7 @@
 ``play``: every scripted commander against every other on a coast, from both sides of the field, on every seed: with no boats
 (``none``), one only for the first of the two (``one``), for both (``both``), and for both with planes and anti-aircraft
 guns too (``planes``); ``land`` is the same on the ordinary field. What stays at home for a boat is in ``admirals.BOATS``. Battles already in OUT are not played again.
-Arm ``marine`` is the commander who lands men behind the hill, against each of the five, who bring their boats.
+Arm ``marine`` is the commander who lands men beside the hill, against each of the five, who bring their boats.
 ``--keep`` leaves the runs in DIR.
 ``land``: one landing craft with rifles or rockets goes for the beach beside the hill: with nobody near it, with a rifle squad on it, and with
 a tank there too. Told is in how many of them the men came ashore, and still fought half a minute later.

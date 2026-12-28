@@ -13,6 +13,7 @@ Section 14 of `docs/battle-contracts.md`. The purpose is in `docs/battle-fields-
 - **Anti-aircraft guns** are machines of parts: the hulls `flak_gun` (fixed) and `flak_truck` (drives, on tyres) take only the turret `flak_mount`, and that only the gun `37aa`,
   which goes nowhere else (`"in"` of a gun: the turrets that take it). A turret with `"shield": true` has a plate in front and none at its sides and back, on any hull.
   `blind` of a hull: below this many degrees up, so far to each side of straight ahead, the gun cannot fire (the truck's cab).
+- Scripted commanders (`commanders.AIR`): `hunter` brings an attack plane with bombs and a scout plane, `raider` a fighter, `ambusher` and `combined` an anti-aircraft gun, each for something that stays at home; `steady` brings none.
 - AI commanders are offered all of it, in the same battles (sections 11.2 and 11.3).
 
 ## 14.2 Files

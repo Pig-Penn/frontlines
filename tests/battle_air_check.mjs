@@ -72,7 +72,8 @@ for (const run of runs) {
     for (const p of round.state.planes) {
       const c = replay.condition(p.id, replay.rounds.find((r) => r.n === round.round).end), t = replay.rounds.find((r) => r.n === round.round).end;
       assert.equal(c.status, p.status); assert.deepEqual(plain(c.parts), p.parts);
-      if (p.on && p.status === 'fighting') { assert.equal(replay.storesLeft(p.id, t), p.stores, `${p.id} after round ${round.round}: bombs`); assert.equal(replay.roundsLeft(p.id, t), p.rounds, `${p.id}: rounds`); }
+      const before = t - 1e-6;               // what is fired at the very end is told by the next round
+      if (p.on && p.status === 'fighting') { assert.equal(replay.storesLeft(p.id, before), p.stores, `${p.id} after round ${round.round}: bombs`); assert.equal(replay.roundsLeft(p.id, before), p.rounds, `${p.id}: rounds`); }
     }
   }
   // The picture is a function of the time: forward, and back again.
