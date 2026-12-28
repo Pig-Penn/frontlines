@@ -143,6 +143,11 @@ in a machine goes into `INSIDE`; one on the ground does not. Faces have a shape 
 In a squad no two look alike: `looksOf` in `squads.js` gives each man, from his number and his squad's, his height, build, skin, open collar, rolled sleeves and whether he has a pack. Machines' crews
 do not have this yet. How a man walks and runs is `stride` in `squads.js`: the foot that bears him is put on the ground and the leg worked out from it, so nothing slides at any speed; crews who flee use it too. A stride's length is `strideAt` in `replay.js`. After a change of the body, run `check.py` for all and look at `showroom/serve.py --only portraits`, `lineup`, `squad-` and `crew`.
 
+**Teams**, `viewer/battle/teams.js` (`mortar`, `heavy_mortar`, `tripod_gun`, `heavy_tripod_gun`): three drawn men each, with a weapon they carry, set up and fire. The top of the file has what `update` takes: how far set up, the aim, the stride,
+the seconds since the last and until the next round, the rounds fired (they move the belt), the state of each man and the ground; all from the arguments, so a replay may run backwards. `look.py --steps up`, `fire`, `march`, `lost` or `slope` shows the
+steps, and `--at` takes `--up`, `--since`, `--until`, `--walk` and `--how`. `check.py` does not sweep them for touches: `tests/battle_vehicle_check.mjs` holds that nothing leaps while setting up, that hands are on what they hold and that the
+gunner's boots stay clear of the tripod.
+
 ## 5. Reading the check
 
 - **test**: `tests/battle_vehicle_check.mjs`. Sizes in `SIZES`, wheels on the ground, heads, floors under boots.
@@ -167,6 +172,8 @@ where you left them; what is weak in it. Say what is weak even if nobody would n
 
 ## 7. What is weak in the present models
 
+- **Teams:** while setting up, a man and a piece can still brush through one another for a moment (the third man and the boxes and plate he sets down, the mortar gunner and the tube as it comes off his shoulder), and a hand can be up to 8 cm off the
+  heavy tube then; nothing keeps the men out of each other as the weapon turns or when one takes another's place, and the fallen may lie across a box or each other. A piece a fallen man carried goes to its place by itself if the team sets up later.
 - **Assault gun, 2nd faction:** its lamp cannot be seen from the left.
 - **Tank destroyer, 2nd:** the rivets on its shield are faint.
 - **Tank destroyer, 1st:** from the side there is a gap between the wedge round its gun and its front plate, which the gun needs to turn and rise.

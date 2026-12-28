@@ -57,7 +57,7 @@ function boat({ kind, version }, { color, at: [x, y], turn, ground, number, pose
 }
 
 /** One vehicle or team, posed. `pose` in radians. */
-function build({ kind, version }, { color = RED, number = 1, pose = {}, use, at = [0, 0], turn = 0, from = now, ground = { height: () => 0 } } = {}) {
+function build({ kind, version }, { color = RED, number = 1, pose = {}, use, at = [0, 0], turn = 0, from = now, ground = { height: () => 0 }, up, how, walked = 0 } = {}) {
   const { SIZES, Vehicle3D, Team3D, Machine3D } = from, { spec, foot } = SIZES[kind];
   if (SIZES[kind].work) return work({ kind, version }, { color, at, turn, ground, number });
   if (SIZES[kind].plane) return plane({ kind, version }, { color, at, turn, ground, number, pose, use });
@@ -70,6 +70,17 @@ function build({ kind, version }, { color = RED, number = 1, pose = {}, use, at 
   }
   const o = new (SIZES[kind].team ? Team3D : Vehicle3D)(kind, color, { id: `${color === RED ? 'a' : 'b'}${number}`, version, land: { ground } });
   o.update({ pos: [at[0], at[1], o.up], rot: [Math.cos(turn / 2), 0, 0, Math.sin(turn / 2)], turret: 0, gun: 0, left: 0, right: 0, steer: 0, ...pose }, use);
+  // A team may be anywhere between carried and ready, on the march or firing (teams.js).
+  // `how.slope` [x, y], metres of rise per metre, stands a team on a slope of that shape.
+  if (SIZES[kind].team && (up !== undefined || how || walked)) {
+    let z = 0, land;
+    if (how?.slope) {
+      const [sx, sy] = how.slope; z = 0.6; land = { height: (x, y) => 0.6 + sx * (x - at[0]) + sy * (y - at[1]) };
+      const turf = new THREE.Mesh(new THREE.CircleGeometry(4.5, 64), new THREE.MeshStandardMaterial({ color: '#8a8460', roughness: 1 }));
+      turf.name = 'water'; turf.receiveShadow = true; turf.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(-sx, -sy, 1).normalize()); o.root.add(turf); o.sunk = true;
+    }
+    o.update({ pos: [at[0], at[1], z], rot: [Math.cos(turn / 2), 0, 0, Math.sin(turn / 2)], turret: 0, gun: 0, left: walked, ...pose }, use, up, { ...how, ground: land });
+  }
   return o;
 }
 
@@ -110,7 +121,7 @@ function studio() {
     let d = far || 0;
     if (!far) for (let i = 0; i < 8; i++) { const q = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(at); d = Math.max(d, q.dot(back) + Math.max(Math.abs(q.dot(right)) / wide, Math.abs(q.dot(up)) / high)); }
     cam.aspect = W / H; cam.updateProjectionMatrix(); cam.position.copy(at).addScaledVector(back, d); cam.lookAt(at); lamp.position.copy(cam.position); lamp.target.position.copy(at);
-    r.setSize(W, H, false); ground.geometry = FIELD.openGround(plain, things.flatMap((o) => o.mouths || [])); for (const o of things) scene.add(o.root); r.render(scene, cam); for (const o of things) scene.remove(o.root);
+    ground.position.z = things.some((o) => o.sunk) ? -5 : 0; r.setSize(W, H, false); ground.geometry = FIELD.openGround(plain, things.flatMap((o) => o.mouths || [])); for (const o of things) scene.add(o.root); r.render(scene, cam); for (const o of things) scene.remove(o.root);
     return r.domElement;
   }
   /** Pictures in rows of `cols`, each drawn by its own function, with a few words in the corner. */
@@ -127,9 +138,42 @@ const part = (box, [x0, x1], [y0, y1] = [0, 1], [z0, z1] = [0, 1]) => { const s 
 const rad = (pose) => Object.fromEntries(Object.entries(pose).map(([k, v]) => [k, v * RAD]));
 const file = (what) => what.replace(':', '-').replace(/\W+/g, '_');
 
+/** The two versions that the views of one kind share: the first and the last, or of a team the weapon standing and carried. */
+function twoOf(kind, only) {
+  const { versions, team } = now.SIZES[kind];
+  if (team && (!only || only === 'set up')) return ['set up', 'carried'];
+  return only ? [only, only] : [versions[0], versions[versions.length - 1]];
+}
+
+/** A team step by step: setting up, the firing round or the belt, the stride, men lost, or slopes. */
+async function steps({ shot, sheet }, kind, only, what) {
+  if (!now.SIZES[kind].team) throw new Error('--steps is for teams');
+  const rows = [only || 'set up'];
+  const down = (since) => ({ state: 'down', since }), view = [0.5, 0.5], level = (say, how, up = 1) => [say, { up, how }, view];
+  const burst = [0, 0.25, 0.5, 0.75, 1, 3, 8, 20, 40].map((rounds) => [`${rounds} fired`, { up: 1, how: { rounds, since: rounds % 1 ? 0.05 : 0.3 } }, [2.2, 0.85]]);
+  const frames = {
+    up: [0, 0.12, 0.24, 0.33, 0.42, 0.5, 0.6, 0.68, 0.74, 0.8, 0.86, 0.92, 1].map((up) => [`up ${up}`, { up }, view]).concat([0.24, 0.42, 0.6, 0.8].map((up) => [`up ${up}, above`, { up }, [1.3, 1.1]])),
+    fire: kind.endsWith('mortar') ? [['ready', {}], ['until 0.85', { until: 0.85 }], ['until 0.5', { until: 0.5 }], ['until 0.2', { until: 0.2 }], ['since 0', { since: 0 }], ['since 0.4', { since: 0.4 }], ['since 0.75', { since: 0.75 }], ['since 1.1', { since: 1.1 }], ['since 1.5', { since: 1.5 }], ['since 2', { since: 2 }]].map(([say, how]) => [say, { up: 1, how }, [0.55, 0.42]]) : burst,
+    lost: [level('all up', { men: ['up', 'hurt', 'up'] }), level('gunner falls', { men: [down(0.45)] }), level('two left, changing places', { men: [down(2.2)] }), level('two left', { men: [down(9)] }),
+      level('two left, loader down', { men: ['up', down(9)] }), level('one left', { men: [down(20), down(9)] }), level('one left, a round coming', { men: [down(20), down(9)], until: 0.5 }), level('one left, firing', { men: ['up', down(20), down(9)], rounds: 6.5, since: 0.02 }),
+      level('none left', { men: [down(30), down(20), down(9)] }), level('gunner down on the march', { men: [down(9)] }, 0), level('two down while setting up', { men: ['up', down(9), down(9)] }, 0.5), level('none left, carried', { men: [down(9), down(9), down(9)] }, 0)],
+    slope: [[0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]].flatMap((slope, i) => [['set up', 1], ['carried', 0]].map(([say, up]) => [`${say}, ${['uphill ahead', 'downhill ahead', 'left side high', 'right side high'][i]}`, { up, how: { slope } }, i < 2 ? [-Math.PI / 2, 0.14] : [0.15, 0.2]])),
+    march: Array.from({ length: 10 }, (_, i) => [`${i < 5 ? 'side' : 'quarter'}, ${(i % 5) / 5} of a stride`, { up: 0, walked: (i % 5) / 5 * 1.15 }, i < 5 ? [-Math.PI / 2, 0.06] : [0.75, 0.3]]),
+  }[what];
+  const cells = rows.flatMap((version) => {
+    const still = boxOf([build({ kind, version }, what === 'march' ? { up: 0 } : what === 'slope' ? { up: 1, how: { slope: [0, 0] } } : {})]);
+    if (what === 'lost') still.expandByScalar(0.25);
+    if (what === 'fire') still.expandByScalar(-0.12);
+    if (what === 'fire' && !kind.endsWith('mortar')) still.set(new THREE.Vector3(-0.3, -0.35, 0.1), new THREE.Vector3(0.1, 0.4, 0.6));
+    const name = what === 'up' || what === 'march' ? kind : `${kind}, ${version}`;
+    return frames.map(([say, more, dir]) => [`${name}: ${say}`, (W, H) => shot([build({ kind, version }, more)], still, dir, W, H)]);
+  });
+  await sheet(`${file(only ? `${kind}:${only}` : kind)}-${what}`, what === 'slope' ? 4 : what === 'lost' ? 4 : 5, 800, 600, cells);
+}
+
 /** The nine views everybody looks at first. The last version is on five of them. */
 async function nine({ shot, sheet }, kind, only) {
-  const { versions, gun } = now.SIZES[kind], [v0, v1] = only ? [only, only] : [versions[0], versions[versions.length - 1]], most = Math.min(gun?.traverse ?? 0, 60), up = Math.min(gun?.elevation[1] ?? 0, 30);
+  const { gun } = now.SIZES[kind], [v0, v1] = twoOf(kind, only), most = Math.min(gun?.traverse ?? 0, 60), up = Math.min(gun?.elevation[1] ?? 0, 30);
   const view = (words, dir, version, more = {}) => [`${nameOf({ kind, version })}: ${words}`, (W, H) => { const o = build({ kind, version }, more); return shot([o], boxOf([o]), dir, W, H); }];
   await sheet(only ? file(`${kind}:${only}`) : kind, 3, 900, 640, [
     view('front quarter', [0.6, 0.4], v0), view('rear quarter', [2.6, 0.45], v1), view('left side', [Math.PI / 2, 0.03], v0),
@@ -139,7 +183,7 @@ async function nine({ shot, sheet }, kind, only) {
 
 /** Close up, where faults show: nose, tail, running gear, the top about the gun or the cab, the men's places, and a worn one. */
 async function close({ shot, sheet }, kind, only) {
-  const { versions, seats = [], length, team } = now.SIZES[kind], gun = team ? null : now.SIZES[kind].gun, [v0, v1] = only ? [only, only] : [versions[0], versions[versions.length - 1]], most = Math.min(gun?.traverse ?? 0, 180), [low, high] = gun?.elevation ?? [0, 0];
+  const { seats = [], length, team } = now.SIZES[kind], gun = team ? null : now.SIZES[kind].gun, [v0, v1] = twoOf(kind, only), most = Math.min(gun?.traverse ?? 0, 180), [low, high] = gun?.elevation ?? [0, 0];
   const body = (o, pose) => { const box = boxOf([o]); if (!pose) return box; box.max.x = Math.min(box.max.x, length * 0.62); box.min.x = Math.max(box.min.x, -length * 0.62); return box; };
   const seen = seats.find((s) => !s.inside), x = gun ? gun.at[0] : seen?.x ?? 0, about = (box, half) => { const s = box.max.x - box.min.x, u = (x - box.min.x) / s; return [Math.max(0, u - half), Math.min(1, u + half)]; };
   const view = (words, dir, version, box, more = {}) => [`${nameOf({ kind, version })}: ${words}`, (W, H) => { const o = build({ kind, version }, more); return shot([o], box(body(o, true)), dir, W, H); }];
@@ -171,8 +215,8 @@ async function before({ shot, sheet }, kind, only) {
 }
 
 /** Pictures from anywhere: `shots` of [at, in metres; from, yaw and pitch in degrees], `far` metres away. */
-async function one({ shot, sheet }, kind, only, { shots, far, pose, used }) {
-  const version = only || now.SIZES[kind].versions[0], o = build({ kind, version }, { pose: rad(pose), use: used ? USED : undefined });
+async function one({ shot, sheet }, kind, only, { shots, far, pose, used, up, how, walked }) {
+  const version = only || now.SIZES[kind].versions[0], o = build({ kind, version }, { pose: rad(pose), use: used ? USED : undefined, up: up ?? undefined, how, walked });
   await sheet(`${file(only ? `${kind}:${only}` : kind)}-at`, Math.min(2, shots.length), 1200, 860, shots.map(([at, from]) => [`${nameOf({ kind, version })}: at ${at.join(', ')}, from ${from.join(', ')} degrees, ${far} m away`, (W, H) => shot([o], new THREE.Box3(new THREE.Vector3(...at), new THREE.Vector3(...at)).translate(new THREE.Vector3(0, 0, o.air || 0)), from.map((d) => d * RAD), W, H, far)]));
 }
 
@@ -284,7 +328,7 @@ else {
   if (job.look === 'beside') await beside(room, list, job.sides);
   else for (const what of job.kinds) {
     const [kind, only] = what.split(':');
-    if (job.look === 'at') await one(room, kind, only, job); else await { nine, close, before }[job.look](room, kind, only);
+    if (job.look === 'at') await one(room, kind, only, job); else if (job.look === 'steps') await steps(room, kind, only, job.what); else await { nine, close, before }[job.look](room, kind, only);
   }
 }
 await told();

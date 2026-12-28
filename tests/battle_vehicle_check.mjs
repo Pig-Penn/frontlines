@@ -232,31 +232,106 @@ for (const [name, spec] of Object.entries(only.length ? {} : JSON.parse(readFile
     }
   }
 }
-// The weapons of a team: from carried to ready to fire and back, every piece and man is somewhere sensible, without a leap.
+// The weapons of a team: from carried to ready to fire and back, every piece and man is somewhere sensible, without a leap; ready, he
+// holds what he holds however the weapon is laid and wherever the firing round is.
 for (const [kind, size] of Object.entries(SIZES)) {
   if (!size.team || (only.length && !only.includes(kind))) continue;
-  for (const color of ['#b5483a', '#3a6ea5']) {
-    const t = new Team3D(kind, color, {}), clean = { dirt: 0, wear: 0, powder: 0 }, seen = () => JSON.stringify([...t.pieces.map((q) => q.mesh.matrix.elements), ...Object.values(t.meshes).map((m) => [...m.instanceMatrix.array])]);
+  for (const [color, version] of [['#b5483a', 'set up'], ['#3a6ea5', 'set up']]) {
+    const t = new Team3D(kind, color, { version }), clean = { dirt: 0, wear: 0, powder: 0 }, name = `${kind}, ${version}`;
+    // What is on screen: a hidden piece and a spare instance keep whatever they last had.
+    const seen = () => {
+      const list = [];
+      t.root.traverseVisible((o) => { if (o.isMesh) list.push([...o.matrix.elements, ...(o.isInstancedMesh ? o.instanceMatrix.array.slice(0, 16 * o.count) : [])]); });
+      return JSON.stringify(list);
+    };
     assert.equal(t.men.length, size.crew);
     const before = seen(), pieces = isOf(t.frame);
     let last = null;
-    for (let k = 0; k <= 40; k++) {
-      const up = 1 - k / 40, what = `${kind}, ${up.toFixed(3)} up`;
+    for (let k = 0; k <= 160; k++) {
+      const up = 1 - k / 160, what = `${name}, ${up.toFixed(3)} up`;
       t.update(pose(0), clean, up);
       const { box } = boxOf(t.root), { box: men } = boxOf(t.root, (o) => o.name !== 'man');
-      assert.ok(box.min.z > -0.09 && box.max.z < 2.1 && box.max.z > 0.8 && box.min.x > -4 && box.max.x < 2.2 && Math.max(-box.min.y, box.max.y) < 2, `${what}: ${JSON.stringify(box)}`);
-      assert.ok(men.min.z < 0.05, `${what}: nobody stands on the ground`);
+      assert.ok(box.min.z > -0.09 && box.max.z < 2.2 && box.max.z > 0.7 && box.min.x > -4 && box.max.x < 2.4 && Math.max(-box.min.y, box.max.y) < 2.2, `${what}: ${JSON.stringify(box)}`);
+      assert.ok(men.min.z > -0.06 && men.min.z < 0.05, `${what}: a man stands ${men.min.z.toFixed(3)} from the ground`);
       const at = t.pieces.map((q) => new THREE.Vector3().setFromMatrixPosition(q.mesh.matrix));
-      if (last) at.forEach((a, i) => assert.ok(a.distanceTo(last[i]) < 0.35, `${what}: its ${t.pieces[i].name} leaps`));
+      if (last) at.forEach((a, i) => { if (t.pieces[i].off) assert.ok(a.distanceTo(last[i]) < 0.25, `${what}: its ${t.pieces[i].name} leaps`); });
       last = at;
     }
     assert.ok(t.pieces.every((q) => pieces(q.mesh)));
+    // Each forearm ends in the hand: that is where the thing it holds has to be.
+    const tip = new THREE.Vector3(), m = new THREE.Matrix4(), rad = Math.PI / 180, { gun } = t.size;
+    const held = (what) => {
+      const count = { false: 0, true: 0 };
+      t.men.forEach((man) => {
+        const rolled = Boolean(man.looks.rolled), mesh = rolled ? t.meshes.bare : t.meshes.fore;
+        for (const hold of man.holds) {
+          mesh.getMatrixAt(count[rolled]++, m); tip.set(0, 0, -0.3).applyMatrix4(m);
+          if (hold) assert.ok(tip.distanceTo(hold) < 0.035, `${name}, ${what}: a hand is ${tip.distanceTo(hold).toFixed(3)} m from what it holds`);
+        }
+      });
+    };
+    for (const [turn, rise] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      t.update({ ...pose(0), turret: turn * gun.traverse * rad, gun: rise ? gun.elevation[rise > 0 ? 1 : 0] * rad : 0 }, clean, 1);
+      held(`aim ${turn}, ${rise}`);
+    }
+    for (const how of [{ since: 0 }, { since: 0.4 }, { since: 0.9 }, { since: 1.6 }, { until: 0.9 }, { until: 0.4 }]) {
+      t.update(pose(0), clean, 1, how); held(JSON.stringify(how));
+      const first = seen();
+      t.update(pose(0), clean, 0.5); t.update(pose(0), clean, 1, how);
+      assert.equal(seen(), first, `${name}: not the same again at ${JSON.stringify(how)}`);
+    }
+    t.update(pose(0), clean, 0);
     const still = seen();
     t.update({ ...pose(0), left: 0.5 }, clean, 0);
-    assert.notEqual(seen(), still, `${kind}: nobody walks`);
+    assert.notEqual(seen(), still, `${name}: nobody walks`);
     t.update(pose(0), clean, 1);
-    assert.equal(seen(), before, `${kind}: not the same again`);
-    if (color === '#b5483a') told.push(`${kind} ${boxOf(t.root).triangles}`);
+    assert.equal(seen(), before, `${name}: not the same again`);
+    // Men lost: the same from the same arguments, whatever was shown before; with none left nothing is held or goes on.
+    const down = { state: 'down', since: 9 };
+    for (const men of [[down], ['up', down, 'hurt'], [down, down]]) {
+      const how = { men, until: 0.5 };
+      t.update(pose(0), clean, 1, how); held(JSON.stringify(men));
+      const first = seen();
+      assert.notEqual(first, before, `${name}: ${JSON.stringify(men)} does not show`);
+      t.update(pose(0), clean, 0.4); t.update(pose(0), clean, 1, how);
+      assert.equal(seen(), first, `${name}: not the same again with ${JSON.stringify(men)}`);
+    }
+    t.update(pose(0), clean, 1, { men: [down, down, down] });
+    const nobody = seen();
+    t.update(pose(0), clean, 1, { men: [down, down, down], since: 0, until: 0.5 });
+    assert.equal(seen(), nobody, `${name}: fires with nobody left`);
+    assert.ok(t.men.every((man) => !man.holds[0] && !man.holds[1]));
+    // On a slope every man's feet stay by the ground, and the muzzle is a point of the world.
+    const land = { height: (x, y) => 0.2 * x + 0.1 * y };
+    t.update(pose(0), clean, 0, { ground: land });
+    const carried = boxOf(t.root, (o) => o.name !== 'man').box;
+    assert.ok(carried.min.z > -0.6 && carried.max.z < 2.6, `${name}: on a slope ${JSON.stringify(carried)}`);
+    t.update(pose(0), clean, 1, { ground: land });
+    const muzzle = t.at('muzzle');
+    assert.ok(Math.abs(muzzle.x) < 1.2 && muzzle.z > 0.3 && muzzle.z < 1.6, `${name}: muzzle at ${muzzle.toArray()}`);
+    if (kind.endsWith('tripod_gun')) {
+      t.update(pose(0), clean, 1, { rounds: 3 });
+      const belt = seen();
+      t.update(pose(0), clean, 1, { rounds: 3.5 });
+      assert.notEqual(seen(), belt, `${name}: the belt stands`);
+      // The gunner's legs stay clear of the leg of the tripod behind, however far he swings the gun.
+      const mount = t.pieces.find((q) => q.name === 'tripod').turns[2], shin = t.meshes.shin, p = new THREE.Vector3(), q = new THREE.Vector3();
+      for (let turn = -1; turn <= 1; turn += 0.5) {
+        t.update({ ...pose(0), turret: turn * gun.traverse * rad }, clean, 1);
+        t.root.updateMatrixWorld(true);
+        const leg = new THREE.Line3(new THREE.Vector3(), new THREE.Vector3(mount.length, 0, 0)).applyMatrix4(mount.mesh.matrixWorld);
+        for (let i = 0; i < 2; i++) {
+          shin.getMatrixAt(i, m); m.premultiply(shin.matrixWorld);
+          const at = shin.geometry.attributes.position;
+          for (let k = 0; k < at.count; k++) {
+            p.fromBufferAttribute(at, k).applyMatrix4(m);
+            assert.ok(leg.closestPointToPoint(p, true, q).distanceTo(p) > 0.035, `${name}: the gunner's boot in the tripod, turned ${turn}`);
+          }
+        }
+      }
+    }
+    t.dispose();
+    if (color === '#b5483a') { const full = new Team3D(kind, color); told.push(`${name} ${boxOf(full.root).triangles}`); }
   }
 }
 console.log(`ok; triangles: ${told.join(', ')}`);
