@@ -136,17 +136,10 @@
 .lg-list button { width: 100%; background: none; } .lg-list button:hover { background: var(--steel-3); } .lg-list .minor { color: var(--soft); } .lg-list .none { color: var(--soft); }
 #waiting { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); margin: 0; padding: 4px 14px; background: var(--steel); color: var(--pencil); }
 
-/* ---------- before and after ---------- */
-.card { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(600px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; padding: 18px 24px 20px; background: rgba(39, 44, 34, 0.97); z-index: 6; box-shadow: 0 14px 50px rgba(0, 0, 0, 0.45); }
-.card h2 { margin: 0; font-size: 32px; line-height: 1.1; font-weight: 700; } .card p { margin: 6px 0 0; } .card .by { color: var(--soft); }
-.card h3 { margin: 16px 0 4px; font-size: 16px; } .card .x { position: absolute; right: 12px; top: 12px; }
-.card .acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; } .card .btn { padding: 8px 16px; font-size: 15px; }
+/* ---------- before the battle ---------- */
 .both { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; } .both section { border-top: 4px solid var(--nc); margin-top: 14px; } .both h3 { margin: 8px 0 0; font-size: 19px; } .both .sw { display: none; } .both .by { margin: 0; overflow-wrap: anywhere; }
 .force { list-style: none; margin: 8px 0 0; padding: 0; } .force li { display: flex; align-items: center; gap: 9px; padding: 1px 0; } .force .sign { color: var(--nc-lit); flex: none; }
 blockquote.slip { margin: 11px 0 0; font-style: italic; }
-#outcome { width: min(460px, calc(100% - 24px)); border-top: 6px solid var(--nc); }
-#outcome table { width: 100%; margin-top: 14px; border-collapse: collapse; } #outcome th, #outcome td { text-align: right; padding: 3px 0; font-weight: 400; } #outcome tr > :first-child { text-align: left; }
-#outcome thead th { color: var(--soft); border-bottom: 1px solid var(--edge); } #outcome thead .sw { margin-right: 6px; } #outcome tbody .sign { display: inline-block; vertical-align: -1px; margin-right: 9px; color: var(--soft); } #outcome .sum > * { border-top: 1px solid var(--edge); padding-top: 5px; }
 .stars { list-style: none; margin: 0; padding: 0; } .stars button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 5px 4px; background: none; border: 0; text-align: left; } .stars button:hover { background: var(--steel-3); }
 .stars small { margin-left: auto; font-size: 13px; color: var(--soft); }
 

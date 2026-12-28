@@ -14,6 +14,11 @@ export function fetchRuns() {
   return fetchJSON('/api/runs');
 }
 
+/** One file of a run that is not open, such as its map. */
+export function runFile(id, name) {
+  return fetchJSON(`/runs/${encodeURIComponent(id)}/${name}`);
+}
+
 export function summarizeTurn(turn) {
   const state = turn.state || {};
   const nations = {};
@@ -57,7 +62,15 @@ export function summarizeTurn(turn) {
   const cost = {};
   const leaders = (turn.record && turn.record.leaders) || {};
   for (const [id, l] of Object.entries(leaders)) cost[id] = Number(l && l.cost_usd) || 0;
-  return { turn: turn.turn, date: turn.date, nations, cost };
+  // What the strip marks: battles, and regions taken by whom.
+  const taken = {};
+  let fights = 0;
+  for (const ev of (turn.record && Array.isArray(turn.record.events) ? turn.record.events : [])) {
+    if (!ev) continue;
+    if (ev.type === 'battle' || ev.type === 'sea_battle') fights += 1;
+    if (ev.type === 'capture' && ev.to_owner) taken[ev.to_owner] = (taken[ev.to_owner] || 0) + 1;
+  }
+  return { turn: turn.turn, date: turn.date, nations, cost, fights, taken };
 }
 
 export class RunStore {

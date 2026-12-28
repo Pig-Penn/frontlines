@@ -47,8 +47,9 @@ body.app { height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-
 .sc-side { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; align-items: baseline; width: 300px; max-width: 100%; padding: 2px 6px 4px; background: none; border: 0; border-radius: 3px; text-align: left; }
 .sc-side:hover { background: var(--steel-2); }
 .sc-side.b { text-align: right; } .sc-side.b .sc-name { order: 2; } .sc-side.b { grid-template-columns: auto 1fr; }
-.sc-name { font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sc-name small { font-size: 12.5px; font-weight: 400; color: var(--soft); margin: 0 7px; }
+.sc-name { display: flex; align-items: baseline; gap: 7px; min-width: 0; font-size: 17px; white-space: nowrap; } .sc-side.b .sc-name { flex-direction: row-reverse; }
+.sc-name > * { overflow: hidden; text-overflow: ellipsis; } .sc-name b { flex: none; max-width: 100%; } .sc-name small { min-width: 0; }
+.sc-name small { font-size: 12.5px; font-weight: 400; color: var(--soft); }
 .sc-num { font-size: 14px; color: var(--text); white-space: nowrap; }
 .sc-bar { order: 3; grid-column: 1 / -1; height: 8px; margin-top: 3px; background: var(--steel-0); position: relative; overflow: hidden; }
 .sc-bar i { position: absolute; top: 0; bottom: 0; background: var(--nc); transition: width 0.5s; }
@@ -105,6 +106,15 @@ body.app { height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-
 .slip p { margin: 0; } .slip .from { font: 12.5px var(--ui); color: var(--ink-2); margin-bottom: 2px; }
 .slip.none { opacity: 0.75; font-style: italic; }
 
+/* ---------- before and after ---------- */
+.card { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(600px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; padding: 18px 24px 20px; background: rgba(39, 44, 34, 0.97); z-index: 6; box-shadow: 0 14px 50px rgba(0, 0, 0, 0.45); }
+.card h2 { margin: 0; font-size: 32px; line-height: 1.1; font-weight: 700; } .card p { margin: 6px 0 0; } .card .by { color: var(--soft); }
+.card h3 { margin: 16px 0 4px; font-size: 16px; } .card .x { position: absolute; right: 12px; top: 12px; }
+.card .acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; } .card .btn { padding: 8px 16px; font-size: 15px; }
+#outcome { width: min(460px, calc(100% - 24px)); border-top: 6px solid var(--nc); }
+#outcome table { width: 100%; margin-top: 14px; border-collapse: collapse; } #outcome th, #outcome td { text-align: right; padding: 3px 0; font-weight: 400; } #outcome tr > :first-child { text-align: left; }
+#outcome thead th { color: var(--soft); border-bottom: 1px solid var(--edge); } #outcome thead .sw { margin-right: 6px; } #outcome tbody .sign { display: inline-block; vertical-align: -1px; margin-right: 9px; color: var(--soft); } #outcome .sum > * { border-top: 1px solid var(--edge); padding-top: 5px; }
+
 /* ---------- what floats ---------- */
 .tip { position: fixed; z-index: 50; left: 0; top: 0; max-width: 300px; padding: 5px 10px 6px; background: #14170f; border: 1px solid var(--edge); color: var(--text); font-size: 13px; line-height: 1.35; pointer-events: none; overflow-wrap: anywhere; }
 .tip b { display: block; } .tip span { display: block; color: var(--soft); }
@@ -119,7 +129,7 @@ body.app { height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-
 }
 @media (max-width: 760px) {
   #masthead { grid-template-columns: 1fr auto; } #masthead .score { grid-column: 1 / -1; grid-row: 2; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
-  .sc-side { width: 100%; padding: 2px 2px 4px; } .sc-num { font-size: 12.5px; } .sc-mid { min-width: 74px; } .sc-mid b { font-size: 18px; } .brand { font-size: 19px; }
+  .sc-side { width: 100%; padding: 2px 2px 4px; } .sc-num { font-size: 12.5px; } .sc-mid { min-width: 74px; } .sc-mid b { font-size: 16px; } .brand { font-size: 19px; }
   .track { margin: 0 2px; } .tl-sub { gap: 6px 8px; } .btn kbd { display: none; } .speed > span { display: none; }
 }
 @media (pointer: coarse) { .btn, .seg button, .seg label span { padding-top: 7px; padding-bottom: 7px; } }

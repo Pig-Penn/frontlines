@@ -11,7 +11,7 @@ export class Score {
     this.sides = sides.map((side, i) => {
       const num = h('span', { class: 'sc-num' }), was = h('i', { class: 'was' }), now = h('i'), bar = h('span', { class: 'sc-bar' }, was, now);
       const node = h('button', { type: 'button', class: `sc-side ${i ? 'b' : 'a'}`, title: side.title || null, style: { '--nc': side.color }, onclick: side.onclick },
-        h('span', { class: 'sc-name' }, i ? [h('small', null, side.by), side.name] : [side.name, h('small', null, side.by)]), num, bar);
+        h('span', { class: 'sc-name' }, h('b', null, side.name), h('small', null, side.by)), num, bar);
       return { node, num, was, now, bar };
     });
     this.main = h('b'); this.sub = h('span');
