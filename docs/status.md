@@ -18,9 +18,8 @@ Nothing is being built, and no branch waits to be merged. The war game is comple
 
 ## Next, in this order
 
-1. **Larger battles**: scripted and AI commanders lead them ([battle-large-plan.md](battle-large-plan.md)). The owner keeps the field and its one hill (2026-12-27). Next there: balance.
-2. **Gaps of the scripted commanders**: nobody guards the beach against `marine`; nobody brings a scout plane; nobody brings an assault gun (tried with `hunter` and `combined`: a third of what a tank does, or less).
-3. **Machines that are drawn but not in the game** (the table below). Nobody has asked for them yet.
+1. **Gaps of the scripted commanders**: nobody guards the beach against `marine`; nobody brings a scout plane; nobody brings an assault gun (tried with `hunter` and `combined`: a third of what a tank does, or less).
+2. **Machines that are drawn but not in the game** (the table below). Nobody has asked for them yet.
 
 ## What works
 
@@ -53,6 +52,7 @@ Nothing is being built, and no branch waits to be merged. The war game is comple
 - A squad caught in the open within 200 m of a turret machine gun is lost in about half a minute.
 - Attacking a standing tank without cover near it costs far more rocket squads than tanks.
 - Crews are still a little too timid towards rockets.
+- In larger battles `ambusher` is the strongest commander, 69% against the others, most of all beside the hill ([battle-large-plan.md](battle-large-plan.md), section 6).
 - AT rifles hold their fire at a tank's side from more than about 110 m, the price of breaking fewer tracks.
 - Squads with rockets look only 25 m around for shelter when they fall back. The smallest models give squads on their way a new order nearly every round.
 - Whether `--planes` costs the local models anything is known only to about 130 points a battle; two earlier tests, against the scripted commanders of then, showed harm.

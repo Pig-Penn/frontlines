@@ -31,8 +31,8 @@ A larger side is a few **companies**, each today's force with today's commander.
 
 1. **Scripted commanders, behind `--companies`**: built on 2026-12-27, section 4.
 2. **The owner's word** (2026-12-27): the field stays as wide as it is, with one hill. Go on to AI commanders.
-3. **AI commanders**: next, section 5.
-4. **Balance**: which mixes win, once the rules stand.
+3. **AI commanders**: built on 2026-12-27, section 5.
+4. **Balance**: measured on 2026-12-28, section 6. Nothing had to change.
 
 ## 4. The first stage
 
@@ -77,3 +77,42 @@ That shows that it works, not how good a model is: eight battles are few, the se
 what the same companies do by themselves. That comparison is worth making only if larger battles are to be tuned by it.
 
 What the models still do: they repeat tasks that a company already has, which costs nothing, and `gemma4:e4b` changes its mind often, in the worst of its battles 11 times in 11 rounds.
+
+## 6. Balance
+
+Scripted commanders only, played by `tools/battle/large.py`. Fixed on 2026-12-27, before the first of these battles:
+
+| Question | Battles | A problem if | Then |
+|---|---|---|---|
+| Is a side of the field better? | all of the usual arm | Red wins less than 45% or more than 55%, by more than the margin | find what is not the same for both, and mend it |
+| Is one commander too good, or too bad, with whole sides of his own? | `pure`, 3 companies, seeds 61001 to 61012: 240 battles, 96 for each | he wins more than 65% or less than 35% against all others, by more than the margin | see what his companies do beside the hill, and mend that, not his vehicles, which the usual battle shares |
+| Do battles end well? | `mixed`, 2, 3 and 4 companies, seeds 62001 to 62060: 120 battles each | more than 5% end by time or as a draw, or the median is outside 3 to 7 minutes | look at those battles first |
+| Is the ground beside the hill worth a company? | arm `hill`, 3 companies, the seeds of `mixed` | going straight for the hill wins at least 10 points more, by more than the margin | the companies beside it turn in earlier |
+| Is the reserve worth its wait? | arm `now`, 4 companies, the same seeds | not waiting wins at least 10 points more, by more than the margin | it waits less |
+| The same with planes? | `mixed`, 3 companies, seeds 62001 to 62030: 60 battles | as for the endings | as there |
+
+Seeds 61001 to 61999 and 62001 to 62999 are for this; a change is tested on 63001 and up.
+
+`ambusher` came out at 71 +- 9% in `pure`: over the limit, but not by more than the margin. So he alone is played again on battlefields that nobody has seen, seeds 61013 to 61042,
+240 battles against the other four, and only these count: a problem if he wins more than 65% by more than the margin, taken over battlefields.
+
+### Results (2026-12-28)
+
+1140 battles: the 900 of the table and the 240 of `ambusher`. **Nothing passed its limit, so nothing was changed.** The margins are 95% ranges.
+
+| Question | Result |
+|---|---|
+| Side of the field | Red wins 49 +- 4% of 660 battles |
+| Whole sides of one commander, 96 battles each | `ambusher` 71 +- 9%, `hunter` 51 +- 10%, `raider` 49 +- 10%, `combined` 40 +- 10%, `steady` 38 +- 10% |
+| `ambusher` again, 240 new battles | 69.4 +- 4.4% over 30 battlefields. The lower end is 64.97%: the limit is missed by a hair, and he is the strongest without doubt |
+| Endings with 2, 3, 4 companies | by time or a draw 2.5%, 4.2%, 0.8%; median 249 s, 288 s, 339 s |
+| With planes, 3 companies | by time or a draw 3.3%; median 261 s |
+| Companies 2 and 3 straight for the hill | 10 +- 13 points fewer wins: they stay beside it |
+| No wait for the reserve | 8 +- 12 points more wins: not shown, it goes on waiting |
+
+Seen on the way, with no limit set for it beforehand, so a hint and not a result:
+
+- **`ambusher` is strong beside the hill, not on it.** In the mixed battles without planes and with them, the side that alone had him in a place won 44 +- 7% with him as company 1, 64 +- 9% as company 2 and 73 +- 9% as company 3.
+  The likely reason is that the enemy's company attacks that ground and drives into guns that wait for it. Whoever wants this changed begins there, not with his vehicles, which the usual battle shares.
+- **Battles are decided early**: who has more left after two minutes wins 73 to 85% of them, after three minutes 82 to 89%.
+- All companies do their part: each puts out between 540 and 780 points of the enemy a battle.
