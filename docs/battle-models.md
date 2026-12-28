@@ -139,7 +139,9 @@ A **new vehicle** is named in these places:
 
 **The men** (`bodies.js`, joints in `squads.js`) are 1.70 m tall without a helmet: hips at 0.87 m, 0.49 m across the sleeves, a waist narrower than the chest, a hand of neck.
 Every seat, floor and gun ring is fitted to a man with shorter legs, so those who sit or stand in a machine have legs 0.94 as long: `INSIDE` and `SHORT` in `crew.js`. A new pose for a man
-in a machine goes into `INSIDE`; one on the ground does not. After a change of the body, run `check.py` for all and look at `showroom/serve.py --only portraits`, `lineup`, `squad-` and `crew`.
+in a machine goes into `INSIDE`; one on the ground does not. Faces have a shape (`HEAD`) and nothing drawn on it. Arms are round about shoulder and elbow, so that a sleeve stays one piece in any pose.
+In a squad no two look alike: `looksOf` in `squads.js` gives each man, from his number and his squad's, his height, build, skin, open collar, rolled sleeves and whether he has a pack. Machines' crews
+do not have this yet. After a change of the body, run `check.py` for all and look at `showroom/serve.py --only portraits`, `lineup`, `squad-` and `crew`.
 
 ## 5. Reading the check
 

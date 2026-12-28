@@ -5,7 +5,7 @@
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at } from './shapes.js';
-import { BOOT, BRASS, CANVAS, LEATHER, OLIVE, SKIN, STEEL, WOOD, across, along, belt, collar, down, dyes, face, fore, headphones, onChest, pockets, ring, shell, shin, straps, strip, thigh, trunk, turned, upper } from './bodies.js';
+import { BOOT, BRASS, CANVAS, LEATHER, OLIVE, SKIN, STEEL, WOOD, across, along, belt, collar, down, dyes, face, fist, fore, headphones, onChest, openNeck, pockets, ring, shell, shin, sleeve, straps, strip, thigh, trunk, turned, upper } from './bodies.js';
 import { secondFaction } from './men2.js';
 
 // ---- heads ----------------------------------------------------------------------
@@ -75,7 +75,7 @@ function gunnerBody(dye, leader) {
     kit.box(0.11, 0.03, 0.14, LEATHER, at(-0.02, 0.172, 0));                                  // a map case, its strap from the other shoulder
     down(kit, dye.dark, 0.016); pockets(kit, dye.dark, 0.03, 0.4);
     const slant = [[0.12, 0.11], [0.2, 0.066], [0.3, 0.01], [0.4, -0.045], [0.49, -0.09]];
-    strip(kit, LEATHER, [...slant.map(([z, y]) => onChest(1, y, z)), new THREE.Vector3(0.036, -0.1, 0.552), new THREE.Vector3(-0.05, -0.1, 0.552), ...slant.reverse().map(([z, y]) => onChest(-1, y, z))], 0.028, 0.014);
+    strip(kit, LEATHER, [...slant.map(([z, y]) => onChest(1, y, z)), new THREE.Vector3(0.038, -0.1, 0.562), new THREE.Vector3(-0.052, -0.1, 0.562), ...slant.reverse().map(([z, y]) => onChest(-1, y, z))], 0.028, 0.014);
   } else straps(kit, 0.026);
   return kit;
 }
@@ -204,7 +204,9 @@ export const DRESSES = ['infantry', 'tanker', 'tank commander', 'gunner', 'loade
 
 const built = new Map();
 
-/** The parts of a man of a side in a dress: body, head, thigh, shin, upper, fore; and for infantry all he may carry. */
+/** The parts of a man of a side in a dress: body, head, thigh, shin, upper, fore; and for infantry all he may carry. A rifleman of the
+ * first faction has some of them in pieces too, since no two in a squad look alike: `helmet` and `face` are his head, `sleeve` and `hand`
+ * his forearm, `rolled` and `bare` his arm with the sleeves up, and `open` lies on his body if his collar is undone. */
 export function partsOf(side, dress = 'infantry') {
   const key = `${side}|${dress}`;
   if (!built.has(key)) {
@@ -218,9 +220,9 @@ export function partsOf(side, dress = 'infantry') {
 const close = (kit) => new Kit().merge(kit.geometry(), at(0.018));
 
 function soldier(dye) {
-  const head = new Kit();
-  face(head); helmet(head, dye);
-  return { body: infantryBody(dye), head, thigh: thigh(dye.trousers), shin: shin(dye.trousers, -0.215, CANVAS), upper: upper(dye.jacket, dye.band), fore: fore(dye.jacket),
+  const head = new Kit(), lid = new Kit(), bald = new Kit();
+  face(head); helmet(head, dye); helmet(lid, dye); face(bald);
+  return { helmet: lid, face: bald, sleeve: sleeve(dye.jacket), hand: fist(), rolled: upper(dye.jacket, dye.band, true), bare: sleeve(SKIN), open: openNeck(dye.shirt, dye.dark), body: infantryBody(dye), head, thigh: thigh(dye.trousers), shin: shin(dye.trousers, -0.215, CANVAS), upper: upper(dye.jacket, dye.band), fore: fore(dye.jacket),
     pack: close(fullPack()), light: close(lightPack()), pouch: close(rocketPack()), rounds: close(roundsPack()), rifle: rifle(), mg: machineGun(), tube: launcher(), atr: tankRifle() };
 }
 

@@ -70,17 +70,28 @@ export function dyes(side) {
 
 // ---- heads ----------------------------------------------------------------------
 
-/** Neck and face, up to where headgear covers them. */
+// Half a head, from the middle of the face round to the back of the skull, by height: chin, lips, tip of the nose, sockets, brow, crown.
+const HEAD = [
+  [0.004, [0.072, 0], [0.069, 0.013], [0.054, 0.03], [0.026, 0.042], [-0.006, 0.034], [-0.016, 0]],
+  [0.024, [0.095, 0], [0.091, 0.017], [0.067, 0.039], [0.026, 0.055], [-0.028, 0.045], [-0.042, 0]],
+  [0.046, [0.096, 0], [0.091, 0.019], [0.076, 0.043], [0.028, 0.063], [-0.048, 0.053], [-0.066, 0]],
+  [0.071, [0.114, 0], [0.092, 0.017], [0.081, 0.047], [0.03, 0.069], [-0.056, 0.057], [-0.079, 0]],
+  [0.105, [0.098, 0], [0.081, 0.02], [0.074, 0.048], [0.028, 0.072], [-0.056, 0.061], [-0.088, 0]],
+  [0.124, [0.105, 0], [0.101, 0.026], [0.083, 0.053], [0.028, 0.076], [-0.056, 0.062], [-0.09, 0]],
+  [0.19, [0.088, 0], [0.084, 0.024], [0.068, 0.047], [0.02, 0.07], [-0.05, 0.056], [-0.084, 0]],
+];
+
+/** Neck and face, up to where headgear covers them. The face has its shape and nothing drawn on it: no eyes, no mouth. */
 export function face(kit) {
   kit.add(shell([ring(-0.05, 0.05, 0.055, -0.005), ring(0.06, 0.047, 0.05, 0)]), SKIN);
-  kit.add(shell([ring(0.006, 0.032, 0.03, 0.052), ring(0.03, 0.066, 0.052, 0.024), ring(0.075, 0.088, 0.07, 0.012), ring(0.13, 0.096, 0.077, 0.006), ring(0.19, 0.088, 0.072, 0)]), SKIN);
-  kit.add(shell([ring(0.066, 0.02, 0.017, 0.106, 0, 4), ring(0.125, 0.008, 0.009, 0.096, 0, 4)]), SKIN);            // nose
-  kit.box(0.02, 0.1, 0.014, '#8d6446', at(0.094, 0, 0.132));                                 // brow
-  kit.box(0.012, 0.045, 0.008, '#8a5744', at(0.09, 0, 0.045));                               // mouth
-  for (const s of [1, -1]) {
-    kit.box(0.012, 0.022, 0.012, '#2a211b', at(0.092, s * 0.033, 0.112));                    // eyes
-    kit.box(0.035, 0.016, 0.045, SKIN, at(0, s * 0.08, 0.1));                                // ears
-  }
+  const head = shell(HEAD.map(([z, ...half]) => [...half, ...half.slice(1, -1).reverse().map(([x, y]) => [x, -y])].map(([x, y]) => [x, y, z]))).toNonIndexed();
+  const soft = head.attributes.normal.clone();                                             // in planes, as if cut from wood, but worn ones
+  head.computeVertexNormals();
+  const n = head.attributes.normal.array;
+  for (let i = 0; i < n.length; i++) n[i] = n[i] * 0.4 + soft.array[i] * 0.6;
+  head.normalizeNormals();
+  kit.add(head, SKIN);
+  for (const s of [1, -1]) kit.box(0.035, 0.016, 0.045, SKIN, at(0, s * 0.08, 0.1));           // ears
 }
 
 export function headphones(kit, y) {
@@ -89,8 +100,8 @@ export function headphones(kit, y) {
 
 // ---- bodies ---------------------------------------------------------------------
 
-// The chest from belt to collar: height, half its depth, half its width, how far it is set forward.
-export const CHEST = [[0.08, 0.102, 0.136, 0], [0.2, 0.111, 0.147, 0], [0.34, 0.126, 0.163, 0.006], [0.43, 0.122, 0.168, 0.002], [0.49, 0.1, 0.168, -0.006], [0.535, 0.076, 0.134, -0.008], [0.575, 0.06, 0.07, -0.004]];
+// The chest from belt to collar: height, half its depth, half its width, how far it is set forward. At the shoulders it runs into the round ends of the arms.
+export const CHEST = [[0.08, 0.102, 0.136, 0], [0.2, 0.111, 0.147, 0], [0.34, 0.126, 0.163, 0.006], [0.43, 0.122, 0.17, 0.002], [0.5, 0.1, 0.194, -0.006], [0.545, 0.074, 0.154, -0.008], [0.575, 0.06, 0.07, -0.004]];
 
 /** Hips to collar. `skirt` is how far a jacket hangs below the belt, `full` how thick its cloth is. */
 export function trunk(kit, cloth, trousers, skirt, full = 1) {
@@ -134,11 +145,32 @@ export function belt(kit) {
 
 export function collar(kit, color) { kit.add(shell([ring(0.54, 0.074, 0.084, -0.004), ring(0.597, 0.058, 0.062, 0)]), color); }
 
+/** A flat piece of cloth with these corners, anticlockwise from outside. */
+function patch(kit, color, corners, thick = 0.008) {
+  const p = corners.map((c) => new THREE.Vector3(...c)), n = p[1].clone().sub(p[0]).cross(p[2].clone().sub(p[0])).normalize().multiplyScalar(thick), pos = [];
+  const top = p.map((v) => v.clone().add(n)), face3 = (...v) => v.forEach((q) => pos.push(q.x, q.y, q.z));
+  for (let i = 1; i + 1 < p.length; i++) face3(top[0], top[i], top[i + 1]);
+  p.forEach((v, i) => { const j = (i + 1) % p.length; face3(v, p[j], top[j]); face3(v, top[j], top[i]); });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  kit.add(g, color);
+}
+
+/** A jacket worn open at the neck, laid over a closed one: the shirt, and a lapel each side. */
+export function openNeck(shirt, cloth) {
+  const kit = new Kit(), on = (y, z, out = 0.004) => { const p = onChest(1, y, z); return [p.x + out, y, z]; };
+  patch(kit, shirt, [on(0, 0.4), on(0.03, 0.49, 0.008), [0.066, 0.044, 0.592], [0.068, -0.044, 0.592], on(-0.03, 0.49, 0.008)]);
+  patch(kit, cloth, [on(0.004, 0.385, 0.006), on(0.056, 0.485, 0.012), [0.05, 0.078, 0.572], [0.05, 0.05, 0.612], on(0.03, 0.5, 0.02)], 0.012);
+  patch(kit, cloth, [on(-0.004, 0.385, 0.006), on(-0.03, 0.5, 0.02), [0.05, -0.05, 0.612], [0.05, -0.078, 0.572], on(-0.056, 0.485, 0.012)], 0.012);
+  return kit;
+}
+
 /** Straps over both shoulders, from belt to belt. */
 export function straps(kit, wide = 0.034) {
   const up = [0.12, 0.2, 0.34, 0.43, 0.49];
   for (const y of [0.08, -0.08]) {
-    strip(kit, LEATHER, [...up.map((z) => onChest(1, y, z)), new THREE.Vector3(0.04, y, 0.562), new THREE.Vector3(-0.052, y, 0.562), ...up.reverse().map((z) => onChest(-1, y, z))], wide);
+    strip(kit, LEATHER, [...up.map((z) => onChest(1, y, z)), new THREE.Vector3(0.042, y, 0.569), new THREE.Vector3(-0.054, y, 0.569), ...up.reverse().map((z) => onChest(-1, y, z))], wide);
     up.reverse();
   }
 }
@@ -166,22 +198,34 @@ export function shin(cloth, high, cover) {
   return kit;
 }
 
-/** The upper arm, with the side's band round it; `rolled`: the sleeve ends in a roll above the elbow. */
+/** The upper arm, with the side's band round it; `rolled`: the sleeve ends in a roll at the elbow. Both its ends are round about
+ * their joint, so that whichever way the arm goes it stays one piece with the shoulder and the forearm. */
 export function upper(cloth, band, rolled = false) {
-  const kit = new Kit();
-  kit.add(shell([ring(-LIMB - 0.02, 0.036, 0.036), ring(-LIMB, 0.048, 0.047), ring(-0.14, 0.054, 0.052), ring(-0.04, 0.061, 0.057), ring(0.012, 0.054, 0.051), ring(0.046, 0.026, 0.026)]), cloth);
+  const kit = new Kit(), k = rolled ? 1.08 : 1;
+  kit.add(shell([ring(-LIMB - 0.036, 0.035 * k, 0.035 * k), ring(-LIMB, 0.05 * k, 0.049 * k), ring(-0.14, 0.054, 0.052), ring(-0.01, 0.061, 0.058), ring(0.034, 0.05, 0.048), ring(0.056, 0.023, 0.022)]), cloth);
   kit.add(shell([ring(-0.18, 0.0565, 0.0545), ring(-0.105, 0.0605, 0.0575)]), band);
-  if (rolled) kit.add(shell([ring(-0.31, 0.058, 0.058), ring(-0.25, 0.061, 0.06)]), cloth);
+  if (rolled) kit.add(shell([ring(-0.3, 0.059, 0.058), ring(-0.245, 0.061, 0.06)]), cloth);
   return kit;
 }
 
-/** Forearm and closed hand. `glove` covers the hand and half the arm. */
-export function fore(cloth, glove = null) {
+/** The forearm in its sleeve; one without a sleeve is thinner, and goes into the rolled end of the upper arm's. */
+export function sleeve(cloth) {
+  const k = cloth === SKIN ? 0.86 : 1;
+  return new Kit().add(shell([ring(-0.245, 0.032 + 0.004 * k, 0.03 + 0.004 * k), ring(-0.1, 0.047 * k, 0.046 * k), ring(0, 0.05 * k, 0.049 * k), ring(0.036, 0.035 * k, 0.035 * k)]), cloth);
+}
+
+/** Wrist and closed hand; `glove` is what it is made of, if he wears one. */
+export function fist(glove = null) {
   const kit = new Kit(), hand = glove || SKIN, k = glove ? 1.18 : 1;
-  kit.add(shell([ring(-0.245, 0.036, 0.034), ring(-0.1, 0.047, 0.046), ring(0, 0.048, 0.047), ring(0.035, 0.034, 0.034)]), cloth);
-  if (glove) kit.add(shell([ring(-0.26, 0.036, 0.036), ring(-0.15, 0.056, 0.055)]), glove);
   kit.add(shell([ring(-0.275, 0.025, 0.027), ring(-0.225, 0.026, 0.028)]), hand);
   kit.add(shell([ring(-0.352, 0.024 * k, 0.034 * k, 0.012), ring(-0.33, 0.034 * k, 0.042 * k, 0.01), ring(-0.295, 0.029 * k, 0.043 * k, 0.002), ring(-0.262, 0.024 * k, 0.028 * k)]), hand);
   kit.box(0.036 * k, 0.016 * k, 0.018 * k, hand, at(0.026, 0.026, -0.306, 0, 0.7));                // thumb
   return kit;
+}
+
+/** Forearm and closed hand. A `glove` covers the hand and half the arm. */
+export function fore(cloth, glove = null) {
+  const kit = sleeve(cloth);
+  if (glove) kit.add(shell([ring(-0.26, 0.036, 0.036), ring(-0.15, 0.056, 0.055)]), glove);
+  return kit.merge(fist(glove).geometry(), at());
 }

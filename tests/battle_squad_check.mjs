@@ -116,7 +116,7 @@ globalThis.document = { createElement: () => ({ getContext: () => brush }) };
 const THREE = await load('vendor', 'three.module.min.js');
 const { Replay, Ground, lastAt } = await load('battle', 'replay.js');
 const { story } = await load('battle', 'panels.js');
-const { Squads3D } = await load('battle', 'squads.js');
+const { Squads3D, looksOf } = await load('battle', 'squads.js');
 const { Machine3D, coaxAt } = await load('battle', 'machines.js');
 const { Effects } = await load('battle', 'effects.js');
 const { crewGeometry } = await load('battle', 'crew.js');
@@ -278,18 +278,20 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
 {
   const ground = new Ground(made.arena), scene = new THREE.Scene(), colors = { a: '#b5483a', b: '#3a6ea5' };
   const draw = new Squads3D(scene, replay, ground, colors);
-  assert.equal(scene.children.filter((c) => c.isInstancedMesh).length, 28);
-  const PARTS = ['body', 'head', 'thigh', 'shin', 'upper', 'fore', 'rifle', 'mg', 'tube', 'atr', 'pack', 'light', 'pouch', 'rounds'];
+  assert.equal(scene.children.filter((c) => c.isInstancedMesh).length, 38);
+  const PARTS = ['body', 'open', 'head', 'face', 'thigh', 'shin', 'upper', 'rolled', 'fore', 'bare', 'hand', 'rifle', 'mg', 'tube', 'atr', 'pack', 'light', 'pouch', 'rounds'];
   for (const [view, t, count] of [['both', 100, 32], ['a', 100, 16], ['a', 120, 24], ['b', 100, 24], ['both', replay.end, 32]]) {
     draw.update(t, view, 300);
     const total = draw.sides.a.body.count + draw.sides.b.body.count;
     assert.equal(total, count, `${view} at ${t}`);
-    for (const k of ['thigh', 'shin', 'upper', 'fore']) assert.equal(draw.sides.a[k].count, draw.sides.a.body.count * 2);
-    assert.equal(draw.sides.a.head.count, draw.sides.a.body.count);
+    for (const k of ['thigh', 'shin', 'hand']) assert.equal(draw.sides.a[k].count, draw.sides.a.body.count * 2);
+    for (const k of ['upper', 'fore']) assert.equal(draw.sides.a[k].count + draw.sides.a[{ upper: 'rolled', fore: 'bare' }[k]].count, draw.sides.a.body.count * 2, 'sleeves up or down');
+    for (const k of ['head', 'face']) assert.equal(draw.sides.a[k].count, draw.sides.a.body.count);
     assert.equal(draw.sides.a.rifle.count + draw.sides.a.mg.count, draw.sides.a.body.count);
     assert.equal(draw.sides.a.tube.count + draw.sides.a.atr.count + draw.sides.a.pouch.count + draw.sides.a.rounds.count, 0, 'no launchers, no teams');
-    assert.equal(draw.sides.a.pack.count + draw.sides.a.light.count, draw.sides.a.body.count, 'each has a pack of one kind');
-    for (const side of ['a', 'b']) assert.ok(PARTS.filter((k) => draw.sides[side][k].visible).length <= 10, 'ten draws a side of riflemen');
+    const packs = draw.sides.a.pack.count + draw.sides.a.light.count;
+    assert.ok(packs <= draw.sides.a.body.count && packs >= draw.sides.a.body.count / 2, 'most have a pack, of one kind');
+    for (const side of ['a', 'b']) assert.ok(PARTS.filter((k) => draw.sides[side][k].visible).length <= 15, 'fifteen draws a side of riflemen');
     for (const side of ['a', 'b']) for (const k of PARTS) {
       const mesh = draw.sides[side][k], p = new THREE.Vector3(), m = new THREE.Matrix4();
       for (let i = 0; i < mesh.count; i++) {
@@ -353,10 +355,21 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
     assert.ok(swung.every((d) => Math.hypot(...d) > 0.2) && swung[0][0] * swung[1][0] + swung[0][1] * swung[1][1] < 0, 'half a stride on, one leg has gone forward and the other back');
   }
 
+  // No two men of a squad look alike, and each keeps his looks: the same man has the same skin, build and sleeves whenever he is drawn.
+  {
+    const looks = (t) => { draw.update(t, 'both', 100); const { face, owners } = draw.sides.a; return owners.map((id, i) => [id, draw.sides.a.men[i], ...face.instanceColor.array.slice(i * 3, i * 3 + 3)].join()); };
+    const early = looks(10).filter((v) => v.startsWith('a9'));
+    assert.equal(new Set(early.map((v) => v.split(',')[2])).size, early.length, 'each has his own skin');
+    assert.deepEqual(looks(50).filter((v) => v.startsWith('a9')), early);
+    const men = Array.from({ length: 64 }, (_, m) => looksOf(m % 8, 1000 + Math.floor(m / 8)));
+    for (const k of ['open', 'rolled', 'packed']) assert.ok(men.some((v) => v[k]) && men.some((v) => !v[k]), k);
+    assert.ok(men.every((v) => v.tall >= 0.96 && v.tall <= 1.04 && v.broad >= 0.93 && v.broad <= 1.08));
+  }
+
   // The right hand is on the grip and the left on the weapon, whether he kneels, lies or stands.
   for (const t of [50, 90, 160]) {
     draw.update(t, 'both', 100);
-    const { rifle, fore, men, owners } = draw.sides.a, m = new THREE.Matrix4(), hand = new THREE.Vector3(), at = new THREE.Vector3();
+    const { rifle, hand: fists, men, owners } = draw.sides.a, m = new THREE.Matrix4(), hand = new THREE.Vector3(), at = new THREE.Vector3();
     let n = 0;
     for (let i = 0; i < owners.length; i++) {
       if (men[i] === 0) continue;                       // the machine gunner
@@ -364,7 +377,7 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
       const now = replay.menAt(owners[i], t, {});
       if (now.state[men[i]] === 2 || now.speed[men[i]] > 0.08) continue;       // one who crawls has a hand free
       const grip = at.set(0, 0, 0).applyMatrix4(m).clone(), stock = at.set(0.3, 0, 0).applyMatrix4(m).clone();
-      const off = [grip, stock].map((to, right) => { fore.getMatrixAt(i * 2 + 1 - right, m); return hand.set(0, 0, -0.3).applyMatrix4(m).distanceTo(to); });
+      const off = [grip, stock].map((to, right) => { fists.getMatrixAt(i * 2 + 1 - right, m); return hand.set(0, 0, -0.3).applyMatrix4(m).distanceTo(to); });
       assert.ok(off[0] < 0.1 && off[1] < 0.1, `${owners[i]}.${men[i] + 1} at ${t} has his hands ${off.map((v) => v.toFixed(2))} m off his rifle`);
     }
   }

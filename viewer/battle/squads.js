@@ -1,6 +1,6 @@
 // Infantry (contracts 12.10): every man of a side is drawn in one go, as a few
-// instanced meshes (body, head, thighs, shins, arms and what he carries), so a
-// side is about a dozen draws however many squads it has. What the parts look
+// instanced meshes (body, helmet, face, thighs, shins, arms, hands and what he
+// carries), so a side is about fifteen draws however many squads it has. What the parts look
 // like is in men.js. Where each man is, how he stands and which way he looks come
 // from `replay.menAt`; everything else is worked out here from the time shown and
 // the man's own number, so scrubbing gives the same picture.
@@ -17,6 +17,7 @@ import { Kit } from './shapes.js';
 import { HEAVY, lastAt, noise, shotDelay } from './replay.js';
 
 const CAP = 128;                  // men a side can show
+const NOTHING = new Kit().geometry();                    // a piece that a dress does not have
 const HIP = 0.092, SHOULDER = 0.185, CHEST = 0.487, NECK = 0.595;
 
 // The row of numbers. `P` names its places, for those who pose a man of their own.
@@ -138,9 +139,18 @@ export function settle(P, most = Infinity, legs = 1) {
   return P;
 }
 
-const MESHES = ['body', 'head', 'thigh', 'shin', 'upper', 'fore', 'rifle', 'mg', 'tube', 'atr', 'pack', 'light', 'pouch', 'rounds'];
-const TWICE = ['thigh', 'shin', 'upper', 'fore'], CLOTHED = ['body', 'head', ...TWICE], SHADOWS = ['body', 'head', 'thigh', 'shin', 'upper'];
+const MESHES = ['body', 'open', 'head', 'face', 'thigh', 'shin', 'upper', 'rolled', 'fore', 'bare', 'hand', 'rifle', 'mg', 'tube', 'atr', 'pack', 'light', 'pouch', 'rounds'];
+const PIECE = { head: 'helmet', fore: 'sleeve' };           // of these parts he has only a piece here: his face and hands are apart
+const TWICE = ['thigh', 'shin', 'upper', 'rolled', 'fore', 'bare', 'hand'], SHADOWS = ['body', 'head', 'thigh', 'shin', 'upper', 'rolled'];
+const FAIR = [1.1, 1.12, 1.15], TANNED = [0.5, 0.4, 0.33];    // the ends of the range of skins, against SKIN
 const MESH_OF = { rifle: 'rifle', mg: 'mg', rocket: 'tube', at_rifle: 'atr' };
+
+/** What tells man `m` of a squad from the others, all through the battle: how tall and how broad he is, his skin, and how he wears his jacket. */
+export function looksOf(m, seed) {
+  const n = (k) => noise(m + 11 + k * 5, seed + 10 + k), dark = n(2) ** 2;
+  return { tall: 0.96 + 0.08 * noise(m + 3, seed + 4), broad: 0.93 + 0.15 * n(1), skin: FAIR.map((v, i) => v + (TANNED[i] - v) * dark),
+    open: n(3) < 0.4, rolled: n(4) < 0.35, packed: n(5) > 0.15 };
+}
 
 /** The joints of one man: puts his parts where a row of numbers says. */
 export class Rig {
@@ -152,6 +162,7 @@ export class Rig {
     this.euler = new THREE.Euler(0, 0, 0, 'ZYX');
     this.P = new Float32Array(SIZE);
     this.legs = 1; this.leg = m();                          // how long his legs are, 1 for a rifleman's
+    this.broad = 1; this.trunk = m();                       // how broad he is; his chest, that much broader
     this.shoulderAt = v(); this.handAt = v(); this.elbow = v(); this.neck = v();
   }
 
@@ -161,7 +172,8 @@ export class Rig {
     const { P, hips, chest, local, step } = this;
     hips.makeTranslation(0, 0, P[HZ]).multiply(step.makeRotationX(P[ROLL]));
     chest.copy(hips).multiply(step.makeRotationY(P[LEAN]));
-    this._put(out.body, chest);
+    this.trunk.copy(chest).multiply(step.makeScale(0.5 + this.broad / 2, this.broad, 1));
+    this._put(out.body, this.trunk);
     const neck = this.neck.set(0.01, 0, NECK).applyMatrix4(chest);
     this.euler.set(P[ROLL], P[HEAD], look);
     this._put(out.head, local.compose(neck, this.tilt.setFromEuler(this.euler), this.one));
@@ -171,7 +183,7 @@ export class Rig {
     }
     // Legs.
     for (let side = 1; side >= -1; side -= 2) {
-      local.copy(hips).multiply(step.makeTranslation(0, side * HIP, 0)).multiply(step.makeRotationZ(-side * P[SPLAY] * lying))
+      local.copy(hips).multiply(step.makeTranslation(0, side * HIP * this.broad, 0)).multiply(step.makeRotationZ(-side * P[SPLAY] * lying))
         .multiply(step.makeRotationX(side * P[SPLAY] * (1 - lying))).multiply(step.makeRotationY(side > 0 ? P[THA] : P[THB]));
       this._leg(out.thigh, local);
       local.multiply(step.makeTranslation(0, 0, -THIGH * this.legs)).multiply(step.makeRotationY(side > 0 ? P[KNA] : P[KNB]));
@@ -179,20 +191,21 @@ export class Rig {
     }
     // Arms, from the shoulder to where the hand is to be.
     for (let side = 1; side >= -1; side -= 2) {
-      this.shoulderAt.set(0, side * SHOULDER, CHEST).applyMatrix4(chest);
+      this.shoulderAt.set(0, side * SHOULDER * this.broad, CHEST).applyMatrix4(chest);
       const h = side > 0 ? LX : RX;
       this.handAt.set(P[h], P[h + 1], P[h + 2]);
       this._arm(out, side, lying);
     }
   }
 
-  /** Put an instance where `local` (in the man's frame) says. */
+  /** Put an instance where `local` (in the man's frame) says; one of each, if the part comes in pieces. */
   _put(mesh, local) {
+    if (Array.isArray(mesh)) { for (const piece of mesh) this._put(piece, local); return; }
     mesh.setMatrixAt(mesh.count, this.world.multiplyMatrices(this.root, local));
     mesh.count += 1;
   }
 
-  _leg(mesh, local) { this._put(mesh, this.legs === 1 ? local : this.leg.copy(local).multiply(this.step.makeScale(1, 1, this.legs))); }
+  _leg(mesh, local) { const k = 0.4 + 0.6 * this.broad; this._put(mesh, this.leg.copy(local).multiply(this.step.makeScale(k, k, this.legs))); }
 
   /** The arm from `shoulderAt` to `handAt`: upper arm and forearm, the elbow down and out. */
   _arm(out, side, lying) {
@@ -214,9 +227,9 @@ export class Rig {
   }
 
   _limb(mesh, a, b) {
-    const d = this.dir.subVectors(b, a), long = d.length() || 1e-6;
+    const d = this.dir.subVectors(b, a), long = d.length() || 1e-6, k = 0.4 + 0.6 * this.broad;
     this.tilt.setFromUnitVectors(this.down, d.divideScalar(long));
-    this._put(mesh, this.local.compose(a, this.tilt, this.s.set(1, 1, long / LIMB)));
+    this._put(mesh, this.local.compose(a, this.tilt, this.s.set(k, k, long / LIMB)));
   }
 }
 
@@ -235,7 +248,7 @@ export function manGeometry(color, P, { dress = 'infantry', gun = null, load = n
   rig.P.set(P);
   rig.root.identity();
   rig._body(out, gun && (MESH_OF[gun] || 'rifle'), clamp01(P[LYING]), 0);
-  if (load) rig._put(out[load], rig.chest);
+  if (load) rig._put(out[load], rig.trunk);
   return kit.geometry();
 }
 
@@ -249,9 +262,9 @@ export class Squads3D extends Rig {
     this.buffer = {};
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     for (const side of ['a', 'b']) {
-      const geo = partsOf(colors[side], dresses[side]), out = { owners: [], men: [] };
+      const geo = partsOf(colors[side], dresses[side]), out = { owners: [], men: [], pieces: Boolean(geo.face) };
       for (const name of MESHES) {
-        const m = new THREE.InstancedMesh(geo[name], material, TWICE.includes(name) ? CAP * 2 : CAP);
+        const m = new THREE.InstancedMesh((out.pieces && geo[PIECE[name]]) || geo[name] || NOTHING, material, TWICE.includes(name) ? CAP * 2 : CAP);
         m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = SHADOWS.includes(name);
         m.boundingSphere = new THREE.Sphere(new THREE.Vector3(ground.size / 2, ground.size / 2, 0), ground.size);      // a click may land anywhere
         scene.add(m);
@@ -259,7 +272,7 @@ export class Squads3D extends Rig {
       }
       this.sides[side] = out;
     }
-    this.color = new THREE.Color(); this.tint = new THREE.Color();
+    this.color = new THREE.Color(); this.tint = new THREE.Color(); this.skin = new THREE.Color(); this.wears = {};
     this.from = new Float32Array(SIZE); this.to = new Float32Array(SIZE); this.run = new Float32Array(SIZE);
     this.own = { a: 0, b: 0, way: 0, sw: 0, stroke: 0 };
   }
@@ -291,7 +304,7 @@ export class Squads3D extends Rig {
     }
     for (const s of Object.values(this.sides)) {
       for (const k of MESHES) { s[k].instanceMatrix.needsUpdate = true; s[k].visible = s[k].count > 0; }
-      for (const k of CLOTHED) if (s[k].instanceColor) s[k].instanceColor.needsUpdate = true;
+      for (const k of MESHES) if (s[k].instanceColor) s[k].instanceColor.needsUpdate = true;
     }
   }
 
@@ -324,6 +337,10 @@ export class Squads3D extends Rig {
     const gun = replay.gunAt(q, m, t), team = q.teams.length ? replay.team(q, m, t) : null;
     own.a = noise(m + 1, seed) - 0.5; own.b = noise(m + 1, seed + 1) - 0.5;
     let pose = men.pose[m], prev = men.prev[m], blend = ease(men.blend[m]);
+    const looks = looksOf(m, seed);
+    // What he set out with stays on his back, whoever has the weapon now; only a launcher slung there leaves no room for more.
+    const pair = gun === 'rocket' ? null : q.teams.find((k) => k[1] === m);
+    const load = pair || gun === 'rocket' || looks.packed ? loadOf(gun === 'rocket' ? gun : q.guns[m], pair ? q.guns[pair[0]] : null, noise(m + 2, seed + 3) < 0.45) : null;
     const crawling = !down && pose === 3 ? clamp01((speed - 0.08) / 0.3) : 0;
     // The gait: how far along his stride he is, and how long it is.
     const crawl = crawling > 0;
@@ -338,7 +355,7 @@ export class Squads3D extends Rig {
       const was = pose === 4 ? prev : pose;
       own.way = Math.floor(noise(m + 7, seed + 2) * 3) % 3;
       if (was === 3 && own.way === 1) own.way = 0;           // a man who lies does not fall on his back
-      if (own.way === 1) own.way = 3;                         // and the pack holds up one who does
+      if (own.way === 1 && load) own.way = 3;                 // and the pack holds up one who does
       const k = clamp01((t - men.fell[m]) / 0.7), fall = k * k;
       posture(to, 4, gun, 0, 0, false, own);
       if (fall < 1) { posture(from, was === 4 ? 0 : was, gun, aim, 0, false, own); for (let i = 0; i < SIZE; i++) P[i] = from[i] + (to[i] - from[i]) * fall; } else P.set(to);
@@ -393,18 +410,34 @@ export class Squads3D extends Rig {
     if (deck !== null) z = Array.isArray(deck) ? Math.max(z, deck[0] + (z - deck[0]) * deck[1]) : Math.max(z, deck);
     z += bob;
     if (team && !down && team.assistant === m) this._load(q, team, men, m, t);
-    root.compose(p.set(x, y, z), quat, s.setScalar(big * (0.965 + 0.07 * noise(m + 3, seed + 4))));       // some are taller
+    root.compose(p.set(x, y, z), quat, s.setScalar(big * looks.tall));
 
     // No two uniforms have faded alike; one who is hurt is paler, one who is down darker.
     const worn = 0.88 + 0.24 * noise(m + 5, seed + 6), warm = 0.06 * (noise(m + 9, seed + 8) - 0.5);
     this.tint.setRGB(down ? 0.6 : 1, down ? 0.6 : state === 1 ? 0.84 : 1, down ? 0.58 : state === 1 ? 0.7 : 1);
     this.color.setRGB(worn + warm, worn, worn - warm).multiply(this.tint);
-    for (const k of CLOTHED) for (let i = TWICE.includes(k) ? 1 : 0; i >= 0; i--) out[k].setColorAt(out[k].count + i, this.color);
+    this.skin.setRGB(...looks.skin).multiply(this.tint);
+    const carried = MESH_OF[gun] || 'rifle', wears = this._dress(out, looks);
+    for (const part of [wears.body, wears.head, wears.thigh, wears.shin, wears.upper, wears.fore]) for (const mesh of Array.isArray(part) ? part : [part]) {
+      const color = mesh === out.face || mesh === out.hand || mesh === out.bare ? this.skin : this.color;
+      mesh.setColorAt(mesh.count, color); if (part !== wears.body && part !== wears.head) mesh.setColorAt(mesh.count + 1, color);
+    }
     out.owners[out.body.count] = q.id; out.men[out.body.count] = m;
-    this._body(out, MESH_OF[gun] || 'rifle', lying, down ? 0 : own.b * 0.25 * (1 - aim) * Math.sin(t * 0.6 + m));
-    // What he set out with stays on his back, whoever has the weapon now; only a launcher slung there leaves no room for more.
-    const pair = gun === 'rocket' ? null : q.teams.find((k) => k[1] === m);
-    this._put(out[loadOf(gun === 'rocket' ? gun : q.guns[m], pair ? q.guns[pair[0]] : null, noise(m + 2, seed + 3) < 0.45)], this.chest);
+    wears[carried] = out[carried]; this.broad = looks.broad;
+    this._body(wears, carried, lying, down ? 0 : own.b * 0.25 * (1 - aim) * Math.sin(t * 0.6 + m));
+    if (load) this._put(out[load], this.trunk);
+  }
+
+  /** The meshes that this man is made of, for one who looks as `looks` says. */
+  _dress(out, looks) {
+    const w = this.wears;
+    w.thigh = out.thigh; w.shin = out.shin;
+    if (!out.pieces) return Object.assign(w, { body: out.body, head: out.head, upper: out.upper, fore: out.fore });
+    w.body = looks.open ? [out.body, out.open] : out.body;
+    w.head = [out.head, out.face];
+    w.upper = looks.rolled ? out.rolled : out.upper;
+    w.fore = [looks.rolled ? out.bare : out.fore, out.hand];
+    return w;
   }
 
   /** A man who stands and moves is at a jog: on the way to running as he goes faster. */

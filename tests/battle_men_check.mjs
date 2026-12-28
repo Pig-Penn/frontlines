@@ -54,11 +54,13 @@ const wide = (dress) => { const { min, max } = box(partsOf(SIDE, dress).head); r
 for (const dress of DRESSES.slice(1)) assert.ok(!partsOf(SIDE, dress).pack, dress);
 assert.ok(wide('tanker') < wide('infantry') - 0.03, `${wide('tanker')} against ${wide('infantry')}`);
 
-// The second faction: a coat to the knee and a helmet without a rim, and no crewman of it in either; every part the first's have, for a squad's meshes.
+// The second faction: a coat to the knee and a helmet without a rim, and no crewman of it in either; every part the first's have, for a squad's meshes, but for the pieces that tell one rifleman from another.
 const deep = (dress) => box(partsOf(SIDE, dress).thigh), flare = (dress) => { const { min, max } = deep(dress); return max.x - min.x; };
 assert.ok(flare('infantry 2') > flare('infantry') + 0.08 && deep('infantry 2').min.z < deep('infantry').min.z - 0.05, 'a coat');
 assert.ok(wide('infantry 2') < wide('infantry') - 0.02, `${wide('infantry 2')} against ${wide('infantry')}`);
-assert.deepEqual(Object.keys(partsOf(SIDE, 'infantry 2')), Object.keys(partsOf(SIDE, 'infantry')));
+const PIECES = ['helmet', 'face', 'sleeve', 'hand', 'rolled', 'bare', 'open'];
+assert.deepEqual(Object.keys(partsOf(SIDE, 'infantry 2')), Object.keys(partsOf(SIDE, 'infantry')).filter((k) => !PIECES.includes(k)));
+for (const k of PIECES) assert.ok(partsOf(SIDE, 'infantry')[k].attributes.position.count, k);
 for (const dress of DRESSES2.slice(1)) {
   assert.ok(!partsOf(SIDE, dress).pack && flare(dress) < flare('infantry 2') - 0.05, dress);
   for (const g of Object.values(partsOf(SIDE, dress))) assert.ok(g.attributes.position.array.every(Number.isFinite), dress);
