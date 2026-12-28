@@ -5,7 +5,7 @@
 
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, at } from './shapes.js';
-import { P_AT, manGeometry, posture, settle } from './squads.js';
+import { P_AT, manGeometry, posture, settle, stride } from './squads.js';
 
 const { HZ, LX, LY, LZ, RX, RY, RZ, SIZE, TWIST, HEAD } = P_AT;
 const BRASS = '#b08a3c', STEEL = '#2b2a26';
@@ -51,12 +51,13 @@ for (const [name, lean, x, y, z] of [['shove', 0.62, 0.58, 0.05, 0.72], ['heave'
   }
 }
 
-/** Getting away from a machine: a whole stride, one pose after the other. */
+/** Getting away from a machine at so many metres a second: a whole stride, one pose after the other. */
+export const RUN_SPEED = 4.2;
 export const RUN = Array.from({ length: 10 }, (_, i) => `run${i}`);
 RUN.forEach((name, i) => {
-  const a = i / RUN.length * Math.PI * 2, s = Math.sin(a), c = Math.cos(a), arm = (side, k) => [0.26 + 0.24 * k, side * 0.27, 1 + 0.05 * k];
-  // The leg that comes forward bends, and each arm swings against its leg.
-  POSES[name] = [[0.825, 0.36, -0.12 + 0.74 * s, -0.12 - 0.74 * s, 0.4 + 1.1 * Math.max(0, -c), 0.4 + 1.1 * Math.max(0, c), 0, 0, 0.04, 0, -0.1], arm(1, s), arm(-1, -s)];
+  const c = Math.cos(i / RUN.length * Math.PI * 2), arm = (side, k) => [0.2 + 0.26 * k, side * 0.25, 1.02 + 0.08 * k];
+  // His legs are put in place by `stride`; each arm swings against its leg, and his chest turns with them.
+  POSES[name] = [[0.825, 0.3, 0, 0, 0, 0, 0, 0, 0.04, 0, -0.1, 0.24 * c], arm(1, -c), arm(-1, c)];
 });
 
 /** A round of a calibre in millimetres: case and shot, lying along x with its middle at the origin. */
@@ -99,7 +100,8 @@ export function crewGeometry(color, pose, dress, calibre = 75) {
     row.set(body.slice(0, 9), HZ);
     row[TWIST] = body[9]; row[HEAD] = body[10];
     row[LX] = left[0]; row[LY] = left[1]; row[LZ] = left[2]; row[RX] = right[0]; row[RY] = right[1]; row[RZ] = right[2];
-    if (/^(run|shove|heave)/.test(pose)) settle(row, 0.03, legs);
+    if (RUN.includes(pose)) { row[P_AT.TURN] = body[11]; settle(stride(row, RUN.indexOf(pose) / RUN.length, RUN_SPEED), 0.06); }
+    else if (/^(shove|heave)/.test(pose)) settle(row, 0.03, legs);
     else if (/^(stoop|thrust)$/.test(pose)) settle(row, Infinity, legs);          // bent legs, and the boots stay on the floor
     else if (!dress.startsWith('tank')) settle(row, Infinity, legs);       // he is on the ground, not on a turret's floor
     out = manGeometry(color, row, { dress, legs });

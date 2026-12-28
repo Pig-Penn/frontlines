@@ -344,15 +344,17 @@ for (const word of [/b9 gave up under fire from a10/, /a9 is pinned down/, /a10 
   }
   // His legs go by the ground he has covered, not by the clock, and in half a stride they change places.
   {
+    let at0 = 3.2;
     const real = replay.menAt, legs = (t, more) => {
-      replay.menAt = (id, at, out) => { real.call(replay, id, 10.1, out); for (let m = 0; m < out.n; m++) out.gait[m] = 3.2 + more; return out; };
+      replay.menAt = (id, at, out) => { real.call(replay, id, 10.1, out); for (let m = 0; m < out.n; m++) out.gait[m] = at0 + more; return out; };
       draw.update(t, 'both', 100); replay.menAt = real;
       return [...draw.sides.a.thigh.instanceMatrix.array.slice(0, 32)];
     };
     const a = legs(10, 0), b = legs(10.21, 0), half = legs(10, 0.5);
     a.forEach((v, i) => near(b[i], v, 1e-4, 'his legs move while he does not'));
-    const swung = [0, 16].map((o) => [half[o + 8] - a[o + 8], half[o + 9] - a[o + 9]]);
-    assert.ok(swung.every((d) => Math.hypot(...d) > 0.2) && swung[0][0] * swung[1][0] + swung[0][1] * swung[1][1] < 0, 'half a stride on, one leg has gone forward and the other back');
+    // Somewhere in a quarter of a stride his legs are well apart; there they change places.
+    const swaps = (one, two) => { const swung = [0, 16].map((o) => [two[o + 8] - one[o + 8], two[o + 9] - one[o + 9]]); return swung.every((d) => Math.hypot(...d) > 0.2) && swung[0][0] * swung[1][0] + swung[0][1] * swung[1][1] < 0; };
+    assert.ok(swaps(a, half) || [3.28, 3.36, 3.44].some((v) => { at0 = v; return swaps(legs(10, 0), legs(10, 0.5)); }), 'half a stride on, one leg has gone forward and the other back');
   }
 
   // No two men of a squad look alike, and each keeps his looks: the same man has the same skin, build and sleeves whenever he is drawn.

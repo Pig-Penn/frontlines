@@ -40,6 +40,9 @@ export function lastAt(list, t) {
 }
 
 /** A repeatable number from 0 to 1 for a pair of whole numbers. */
+/** How far a man goes in a stride, which is two steps, at a speed. */
+export const strideAt = (speed) => 0.6 + 0.5 * speed;
+
 export function noise(a, b = 0) {
   let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35);
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
@@ -765,7 +768,7 @@ export class Replay {
       const span = before + f > 0 ? this.mtimes[before + f] - this.mtimes[before + f - 1] : 0;
       for (let m = 0; m < n; m++) {
         const k = o - n + m, d = span > 0 && span <= MEN_GAP ? Math.hypot(q.mx[o + m] - q.mx[k], q.my[o + m] - q.my[k]) : 0;
-        q.mg[o + m] = (before + f > 0 ? q.mg[k] : 0) + (d ? d / (0.6 + 0.5 * d / span) : 0);
+        q.mg[o + m] = (before + f > 0 ? q.mg[k] : 0) + (d ? d / strideAt(d / span) : 0);
       }
     }
     q.count = before + rows.length;

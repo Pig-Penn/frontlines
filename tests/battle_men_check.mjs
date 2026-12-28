@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const load = (name) => import(pathToFileURL(join(process.argv[2], 'battle', name)).href);
-const { P_AT, manGeometry, posture, settle } = await load('squads.js');
+const { P_AT, manGeometry, posture, settle, stride } = await load('squads.js');
+const { strideAt } = await load('replay.js'), { SOLE, THIGH } = await load('bodies.js');
 const { CREW_POSES, crewGeometry, dressOf } = await load('crew.js');
 const { DRESSES, DRESSES2, partsOf } = await load('men.js');
 const SIDE = '#b5483a', box = (g) => { g.computeBoundingBox(); return g.boundingBox; };
@@ -31,12 +32,22 @@ for (const dress of ['infantry', 'infantry 2']) for (const gun of ['rifle', 'mg'
   }
 }
 
-// At full stride both boots are off the ground, but not by much.
-{
-  const P = row(1, 'rifle');
-  P[P_AT.THA] += 0.85; P[P_AT.THB] -= 0.85;
-  const { min } = box(manGeometry(SIDE, settle(P, 0.05)));
-  assert.ok(min.z > -0.02 && min.z < 0.08, `a runner is ${min.z.toFixed(3)} m over the ground`);
+// Men who go, at every speed and all through a stride: on the ground, or at a run a little over it; and the foot that bears a man does not slide.
+for (const speed of [0.6, 1.5, 2.5, 3.4, 4.2]) {
+  const N = 60, far = strideAt(speed), at = (phase) => settle(stride(row(speed > 3 ? 1 : 0, 'rifle'), phase, speed), 0.06);
+  // Where the point `on` of his left sole is, from the ankle forward, against the ground he goes over.
+  const point = (P, phase, on) => { const a = P[P_AT.THA], s = a + P[P_AT.KNA]; return [phase * far - THIGH * Math.sin(a) - SOLE * Math.sin(s) + on * Math.cos(s), P[P_AT.HZ] - THIGH * Math.cos(a) - SOLE * Math.cos(s) - on * Math.sin(s)]; };
+  let flies = 0, slid = 0, bears = 0;
+  for (let i = 0; i < N; i++) {
+    const P = at(i / N), next = at((i + 1) / N), { min } = box(manGeometry(SIDE, P));
+    assert.ok(min.z > -0.06 && min.z < 0.08, `at ${speed} m/s his lowest point is ${min.z.toFixed(3)} m over the ground`);
+    if (min.z > 0.01) flies += 1;
+    if (i / N > 0.27) continue;                                // later in the stride he may be off this foot
+    const slides = [-0.077, 0, 0.11, 0.15, 0.197].map((on) => [point(P, i / N, on), point(next, (i + 1) / N, on)]).filter(([a, b]) => a[1] < 0.02 && b[1] < 0.02).map(([a, b]) => Math.abs(b[0] - a[0]));
+    if (slides.length) { bears += 1; slid = Math.max(slid, Math.min(...slides)); }
+  }
+  assert.ok(bears > 10 && slid < 0.4 * far / N, `at ${speed} m/s his foot slides ${slid.toFixed(3)} m of the ${(far / N).toFixed(3)} he goes`);
+  assert.ok(speed > 3 ? flies > 3 : flies === 0 || speed > 2, `at ${speed} m/s he is off the ground in ${flies} pictures of ${N}`);
 }
 
 // Those who serve a gun are on the ground too; the men in a turret stand on its floor, and may sink behind its wall.

@@ -14,7 +14,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { LIMB, SOLE, THIGH } from './bodies.js';
 import { partsOf } from './men.js';
 import { Kit } from './shapes.js';
-import { HEAVY, lastAt, noise, shotDelay } from './replay.js';
+import { HEAVY, lastAt, noise, shotDelay, strideAt } from './replay.js';
 
 const CAP = 128;                  // men a side can show
 const NOTHING = new Kit().geometry();                    // a piece that a dress does not have
@@ -22,11 +22,11 @@ const HIP = 0.092, SHOULDER = 0.185, CHEST = 0.487, NECK = 0.595;
 
 // The row of numbers. `P` names its places, for those who pose a man of their own.
 const HZ = 0, LEAN = 1, THA = 2, THB = 3, KNA = 4, KNB = 5, ROLL = 6, LYING = 7, SPLAY = 8, TWIST = 9,
-  GX = 10, GY = 11, GZ = 12, GP = 13, GYAW = 14, GROLL = 15, LX = 16, LY = 17, LZ = 18, RX = 19, RY = 20, RZ = 21, HEAD = 22, SIZE = 23;
+  GX = 10, GY = 11, GZ = 12, GP = 13, GYAW = 14, GROLL = 15, LX = 16, LY = 17, LZ = 18, RX = 19, RY = 20, RZ = 21, HEAD = 22, TURN = 23, SIZE = 24;         // TURN: his chest against his hips, about the vertical
 
 //                hips  lean   thighs        knees       roll lying splay twist head
 const STAND = [0.865, 0.05, -0.14, 0.14, 0.12, 0.04, 0, 0, 0.09, 0, 0.05];
-const RUN = [0.825, 0.36, -0.05, 0.05, 0.35, 0.35, 0, 0, 0.04, 0, 0.1];
+const RUN = [0.825, 0.3, -0.05, 0.05, 0.35, 0.35, 0, 0, 0.04, 0, 0.1];
 const KNEEL = [0.53, 0.17, -1.4, 0.18, 1.4, 1.6, 0, 0, 0.13, 0, 0.08];
 const PRONE = [0.16, 1.34, 1.52, 1.56, 0.06, 0.1, 0, 1, 0.24, 0, 0.15];
 const CRAWL = [0.17, 1.43, 1.36, 1.58, 0.55, 0.1, 0, 1, 0.3, 0, 0.3];
@@ -39,7 +39,7 @@ const FALLEN = [        // on his face, on his back, on his side, on his back ov
 // Where the hands of the fallen lie, for each way of falling: left x, y, z, right x, y, z.
 const SPRAWL = [[0.85, 0.36, 0.05, 0.2, -0.45, 0.05], [-0.25, 0.6, 0.05, -0.55, -0.5, 0.05], [0.45, -0.05, 0.08, 0.3, -0.4, 0.05], [-0.1, 0.55, 0.05, -0.35, -0.5, 0.05]];
 
-export const P_AT = { HZ, LEAN, THA, THB, KNA, KNB, ROLL, LYING, SPLAY, TWIST, GX, GY, GZ, GP, GYAW, GROLL, LX, LY, LZ, RX, RY, RZ, HEAD, SIZE };
+export const P_AT = { HZ, LEAN, THA, THB, KNA, KNB, ROLL, LYING, SPLAY, TWIST, GX, GY, GZ, GP, GYAW, GROLL, LX, LY, LZ, RX, RY, RZ, HEAD, TURN, SIZE };
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const ease = (k) => k * k * (3 - 2 * k);
@@ -139,6 +139,54 @@ export function settle(P, most = Infinity, legs = 1) {
   return P;
 }
 
+// ---- legs that go ---------------------------------------------------------------
+
+const BALL = 0.11, mix = (a, b, k) => a + (b - a) * k;             // from under his ankle to the ball of his foot
+
+/** The leg that stands on the point `on` of its sole, counted forward from the ankle, when that is `x` in front of the hip and `high` below it:
+ * how far the thigh is forward, how far the knee is bent, and how far the shin leans, over 0 if his toes are up. */
+function reach(x, high, on, out) {
+  const long = Math.hypot(on, SOLE), d = Math.min(Math.hypot(x, high), THIGH + long - 0.002), way = Math.atan2(x, high);
+  const thigh = way + Math.acos((THIGH * THIGH + d * d - long * long) / (2 * THIGH * d));
+  const shin = way - Math.acos((long * long + d * d - THIGH * THIGH) / (2 * long * d)) - Math.atan2(on, SOLE);
+  out[0] = thigh; out[1] = Math.max(0.04, thigh - shin); out[2] = shin;
+  return out;
+}
+
+const leg = [0, 0, 0], off = [0, 0, 0], land = [0, 0, 0];
+
+/** Put a man's legs where they are at `phase` of a stride (0 to 1, his left heel coming down at 0) when he goes at `speed`. A foot on the
+ * ground stays where it is, first on its heel, then on the ball and at last on the toes, while he goes over it; the other is brought forward, the knee bent. He
+ * walks with a foot always down, and runs with both off the ground between two steps. His hips are high, for his boots do not bend at the ankle. `k`: how much of this there is, 0 to 1. */
+export function stride(P, phase, speed, k = 1) {
+  const run = clamp01((speed - 1.2) / 2.8), far = strideAt(speed), down = 0.58 - 0.28 * run;
+  const height = (p) => 0.862 - 0.008 * run + (0.01 - 0.035 * run) * Math.cos(4 * Math.PI * (p - down / 2));
+  const front = Math.min(Math.max(0, down * far - TIP - HEEL) * 0.4, Math.sqrt(0.88 ** 2 - height(0) ** 2));         // no farther than his leg reaches
+  const stands = (p, out) => { const x = front - far * p + HEEL, on = mix(BALL, TIP, ease(clamp01(2 * p / down - 1))); return reach(x - HEEL, height(p), -HEEL, out)[2] > 0 ? out : reach(x + on, height(p), on, out); };
+  for (let side = 0; side < 2; side++) {
+    const p = (((phase + side / 2) % 1) + 1) % 1;
+    if (p < down) stands(p, leg);
+    else {
+      const u = (p - down) / (1 - down), up = 0.62 + 0.38 * run, bent = 1.05 + 0.75 * run;
+      stands(down, off); stands(0, land);
+      leg[0] = u < 0.7 ? mix(off[0], up, ease(u / 0.7)) : mix(up, land[0], ease((u - 0.7) / 0.3));
+      leg[1] = u < 0.4 ? mix(off[1], bent, ease(u / 0.4)) : mix(bent, land[1], ease((u - 0.4) / 0.6));
+    }
+    const a = side ? THB : THA, b = side ? KNB : KNA;
+    P[a] = mix(P[a], -leg[0], k); P[b] = mix(P[b], leg[1], k);
+  }
+  const by = (height(phase) - P[HZ]) * k;
+  P[HZ] += by; P[GZ] += by; P[LZ] += by; P[RZ] += by;
+  return P;
+}
+
+/** Turn his chest against his hips, and with it his arms and what he holds. */
+function turn(P, by) {
+  const c = Math.cos(by), s = Math.sin(by);
+  for (const h of [GX, LX, RX]) { const x = P[h], y = P[h + 1]; P[h] = x * c - y * s; P[h + 1] = x * s + y * c; }
+  P[GYAW] += by; P[TURN] += by;
+}
+
 const MESHES = ['body', 'open', 'head', 'face', 'thigh', 'shin', 'upper', 'rolled', 'fore', 'bare', 'hand', 'rifle', 'mg', 'tube', 'atr', 'pack', 'light', 'pouch', 'rounds'];
 const PIECE = { head: 'helmet', fore: 'sleeve' };           // of these parts he has only a piece here: his face and hands are apart
 const TWICE = ['thigh', 'shin', 'upper', 'rolled', 'fore', 'bare', 'hand'], SHADOWS = ['body', 'head', 'thigh', 'shin', 'upper', 'rolled'];
@@ -171,7 +219,7 @@ export class Rig {
   _body(out, gun, lying, look) {
     const { P, hips, chest, local, step } = this;
     hips.makeTranslation(0, 0, P[HZ]).multiply(step.makeRotationX(P[ROLL]));
-    chest.copy(hips).multiply(step.makeRotationY(P[LEAN]));
+    chest.copy(hips).multiply(step.makeRotationZ(P[TURN])).multiply(step.makeRotationY(P[LEAN]));
     this.trunk.copy(chest).multiply(step.makeScale(0.5 + this.broad / 2, this.broad, 1));
     this._put(out.body, this.trunk);
     const neck = this.neck.set(0.01, 0, NECK).applyMatrix4(chest);
@@ -344,10 +392,10 @@ export class Squads3D extends Rig {
     const crawling = !down && pose === 3 ? clamp01((speed - 0.08) / 0.3) : 0;
     // The gait: how far along his stride he is, and how long it is.
     const crawl = crawling > 0;
-    const amp = down ? 0 : crawl ? crawling * 0.4 : pose === 3 ? 0 : clamp01((speed - 0.4) / 3.6) * (state === 1 ? 0.7 : 1);
-    const ph = (men.gait[m] + own.b * 3) * Math.PI * 2;
-    const sn = Math.sin(ph), cs = Math.cos(ph);
-    own.sw = sn * amp; own.stroke = crawl ? sn : 0;
+    const upright = down ? 0 : (pose < 2 ? blend : 0) + (prev < 2 ? 1 - blend : 0), goes = upright * clamp01((speed - 0.15) / 0.5);
+    const amp = goes * clamp01((speed - 0.4) / 3.6), phase = men.gait[m] + own.b * 3, ph = phase * Math.PI * 2;
+    const sn = Math.sin(ph), cs = Math.cos(ph);              // of one who walks, cs is 1 when his left leg is in front, and his right arm with it
+    own.sw = cs * (0.3 * goes + 0.7 * amp); own.stroke = crawl ? sn : 0;
     let fired = -1000, shoulder = false;
     if (gun === 'rocket') { fired = this._fired(q, m, t); shoulder = !down && speed < 0.6 && (pose === 2 || t - fired < 1.2); }
 
@@ -369,24 +417,26 @@ export class Squads3D extends Rig {
     }
 
     // The stride, and a limp for one who is hurt.
-    const swing = amp * (crawl ? 0.55 : 0.85), bend = amp * (crawl ? 0.8 : 1.0), lame = own.a < 0 ? -1 : 1;
-    let bob = crawl || down ? 0 : Math.abs(sn) * 0.05 * amp;
-    let limpA = 1, limpB = 1;
-    if (state === 1) {
-      P[LEAN] += pose < 3 ? 0.16 : 0.02; P[HZ] -= pose < 2 ? 0.03 : 0; P[HEAD] += 0.12;
-      if (pose < 2 && amp > 0.02) {
-        if (lame > 0) limpA = 0.25; else limpB = 0.25;
-        const dip = Math.max(0, sn * lame);
-        for (const k of [HZ, GZ, LZ, RZ]) P[k] -= dip * 0.09;          // he sinks on to the bad leg, which bends
-        P[ROLL] += lame * dip * 0.14; P[lame > 0 ? KNA : KNB] += 0.22;
+    const lame = own.a < 0 ? 1 : 0;                           // which leg it would be, 0 the left
+    if (crawl) {
+      P[THA] += 0.22 * crawling * sn; P[THB] -= 0.22 * crawling * sn;
+      P[KNA] += 0.32 * crawling * Math.max(0, -cs); P[KNB] += 0.32 * crawling * Math.max(0, cs);         // the leg that comes forward bends
+    } else if (goes > 0) {
+      const hip = P[lame ? THB : THA], knee = P[lame ? KNB : KNA];
+      stride(P, phase, speed, goes);
+      if (state === 1) {      // the bad leg hardly swings, and he sinks on to it
+        const a = lame ? THB : THA, b = lame ? KNB : KNA, dip = Math.max(0, Math.sin(ph + lame * Math.PI)) * goes;
+        P[a] = mix(P[a], hip, 0.55); P[b] = mix(P[b], knee + 0.2, 0.55);
+        for (const k of [HZ, GZ, LZ, RZ]) P[k] -= dip * 0.07;
+        P[ROLL] += (lame ? 1 : -1) * dip * 0.1;
       }
+      turn(P, cs * (0.05 * goes + 0.17 * amp));
+      P[GP] += 0.06 * amp * Math.cos(2 * ph); P[HEAD] += 0.02 * amp * Math.cos(2 * ph + 1);          // what he holds, and his head, nod with each step
     }
-    P[THA] += swing * sn * limpA; P[THB] -= swing * sn * limpB;
-    P[KNA] += bend * Math.max(0, -cs) * limpA; P[KNB] += bend * Math.max(0, cs) * limpB;         // the leg that comes forward bends
+    if (state === 1) { P[LEAN] += pose < 3 ? 0.16 : 0.02; P[HEAD] += 0.12; }
     if (!down) {
       // Each man holds himself a little his own way, and looks about when nothing happens.
       P[LEAN] += own.a * 0.08; P[TWIST] += own.b * 0.16;
-      if (pose === 1) { P[GZ] += bob; P[LZ] += bob; P[RZ] += bob; }
       const kick = this._kick(q, m, gun, t, burst);
       if (kick > 0) {
         const back = 0.06 * kick;
@@ -394,7 +444,6 @@ export class Squads3D extends Rig {
       }
     }
 
-    const upright = down ? 0 : (pose < 2 ? blend : 0) + (prev < 2 ? 1 - blend : 0);
     settle(P, upright > 0 ? 0.05 + 0.4 * (1 - upright) : Infinity);
 
     // The root stands on the ground, turned the way he looks; a man lying follows the slope.
@@ -408,7 +457,6 @@ export class Squads3D extends Rig {
     let z = ground.floor(x, y);
     const deck = this.deck ? this.deck(x, y, t) : null;                 // in a boat, or on its ramp: down from its floor to the beach
     if (deck !== null) z = Array.isArray(deck) ? Math.max(z, deck[0] + (z - deck[0]) * deck[1]) : Math.max(z, deck);
-    z += bob;
     if (team && !down && team.assistant === m) this._load(q, team, men, m, t);
     root.compose(p.set(x, y, z), quat, s.setScalar(big * looks.tall));
 
