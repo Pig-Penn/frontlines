@@ -203,13 +203,34 @@ So the final test plays better led teams than the rounds before it did.
 
 Won: ± 5. Battles ended by time: 5.0 ± 1.5% against 4.9 ± 1.5%; length -2 ± 8 s. Won on the hill instead of by destroying the enemy: 559 of 800 against 304.
 
-- **`raider` failed condition 1** and brings no team. What he gave up, a rocket squad, puts out more than its own price and stops tanks; the machine gun did as many deeds, against men.
+- **`raider` failed condition 1** and brings no team. What he gave up, a rocket squad, puts out more than its own price; the machine gun did as many deeds, against men.
 - **`hunter`, `ambusher`, `steady` and `combined` passed** all four.
 - **The heavy machine gun failed condition 3**, 0.44 where 0.5 was asked. That is less than the margin, and read as kindly as condition 2 it would have passed; but condition 3 was written without that, it put out half of what the AT rifles did for its price, and the heavy mortar in the same place did nearly three times as much. So nobody brings it.
+
+### What is kept, against today
+
+`raider` without a team had not met the others with theirs. So his 320 battles were played again that way, on the same seeds: a look at the result of a choice, not a new test.
+
+| Commander | Won today | With what is kept | Difference |
+|---|---|---|---|
+| `hunter` | 35% | 43% | +8 ± 7 |
+| `ambusher` | 52% | 58% | +5 ± 7 |
+| `steady` | 52% | 48% | -3 ± 7 |
+| `raider` | 56% | 47% | **-9 ± 7** |
+| `combined` | 55% | 54% | -1 ± 7 |
+
+Ended by time: 6.0 ± 1.6%. Length: +4 ± 8 s.
+
+**So most of what `raider` loses is not his machine gun's fault: the others got better, `hunter` above all.** With the gun he won 3 ± 7 points less than without. He stays without one, as the rule says, and is weaker than today either way; but he was the strongest, and the five now lie between 43 and 58% where it was 35 to 56%.
 
 ### Verdict on each weapon
 
 - **`mortar`: has a use.** With `combined` it does something in three battles of four, for 7 to 10 mm of armour that he does not miss.
 - **`heavy_mortar`: has a use**, since its one change of numbers. It costs `ambusher` and `steady` no battles that can be measured, does two to three times as much as the squads whose place it takes, and is hardly ever lost. In points it is still poor, a third to a half of its price.
-- **`light_mg`: only as something extra.** `hunter` wins no less with one for the 40 points he had left over, and it is no worse for its price than his rifles. **In the place of a squad it was not shown to be worth it**: for a rocket squad `raider` loses 12 ± 7 points, for a rifle squad `hunter` lost 7 ± 9 in round 1.
+- **`light_mg`: has a use, a small one.** `hunter` does better with one for the 40 points he had left over, and it is worth its price at least as much as his rifles. In the place of a squad it is no gain and no loss that can be measured: -3 ± 7 for a rocket squad of `raider`, -7 ± 9 for a rifle squad of `hunter` (round 1).
 - **`heavy_mg`: no use found.** It costs `steady` nothing that can be measured, and does little. It is slow to get to the hill and is up for 67 of 256 seconds. To see one anyway: `TEAMS["steady"]` in `commanders.py`, with what `steady:1` has in `tools/battle/crews.py`.
+
+### Recommendation: whether `--teams` becomes the default
+
+**Yes for scripted commanders, once stage 3 has shown that AI commanders are not harmed.** The five lie closer together, battles are no longer and end by time hardly more often, more are decided on the hill, and three of the four weapons do something one can see. Strictly the set misses condition 1, for `raider`; that is a shift among
+the five and not a fault, and he can be mended by himself. The switch stays off until then, as every old battle and every measurement of AI commanders was made without teams.

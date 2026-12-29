@@ -112,7 +112,7 @@ A team on the hill stops the clock as a squad does, only if its weapon is up.
 ### The scripted commanders
 
 `commanders.TEAMS` says whom each brings and who stays at home for it, `crews.py` in `tools/battle/` measures it. Only one kind of team each, as a force has four designs. Where that would be a design too many, or where planes or boats are on
-offer and it is not paid for by a squad alone (`hunter`, `steady`, `combined`), a commander comes without. `raider` brings none, and nobody brings a `heavy_mg`: both were worse than what they replaced; the orders for a heavy machine gun, on the hill and staying there, are in the code for whoever tries again.
+offer and it is not paid for by a squad alone (`hunter`, `steady`, `combined`), a commander comes without. `raider` brings none, and nobody brings a `heavy_mg`: neither passed its test; the orders for a heavy machine gun, on the hill and staying there, are in the code for whoever tries again.
 
 | Commander | Brings | Instead of | Orders (`_teams`) |
 |---|---|---|---|
