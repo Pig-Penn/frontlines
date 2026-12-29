@@ -130,7 +130,7 @@ def test_a_mortar_that_went_home_comes_back():
     assert again["action"] == "move" and again["to"] == post
 
 
-@pytest.mark.parametrize("a, b", (("hunter", "ambusher"), ("steady", "combined"), ("raider", "combined")))
+@pytest.mark.parametrize("a, b", (("hunter", "ambusher"), ("steady", "combined"), ("combined", "ambusher")))
 def test_teams_do_not_pack_to_stay_where_they_are(a, b):
     """A team that packed and did not fall back is up again somewhere else."""
     world, at, back = start(1, a, b), {}, set()
@@ -157,8 +157,8 @@ def test_every_company_has_its_mortar_in_the_start_zone():
 
 
 def test_larger_battles_and_a_coast_have_teams_too(tmp_path):
-    for name, more, made in (("large", {"companies": 2}, lambda s: Battalion("raider+combined", 2)), ("coast", {"field": "coast"}, lambda s: commander(s))):
-        styles = {"a": "raider", "b": "combined"}
+    for name, more, made in (("large", {"companies": 2}, lambda s: Battalion("ambusher+combined", 2)), ("coast", {"field": "coast"}, lambda s: commander(s))):
+        styles = {"a": "ambusher", "b": "combined"}
         leaders = {side: made(style) for side, style in styles.items()}
         run = runner.create_battle(tmp_path, name, 7, {s: {"kind": "scripted", "strategy": n} for s, n in styles.items()}, leaders, 3, teams=True, **more)
         forces = runner.read_json(run / "forces.json")

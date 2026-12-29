@@ -42,6 +42,7 @@ VERSIONS = {                # what was tried; ``TEAMS`` has what was kept. ``ste
     "ambusher:2": {"team": "Heavy mortar", "for": ("Rifles",) * 3, "count": 2},
     "steady:1": {"team": "Heavy MG", "for": ("AT rifles",)},
     "steady:2": {"team": "Heavy mortar", "for": ("AT rifles",), "plates": ("Trooper", styles._plates((75, 30, 20), (85, 35, 20)))},
+    "raider:0": None,
     "raider:1": {"team": "Light MG", "for": ("Rockets",)},
     "combined:1": {"team": "Mortar", "plates": THIN},
     "combined:2": {"team": "Mortar", "for": ("Rifles",)},

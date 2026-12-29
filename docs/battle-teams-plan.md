@@ -189,3 +189,27 @@ A fresh reader of the code found, by tracing battles:
   `ambusher` and up to twice for the light machine gun of `raider`. Which version was kept does not hang on it.
 
 So the final test plays better led teams than the rounds before it did.
+
+### The final test (83001 to 83040, 1920 battles, played once)
+
+| Commander | Won today | With teams | Difference | Its team: points put out for a point, deeds a battle | What it replaced, in today's battles |
+|---|---|---|---|---|---|
+| `hunter` | 35% | 44% | +9 ± 7 | `light_mg` 0.67, 0.74 ± 0.09 | nothing; one of its rifle squads 0.52, 0.90 |
+| `ambusher` | 52% | 58% | +6 ± 7 | `heavy_mortar` 0.32, 0.80 ± 0.07 each | rifles 0.19, 0.36 each, three of them |
+| `steady` | 52% | 51% | 0 ± 7 | `heavy_mortar` 0.55, 1.18 ± 0.11 | AT rifles 0.59, 0.51 |
+| **`raider`** | 56% | 44% | **-12 ± 7** | `light_mg` 0.65, 0.76 ± 0.12 | rockets 1.04, 0.61 |
+| `combined` | 55% | 53% | -1 ± 7 | `mortar` 0.59, 1.14 ± 0.09 | thinner tanks |
+| `steady` with the gun instead | 52% | 48% | -4 ± 7 | `heavy_mg` 0.27, **0.44 ± 0.08** | AT rifles 0.59, 0.51 |
+
+Won: ± 5. Battles ended by time: 5.0 ± 1.5% against 4.9 ± 1.5%; length -2 ± 8 s. Won on the hill instead of by destroying the enemy: 559 of 800 against 304.
+
+- **`raider` failed condition 1** and brings no team. What he gave up, a rocket squad, puts out more than its own price and stops tanks; the machine gun did as many deeds, against men.
+- **`hunter`, `ambusher`, `steady` and `combined` passed** all four.
+- **The heavy machine gun failed condition 3**, 0.44 where 0.5 was asked. That is less than the margin, and read as kindly as condition 2 it would have passed; but condition 3 was written without that, it put out half of what the AT rifles did for its price, and the heavy mortar in the same place did nearly three times as much. So nobody brings it.
+
+### Verdict on each weapon
+
+- **`mortar`: has a use.** With `combined` it does something in three battles of four, for 7 to 10 mm of armour that he does not miss.
+- **`heavy_mortar`: has a use**, since its one change of numbers. It costs `ambusher` and `steady` no battles that can be measured, does two to three times as much as the squads whose place it takes, and is hardly ever lost. In points it is still poor, a third to a half of its price.
+- **`light_mg`: only as something extra.** `hunter` wins no less with one for the 40 points he had left over, and it is no worse for its price than his rifles. **In the place of a squad it was not shown to be worth it**: for a rocket squad `raider` loses 12 ± 7 points, for a rifle squad `hunter` lost 7 ± 9 in round 1.
+- **`heavy_mg`: no use found.** It costs `steady` nothing that can be measured, and does little. It is slow to get to the hill and is up for 67 of 256 seconds. To see one anyway: `TEAMS["steady"]` in `commanders.py`, with what `steady:1` has in `tools/battle/crews.py`.

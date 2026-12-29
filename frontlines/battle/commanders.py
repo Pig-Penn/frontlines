@@ -17,7 +17,7 @@ of its own (docs/battle-contracts.md section 8).
 In a battle with planes (section 14.1) ``hunter`` brings a ground attack plane for its light tank and a scout plane for one
 rifle squad, ``raider`` a fighter for its car; ``ambusher`` and ``combined`` bring an anti-aircraft gun for one squad with rockets; ``steady`` stays
 as it is, and has none.
-With mortar and machine gun teams on offer (section 17) ``hunter`` and ``raider`` bring a light machine gun, ``combined`` a light
+With mortar and machine gun teams on offer (section 17) ``hunter`` brings a light machine gun, ``combined`` a light
 mortar, ``steady`` a heavy one and ``ambusher`` two (``TEAMS``; docs/battle-teams-plan.md, section 5).
 None brings an assault gun: three trials found it worth a third to a half of a tank (docs/battle-commanders-plan.md, sections 7 and 9).
 
@@ -108,7 +108,6 @@ TEAMS = {                   # where there are any: the team each brings, how man
     "ambusher": {"team": "Heavy mortar", "for": (RIFLES, RIFLES, RIFLES), "count": 2,
                  "plan": "Tank destroyers lie in wait and move on once they have fired, heavy mortars stand behind them, rockets and tanks strike at who comes."},
     "steady": {"team": "Heavy mortar", "for": (AT_RIFLES,), "plates": ("Trooper", _plates((75, 30, 20), (85, 35, 20)))},
-    "raider": {"team": "Light MG", "for": (ROCKETS,)},
     "combined": {"team": "Mortar", "plates": ("Hunter", _plates((88, 30, 15), (95, 30, 20)))},
 }
 
