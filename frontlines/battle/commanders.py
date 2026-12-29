@@ -17,8 +17,8 @@ of its own (docs/battle-contracts.md section 8).
 In a battle with planes (section 14.1) ``hunter`` brings a ground attack plane for its light tank and a scout plane for one
 rifle squad, ``raider`` a fighter for its car; ``ambusher`` and ``combined`` bring an anti-aircraft gun for one squad with rockets; ``steady`` stays
 as it is, and has none.
-With mortar and machine gun teams on offer (section 17) ``hunter`` and ``raider`` bring a light machine gun, ``steady`` a heavy one, ``combined`` a
-light mortar and ``ambusher`` two heavy ones (``TEAMS``; docs/battle-teams-plan.md, section 5).
+With mortar and machine gun teams on offer (section 17) ``hunter`` and ``raider`` bring a light machine gun, ``combined`` a light
+mortar, ``steady`` a heavy one and ``ambusher`` two (``TEAMS``; docs/battle-teams-plan.md, section 5).
 None brings an assault gun: three trials found it worth a third to a half of a tank (docs/battle-commanders-plan.md, sections 7 and 9).
 
 ``ambusher``, ``steady`` and ``raider`` know where the field works lie (section 13), as the map shows them, and who holds one only
@@ -107,7 +107,7 @@ TEAMS = {                   # where there are any: the team each brings, how man
     "hunter": {"team": "Light MG"},
     "ambusher": {"team": "Heavy mortar", "for": (RIFLES, RIFLES, RIFLES), "count": 2,
                  "plan": "Tank destroyers lie in wait and move on once they have fired, heavy mortars stand behind them, rockets and tanks strike at who comes."},
-    "steady": {"team": "Heavy MG", "for": (AT_RIFLES,)},
+    "steady": {"team": "Heavy mortar", "for": (AT_RIFLES,), "plates": ("Trooper", _plates((75, 30, 20), (85, 35, 20)))},
     "raider": {"team": "Light MG", "for": (ROCKETS,)},
     "combined": {"team": "Mortar", "plates": ("Hunter", _plates((88, 30, 15), (95, 30, 20)))},
 }
@@ -200,7 +200,7 @@ def _with_air(name: str, designs: list[dict], force: list[tuple], at: list[float
 
 def _with_team(brings: dict, catalog: dict, arena: Arena, side: str, designs: list[dict], force: list[tuple]) -> tuple[list, list]:
     """The force with a mortar or machine gun team. It stays as it is where that would be one design too many, where what should
-    stay at home for the team is not there, and where the points that are left over for it go into planes or boats."""
+    stay at home for the team is not there, and where planes or boats need the points that who stays at home does not pay."""
     team, gone, kept = brings["team"], brings.get("for", ()), list(force)
     for name in gone:
         last = max((i for i, entry in enumerate(kept) if entry[0] == name), default=None)
@@ -208,7 +208,7 @@ def _with_team(brings: dict, catalog: dict, arena: Arena, side: str, designs: li
             return designs, force
         del kept[last]
     left = [d for d in designs if any(entry[0] == d["name"] for entry in kept)]
-    if not gone and ("air" in catalog or "sea" in catalog) or len(left) >= catalog["max_designs"] // catalog.get("companies", 1):
+    if (not gone or "plates" in brings) and ("air" in catalog or "sea" in catalog) or len(left) >= catalog["max_designs"] // catalog.get("companies", 1):
         return designs, force
     if "plates" in brings:
         left = [{**d, "armour": brings["plates"][1]} if d["name"] == brings["plates"][0] else d for d in left]

@@ -119,8 +119,8 @@ def test_a_mortar_moves_only_for_enemies_out_of_its_reach():
 
 
 def test_larger_battles_and_a_coast_have_teams_too(tmp_path):
-    for name, more, made in (("large", {"companies": 2}, lambda s: Battalion("steady+combined", 2)), ("coast", {"field": "coast"}, lambda s: commander(s))):
-        styles = {"a": "steady", "b": "combined"}
+    for name, more, made in (("large", {"companies": 2}, lambda s: Battalion("raider+combined", 2)), ("coast", {"field": "coast"}, lambda s: commander(s))):
+        styles = {"a": "raider", "b": "combined"}
         leaders = {side: made(style) for side, style in styles.items()}
         run = runner.create_battle(tmp_path, name, 7, {s: {"kind": "scripted", "strategy": n} for s, n in styles.items()}, leaders, 3, teams=True, **more)
         forces = runner.read_json(run / "forces.json")

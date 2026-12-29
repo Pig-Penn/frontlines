@@ -5,7 +5,7 @@
 
 ``play``: every pair of the five commanders from both sides, on battlefields with field works. The arm ``none`` has no teams, in ``all``
 each brings what ``TEAMS`` in commanders.py says. ``--alone`` instead: this commander with this version of ``VERSIONS`` against the
-other four without a team. Battles that are in OUT are not played again. ``table`` compares each arm with ``none`` battle by battle.
+other four without a team; with ``all+`` before it, as in ``all+steady:1``, against the other four with theirs. Battles that are in OUT are not played again. ``table`` compares each arm with ``none`` battle by battle.
 
 What a team did is counted from the events and from ``foot.strain``, which is told of every fright: a squad counts as pinned by a
 team if at least half of its fright of the 6 s before was the team's.
@@ -50,12 +50,15 @@ LATELY, AFTER = 6.0, 30.0
 
 
 def play(job: dict) -> dict:
-    """One battle, as a line of numbers. ``arm``: ``none``, ``all``, or the version that one side has while the other has no team."""
+    """One battle, as a line of numbers. ``arm``: ``none``, ``all``, the version that one side has while the other has no team, or ``all+`` and that version, while the other has its own."""
     arm, made = job["arm"], {}
     for side in "ab":
         made[side] = ScriptedCommander(job[side])
-        if arm != "all":
-            made[side].brings = VERSIONS[arm] if arm != "none" and arm.split(":")[0] == job[side] else None
+        version = arm.removeprefix("all+")
+        if version.split(":")[0] == job[side]:
+            made[side].brings = VERSIONS[version]
+        elif not arm.startswith("all"):
+            made[side].brings = None
     frights, pins, usual, told = {}, [], foot.strain, foot._Leader.tell
 
     def strain(world, squad, much, way, by) -> None:
@@ -167,7 +170,7 @@ def table(rows: list[dict]) -> str:
         both = [k for k in held if k in none]
         if arm != "none" and both:
             out.append(f"  longer than none by {say([held[k]['t'] - none[k]['t'] for k in both])} s")
-        for style in STYLES if arm in ("none", "all") else (arm.split(":")[0],):
+        for style in STYLES if arm in ("none", "all") else (arm.removeprefix("all+").split(":")[0],):
             sides = [(k, s) for k in held for s, name in zip("ab", k[1:]) if name == style and k[1] != k[2]]
             if not sides:
                 continue
@@ -208,7 +211,7 @@ def main() -> None:
                 for b in STYLES:
                     if a != b:
                         jobs += [{"arm": arm, "seed": seed, "a": a, "b": b} for arm in args.arms.split(",") if arm]
-                        jobs += [{"arm": arm, "seed": seed, "a": a, "b": b} for arm in args.alone.split(",") if arm and arm.split(":")[0] in (a, b)]
+                        jobs += [{"arm": arm, "seed": seed, "a": a, "b": b} for arm in args.alone.split(",") if arm and arm.removeprefix("all+").split(":")[0] in (a, b)]
         jobs = [job for job in jobs if tuple(job.values()) not in done]
         with ProcessPoolExecutor(args.workers) as pool, args.out.open("a", encoding="utf-8", newline="\n") as handle:
             for future in as_completed([pool.submit(play, job) for job in jobs]):

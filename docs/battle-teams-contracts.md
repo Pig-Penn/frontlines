@@ -111,15 +111,15 @@ A team on the hill stops the clock as a squad does, only if its weapon is up.
 
 ### The scripted commanders
 
-`commanders.TEAMS` says whom each brings and who stays at home for it, `crews.py` in `tools/battle/` measures it. Only one kind of team each, as a force has four designs. Where that would be a design too many, or where the points left over for it go into
-planes or boats, a commander comes without.
+`commanders.TEAMS` says whom each brings and who stays at home for it, `crews.py` in `tools/battle/` measures it. Only one kind of team each, as a force has four designs. Where that would be a design too many, or where planes or boats are on
+offer and it is not paid for by a squad alone (`hunter`, `steady`, `combined`), a commander comes without.
 
 | Commander | Brings | Instead of | Orders (`_teams`) |
 |---|---|---|---|
 | `hunter` | a `light_mg` | nothing, 40 points were left over | on the hill, in a trench or bunker of it if it knows of works; after 90 s it goes after men within 260 m of the hill whom it does not reach |
 | `raider` | a `light_mg` | one of two rocket squads | the same |
-| `steady` | a `heavy_mg` | its AT rifles | on the hill, and stays |
 | `ambusher` | two `heavy_mortar` | its three rifle squads | stand 330 m behind the hill, and move only when everybody they know of is out of their reach |
+| `steady` | a `heavy_mortar` | its AT rifles, and 5 mm on the fronts of its Troopers | the same |
 | `combined` | a `mortar` | armour on its tanks' fronts, 7 mm on the hull and 10 on the turret | the same, 200 m behind the hill |
 
 A machine gun that is up stays while it has fired in the last 30 s or knows of men within `good` metres. Teams are not among the squads that the other orders are for: they do not stop the clock on purpose, guard a beach or go for guns. No squad is sent into a work that a team has, nor the

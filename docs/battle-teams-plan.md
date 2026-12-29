@@ -155,5 +155,24 @@ Kept is what passes; where two versions of a commander pass, the one whose team 
 
 The quicker heavy mortar fires 18 to 22 bombs where it fired 12, and does as much as the light one.
 
-Kept: `hunter` 1, `ambusher` 2, `steady` 1, `raider` 1, `combined` 1. **For `steady` this is not what the rule above says**: his heavy mortar did more than his machine gun. He keeps the gun because the mortar has a place with `ambusher`, the owner wants all four weapons if they have a use, and nobody else has one
-for this gun; both passed. Of the gun's two places the one on the hill won more, and what it did differs by nothing one can measure.
+First kept: `hunter` 1, `ambusher` 2, `steady` 1, `raider` 1, `combined` 1. For `steady` that was against the rule above, as his heavy mortar did more; he had the gun so that it would have a place.
+
+All five together with these, 400 battles, seeds 81001 to 81020:
+
+| Commander | Won today | With teams | Difference | Its team: points put out for a point, did something |
+|---|---|---|---|---|
+| `hunter` | 34% | 45% | +11 ± 10 | `light_mg` 0.51, 1.01 (its rifles 0.42, 1.06) |
+| `ambusher` | 53% | 58% | +5 ± 9 | `heavy_mortar` 0.36, 1.22 each |
+| `steady` | 49% | 46% | -3 ± 11 | `heavy_mg` 0.16, 0.36 |
+| `raider` | 54% | 47% | -7 ± 10 | `light_mg` 0.68, 1.54 (its rockets 0.75, 0.49) |
+| `combined` | 60% | 54% | -6 ± 10 | `mortar` 0.63, 1.66 |
+
+Ended by time: 5.0% against 4.2%. Length: +11 ± 11 s.
+
+**So `steady` brings the heavy mortar after all** (`steady` 2). Between the others with their teams his gun did something 0.36 times a battle, where 0.5 is asked: to keep it would be to force it in.
+
+### Fixed before the final test
+
+- Arms: `none`; `all`, with `hunter` 1, `ambusher` 2, `steady` 2, `raider` 1, `combined` 1; and `all+steady:1`, `steady` with the heavy machine gun among the others as in `all`, only his 320 battles, for the verdict on the gun.
+- If the gun passes the four conditions in its arm, `steady` gets it back, so that all four weapons are used. If not, nobody brings it.
+- `all` has not been played with `steady` 2 before: only alone, against four without teams.

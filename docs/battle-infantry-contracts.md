@@ -13,8 +13,8 @@ beside the machines, in `World.squads`, never among them.
 
 ### 12.1 Old battles, battles without squads, and the guard
 
-`tools/battle/fixed.py` holds the fingerprints of 132 battles, every file but `parts.json`: 72 between the five
-scripted commanders, with squads, 36 of random builds without, and 24 with field works, planes or a coast. Five of them are in the test suite. They guard
+`tools/battle/fixed.py` holds the fingerprints of 138 battles, every file but `parts.json`: 72 between the five
+scripted commanders, with squads, 36 of random builds without, 24 with field works, planes or a coast, and 6 with mortar and machine gun teams. Five of them are in the test suite. They guard
 against changes nobody meant. A change that is meant to alter battles records them anew in the same commit. (Until
 2026-12-23 the point was commit `c3d6b57`, from before infantry; the old one is `fixed_c3d6b57.json` in commit `1284923`.)
 
