@@ -4,7 +4,7 @@ Last updated 2026-12-28. One page: a finished stage changes a few lines here, it
 
 ## Now
 
-Being built: mortar and machine gun teams in battle mode, four weapons (the owner, 2026-12-28). Stage 1 is done: rules, engine and viewer, behind `--teams`, which is off ([battle-teams-plan.md](battle-teams-plan.md), section 4). No commander buys them yet; `tools/battle/teams.py show` plays a battle with all four. No branch waits to be merged. The war game is complete. Battle mode has all that was asked for up to 2026-12-24:
+Being built: mortar and machine gun teams in battle mode, four weapons (the owner, 2026-12-28). Stages 1 and 2 are done, behind `--teams`, which is off: rules, engine, viewer, and scripted commanders who bring and lead them ([battle-teams-plan.md](battle-teams-plan.md), section 5). To watch: `battle --seed 80201 --a scripted:hunter --b scripted:combined --teams`. No branch waits to be merged. The war game is complete. Battle mode has all that was asked for up to 2026-12-24:
 
 | In battle mode | How it is played | For AI commanders | Details |
 |---|---|---|---|
@@ -14,12 +14,12 @@ Being built: mortar and machine gun teams in battle mode, four weapons (the owne
 | Planes, anti-aircraft guns | `--planes` | yes | sections 7 and 11 there |
 | Coast, gunboats, torpedo boats | `--field coast` | yes | sections 8, 12 and 15 there |
 | Larger battles, 2 to 4 companies a side | `--companies N`, on land | yes, they order companies | [battle-large-plan.md](battle-large-plan.md) |
-| Mortar and machine gun teams | `--teams`, off; no commander brings them yet | no | [battle-teams-plan.md](battle-teams-plan.md) |
+| Mortar and machine gun teams | `--teams`, off; `hunter`, `ambusher`, `steady` and `combined` bring some, nobody a heavy machine gun | no | [battle-teams-plan.md](battle-teams-plan.md) |
 | Landing craft, `scripted:marine` | `--field coast` | no: tried and left out | sections 9 and 13 there; code on the branch `claude/landing-test` |
 
 ## Next, in this order
 
-1. **Mortar and machine gun teams**: scripted commanders (stage 2), then AI commanders (stage 3).
+1. **Mortar and machine gun teams**: AI commanders (stage 3), which also settles whether `--teams` becomes the default; recommended for scripted ones.
 2. **The other machines that are drawn but not in the game** (the table below). Nobody has asked for them yet.
 
 ## What works
@@ -41,6 +41,7 @@ Being built: mortar and machine gun teams in battle mode, four weapons (the owne
 
 **Battle mode**
 
+- With `--teams`: `raider`, who brings no team, wins 47% instead of 56% (-9 +- 7), as the others get better. The heavy machine gun has no use so far. Heavy mortars put out only a third to a half of their price in points. With planes or on a coast only `ambusher` brings teams.
 - Of the scripted commanders `hunter` wins 44% against the other four, `ambusher` 47%, `combined` 52%, `raider` 53%, `steady` 54%, each +- 9 (2026-12-26, 300 battles).
 - The anti-aircraft gun is strong: eight planes of ten that meet one are lost or go home for good. The bomber is worth a little more than its 150 points.
 - Machines and squads in the open do not take cover from planes.
@@ -70,8 +71,6 @@ Being built: mortar and machine gun teams in battle mode, four weapons (the owne
 - Crews inside vehicles have shorter legs than infantry, 94% as long, because seats, floors and gun rings are fitted to the old body. The owner will mend this some day: `INSIDE` and `SHORT` in `viewer/battle/crew.js`, then every seat and floor that `tools/battle/models/check.py` names.
 - Boots do not bend at the ankle, so a man's heel comes up a little early when he walks or runs (`stride` in `viewer/battle/squads.js`).
 - A slung rocket launcher hangs a little off the back.
-- Teams, behind `--teams`: the heavy mortar returned a third of a rifle squad's points in open battle, the heavy machine gun a little less than half; the light machine gun was not shown to stop an attack better than rifles.
-- A mortar in a trench: one man is drawn standing on its edge, though by the rules he is inside.
 - Teams (`viewer/battle/teams.js`): two men who fall often lie on each other; if one falls while the weapon is set up, his piece goes to its place with nobody holding it; hands and loads brush through each other for a moment.
 - The frame rate of a large battle has not been measured with the new men. Working out the poses of 44 takes about 0.5 ms a picture.
 
