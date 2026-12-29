@@ -142,16 +142,19 @@ def _on_the_way(own: View, foes: list[dict], reach: float) -> bool:
 def _kept(own: View, goal: dict, reach: float, style: str, orders: list[dict]) -> list[dict]:
     """The orders of a company's commander, but whoever he would send home though he can fight, or further than ``reach`` from
     the ground, goes under cover on it: the task was given by somebody above him. Left alone are machines that cannot shoot,
-    planes, anti-aircraft guns, and the destroyers of ``ambusher`` with their guards, who do their work from far off."""
+    planes, anti-aircraft guns, mortar and machine gun teams, and the destroyers of ``ambusher`` with their guards, who do their work from far off."""
     ahead, squads = 1 if own.side == "a" else -1, [s.id for s in own.squads]
+    teams = {s.id for s in own.squads if s.team is not None}        # they stand where their weapon reaches from
     ids, out = [m.id for m in own.machines] + squads, []
     far_off = {m.id for m in own.machines if is_flak(own.catalog, own.specs[m.spec[2:]].hull_id)
-               or own.specs[m.spec[2:]].hull_id == "tank_destroyer"} | (set(squads) if style == "ambusher" else set())
+               or own.specs[m.spec[2:]].hull_id == "tank_destroyer"} | (set(squads) if style == "ambusher" else teams)
     for order in orders:
         to, stay = order.get("to"), []
         away = isinstance(to, list) and length2(to[0] - goal["x"], to[1] - goal["y"]) > reach
         for uid in order["units"]:
-            if order["action"] == "retreat" and uid in squads or away and uid in ids and uid not in far_off and order["action"] != "retreat":
+            if order["action"] == "retreat" and uid in teams:
+                out.append({"units": [uid], "action": "hold"})
+            elif order["action"] == "retreat" and uid in squads or away and uid in ids and uid not in far_off and order["action"] != "retreat":
                 dx, dy = SPOTS[ids.index(uid) % len(SPOTS)]
                 out.append({"units": [uid], "action": "cover", "to": _inside(own.arena, [round(goal["x"] + dx * ahead, 1), round(goal["y"] + dy * ahead, 1)])})
             else:

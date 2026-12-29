@@ -3,7 +3,7 @@
 
 import { sign as drawn } from '../signs.js';
 
-const SIGN_OF = { mortar: 'artillery', mg_team: 'rifles' };          // the kinds that have no sign of their own
+const SIGN_OF = { mortar: 'artillery' };          // the kind that has no sign of its own
 
 export const sign = (kind, width) => drawn(SIGN_OF[kind] || kind, width);
 

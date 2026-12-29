@@ -37,6 +37,7 @@
 //   and in `how`, besides: pinned, 0 to 1, the men lie (crouch, with `step`) with their hands off the weapon;
 //          step, the men of a machine gun stand to it, as in a trench or a bunker; raise, metres the gun
 //          stands higher than its tripod is tall, the legs reaching down; empty, no bombs are left;
+//          within, a function that takes [x, y] of the world to the nearest place where there is room for a man, as in a trench;
 //          adopt, what a man carried is picked up by another, 2.5 s after he fell (needs `since` of the fallen).
 //
 // team.at('muzzle') is the muzzle in the world, for flash and smoke. team.dispose() frees it.
@@ -473,7 +474,7 @@ export class Team3D extends Drawn3D {
       rise: mix(gun.rest * RAD, pose.gun ? clamp(pose.gun, gun.elevation[0] * RAD, gun.elevation[1] * RAD) : gun.rest * RAD, part(up, 0.85, 1)),
       since: ready && how.since >= 0 ? how.since : Infinity, until: ready && how.until >= 0 ? how.until : Infinity,
       rounds: how.rounds || 0, walked: pose.left || 0, speed: how.speed ?? 1.1, gait: how.gait,
-      pinned: clamp(how.pinned || 0), step: !!how.step, raise: how.raise || 0, empty: !!how.empty, adopt: !!how.adopt,
+      pinned: clamp(how.pinned || 0), step: !!how.step, raise: how.raise || 0, empty: !!how.empty, adopt: !!how.adopt, within: how.within,
     };
     this._ground(pose, how.ground);
     this._places(now, how.men || []);
@@ -647,6 +648,11 @@ export class Team3D extends Drawn3D {
       for (let n = 0; n < SIZE - 1; n++) P[n] = mix(P[n], to[n], fall);
       x = mix(x, tx, fall); y = mix(y, ty, fall); yaw += turnTo(yaw, tyaw) * fall;
       settle(P);
+    }
+    const kept = now.within ? part(up, 0.1, 0.6) * (1 - fall) : 0;
+    if (kept > 0) {                          // no further than the walls of the trench
+      const there = new THREE.Vector3(x, y, 0).applyQuaternion(this.root.quaternion).add(this.root.position), [ax, ay] = this._local(now.within(there.x, there.y));
+      x = mix(x, ax, kept); y = mix(y, ay, kept);
     }
     man.fall = fall; man.x = x; man.y = y; man.yaw = yaw;
     // On the ground: a man on his feet stays upright, one who kneels, sits or lies at the weapon goes with the slope.

@@ -1,4 +1,4 @@
-"""The fixed point of battle mode: 132 battles and their fingerprints.
+"""The fixed point of battle mode: 138 battles and their fingerprints.
 
     python tools/battle/fixed.py                     compare with fixed.json
     python tools/battle/fixed.py --some 12           only every ninth battle, to be quick
@@ -11,7 +11,8 @@ both shows what changed and records it.
 
 72 battles between the scripted commanders, with squads on both sides, and 36 with random
 builds and no squads; in half of those the orders are random too; none of these 108 has field works, the next eight have,
-the eight after them have planes and anti-aircraft guns as well, and six are on a coast, with boats, two of them with planes. In the last two men land from boats.
+the eight after them have planes and anti-aircraft guns as well, and six are on a coast, with boats, two of them with planes. In two more men land from boats, and in the last six
+there are mortar and machine gun teams, one of them with two companies a side.
 A fingerprint covers every
 file of a run but ``parts.json``, and ``run.json`` without its clock time. It guards against
 changes nobody meant (docs/battle-infantry-contracts.md section 12.1): one that is meant to
@@ -37,6 +38,7 @@ if str(ROOT) not in sys.path:
 from frontlines.battle import parts, runner  # noqa: E402
 from frontlines.battle.admirals import commander  # noqa: E402
 from frontlines.battle.commanders import STYLES, ScriptedCommander  # noqa: E402
+from frontlines.battle.companies import Battalion  # noqa: E402
 from frontlines.battle.model import FIGHTING  # noqa: E402
 from frontlines.storage import read_json  # noqa: E402
 
@@ -93,7 +95,7 @@ class RandomCommander:
 
 
 def battles() -> list[dict]:
-    """The 132: what each is called, its seed and who plays."""
+    """The 138: what each is called, its seed and who plays."""
     out = []
     for i in range(72):
         a, b = STYLES[i % 5], STYLES[(i // 5) % 5]
@@ -113,6 +115,9 @@ def battles() -> list[dict]:
     for i in range(2):                                      # and one who lands men from boats
         out.append({"name": f"landing-{9501 + i}", "seed": 9501 + i, "styles": (("marine", "steady"), ("combined", "marine"))[i],
                     "random": False, "works": True, "field": "coast"})
+    for i in range(6):                                      # with mortar and machine gun teams
+        out.append({"name": f"teams-{9601 + i}", "seed": 9601 + i, "styles": (STYLES[i % 5], STYLES[(i + 1 + i // 5) % 5]),
+                    "random": False, "works": i % 2 == 1, "teams": True, "companies": 1 + i // 5})
     return out
 
 
@@ -129,8 +134,11 @@ def _played(battle: dict, root: Path) -> Path:
     commanders = {side: (ScriptedCommander if field == "land" else commander)(style) for side, style in zip(("a", "b"), battle["styles"])} \
         if not battle["random"] else {
         side: RandomCommander(battle["seed"], side, style) for side, style in zip(("a", "b"), battle["styles"])}
+    if battle.get("companies", 1) > 1:
+        commanders = {side: Battalion(style, battle["companies"]) for side, style in zip(("a", "b"), battle["styles"])}
     run = runner.create_battle(root, battle["name"], battle["seed"], specs, commanders,
-                               works=battle.get("works", False), planes=battle.get("planes", False), field=field)
+                               works=battle.get("works", False), planes=battle.get("planes", False), field=field,
+                               teams=battle.get("teams", False), companies=battle.get("companies", 1))
     runner.play_battle(run, commanders)
     return run
 
@@ -138,7 +146,7 @@ def _played(battle: dict, root: Path) -> Path:
 def holds(battle: dict, run: Path) -> list[str]:
     """What a battle holds, as tags: every hull, turret and gun of its designs, squads and planes by
     kind, who leads each side, and the field with its switches."""
-    tags = {f"field {battle.get('field', 'land')}"} | {name for name in ("works", "planes", "random") if battle.get(name)}
+    tags = {f"field {battle.get('field', 'land')}"} | {name for name in ("works", "planes", "random", "teams") if battle.get(name)}
     tags |= {f"leader {style}" for style in battle["styles"] if style}
     forces = read_json(run / "forces.json")
     for side in ("a", "b"):
@@ -187,7 +195,7 @@ def _one(battle: dict) -> tuple[str, str, list[str]]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--record", type=Path)
-    parser.add_argument("--some", type=int, default=132, help="play about this many, spread over the list")
+    parser.add_argument("--some", type=int, default=1000, help="play about this many, spread over the list")
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 2)
     args = parser.parse_args()
     todo = battles()

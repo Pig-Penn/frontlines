@@ -31,7 +31,7 @@ PowerShell, from the project root. Always use the project's interpreter, in `FRO
 ```powershell
 & $env:FRONTLINES_PY -m pytest -q -n 12 --dist worksteal   # the whole suite, 3 to 4 minutes
 & $env:FRONTLINES_PY -m pytest -q tests/test_combat.py     # one file, while working
-& $env:FRONTLINES_PY tools/battle/fixed.py                 # 132 battles against their record, 2 minutes
+& $env:FRONTLINES_PY tools/battle/fixed.py                 # 138 battles against their record, 2 minutes
 
 & $env:FRONTLINES_PY -m frontlines run --seed 42 --a scripted:aggressor --b scripted:balanced --turns 15
 & $env:FRONTLINES_PY -m frontlines battle --seed 42 --a scripted:hunter --b scripted:ambusher

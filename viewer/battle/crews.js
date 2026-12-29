@@ -11,6 +11,7 @@ import { MG_PERIOD, MG_ROUNDS, lastAt } from './replay.js';
 const KIND = { mortar: 'mortar', heavy_mortar: 'heavy_mortar', light_mg: 'tripod_gun', heavy_mg: 'heavy_tripod_gun' };       // of teams.js
 const SLIT_GUN = 1.28;       // metres over the ground that a gun stands to fire through the slit of a bunker
 const TRAIL_S = 2.4, TRAIL_FROM = 0.12, TRAIL_STEP = 0.08, TRAILS = 1600, BOMBS = 96;
+const ROOM = 0.42;           // metres from the middle line of a trench to where a man still stands clear of its walls
 const LIE_S = 0.55;          // seconds to lie down under fire, or to get up
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -96,7 +97,7 @@ export class Crews3D {
     }
 
     const pose = { pos: [c.x, c.y, z], rot: [Math.cos(c.heading / 2), 0, 0, Math.sin(c.heading / 2)], left: 0, turret: c.laid, gun: 0 };
-    const how = { speed: c.speed, gait, men: states, ground: under, pinned: pinnedAt(q, t), step, raise, adopt: true };
+    const how = { speed: c.speed, gait, men: states, ground: under, pinned: pinnedAt(q, t), step, raise, adopt: true, within: level ? (x, y) => this._inTrench(x, y) : undefined };
     if (mortar) {
       const i = lastAt(q.shots, t), last = q.shots[i], next = q.shots[i + 1], rest = team.size.gun.rest * Math.PI / 180;
       const rise = (e) => { const v = e && e.vel; return v ? Math.atan2(v[2], Math.hypot(v[0], v[1])) : rest; };
@@ -124,6 +125,21 @@ export class Crews3D {
       const dx = x - px, dy = y - py;
       return Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) < w.size[0] / 2 && Math.abs(dy * Math.cos(a) - dx * Math.sin(a)) < w.size[1] / 2;
     }));
+  }
+
+  /** The place in the trench nearest to (x, y) where a man has room. */
+  _inTrench(x, y) {
+    let best = null;
+    for (const w of this.replay.works || []) {
+      if (!w || w.kind !== 'trench') continue;
+      for (const [px, py, a] of w.parts) {
+        const co = Math.cos(a), si = Math.sin(a), dx = x - px, dy = y - py, half = w.size[1] / 2;
+        const u = Math.max(-ROOM, Math.min(ROOM, dx * co + dy * si)), v = Math.max(-half, Math.min(half, dy * co - dx * si));
+        const at_ = [px + u * co - v * si, py + u * si + v * co], far = Math.hypot(at_[0] - x, at_[1] - y);
+        if (!best || far < best.far) best = { far, at: at_ };
+      }
+    }
+    return best ? best.at : [x, y];
   }
 
   /** Where the muzzle of a team's weapon was at t, in the world: [x, y, z], or null for one that is no team. */

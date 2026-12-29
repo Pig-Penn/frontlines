@@ -8,7 +8,7 @@ in which one unit more fights beside ``combined`` against ``steady``. What "a fr
 closed tank that holds its fire, and its side is shown the target wherever the men would lie too low for its eyes.
 
 ``show``: a battle of infantry, red with the two heavy teams and blue with the light ones. Tanks and riflemen are led by the scripted commanders
-``combined`` and ``steady``; the teams, which those do not know yet, by ``Teams`` here.
+``combined`` and ``steady``; the teams by ``Teams`` here.
 """
 
 from __future__ import annotations
@@ -270,6 +270,7 @@ class Teams:
     def __init__(self, style: str, build: dict | None = None, also: tuple = ()):
         """``also``: ids of other squads that it leads as it does machine guns, unknown to the scripted commander."""
         self.style, self.leader, self.made, self.also = style, ScriptedCommander(style), build, also
+        self.leader.brings = None               # it brings and leads none itself
 
     def build(self, catalog, arena, side) -> dict:
         return self.leader.build(catalog, arena, side) if self.made is None else self.made[side](arena)
