@@ -32,9 +32,9 @@ seeing, nerves, wounds, cover, field works, the hill, orders.
 - `up_s` and `down_s` are the seconds to put up and to pack, with three men. With two it takes 1.5 times as long, with one 2.5 times; pinned, twice as long on top.
   Once begun a change is finished, unless the order changes. A weapon that is not all the way up does not fire, one that is not packed does not move.
 - It puts up where it stops, if it may fire at all (`fire` is not `hold`): where its order sent it, or on an `attack` where it reaches the target. Two teams of a side keep `apart` (12) metres.
-  One that is up and is sent, or told to hold, within 10 m of where it stands does not pack for that; if its new place is further off or in a work, it packs, moves and puts up again.
+  One that is up and is sent, or told to hold, within 10 m of where it stands does not pack for that, nor for a better place near by; if its new place is further off or in a work, it packs, moves and puts up again.
 - A machine gun on its way (`move` or `attack`) that itself sees infantry or guns within `meets` (100) metres, and could hit them from there, puts up and goes on when there have been none for `line_s` (12)
-  seconds; for as long again it does not stop anew. Others fight on their feet; it could not.
+  seconds; for as long again it does not stop anew. The same order once more leaves it at that. Others fight on their feet; it could not.
 - The weapon points at `heading` and covers `arc` degrees to either side. For anything else the team shifts it, which takes `shift_s`, not pack and put up.
 - **Losses.** The gunner's place is filled first, then the loader's, after `squads.team.takes_s`, with a `takes` event. Two men work at full pace, one takes `squads.team.alone`
   times as long for each round (mortars) or fires half the time (machine guns). A weapon with nobody left stays where it is; nobody else takes it up.
@@ -118,11 +118,11 @@ offer and it is not paid for by a squad alone (`hunter`, `steady`, `combined`), 
 |---|---|---|---|
 | `hunter` | a `light_mg` | nothing, 40 points were left over | on the hill, in a trench or bunker of it if it knows of works; after 90 s it goes after men within 260 m of the hill whom it does not reach |
 | `raider` | a `light_mg` | one of two rocket squads | the same |
-| `ambusher` | two `heavy_mortar` | its three rifle squads | stand 330 m behind the hill, and move only when everybody they know of is out of their reach |
+| `ambusher` | two `heavy_mortar` | its three rifle squads | stand 330 m behind the hill, and move only when, after 90 s, everybody they know of is too far or too near for them; after a `retreat` they come back |
 | `steady` | a `heavy_mortar` | its AT rifles, and 5 mm on the fronts of its Troopers | the same |
 | `combined` | a `mortar` | armour on its tanks' fronts, 7 mm on the hull and 10 on the turret | the same, 200 m behind the hill |
 
-A machine gun that is up stays while it has fired in the last 30 s or knows of men within `good` metres. Teams are not among the squads that the other orders are for: they do not stop the clock on purpose, guard a beach or go for guns. No squad is sent into a work that a team has, nor the
+To let a team stay, its last `move` is given once more, unchanged: a new one could make it pack. A machine gun on its way to the hill is not sent elsewhere on it, unless an enemy is within 40 m of that place. One that is up stays while it has fired in the last 30 s or knows of men within `good` metres. Teams are not among the squads that the other orders are for: they do not stop the clock on purpose, guard a beach or go for guns. No squad is sent into a work that a team has, nor the
 other way. When nobody is left who could stop a tank, and tanks are known, they retreat. Under a task from an AI commander (16.5) a team is not called to the ground of its company, and holds where it would have been sent home.
 
 ## 17.6 Files

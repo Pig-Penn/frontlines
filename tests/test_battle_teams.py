@@ -344,6 +344,26 @@ def test_the_same_order_again_does_not_make_it_pack(kind):
     assert not of(events, "team")
 
 
+@pytest.mark.parametrize("kind", KINDS)
+def test_sent_to_where_it_stands_it_does_not_pack(kind):
+    """Nor when its place was chosen some way from where it had been sent, and there are better ones near."""
+    world = world_of([(team(kind), 200, 500, 0.0)], made=[work("trench", 512.0, 500.0, count=1)])
+    squad, events = put_up(world), []
+    for k in range(4):
+        events += play(world, 1, a1={"action": "move", "to": [round(squad.team["x"] + k, 1), round(squad.team["y"], 1)], "face": [900.0, 500.0 + k]})
+    assert not of(events, "team") and squad.team["up"] == 1
+
+
+def test_the_same_order_again_leaves_a_gun_at_whom_it_met():
+    world = world_of([(team("light_mg"), 200, 500, 0.0)])
+    squad = put_up(world)
+    squad.order = {**STAY, "action": "move", "to": [600.0, 500.0]}
+    squad.mind.pop("done")
+    squad.mind["meets"] = world.t
+    foot.new_order(squad, dict(squad.order), world)
+    assert "meets" in squad.mind and "post" in squad.mind
+
+
 # -- what is not allowed --------------------------------------------------------------------------
 
 def fires(world, uid="a1", rounds=1, **order):

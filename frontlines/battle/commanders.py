@@ -213,10 +213,9 @@ def _with_team(brings: dict, catalog: dict, arena: Arena, side: str, designs: li
     if "plates" in brings:
         left = [{**d, "armour": brings["plates"][1]} if d["name"] == brings["plates"][0] else d for d in left]
     hill, ahead, low = arena.hill, 1 if side == "a" else -1, _low_side(arena)
-    if team in BACK:                                        # a mortar starts where it is to stand
-        at = [hill["x"] - BACK[team] * ahead, hill["y"]]
-    else:
-        at = [arena.zones[side][1 if side == "a" else 0] + ahead * (catalog["squads"]["ahead"] - 10), hill["y"]]
+    at = [arena.zones[side][1 if side == "a" else 0] + ahead * (catalog["squads"]["ahead"] - 10), hill["y"]]
+    if team in BACK:                                        # a mortar starts where it is to stand, or as near to it as it may
+        at[0] = ahead * min(ahead * at[0], ahead * hill["x"] - BACK[team])
     return left + [{"name": team, "hull": "squad", "weapon": CREWS[team]}], kept + [
         (team, [at[0], at[1] + (30 - 60 * i) * low]) for i in range(brings.get("count", 1))]
 
@@ -1167,7 +1166,9 @@ def _far(s: Squad, e: dict) -> float:
 
 
 def _stay(s: Squad, face: list) -> dict:
-    """Where it is now; a weapon that is up stays up."""
+    """Where it is, or is sent: the same order once more, as a new one could make it pack. Else to stop here."""
+    if s.order.get("action") == "move" and "stuck" not in s.mind:
+        return {key: s.order[key] for key in ("action", "to", "face") if key in s.order}
     return {"action": "move", "to": [round(s.team["x"], 1), round(s.team["y"], 1)], "face": face}
 
 
@@ -1175,7 +1176,7 @@ def _tube(staff: _Staff, s: Squad, prey: dict) -> dict:
     """A mortar waits behind the hill for what the others find, and moves only when all that it could fire at is out of its reach."""
     side = 1 - 2 * [o.id for o in staff.teams].index(s.id)
     post, hill = staff.at_hill(-BACK[s.spec[2:]], 30 * side * _low_side(staff.view.arena) * staff.ahead), [staff.hill["x"], staff.hill["y"]]
-    if not s.order or s.order.get("to") == post and "done" not in s.mind:
+    if s.order.get("action") not in ("move", "attack") or s.order.get("to") == post and "done" not in s.mind:
         return {"action": "move", "to": post, "face": hill}
     near, far = throws(staff.view.catalog, staff.view.catalog["small_arms"][CREWS[s.spec[2:]]])
     if prey and _beat(staff.view) >= CHASE and not any(near < _far(s, e) < far for e in prey.values()):
@@ -1197,6 +1198,11 @@ def _gun(staff: _Staff, s: Squad, prey: dict) -> dict:
         return {"action": "attack", "target": _nearest_foe(s, near)}
     if s.order.get("action") == "move" and "done" in s.mind and length2(s.at()[0] - hill[0], s.at()[1] - hill[1]) < staff.hill["r"]:
         return _stay(s, ahead)
+    to = s.order.get("to")
+    if s.order.get("action") == "move" and "go" in s.mind and to is not None and length2(to[0] - hill[0], to[1] - hill[1]) < staff.hill["r"] \
+            and not any(length2(e["pos"][0] - to[0], e["pos"][1] - to[1]) < 40 for e in (*staff.foes.values(), *staff.men.values())) \
+            and not any([work["x"], work["y"]] == to and work["id"] in staff.given for work in view.arena.works):
+        return _stay(s, ahead)                              # it goes where it was going, not to one place after another
     dug = _dig_in(staff, s, hill, staff.hill["r"] - 5, staff.at_hill(300), ("trench", "bunker"))
     if dug is not None:
         return {"action": "move", "to": dug["to"], "face": dug["face"]}

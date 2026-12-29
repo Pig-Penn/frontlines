@@ -176,3 +176,16 @@ Ended by time: 5.0% against 4.2%. Length: +11 ± 11 s.
 - Arms: `none`; `all`, with `hunter` 1, `ambusher` 2, `steady` 2, `raider` 1, `combined` 1; and `all+steady:1`, `steady` with the heavy machine gun among the others as in `all`, only his 320 battles, for the verdict on the gun.
 - If the gun passes the four conditions in its arm, `steady` gets it back, so that all four weapons are used. If not, nobody brings it.
 - `all` has not been played with `steady` 2 before: only alone, against four without teams.
+
+### Mended after a review, before the final test
+
+A fresh reader of the code found, by tracing battles:
+
+- **Teams told to stay packed up instead**, often walked off and put up again: 46 of 62 light machine guns, 19 of 29 mortars, 9 of 62 heavy mortars did so at least once. Now no mortar does, and about one light machine gun in five puts up twice within 10 m, because it fell back or had met somebody on its way.
+- **A machine gun that had stopped for enemies packed at each new round** if its order was the same as before.
+- **The heavy machine gun was sent from one work to the next** on its way, and one of 32 never put up for that.
+- A mortar that had been sent home did not come back; a `combined` beside the hill asked for a place just outside the start zone.
+- **`crews.py` counted one deed up to three times**: pinned, driven out, beaten; and "beaten" went to who fired last, not to who did at least half. Now both are asked for half of the fright, and what happens to a squad within 30 s of the last deed is the same one. **The columns "did something" of rounds 1 and 2 above are therefore too high**, by about a tenth for the mortars of
+  `ambusher` and up to twice for the light machine gun of `raider`. Which version was kept does not hang on it.
+
+So the final test plays better led teams than the rounds before it did.

@@ -81,7 +81,7 @@ def new_order(squad: Squad, order: dict, world: World | None = None) -> None:
     stalks = "lost" in squad.mind.get("hunt", {})           # with rockets, and so far it waits
     if world is not None and world.arena.sea is not None and "to" in order:
         order["to"] = [*water.ashore(world.arena, *order["to"], world.catalog["sea"]["men_wade"])]
-    if squad.order == order and ("go" in squad.mind or "done" in squad.mind or stalks) and "stuck" not in squad.mind:
+    if squad.order == order and ("go" in squad.mind or "done" in squad.mind or "meets" in squad.mind or stalks) and "stuck" not in squad.mind:
         return
     squad.order = order
     for note in ("go", "done", "stuck", "told", "hunt", "away", "scout", "begun", "meets"):

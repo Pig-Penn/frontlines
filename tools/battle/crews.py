@@ -7,8 +7,9 @@
 each brings what ``TEAMS`` in commanders.py says. ``--alone`` instead: this commander with this version of ``VERSIONS`` against the
 other four without a team; with ``all+`` before it, as in ``all+steady:1``, against the other four with theirs. Battles that are in OUT are not played again. ``table`` compares each arm with ``none`` battle by battle.
 
-What a team did is counted from the events and from ``foot.strain``, which is told of every fright: a squad counts as pinned by a
-team if at least half of its fright of the 6 s before was the team's.
+What a team did is counted from the events and from ``foot.strain``, which is told of every fright: a squad counts as pinned or beaten by a
+team if at least half of its fright of the 6 s before was the team's. "Did something" counts both, but whatever happens to a squad within
+30 s of the last such thing is the same deed. ``driven`` is who left his work after one: it is shown, but adds nothing to the deeds.
 """
 
 from __future__ import annotations
@@ -65,27 +66,32 @@ def play(job: dict) -> dict:
         frights.setdefault(squad.id, []).append((world.t, much, by))
         usual(world, squad, much, way, by)
 
+    def mostly(uid: str, t: float) -> str | None:
+        """Who gave a squad at least half of its fright of the seconds before."""
+        by = Counter()
+        for when, much, who in frights.get(uid, ()):
+            if -0.05 < t - when < LATELY:
+                by[who] += much
+        most = max(by, key=lambda who: (by[who], str(who)), default=None)
+        return most if most is not None and 2 * by[most] >= sum(by.values()) else None
+
     def tell(self, kind, **more) -> None:
         if kind == "pinned" and more.get("state") == "on":
-            uid, by = self.squad.id, Counter()
-            frights[uid] = [f for f in frights.get(uid, ()) if self.world.t - f[0] < LATELY]
-            for _, much, who in frights[uid]:
-                by[who] += much
-            most = max(by, key=lambda who: (by[who], str(who)), default=None)
+            uid = self.squad.id
             at = works.inside(self.world, *self.squad.at()) if self.world.works and self.squad.up() else None
-            pins.append((self.world.t, uid, most if most is not None and 2 * by[most] >= sum(by.values()) else None, at is not None))
+            pins.append((self.world.t, uid, mostly(uid, self.world.t), at is not None))
         told(self, kind, **more)
     foot.strain, foot._Leader.tell = strain, tell
     try:
         with tempfile.TemporaryDirectory() as folder:
             run = runner.create_battle(Path(folder), "x", job["seed"], {s: {"kind": "scripted", "strategy": job[s]} for s in "ab"}, made, teams=arm != "none")
             manifest = runner.play_battle(run, made)
-            return {**job, **count(run, manifest, pins)}
+            return {**job, **count(run, manifest, pins, mostly)}
     finally:
         foot.strain, foot._Leader.tell = usual, told
 
 
-def count(run: Path, manifest: dict, pins: list) -> dict:
+def count(run: Path, manifest: dict, pins: list, mostly) -> dict:
     forces, out = read_json(run / "forces.json"), manifest["outcome"]
     world, kind, men = runner.load_world(run, 0), {}, {}
     cost = {uid: world.unit_spec(uid).cost for uid in (*world.machines, *world.squads)}
@@ -116,10 +122,12 @@ def count(run: Path, manifest: dict, pins: list) -> dict:
                 if ours:
                     does[by]["squads" if uid in men else "machines"] += 1
                     paid[by] += cost[uid] * left[uid] / men[uid] if uid in men else cost[uid]
-                    if uid in men:
-                        effects.append((e["t"], uid, by))
                 if uid in does:
                     does[uid]["lost"] = 1
+                    who = mostly(uid, e["t"])
+                    if who in does and who[0] != uid[0]:
+                        does[who]["beaten"] += 1
+                        effects.append((e["t"], uid, who))
             elif e["type"] == "shot" and uid in does:
                 does[uid]["shots"] += 1
             elif e["type"] == "burst" and uid in does:
@@ -139,6 +147,10 @@ def count(run: Path, manifest: dict, pins: list) -> dict:
                 if who is not None:
                     does[who]["driven"] += 1
             posts[uid] = now
+    last = {}
+    for t, uid, by in sorted(effects):
+        does[by]["deeds"] += t - last.get((uid, by), -AFTER) >= AFTER
+        last[uid, by] = t
     for uid, t in up_since.items():
         does[uid]["up_s"] += end - t
     each = {uid: {"kind": kind[uid], "cost": cost[uid], "paid": round(paid[uid], 1), **{k: round(v, 1) for k, v in does[uid].items() if v}} for uid in does}
@@ -185,9 +197,9 @@ def table(rows: list[dict]) -> str:
                     if uid[0] == s:
                         kinds.setdefault(q["kind"], []).append(q)
             for name, qs in kinds.items():
-                keys = ("pins", "pins in works", "driven", "men", "squads", "machines", "lost", "stops") + (("shots", "bursts", "up_s") if name in CREWS.values() else ())
-                seen = say([min(1, q.get("pins", 0) + q.get("squads", 0) + q.get("driven", 0)) for q in qs], 100)
-                acts = say([q.get("pins", 0) + q.get("squads", 0) + q.get("driven", 0) for q in qs], 1, ".2f")
+                keys = ("pins", "pins in works", "beaten", "driven", "men", "squads", "machines", "lost", "stops") + (("shots", "bursts", "up_s") if name in CREWS.values() else ())
+                seen = say([min(1, q.get("deeds", 0)) for q in qs], 100)
+                acts = say([q.get("deeds", 0) for q in qs], 1, ".2f")
                 out.append(f"      {name:13} {len(qs) / len(sides):.0f} a battle; paid back {say([q['paid'] / q['cost'] for q in qs], 1, '.2f')}; did something {acts}, in {seen}% of battles; "
                            + ", ".join(f"{key} {sum(q.get(key, 0) for q in qs) / len(qs):.2f}" for key in keys))
     return "\n".join(out)

@@ -486,7 +486,14 @@ class TeamLeader(foot._Leader):
         own = self.shelter(x, y, self.threat())
         if own is not None:
             return own
+        if self.stands_near(x, y):
+            return self.team["x"], self.team["y"]
         return self.tucked(x, y) if self.tube else self.overlook(x, y, self.rule["post"]["near"])
+
+    def stands_near(self, x: float, y: float) -> bool:
+        """Whether the weapon is up so near to a place, and in no field work, that nobody would pack to get there."""
+        team = self.team
+        return team["up"] > 0 and "hunt" not in self.mind and length2(x - team["x"], y - team["y"]) < NEAR and self.fits(team["x"], team["y"])
 
     def tucked(self, x: float, y: float) -> tuple[float, float]:
         """The nearest place where a mortar can stand that no known enemy sees; else the nearest where it can stand."""
@@ -525,7 +532,7 @@ class TeamLeader(foot._Leader):
         if self.world.works and self.dig_in(x, y, threat):
             return
         team = self.team
-        if team["up"] > 0 and "hunt" not in self.mind and length2(x - team["x"], y - team["y"]) < NEAR and self.fits(team["x"], team["y"]):
+        if self.stands_near(x, y):
             x, y = team["x"], team["y"]                     # a new order to the same place is no reason to pack
         spot = next(((px, py) for px, py in self.rings(x, y, OUT, 3.0) if self.suits(px, py)), None)
         x, y = spot or (x, y)
@@ -590,6 +597,8 @@ class TeamLeader(foot._Leader):
             return self.throwing_spot(*order["to"])
         if self.misfit():
             return self.haven(*order["to"])
+        if order["action"] == "move" and (self.world.arena.works == [] or works.wanted(self.world, self.squad) is None) and self.stands_near(*order["to"]):
+            return None                                     # it is there already
         return super().goal()
 
     def reach(self) -> tuple[float, float]:

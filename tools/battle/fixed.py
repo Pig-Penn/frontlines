@@ -38,6 +38,7 @@ if str(ROOT) not in sys.path:
 from frontlines.battle import parts, runner  # noqa: E402
 from frontlines.battle.admirals import commander  # noqa: E402
 from frontlines.battle.commanders import STYLES, ScriptedCommander  # noqa: E402
+from frontlines.battle.companies import Battalion  # noqa: E402
 from frontlines.battle.model import FIGHTING  # noqa: E402
 from frontlines.storage import read_json  # noqa: E402
 
@@ -133,6 +134,8 @@ def _played(battle: dict, root: Path) -> Path:
     commanders = {side: (ScriptedCommander if field == "land" else commander)(style) for side, style in zip(("a", "b"), battle["styles"])} \
         if not battle["random"] else {
         side: RandomCommander(battle["seed"], side, style) for side, style in zip(("a", "b"), battle["styles"])}
+    if battle.get("companies", 1) > 1:
+        commanders = {side: Battalion(style, battle["companies"]) for side, style in zip(("a", "b"), battle["styles"])}
     run = runner.create_battle(root, battle["name"], battle["seed"], specs, commanders,
                                works=battle.get("works", False), planes=battle.get("planes", False), field=field,
                                teams=battle.get("teams", False), companies=battle.get("companies", 1))

@@ -1196,7 +1196,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="offer planes and anti-aircraft guns; hunter brings two planes, raider one, "
                              "ambusher and combined a gun; AI commanders choose for themselves")
     battle.add_argument("--teams", action="store_true",
-                        help="mortar and machine gun teams: each scripted commander brings some")
+                        help="mortar and machine gun teams; the five scripted commanders bring some, with --planes or on a coast only two of them")
     battle.add_argument("--companies", type=int, default=1, metavar="N",
                         help="a larger battle: 2 to 4 companies a side, each with the points and units of a whole side "
                              "otherwise; scripted commanders lead one each, as in "

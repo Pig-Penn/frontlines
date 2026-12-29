@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from frontlines.battle import parts, runner, sim
@@ -113,9 +115,45 @@ def test_a_mortar_moves_only_for_enemies_out_of_its_reach():
     world.known["a"] = {}
     known(world, "a", foe.id, x + sum(near_far) / 2, y)
     stays = orders(world, "a", style)[team.id]
-    assert stays["action"] == "move" and abs(stays["to"][0] - team.team["x"]) < 0.1
+    assert {key: stays[key] for key in ("action", "to", "face")} == {key: first[team.id][key] for key in ("action", "to", "face")}
     known(world, "a", foe.id, x + near_far[1] + 60, y)
     assert orders(world, "a", style)[team.id]["action"] == "attack"
+
+
+def test_a_mortar_that_went_home_comes_back():
+    style = next(style for style in WITH if "ortar" in TEAMS[style]["team"])
+    world = start(3, style, "hunter")
+    team = team_of(world, "a")
+    post = orders(world, "a", style)[team.id]["to"]
+    team.order, team.mind = {"action": "retreat", "fire": "free", "speed": "full"}, {"done": True}
+    again = orders(world, "a", style)[team.id]
+    assert again["action"] == "move" and again["to"] == post
+
+
+@pytest.mark.parametrize("a, b", (("hunter", "ambusher"), ("steady", "combined"), ("raider", "combined")))
+def test_teams_do_not_pack_to_stay_where_they_are(a, b):
+    """A team that packed and did not fall back is up again somewhere else."""
+    world, at, back = start(1, a, b), {}, set()
+    while world.outcome is None and world.round < 9:
+        events = sim.play_round(world, {side: orders(world, side, style) for side, style in (("a", a), ("b", b))}).events
+        for e in events:
+            uid = e.get("unit")
+            if e["type"] == "falls_back":
+                back.add(uid)
+            elif e["type"] == "team" and e["state"] == "packed":
+                at[uid] = e["pos"]
+            elif e["type"] == "team" and e["state"] == "up" and uid in at:
+                assert uid in back or math.dist(e["pos"], at[uid]) > 9, uid
+                back.discard(uid)
+
+
+def test_every_company_has_its_mortar_in_the_start_zone():
+    leaders = {side: Battalion("combined", 3) for side in "ab"}
+    catalog = parts.load_catalog(teams=True, companies=3)
+    for seed in range(82001, 82013):
+        arena = field(seed, catalog)
+        for side, leader in leaders.items():
+            assert parts.check_force(catalog, arena, side, leader.build(catalog, arena, side)).rejections == []
 
 
 def test_larger_battles_and_a_coast_have_teams_too(tmp_path):
