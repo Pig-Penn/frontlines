@@ -64,6 +64,17 @@ for (const [id, { q, team }] of whole.crews.teams) {
   });
 }
 
+// ---- in a trench the men of a mortar stand between its walls, however the tube points ------
+const trench = arena.works.find((w) => w.kind === 'trench'), [tx, ty, turn] = trench.parts[1], tube = [...whole.crews.teams.values()].find(({ q }) => q.weapon.endsWith('mortar')).team;
+for (const heading of [turn, turn + 0.8, turn + Math.PI / 2, turn + 3]) {
+  const pose = { pos: [tx, ty, ground.floor(tx, ty)], rot: [Math.cos(heading / 2), 0, 0, Math.sin(heading / 2)], left: 0, turret: 0, gun: 0 };
+  tube.update(pose, undefined, 1, { speed: 0, within: (x, y) => whole.crews._inTrench(x, y) });
+  for (const man of tube.men) {
+    const p = new THREE.Vector3(man.x, man.y, 0).applyQuaternion(tube.root.quaternion).add(tube.root.position);
+    assert.ok(ground.height(p.x, p.y) - ground.floor(p.x, p.y) > 1, `a man stands on the edge of the trench, heading ${heading}`);
+  }
+}
+
 // ---- the same time, the same picture ------------------------------------------------
 const bombs = [...replay.shells.values()].filter((s) => s.bomb);
 assert.ok(bombs.length > 0, 'no bomb was fired');

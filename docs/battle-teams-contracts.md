@@ -46,14 +46,14 @@ seeing, nerves, wounds, cover, field works, the hill, orders.
 
 ## 17.3 Mortars (mortars.py)
 
-`small_arms.mortar` and `small_arms.heavy_mortar`, after the two rounds of the plan's section 4:
+`small_arms.mortar` and `small_arms.heavy_mortar`, after the two rounds of the plan's section 4 and the one change of its section 5 (the heavy one's `reload` and `carries`):
 
 | | `mortar` | `heavy_mortar` |
 |---|---|---|
 | `calibre`, `shell` (kg) | 60, 1.4 | 81, 3.4 |
 | `velocity`, `elevation` | 62, [45, 80] | 85, [45, 80] |
 | reach that follows, metres | about 135 to 390 | about 250 to 730 |
-| `reload`, `carries` | 4 s, 30 | 5 s, 24 |
+| `reload`, `carries` | 4 s, 30 | 3.5 s, 30 |
 | `he` | pen 10, blast 4.5 | pen 30, blast 8 |
 | `spread`, `side`: of the distance | 0.03, 0.012 | 0.01, 0.006 |
 | `drag`, `fuse_s` | 0, 30 | 0, 30 |
@@ -109,6 +109,22 @@ The six, as for squads (12.6), and:
 
 A team on the hill stops the clock as a squad does, only if its weapon is up.
 
+### The scripted commanders
+
+`commanders.TEAMS` says whom each brings and who stays at home for it, `crews.py` in `tools/battle/` measures it. Only one kind of team each, as a force has four designs. Where that would be a design too many, or where the points left over for it go into
+planes or boats, a commander comes without.
+
+| Commander | Brings | Instead of | Orders (`_teams`) |
+|---|---|---|---|
+| `hunter` | a `light_mg` | nothing, 40 points were left over | on the hill, in a trench or bunker of it if it knows of works; after 90 s it goes after men within 260 m of the hill whom it does not reach |
+| `raider` | a `light_mg` | one of two rocket squads | the same |
+| `steady` | a `heavy_mg` | its AT rifles | on the hill, and stays |
+| `ambusher` | two `heavy_mortar` | its three rifle squads | stand 330 m behind the hill, and move only when everybody they know of is out of their reach |
+| `combined` | a `mortar` | armour on its tanks' fronts, 7 mm on the hull and 10 on the turret | the same, 200 m behind the hill |
+
+A machine gun that is up stays while it has fired in the last 30 s or knows of men within `good` metres. Teams are not among the squads that the other orders are for: they do not stop the clock on purpose, guard a beach or go for guns. No squad is sent into a work that a team has, nor the
+other way. When nobody is left who could stop a tank, and tanks are known, they retreat. Under a task from an AI commander (16.5) a team is not called to the ground of its company, and holds where it would have been sent home.
+
 ## 17.6 Files
 
 Only in battles with a team:
@@ -147,7 +163,9 @@ Randomness: mortars draw from `battle:mortars`, machine guns from `battle:fire` 
 
 - A new module, `viewer/battle/crews.js`, puts a `Team3D` (`teams.js`) for every team into the battle; `Squads3D` leaves those men out. Pinned men lie; what `Team3D` does not have for that is added there.
 - `up`, heading and lay come from `teams`, `since`, `until` and `rounds` from the events, the men from `men`. The same time always gives the same picture, also backwards.
+- The three men of a mortar in a trench stand between its walls (`within`), as near to their places as there is room.
 - A bomb is drawn on its way: a small dark body with a thin trail, so that the eye can follow it over the hill. Flash and smoke at `at('muzzle')`. A burst as HE of that size.
 - A team has a card as squads have, with `carried`, `putting up`, `ready`, `hot`, and the rounds a mortar has left. The camera (`director.js`) prefers a bomb's impact to its shot.
 - `crews.js` and `teams.js` load in a battle only if there is a team in it.
-- To watch: `tools/battle/teams.py show` plays a battle with all four, led by a rule of thumb of its own as long as no commander knows teams.
+- Machine gun teams have a sign of their own (`mg_team` in `viewer/signs.js`); mortars have that of artillery. The card of a mortar counts its bombs, and bursts only if its men fired their rifles.
+- To watch: `battle --teams` with scripted commanders. `tools/battle/teams.py show` plays one with all four, led by a rule of thumb of its own.

@@ -109,3 +109,51 @@ going into a work that a team has.
   4. battles ended by time stay within 8 in 100, and the mean battle grows by no more than 30 s.
 - **A weapon has a use** if some commander does no worse with it than with what it replaces, by more than the margin, and condition 3 holds for it. If not, nobody brings it, and it stays in the game. For `light_mg` that is asked of `hunter` 3 and `raider` 1, where
   it takes the place of a squad: points that were left over prove nothing.
+
+### Round 1 (81001 to 81020)
+
+160 battles for each version alone, 400 with nobody's teams and 400 with all five versions 1. "Did something" is how often a battle an enemy squad was pinned or beaten mostly by it.
+
+| Version | Won | Against today, battle by battle | Points put out for a point | Did something | The same of what it replaces |
+|---|---|---|---|---|---|
+| `hunter` 1, `light_mg` for nothing | 37% | +3 ± 9 | 0.71 | 0.94 | |
+| `hunter` 2, `mortar` for nothing | 38% | +5 ± 9 | 0.68 | 1.14 | |
+| `hunter` 3, `light_mg` for a rifle squad | 27% | -7 ± 9 | 0.71 | 1.02 | rifles 0.52; 1.15 |
+| **`ambusher` 1, `heavy_mortar` for the rockets** | 37% | **-16 ± 10** | 0.31 | 0.79 | rockets 1.08; 0.81 |
+| `steady` 1, `heavy_mg` for the AT rifles | 53% | +4 ± 9 | 0.35 | 0.72 | AT rifles 0.53; 0.69 |
+| `raider` 1, `light_mg` for a rocket squad | 50% | -4 ± 10 | 0.92 | 1.54 | rockets 0.84; 0.70 |
+| `combined` 1, `mortar` for armour | 53% | -7 ± 9 | 0.74 | 1.47 | |
+| `combined` 2, `mortar` for a rifle squad | 55% | -5 ± 10 | 0.71 | 1.46 | rifles 0.34; 0.78 |
+
+All five together, against nobody with teams: `hunter` 48% (+14 ± 11), `ambusher` 41% (**-12 ± 10**), `steady` 56% (+7 ± 11), `raider` 48% (-6 ± 10), `combined` 56% (-4 ± 11); 5.5% ended by time (4.2%), 10 ± 11 s longer.
+
+- The rockets of `ambusher` are worth more than any mortar in their place.
+- The heavy mortar stands ready for 230 s a battle and fires 12 bombs in that time, the light one 20: hardly anybody stays long enough in one place for it, and with 5 s between bombs it has thrown only a few by then.
+- The heavy machine gun is up for 60 to 70 s of 265. It is still on its way to the crest when the others fight there.
+
+**The one change of numbers**, for the second of these reasons: `heavy_mortar` reload 5 to 3.5 s, and 30 bombs instead of 24.
+
+Round 2, the last, written down before it was played, on the same battlefields:
+
+| Version | What changes |
+|---|---|
+| `ambusher` 2 | Two `heavy_mortar` for the three rifle squads; the rockets stay |
+| `combined` 3 | `heavy_mortar` for a rifle squad |
+| `steady` 2 | `heavy_mortar` for the AT rifles, 5 mm less on the hulls and turrets of the medium tanks, as it costs a point too many |
+| `steady` 3 | As 1, but the gun does not climb the hill: it goes up beside it on the low side, a little behind, where cars and squads come round |
+
+Kept is what passes; where two versions of a commander pass, the one whose team does more. If the heavy mortar fails with all three, nobody brings it. Then all five once more together, with what is kept. The others stay as in round 1.
+
+### Round 2, and what is kept
+
+| Version, 160 battles | Won | Against today | Points put out for a point | Did something |
+|---|---|---|---|---|
+| **`ambusher` 2, two `heavy_mortar` for three rifle squads** | 57% | +4 ± 10 | 0.43 each | 1.08 each; its rifles did 0.56 each |
+| `combined` 3, `heavy_mortar` for a rifle squad | 53% | -7 ± 9 | 0.52 | 1.38 |
+| `steady` 2, `heavy_mortar` for the AT rifles | 54% | +4 ± 11 | 0.49 | 1.21 |
+| `steady` 3, `heavy_mg` beside the hill | 46% | -4 ± 9 | 0.34 | 0.77 |
+
+The quicker heavy mortar fires 18 to 22 bombs where it fired 12, and does as much as the light one.
+
+Kept: `hunter` 1, `ambusher` 2, `steady` 1, `raider` 1, `combined` 1. **For `steady` this is not what the rule above says**: his heavy mortar did more than his machine gun. He keeps the gun because the mortar has a place with `ambusher`, the owner wants all four weapons if they have a use, and nobody else has one
+for this gun; both passed. Of the gun's two places the one on the hill won more, and what it did differs by nothing one can measure.

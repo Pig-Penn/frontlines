@@ -17,6 +17,8 @@ of its own (docs/battle-contracts.md section 8).
 In a battle with planes (section 14.1) ``hunter`` brings a ground attack plane for its light tank and a scout plane for one
 rifle squad, ``raider`` a fighter for its car; ``ambusher`` and ``combined`` bring an anti-aircraft gun for one squad with rockets; ``steady`` stays
 as it is, and has none.
+With mortar and machine gun teams on offer (section 17) ``hunter`` and ``raider`` bring a light machine gun, ``steady`` a heavy one, ``combined`` a
+light mortar and ``ambusher`` two heavy ones (``TEAMS``; docs/battle-teams-plan.md, section 5).
 None brings an assault gun: three trials found it worth a third to a half of a tank (docs/battle-commanders-plan.md, sections 7 and 9).
 
 ``ambusher``, ``steady`` and ``raider`` know where the field works lie (section 13), as the map shows them, and who holds one only
@@ -101,11 +103,12 @@ AIR = {                     # with planes: each design that is left out, and wha
 
 # Mortar and machine gun teams (section 17), by the name of their design, which is also how they get their orders.
 CREWS = {"Mortar": "mortar", "Heavy mortar": "heavy_mortar", "Light MG": "light_mg", "Heavy MG": "heavy_mg"}
-TEAMS = {                   # where there are any: the team each brings, the squad or machine that stays at home for it, and other plates for one design
+TEAMS = {                   # where there are any: the team each brings, how many, who stays at home for it, and other plates for one design
     "hunter": {"team": "Light MG"},
-    "ambusher": {"team": "Heavy mortar", "for": ROCKETS},
-    "steady": {"team": "Heavy MG", "for": AT_RIFLES},
-    "raider": {"team": "Light MG", "for": ROCKETS},
+    "ambusher": {"team": "Heavy mortar", "for": (RIFLES, RIFLES, RIFLES), "count": 2,
+                 "plan": "Tank destroyers lie in wait and move on once they have fired, heavy mortars stand behind them, rockets and tanks strike at who comes."},
+    "steady": {"team": "Heavy MG", "for": (AT_RIFLES,)},
+    "raider": {"team": "Light MG", "for": (ROCKETS,)},
     "combined": {"team": "Mortar", "plates": ("Hunter", _plates((88, 30, 15), (95, 30, 20)))},
 }
 
@@ -160,7 +163,9 @@ class ScriptedCommander:
         if self.air and "air" in catalog and self.name in AIR:
             designs, force = _with_air(self.name, designs, force, [x - 30 * ahead, y])
         if self.brings and "crewed" in catalog.get("squads", {}):
+            alone = force
             designs, force = _with_team(self.brings, catalog, arena, side, designs, force)
+            plan = plan if force is alone else self.brings.get("plan", plan)
         return {"designs": designs, "plan": plan,
                 "force": [{"design": name, "at": [round(at[0], 1), round(at[1], 1)]} for name, at in force]}
 
@@ -194,22 +199,26 @@ def _with_air(name: str, designs: list[dict], force: list[tuple], at: list[float
 
 
 def _with_team(brings: dict, catalog: dict, arena: Arena, side: str, designs: list[dict], force: list[tuple]) -> tuple[list, list]:
-    """The force with a mortar or machine gun team. It stays as it is where that would be one design too many, or where what should
-    stay at home for the team is not there, as in a battle with planes."""
-    team, gone = brings["team"], brings.get("for")
-    last = max((i for i, entry in enumerate(force) if entry[0] == gone), default=None)
-    kept = [entry for i, entry in enumerate(force) if i != last]
+    """The force with a mortar or machine gun team. It stays as it is where that would be one design too many, where what should
+    stay at home for the team is not there, and where the points that are left over for it go into planes or boats."""
+    team, gone, kept = brings["team"], brings.get("for", ()), list(force)
+    for name in gone:
+        last = max((i for i, entry in enumerate(kept) if entry[0] == name), default=None)
+        if last is None:
+            return designs, force
+        del kept[last]
     left = [d for d in designs if any(entry[0] == d["name"] for entry in kept)]
-    if gone is not None and last is None or len(left) >= catalog["max_designs"] // catalog.get("companies", 1):
+    if not gone and ("air" in catalog or "sea" in catalog) or len(left) >= catalog["max_designs"] // catalog.get("companies", 1):
         return designs, force
     if "plates" in brings:
         left = [{**d, "armour": brings["plates"][1]} if d["name"] == brings["plates"][0] else d for d in left]
     hill, ahead, low = arena.hill, 1 if side == "a" else -1, _low_side(arena)
     if team in BACK:                                        # a mortar starts where it is to stand
-        at = [hill["x"] - BACK[team] * ahead, hill["y"] + 25 * low]
+        at = [hill["x"] - BACK[team] * ahead, hill["y"]]
     else:
-        at = [arena.zones[side][1 if side == "a" else 0] + ahead * (catalog["squads"]["ahead"] - 10), hill["y"] + 30 * low]
-    return left + [{"name": team, "hull": "squad", "weapon": CREWS[team]}], kept + [(team, at)]
+        at = [arena.zones[side][1 if side == "a" else 0] + ahead * (catalog["squads"]["ahead"] - 10), hill["y"]]
+    return left + [{"name": team, "hull": "squad", "weapon": CREWS[team]}], kept + [
+        (team, [at[0], at[1] + (30 - 60 * i) * low]) for i in range(brings.get("count", 1))]
 
 
 def _men_of_combined(catalog: dict, arena: Arena, side: str, x: float, y: float) -> list[tuple]:
@@ -1164,7 +1173,8 @@ def _stay(s: Squad, face: list) -> dict:
 
 def _tube(staff: _Staff, s: Squad, prey: dict) -> dict:
     """A mortar waits behind the hill for what the others find, and moves only when all that it could fire at is out of its reach."""
-    post, hill = staff.at_hill(-BACK[s.spec[2:]], 25 * _low_side(staff.view.arena) * staff.ahead), [staff.hill["x"], staff.hill["y"]]
+    side = 1 - 2 * [o.id for o in staff.teams].index(s.id)
+    post, hill = staff.at_hill(-BACK[s.spec[2:]], 30 * side * _low_side(staff.view.arena) * staff.ahead), [staff.hill["x"], staff.hill["y"]]
     if not s.order or s.order.get("to") == post and "done" not in s.mind:
         return {"action": "move", "to": post, "face": hill}
     near, far = throws(staff.view.catalog, staff.view.catalog["small_arms"][CREWS[s.spec[2:]]])

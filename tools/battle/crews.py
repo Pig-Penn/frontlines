@@ -33,15 +33,18 @@ from frontlines.storage import read_json  # noqa: E402
 from tools.battle.arms import spread  # noqa: E402
 
 THIN = ("Hunter", styles._plates((88, 30, 15), (95, 30, 20)))
-VERSIONS = {                # what was tried; ``TEAMS`` has what was kept
+VERSIONS = {                # what was tried; ``TEAMS`` has what was kept. ``steady:3``, whose gun stood beside the hill (the plan says where), is gone
     "hunter:1": {"team": "Light MG"},
     "hunter:2": {"team": "Mortar"},
-    "hunter:3": {"team": "Light MG", "for": "Rifles"},
-    "ambusher:1": {"team": "Heavy mortar", "for": "Rockets"},
-    "steady:1": {"team": "Heavy MG", "for": "AT rifles"},
-    "raider:1": {"team": "Light MG", "for": "Rockets"},
+    "hunter:3": {"team": "Light MG", "for": ("Rifles",)},
+    "ambusher:1": {"team": "Heavy mortar", "for": ("Rockets",)},
+    "ambusher:2": {"team": "Heavy mortar", "for": ("Rifles",) * 3, "count": 2},
+    "steady:1": {"team": "Heavy MG", "for": ("AT rifles",)},
+    "steady:2": {"team": "Heavy mortar", "for": ("AT rifles",), "plates": ("Trooper", styles._plates((75, 30, 20), (85, 35, 20)))},
+    "raider:1": {"team": "Light MG", "for": ("Rockets",)},
     "combined:1": {"team": "Mortar", "plates": THIN},
-    "combined:2": {"team": "Mortar", "for": "Rifles"},
+    "combined:2": {"team": "Mortar", "for": ("Rifles",)},
+    "combined:3": {"team": "Heavy mortar", "for": ("Rifles",)},
 }
 LATELY, AFTER = 6.0, 30.0
 

@@ -525,7 +525,7 @@ def test_the_same_again_when_taken_up_and_on_every_machine(tmp_path):
     for name in sorted(whole):
         if "parts" not in name:
             digest.update(whole[name])
-    assert digest.hexdigest() == "2fc65535a81016663d040f5cf5c27449b53167b43ea3d50c44258f11d4798a5b"
+    assert digest.hexdigest() == "ac830875029a5cee812c5a0b2bca6e100cc2411127cd9581682c4dff88033678"
 
 
 def test_a_model_commander_would_be_told_something(tmp_path):
