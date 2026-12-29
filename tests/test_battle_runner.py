@@ -13,7 +13,7 @@ from dataclasses import asdict
 import pytest
 
 from battle_machines import Machines
-from frontlines.battle import companies, parts, runner      # noqa: F401  companies: loaded before the stand-ins take the place of what it needs
+from frontlines.battle import ai, companies, parts, runner      # noqa: F401  ai, companies: loaded before the stand-ins take the place of what they need
 from frontlines.battle.admirals import CoastCommander
 from frontlines.battle.arena import generate_arena
 from frontlines.battle.digging import dig
